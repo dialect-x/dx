@@ -8,6 +8,15 @@ cat > continuation.dx <<'DX'
 (import std/cli)
 (tag first [])
 (tag second [i32/T] i32/T)
+(fn/type/private Root (FnRef i32/T i32/T) :wasm/open)
+(fn/type/private Step (FnRef i32/T i32/T) :wasm/parent Root)
+(wasm/rec [Root Step])
+
+(fn/private increment [(n i32/T)] i32/T :wasm/type Step (+ n 1))
+
+(fn/private prepared [] (cont/T i32/T)
+  (cont/bind (cont/new (ref/func increment)) 41))
+
 (fn/private choose [(n i32/T)] i32/T
   (+ 2
     (if (= n 1) (do (cont/suspend first) 0)
@@ -31,7 +40,8 @@ cat > continuation.dx <<'DX'
       (:on second [x rest] (+ second-offset x))))
     (+ (resume 0) (+ (resume 1) (resume 2)))))
 (fn main [] unit/T
-  (cli/exit (if (and (= (shared-run 6 2) 51) (= (run 0) 2) (= (run 1) 7)
+  (cli/exit (if (and (= (cont/resume (cont/new (ref/func increment)) 41) 42)
+    (= (cont/resume (prepared)) 42) (= (shared-run 6 2) 51) (= (run 0) 2) (= (run 1) 7)
     (= (local-run 0) 2) (= (local-run 1) 7) (= (local-run 2) 42)) (run 2) 1)))
 DX
 check_exit_42() {

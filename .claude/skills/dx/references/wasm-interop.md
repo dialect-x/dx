@@ -289,6 +289,8 @@ For example, if `k` has type `(cont/T bool/T i64/T text/T)`, then `(cont/bind k 
 Binding evaluates `k` first, then each argument in order.
 The callback runs when the resulting continuation is resumed.
 Binding consumes the input even when the prefix is empty.
+A continuation made from a [named callback](types.md#named-native-callbacks) retains the declared callback type through an empty bind.
+Binding one or more arguments produces an ordinary `cont/T` with only the remaining parameters and the original results.
 Binding or resuming a consumed continuation traps.
 
 When binding a fresh continuation, the supplied prefix and the expected type of the remaining continuation can specialize a generic callback together.

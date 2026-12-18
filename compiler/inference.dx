@@ -184,6 +184,7 @@
         ((Some value) (signature/same value a))
         (_ true)))
       ((Variable _ _) (signature/same (substitute state p) a))
+      (_ :when (match (get p native-id) ((Some _) true) (_ false)) (signature/same p a))
       (_ (and (signature/same-head p a) (= (array/length (get p args)) (array/length (get a args)))
         (iter/all (iter/range 0 (array/length (get p args))) (lambda [i]
           (matches-item state (array/get (get p args) i) (array/get (get a args) i)))))))))

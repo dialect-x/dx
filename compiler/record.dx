@@ -47,7 +47,7 @@
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
 (fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
   (match type
-    ((:or {head (Named item)} {native-id (Some item)})
+    ((:or {head (Named item)} {name "FnRef" native-id (Some item)})
       (match (get (get item form) value)
         ((Group 40 (:or
           (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest)
@@ -222,7 +222,7 @@
   (match (signature/underlying type) ({head (Builtin) name (:or "Nullable" "funcref")} true) (_ false)))
 
 (fn/private named-callback [(type signature/Type)] bool/T
-  (match (get type native-id) ((Some _) true) (_ false)))
+  (match type ({name "FnRef" native-id (Some _)} true) (_ false)))
 
 ; Checks whether an explicit view can widen a record, array or named function reference.
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]

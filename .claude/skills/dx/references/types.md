@@ -75,6 +75,22 @@ The exported function and `(ref/func empty)` both use the named type's position 
 An unannotated function with the same signature retains its own Wasm type.
 
 Function types are final by default.
+A named callback can take or return itself or another callback in the same cycle.
+Use each callback's declaration name in its signature.
+An alias can forward that name, but a cycle of ordinary aliases has no declaration to identify the Wasm type.
+The compiler groups cyclic signatures automatically.
+Write `wasm/rec` when the order must match another module.
+
+```dx
+(fn/type/private Repeat (FnRef i32/T Repeat i32/T))
+
+(fn/private repeat [(n i32/T) (next Repeat)] i32/T :wasm/type Repeat
+  (if (= n 0) 42 (apply next (- n 1) next)))
+
+(test "a native callback can pass itself to the next call"
+  (= (repeat 3 (ref/func repeat)) 42))
+```
+
 Append `:wasm/open` once after the signature of `fn/type` or `fn/type/private` when a Wasm client expects a non-final function type.
 The option changes the Wasm type even when the parameter and result types stay the same.
 

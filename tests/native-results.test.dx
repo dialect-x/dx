@@ -20,6 +20,18 @@
     (let [a [b ok]] result
       (and ok (= (- a (i64/low-bits b)) 42)))))
 
+(fn/type/private Send (FnRef Receive))
+(fn/type/private Receive (FnRef Send i32/T i32/T))
+(wasm/rec [Send Receive])
+
+(fn/private send [] Receive :wasm/type Send (ref/func receive))
+
+(fn/private receive [(next Send) (n i32/T)] i32/T :wasm/type Receive
+  (if (= n 0) 42 (apply (apply next) next (- n 1))))
+
+(test "mutually recursive native signatures retain the type of an indirect result"
+  (= (apply (send) (ref/func send) 10000) 42))
+
 (table erased funcref 2)
 (elements erased 0 [(ref/values split) increment])
 

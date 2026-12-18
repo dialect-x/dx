@@ -719,6 +719,10 @@ In `body.dx`, follow `fresh-continuation` for a generic reference inside a direc
 In `layout.dx`, the continuation depends on its corresponding `FnRef` node, including when a recursive record closes the cycle.
 In `emit.dx`, save the callee before evaluating arguments and reload it last for the Wasm instruction.
 
+When testing a nonempty `cont/bind`, return the bound continuation from one function and resume it in another.
+Immediate resumption can consume a stray argument left on the operand stack and mask a bind that kept the original signature.
+Check that `cont.bind` names a destination type with fewer parameters and run `tests/commands.sh proposals`.
+
 Trace `body/resolve-tag` for the payload and reply signatures of local and imported tags.
 A tag with replies cannot be thrown or caught as an exception.
 A suspension handler binds the payload followed by the captured continuation.

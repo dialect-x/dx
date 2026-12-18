@@ -1822,6 +1822,23 @@
       (! (accept "(fn/type F (FnRef i32/T) :unknown)"))
       (! (accept "(fn/type F (FnRef i32/T) :wasm/open) (fn f [(x F)] (FnRef i32/T) x)")))))
 
+(test "only a named native signature can guard a cycle through callback aliases"
+  (let/* [
+    (accept (lambda [input] (result/is-ok (check input ""))))
+    (step "(fn/type Step (FnRef X i32/T)) ")
+    (aliases "(type/alias X Y) (type/alias Y Step) ")
+    (call "(fn run [(next X)] i32/T :wasm/type Y (apply next next))")]
+    (and
+      (accept (text/format step aliases call))
+      (accept (text/format aliases step call))
+      (accept (text/format aliases "(fn/type Step (FnRef X i32/T) :wasm/open) "
+        "(fn/type Sub (FnRef Step i32/T) :wasm/parent X) "
+        "(fn run [(next X)] i32/T :wasm/type Sub 42)"))
+      (! (accept (text/format aliases "(type/alias Step (FnRef X i32/T))")))
+      (! (accept (text/format step "(type/alias X Y) (type/alias Y X)")))
+      (! (accept (text/format step aliases "(fn/type Other (FnRef X i32/T)) (fn wrong [(f Other)] X f)")))
+      (! (accept (text/format step aliases "(fn wrong [(next X)] i32/T :effects [] (apply next next))"))))))
+
 (test "function subtype parameters widen and every result narrows"
   (let accept (lambda [parent child]
     (result/is-ok (check (text/format "(fn/type Base (FnRef " parent ") :wasm/open) "

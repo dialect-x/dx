@@ -39,7 +39,8 @@
 (fn/private key [(type signature/Type)] (pair/T text/T text/T)
   (match (signature/underlying type)
     ({head (Named item)} (symbol/result-key item))
-    ({native-id (Some item)} (symbol/result-key item))
+    ; A continuation built from a named callback depends on the group without joining it.
+    ({name "FnRef" native-id (Some item)} (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
 (fn/private known [(state T) (type signature/Type)] (option/T Node)
@@ -105,8 +106,8 @@
 (fn/private name [(state T) (input signature/Type)] text/T
   (let/* [
     (type (signature/underlying input))
-    (base (match (get type head)
-      ((Named item)
+    (base (match type
+      ((:or {head (Named item)} {native-id (Some item)})
         (let/* [
           (owner (get item owner))
           (label (symbol/spelling (get state symbols) owner item))]
@@ -115,7 +116,7 @@
             (if (text/= owner (get state entry)) label (text/format owner "/" label)))))
       (_ (get type name))))
     (args (get type args))]
-    (if (= (array/length args) 0) base
+    (if (or (= (array/length args) 0) (match (get type native-id) ((Some _) true) (_ false))) base
       (text/format "(" base " " (text/join (array/map args (lambda [arg] (name state arg))) " ") ")"))))
 
 (fn/private has-payload [(cases (array/T variant/Case))] bool/T
@@ -258,9 +259,10 @@
         (match parent ((Some base) (list/prepend base parts)) (_ parts))))
     ((Cases cases) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
 
-(fn/private enter [(state T) (type signature/Type) (path (list/T signature/Type))]
+(fn/private enter [(state T) (input signature/Type) (path (list/T signature/Type))]
   (result/T Frame signature/Error)
   (let/* [
+    (type (try/result (signature/native-shape (get state symbols) input)))
     (shape (try/result (describe state type)))
     (_ (match (list/find path (lambda [parent]
       (and (signature/same-head type parent) (inference/grows (get parent args) (get type args)))))

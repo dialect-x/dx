@@ -1160,6 +1160,21 @@
     "(wasm/rec [Read Other]) (fn f [(value Other)] Read value)")
     "function result expects Read, got Other"))
 
+(test "the continuation of a named callback is distinct from the callback"
+  (reports "(fn/type Read (FnRef i32/T)) (fn f [(value Read)] Read (as Read (cont/new value)))"
+    "ascription expects Read, got continuation of Read"))
+
+(test "a continuation cannot widen to its callback's declared parent"
+  (reports (text/format "(fn/type Base (FnRef i32/T) :wasm/open) "
+    "(fn/type Step (FnRef i32/T) :wasm/parent Base) "
+    "(fn f [(x Step)] Base (as Base (cont/new x)))")
+    "ascription expects Base, got continuation of Step"))
+
+(test "binding arguments changes a continuation's signature even when the callback was named"
+  (reports (text/format "(fn/type Step (FnRef i32/T i32/T)) "
+    "(fn f [(x Step)] i32/T (cont/resume (cont/bind (cont/new x) 41) 1))")
+    "'cont/resume' expects 0 arguments, got 1"))
+
 (test "joining function references cannot recover an erased signature or drop nullability"
   (and
     (reports "(fn f [(a (FnRef i32/T)) (b (FnRef i64/T))] (FnRef i32/T) (if true a b))"

@@ -209,8 +209,8 @@ try {
   // Every outer type below is a one-field record.
   // Its argument never appears in storage, so a successful link cannot rely on the field layout.
   const libs = new Map([
-    ['app/a', '(struct Node [(tail (Nullable Node))])'],
-    ['app/b', '(struct Node [(tail (Nullable Node))])'],
+    ['app/a', '(struct Node [(tail (Nullable Node))]) (fn/type Read (FnRef i32/T)) (fn/type Next (FnRef i32/T))'],
+    ['app/b', '(struct Node [(tail (Nullable Node))]) (fn/type Read (FnRef i32/T))'],
     ['app/tag', '(struct (Tag A) [(value i32/T)]) (enum (Mark A) (Only))'],
   ])
   function tagged(alias, consumer, compile = build) {
@@ -223,6 +223,8 @@ try {
       '(FnRef i32/T bool/T)', '(FnRef bool/T i32/T)', '(-> i32/T bool/T)',
       '(Nullable (FnRef i32/T bool/T))', `(FnRef ${alias}/Node bool/T)`, '(FnRef b/Node bool/T)',
       '(FnRef (FnRef i32/T) bool/T i32/T)', '(FnRef (FnRef i32/T bool/T) i32/T)',
+      `${alias}/Read`, `${alias}/Next`, 'b/Read', '(FnRef i32/T)',
+      `(Nullable ${alias}/Read)`, '(Nullable b/Read)',
     ]
     const declarations = refArgs.map((arg, i) => {
       const type = `(t/Tag ${arg})`

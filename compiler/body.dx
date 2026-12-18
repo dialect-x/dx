@@ -1556,7 +1556,7 @@
 ; Infer a generic callback against its dX result before splitting it into native slots.
 ; A type variable can itself specialize to a pair.
 (fn/private packed-hint [(scope Scope) (type signature/Type)] (result/T signature/Type signature/Error)
-  (match (signature/underlying type)
+  (match (try/result (signature/native-shape (get scope index) (signature/underlying type)))
     ((:as {head (Builtin) name (:or "FnRef" "cont/T") args parts} target)
       (let/* [
         (args (array/clone parts))
@@ -2484,8 +2484,11 @@
               (variant _ Ok (invocation scope (get item form) target (array/literal Expr previous)))))))))))
 
 (fn/private call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
-  (name text/T) (start i32/T) (target Expr)] (result/T Expr signature/Error)
-  (let type (signature/underlying (declared-type target))
+  (name text/T) (start i32/T) (callee Expr)] (result/T Expr signature/Error)
+  (let/* [
+    (declared (signature/underlying (declared-type callee)))
+    (type (try/result (signature/native-shape (get scope index) declared)))
+    (target (if (ref/same declared type) callee (with callee {:type})))]
     (match type
       ({head (Builtin) name (:or "->" "FnRef") args types}
         (let/* [
@@ -2526,7 +2529,7 @@
       ((Some _) (infer scope token hint))
       ((None) (infer scope token :guide (option/and-then guide (lambda [ctor]
         (option/map hint (lambda [type] (with ctor {type type}))))))))))]
-    (match (reference/heap (get value type))
+    (match (try/result (signature/native-shape (get scope index) (reference/heap (get value type))))
       ((:as {head (Builtin) name "FnRef"} type)
         (variant _ Ok (new Expr form (with type {name "cont/T"}) (variant Op Primitive "cont/new" (array/literal Expr value)))))
       ({head (Exit _)} (variant _ Ok value))
@@ -2535,9 +2538,11 @@
 (fn/private continuation-result [(scope Scope) (type signature/Type) (count i32/T) (bind bool/T)]
   (result/T signature/Type signature/Error)
   (let parts (get type args)
-    (if bind
-      (variant _ Ok (with type {args (array/init (- (array/length parts) count) (lambda [i] (array/get parts (+ i count))))}))
-      (signature/packed (get scope index) (array/get parts count)))))
+    (if (! bind) (signature/packed (get scope index) (array/get parts count))
+      ; A shorter continuation no longer has its original callback's declared signature.
+      (if (= count 0) (variant _ Ok type)
+        (variant _ Ok (with type {native-id (variant _ None) args
+          (array/init (- (array/length parts) count) (lambda [i] (array/get parts (+ i count))))}))))))
 
 (fn/private continuation-arity [(scope Scope) (items (array/T reader/Form)) (name text/T) (size i32/T)]
   (result/T unit/T signature/Error)

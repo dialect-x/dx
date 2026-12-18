@@ -154,7 +154,7 @@
 ; Only bare, parameterless aliases can forward without a substitution.
 ; Keep the active path for cycle diagnostics and index its members for constant-time checks.
 (fn/private forward [(ctx Context) (body reader/Form) (contract (option/T Contract))
-  (checked bool/T) (seen (set/T (pair/T text/T text/T))) (path (vector/T symbol/Definition))]
+  (checked bool/T) (cache bool/T) (seen (set/T (pair/T text/T text/T))) (path (vector/T symbol/Definition))]
   (result/T Type Error)
   (let/* [
     (index (get ctx index))
@@ -175,25 +175,29 @@
           (if (set/insert seen (symbol/result-key target)) ()
             (raise (error ctx body (text/format "cyclic type alias: "
               (cycle ctx target (get ctx aliases) (list/prepend (alias-name ctx target) (list/empty)))))))
-          (match (symbol/alias-value index target (get ctx display-owner) checked)
+          (match (if cache (symbol/alias-value index target (get ctx display-owner) checked) (variant _ None))
             ((Some value) (variant _ Ok value))
             (_ (forward (with ctx {item target aliases (list/prepend target (get ctx aliases))
-              public-interface (! (get target private))}) written contract checked seen path)))))
+              public-interface (! (get target private))}) written contract checked cache seen path)))))
       (_ (match contract
         ((Some resolve-body) (apply resolve-body ctx body))
         (_ (annotation ctx body)))))))
 
+; An alias inside a native signature can end in a reference to an active declaration.
+; Keep such local back-edges out of the cache of complete types.
 (fn/private closed-alias [(ctx Context) (body reader/Form) (contract (option/T Contract))]
   (result/T Type Error)
   (let/* [
     (checked (match contract ((Some _) true) (_ false)))
-    (_ (match (symbol/alias-value (get ctx index) (get ctx item) (get ctx display-owner) checked)
-      ((Some value) (return (variant _ Ok value)))
-      (_ ())))
+    (cache (! (list/any (get ctx aliases) native-alias)))
+    (_ (if cache
+      (match (symbol/alias-value (get ctx index) (get ctx item) (get ctx display-owner) checked)
+        ((Some value) (return (variant _ Ok value)))
+        (_ ())) ()))
     (seen ((set/create (pair/T text/T text/T))))
     (_ (list/for-each (get ctx aliases) (lambda [item] (do (set/insert seen (symbol/result-key item)) ()))))
     (path ((vector/create symbol/Definition)))
-    (value (try/result (forward ctx body contract checked seen path)))
+    (value (try/result (forward ctx body contract checked cache seen path)))
     (base (underlying value))]
     (do (vector/fold path () (lambda [_ item]
       (do
@@ -201,7 +205,7 @@
           (match (get (get item form) value)
             ((Group 40 (:array _ _ site)) (report (with ctx {:item}) site base))
             (_ ())) ())
-        (symbol/remember-alias (get ctx index) item (get ctx display-owner) checked value))))
+        (if cache (symbol/remember-alias (get ctx index) item (get ctx display-owner) checked value) ()))))
       (variant _ Ok value))))
 
 (fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
@@ -262,6 +266,13 @@
     (do (symbol/refer (get ctx index) (source ctx) token (get item source) (get item token))
       (variant _ Ok item))))
 
+; Inside a native signature each named callback denotes its declaration.
+; Its own slots are checked in the declaring namespace.
+(fn/private native-alias [(item symbol/Definition)] bool/T
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol (:or "fn/type" "fn/type/private"))} :rest)) true)
+    (_ false)))
+
 (fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
   (contract (option/T Contract))] (result/T Head Error)
   (let item (try/result (lookup-type ctx token name))
@@ -287,9 +298,13 @@
                           ((:array _ _ _ {value (Keyword "wasm/open")} extra :rest)
                             (raise (problem (get item source) extra "expected :wasm/parent Base after :wasm/open")))
                           (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open or :wasm/parent Base after FnRef signature"))))
-                        (match (try/result (expand ctx token item params args body contract))
-                          ((Alias _ value) (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))
-                          (_ (trap)))))
+                        (let value (if (list/any (get ctx aliases) native-alias)
+                          (make (get item source) (get item token) "FnRef" (variant _ Builtin) (array/literal Type))
+                          (let nested (with ctx {aliases (list/empty)})
+                            (match (try/result (expand nested token item params args body contract))
+                              ((Alias _ value) value)
+                              (_ (trap)))))
+                          (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))))
                     (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
@@ -300,7 +315,7 @@
 ; Reports whether a declared WasmGC type allows subtypes.
 (fn open-layout [(type Type)] bool/T
   (match (underlying type)
-    ((:or {head (Named item)} {native-id (Some item)})
+    ((:or {head (Named item)} {name "FnRef" native-id (Some item)})
       (match (get (get item form) value)
         ((Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest)) true)
         (_ false)))
@@ -738,6 +753,15 @@
     ((:or (Alias _ value) (Substitution value)) (underlying value))
     (_ type)))
 
+; Restores one layer of a named native signature before inspecting its slots.
+; A reference carries its declaration alone and a complete FnRef always has a result slot.
+(fn native-shape [(index symbol/T) (type Type)] (result/T Type Error)
+  (match type
+    ({name "FnRef" native-id (Some item) args (:array)}
+      (let ctx (context index item (get item owner))
+        (variant _ Ok (underlying (try/result (annotation ctx (get item token)))))))
+    (_ (variant _ Ok type))))
+
 ; An early exit supplies no value.
 ; It can appear where a value is expected but must never bind a type variable or determine a sibling.
 
@@ -814,8 +838,10 @@
 ; Callers use full type equality to resolve collisions.
 (fn type-key [(type Type)] i32/T
   (let base (underlying type)
-    (array/fold (get base args) (head-code base) (lambda [code arg]
-      (+ (* code 31) (head-code (underlying arg)))))))
+    (match (get base native-id)
+      ((Some item) (get (get item token) start))
+      (_ (array/fold (get base args) (head-code base) (lambda [code arg]
+        (+ (* code 31) (head-code (underlying arg)))))))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
 
@@ -846,13 +872,14 @@
   (and (= (array/length a) (array/length b)) (same-args a b 0)))
 
 ; Compares types across namespace aliases.
-; Expands both sides and compares their heads and arguments recursively.
+; A named native callback has no type arguments and its declaration fixes all slots.
 (fn same [(left Type) (right Type)] bool/T
   (let/* [
     (a (underlying left))
     (b (underlying right))]
     (or (ref/same a b)
-      (and (same-head a b) (same-types (get a args) (get b args))))))
+      (and (same-head a b)
+        (match (get a native-id) ((Some _) true) (_ (same-types (get a args) (get b args))))))))
 
 (fn/private flatten-results [(type Type) (slots (vector/T Type))] unit/T
   (match (underlying type)
@@ -1058,11 +1085,15 @@
               (effect-labels labels slots projections)
               (effect-labels labels rows bindings)) "])")))))))
 
+; A continuation built from a declared callback has its own heap type.
+(fn/private native-name [(type Type) (name text/T)] text/T
+  (if (text/= (get type name) "cont/T") (text/format "continuation of " name) name))
+
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.
 (fn render-type [(type Type)] text/T
   (match type
-    ({native-id (Some {token {value (Symbol name)}})} name)
+    ({native-id (Some {token {value (Symbol name)}})} (native-name type name))
     ({head (Builtin) name "[values]"}
       (text/format "[" (text/join (array/map (get type args) render-type) " ") "]"))
     ({head (:or (Alias _ value) (Substitution value))} (render-type value))
@@ -1072,7 +1103,7 @@
 ; Formats a type with the import names visible in the querying namespace.
 (fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
   (match type
-    ({native-id (Some item)} (symbol/display-name index owner item))
+    ({native-id (Some item)} (native-name type (symbol/display-name index owner item)))
     ({head (:or (Substitution value) (Alias _ value))} (render-in index owner value))
     (_
       (let/* [

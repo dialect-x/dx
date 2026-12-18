@@ -559,11 +559,16 @@ The [listener checks](tests/listener.mjs) drive the same state across independen
 [Base64 encoding](std/base64.dx) writes ASCII units into a fresh packed array and returns the finished text without copying.
 The [stream tests](tests/base64.test.dx) check that reusing the input buffer and encoding more chunks leave earlier results intact.
 
+[Named native callbacks](.claude/skills/dx/references/types.md#named-native-callbacks) can take or return themselves and other callbacks in the same cycle.
+The checker follows one layer of a declared signature at a time and still rejects cycles of plain aliases.
+[Generic record checks](verify/generic-records.mjs) distinguish imported callback declarations even when the argument occupies no storage.
+[Continuation tests](tests/commands/proposals.sh) bind a prefix of a named callback and return the shorter continuation across a function boundary.
+
 ## Next small milestone
 
-Reuse unchanged scope declarations between editor checks.
-Resolve imported implementations against the current dependencies after every change.
-Compare warm replies with fresh checks and measure the effect on body and header edits.
+Recover self-referential and mutually recursive native callback signatures in the Wasm reader.
+Preserve recursion group order, subtype constraints and nullability.
+Compare the recovered modules with independent Wasm providers and reject invalid sibling references.
 
 ## Implementation notes
 
