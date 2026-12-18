@@ -4737,6 +4737,23 @@
             (_ (raise (error scope token (if (= i count) "expected a name or '_' for the final handler binding"
               "expected a name, '_' or a payload pattern"))))))))))
 
+; The fresh continuation accepts the tag replies and returns the resumed computation's native results.
+; A handler may narrow those inputs or widen those outputs without changing their arity.
+(fn/private capture-type [(scope Scope) (inferred signature/Type) (written reader/Form)]
+  (result/T signature/Type signature/Error)
+  (let/* [
+    (ctx (get scope context))
+    (target (signature/underlying (try/result (signature/annotation ctx written))))]
+    (match target
+      ({head (Builtin) name "cont/T"}
+        (do
+          (try/result (record/check-native-slots ctx inferred target)
+            :map-error (lambda [_] (error scope written (text/format "cannot bind suspended continuation "
+              (signature/render-in (get scope index) (get scope owner) inferred) " as "
+              (signature/render-in (get scope index) (get scope owner) target)))))
+          (variant _ Ok target)))
+      (_ (raise (error scope written "expected a non-null continuation type for the handler"))))))
+
 (fn/private suspension [(scope Scope) (clause reader/Form) (output signature/Type) (result signature/Type)]
   (result/T Clause signature/Error)
   (match (get clause value)
@@ -4752,9 +4769,18 @@
         (replies (get tag replies))
         (count (array/length replies))
         (parts (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get replies i)))))
-        (rest (with (builtin scope clause "cont/T") {args parts}))
-        (names (try/result (handler-names scope site params ":on" (array/length (get tag payload)))))
-        (plan (try/result (handler-scope scope names (get tag payload) (variant _ Some rest))))
+        (inferred (with (builtin scope clause "cont/T") {args parts}))
+        (payload (get tag payload))
+        (last (array/length payload))
+        (names (try/result (handler-names scope site params ":on" last)))
+        (rest (match (get (array/get names last) value)
+          ((Group 40 (:array (:as {value (Symbol _)} name) written))
+            (do (array/set names last name)
+              (try/result (capture-type scope inferred written))))
+          ((Symbol _) inferred)
+          (_ (raise (error scope (array/get names last)
+            "expected a name, '_' or (name Type) for the captured continuation")))))
+        (plan (try/result (handler-scope scope names payload (variant _ Some rest))))
         (value (try/result (infer (get plan value) body (variant _ Some result))))]
         (do (try/result (require-type scope result value "suspension handler"))
           (variant _ Ok (variant _ Handle (new Suspension tag names rest (project-handler (get plan bindings) value)))))))

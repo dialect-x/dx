@@ -589,11 +589,14 @@ Both `dx select` and the [dX span tool](tools/select-span.dx) use this path.
 The reader still checks skipped files and preserves the context needed by shorthand fields.
 Repeated queries reuse their original documents and token indexes.
 
+A [suspension handler](.claude/skills/dx/references/wasm-interop.md#typing-a-captured-continuation) can now annotate its final binding with a non-null continuation type.
+The compiler checks the reply inputs and native results before using that type for the Wasm handler label.
+A bare name or `_` still infers the original type.
+
 ## Next small milestone
 
-Allow a handler to specify the type of its captured continuation in the final `:on` binder.
-Check that the continuation can accept the written inputs and supply the written results.
-Keep inference for bare binders and test both directions of the variance rules in Wasmtime.
+Recover resume handlers that branch to a compatible continuation type.
+Keep payload types independent of the captured continuation and preserve the existing output for exact signatures.
 
 ## Implementation notes
 
@@ -2771,7 +2774,8 @@ The [runtime requirements](.claude/skills/dx/references/commands.md#running-comm
 
 Suspension tags can carry a payload and return zero, one or several values.
 The standalone compiler supports `cont/suspend`, ordered `:on` handlers, `cont/resume-throw`, `cont/resume-throw-ref` and `cont/switch`.
-A captured continuation accepts the tag replies and retains the original computation's native result signature.
+A captured continuation accepts the tag replies and retains the original computation's native result signature by default.
+The final `:on` binding can specify a non-null continuation with narrower inputs or wider results using `(name Type)`.
 The standalone compiler can keep multiple results on the Wasm stack when an unguarded positional pattern binds or discards every result.
 This also works across labeled block exits and resume handlers.
 Only empty payloads can serve as switch tags.

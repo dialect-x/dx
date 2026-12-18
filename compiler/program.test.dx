@@ -3314,7 +3314,9 @@
         "3:30: argument 1 of 'c/resume-throw' expects i32/T, got i64/T")
       (bad "(c/resume-throw k s/request)" "3:21: an exception tag cannot have replies")
       (bad "(c/resume k (i64/literal \"0\") (:on s/failed [_ 42] 1))"
-        "3:50: expected a name or '_' for the final handler binding")
+        "3:50: expected a name, '_' or (name Type) for the captured continuation")
+      (bad "(c/resume k (i64/literal \"0\") (:on s/failed [_ (rest)] 1))"
+        "3:50: expected a name, '_' or (name Type) for the captured continuation")
       (bad "(c/resume k (i64/literal \"0\") (:on s/failed [n _] n) (:on s/failed [_ _] n))"
         "3:76: unbound name 'n'"))))
 
@@ -3351,6 +3353,24 @@
     "(cont/resume k (:on ask [n rest] n) 1)")
     (lambda [body] (! (result/is-ok (check (text/format
       "(tag ask [i32/T] i64/T) (fn f [(k (cont/T i32/T))] i32/T " body ")") ""))))))
+
+(test "typed suspension handlers can narrow tag replies and widen resumed results"
+  (let source (lambda [(reply text/T) (output text/T) (binding text/T)]
+    (text/format "(tag ask [i32/T] " reply ")\n"
+      "(fn run [(job (cont/T " output "))] unit/T\n"
+      "  (do (cont/resume job (:on ask [n (" binding ")] (trap))) ()))"))
+    (and
+      (result/is-ok (check (source "non-null-funcref" "(FnRef i32/T)" "_ (cont/T (FnRef i32/T) non-null-funcref)") ""))
+      (program-error (source "(FnRef i32/T)" "i32/T" "k (cont/T non-null-funcref i32/T)")
+        "3:39: cannot bind suspended continuation (cont/T (FnRef i32/T) i32/T) as (cont/T non-null-funcref i32/T)")
+      (program-error (source "i32/T" "non-null-funcref" "k (cont/T i32/T (FnRef i32/T))")
+        "3:39: cannot bind suspended continuation (cont/T i32/T non-null-funcref) as (cont/T i32/T (FnRef i32/T))")
+      (program-error (source "i32/T" "[]" "k (cont/T i32/T)")
+        "3:39: cannot bind suspended continuation (cont/T i32/T []) as (cont/T i32/T)")
+      (program-error (source "i32/T" "i32/T" "n (cont/T i32/T i32/T)") "3:37: duplicate binding 'n'")
+      (array/all (array/literal _ "contref/T" "nocont/T" "(FnRef i32/T i32/T)" "(Nullable (cont/T i32/T i32/T))")
+        (lambda [type] (program-error (source "i32/T" "i32/T" (text/format "k " type))
+          "3:39: expected a non-null continuation type for the handler"))))))
 
 (test "a switch requires an empty tag payload and matching native continuation results"
   (array/all (array/literal text/T

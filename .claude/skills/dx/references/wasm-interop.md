@@ -334,7 +334,7 @@ A resume can end with one or more `(:on tag [payload ... rest] body)` clauses.
 The first matching clause runs.
 Its binders receive the payload in declaration order followed by the suspended continuation.
 In the self-hosted compiler, each payload position accepts a [handler pattern](#handler-patterns).
-The final continuation position takes a name or `_`.
+The final continuation position takes a name, `_` or a [typed binding](#typing-a-captured-continuation).
 Use `_` to discard a binding.
 
 ```dx
@@ -353,6 +353,29 @@ Its body must produce the resumed computation’s result type or exit.
 A normal return skips the clause.
 Unmatched tags pass to an enclosing resume handler.
 Resuming the captured continuation installs any handlers specified on that new resume.
+
+### Typing a captured continuation
+
+A bare name infers the tag replies as inputs and the resumed computation’s native results as outputs.
+Use `(name Type)` to require a non-null continuation with a compatible signature.
+An annotation can narrow the reply types or widen the result types while retaining every slot.
+This also applies to `(_ Type)` when discarding the continuation.
+
+```dx
+(tag request [] non-null-funcref)
+(fn/private answer [] i32/T 42)
+(fn/private work [] i32/T
+  (apply (ref/cast (FnRef i32/T) (cont/suspend request))))
+
+(fn run [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on request [(rest (cont/T (FnRef i32/T) i32/T))]
+      (cont/resume rest (ref/func answer)))))
+```
+
+Here the tag accepts any non-null function reference.
+The handler can resume `rest` only with a callback that takes no arguments and returns an i32.
+The callback returns 42 when `work` invokes it.
 
 ### Replying to a suspension
 

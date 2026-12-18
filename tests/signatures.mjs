@@ -3762,6 +3762,26 @@ function checkContinuations() {
 (fn f [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on event [value _] (return value))))`)
+  // The handler receives a non-null continuation whose argument is narrower than the tag reply.
+  run(`(tag ask [] non-null-funcref)
+(global (mut seen) i32/T 0)
+(type/alias Back (cont/T (FnRef []) []))
+(fn/private put [] unit/T (global/set seen 42))
+(fn/private work [] unit/T (apply (ref/cast (FnRef []) (cont/suspend ask))))
+(fn/private capture [] Back
+  (do
+    (cont/resume (cont/new (ref/values work))
+      (:on ask [(rest Back)] (return rest)))
+    (trap)))
+(fn f [] i32/T
+  (do (cont/resume (capture) (ref/values put)) (global/get seen)))`)
+  run(`(tag ask [] non-null-funcref)
+(fn/private answer [] i32/T 42)
+(fn/private work [] (FnRef i32/T) (ref/cast (FnRef i32/T) (cont/suspend ask)))
+(fn f [] i32/T
+  (apply (cont/resume (cont/new (ref/func work))
+    (:on ask [(k (cont/T (FnRef i32/T) non-null-funcref))]
+      (ref/cast (FnRef i32/T) (cont/resume k (ref/func answer)))))))`)
   run(`(global (mut n) i32/T 0)
 (tag event [i32/T])
 (fn/private work [] unit/T (cont/suspend event 42))

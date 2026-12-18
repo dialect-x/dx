@@ -1243,6 +1243,16 @@
       (at code 6 24 "sample.dx:6:19")
       (at code 6 24 "i32/T" false))))
 
+(test "a typed suspension binder resolves the name and its annotation independently"
+  (let code (text/format
+    "(tag ask [] non-null-funcref)\n"
+    "(type/alias Back (cont/T (FnRef []) []))\n"
+    "(fn f [(job (cont/T []))] Back\n"
+    "  (do\n    (cont/resume job\n      (:on ask [(rest Back)] (return rest)))\n    (trap)))")
+    (and (at code 6 18 "(cont/T (FnRef []) [])" false)
+      (at code 6 23 "sample.dx:2:13")
+      (at code 6 38 "sample.dx:6:18"))))
+
 (test "direct and explicit applications preserve every local callback reference"
   (let code "(fn run [(f (-> i32/T i32/T))] i32/T\n  (f (apply f (f 1))))"
     (and (at code 2 4 "sample.dx:1:11")
