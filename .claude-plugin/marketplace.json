@@ -1,0 +1,14 @@
+{
+  "name": "dialect-x",
+  "description": "Skills for building and testing projects in dX.",
+  "owner": {
+    "name": "Dialect X"
+  },
+  "plugins": [
+    {
+      "name": "dx-language",
+      "source": "./plugins/dx-language",
+      "description": "Write dX scripts and libraries, preview structural edits and run focused tests."
+    }
+  ]
+}

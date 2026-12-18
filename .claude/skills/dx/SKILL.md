@@ -5,6 +5,10 @@ description: Write, test, run and debug dX programs, scripts and standard-librar
 
 # Writing dX
 
+For scripts and libraries, start with the [portable dX skill](../../../plugins/dx-language/skills/dx/SKILL.md).
+It covers the installed CLI, extracting a module from a test and previewing edits.
+Use `./dx` in this checkout for the development commands below.
+
 Start with the source being changed and one similar use in `std/`, `app/` or `tests/`.
 Choose one reference below and search its headings for the relevant operation.
 For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).

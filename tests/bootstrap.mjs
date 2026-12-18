@@ -54,7 +54,10 @@ async function verify() {
   mkdirSync(bin)
   mkdirSync(cwd)
   // Copy source inputs only, including local edits for pre-commit verification.
-  const files = ['dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'README.md']
+  const files = [
+    'dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'README.md',
+    '.claude-plugin/marketplace.json', 'plugins/dx-language/plugin.json', 'plugins/dx-language/skills/dx/SKILL.md',
+  ]
   for (const path of [...files, 'tools', 'compiler', 'std', 'pkg', 'app', 'tests', ...(includeNative ? ['verify', 'bench', 'wit', 'host'] : []), guides]) {
     const options = {
       recursive: true, errorOnExist: true, force: false,

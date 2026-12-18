@@ -21,6 +21,7 @@ Pipe `dx help --sexp std/array` into `dx select --forms '(form fn)' -` to list p
 Use `dx help run` for command options.
 Run `dx upgrade` to update the compiler, launcher and standard library together.
 [Review the installer](install.sh) or [install manually](#use-dx-outside-the-checkout).
+For coding agents, [install the optional dX skill](#install-the-dx-skill).
 
 ## Why dX
 
@@ -1220,6 +1221,20 @@ The installer and updater download the archive and its SHA-256 checksum from the
 They check the archive and compile a small example before switching the launcher.
 Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
 Source checkouts and manually unpacked bundles are managed separately.
+
+#### Install the dX skill
+
+The [dX skill](plugins/dx-language/skills/dx/SKILL.md) teaches a coding agent how to find library functions, preview structural edits and test changes in your project.
+It uses the dX command installed [above](#quick-install).
+Choose your client and run both commands in its row.
+
+| Client | Add the marketplace | Install the language plugin |
+| --- | --- | --- |
+| Codex | `codex plugin marketplace add dialect-x/dx` | `codex plugin add dx-language@dialect-x` |
+| Claude Code | `claude plugin marketplace add dialect-x/dx` | `claude plugin install dx-language@dialect-x` |
+| GitHub Copilot CLI | `copilot plugin marketplace add dialect-x/dx` | `copilot plugin install dx-language@dialect-x` |
+
+Contributors working in this checkout can use the [dX](.claude/skills/dx/SKILL.md) and [compiler](.claude/skills/dx-compiler/SKILL.md) project skills without installing the plugin.
 
 #### Manual installation
 

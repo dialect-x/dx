@@ -167,11 +167,20 @@ try {
   assert.equal(invalidInput.stdout, '')
   assert.match(invalidInput.stderr, /cannot read UTF-8/)
 
+  // Follow the public catalog to the example a plugin user receives.
+  const marketplace = JSON.parse(readFileSync(join(repo, '.claude-plugin/marketplace.json'), 'utf8'))
+  assert.equal(marketplace.name, 'dialect-x')
+  const language = marketplace.plugins.find(plugin => plugin.name === 'dx-language')
+  assert.equal(language?.source, './plugins/dx-language')
+  const plugin = join(repo, language.source)
+  assert.equal(JSON.parse(readFileSync(join(plugin, 'plugin.json'), 'utf8')).name, language.name)
+
   const guides = join(repo, '.claude/skills/dx/references')
-  const docs = run(0, join(repo, 'tests/comment.test.dx'), join(repo, 'README.md'),
+  const docs = run(0, join(repo, 'tests/comment.test.dx'), join(repo, 'README.md'), join(plugin, 'skills/dx/SKILL.md'),
     ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name)))
   assert.match(docs.stdout, /comment\.test\.dx · /)
   assert.match(docs.stdout, /README\.md · /)
+  assert.match(docs.stdout, /SKILL\.md · two rounds score six/)
   assert.match(docs.stdout, /standard-library\.md · /)
 } finally {
   rmSync(cache(0, join(cwd, 'consumer/location.test.dx')), {force: true})
