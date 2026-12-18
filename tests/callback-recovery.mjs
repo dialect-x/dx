@@ -13,9 +13,10 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSiblingBoundaries(compile, assemble, recover, recoverAll)
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
+  checkFunctionCycles(compile, assemble, recover, recoverAll)
   checkGroupSubtypes(compile, assemble, recover, recoverAll)
   checkGroupVariance(compile, assemble, recover, recoverAll)
-  checkGroupParents(assemble, recover)
+  checkGroupParents(compile, assemble, recover)
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
   checkSubtypeTables(compile, assemble, recover, recoverAll)
   checkSubtypeGlobals(compile, assemble, recover, recoverAll)
@@ -158,16 +159,52 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
     }
   }
 
-  for (const extra of [
-    '(rec (type $open (sub (func))) (type (array i32))) (type $root (sub (struct))) (type $data (sub final $root (struct (field (ref null $open))))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
-    '(type $outer (func (result (ref $outer))))',
-    '(rec (type $outer (func (result (ref $cycle)))) (type $cycle (func (result (ref $outer)))))',
+  const mixed = assemble(`(module ${types}
+    (rec (type $open (sub (func))) (type (array i32)))
+    (type $root (sub (struct)))
+    (type $data (sub final $root (struct (field (ref null $open)))))
+    (type $mid (func (param (ref $data))))
+    (type $outer (func (param (ref $mid))))
+    (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
+  assert.ok(WebAssembly.validate(mixed))
+  assert.equal(recover(mixed, 'run'), 'signature')
+}
+
+function checkFunctionCycles(compile, assemble, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  for (const [types, next] of [
+    ['(type $left (func (result (ref $left))))', 'left'],
+    ['(rec (type $left (func (result (ref $right)))) (type $right (func (result (ref $left)))))', 'right'],
   ]) {
-    const raw = assemble(`(module ${types} ${extra}
-      (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
-    assert.equal(WebAssembly.validate(raw), true)
-    assert.equal(recover(raw, 'run'), 'signature')
+    const raw = assemble(`(module ${types} ${types.replaceAll('$', '$peer-')}
+      (func $left (export "left") (type $left) ref.func $${next})
+      ${next === 'left' ? '' : '(func $right (export "right") (type $peer-right) ref.func $left)'}
+      (table 1 funcref) (elem (i32.const 0) func $left)
+      (func (export "run") (param (ref $left)) (result (ref $${next})) local.get 0 return_call_ref $peer-left)
+      (func (export "slot") (result (ref $${next})) i32.const 0 call_indirect (type $peer-left)))`)
+    const provider = load(raw)
+    const source = recoverAll(raw)
+    assert.equal(source.match(/\(fn\/type /g)?.length, next === 'left' ? 1 : 2)
+    const rebuilt = compile(source)
+    for (const bytes of [raw, rebuilt, compile(recoverAll(rebuilt))]) {
+      const api = load(bytes)
+      assert.equal(api.left()(), api.left)
+      assert.equal(api.slot(), api[next])
+      for (const {run} of [api, load(compile(recover(bytes, 'run')))]) {
+        assert.equal(run(provider.left), provider[next])
+        if (next === 'right') assert.throws(() => run(provider.right), TypeError)
+      }
+    }
   }
+
+  // An anonymous wrapper must preserve the same identity checks as its named result.
+  const hidden = assemble(`(module
+    (type $data (struct (field i32)))
+    (type $inner (func (param (ref $data)) (result (ref null $inner))))
+    (type $outer (func (result (ref null $inner))))
+    (func (export "run") (param funcref) (result i32) local.get 0 ref.test (ref $outer)))`)
+  assert.ok(WebAssembly.validate(hidden))
+  assert.equal(recover(hidden, 'run'), 'invalid')
 }
 
 function checkSubtypeBoundaries(compile, assemble, recover, recoverAll) {
@@ -608,6 +645,12 @@ function checkGroupLimits(assemble, recover) {
     assert.equal(recover(nested(16, reverse), 'run').match(/\(wasm\/rec /g)?.length, 16)
     assert.equal(recover(nested(17, reverse), 'run'), 'depth 16')
   }
+  // A back edge closes the current path without expanding its first member again.
+  const ring = n => assemble(`(module (rec ${Array.from({length: n}, (_, i) =>
+    `(type (func (result (ref ${(i + 1) % n}))))`).join(' ')})
+    (func (export "run") (type 0) unreachable))`)
+  assert.equal(recover(ring(16), 'run').match(/\(fn\/type /g)?.length, 16)
+  assert.equal(recover(ring(17), 'run'), 'depth 16')
   // Each reference costs 510 parameters and two function declarations.
   const wide = count => assemble(`(module
     (rec (type $wide (func (param ${'i32 '.repeat(510)}))) (type (func)))
@@ -731,10 +774,15 @@ function checkFunctionGroups(compile, assemble, recover, recoverAll) {
   const providers = [load(provider), load(compile(whole)), selected, load(compile(merged))]
   // Selecting a supported member must still validate every sibling.
   for (const sibling of ['(sub (func (param (ref null 2))))', '(func (result (ref 2)))', '(struct)']) {
-    const unsupported = assemble(`(module (rec (type $first (func)) (type (func)) (type ${sibling}))
+    const original = assemble(`(module (rec (type $first (func)) (type (func)) (type ${sibling}))
       (func (export "first") (type $first)))`)
-    assert.ok(WebAssembly.validate(unsupported))
-    assert.equal(recover(unsupported, 'first'), 'signature')
+    assert.ok(WebAssembly.validate(original))
+    const selected = recover(original, 'first')
+    if (sibling === '(struct)') assert.equal(selected, 'signature')
+    else {
+      assert.equal(selected.match(/\(fn\/type /g)?.length, 3)
+      assert.ok(WebAssembly.validate(compile(selected)))
+    }
   }
   for (const [bytes, complete] of [[client, true], [compile(recoverAll(client)), true], [compile(recover(client, 'sum')), false]]) {
     const module = new WebAssembly.Module(bytes)
@@ -873,7 +921,7 @@ function checkGroupVariance(compile, assemble, recover, recoverAll) {
   }
 }
 
-function checkGroupParents(assemble, recover) {
+function checkGroupParents(compile, assemble, recover) {
   const typed = types => assemble(`(module (rec ${types}) (func (export "run") (type 0) unreachable))`)
   for (const types of [
     '(type (func)) (type (sub final 0 (func)))',
@@ -884,6 +932,7 @@ function checkGroupParents(assemble, recover) {
     '(type (sub (func))) (type (sub final 0 (func))) ' +
       '(type (sub (func (result (ref 0))))) (type (sub final 2 (func (result (ref null 1)))))',
     '(type (sub (func))) (type (sub final 65535 (func)))',
+    '(type (sub (func (param (ref null 0))))) (type (sub final 0 (func (param (ref null 1)))))',
     '(type (sub (func (param anyref)))) (type (sub final 0 (func (param eqref))))',
     '(type (sub (func (result eqref)))) (type (sub final 0 (func (result anyref))))',
   ]) {
@@ -899,7 +948,7 @@ function checkGroupParents(assemble, recover) {
   // A valid Wasm signature can close a cycle through its child's parent edge.
   const cycle = typed('(type (sub (func (param (ref 1))))) (type (sub final 0 (func (param funcref))))')
   assert.ok(WebAssembly.validate(cycle))
-  assert.equal(recover(cycle, 'run'), 'signature')
+  assert.ok(WebAssembly.validate(compile(recover(cycle, 'run'))))
 
   // A child inherits identity requirements even from a sibling of its parent.
   const hidden = `(type $record (struct (field i32)))

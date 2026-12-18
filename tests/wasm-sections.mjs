@@ -4465,11 +4465,19 @@ export function checkFunctionInterface(compile, work) {
       const m = new WebAssembly.Instance(new WebAssembly.Module(input)).exports
       assert.equal(new WebAssembly.Instance(probe, {m}).exports.probe(), 42)
     }
+    // A separate type declaration keeps the assembler from reusing the recursive signature.
     const recursive = assemble(`(module
       (type $f (func (param (ref null $f)) (result i32)))
-      (func (export "run") (param (ref $f)) (result i32) i32.const 0))`)
-    assert.equal(WebAssembly.validate(recursive), true)
-    assert.equal(recover(recursive, 'run'), 'signature')
+      (type $plain (func (param (ref null $f)) (result i32)))
+      (func (export "step") (type $f) local.get 0 ref.is_null)
+      (func (export "outside") (type $plain) i32.const 42)
+      (func (export "run") (param (ref $f)) (result i32) ref.null $f local.get 0 call_ref $f))`)
+    const provider = new WebAssembly.Instance(new WebAssembly.Module(recursive)).exports
+    for (const bytes of [recursive, compile(recover(recursive, 'run'))]) {
+      const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(run(provider.step), 1)
+      assert.throws(() => run(provider.outside), TypeError)
+    }
     for (const operand of ['ref.null struct', 'i32.const 1 ref.i31']) {
       const bad = assemble(`(module
         (type $f (func (param (ref struct)) (result i32)))
@@ -7377,9 +7385,15 @@ export function checkFunctionInterface(compile, work) {
   // Three i32 results are valid, but run must leave only one on its stack.
   const triple = section(1, [2, 96, 0, 3, 127, 127, 127, 96, 0, 1, 127])
   assert.equal(recover(callModule([16, 1], triple), 'run'), 'wrong result count')
-  for (const unsupported of [[96, 1, 99, 0, 1, 127], [96, 0, 1, 99, 0], [96, 0, 3, 127, 99, 0, 127]]) {
-    const types = section(1, [2, ...unsupported, 96, 0, 1, 127])
-    assert.equal(recover(callModule([16, 1], types), 'run'), 'unsupported call')
+  // An unknown type still fails before the caller's operand and result checks.
+  for (const [signature, error] of [
+    [i => [96, 1, 99, i, 1, 127], 'missing operand'],
+    [i => [96, 0, 1, 99, i], 'invalid'],
+    [i => [96, 0, 3, 127, 99, i, 127], 'wrong result count'],
+  ]) {
+    const call = i => callModule([16, 1], section(1, [2, ...signature(i), 96, 0, 1, 127]))
+    assert.equal(recover(call(0), 'run'), error)
+    assert.equal(recover(call(2), 'run'), 'unsupported call')
   }
   // The host can write the cell during the call.
   // Preserve the earlier read.

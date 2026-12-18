@@ -564,11 +564,15 @@ The checker follows one layer of a declared signature at a time and still reject
 [Generic record checks](verify/generic-records.mjs) distinguish imported callback declarations even when the argument occupies no storage.
 [Continuation tests](tests/commands/proposals.sh) bind a prefix of a named callback and return the shorter continuation across a function boundary.
 
+[Callback recovery](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types) now names recursive function signatures and retains each sibling's position in the recursion group.
+A [recursive singleton](tests/wasm-recovery.test.dx) stays distinct from a separate callback with the same visible slots.
+The [linking tests](tests/callback-recovery.mjs) also cover recursive result references through a table and reject hidden record types at dynamic casts.
+
 ## Next small milestone
 
-Recover self-referential and mutually recursive native callback signatures in the Wasm reader.
-Preserve recursion group order, subtype constraints and nullability.
-Compare the recovered modules with independent Wasm providers and reject invalid sibling references.
+Recover open and derived native callbacks grouped with a companion record.
+Preserve the record's contribution to type identity even when only its callback is exported.
+Check inherited fields, equivalent parent groups and cross-module calls.
 
 ## Implementation notes
 

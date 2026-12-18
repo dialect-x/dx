@@ -600,7 +600,7 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 
 ### Groups of function types
 
-The reader preserves an ordered group of function types with one `fn/type` declaration per slot and a single `wasm/rec`.
+The reader preserves an ordered group of function types with one `fn/type` declaration per slot and a single `wasm/rec` for groups with multiple members.
 Selecting one function retains all the type declarations in its group.
 An unsupported sibling makes recovery fail even when the selected function has a simple signature.
 A member can take or return a function from an earlier group or from any position in its own group.
@@ -630,8 +630,11 @@ Here the parent takes a later sibling and the child accepts any non-null functio
     (= (apply use (ref/func read)) 42)))
 ```
 
-Recovery rejects cycles through callback signatures or parent links.
-Both kinds of edges count toward the callback depth and size limits.
+A callback can take or return itself directly or through other callbacks in the group.
+A reference back to an active signature closes that path without expanding the signature again.
+A [recursive singleton](../../../../tests/wasm-recovery.test.dx) has its own declaration even when a separate function has the same visible parameter and result slots.
+Parent indices must still decrease at every step.
+The callback depth and size limits include both signature expansion and parent checks.
 Each use of a cached group counts its full expansion size and adds its nesting depth to the surrounding signature.
 For imports, indirect calls and dynamic casts to named callbacks, the reader checks every sibling and inherited signature for types that require a package identity.
 
