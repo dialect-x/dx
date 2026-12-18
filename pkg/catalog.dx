@@ -10,22 +10,30 @@
 (import std/comment)
 (import std/json)
 (import std/text)
+(import std/vector)
 
 ; Stores source and output text at separate times during a query.
 (memory scratch 1)
 ; Shares the scratch buffer with the help command.
 (export "memory" (memory scratch))
 
-(fn/private input [(size i32/T)] text/T
-  (let units (array/init size (lambda [i] (memory/load-u16 scratch (* i 2))))
+(fn/private input [(size i32/T) (base i32/T :default 0)] text/T
+  (let units (array/init size (lambda [i] (memory/load-u16 scratch (* (+ base i) 2))))
     (text/from-code-units units 0 size)))
 
-; Lists closed fences with their original line numbers and body ranges.
-(fn code-blocks [(size i32/T)] text/T
-  (let blocks (array/map (markdown/code-blocks (input size)) (lambda [block]
-    (text/format "{\"line\":" (get block line) ",\"language\":" (json/quote (get block language))
-      ",\"start\":" (get block start) ",\"end\":" (get block end) "}")))
-    (text/format "[" (text/join blocks ",") "]")))
+; Formats the documentation fragments and returns empty text if the source was unchanged.
+(fn format-examples [(size i32/T)] text/T
+  (let source (input size)
+    (let edited (markdown/format-examples source)
+      (if (ref/same edited source) "" edited))))
+
+; Reports the fence number, opening line and UTF-16 body range for each matching dX example.
+(fn examples [(size i32/T) (count i32/T)] text/T
+  (let out ((vector/create text/T))
+    (do
+      (markdown/for-each-example (input size) (input count size) (lambda [index block]
+        (vector/push out (text/format "[" index "," (get block line) "," (get block start) "," (get block end) "]"))))
+      (text/format "[" (text/join (array/of-vector out) ",") "]"))))
 
 ; Returns the test module with its examples exposed or empty text if there are none.
 (fn example-source [(size i32/T)] text/T

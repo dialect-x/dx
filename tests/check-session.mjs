@@ -2762,12 +2762,10 @@ async function checkAnnotations() {
     const source = readFileSync(guide, 'utf8')
     let checked = 0
     const reader = catalogReader(options.compiler ?? localCompiler())
-    for (const block of reader.codeBlocks(source)) {
-      const example = source.slice(block.start, block.end)
-      if (block.language !== 'dx' || !example.includes(':effects [')) continue
-      writeFileSync(file, example)
+    for (const [, line, start, end] of reader.examples(source, ':effects [')) {
+      writeFileSync(file, source.slice(start, end))
       const reply = await request()
-      assert.equal(reply.ok, true, `language.md:${block.line}: ${reply.diagnostic}`)
+      assert.equal(reply.ok, true, `language.md:${line}: ${reply.diagnostic}`)
       checked++
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')

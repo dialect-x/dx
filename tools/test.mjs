@@ -129,32 +129,6 @@ function comparison(exports) {
 let selected = 0
 let failed = 0
 let errors = 0
-let documentation
-function* entries(file) {
-  if (!/\.md$/i.test(file)) {
-    const input = file.endsWith('.dx') && readFile(file)
-    if (!input || !input.includes('@example')) {
-      yield undefined
-      return
-    }
-    documentation ??= catalogReader(standalone.compiler)
-    const source = documentation.exampleSource(input)
-    yield source === undefined ? undefined : {index: 0, source}
-    return
-  }
-  const source = readFile(file)
-  documentation ??= catalogReader(standalone.compiler)
-  let index = 0
-  for (const block of documentation.codeBlocks(source)) {
-    if (block.language !== 'dx') continue
-    const body = source.slice(block.start, block.end)
-    index++
-    if (!body.includes('test')) continue
-    // Preserve diagnostic and test body locations without temporary files.
-    yield {index, source: '\n'.repeat(block.line) + body}
-  }
-}
-
 const matchesFilter = ([name]) => name.includes(filter)
 
 async function run(file, {module, tests}) {
@@ -200,9 +174,21 @@ async function run(file, {module, tests}) {
 }
 
 function* suites() {
+  let reader
+  const documentation = () => reader ??= catalogReader(standalone.compiler)
   for (const file of files.values()) {
     try {
-      for (const block of entries(file)) yield {file, block}
+      if (/\.md$/i.test(file)) {
+        const source = readFile(file)
+        for (const [index, line, start, end] of documentation().examples(source, 'test')) {
+          // Preserve diagnostic and test body locations without temporary files.
+          yield {file, block: {index, source: '\n'.repeat(line) + source.slice(start, end)}}
+        }
+      } else {
+        const source = file.endsWith('.dx') ? readFile(file) : undefined
+        const example = source?.includes('@example') && documentation().exampleSource(source)
+        yield example ? {file, block: {index: 0, source: example}} : {file}
+      }
     } catch (error) {
       yield {file, error: error.message}
     }

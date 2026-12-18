@@ -36,6 +36,15 @@ try {
     assert.equal(checked.stdout, '')
     assert.equal(checked.stderr, input === output ? '' : '<stdin>\n')
   }
+  const guide = join(cwd, 'guide.MD')
+  const markdown = '📄\r\n~~~lisp\r\n(f\r\nx)\r\n~~~\n~~~dx\n(g\nx)\n~~~\n~~~js\n(h\nx)\n~~~'
+  writeFileSync(guide, markdown, {flag: 'wx'})
+  const rejected = spawnSync(dx, ['fmt', 'guide.MD', 'bad input.dx'], {cwd, encoding: 'utf8'})
+  assert.equal(rejected.status, 1)
+  assert.equal(readFileSync(guide, 'utf8'), markdown)
+  const formatted = spawnSync(dx, ['fmt', 'guide.MD'], {cwd, encoding: 'utf8'})
+  assert.equal(formatted.status, 0, formatted.stderr)
+  assert.equal(readFileSync(guide, 'utf8'), markdown.replace(/([fg]\r?\n)x/g, '$1  x'))
   const broken = pipe(']')
   assert.equal(broken.status, 1)
   assert.equal(broken.stdout, '')

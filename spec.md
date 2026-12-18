@@ -114,6 +114,7 @@ The [overlay tests](tests/check-session.mjs) compare local and standard definiti
 
 The formatter and test runner share the [dX documentation reader](pkg/documentation/README.md) for closed Markdown fences and marked source examples.
 The checkout caches this reader and the distribution includes it in `lib/catalog.wasm`.
+It formats closed `dx` and `lisp` fragments in place and numbers closed `dx` examples before filtering by content.
 The [compiler inventory](tests/fixtures/function-name.dx) uses `std/comment` to collect top-level function names independently of the checked graph.
 The [signature checks](tests/signatures.mjs) compare those names in source order with the compiler’s own declarations.
 
@@ -867,10 +868,10 @@ For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting) through the cached Wasm editing module.
 They compile the module with `lib/dx.wasm` by default or accept `--compiler FILE.wasm`.
-File handling and Markdown fence selection remain in the host.
+The host reads and writes files while the dX documentation reader selects and formats Markdown fences.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
-`dx fmt` shares one Wasm instance across all supplied paths and checks every input before writing changes.
+`dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
 
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.

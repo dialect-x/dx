@@ -1490,6 +1490,7 @@ async function checkCommands() {
   invoke(['fmt', '--check', ...formatPaths], {selected: missing})
   const guide = ['🪶', '~~~dx', '(test "bundle"', 'true)', '~~~'].join('\r\n')
   write('guide.md', guide)
+  assert.match(invoke(['fmt', '--compiler', missing, 'guide.md'], {status: 1}), /ENOENT/)
   invoke(['fmt', 'guide.md'], {selected: missing})
   assert.equal(readFileSync(join(app, 'guide.md'), 'utf8'), guide.replace('true)', '  true)'))
   write('guide.dx', '; @example\n; ~~~dx\n; (test "doc" (valid))\n; ~~~\n(fn valid [] bool/T true)')

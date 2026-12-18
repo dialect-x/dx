@@ -6,31 +6,32 @@
 (import std/array)
 (import std/ascii)
 (import std/bool)
-(import std/line-index)
+(import std/formatter)
 (import std/map)
 (import std/option)
+(import std/reader)
 (import std/text)
 (import std/vector)
 
 ; Identifies a prose line or a fenced block with its opening line, optional closing line and language.
 (enum Part (Prose i32/T text/T) (Fence i32/T (option/T i32/T) text/T))
 
-(struct/private Marker [(symbol i32/T) (size i32/T) (info text/T)])
+(struct/private Marker [(symbol i32/T) (size i32/T) (indent i32/T) (info text/T)])
 
 (fn/private run [(s text/T) (i i32/T) (symbol i32/T)] i32/T
   (if (and (< i (text/code-unit-length s)) (= symbol (text/code-unit-at s i)))
     (run s (+ i 1) symbol) i))
 
-(fn/private marker [(s text/T)] (option/T Marker)
+(fn/private marker [(s text/T) (start i32/T) (end i32/T)] (option/T Marker)
   (let/* [
-    (first (run s 0 32))
-    (length (text/code-unit-length s))]
-    (if (or (> first 3) (= first length)) (variant _ None)
+    (first (run s start 32))
+    (indent (- first start))]
+    (if (or (> indent 3) (= first end)) (variant _ None)
       (let symbol (text/code-unit-at s first)
         (if (or (= symbol 96) (= symbol 126))
-          (let end (run s first symbol)
-            (if (< (- end first) 3) (variant _ None)
-              (variant _ Some (new Marker symbol (- end first) (text/slice s end length)))))
+          (let after (run s first symbol)
+            (if (< (- after first) 3) (variant _ None)
+              (variant _ Some (new Marker symbol (- after first) indent (text/slice-code-units s after end)))))
           (variant _ None))))))
 
 ; Fence info accepts Unicode separators and a byte order mark in addition to ASCII whitespace.
@@ -47,71 +48,118 @@
   (let/* [
     (info (get open info))
     (start (boundary info 0 true info-space))]
-    (text/slice info start (boundary info start false info-space))))
+    (text/slice-code-units info start (boundary info start false info-space))))
 
 (fn/private closes [(open Marker) (candidate Marker)] bool/T
   (and (= (get open symbol) (get candidate symbol))
     (>= (get candidate size) (get open size))
     (= (boundary (get candidate info) 0 true info-space) (text/code-unit-length (get candidate info)))))
 
-(fn/private scan [(lines (array/T text/T)) (i i32/T) (opening i32/T)
-  (active (option/T Marker)) (out (vector/T Part))] unit/T
-  (if (= i (array/length lines))
-    (match active
-      ((Some open) (vector/push out (variant _ Fence opening (variant _ None) (language open))))
-      (_ ()))
+; Both bounds are line starts or the end of the document.
+; Pass the body range and the position after its CR, LF or CRLF terminator without copying lines.
+(fn/private visit-lines [(s text/T) (start i32/T) (limit i32/T) (visit (-> i32/T i32/T i32/T unit/T))] unit/T
+  (if (= start limit) ()
     (let/* [
-      (line (array/get lines i))
-      (next (+ i 1))
-      (candidate (marker line))]
-      (match active
-        ((Some open)
-          (match candidate
-            ((Some close) :when (closes open close)
-              (do
-                (vector/push out (variant _ Fence opening (variant _ Some next) (language open)))
-                (scan lines next 0 (variant _ None) out)))
-            (_ (scan lines next opening active out))))
-        ((None)
-          (match candidate
-            ((Some m) :when (or (= (get m symbol) 126) (! (text/contains (get m info) "`")))
-              (scan lines next next candidate out))
-            (_ (do
-              (vector/push out (variant _ Prose next line))
-              (scan lines next 0 active out)))))))))
+      (end (reader/comment-end s start))
+      (next (if (= end limit) end
+        (if (and (= (text/code-unit-at s end) 13) (< (+ end 1) limit) (= (text/code-unit-at s (+ end 1)) 10))
+          (+ end 2) (+ end 1))))]
+      (do
+        (visit start end next)
+        (visit-lines s next limit visit)))))
 
-(fn/private read-parts [(lines (array/T text/T))] (array/T Part)
-  (let out ((vector/create Part))
+(struct/private Opening [(marker Marker) (line i32/T) (start i32/T)])
+(struct/private Cursor [(mut line i32/T) (mut active (option/T Opening))])
+
+; Keep offsets until a consumer actually needs the original body or prose.
+(fn/private scan [(source text/T) (plain (-> i32/T i32/T i32/T unit/T))
+  (fence (-> Opening (option/T i32/T) i32/T unit/T))] unit/T
+  (let cursor (new Cursor 0 (variant _ None))
     (do
-      (scan lines 0 0 (variant _ None) out)
-      (array/of-vector out))))
+      (visit-lines source 0 (text/code-unit-length source) (lambda [start end next]
+        (let/* [
+          (number (+ 1 (get cursor line)))
+          (_ (set cursor line number))
+          (candidate (marker source start end))]
+          (match (get cursor active)
+            ((Some open)
+              (match candidate
+                ((Some close) :when (closes (get open marker) close)
+                  (do
+                    (fence open (variant _ Some number) start)
+                    (set cursor active (variant _ None))))
+                (_ ())))
+            ((None)
+              (match candidate
+                ((Some m) :when (or (= (get m symbol) 126) (! (text/contains (get m info) "`")))
+                  (set cursor active (variant _ Some (new Opening m number next))))
+                (_ (plain number start end))))))))
+      (match (get cursor active)
+        ((Some open) (fence open (variant _ None) (text/code-unit-length source)))
+        (_ ())))))
 
 ; Splits top-level backtick and tilde fences from the surrounding prose.
 ; An unclosed fence consumes the remaining lines and has no closing line.
 (fn parts [(source text/T)] (array/T Part)
-  (read-parts (text/lines source)))
+  (let out ((vector/create Part))
+    (do
+      (scan source
+        (lambda [number start end]
+          (vector/push out (variant _ Prose number (text/slice-code-units source start end))))
+        (lambda [open close end]
+          (vector/push out (variant _ Fence (get open line) close (language (get open marker))))))
+      (array/of-vector out))))
 
 ; Locates a closed fence by its one-based opening line and half-open UTF-16 body range.
 (struct CodeBlock [(line i32/T) (language text/T) (start i32/T) (end i32/T)])
 
-(fn/private start-of-line [(index line-index/T) (number i32/T)] i32/T
-  (match (line-index/maybe-offset index number 1)
-    ((Some at) at)
-    (_ (trap))))
-
 ; Lists closed fences in source order, keeping the original indentation and line endings in each body.
 (fn code-blocks [(source text/T)] (array/T CodeBlock)
-  (let/* [
-    (index (line-index/create source))
-    (out ((vector/create CodeBlock)))]
+  (let out ((vector/create CodeBlock))
     (do
-      (array/for-each (parts source) (lambda [part]
-        (match part
-          ((Fence open (Some close) lang)
-            (vector/push out (new CodeBlock open lang
-              (start-of-line index (+ open 1)) (start-of-line index close))))
-          (_ ()))))
+      (scan source (lambda [number start end] ())
+        (lambda [open close end]
+          (match close
+            ((Some _) (vector/push out
+              (new CodeBlock (get open line) (language (get open marker)) (get open start) end)))
+            (_ ()))))
       (array/of-vector out))))
+
+; Formats only closed dX and Lisp fragments, keeping fence markers and surrounding prose unchanged.
+; Incomplete forms are allowed in documentation snippets.
+(fn format-examples [(source text/T)] text/T
+  (let/* [
+    (out (text/builder))
+    (from (array/fold (code-blocks source) 0 (lambda [from block]
+      (match (get block language)
+        ((:or "dx" "lisp")
+          (let/* [
+            (body (text/slice-code-units source (get block start) (get block end)))
+            (edited (match (formatter/try-format body false) ((Ok s) s) (_ (trap))))]
+            (if (ref/same body edited) from
+              (do
+                (text/append out (text/slice-code-units source from (get block start)))
+                (text/append out edited)
+                (get block end)))))
+        (_ from)))))]
+    (if (= from 0) source
+      (do
+        (text/append out (text/slice-code-units source from (text/code-unit-length source)))
+        (text/of-builder out)))))
+
+; Visits closed dX fences containing the requested text.
+; Numbers every dX fence from one before filtering so cache keys do not shift with the filter.
+(fn for-each-example [(source text/T) (needle text/T) (visit (-> i32/T CodeBlock unit/T))] unit/T
+  (do
+    (array/fold (code-blocks source) 0 (lambda [index block]
+      (if (text/= (get block language) "dx")
+        (let next (+ index 1)
+          (do
+            (if (text/contains (text/slice-code-units source (get block start) (get block end)) needle)
+              (visit next block) ())
+            next))
+        index)))
+    ()))
 
 ; Distinguishes ordinary text from the literal contents of an inline code span.
 (enum Inline (Plain text/T) (Code text/T))
@@ -139,13 +187,13 @@
 
 (fn/private plain [(out (vector/T Inline)) (s text/T) (first i32/T) (end i32/T)] unit/T
   (if (= first end) ()
-    (vector/push out (variant _ Plain (text/slice s first end)))))
+    (vector/push out (variant _ Plain (text/slice-code-units s first end)))))
 
 (fn/private code [(s text/T) (first i32/T) (end i32/T)] text/T
   (if (and (= (text/code-unit-at s first) 32) (= (text/code-unit-at s (- end 1)) 32)
     (< (run s first 32) end))
-    (text/slice s (+ first 1) (- end 1))
-    (text/slice s first end)))
+    (text/slice-code-units s (+ first 1) (- end 1))
+    (text/slice-code-units s first end)))
 
 (fn/private spans [(out (vector/T Inline)) (s text/T) (links (array/T i32/T))
   (first i32/T) (at i32/T)] unit/T
@@ -186,7 +234,7 @@
     (hashes (trailing-hashes s last))
     (end (if (and (>= hashes first) (ascii/is-whitespace (text/code-unit-at s (- hashes 1))))
       (trim-end s hashes) last))]
-    (if (>= first end) "" (text/slice s first end))))
+    (if (>= first end) "" (text/slice-code-units s first end))))
 
 (fn/private heading-level [(s text/T)] i32/T
   (let/* [
@@ -197,17 +245,18 @@
       (or (= after (text/code-unit-length s)) (ascii/is-whitespace (text/code-unit-at s after))))
       level 0)))
 
-(fn/private literal [(lines (array/T text/T)) (i i32/T) (end i32/T)
-  (indent i32/T) (terminated bool/T) (out text/Builder)] text/T
-  (if (= i end) (text/of-builder out)
-    (let/* [
-      (line (array/get lines i))
-      (spaces (run line 0 32))
-      (cut (if (< spaces indent) spaces indent))]
-      (do
-        (text/append out (text/slice line cut (text/code-unit-length line)))
-        (if (or (< (+ i 1) end) terminated) (text/append out "\n") ())
-        (literal lines (+ i 1) end indent terminated out)))))
+(fn/private literal [(source text/T) (open Opening) (limit i32/T)] text/T
+  (let out (text/builder)
+    (do
+      (visit-lines source (get open start) limit (lambda [start end next]
+        (let/* [
+          (indent (get (get open marker) indent))
+          (first (run source start 32))
+          (cut (if (< (- first start) indent) first (+ start indent)))]
+          (do
+            (text/append out (text/slice-code-units source cut end))
+            (if (< end next) (text/append out "\n") ())))))
+      (text/of-builder out))))
 
 (struct/private Pending [(mut first i32/T) (mut body text/Builder)])
 
@@ -237,22 +286,16 @@
 ; Soft line breaks become spaces and equal-width backtick runs delimit inline code.
 (fn blocks [(source text/T)] (array/T Block)
   (let/* [
-    (lines (text/lines source))
     (out ((vector/create Block)))
-    (pending (new Pending 0 (text/builder)))
-    (terminated (or (text/ends-with source "\n") (text/ends-with source "\r")))]
+    (pending (new Pending 0 (text/builder)))]
     (do
-      (array/for-each (read-parts lines)
-        (lambda [part]
-          (match part
-            ((Prose number line) (prose pending out number line))
-            ((Fence open close lang)
-              (let/* [
-                (indent (run (array/get lines (- open 1)) 0 32))
-                (end (match close ((Some number) (- number 1)) (_ (array/length lines))))
-                (newline (match close ((Some _) true) (_ terminated)))]
-                (do
-                  (flush pending out)
-                  (vector/push out (variant _ Pre open lang (literal lines open end indent newline (text/builder))))))))))
+      (scan source
+        (lambda [number start end] (prose pending out number (text/slice-code-units source start end)))
+        (lambda [open close end]
+          (let marker (get open marker)
+            (do
+              (flush pending out)
+              (vector/push out (variant _ Pre (get open line) (language marker)
+                (literal source open end)))))))
       (flush pending out)
       (array/of-vector out))))

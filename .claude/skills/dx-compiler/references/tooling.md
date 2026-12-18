@@ -2,12 +2,14 @@
 
 ## Source formatting
 
-Keep source layout in [std/formatter.dx](../../../../std/formatter.dx) and text transfer in [compiler/span.dx](../../../../compiler/span.dx).
+Keep source layout in [std/formatter.dx](../../../../std/formatter.dx).
+The [source reader](../../../../compiler/span.dx) formats complete files strictly.
+The [documentation reader](../../../../pkg/catalog.dx) formats closed Markdown examples as fragments without loading the source reader.
 Use the reader’s lexical boundaries and report every diagnostic against the original input.
 Check both output and a second pass with `./dx test tests/formatter.test.dx`.
 Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
 Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
-Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse one Wasm instance across the checkout.
+Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm instance across the checkout.
 A fresh checkout needs the trusted seed before this check.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Use the current compiler built from that seed for broader launcher and guide checks because they exercise newer syntax.

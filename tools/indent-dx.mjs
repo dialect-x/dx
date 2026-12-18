@@ -2,12 +2,12 @@
 import {standaloneReader} from './reader.mjs'
 import {takeCompiler} from './standalone.mjs'
 import {catalogReader} from './documentation.mjs'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-let check, session, documentation
+let check, compiler, session, documentation
 const changes = new Map()
 const ignored = new Set(['_build', 'node_modules'])
 
@@ -35,20 +35,11 @@ function formatFile(path, label, markdown = false) {
   }
 }
 
-function formatMarkdown(source) {
-  let out = '', from = 0
-  documentation ??= catalogReader(session.compiler)
-  for (const {language, start, end} of documentation.codeBlocks(source)) {
-    if (language !== 'dx' && language !== 'lisp') continue
-    out += source.slice(from, start) + session.format('', source.slice(start, end), false)
-    from = end
-  }
-  return out + source.slice(from)
-}
-
 function formatSource(path, label, markdown) {
   const source = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(readFileSync(path))
-  const formatted = markdown ? formatMarkdown(source) : session.format(label, source)
+  const formatted = markdown
+    ? (documentation ??= catalogReader(compiler)).formatExamples(source)
+    : (session ??= standaloneReader(compiler)).format(label, source)
   if (path === 0 && !check) {
     process.stdout.write(formatted)
     return
@@ -65,14 +56,16 @@ function formatSource(path, label, markdown) {
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2)
-    const compiler = takeCompiler(args) ?? join(root, 'lib/dx.wasm')
+    const selected = takeCompiler(args)
+    compiler = selected ?? join(root, 'lib/dx.wasm')
     check = args[0] === '--check'
     if (check) args.shift()
     if (args.some(path => !path || path.startsWith('--') || (path === '-' && args.length !== 1))) {
       console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] [FILE... | -]')
       process.exitCode = 2
     } else {
-      session = standaloneReader(compiler)
+      // A bundled catalog needs no compilation, so validate an explicit compiler through the source reader.
+      if (selected && existsSync(join(root, 'lib/catalog.wasm'))) session = standaloneReader(selected)
       if (!args.length) visit(root)
       else if (args[0] === '-') formatFile(0, '<stdin>')
       else for (const path of args) formatFile(path, path, /\.md$/i.test(path))

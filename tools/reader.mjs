@@ -43,9 +43,9 @@ export function standaloneReader(compiler) {
   function check(message) {
     if (api.length(message)) throw new Error(decode(message))
   }
-  function edit(operation, label, source, ...args) {
+  function edit(operation, label, source) {
     load(source, label)
-    const result = operation(source.length, label.length, ...args)
+    const result = operation(source.length, label.length)
     check(api['edit-error'](result))
     return decode(api['edit-source'](result))
   }
@@ -57,8 +57,8 @@ export function standaloneReader(compiler) {
       check(api.ranges(source.length, label.length))
       return hits
     },
-    format(label, source, strict = true) {
-      return edit(api.format, label, source, strict)
+    format(label, source) {
+      return edit(api.format, label, source)
     },
     repair(label, source) {
       return edit(api.repair, label, source)

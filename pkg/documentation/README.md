@@ -16,6 +16,10 @@ Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract pub
   An unfinished fence has no closing line.
 - `markdown/code-blocks` returns only closed fences with a one-based opening line and a half-open UTF-16 body range.
   Slice the original text from `start` to `end` to keep indentation and line endings.
+- `markdown/for-each-example` visits closed `dx` bodies containing a literal substring.
+  Its callback receives the original one-based dX fence number and the matching code block.
+- `markdown/format-examples` formats only closed `dx` and `lisp` bodies.
+  It accepts incomplete code fragments and preserves prose, fence markers and other languages.
 - `tag/collect` reads a Markdown body such as the `markdown` field of a `comment/Block`.
   It reports tags at the start of prose lines, including unknown names.
   The value excludes the name and one separator.

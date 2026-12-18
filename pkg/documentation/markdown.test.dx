@@ -60,6 +60,40 @@
           (= (get second start) (get second end))))
       (_ false))))
 
+(test "formatting edits only closed dX and Lisp bodies and preserves mixed line endings"
+  (let/* [
+    (head "📄\r\n~~~js\r\n(f\r\nx)\r\n~~~\r\n~~~dx snippet\r")
+    (gap "\r~~~\n\n  ```lisp\n")
+    (tail "\n  ```\n~~~dx\n(unfinished\nx")
+    (source (text/format head "(f\rx)" gap "(let\nx" tail))
+    (want (text/format head "(f\r  x)" gap "(let\n  x" tail))]
+    (and
+      (text/= (markdown/format-examples source) want)
+      (text/= (markdown/format-examples want) want))))
+
+(test "formatting a fence preserves isolated UTF-16 units on both sides"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55296)))
+    (low (ref/cast text/T (u16-array/literal 56320)))
+    (source (text/join (array/literal text/T high "\n~~~dx\n(f\nx)\n~~~\n" low) ""))
+    (want (text/join (array/literal text/T high "\n~~~dx\n(f\n  x)\n~~~\n" low) ""))]
+    (and
+      (match (markdown/parts source)
+        ((:array (Prose 1 first) (Fence 2 (Some 5) "dx") (Prose 6 last))
+          (and (text/= first high) (text/= last low)))
+        (_ false))
+      (text/= (markdown/format-examples source) want))))
+
+(test "example filtering keeps the original dX fence numbers and body ranges"
+  (let/* [
+    (source "🙂\r~~~dx\rfirst\r~~~\n~~~lisp\ntest\n~~~\n```dx\r\ntest\r\n```\r~~~dx\nempty\n~~~\n~~~dx\ntest\n~~~\n~~~dx\ntest")
+    (out (text/builder))]
+    (do
+      (markdown/for-each-example source "test" (lambda [index block]
+        (text/append out (text/format index ":" (get block line) ":"
+          (text/slice source (get block start) (get block end))))))
+      (text/= (text/of-builder out) "2:8:test\r\n4:14:test\n"))))
+
 (test "fences ignore shorter closers and hide examples inside unclosed blocks"
   (match (markdown/code-blocks "````md\n```dx\n(x)\n```\n````\r~~~\r```dx\r(y)\r```")
     ((:array block)

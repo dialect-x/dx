@@ -131,9 +131,9 @@
             (variant _ Ok (get patch source))))))))
 
 ; Formats the original source and reports errors with its file label.
-(fn format [(size i32/T) (label i32/T) (strict bool/T)] (result/T text/T text/T)
+(fn format [(size i32/T) (label i32/T)] (result/T text/T text/T)
   (let source (input 0 size)
-    (result/map-error (formatter/try-format source strict) (lambda [error]
+    (result/map-error (formatter/try-format source) (lambda [error]
       (reader/diagnostic (input size label) source (get error offset) (get error message))))))
 
 ; Repairs an unreadable source and reports errors against its original text.
