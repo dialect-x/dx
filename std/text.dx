@@ -7,6 +7,8 @@
 (import std/option)
 (import std/pair)
 (import std/result)
+; The compiler exposes the format intrinsic through the text namespace even inside this module.
+(import std/text)
 (import std/vector)
 
 ; Assembles text from many small fragments.
@@ -459,39 +461,13 @@
         (let units (u16-array/repeat 0 n)
           (do (join-fields fields separator units 0 0) (ref/cast text/T units))))))))
 
-; Keep the dividend nonpositive so the minimum i32/T fits throughout.
-(fn/private write-decimal-digits [(units (array/T i32/T)) (at i32/T) (value i32/T)] i32/T
-  (do (array/set units at (- 48 (i32/% value 10)))
-    (let next (i32// value 10)
-      (if (= next 0) at (write-decimal-digits units (- at 1) next)))))
-
-(fn/private finish-decimal [(units (array/T i32/T)) (first i32/T) (negative bool/T)] text/T
-  (let start (if negative (do (array/set units (- first 1) 45) (- first 1)) first)
-    (text/from-code-units units start (array/length units))))
-
 ; Renders a signed 32-bit integer.
 ; Writes its decimal digits with a leading minus sign for negative values.
-(fn of-i32 [(value i32/T)] text/T
-  (let units (array/new-default i32/T 11)
-    (let negative (< value 0)
-      (let first (write-decimal-digits units 10 (if negative value (- 0 value)))
-        (finish-decimal units first negative)))))
-
-(fn/private write-i64-decimal-digits [(units (array/T i32/T)) (at i32/T) (value i64/T)] i32/T
-  (let ten (i64/literal "10")
-    (do (array/set units at (- 48 (i64/low-bits (i64/% value ten))))
-      (let next (i64// value ten)
-        (if (i64/= next (i64/literal "0")) at
-          (write-i64-decimal-digits units (- at 1) next))))))
+(fn of-i32 [(value i32/T)] text/T (text/format value))
 
 ; Renders a signed 64-bit integer.
 ; Writes its decimal representation without losing precision.
-(fn of-i64 [(value i64/T)] text/T
-  (let units (array/new-default i32/T 20)
-    (let zero (i64/literal "0")
-      (let negative (i64/< value zero)
-        (let first (write-i64-decimal-digits units 19 (if negative value (i64/- zero value)))
-          (finish-decimal units first negative))))))
+(fn of-i64 [(value i64/T)] text/T (text/format value))
 
 (fn/private decimal-text [(negative bool/T) (coefficient i64/T) (power i32/T)] text/T
   (let/* [

@@ -418,11 +418,15 @@ Preparation respects the requested job count and runs serially under memory pres
 The [example checks](tests/doc-test.mjs) preserve locations across LF, CRLF and CR input.
 Addresses and escaped examples in test strings no longer trigger a catalog build.
 
+The [text module](std/text.dx) uses `text/format` for both signed integer widths.
+Conversions and `Display` share the emitter’s packed decimal writer.
+[Decimal tests](tests/decimal.test.dx) cover the signed limits, powers of ten and generated bit patterns.
+
 ## Next small milestone
 
-Use the existing packed integer formatter for standard signed decimal conversions.
-Check both signed limits, base-ten boundaries and unreferenced imports.
-Compare the emitted modules and fresh compiler builds.
+Reuse checked function signatures when a declaration also occurs as a callee.
+Keep per-body checks and editor positions independent.
+Compare diagnostics, emitted bytes and timings for compiler suites and standalone builds.
 
 ## Implementation notes
 
