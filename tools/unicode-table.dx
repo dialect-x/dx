@@ -179,7 +179,7 @@
       "\n" (literal "transitions" (vector/of-iter (iter/of-array (grapheme-rule/transitions)))))))
 
 (fn/private characters [(data text/T) (upper Mapping) (lower Mapping)
-  (canonical Mapping) (compatibility Mapping) (combining Units)] unit/T
+  (canonical Mapping) (compatibility Mapping) (combining byte-array/T)] unit/T
   (array/for-each (text/lines data) (lambda [line]
     (let/* [
       (fields (text/split line ";"))
@@ -189,7 +189,9 @@
       (capital (array/get fields 12))
       (small (array/get fields 13))]
       (do
-        (if (= class 0) () (do (scalar combining c) (vector/push combining class)))
+        (if (= class 0) ()
+          (do (ensure (and (>= c 768) (i32/less-unsigned class 256)))
+            (byte-array/set combining c class)))
         (if (text/= mapping "") ()
           (let [tagged values] (match (text/split-once mapping "> ")
             ((Some [_ rest]) (pair/make true (sequence rest)))
@@ -272,16 +274,18 @@
     ((Some [start end]) (pair/make (code start) (code end)))
     (_ (let c (code s) (pair/make c c)))))
 
-(fn/private changes [(classes byte-array/T) (i i32/T) (last i32/T) (out Units)] Units
+; Keep fourteen low bits in the second unit so neither half needs UTF-16 surrogates.
+(fn/private changes [(classes byte-array/T) (bits i32/T) (i i32/T) (last i32/T) (out Units)] Units
   (if (= i (byte-array/length classes)) out
     (let value (byte-array/get classes i)
       (do
         (if (= value last) ()
-          (do (vector/push out (i32/>>> i 12)) (vector/push out (+ (* (i32/& i 4095) 4) value))))
-        (changes classes (+ i 1) value out)))))
+          (let packed (+ (i32/<< i bits) value)
+            (do (vector/push out (i32/>>> packed 14)) (vector/push out (i32/& packed 16383)))))
+        (changes classes bits (+ i 1) value out)))))
 
-(fn/private transitions [(name text/T) (classes byte-array/T)] text/T
-  (literal name (changes classes 0 -1 ((vector/create i32/T)))))
+(fn/private transitions [(name text/T) (classes byte-array/T) (bits i32/T) (start i32/T)] text/T
+  (literal name (changes classes bits start -1 ((vector/create i32/T)))))
 
 (fn/private case-classes [(source text/T)] text/T
   (let classes (byte-array/repeat 0 1114112)
@@ -293,9 +297,30 @@
               ; Case-ignorable characters take precedence even when they are also cased.
               (iter/for-each (iter/range start (+ end 1)) (lambda [i]
                 (byte-array/set classes i (order/max value (byte-array/get classes i))))))))))
-      (transitions "case-classes" classes))))
+      (transitions "case-classes" classes 2 0))))
 
-(fn/private quick-check [(source text/T) (excluded byte-array/T)] text/T
+; Mark every block containing a nonstarter or a Quick_Check No or Maybe.
+; Each bit covers 16 basic-plane units or the 1024 supplementary scalars sharing one high surrogate.
+(fn/private mark-blocks [(quick byte-array/T) (combining byte-array/T) (blocks (array/T i32/T)) (i i32/T)] unit/T
+  (if (= i (byte-array/length quick)) ()
+    (do
+      (if (and (= (byte-array/get quick i) 0) (= (byte-array/get combining i) 0)) ()
+        (let/* [
+          (block (if (< i 65536) (i32/>>> i 4) (+ 4096 (i32/>>> (- i 65536) 10))))
+          (at (i32/>>> block 4))]
+          (array/set blocks at (i32/| (array/get blocks at) (i32/<< 1 (i32/& block 15))))))
+      (mark-blocks quick combining blocks (+ i 1)))))
+
+(fn/private block-table [(name text/T) (quick byte-array/T) (combining byte-array/T)] text/T
+  (let/* [
+    (blocks (array/new-default i32/T 320))
+    (_ (mark-blocks quick combining blocks 0))
+    ; A mask in the surrogate range can conservatively request all sixteen checks.
+    (masks (iter/map (iter/of-array blocks) (lambda [mask]
+      (if (i32/less-unsigned (- mask 55296) 2048) 65535 mask))))]
+    (literal name (vector/of-iter masks))))
+
+(fn/private quick-check [(source text/T) (excluded byte-array/T) (combining byte-array/T)] text/T
   (let/* [
     (names (array/literal text/T "NFD_QC" "NFC_QC" "NFKD_QC" "NFKC_QC"))
     (quick ((map/create text/T byte-array/T)))]
@@ -316,8 +341,11 @@
                       (and (text/= value "M") (text/ends-with property "C_QC")))))
                     (byte-array/fill classes start (if (text/= value "N") 1 2) (+ (- end start) 1))))))))))
       (text/join (array/map names (lambda [name]
-        (let form (ascii/lowercase (text/slice name 0 (- (text/code-unit-length name) 3)))
-          (transitions (text/format form "-quick") (match (map/get quick name) ((Some v) v) (_ (trap))))))) "\n"))))
+        (let/* [
+          (form (ascii/lowercase (text/slice name 0 (- (text/code-unit-length name) 3))))
+          (classes (match (map/get quick name) ((Some v) v) (_ (trap))))]
+          (text/format (transitions (text/format form "-quick") classes 2 0) "\n"
+            (block-table (text/format form "-blocks") classes combining))))) "\n"))))
 
 (fn/private expand [(mapping Mapping) (c i32/T) (out Units)] unit/T
   (match (map/get mapping c)
@@ -333,7 +361,8 @@
     (do
       (array/for-each (map/keys mapping) (lambda [c]
         (let/* [
-          (_ (ensure (>= c 160)))
+          ; The runtime handles the first 64 combining marks without a decomposition lookup.
+          (_ (ensure (and (>= c 160) (or (< c 768) (>= c 832)))))
           (units ((vector/create i32/T)))
           (_ (expand mapping c units))
           (values (array/of-vector units))
@@ -360,7 +389,7 @@
             ((:array a b) (map/put pairs (pair/make a b) c))
             (_ (trap))))))
       (array/for-each (map/entries pairs) (lambda [[[a b] c]]
-        (do (scalar units a) (scalar units b) (scalar units c))))
+        (do (ensure (>= b 768)) (scalar units a) (scalar units b) (scalar units c))))
       (literal "compositions" units))))
 
 ; Generates case and normalization tables from verified Unicode inputs.
@@ -371,15 +400,16 @@
     (lower ((map/create i32/T (array/T i32/T))))
     (canonical ((map/create i32/T (array/T i32/T))))
     (compatibility ((map/create i32/T (array/T i32/T))))
-    (combining ((vector/create i32/T)))
+    (combining (byte-array/repeat 0 1114112))
     (excluded (byte-array/repeat 0 1114112))
-    (quick (quick-check normalization excluded))]
-    (do
-      (characters data upper lower canonical compatibility combining)
-      (casing folding special fold upper lower)
-      (text/join (array/literal text/T
-        (tables "fold" fold) (tables "upper" upper) (tables "lower" lower)
-        (case-classes core) quick
-        (literal "combining-classes" combining)
-        (decompositions "canonical" canonical) (decompositions "compatibility" compatibility)
-        (compositions canonical excluded)) "\n"))))
+    (_ (characters data upper lower canonical compatibility combining))
+    (_ (casing folding special fold upper lower))
+    (quick (quick-check normalization excluded combining))
+    (basic (iter/map (iter/range 768 832) (lambda [c] (byte-array/get combining c))))]
+    (text/join (array/literal text/T
+      (tables "fold" fold) (tables "upper" upper) (tables "lower" lower)
+      (case-classes core) quick
+      (literal "combining-basic" (vector/of-iter basic))
+      (transitions "combining-classes" combining 8 832)
+      (decompositions "canonical" canonical) (decompositions "compatibility" compatibility)
+      (compositions canonical excluded)) "\n")))

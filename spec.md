@@ -230,10 +230,15 @@ The [traversal tests](tests/array-traversal.test.dx) exercise changes to later e
 [Type substitution](compiler/inference.dx) reuses empty argument arrays without merging type identities.
 The [recursion checks](compiler/program.test.dx) distinguish growing specializations from recursive calls that reset a type to a fixed value or an array of that value.
 
+[Unicode normalization](std/unicode.dx) checks small per-form bitsets before allocating a decomposition buffer.
+The [generator](tools/unicode-table.dx) marks every block that can require decomposition, reordering or composition.
+Long disordered runs use stable counting sort by combining class.
+The [normalization tests](tests/unicode.test.dx) check raw host text, ordering across skipped blocks and both sorting paths.
+
 ## Next small milestone
 
-Skip unnecessary work on normalized Unicode text and bound the cost of long runs of disordered combining marks.
-Check all four forms against Unicode 17 and measure startup, steady-state execution and standalone size.
+Speed up exhaustiveness checks for large groups of literal patterns.
+Keep range boundaries, guards, aliases and nested patterns consistent with the general coverage algorithm.
 
 ## Implementation notes
 
@@ -3270,12 +3275,15 @@ Use `unicode/nfd` and `unicode/nfc` for canonical decomposition and composition.
 Use `unicode/nfkd` and `unicode/nfkc` when compatibility distinctions such as letter width can be discarded.
 The generator expands mappings recursively for each family and shares identical sequences within each pool.
 Only canonical mappings outside the full composition exclusions supply composition pairs.
-Standalone probes for NFD, NFC, NFKD and NFKC occupy 38,415, 50,462, 78,691 and 90,738 bytes respectively.
+Standalone probes for NFD, NFC, NFKD and NFKC occupy 35,858, 47,919, 76,134 and 88,195 bytes respectively.
 The runtime orders marks stably and handles Hangul algorithmically.
 Use `unicode/is-nfd`, `unicode/is-nfc`, `unicode/is-nfkd` and `unicode/is-nfkc` to test whether normalization would change a string.
 The predicates check combining order and the corresponding Unicode Quick_Check property.
+A block of 16 basic-plane code units or 1,024 supplementary code points can skip the detailed lookup if every member has combining class zero and Quick_Check Yes.
+Skipping a block resets the combining order check.
+Any possible change sends the entire source through normalization so a later mark can still combine with an earlier starter.
 Only ambiguous composition checks compare against normalized text.
-Standalone NFD and NFKD predicates occupy 8,811 and 10,140 bytes respectively.
+Standalone NFD and NFKD predicates occupy 6,327 and 7,656 bytes respectively.
 Include `NormalizationTest.txt` and `GraphemeBreakTest.txt` in the same [verification directory](verify/README.md#unicode-data-and-conformance) to check every normalization and grapheme boundary vector.
 The unused-import build remains byte-identical and the case folding probe still occupies 3,971 bytes.
 The [search tests](tests/search.mjs) exercise full folding across line endings and paths.

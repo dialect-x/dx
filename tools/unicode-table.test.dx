@@ -57,13 +57,32 @@
       (has-table out "nfkd-quick" "\\u0000\\u0000\\u0000\\u0281\\u0000\\u0288")
       (has-table out "nfkc-quick" "\\u0000\\u0000"))))
 
+(test "block masks include nonstarters and form-specific hazards in both planes"
+  (let/* [
+    (data (text/format "033F;A;Mn;230;NSM;;;;;N;;;;;\n0340;B;Mn;232;NSM;;;;;N;;;;;\n"
+      "0341;C;Mn;232;NSM;;;;;N;;;;;\n101FD;D;Mn;220;NSM;;;;;N;;;;;\n"))
+    ; The NFKD blocks would form a surrogate mask without conservative widening.
+    (normalization (text/format "030A ; NFC_QC; M\n10400 ; NFKC_QC; N\n"
+      "00B0 ; NFKD_QC; N\n00C0 ; NFKD_QC; N\n00E0 ; NFKD_QC; N\n00F0 ; NFKD_QC; N\n"))
+    (out (fixture "" data "" "" normalization))
+    (blocks (lambda [(first text/T) (basic text/T) (high text/T)]
+      (text/join (array/init 320 (lambda [i] (match i (0 first) (3 basic) (256 high) (_ "\\u0000")))) "")))]
+    (and
+      (has-table out "combining-basic" (text/join (array/init 64 (lambda [i]
+        (if (= i 63) "\\u00e6" "\\u0000"))) ""))
+      (has-table out "combining-classes" "\\u000d\\u00e8\\u000d\\u0200\\u0407\\u3ddc\\u0407\\u3e00")
+      (has-table out "nfd-blocks" (apply blocks "\\u0000" "\\u0018" "\\u0001"))
+      (has-table out "nfc-blocks" (apply blocks "\\u0000" "\\u0019" "\\u0001"))
+      (has-table out "nfkd-blocks" (apply blocks "\\uffff" "\\u0018" "\\u0001"))
+      (has-table out "nfkc-blocks" (apply blocks "\\u0000" "\\u0018" "\\u0003")))))
+
 (test "decomposition pools share recursive expansions and exclude singletons from composition"
   (let/* [
     (data (text/format "212B;ANGSTROM;Lu;0;L;00C5;;;;N;;;;;\n"
       "00C5;RING;Lu;0;L;0041 030A;;;;N;;;;;\n030A;RING;Mn;230;NSM;;;;;N;;;;;\n"
       "00A0;SPACE;Zs;0;CS;<noBreak> 0020;;;;N;;;;;\n1D400;BOLD;Lu;0;L;<font> 0041;;;;N;;;;;\n"))
     (out (fixture "" data "" "" "212B ; Full_Composition_Exclusion\n"))]
-    (and (has-table out "combining-classes" "\\u0000\\u030a\\u00e6")
+    (and (has-table out "combining-classes" "\\u000d\\u0000")
       (has-table out "canonical-index" "\\u0000\\u00c5\\u0000\\u0002\\u012b\\u0000")
       (has-table out "canonical-pool" "\\u0002\\u0000\\u0041\\u0000\\u030a")
       (has-table out "compatibility-index" "\\u0000\\u00a0\\u0000\\u0000\\u00c5\\u0003\\u0002\\u012b\\u0003\\u001d\\u0400\\u0008")

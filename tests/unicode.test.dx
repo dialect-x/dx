@@ -1,5 +1,50 @@
 (import std/ascii)
+(import std/iter)
+(import std/text)
+(import std/u16-array :as units)
 (import std/unicode)
+
+(test "normalization reuses unchanged ASCII and clear Unicode blocks"
+  (let/* [
+    (s (ref/cast text/T (units/repeat 97 65536)))
+    (t "a 中🙂")]
+    (and
+      (ref/same s (unicode/nfd s)) (ref/same s (unicode/nfc s))
+      (ref/same s (unicode/nfkd s)) (ref/same s (unicode/nfkc s))
+      (ref/same t (unicode/nfd t)) (ref/same t (unicode/nfc t))
+      (ref/same t (unicode/nfkd t)) (ref/same t (unicode/nfkc t)))))
+
+(test "skipping starter blocks resets ordering and keeps the last starter available for composition"
+  (let s "\u0315🙂\u0327中\u033f"
+    (and (unicode/is-nfd s) (unicode/is-nfc s)
+      (unicode/is-nfkd s) (unicode/is-nfkc s)
+      (text/= (unicode/nfc "中🙂Å\u0301") "中🙂Ǻ")
+      (text/= (unicode/nfkc "中🙂A\u030a") "中🙂Å"))))
+
+(test "direct combining classes meet transition classes and supplementary mappings"
+  (let s "x\u033f\ud800\uddfd"
+    (and (! (unicode/is-nfd s)) (! (unicode/is-nfkc s))
+      (text/= (unicode/nfd s) "x\ud800\uddfd\u033f")
+      (text/= (unicode/nfc "\u033f\u0340") "\u033f\u0300")
+      (text/= (unicode/nfkd "🙂\ud87e\udc00") "🙂丽"))))
+
+(test "canonical ordering preserves equal classes in both short and long disordered runs"
+  (let check (lambda [(n i32/T)]
+    (let/* [
+      (middle (text/join (array/repeat "\u0301\u0300" n) ""))
+      (source (text/format "🙂\u0315" middle "\u0327!"))
+      (target (text/format "🙂\u0327" middle "\u0315!"))]
+      (and (text/= (unicode/nfd source) target)
+        (text/= (unicode/nfkc source) target))))
+    (and (apply check 7) (apply check 8) (apply check 4096))))
+
+(test "each unpaired surrogate survives normalization and blocks composition"
+  (iter/all (iter/range 55296 57344) (lambda [unit]
+    (let s (ref/cast text/T (units/literal 65 unit 778 55357 56898))
+      (and
+        (unicode/is-nfd s) (unicode/is-nfc s) (unicode/is-nfkd s) (unicode/is-nfkc s)
+        (text/= (unicode/nfd s) s) (text/= (unicode/nfc s) s)
+        (text/= (unicode/nfkd s) s) (text/= (unicode/nfkc s) s))))))
 
 (test "canonical normalization expands recursively and leaves compatibility forms alone"
   (and (text/= (unicode/nfd "ÅḈﬃ") "A\u030aC\u0327\u0301ﬃ")
