@@ -11,8 +11,10 @@ import {copyForEdits} from '../tests/editable-copy.mjs'
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const large = process.argv[2] === '--large'
 const fallback = '(option/value-or (line-index/maybe-offset (source/lines file) line column) '
+const position = ['compiler/position.dx', fallback + '-1', n => fallback + `-${n + 1}`, fallback + 'false']
 const workloads = {
-  '--large': ['compiler/position.dx', fallback + '-1', n => fallback + `-${n + 1}`, fallback + 'false'],
+  '--large': position,
+  '--position': position,
   '--wasm': ['tools/wasm-to-dx.dx', '(array/repeat "" count)', n => `(array/repeat "${n}" count)`],
   '--payments': ['app/json-total.dx', '(get item cents)', n => `(+ (get item cents) ${n})`],
 }
@@ -20,10 +22,10 @@ const unsaved = process.argv[2] === '--unsaved'
 const mode = unsaved ? '--payments' : process.argv[2]
 const workload = Object.hasOwn(workloads, mode) && workloads[mode]
 let revision
-assert.ok(process.argv.length === (workload ? 3 : 2), 'Usage: node bench/check-session.mjs [--wasm|--payments|--unsaved|--large]')
+assert.ok(process.argv.length === (workload ? 3 : 2), 'Usage: node bench/check-session.mjs [--wasm|--payments|--unsaved|--large|--position]')
 const work = mkdtempSync(join(tmpdir(), 'dx-check-edits-'))
-const file = join(work, large ? 'compiler/lookup.dx' : 'main.dx')
-const leaf = large ? join(work, workload[0]) : workload ? file : join(work, 'step0.dx')
+const file = join(work, large ? 'compiler/lookup.dx' : workload === position ? position[0] : 'main.dx')
+const leaf = large ? join(work, position[0]) : workload ? file : join(work, 'step0.dx')
 const client = workload ? readFileSync(new URL('../' + workload[0], import.meta.url), 'utf8') : ''
 function edit(value) {
   if (workload) {
@@ -71,7 +73,7 @@ if (process.env.DX_BASELINE) {
 }
 let current, baseline
 try {
-  if (large) {
+  if (workload === position) {
     copyForEdits(new URL('../compiler/', import.meta.url), join(work, 'compiler'), [basename(workload[0])])
   } else if (!workload) {
     writeFileSync(file, '(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))')
@@ -122,9 +124,16 @@ try {
     return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
   }
   const editMedians = group => Object.fromEntries(modes.map(mode => [mode + '_ms', median(group[mode])]))
+  // A collection can move between the three edits, so total each cycle before taking the median.
+  const cycles = Object.fromEntries(modes.map(mode => {
+    const values = samples[mode]
+    const totals = []
+    for (let i = 0; i < values.length; i += 3) totals.push(values[i] + values[i + 1] + values[i + 2])
+    return [mode, totals]
+  }))
   console.log(JSON.stringify({
     workload: unsaved ? 'unsaved-json-total' : large ? 'compiler' : workload ? basename(workload[0], '.dx') : 'import-chain',
-    valid_edit: editMedians(edits.valid), invalid_edit: editMedians(edits.invalid),
+    edit_cycle: editMedians(cycles), valid_edit: editMedians(edits.valid), invalid_edit: editMedians(edits.invalid),
     recovery_edit: Object.fromEntries(modes.map(mode => [
       mode + '_ms', median(samples[mode].filter((_, i) => i % 3 === 2)),
     ])),

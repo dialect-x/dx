@@ -121,10 +121,17 @@ Each edit compares the entire session response with a fresh check, including the
 Run `node bench/check-session.mjs --large` to check `lookup.dx` while editing the fallback in `position/offset` in a temporary copy of the compiler.
 Each cycle changes a valid integer, introduces a type error and repairs it.
 The `recovery_edit` medians cover the five repairs included in `valid_edit`.
+The `edit_cycle` medians sum the three changed checks in each cycle before comparing cycles.
+Use that total alongside the individual steps because collection pauses can move from one edit to the next.
 The edit invalidates `position`, `pipeline`, `rename` and `lookup`.
 A temporary counter comparing checked function identities found 1,578 of 1,692 records shared with the initial successful pass on each valid edit.
 This count includes host declarations and will change as the compiler grows.
 Set `DX_BASELINE` to an earlier compiler command to compare both sessions against fresh checks on the same files.
+
+Run `node bench/check-session.mjs --position` to use the same edits with `position.dx` as the entry.
+This puts a type error before its dependencies in loader order.
+The checker must still diagnose dependencies first and match the fresh diagnostic.
+Both workloads use a temporary project outside the compiler checkout, so the entry size and available memory determine the initial heap.
 
 Run `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]` to measure the first request after an edit check.
 The benchmark copies the compiler sources and makes six valid edits to `position/offset` with a 512 MiB initial heap.
@@ -433,7 +440,9 @@ If a fixture fails, the runner waits for the others before returning a nonzero s
 
 The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
 The launcher starts the Wasmtime compiler with a 128 MiB GC heap for ordinary one-shot queries and executable test suites.
-The public `check --stdio` session starts with 64 MiB to retain a checked snapshot while traversing deep expressions.
+The public `check --stdio` session normally starts with 64 MiB.
+When at least 1 GiB of memory is available and the entry file or first request spans at least 32 KiB, the session starts with 256 MiB.
+This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
 When querying this checkout’s compiler, it starts with 256 MiB for ordinary compiler sources and 512 MiB for the compiler’s test suites and bootstrap entries.
 Evaluation sessions, build sessions, test listings and documentation examples start with 32 MiB.
 Ordinary executable test suites also start with 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
@@ -446,7 +455,7 @@ These settings apply to the compiler process and leave the application's runtime
 
 To measure a checkout edit, change one diagnostic and time a check followed by a filtered compiler test in the same private Wasmtime cache.
 Start each comparison with a fresh cache so the previous build cannot mask compiler startup.
-The `--large` edit benchmark uses a temporary checkout with ordinary session and one-shot settings.
+The `--large` and `--position` edit benchmarks use a temporary checkout with ordinary session and one-shot settings.
 The edit-query benchmark explicitly selects the bootstrap heap for both resident and fresh compiler sessions.
 When comparing settings, record the host, Wasmtime version, worker count, peak resident memory and median elapsed time.
 Measure pipeline suite compilation separately from test execution.

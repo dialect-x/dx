@@ -83,7 +83,7 @@ const heapSize = mib => 'gc-heap-initial-size=' + mib * 1024 * 1024
 export const workerHeap = heapSize(32)
 const checkerHeap = heapSize(64)
 const projectHeap = heapSize(128)
-const compilerCheckHeap = heapSize(256)
+const largeCheckerHeap = heapSize(256)
 /** Reserves room for the full compiler graph during bootstrap and compiler suite compilation. */
 export const bootstrapHeap = heapSize(512)
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
@@ -114,9 +114,9 @@ function oneShotHeap(entry, query, lowMemory) {
 function sessionHeap(entry, names, {inputBytes = 0, lowMemory}) {
   if (names[0] !== 'check') return workerHeap
   if (compilerSuite(entry)) return bootstrapHeap
-  if (dirname(entry) === compilerDir) return compilerCheckHeap
-  // Large expressions can fill the smaller heap before the first snapshot is complete.
-  return !lowMemory && inputBytes >= 192 * 1024 ? projectHeap : checkerHeap
+  if (dirname(entry) === compilerDir) return largeCheckerHeap
+  // Leave room for a checked snapshot and the next revision of a large entry.
+  return !lowMemory && inputBytes >= 32 * 1024 ? largeCheckerHeap : checkerHeap
 }
 
 function checkGrants(root) {

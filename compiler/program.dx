@@ -201,14 +201,31 @@
       (set/insert seen (get (get (array/get units root) body) owner))
       (postorder units visit skip slots seen pending))))
 
+; A diagnostic visits imports out of loader order.
+; Reconstruct their original starting slots only on failure and still check each declaration by identity.
+(fn/private first-slots [(previous (array/T body/Function))] (map/T text/T i32/T)
+  (let slots ((map/create text/T i32/T))
+    (do
+      (array/fold previous 0 (lambda [i item]
+        (let owner (get (get (get item signature) definition) owner)
+          (do
+            (if (map/contains slots owner) () (map/put slots owner i))
+            (+ i 1)))))
+      slots)))
+
 ; Keep loader order for functions and initializers and diagnose dependencies first on failure.
-(fn/private check-units [(units (array/T source/Unit)) (visit Visit)] (result/T unit/T signature/Error)
+(fn/private check-units [(units (array/T source/Unit)) (previous (array/T body/Function))
+  (visit (-> source/Unit i32/T (result/T unit/T signature/Error)))] (result/T unit/T signature/Error)
   (do
     (try/result (array/try-fold units 0 (lambda [(slot i32/T) (unit source/Unit)] (result/T i32/T signature/Error)
-      (match (apply visit unit)
+      (match (apply visit unit -1)
         ((Ok _) (variant _ Ok (+ slot 1)))
         ((Err problem)
-          (do (try/result (dependencies units visit slot slot)) (raise problem)))))))
+          (let slots (first-slots previous)
+            (do
+              (try/result (dependencies units (lambda [dep]
+                (apply visit dep (option/value-or (map/get slots (get (get dep body) owner)) -1))) slot slot))
+              (raise problem))))))))
     (variant _ Ok ())))
 
 ; Keep the source order of overlapping writes within each namespace.
@@ -251,8 +268,10 @@
     (expressions ((vector/create symbol/Definition)))
     (starts ((vector/create symbol/Definition)))]
     (do
-      (try/result (check-units (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
+      (try/result (check-units (get input units) previous (lambda [(unit source/Unit) (first i32/T)] (result/T unit/T signature/Error)
         (let/* [
+          ; A negative slot keeps the ordinary loader index.
+          (delta (if (< first 0) 0 (- first (vector/length out))))
           (module (get unit body))
           (owner (get module owner))
           (group (declarations))
@@ -262,15 +281,15 @@
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Keyword "effects")} :rest))
-                  (variant _ Ok (vector/push out (try/result (check-one index unit form previous (vector/length out))))))
+                  (variant _ Ok (vector/push out (try/result (check-one index unit form previous (+ delta (vector/length out)))))))
                 ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
-                  (let item (try/result (check-one index unit form previous (vector/length out)))
+                  (let item (try/result (check-one index unit form previous (+ delta (vector/length out))))
                     (variant _ Ok (vector/push imports (variant _ Host (get item signature))))))
                 (_ (variant _ Ok ())))))
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
-                  (let item (try/result (check-one index unit form previous (vector/length out)))
+                  (let item (try/result (check-one index unit form previous (+ delta (vector/length out))))
                     (do (vector/push out item)
                       (variant _ Ok (match (get item body)
                         ((None) (vector/push imports (variant _ Host (get item signature))))

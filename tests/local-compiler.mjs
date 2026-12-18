@@ -51,9 +51,9 @@ checkHeap('compiler', 'pipeline.dx', 'check', 512, {heap: bootstrapHeap, lowMemo
 checkHeap('compiler', 'lookup.dx', 'calls-with-bindings', 128, {lowMemory: true})
 checkHeap('compiler', 'lookup.dx', 'check-source', 512, {lowMemory: true})
 checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap}, ['check'])
-const large = {inputBytes: 192 * 1024}
+const large = {inputBytes: 32 * 1024}
 checkHeap('app', 'entry.dx', 'session', 64, {inputBytes: large.inputBytes - 1}, ['check'])
-checkHeap('app', 'entry.dx', 'session', 128, large, ['check'])
+checkHeap('app', 'entry.dx', 'session', 256, large, ['check'])
 checkHeap('app', 'entry.dx', 'session', 64, {...large, lowMemory: true}, ['check'])
 checkHeap('app', 'entry.dx', 'session', 512, {...large, heap: bootstrapHeap}, ['check'])
 checkHeap('app', 'entry.dx', 'session', 32, large)

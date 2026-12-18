@@ -70,7 +70,7 @@ The launcher supplies display roots independently of the compiler's directory gr
 WasmGC layout lookup groups concrete types by the resolved constructor and the constructors of its immediate arguments.
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
-The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries and executable test suites, 64 MiB for `check --stdio` and 32 MiB for evaluation, build sessions, test listings and documentation examples.
+The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries and executable test suites, 64 MiB for small `check --stdio` sessions and 32 MiB for evaluation, build sessions, test listings and documentation examples.
 Ordinary executable suites fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
 Resident checks of this checkout’s compiler sources use 256 MiB, with 512 MiB for its test suites and bootstrap entries.
 Compiling the compiler itself and building its test suites also use 512 MiB.
@@ -245,7 +245,7 @@ Display inference skips record fields that cannot expose a callback through a vi
 The [position tests](compiler/position.test.dx) cover recursive paths, opaque records and fixed permissions on other parameters.
 
 The [resident checker](tools/standalone-session.mjs) considers the entry size and the first request when choosing its starting heap.
-Large inputs can use more space when memory is available.
+If either spans at least 32 KiB and the system has at least 1 GiB available, a project check starts with 256 MiB to hold its snapshot during an edit.
 Later edits keep the same worker and the [launcher tests](tests/local-compiler.mjs) check the threshold and low-memory behavior.
 
 The [type-query checks](tests/type-query.mjs) compare batched command output with individual resident answers at the same source locations.
@@ -465,11 +465,16 @@ The [specialization checker](compiler/instance.dx) reuses the generic references
 Each edit still resolves method calls and checks for growing types in the current program.
 The [editor tests](compiler/pipeline.test.dx) change a caller to select an expanding default method in an unchanged dependency.
 
+The [diagnostic walk](compiler/program.dx) checks dependencies before reporting an error in their importer.
+On failure it finds the first function of each module in the independent snapshot and reuses a body only if the resolved declaration is identical.
+The [revision tests](compiler/revision.test.dx) compare fresh and edited diagnostics through an import cycle.
+Use the [editor benchmark](bench/README.md#editor-check-latency) with `--position` and `--large` to compare an error in the entry with the same error in a dependency.
+
 ## Next small milestone
 
-Reduce the time to diagnose a bad edit in a large entry module.
-Follow dependencies in diagnostic order while reusing only checked functions that still have the same resolved declaration.
-Compare errors and repairs with a fresh checker, including cyclic imports and a dependency with its own error.
+Find the first differing text offset in generated Wasm when reporting a failed test.
+Share the equality loop and copy only short excerpts across the host boundary.
+Check long matching prefixes, surrogate boundaries and the stripped bytes of ordinary modules.
 
 ## Implementation notes
 
