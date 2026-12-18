@@ -7608,6 +7608,40 @@
       (match (fields other) ((:array {type {name "Value"}}) true) (_ false))
       (match (cases other) ((:array {payload (:array {name "Value"})}) true) (_ false)))))
 
+(test "recording shares silent local cases and callees but repeats every payload report"
+  (let/* [
+    (input (load-program (text/format
+      "(import dep) (enum Mode (On) (Off)) (enum Event (Carry dep/Value)) "
+      "(fn ping [] i32/T 1) (fn f [(m Mode) (e Event)] i32/T (ping))")
+      "(struct Value [])"))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (file (get item source))
+    (recording (symbol/recording index file))
+    (decl (match (function/check recording item) ((Ok sig) sig) (_ (trap))))
+    (mode (get (array/get (get decl parameters) 0) type))
+    (event (get (array/get (get decl parameters) 1) type))
+    (cases (lambda [(table symbol/T) (type signature/Type)]
+      (match (choice/cases (signature/context table item owner) type file (get item token))
+        ((Ok tags) tags) (_ (trap)))))
+    (direct (symbol/for-pass index (array/literal _ (new symbol/Cursor file 0 true "" -1 (variant _ None)))))
+    (before (symbol/report-count recording))
+    (tags (cases recording mode))]
+    (and
+      (ref/same tags (cases recording mode))
+      (= before (symbol/report-count recording))
+      (! (ref/same (cases direct mode) (cases direct mode)))
+      (let/* [
+        (first (cases recording event))
+        (after (symbol/report-count recording))]
+        (and (> after before)
+          (! (ref/same first (cases recording event)))
+          (> (symbol/report-count recording) after)))
+      (result/is-ok (program/check input recording))
+      (match (symbol/callee recording owner "ping") ((Some _) true) (_ false))
+      (match (symbol/callee recording owner "f") ((None) true) (_ false)))))
+
 (test "imported signatures that revisit recorded annotations cannot hide reports"
   (let/* [
     (input (load-program (text/format

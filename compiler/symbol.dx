@@ -126,10 +126,10 @@
     ((Some log) (vector/length (get log events)))
     (_ (match (get index direct) ((Some watch) (get watch reports)) (_ 0)))))
 
-(fn/private observed [(index T) (file source/Source)] bool/T
-  (match (get index recording)
-    ((Some log) (ref/same (get log file) file))
-    (_ (match (get index direct) ((Some watch) (ref/same (get watch file) file)) (_ false)))))
+; A recording counts reports on every token in its file, including nested references.
+; Direct queries count only hits, so keep their entire file out of both caches.
+(fn/private direct-file [(index T) (file source/Source)] bool/T
+  (match (get index direct) ((Some watch) (ref/same (get watch file) file)) (_ false)))
 
 ; A focused cursor runs after checking and must not reuse another cursor's answers.
 (fn/private can-share [(index T)] bool/T
@@ -155,7 +155,7 @@
 ; Each body check still owns its mutable flags for callback contracts and helper calls.
 ; @param before Counts reports after recording the call site and before resolving the signature.
 (fn remember-callee [(index T) (owner text/T) (spelling text/T) (sig function/T) (before i32/T)] unit/T
-  (if (and (can-share index) (! (observed index (get (get sig definition) source))) (= before (report-count index)))
+  (if (and (can-share index) (! (direct-file index (get (get sig definition) source))) (= before (report-count index)))
     (map/put (get index callees) (pair/make owner spelling) sig) ()))
 
 ; Member contexts resolve names in the declaring scope and keep only the caller's display namespace.
@@ -164,7 +164,7 @@
   (let index (signature/index ctx)
     (match type
       ({head (Named item) args (:array)}
-        :when (and (can-share index) (! (observed index (get item source))))
+        :when (and (can-share index) (! (direct-file index (get item source))))
         (variant _ Some (resolution-key item (signature/display-owner ctx) (! data-only))))
       (_ (variant _ None)))))
 

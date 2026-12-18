@@ -120,11 +120,15 @@ Installed `dx fix` previews, `dx fmt -` and single-input formatting checks can r
 [Launcher tests](tests/launcher.mjs) check file names, invalid input and unchanged files.
 The [editing tests](tests/select.mjs) cover a closed output pipe.
 
+During an editor check the [symbol index](compiler/symbol.dx) can reuse local member lists without type arguments and completed call signatures if their resolution produced no cursor reports.
+Each written call still records its destination.
+[Program tests](compiler/program.test.dx) cover repeated payload references, direct queries and silent cases.
+
 ## Next small milestone
 
-Reduce repeated enum case checks in the editor when a lookup contributes no information to the cursor.
-Preserve source locations and the answers to type, definition, reference and rename queries across revisions.
-Compare paired edit cycles and fresh checks on compiler sources.
+Reduce the time to preview repairs and check formatting in a checkout.
+Use the current dX sources, preserve explicit compiler selection and keep the editor usable while its own command is being repaired.
+Compare cold and warm runs and test edits to the tool and its dependencies.
 
 ## Bootstrap details
 
