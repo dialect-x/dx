@@ -1,2 +1,2 @@
 (library "technical-analysis"
-  (expose bar indicator))
+  (expose bar indicator tape))

@@ -1,0 +1,126 @@
+(import bar)
+(import tape)
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+(fn/private header [] text/T "minute,open,high,low,close,volume\n")
+
+(fn/private read [(source text/T)] (result/T (array/T bar/T) tape/Error)
+  (tape/read (iter/of-array (array/literal text/T source))))
+
+(fn/private missing [(source text/T)] bool/T
+  (match (read source) ((Err (ExpectedHeader)) true) (_ false)))
+
+(test "a single ordered header is required even for an empty series"
+  (and
+    (missing "")
+    (missing "1,2,3,4,5,6")
+    (missing "minute,open,low,high,close,volume")
+    (missing "Minute,open,high,low,close,volume")
+    (missing "minute,open,high,low,close,volume,")
+    (match (read "minute,open,high,low,close,volume")
+      ((Ok rows) (and (= (array/length rows) 0) (text/= (tape/write rows) (header))))
+      (_ false))))
+
+(test "quoted integers and CRLF survive every split with an empty chunk"
+  (let/* [
+    (source "\"minute\",open,high,low,close,volume\r\n\"-1\",4,5,2,\"03\",8\r\n0,3,5,-2,-0,4")
+    (size (text/code-unit-length source))
+    (expected (text/format (header) "-1,4,5,2,3,8\n0,3,5,-2,0,4\n"))]
+    (iter/all (iter/range 0 (+ size 1)) (lambda [at]
+      (let chunks (array/literal text/T
+        (text/slice-code-units source 0 at) "" (text/slice-code-units source at size))
+        (match (tape/read (iter/of-array chunks))
+          ((Ok rows) (text/= (tape/write rows) expected))
+          (_ false)))))))
+
+(test "integer prices and volumes round trip exactly across signed limits"
+  (let source (text/format (header)
+    "-9223372036854775808,-1,9223372036854775807,-9223372036854775808,0,9007199254740993\n"
+    "9223372036854775807,3,4,2,4,9223372036854775807\n")
+    (match (read source)
+      ((Ok rows)
+        (and (text/= (tape/write rows) source)
+          (match (bar/resample rows 1)
+            ((Ok (:array a b))
+              (and (i64/= (get a low) (i64/literal "-9223372036854775808"))
+                (i64/= (get a volume) (i64/literal "9007199254740993"))
+                (i64/= (get b start) (i64/literal "9223372036854775807"))))
+            (_ false))))
+      (_ false))))
+
+(fn/private bad-width [(line text/T) (size i32/T)] bool/T
+  (match (read (text/format (header) "0,1,1,1,1,0\n" line))
+    ((Err (FieldCount 3 n)) (= n size))
+    (_ false)))
+
+(test "blank, short and long records report the exact number of decoded fields"
+  (and (bad-width "\n" 0) (bad-width "1,2,3" 3) (bad-width "1,2,3,4,5,6,7" 7)))
+
+(fn/private bad-field [(line text/T) (name text/T)] bool/T
+  (match (read (text/format (header) line))
+    ((Err (InvalidInteger 2 field)) (text/= name field))
+    (_ false)))
+
+(test "the first invalid field identifies its column without rounding or trimming"
+  (and
+    (bad-field "9223372036854775808,,,,," "minute")
+    (bad-field "0,-9223372036854775809,2,1,1,1" "open")
+    (bad-field "0,1,2.0,1,1,1" "high")
+    (bad-field "0,1,2, 1,1,1" "low")
+    (bad-field "0,1,2,1,+1,1" "close")
+    (bad-field "0,1,2,1,1," "volume")
+    (bad-field "0,1,2,1,1,\"5,000\"" "volume")
+    (bad-field "0,1,2,1,1,\"1\r\n2\"" "volume")))
+
+(test "a broken quote reports an absolute UTF-16 offset without pulling later chunks"
+  (let/* [
+    (prefix (text/format (header) "1,2,3,4,5,🙂"))
+    (source (iter/of-array (array/literal _ prefix "\"\n" "extra")))]
+    (and
+      (match (tape/read source)
+        ((Err (Syntax offset)) (i64/= offset (i64/from-i32 (text/code-unit-length prefix))))
+        (_ false))
+      (match (iter/next source) ((Some "extra") true) (_ false)))))
+
+(fn/private invalid-series [(line text/T) (expected bar/Error)] bool/T
+  (match (read (text/format (header) "9,4,5,1,3,6\n" line))
+    ((Ok rows) (match (bar/resample rows 5) ((Err error) (equal/same error expected)) (_ false)))
+    (_ false)))
+
+(test "the resampler owns order, price and volume validation"
+  (and (invalid-series "9,4,5,1,3,8" (variant _ NonIncreasingMinute 1))
+    (invalid-series "10,4,5,1,7,8" (variant _ InvalidPrices 1))
+    (invalid-series "10,4,5,1,3,-1" (variant _ NegativeVolume 1))))
+
+(type/alias/private Chunk (result/T text/T i32/T))
+
+(test "a fallible source can finish a record at EOF or report an unclosed quote"
+  (let/* [
+    (prefix (text/format (header) "8,2,4,0,3,\"17"))
+    (chunk (variant Chunk Ok prefix))]
+    (and
+      (match (tape/try-read (iter/of-array (array/literal Chunk chunk (variant _ Ok "\""))))
+        ((Ok (:array {:volume})) (i64/= volume (i64/from-i32 17)))
+        (_ false))
+      (match (tape/try-read (iter/of-array (array/literal Chunk chunk)))
+        ((Err (Data (Syntax offset))) (i64/= offset (i64/from-i32 (text/code-unit-length prefix))))
+        (_ false)))))
+
+(test "a failed source discards the unfinished record and preserves its own error"
+  (let chunks (array/literal Chunk (variant _ Ok (header)) (variant _ Ok "3,\"45") (variant _ Err 79))
+    (match (tape/try-read (iter/of-array chunks))
+      ((Err (Input 79)) true)
+      (_ false))))
+
+(test "a data error wins over a failure in an unread chunk"
+  (let source (iter/of-array (array/literal Chunk
+    (variant _ Ok (header)) (variant _ Ok "0,1,3,0,2,?\n") (variant _ Err 39)))
+    (and
+      (match (tape/try-read source)
+        ((Err (Data (InvalidInteger 2 "volume"))) true)
+        (_ false))
+      (match (iter/next source) ((Some (Err 39)) true) (_ false)))))

@@ -1,0 +1,83 @@
+; @module
+; Reads and writes one series of one-minute OHLCV bars as exact decimal CSV.
+; Use `bar/resample` after decoding to check the chronology, price ranges and volumes.
+
+(import bar)
+(import std/array)
+(import std/csv)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+; Locates a CSV syntax error by zero-based UTF-16 offset or a data error by record and field.
+; The header is record one and FieldCount includes the actual number of fields.
+(enum Error (Syntax i64/T) (ExpectedHeader) (FieldCount i32/T i32/T) (InvalidInteger i32/T text/T))
+
+; Preserves an upstream failure separately from a malformed document.
+(enum (ReadError E) (Input E) (Data Error))
+
+(fn/private header [] text/T "minute,open,high,low,close,volume")
+
+(fn/private describe [(error Error)] text/T
+  (match error
+    ((Syntax at) (text/format "invalid CSV at UTF-16 offset " at))
+    ((ExpectedHeader) (text/format "expected the header " (header)))
+    ((FieldCount record count) (text/format "expected 6 fields in record " record ", got " count))
+    ((InvalidInteger record field) (text/format "record " record " needs a signed 64-bit integer for " field))))
+
+(impl text/Display Error (display describe))
+
+(fn/private integer [(record i32/T) (name text/T) (value text/T)] (result/T i64/T Error)
+  (match (text/parse-i64 value)
+    ((Some n) (variant _ Ok n))
+    ((None) (variant _ Err (variant _ InvalidInteger record name)))))
+
+(fn/private decode [(record i32/T) (fields csv/Row)] (result/T bar/T Error)
+  (match fields
+    ((:array minute open high low close volume)
+      (variant _ Ok (new bar/T
+        (try/result (integer record "minute" minute))
+        (try/result (integer record "open" open))
+        (try/result (integer record "high" high))
+        (try/result (integer record "low" low))
+        (try/result (integer record "close" close))
+        (try/result (integer record "volume" volume)))))
+    (_ (variant _ Err (variant _ FieldCount record (array/length fields))))))
+
+(fn/private (collect A E) [(records (iter/T (result/T csv/Row A)))
+  (source (-> A E)) (data (-> Error E))] (result/T (array/T bar/T) E)
+  (match (iter/next records)
+    ((Some (Err error)) (variant _ Err (apply source error)))
+    ((Some (Ok (:array "minute" "open" "high" "low" "close" "volume")))
+      (array/try-of-iter (iter/map (iter/enumerate records)
+        (lambda [item]
+          (let/* [
+            ([index row] item)
+            (fields (try/result row :map-error source))]
+            (result/map-error (decode (+ index 2) fields) data))))))
+    (_ (variant _ Err (apply data (variant Error ExpectedHeader))))))
+
+; Decodes successive text chunks into one array in input order or stops at the first error.
+; Each field after the required header must contain a signed decimal integer.
+(fn read [(chunks (iter/T text/T))] (result/T (array/T bar/T) Error)
+  (collect (csv/rows chunks) (variant/fn Error Syntax) (lambda [error] error)))
+
+; Decodes a fallible text stream and preserves the first source or data error.
+(fn (try-read E) [(chunks (iter/T (result/T text/T E)))] (result/T (array/T bar/T) (ReadError E))
+  (collect (csv/try-rows chunks)
+    (lambda [error]
+      (match error
+        ((Input reason) (variant (ReadError E) Input reason))
+        ((Syntax at) (variant (ReadError E) Data (variant Error Syntax at)))))
+    (variant/fn (ReadError E) Data)))
+
+; Formats one series with the required header and an LF after each record.
+(fn write [(rows (array/T bar/T))] text/T
+  (let out (text/builder)
+    (do
+      (text/append out (header))
+      (text/append out "\n")
+      (array/for-each rows (lambda [row]
+        (let {:minute :open :high :low :close :volume} row
+          (text/append out (text/format minute "," open "," high "," low "," close "," volume "\n")))))
+      (text/of-builder out))))
