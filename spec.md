@@ -195,10 +195,13 @@ Inspecting a type cannot append reports through an earlier signature context.
 Display inference skips record fields that cannot expose a callback through a visible immutable path.
 The [position tests](compiler/position.test.dx) cover recursive paths, opaque records and fixed permissions on other parameters.
 
+The [resident checker](tools/standalone-session.mjs) considers the entry size and the first request when choosing its starting heap.
+Large inputs can use more space when memory is available.
+Later edits keep the same worker and the [launcher tests](tests/local-compiler.mjs) check the threshold and low-memory behavior.
+
 ## Next small milestone
 
-Shorten the first resident check of large files without restarting the checker when an edit changes their size.
-Compare cold and warm results for ordinary inputs, unsaved source and large expressions.
+Group repeated type-query checks while retaining independent CLI and resident answers, diagnostics and workspace grant checks.
 
 ## Implementation notes
 

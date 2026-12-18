@@ -95,14 +95,17 @@ export function compilerSuite(entry) {
 }
 
 // A resident checker retains the checked graph while collecting bindings and references.
-function sessionHeap(entry, names) {
+function sessionHeap(entry, names, {inputBytes = 0, lowMemory}) {
   if (names[0] !== 'check') return workerHeap
   if (compilerSuite(entry)) return bootstrapHeap
-  return dirname(entry) === compilerDir ? compilerCheckHeap : checkerHeap
+  if (dirname(entry) === compilerDir) return compilerCheckHeap
+  // Large expressions can fill the smaller heap before the first snapshot is complete.
+  return !lowMemory && inputBytes >= 192 * 1024 ? projectHeap : checkerHeap
 }
 
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
-export function compilerArgs(compiler, layout, query, names = [], {block, heap, lowMemory} = {}) {
+export function compilerArgs(compiler, layout, query, names = [], options = {}) {
+  const {block, heap, lowMemory} = options
   const {root, file, library} = layout
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const entry = join(root, file)
@@ -113,7 +116,8 @@ export function compilerArgs(compiler, layout, query, names = [], {block, heap, 
   const large = bootstrap || (tests && !block && compilerSuite(entry))
   // Emitting a test module can require the same graph as a standalone build.
   const small = tests && (block || query === 'test-list' || lowMemory)
-  const initial = large ? bootstrapHeap : small ? workerHeap : query === 'session' ? sessionHeap(entry, names) : projectHeap
+  const initial = large ? bootstrapHeap : small ? workerHeap
+    : query === 'session' ? sessionHeap(entry, names, options) : projectHeap
   return ['run', '-W', compilerFeatures, '-O', heap ?? initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]

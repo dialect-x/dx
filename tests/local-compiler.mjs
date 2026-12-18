@@ -38,6 +38,13 @@ checkHeap('app/compiler', 'program.test.dx', 'session', 64, {}, ['check'])
 checkHeap('compiler', 'body.dx', 'session', 32)
 checkHeap('compiler', 'body.dx', 'check', 128)
 checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap}, ['check'])
+const large = {inputBytes: 192 * 1024}
+checkHeap('app', 'entry.dx', 'session', 64, {inputBytes: large.inputBytes - 1}, ['check'])
+checkHeap('app', 'entry.dx', 'session', 128, large, ['check'])
+checkHeap('app', 'entry.dx', 'session', 64, {...large, lowMemory: true}, ['check'])
+checkHeap('app', 'entry.dx', 'session', 512, {...large, heap: bootstrapHeap}, ['check'])
+checkHeap('app', 'entry.dx', 'session', 32, large)
+checkHeap('compiler', 'body.dx', 'session', 256, large, ['check'])
 for (const query of ['tests', 'test-list']) {
   checkHeap('compiler', 'rename.test.dx', query, 512)
   checkHeap('compiler', 'rename.test.dx', query, 32, {block: true})
@@ -67,7 +74,8 @@ try {
   for (const name of ['dx', 'std', 'tools']) cpSync(join(repo, name), join(root, name), {recursive: true})
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
-  shim('wasmtime', `if [[ $* == *'build-inputs'* && -n $NO_REBUILD ]]; then
+  shim('wasmtime', `if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
+if [[ $* == *'build-inputs'* && -n $NO_REBUILD ]]; then
   echo "unexpected rebuild" >&2
   exit 1
 fi
@@ -79,6 +87,16 @@ exec "$ENGINE" "$@"`)
   check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
   check(0, /^$/, {DX_COMPILER: resolve(seed)})
   check(0, /^$/, {}, ['--compiler', resolve(seed)])
+  // Crossing the size threshold after an unsaved first request must keep the original session.
+  const sessionLog = join(work, 'sessions')
+  const source = ';' + 'x'.repeat(large.inputBytes) + '\n(fn answer [] i32/T 42)'
+  const query = 'check-source ' + JSON.stringify(source) + ' type 2 5'
+  const replies = execFileSync(dx, ['check', '--compiler', resolve(seed), '--stdio', 'app.dx'], {
+    cwd: app, env: {...env, SESSION_LOG: sessionLog}, encoding: 'utf8', input: query + '\ncheck\n' + query + '\n',
+  })
+  const type = {ok: true, type: '(-> i32/T)'}
+  assert.deepEqual(replies.trim().split('\n').map(line => JSON.parse(line)), [type, {ok: true}, type])
+  assert.match(readFileSync(sessionLog, 'utf8'), /^[^\n]+\n$/)
   for (const args of [['test'], ['run', 'app.dx'], ['select', '(form fn)', 'app.dx'], ['fix', 'app.dx'], ['search', '--help']]) {
     const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8', env})
     assert.equal(result.status, 2, result.stderr)
