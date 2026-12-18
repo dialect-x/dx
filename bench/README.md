@@ -544,6 +544,22 @@ The first run includes compiling and caching that script with the selected compi
 The compiler and operating system caches may already be warm.
 The report includes the compiled Wasm size and separate medians for the cached script and direct Wasmtime execution.
 
+### Script heap sizing
+
+Plain source scripts launched with `dx run` start with an 8 MiB Wasmtime GC heap.
+This reduces collections while the working set grows and still allows the heap to expand.
+The compiler and the native host for granted scripts have separate settings.
+Wasmtime caches compiled code separately for each initial heap size, so warm each launcher before comparing repeated runs.
+
+Run `node bench/warm-run.mjs --compiler FILE.wasm --runs-only --streams 9` in each checkout to check small commands and streaming workloads.
+For a script that retains 15,000 inputs, run the following in Bash with the same `DX_COMPILER` on each revision.
+Use separate caches, alternate launcher order between trials and compare elapsed time and peak resident memory after warmup.
+
+```bash
+set -o pipefail
+time seq 0 29999 | ./dx run app/median.dx 15000 | cmp - <(seq 7499 22499)
+```
+
 ### Source scripts with host grants
 
 Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../README.md#running-scripts) and the shared library from the same SDK.
