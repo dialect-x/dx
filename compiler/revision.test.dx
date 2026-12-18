@@ -433,6 +433,19 @@
         (_ false))
       (result/is-ok (check history before)))))
 
+(test "an imported helper rechecks a fixed callback grant after a same-length edit"
+  (let/* [
+    (gate (text/format
+      "(import provider) "
+      "(fn both [(base (-> i32/T)) (next (-> i32/T))] i32/T (+ (base) (next))) "
+      "(fn assign [] i32/T (provider/use both))"))
+    (before (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Fixed (-> i32/T :effects [tick])) "
+      "(type/alias Handle (-> Fixed (-> i32/T) i32/T :effects [tick (row 1)])) "
+      "(fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
+    (proof-change gate "" before (text/replace before "[tick]" "[read]") "assign -> both -> provider/read -> env.read")))
+
 (test "edits to an import or a globally selected method invalidate a later bound"
   (let/* [
     (local "(import/fn read \"env\" \"read\" [] i32/T) (fn expose [(x i32/T)] i32/T x)")

@@ -261,6 +261,12 @@ Compare closure and native signatures with callbacks in either result payload fo
 Check that the data case skips invocation while setup calls remain visible in every case.
 Discarding the callback target during row substitution must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model fixedHelperRows --mutate` for 192 programs and 384 executions.
+Pass a fixed callback and a delegated callback in both orders, using closures and native references.
+Call the same helper with a local function and a host import and compare the reported paths with the calls across both executions.
+Named and positional signatures must produce the same types and Wasm bytes.
+Treating the fixed input as host-independent must let a helper execute an unauthorized import.
+
 Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 768 programs and 1,536 executions.
 Pass the mixed result directly and beneath one or two standard options.
 Compare the inferred types and emitted Wasm of equivalent named and positional helper contracts.

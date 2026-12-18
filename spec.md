@@ -128,11 +128,15 @@ Linux checkouts with `sha256sum` can reuse the same [preview command](tools/prev
 The [launcher](dx) verifies a private copy against the current seed, command and imported sources.
 If it cannot verify the command, the [source reader](compiler/span.dx) can still repair it from the original input.
 
+A [helper contract](#row-polymorphic-host-effects) can give a closure or native reference a fixed host bound while delegating another input’s effects.
+The [effect model](verify/README.md#host-access-through-callbacks) checks both input orders and compares named rows with positional permissions.
+[Revision tests](compiler/revision.test.dx) check edits to an imported callback bound.
+
 ## Next small milestone
 
-Let a higher-order helper accept a callback with a fixed host bound beside a callback with its own effect row.
-Check each supplied callback independently, including through aliases and imports.
-Reject ungranted host access and compare effect reports, type queries and actual host calls.
+Shorten structural searches across many files when a required token is absent.
+Keep reader diagnostics, source positions and earlier matches intact for one-shot and resident queries.
+Check ordinary compilation and test discovery alongside selector timings.
 
 ## Bootstrap details
 
@@ -5728,6 +5732,10 @@ The opposite result payload must pass the data check in the declaring namespace 
 In the latter case check both callback signatures and preserve the known case during substitution.
 When one callback has a fixed bound, a positional grant must select the other case explicitly.
 The helper needs its own permission for any imports it may invoke through the fixed callback.
+The same rule applies when a fixed closure or native function reference and a delegated callback occupy separate inputs.
+For example, `(-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])` requires a host-independent first input and delegates the second.
+Only a delegated input can supply a row.
+Check each fixed input against its own bound and prove the helper with every import allowed by that bound, even if one caller supplies a local function.
 For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
 Bind a local row name on the payload arrow or refer to the position of the entire wrapper.
 A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.

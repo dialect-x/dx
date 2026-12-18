@@ -3697,6 +3697,42 @@ function* arrayRows() {
   })
 }
 
+// The fixed callback and the delegated callback can appear in either input position.
+// Each program uses the same helper twice with different concrete rows.
+function* fixedHelperRows() {
+  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
+  for (const slot of [0, 1]) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
+    const pair = (a, b) => slot ? `${b} ${a}` : `${a} ${b}`
+    for (const grant of ['tick', '']) for (const alias of [false, true]) {
+      const closed = `(${fixed} i32/T :effects [${grant}])`
+      const task = row => `(${open} i32/T${row ? ` :effects [(row ${row})]` : ''})`
+      const effects = row => [grant, `(row ${row})`].filter(Boolean).join(' ')
+      const helper = named => `(-> ${pair(task(named ? 'E' : ''), closed)} i32/T :effects [${effects(named ? 'E' : slot)}])`
+      const type = `(-> ${helper(false)} ${task('1')} i32/T :effects [${effects('1')}])`
+      const runs = [0, 1].map(input => ({input, calls: input, ticks: grant ? 1 + input : 0,
+        result: 42 + input * 7 + (1 + input) * (grant ? 11 : 42)}))
+      const report = resultReport(['root', 'use', 'both'], [], ['read', grant])
+      for (const omit of grant ? ['helper', 'tick', 'read', ''] : ['read', '']) for (const named of [true, false]) {
+        const k = helper(named)
+        const replay = `(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+(fn local [] i32/T 42)
+${alias ? `(type/alias Handler ${k})` : ''}
+(fn/private both [${pair(`(a ${task('')})`, `(b (${fixed} i32/T))`)}] i32/T (+ (apply a) (apply b)))
+(fn/private use [(k ${alias ? 'Handler' : k}) (f ${task('F')})] i32/T :effects [${effects('F')}] (k ${pair('f', ref(fixed, grant || 'local'))}))
+(fn root [(flag bool/T)] i32/T (let h both (+ (use h ${ref(open, 'local')}) (if flag (use h ${ref(open, 'read')}) 0))))`
+        const missing = omit === 'helper'
+        const bound = missing ? [`(row ${slot})`] : [grant, 'read'].filter(name => name && name !== omit)
+        const text = missing ? replay.replace(k, k.replace('[tick (row', '[(row'))
+          : replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${bound.join(' ')}]`)
+        yield {text, replay, unbounded: replay, report, runs, input: 1, expected: !!omit, bound,
+          denied: [missing ? 'tick' : omit], via: missing ? 'both -> ' : 'use -> both -> ',
+          queries: [['6 13', type]], sameAsPrevious: !named}
+      }
+    }
+  }
+}
+
 // Compare the selected case at the helper boundary with the independent row on the caller.
 function* mixedHelperRows() {
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
@@ -6835,6 +6871,7 @@ const models = [
   [slotRows, 160, '(variant Target RowInput slot (signature/row-case bound slot))', '(variant Target RowInput 0 (signature/row-case bound slot))'],
   [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
+  [fixedHelperRows, 192, '(new Callback slot (permitted-targets fixed))', '(new Callback slot (variant _ Direct (single (variant _ Closure))))'],
   [mixedHelperRows, 768, invokeResult, '()'],
   [caseHelperRows, 768, invokeResult, '()'],
   [resultHelperRows, 768, invokeResult, `(if (propagation/error-callback (get shape type)) () ${invokeResult})`],
@@ -7353,7 +7390,7 @@ try {
   if (build) build.command(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])

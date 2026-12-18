@@ -1735,6 +1735,30 @@ In this example the success callback must be host-independent and the error call
     (= (apply (delay :task (variant _ Err (lambda [] 42)))) 42)))
 ```
 
+#### Combining fixed and delegated callbacks
+
+A helper can accept separate callbacks with different permissions.
+Here the first callback must be host-independent.
+The second supplies the row for each invocation.
+
+```dx
+(type/alias Base (-> i32/T :effects []))
+(type/alias Combine
+  (-> Base (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))
+
+(fn/private sample [(combine Combine) (next (-> i32/T))] i32/T :effects [(call next)]
+  (combine (lambda [] 40) next))
+
+(test "a helper combines a fixed base with a delegated callback"
+  (= (sample (lambda [base next] (+ (base) (next))) (lambda [] 2)) 42))
+```
+
+The positional spelling of `Combine` is `(-> Base (-> i32/T) i32/T :effects [(row 1)])`.
+Only the second input can supply a row.
+A fixed input can also use `FnRef` or permit named host imports.
+If the helper invokes that input, its own bound must cover those imports.
+The checker verifies the helper against the full fixed bound even when a particular caller supplies a host-independent function.
+
 #### Sharing a host row with a result parameter
 
 A required result parameter can share its callback’s row with other callbacks.

@@ -207,13 +207,19 @@
 (fn row-helper [(ctx signature/Context) (type signature/Type)] bool/T
   (and (helper-candidate type) (helper-shape ctx type (lambda [arg] (row-data ctx arg)) :arrays true)))
 
-; A local call can replay array reads, while a written row slot still requires a callback.
+; A local call can replay array reads.
+; A written helper can check a fixed callback alongside the inputs that supply its rows.
 (fn/private helper-shape [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))
   (arrays bool/T :default false)] bool/T
   (match type
     ({head (Builtin) name "->" :args}
       (let callback (lambda [(arg signature/Type)]
-        (or (helper-callback ctx arg accept) (and arrays (array-input arg :accept accept))))
+        (or (helper-callback ctx arg accept)
+          (if arrays (array-input arg :accept accept)
+            (match arg
+              ({head (Builtin) name (:or "->" "FnRef") permissions (Some {slots (:array)}) :args}
+                (callback-data args accept))
+              (_ false)))))
         (and (> (array/length args) 1)
           (apply accept (array/get args (- (array/length args) 1)))
           (array/any args callback)
@@ -259,6 +265,9 @@
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
+            (match (get (array/get args slot) permissions)
+              ((Some _) (raise (signature/error ctx entry "a fixed callback cannot supply a callback row")))
+              (_ ()))
             (if (helper-callback ctx (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
             (if (or (text/= tag "") (propagation/callback-pair (default/row-leaf (array/get args slot)))) ()
@@ -549,20 +558,22 @@
       (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T"))
     (_ false)))
 
-; Resolve named binders and positional result rows before checking the outer arrow.
+; Resolve helper rows before checking the outer arrow.
+; A single name on that arrow can instead bind the whole parameter in the enclosing function.
 (fn/private local-rows [(ctx signature/Context) (written reader/Form)] bool/T
   (match (get written value)
     ((Group 40 (:as (:array {value (Symbol "->")} :rest) parts))
       (let end (signature/callback-bound written)
         (and (> end 2)
-          (iter/any (iter/range 1 (- end 1)) (lambda [i]
-            (let input (array/get parts i)
-              (match (row-binder (helper-input ctx input))
-                ((Some _) true)
-                (_ (and (result-input ctx input)
-                  (match (get (array/get parts (+ end 1)) value)
-                    ((Group 91 entries) (array/any entries row-entry))
-                    (_ false)))))))))))
+          (let has-rows (match (get (array/get parts (+ end 1)) value)
+            ((Group 91 entries) (array/any entries row-entry))
+            (_ false))
+            (or (and has-rows (match (row-binder written) ((None) true) (_ false)))
+              (iter/any (iter/range 1 (- end 1)) (lambda [i]
+                (let input (array/get parts i)
+                  (match (row-binder (helper-input ctx input))
+                    ((Some _) true)
+                    (_ (and has-rows (result-input ctx input))))))))))))
     (_ false)))
 
 ; Canonicalize names before checking the ordinary numeric helper contract.
@@ -589,7 +600,7 @@
               (let [stripped type] (try/result (unbound-wrapper ctx input arrow))
                 (do (array/set plain i stripped) (variant _ Ok type))))
             (_ :when (result-input ctx input) (checked-alias ctx input :mixed true))
-            (_ (signature/annotation ctx input)))))))))
+            (_ (callback-payload ctx input (variant _ None) (variant _ None) "a helper input")))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (match (get entry value)

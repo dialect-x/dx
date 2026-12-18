@@ -8882,6 +8882,59 @@
         ((Err {message message}) (text/contains message "unknown callback row E"))
         (_ false)))))
 
+(test "host effects specialize a helper row independently of a fixed callback input"
+  (let/* [
+    (dep (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias (Fixed A) (-> A :effects [tick])) "
+      "(type/alias (Helper A) (-> (Fixed A) (-> A :effects [(row E)]) A :effects [tick (row E)])) "
+      "(fn use [(k (Helper i32/T)) (f (-> i32/T))] i32/T :effects [tick (call f)] (k tick f))"))
+    (code (text/format
+      "(import dep :as p) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 7) (fn both [(x (-> i32/T)) (y (-> i32/T))] i32/T (+ (x) (y))) "
+      "(fn root [] i32/T :effects [p/tick read] "
+      "(let/* [(k both) (call p/use)] (+ (call k local) (call k read))))"))
+    (narrow (text/replace dep "tick (row E)" "(row E)"))
+    (reject (lambda [(input text/T) (library text/T) (reason text/T)] bool/T
+      (match (check input library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check (text/replace code "(+ (x) (y))" "(y)") narrow))
+      (reject code narrow "root -> both -> p/tick -> env.tick")
+      (reject (text/replace code "[p/tick read]" "[p/tick]") dep "root -> p/use -> both -> read -> env.read")
+      (reject (text/replace code "[p/tick read]" "[read]") dep "root -> p/use -> both -> p/tick -> env.tick")
+      (reject code (text/replace dep "(k tick f)" "(k f f)") "callback argument 'k' exceeds its permitted effects")
+      (reject code (text/replace dep "tick (row E)" "tick (row 0)") "a fixed callback cannot supply a callback row")
+      (reject (text/format code " (struct Stored [(k (p/Helper i32/T))])") dep "a receiver with checked inputs"))))
+
+(test "host effects check a native input alongside an optional result row"
+  (let/* [
+    (input (text/format
+      "(import std/option :as o) (import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Pure (-> i32/T :effects [])) "
+      "(type/alias H (-> (FnRef i32/T :effects []) (o/T (r/T (-> i32/T) Pure)) i32/T :effects [(row 1 Ok)])) "
+      "(fn local [] i32/T 7) "
+      "(fn choose [(x (FnRef i32/T)) (task (o/T (r/T (-> i32/T) (-> i32/T))))] i32/T "
+      "(+ (apply x) (match task ((Some (Ok f)) (f)) ((Some (Err g)) (g)) ((None) 0)))) "
+      "(fn use [(k H)] i32/T :effects [read] (k (ref/func local) (variant _ Some (variant _ Ok read)))) "
+      "(fn root [] i32/T :effects [read] (use choose))"))
+    (reject (lambda [(code text/T) (reason text/T)] bool/T
+      (match (check code "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (fixed "callback argument 'k' must be host-independent")]
+    (and
+      (result/is-ok (check input ""))
+      (result/is-ok (check (text/replace input "Ok read" "Err local") ""))
+      (reject (text/replace input "ref/func local" "ref/func read") fixed)
+      (reject (text/replace input "Ok read" "Err read") fixed)
+      (reject (text/replace input "(FnRef i32/T :effects [])" "(FnRef (-> i32/T) i32/T :effects [])") "a callback row requires")
+      (reject (text/format input
+        " (fn unknown [(xs (array/T (-> (FnRef i32/T) (o/T (r/T (-> i32/T) (-> i32/T))) i32/T)))] i32/T "
+        "(use (array/get xs 0)))") "unknown -> indirect call"))))
+
 (test "host effects reject duplicate helper slots and escaped row names"
   (let bad (lambda [(inner text/T) (outer text/T) (reason text/T)] bool/T
     (match (check (text/format "(fn use [(k (-> (-> i32/T :effects [(row R)]) i32/T :effects ["

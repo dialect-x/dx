@@ -313,6 +313,8 @@ Use `caseHelperRows` to compare named and positional permissions and test an imp
 For mixed result inputs, keep the resolved payload types when normalizing local names in `function/helper-contract`.
 In `effect/proof-inputs`, preserve the fixed callback even when the helper omits the named row from its grants.
 Use `mixedHelperRows` to check that both spellings produce identical Wasm and the same projected row.
+For separate inputs, check the supplied helper against every import allowed by the fixed callback even when the caller passes a local function.
+Run the `fixedHelperRows` model and the [revision tests](../../../../compiler/revision.test.dx) after changing this proof.
 Keep bounded receivers private in module replays and export a host-callable entry point.
 
 For named host rows, follow `function/named-slots` from the written input tokens to `effect/authorize-row` on the enclosing bound or `result-slots` on a returned callback.

@@ -4382,7 +4382,11 @@
         (type (array/get args slot))
         (granted (array/any slots (lambda [i] (= i slot))))
         (tag (if granted (signature/row-case permissions slot) (function/open-case type)))]
-        (if (and (! granted) (text/= tag "")) (variant _ Ok ())
+        (if (and (! granted) (text/= tag ""))
+          ; Invoking a fixed callback still requires the helper to cover its imports.
+          (match (get type permissions)
+            ((Some (:as {slots (:array)} fixed)) (variant _ Ok (vector/push inputs (new Callback slot (permitted-targets fixed)))))
+            (_ (variant _ Ok ())))
           (let/* [
             (target (variant Known Direct (single (if granted (variant _ Closure) (variant _ Unknown)))))
             (value (if (text/= tag "") target (try/result (case-grant ctx type tag target))))]
