@@ -19,6 +19,11 @@ function region(target, bytes, bounds = {x: 0, y: 0, width: target.width, height
   if (!(bytes instanceof Uint8Array) || bytes.byteLength % stride || bytes.byteLength > limit * stride) {
     throw new RangeError('Invalid dX rectangle batch')
   }
+  // Detached and out-of-bounds views also report zero bytes.
+  // Creating an iterator checks the view without copying a frame.
+  if (bytes.byteLength === 0) {
+    try { bytes.values() } catch { throw new RangeError('Invalid dX rectangle batch') }
+  }
   return {x, y, width, height}
 }
 
@@ -79,17 +84,22 @@ export async function renderer(device, format, code) {
       throw new RangeError('Incompatible dX render target')
     }
     const view = texture.createView({dimension: '2d', mipLevelCount: 1, arrayLayerCount: 1})
-    device.queue.writeBuffer(viewport, 0, new Uint32Array([width, height]))
-    if (bytes.byteLength) device.queue.writeBuffer(instances, 0, bytes)
+    if (bytes.byteLength) {
+      device.queue.writeBuffer(viewport, 0, new Uint32Array([width, height]))
+      device.queue.writeBuffer(instances, 0, bytes)
+    }
     const commands = device.createCommandEncoder()
     const pass = commands.beginRenderPass({
       colorAttachments: [{view, clearValue: [0, 0, 0, 0], loadOp: 'clear', storeOp: 'store'}],
     })
-    pass.setViewport(x, y, width, height, 0, 1)
-    pass.setPipeline(pipeline)
-    pass.setBindGroup(0, bindings)
-    pass.setVertexBuffer(0, instances)
-    pass.draw(4, bytes.byteLength / stride)
+    // An empty frame only needs the clear.
+    if (bytes.byteLength) {
+      pass.setViewport(x, y, width, height, 0, 1)
+      pass.setPipeline(pipeline)
+      pass.setBindGroup(0, bindings)
+      pass.setVertexBuffer(0, instances)
+      pass.draw(4, bytes.byteLength / stride)
+    }
     pass.end()
     device.queue.submit([commands.finish()])
   }

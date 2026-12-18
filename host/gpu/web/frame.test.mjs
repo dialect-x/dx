@@ -59,6 +59,16 @@ test('the fallback clips in integers before handing coordinates to the browser',
   assert.deepEqual(calls, [['rgba(1,2,3,1)', 0, 0, 1, 1]])
 })
 
+function invalidBatches() {
+  const memory = new WebAssembly.Memory({initial: 1})
+  const borrowed = new Uint8Array(memory.buffer, 0, 20)
+  memory.grow(0)
+  const buffer = new ArrayBuffer(20, {maxByteLength: 20})
+  const resized = new Uint8Array(buffer, 0, 20)
+  buffer.resize(0)
+  return [borrowed, resized]
+}
+
 test('clears the whole target and clips in local pixels before placing a frame', () => {
   const calls = []
   const context = {
@@ -85,7 +95,7 @@ test('clears the whole target and clips in local pixels before placing a frame',
   for (const invalid of [{x: -1}, {x: 160}, {y: 108}, {x: 1.5}, {y: NaN}, {height: 0}, {width: 16385}]) {
     assert.throws(() => draw(bytes, {...bounds, ...invalid}), RangeError)
   }
-  for (const invalid of [view, bytes.subarray(1), new Uint8Array(3277 * 20)]) {
+  for (const invalid of [view, bytes.subarray(1), new Uint8Array(3277 * 20), ...invalidBatches()]) {
     assert.throws(() => draw(invalid, bounds), /rectangle batch/)
   }
   assert.deepEqual(calls, [])
@@ -129,14 +139,23 @@ test('sends local dimensions to the shader and the offset to the render pass', a
     assert.throws(() => draw({...texture, ...invalid}, empty), /render target/)
   }
   assert.throws(() => draw(texture, empty, {x: 0, y: 1, width: 960, height: 600}), RangeError)
-  assert.throws(() => draw(texture, new Uint8Array(19)), /rectangle batch/)
+  for (const bytes of [new Uint8Array(19), ...invalidBatches()]) {
+    assert.throws(() => draw(texture, bytes), /rectangle batch/)
+  }
   assert.deepEqual(calls, [])
-  draw(texture, empty, {x: 37, y: 89, width: 801, height: 493})
+  const view = ['view', {dimension: '2d', mipLevelCount: 1, arrayLayerCount: 1}]
+  const bounds = {x: 37, y: 89, width: 801, height: 493}
+  draw(texture, empty, bounds)
+  assert.deepEqual(calls, [view, ['submit']])
+  calls.length = 0
+  const batch = new Uint8Array(40)
+  draw(texture, batch, bounds)
   assert.deepEqual(calls, [
-    ['view', {dimension: '2d', mipLevelCount: 1, arrayLayerCount: 1}],
+    view,
     ['write', 0, 801, 493],
+    ['write', 0, ...batch],
     ['viewport', 37, 89, 801, 493, 0, 1],
-    ['draw', 4, 0],
+    ['draw', 4, 2],
     ['submit'],
   ])
 })
