@@ -3335,13 +3335,62 @@ function checkPackedRecords(compile, recover, recoverAll) {
     assert.throws(() => api.edit8(api.large(0), 1), TypeError)
     assert.throws(() => api.edit16(api.word(0), 1), TypeError)
   }
-  // Standalone recovery cannot supply a package identity at these boundaries.
+  const cast = assemble(`(module
+    (type $s (struct (field i8)))
+    (type $t (struct (field i16)))
+    (type $alias (struct (field i8)))
+    (func (export "make") (param i32) (result (ref $s)) local.get 0 struct.new $s)
+    (func (export "half") (result (ref $t)) struct.new_default $t)
+    (func (export "is") (param eqref) (result i32) local.get 0 ref.test (ref $alias))
+    (func (export "known") (param (ref $s)) (result (ref $s)) local.get 0 ref.cast (ref $alias))
+    (func (export "maybe") (param anyref) (result (ref null $s)) local.get 0 ref.cast (ref null $s))
+    (func (export "read") (param eqref) (result i32) local.get 0 ref.cast (ref $s) struct.get_s $s 0))`)
+  const recovered = recoverAll(cast)
+  assert.equal(recovered.match(/:wasm\/structural/g)?.length, 1, recovered)
+  const known = recover(cast, 'known')
+  assert.doesNotMatch(known, /:wasm\/structural/)
+  const widened = instantiate(compile(known))
+  const rebuilt = compile(recovered)
+  const again = instantiate(compile(recoverAll(rebuilt)))
+  const selected = instantiate(compile(recover(cast, 'read')))
+  const versions = [instantiate(cast), instantiate(rebuilt), again]
+  for (const make of versions) {
+    const half = make.half()
+    for (const use of versions) {
+      assert.equal(use.is(null), 0)
+      assert.equal(use.is(half), 0)
+      assert.equal(use.maybe(null), null)
+      assert.throws(() => use.maybe(half), WebAssembly.RuntimeError)
+      assert.throws(() => use.read(null), WebAssembly.RuntimeError)
+      assert.throws(() => use.read(half), WebAssembly.RuntimeError)
+      for (const n of [-1, 0, 127, 128, 255, 256, 0x1234abcd]) {
+        const byte = make.make(n)
+        assert.equal(use.is(byte), 1)
+        assert.equal(use.known(byte), byte)
+        assert.equal(widened.known(byte), byte)
+        assert.equal(use.maybe(byte), byte)
+        assert.equal(use.read(byte), n << 24 >> 24)
+        assert.equal(selected.read(byte), n << 24 >> 24)
+      }
+    }
+  }
+  for (const types of [
+    '(type $s (struct (field (mut i8))))',
+    '(type $s (struct (field anyref)))',
+    '(rec (type $s (struct (field i8))) (type (struct)))',
+    '(rec (type $base (sub (struct))) (type (struct))) (type $s (sub final $base (struct (field i8))))',
+  ]) {
+    const raw = assemble(`(module ${types}
+      (func (export "test") (param eqref) (result i32) local.get 0 ref.test (ref $s))
+      (func (export "cast") (param eqref) (result (ref $s)) local.get 0 ref.cast (ref $s)))`)
+    assert.ok(WebAssembly.validate(raw))
+    for (const name of ['test', 'cast']) assert.equal(recover(raw, name), 'invalid', types)
+  }
+  // A direct cast does not change eligibility for imports or multiple results.
   for (const [body, error] of [
     ['(import "lib" "make" (func $make (result (ref $s)))) (func (export "run") (result i32) call $make struct.get_u $s 0)', 'signature'],
     ['(func (export "run") (result (ref $s) i32) unreachable)', 'signature'],
     ['(func (export "run") (result i32 (ref $s)) unreachable)', 'signature'],
-    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.test (ref $s))', 'invalid'],
-    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.cast (ref $s) struct.get_s $s 0)', 'invalid'],
   ]) {
     const boundary = assemble(`(module (type $s (struct (field i8))) ${body})`)
     assert.ok(WebAssembly.validate(boundary))

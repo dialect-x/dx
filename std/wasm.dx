@@ -2895,7 +2895,7 @@
 
 ; All records in a recursion group share its visibility, ordering and callback.
 (struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup)) (mut callback (option/T CallSignature))])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (mut structural bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -3471,7 +3471,7 @@
               (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable)))
           (_ true)))
         (_ (stable-slot bindings (parameter-type params 0))))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent storage shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent storage shape abi-stable false visibility slots writable widths))))
 
 ; A group inherits identity requirements from all siblings and their earlier parents.
 ; Inline callbacks and siblings currently being checked have no separate cached requirements.
@@ -3588,6 +3588,7 @@
               (match (get layout parent)
                 ((Some base) (text/append out (text/format " :wasm/parent " (get base label))))
                 (_ ()))
+              (if (get layout structural) (text/append out " :wasm/structural") ())
               (text/append out ")\n")
               (match (get (get layout visibility) explicit)
                 ((Some group) :when (or (= (+ (get layout index) 1) (+ (get group first) (get group count)))
@@ -6406,6 +6407,20 @@
 (fn/private runtime-cast [(target RefType) (annotation Expression) (value Expression)] (result/T CastPlan ExpressionError)
   (variant _ Ok (new CastPlan target annotation (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))))
 
+; Check the entire chain before requesting structural casts on a record and its ancestors.
+(fn/private structural-cast [(types TypeSection) (layout AggregateLayout) (pending (list/T AggregateLayout))] bool/T
+  (let fields (get layout fields)
+    (and (! (get layout is-array)) (singleton-group types (get layout index))
+      (= (set/size (get layout writable)) 0)
+      (iter/all (iter/range 0 (get fields count)) (lambda [i]
+        (match (parameter-type fields i)
+          ((:or (Word) (Wide) (Float _) (Vector)) true)
+          (_ false))))
+      (let path (list/prepend layout pending)
+        (match (get layout parent)
+          ((Some parent) :when (! (get parent structural)) (structural-cast types parent path))
+          (_ (do (list/for-each path (lambda [item] (set item structural true))) true)))))))
+
 (fn/private cast-plan [(ctx Reconstructor) (source RefType) (target RefType) (value Expression) (position i32/T)]
   (result/T CastPlan ExpressionError)
   (let failure (variant ExpressionError UnsupportedOperandType position)
@@ -6424,14 +6439,14 @@
               (layout (try/result (aggregate-layout ctx index array failure)))
               (dest (aggregate-ref layout (get target nullable)))
               (label (get layout label))]
-              (if (get layout abi-stable)
-                (runtime-cast dest (variant Expression Fragment (gc-annotation dest label)) value)
-                ; A standalone nominal type has no package marker for a dynamic downcast.
-                ; Use its existing type only when the operand already proves membership.
-                (if (and (match (get source heap) ((TypeIndex _) true) (_ false))
-                  (try/result (gc-slot-fits ctx (get source heap) (get dest heap) position)))
-                  (let annotation (variant Expression Fragment (gc-type-name (new RefType (get dest nullable) heap)))
-                    (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value))))
+              ; Use the original type when the operand already proves membership.
+              (if (and (! (get layout abi-stable)) (match (get source heap) ((TypeIndex _) true) (_ false))
+                (try/result (gc-slot-fits ctx (get source heap) (get dest heap) position)))
+                (let annotation (variant Expression Fragment (gc-type-name (new RefType (get dest nullable) heap)))
+                  (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value))))
+                (if (or (get layout abi-stable) (get layout structural)
+                  (structural-cast (try/result (recovery-types ctx failure)) layout (list/empty)))
+                  (runtime-cast dest (variant Expression Fragment (gc-annotation dest label)) value)
                   (variant _ Err failure)))))
           (_ :when (internal-slot-type target)
             (runtime-cast target (variant Expression Fragment (gc-type-name target)) value))

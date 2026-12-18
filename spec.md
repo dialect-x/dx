@@ -48,11 +48,13 @@ The [pattern emitter](compiler/emit.dx) uses a conditional branch per alternativ
 The [record checker](compiler/record.dx) accepts `:wasm/structural` on concrete records with immutable numeric fields.
 [Cast tests](tests/reference-cast.test.dx) exercise direct layout checks, nulls, subtyping and distinct source names.
 
+The [Wasm reader](std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to an immutable numeric record.
+[Execution tests](tests/gc-recovery.mjs) exchange packed records between original and recovered modules and check that incompatible layouts still trap.
+
 ## Next small milestone
 
-Recover dynamic tests, casts and conditional branches on erased references to immutable numeric Wasm records.
-Check parent and child layouts, packed fields and both branch outcomes against the original module.
-Keep rejecting targets whose layouts the compiler cannot check.
+Keep recursive effect reports precise when a helper discards a callback and passes fresh numeric records.
+Check direct and projected arguments while retaining real imports and unresolved callback calls.
 
 ## Bootstrap details
 
@@ -2703,6 +2705,9 @@ Positional fallback labels retain the original segment indices.
 
 [Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types.
 Debug names affect declarations and field accesses only after the reader determines structural identity.
+For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove membership by its parent chain.
+When the check needs a runtime layout, the reader marks the target record and its ancestors with `:wasm/structural` only if each has immutable numeric fields and forms its own recursion group.
+[Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.
 The callback must refer to the last record in at least one parameter or result and may also refer to its ancestors.

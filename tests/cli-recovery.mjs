@@ -789,8 +789,43 @@ for (const [body, position] of [
     assert.equal(use.other(null), null)
   }
 }
-// An erased or parent operand cannot establish membership in a standalone nominal child.
-for (const heap of ['(struct)', '(array (mut i32))']) {
+// A dynamic downcast needs the exact finality and parent chain even when both types are empty.
+{
+  const wat = `(module
+    (type $base (sub (struct)))
+    (type $leaf (sub final $base (struct)))
+    (type $other (struct))
+    (func (export "base") (result (ref $base)) struct.new $base)
+    (func (export "leaf") (result (ref $leaf)) struct.new $leaf)
+    (func (export "other") (result (ref $other)) struct.new $other)
+    (func (export "parent") (param (ref null $base)) (result (ref $leaf))
+      local.get 0 br_on_cast 0 anyref (ref $leaf) unreachable)
+    (func (export "erased") (param anyref) (result anyref)
+      local.get 0 br_on_cast_fail 0 anyref (ref $leaf) unreachable)
+    (func (export "nullable") (param anyref) (result i32)
+      block (result (ref any))
+        local.get 0 br_on_cast_fail 0 anyref (ref null $leaf)
+        ref.is_null return
+      end drop i32.const -1))`
+  const pair = recoveredModules(wat).map(module => new WebAssembly.Instance(module).exports)
+  for (const [make, use] of [pair, pair.toReversed()]) {
+    const base = make.base()
+    const leaf = make.leaf()
+    assert.equal(use.parent(leaf), leaf)
+    assert.throws(() => use.parent(base), WebAssembly.RuntimeError)
+    assert.throws(() => use.parent(null), WebAssembly.RuntimeError)
+    assert.throws(() => use.erased(leaf), WebAssembly.RuntimeError)
+    assert.equal(use.nullable(leaf), 0)
+    assert.equal(use.nullable(null), 1)
+    assert.equal(use.erased(null), null)
+    for (const value of [base, make.other(), 42]) {
+      assert.equal(use.erased(value), value)
+      assert.equal(use.nullable(value), -1)
+    }
+  }
+}
+// A writable or reference field still requires a nominal child.
+for (const heap of ['(struct (field (mut i32)))', '(struct (field anyref))', '(array (mut i32))']) {
   const input = `(module (type $base (sub ${heap})) (type $leaf (sub final $base ${heap}))
     (func (export "parent") (param (ref null $base)) (result (ref $leaf))
       local.get 0 br_on_cast 0 anyref (ref $leaf) unreachable)
