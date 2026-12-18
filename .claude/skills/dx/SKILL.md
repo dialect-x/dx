@@ -13,6 +13,30 @@ Start with the source being changed and one similar use in `std/`, `app/` or `te
 Choose one reference below and search its headings for the relevant operation.
 For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).
 
+## Editing an existing module
+
+Inspect public signatures with `./dx help --file FILE` or add a name for the full Markdown.
+Find examples with `./dx search TERM DIR`.
+Keep [`./dx check --stdio ENTRY`](references/commands.md#querying-types) open across edits to the entry or its imports.
+For sibling libraries use `./dx check --workspace . --stdio ENTRY` from their shared root.
+Each request takes one line and returns one JSON reply.
+
+```sh
+./dx check --stdio app/hello.dx <<'EOF'
+check
+type --sexp --with-definition --select (atom cli/args)
+patch (replace (inside (form fn main) (text "Hello from dX!")) "Ready")
+EOF
+```
+
+The second reply reports the type and definition in `forms`.
+The third returns the checked revision in `source` and leaves the file unchanged.
+To apply a [structural edit](references/commands.md#structural-editing), review the matches and run `./dx select --check --write QUERY FILE`.
+Send `check` after saving and run the affected tests.
+Check named component targets separately with `./dx check --target NAME` from the library directory.
+
+## File names
+
 Separate words in file names with hyphens, including `*.test.dx` files.
 Use a singular noun for a module filename and let the import supply the namespace.
 For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after `(import std/byte-array)`.
@@ -25,9 +49,9 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   Use `./dx eval --type EXPR` to inspect a type without executing the expression, including functions that have no preview.
   Use `./dx eval --timeout 100` for an optional per-expression execution limit in milliseconds.
   For repeated single-line queries use [`./dx eval --stdio`](references/commands.md#evaluating-expressions).
-- Inspect public signatures with `./dx help --file FILE` or add a symbol for the full Markdown.
-  Pipe `./dx help --sexp --file FILE` to `./dx select --forms '(form fn)' -` to list functions without bodies.
-  Pass the last offset from a local member’s `(location LINE FORM-OFFSET NAME-OFFSET)` to `./dx type --with-definition FILE --offset N` on the same source.
+- Run `./dx help --sexp --file FILE` to get each local member’s `(location LINE FORM-OFFSET NAME-OFFSET)`.
+  Pass the name offset to `./dx type --with-definition FILE --offsets N` on the same revision.
+  To list just the functions, pipe the help output to `./dx select --forms '(form fn)' -`.
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.
   See [hello.dx](../../../app/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
