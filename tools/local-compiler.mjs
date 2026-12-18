@@ -64,7 +64,7 @@ function invoke({compiler, checkout}, destination, args) {
     }
   }
   const [workspace, entry, output, format, option] = args
-  runStandalone(compiler, workspace, entry, output, format, option, checkout)
+  return runStandalone(compiler, destination, workspace, entry, output, format, option, checkout)
 }
 
 if (import.meta.main) {
@@ -72,7 +72,7 @@ if (import.meta.main) {
     const selected = selection()
     if (!selected) throw new Error('Missing local seed')
     const [mode, destination, ...args] = process.argv.slice(2)
-    if (mode === '--invoke') invoke(selected, destination, args)
+    if (mode === '--invoke') await invoke(selected, destination, args)
     else console.log(selected.compiler)
   } catch (error) {
     console.error(rebuildError(error))

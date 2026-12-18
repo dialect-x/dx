@@ -18,8 +18,8 @@ function checkHeap(dir, file, query, mib, options, names = []) {
 }
 checkHeap('compiler', 'lookup.dx', 'build-inputs', 512)
 checkHeap('compiler', 'adapter.dx', 'module', 512)
-for (const query of ['check', 'session']) {
-  const project = query === 'check' ? 128 : 32
+for (const query of ['check', 'mapped-build', 'session']) {
+  const project = query === 'session' ? 32 : 128
   for (const entry of ['lookup.dx', 'adapter.dx']) {
     checkHeap('compiler', entry, query, 512)
     checkHeap('app', entry, query, project)
@@ -133,6 +133,11 @@ exec "$ENGINE" "$@"`)
   assert.match(alias.stderr, /Invalid output path/)
   assert.deepEqual(readFileSync(initial), original)
   rmSync(mapped + '.map')
+  // Writing the sidecar should reuse the process that requested the mapped build.
+  writeFileSync(launches, '')
+  execFileSync(dx, ['build', '--compiler', local, '--source-map', 'app.dx', '-o', mapped], {cwd: app, env})
+  assert.deepEqual(JSON.parse(readFileSync(mapped + '.map')).sources, ['app.dx'])
+  assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
     ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
     ['search', 'main', 'app.dx']]) {

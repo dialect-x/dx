@@ -1,0 +1,52 @@
+(import source-map :as map)
+(import std/source-map :as sm)
+
+; Both functions contain two nops and an end.
+; The first function declares one i32 local, so their first instructions are bytes 26 and 31.
+(fn/private binary [] byte-array/T
+  (byte-array/literal 0 97 115 109 1 0 0 0
+    1 4 1 96 0 0
+    3 3 2 0 0
+    10 13 2 6 1 1 127 1 1 11 4 0 1 1 11))
+
+(test "coincident markers use the final instruction but retain the first fallback"
+  (let/* [
+    (rows (array/literal map/Marker
+      (new map/Marker 0 0 false 9 3)
+      (new map/Marker 0 0 false 8 4)
+      (new map/Marker 0 1 true 0 0)
+      (new map/Marker 0 1 false 5 7)
+      (new map/Marker 0 1 false 2 9)
+      (new map/Marker 0 2 true 0 0)
+      (new map/Marker 1 0 false 1 0)
+      (new map/Marker 1 1 false 1 1)
+      (new map/Marker 1 2 true 0 0)))
+    (source (lambda [(i i32/T)] (match i (2 (trap)) (3 (trap)) (_ i))))]
+    (match (map/instructions (binary) rows source)
+      ((Ok mappings)
+        (match (sm/try-decode mappings)
+          ((Ok index)
+            (and
+              (match (sm/maybe-lookup index 25) ((None) true) (_ false))
+              (match (sm/maybe-lookup index 26) ((Some {source 1 line 8 column 4}) true) (_ false))
+              (match (sm/maybe-lookup index 27) ((Some {source 4 line 2 column 9}) true) (_ false))
+              (match (sm/maybe-lookup index 28) ((Some {source 0 line 9 column 3}) true) (_ false))
+              (match (sm/maybe-lookup index 29) ((None) true) (_ false))
+              (match (sm/maybe-lookup index 31) ((Some {source 6 line 1 column 0}) true) (_ false))
+              (match (sm/maybe-lookup index 32) ((Some {source 7 line 1 column 1}) true) (_ false))
+              (match (sm/maybe-lookup index 33) ((Some {source 6 line 1 column 0}) true) (_ false))
+              (match (sm/maybe-lookup index 34) ((None) true) (_ false))))
+          (_ false)))
+      (_ false))))
+
+(test "invalid positions identify the absolute instruction byte"
+  (let source (lambda [(i i32/T)] i)
+    (and
+      (match (map/instructions (binary) (array/literal map/Marker) source)
+        ((Ok "") true) (_ false))
+      (match (map/instructions (binary) (array/literal map/Marker (new map/Marker 0 3 false 0 0)) source)
+        ((Err "Invalid instruction offset 29") true) (_ false))
+      (match (map/instructions (binary) (array/literal map/Marker (new map/Marker 1 -1 false 0 0)) source)
+        ((Err "Invalid instruction offset 30") true) (_ false))
+      (match (map/instructions (binary) (array/literal map/Marker (new map/Marker 0 0 false -1 0)) source)
+        ((Err "Invalid source position at byte 26") true) (_ false)))))

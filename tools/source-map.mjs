@@ -1,96 +1,73 @@
 import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
-import {fileURLToPath} from 'node:url'
-import {toolModule} from './standalone.mjs'
 
-const [work, output, frames] = process.argv.slice(2)
-const binary = readFileSync(join(work, 'command.wasm'))
-const {compiler, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
-
-const reader = toolModule(compiler, fileURLToPath(new URL('./source-map.dx', import.meta.url)))
-const api = new WebAssembly.Instance(reader).exports
-function input(data) {
-  const bytes = api.buffer(data.length)
-  data.forEach((value, index) => api.put(bytes, index, value))
-  return bytes
-}
-const bytes = input(binary)
-const bodies = api.bodies(bytes)
-
-function outputBytes(data) {
-  const buffer = Buffer.alloc(api.size(data))
-  for (let i = 0; i < buffer.length; i++) buffer[i] = api.byte(data, i)
-  return buffer
-}
-const directory = frames ? process.cwd() : dirname(resolve(output))
-const sources = []
-const sourceIndices = new Map()
-const segments = api.segments()
-function mapped(offset, index, line, column) {
-  if (!api.mapped(segments, offset, index, line, column)) {
-    throw new Error('Invalid source position at byte ' + offset)
+/** Writes a paired module and source map or resolves a trapped command's frames. */
+export function sourceMap(reader, binary, positions, pathFor, output, frames) {
+  const api = new WebAssembly.Instance(reader, {map: {source: sourceIndex}}).exports
+  function reserve(size) {
+    const extra = size - api.memory.buffer.byteLength
+    if (extra > 0) api.memory.grow(Math.ceil(extra / 65536))
+    return Buffer.from(api.memory.buffer, 0, size)
   }
-}
-function sourceIndex(path) {
-  let index = sourceIndices.get(path)
-  if (index === undefined) {
-    index = sources.length
-    sources.push(relative(directory, resolve(path)).split(sep).map(encodeURIComponent).join('/'))
-    sourceIndices.set(path, index)
+  function input(data) {
+    reserve(data.length).set(data)
+    return data.length
   }
-  return index
-}
-
-// Each body starts with its fallback position.
-// A two-field record restores it after a specific instruction.
-// Adjacent instructions may share a boundary, where the last marker wins.
-function mapInstructions() {
-  let i = 0
-  while (i < positions.length) {
-    const fallback = positions[i]
-    const ordinal = fallback[0]
-    const [start, end] = api.locate(bytes, bodies, ordinal)
-    while (positions[i]?.[0] === ordinal) {
-      const row = positions[i++]
-      const offset = start + row[1]
-      if (positions[i]?.[0] === ordinal && positions[i][1] === row[1]) continue
-      if (offset >= end) throw new Error('Invalid instruction offset ' + offset)
-      const [, , path, line, column] = row.length === 2 ? fallback : row
-      mapped(offset, sourceIndex(path), line, column)
+  function outputBytes(data) {
+    // Consume the view before the next transfer reuses scratch memory.
+    const buffer = reserve(api.size(data))
+    api.copy(data)
+    return buffer
+  }
+  const directory = frames ? process.cwd() : dirname(resolve(output))
+  const sources = []
+  const sourceIndices = new Map()
+  function sourceIndex(i) {
+    // Cache compiler spellings while coalescing names that resolve to the same file.
+    const name = positions[i][2]
+    const known = sourceIndices.get(name)
+    if (known !== undefined) return known
+    const path = pathFor(name)
+    let index = sourceIndices.get(path)
+    if (index === undefined) {
+      index = sources.length
+      sources.push(relative(directory, path).split(sep).map(encodeURIComponent).join('/'))
+      sourceIndices.set(path, index)
     }
-    if (!api.unmapped(segments, end)) throw new Error('Invalid function end at byte ' + end)
+    sourceIndices.set(name, index)
+    return index
   }
-}
 
-mapInstructions()
-if (frames) {
-  const index = api.index(segments)
-  const offsets = readFileSync(frames, 'utf8').trim().split('\n').map(Number)
-  const lines = []
-  for (const [i, offset] of offsets.entries()) {
-    if (!Number.isInteger(offset) || offset < 0 || offset >= binary.length) continue
-    const loc = api.lookup(index, offset)
-    if (loc === null) continue
-    const path = sources[api.source(loc)]
-    lines.push(`  ${i}: ${path}:${api.line(loc) + 1}:${api.column(loc) + 1}`)
+  const rows = api.rows(positions.length)
+  for (let i = 0; i < positions.length; i++) {
+    const [ordinal, offset, path, line = 0, column = 0] = positions[i]
+    api.put(rows, i, ordinal, offset, path === undefined, line, column)
   }
-  if (lines.length) console.error('dX source locations\n' + lines.join('\n'))
-} else {
-  writeSidecar()
-}
+  const [ok, mappings] = api.prepare(input(binary), rows)
+  if (!ok) throw new Error(outputBytes(mappings).toString())
+  if (frames) {
+    const index = api.index(mappings)
+    const offsets = readFileSync(frames, 'utf8').trim().split('\n').map(Number)
+    const lines = []
+    for (const [i, offset] of offsets.entries()) {
+      if (!Number.isInteger(offset) || offset < 0 || offset >= binary.length) continue
+      const [source, line, column] = api.lookup(index, offset)
+      if (source >= 0) lines.push(`  ${i}: ${sources[source]}:${line + 1}:${column + 1}`)
+    }
+    if (lines.length) console.error('dX source locations\n' + lines.join('\n'))
+    return
+  }
 
-function writeSidecar() {
   const name = basename(output)
+  const map = {version: 3, file: name, sources, names: [], mappings: outputBytes(mappings).toString('ascii')}
   const encoded = api['url-section'](input(Buffer.from(encodeURIComponent(name + '.map'))))
   const section = outputBytes(encoded)
-  const mappings = outputBytes(api.mappings(segments)).toString('ascii')
-  const map = {version: 3, file: name, sources, names: [], mappings}
 
   // Stage complete files on the destination filesystem before publishing the binary.
   const temp = mkdtempSync(join(directory, '.dx-map-'))
   try {
-    writeFileSync(join(temp, 'map'), JSON.stringify(map) + '\n')
-    writeFileSync(join(temp, 'module'), Buffer.concat([binary, section]))
+    writeFileSync(join(temp, 'map'), JSON.stringify(map) + '\n', {flag: 'wx'})
+    writeFileSync(join(temp, 'module'), Buffer.concat([binary, section]), {flag: 'wx'})
     renameSync(join(temp, 'map'), output + '.map')
     renameSync(join(temp, 'module'), output)
   } finally {

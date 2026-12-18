@@ -155,6 +155,7 @@ Run `tests/commands.sh --compiler FILE.wasm launcher command-exports` with a com
 ## Source maps and runtime diagnostics
 
 For [source maps](../../dx/references/commands.md#source-maps), verify positions against runtime trap offsets.
+Run `./dx test tools/source-map.test.dx tests/source-map.test.dx` for fallback markers, coincident boundaries and unmapped gaps.
 For standalone changes, run `node tests/source-map.mjs --compiler FILE.wasm` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
 Run `tests/commands.sh --compiler FILE.wasm --native run-map` to check both hosts with the rebuilt compiler.
 Compare the opcode at the reported offset with `wasm-tools print --print-offsets` before adjusting a mapping.
@@ -180,7 +181,7 @@ Run `tests/run-wasm.sh --compiler dx.wasm branch-hints` for nested conditionals 
 When names are present, `wasm-tools print` can use symbolic call targets and export references.
 Follow the printed reference to its definition before comparing instruction offsets.
 
-For [segment encoding and lookup](../../dx/references/standard-library.md#wasm-source-map-segments), run `./dx test tests/source-map.test.dx` and compare a two-file sidecar before and after the edit at the same output path.
+For [segment encoding and lookup](../../dx/references/standard-library.md#wasm-source-map-segments), compare a two-file sidecar before and after the edit at the same output path.
 Verify the final unmapped segment directly as one field.
 Node 26.15 can return the preceding source for the last segment of `AAAA,C` even when it reports the correct byte offset.
 Give the independent Node reader a line terminator and pass the original mappings to dX.

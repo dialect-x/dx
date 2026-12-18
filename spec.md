@@ -139,10 +139,14 @@ The Unicode table generator and documentation tools share the same trimming rule
 `text/trim-start`, `text/trim-end` and `text/trim` use that property and preserve unpaired UTF-16 units.
 The reader, comment scanner and test-name checker share the predicate without importing the case or normalization tables.
 
+The [dX source mapper](tools/source-map.dx) resolves instruction markers, fallback positions and unmapped gaps between functions.
+Mapped builds transfer module bytes and encoded segments through linear memory in the same process that requested the build.
+Mapped runs defer this work until a trap.
+
 ## Next small milestone
 
-Move source-map instruction mapping into dX and reduce host transfers.
-Compare sidecar bytes, mapped diagnostics and build latency on small scripts and the compiler.
+Reduce repeated signature and member resolution during editor queries.
+Verify imported definitions, aliases that refer back to the source under inspection and saved and unsaved diagnostics.
 
 ## Implementation notes
 

@@ -300,8 +300,7 @@ if [[ $mode == check ]]; then
   if (( stdio )); then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
-  if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=(""); fi
-  exec node "${runner[@]}" "$workspace" "$entry"
+  exec node "${runner[@]}" "" "$workspace" "$entry"
 fi
 format=wasm
 output=
@@ -382,7 +381,7 @@ set_host_flags() {
   if [[ $3 == true ]]; then host_flags+=("-DDX_TCP_PORT=$tcp_port" "-DDX_LISTEN_PORT=$listen_port"); fi
 }
 run_module=$work/command.wasm
-if [[ -n $local_seed && $standalone == "$local_seed" ]]; then runner+=("$output"); fi
+runner+=("$output")
 # Verify the same ordered inputs used by saveRun before skipping Node.
 cached_run() {
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build} key base proof name file actual
@@ -435,7 +434,7 @@ fi
 # A failed lookup must never replace the guest's exit status.
 report_trace() {
   if [[ $1 != 0 && -s $work/frames ]]; then
-    node "$repo/tools/source-map.mjs" "$work" --trace "$work/frames" >&2 </dev/null ||
+    node "$repo/tools/standalone.mjs" --trace "$work" >&2 </dev/null ||
       echo 'Unable to resolve dX source positions.' >&2
   fi
   exit "$1"
@@ -508,9 +507,7 @@ else
     else
       install -m 755 -- "$work/command.bin" "$output"
     fi
-  elif (( ${#map_flags[@]} )); then
-    node "$repo/tools/source-map.mjs" "$work" "$output"
-  else
+  elif (( ${#map_flags[@]} == 0 )); then
     cp -- "$work/command.wasm" "$output"
   fi
 fi

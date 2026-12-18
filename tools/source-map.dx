@@ -1,86 +1,126 @@
-(import std/wasm :as w)
 (import std/pair)
 (import std/result)
 (import std/source-map :as sm)
+(import std/text)
 (import std/utf8)
+(import std/wasm :as w)
 
-; Links a Wasm module to a source map.
-; Encodes the UTF-8 URL in a sourceMappingURL custom section and traps on invalid input.
-(fn url-section [(url byte-array/T)] byte-array/T
-  (let/* [
-    (name (match (utf8/decode url) ((Ok value) value) (_ (trap))))
-    (payload (match (w/encode-name name) ((Ok data) data) (_ (trap))))]
+; Holds a module or URL on input and encoded bytes on output.
+(memory scratch 1)
+; Shares the transfer buffer with the host.
+(export "memory" (memory scratch))
+
+(fn/private load [(data byte-array/T) (i i32/T)] byte-array/T
+  (if (= i (byte-array/length data)) data
+    (do (byte-array/set data i (memory/load-byte scratch i))
+      (load data (+ i 1)))))
+
+(fn/private store [(data byte-array/T) (i i32/T)] unit/T
+  (if (= i (byte-array/length data)) ()
+    (do (memory/store-byte scratch i (byte-array/get data i))
+      (store data (+ i 1)))))
+
+; Counts the bytes to reserve before copying a result.
+(fn size [(data byte-array/T)] i32/T (byte-array/length data))
+
+; Copies a result into scratch memory.
+(fn copy [(data byte-array/T)] unit/T (store data 0))
+
+(fn/private input [(size i32/T)] byte-array/T
+  (load (byte-array/repeat 0 size) 0))
+
+(fn/private decode [(data byte-array/T)] text/T
+  (match (utf8/decode data) ((Ok value) value) (_ (trap))))
+
+; Encodes the URL in scratch memory as a sourceMappingURL custom section.
+(fn url-section [(size i32/T)] byte-array/T
+  (let payload (match (w/encode-name (decode (input size))) ((Ok data) data) (_ (trap)))
     (match (w/encode-custom-section "sourceMappingURL" payload)
       ((Ok bytes) bytes)
       (_ (trap)))))
 
-; Plans a buffer transfer to the host.
-; @returns the number of bytes available.
-(fn size [(data byte-array/T)] i32/T (byte-array/length data))
-; Copies encoded data to the host.
-; Reads one byte at the specified index.
-(fn byte [(data byte-array/T) (at i32/T)] i32/T (byte-array/get data at))
+; Records a position relative to the first instruction of a defined function.
+; A restore marker inherits the first position of the function.
+(struct Marker [(ordinal i32/T) (offset i32/T) (restore bool/T) (line i32/T) (column i32/T)])
 
-; Prepares space for a module or URL.
-; Allocates a zero-filled byte buffer of the requested size.
-(fn buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
-; Populates a buffer from the host.
-; Stores a byte at the specified index.
-(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
-; Inspects function layouts before mapping instructions.
-; Parses Wasm code bodies and traps on a decoding error.
-(fn bodies [(b byte-array/T)] (array/T w/CodeBody)
-  (match (w/code-bodies b) ((Ok xs) xs) (_ (trap))))
-(fn/private locate [(b byte-array/T) (xs (array/T w/CodeBody)) (ordinal i32/T)] (pair/T i32/T i32/T)
+; Allocates a row for each marker in emission order.
+(fn rows [(count i32/T)] (array/T Marker)
+  (array/repeat (new Marker 0 0 false 0 0) count))
+
+; Stores the coordinates of one compiler marker while its path stays on the host.
+(fn put [(rows (array/T Marker)) (i i32/T) (ordinal i32/T) (offset i32/T)
+  (restore bool/T) (line i32/T) (column i32/T)] unit/T
+  (array/set rows i (new Marker ordinal offset restore line column)))
+
+; Resolves the path of a retained marker in first-use order.
+(import/fn source-index "map" "source" [i32/T] i32/T)
+
+(struct/private Builder [(rows (array/T Marker)) (source (-> i32/T i32/T)) (segments sm/T)])
+
+(fn/private emit [(builder Builder) (first i32/T) (i i32/T) (start i32/T) (end i32/T)] (result/T i32/T text/T)
   (let/* [
-    (body (array/get xs ordinal))
-    (locals (match (w/body-locals b body) ((Ok layout) layout) (_ (trap))))]
-    (pair/make (get locals instructions-offset) (+ (get body offset) (get body length)))))
-; Isolates the instructions of a defined function.
-; @returns the first instruction offset and exclusive body end for the selected ordinal.
-(export/values "locate" locate)
+    (rows (get builder rows))
+    (row (array/get rows i))
+    (next (+ i 1))
+    (more (and (< next (array/length rows)) (= (get (array/get rows next) ordinal) (get row ordinal))))
+    ; Adjacent instructions can share a boundary where only the last marker applies.
+    (superseded (and more (= (get (array/get rows next) offset) (get row offset))))]
+    (do
+      (if superseded ()
+        (let/* [
+          (offset (+ start (get row offset)))
+          (at (if (get row restore) first i))
+          (point (array/get rows at))
+          (source (get builder source))]
+          (do
+            (if (or (< offset start) (>= offset end)) (raise (text/format "Invalid instruction offset " offset)) ())
+            (if (or (get point restore)
+              (! (result/is-ok (sm/try-map (get builder segments) offset (source at) (get point line) (get point column)))))
+              (raise (text/format "Invalid source position at byte " offset)) ()))))
+      (if more (emit builder first next start end) (variant _ Ok next)))))
 
-; Begins a new source map.
-; Creates an empty segment collection.
-(fn segments [] sm/T (sm/create))
+(fn/private bodies [(b byte-array/T) (xs (array/T w/CodeBody)) (builder Builder) (i i32/T)] (result/T text/T text/T)
+  (if (= i (array/length (get builder rows)))
+    (variant _ Ok (sm/mappings (get builder segments)))
+    (let/* [
+      (ordinal (get (array/get (get builder rows) i) ordinal))
+      (body (array/get xs ordinal))
+      (locals (match (w/body-locals b body) ((Ok layout) layout) (_ (trap))))
+      (end (+ (get body offset) (get body length)))
+      (next (try/result (emit builder i i (get locals instructions-offset) end)))
+      (_ (try/result (sm/try-unmap (get builder segments) end)
+        :map-error (lambda [_] (text/format "Invalid function end at byte " end))))]
+      (bodies b xs builder next))))
 
-; Associates generated code with a source position.
-; Adds a mapping at the byte offset and returns whether it succeeded.
-(fn mapped [(m sm/T) (offset i32/T) (source i32/T) (line i32/T) (column i32/T)] bool/T
-  (result/is-ok (sm/try-map m offset source line column)))
+; Maps the ordered markers to module offsets and returns the encoded mappings field.
+; Requires a validated Wasm module and matching body ordinals.
+; Asks for a source index only for rows that contribute to the result.
+(fn instructions [(data byte-array/T) (rows (array/T Marker)) (source (-> i32/T i32/T))] (result/T text/T text/T)
+  (match (w/code-bodies data)
+    ((Ok xs) (bodies data xs (new Builder rows source (sm/create)) 0))
+    (_ (trap))))
 
-; Marks generated code with no source position.
-; Starts an unmapped range and returns whether the offset was accepted.
-(fn unmapped [(m sm/T) (offset i32/T)] bool/T
-  (result/is-ok (sm/try-unmap m offset)))
+(fn/private encode [(text text/T)] byte-array/T
+  (match (utf8/encode text) ((Ok data) data) (_ (trap))))
 
-; Serializes the mappings field of a source map.
-; Encodes the segment string as UTF-8 bytes.
-(fn mappings [(m sm/T)] byte-array/T
-  (match (utf8/encode (sm/mappings m))
-    ((Ok data) data)
-    ((Err _) (trap))))
+(fn/private prepare [(size i32/T) (rows (array/T Marker))] (pair/T bool/T byte-array/T)
+  (match (instructions (input size) rows source-index)
+    ((Ok value) (pair/make true (encode value)))
+    ((Err error) (pair/make false (encode error)))))
 
-; Prepares for repeated offset lookups.
-; Decodes the serialized mappings into an index and traps on failure.
-(fn index [(m sm/T)] sm/Index
-  (match (sm/try-decode (sm/mappings m))
+; Reads a module from scratch memory and returns success with mappings or failure with a diagnostic.
+(export/values "prepare" prepare)
+
+; Decodes the mappings for repeated frame lookups.
+(fn index [(mappings byte-array/T)] sm/Index
+  (match (sm/try-decode (decode mappings))
     ((Ok table) table)
     ((Err _) (trap))))
 
-; Traces a generated byte to its origin.
-; @returns the source location or null for an unmapped offset.
-(fn lookup [(table sm/Index) (offset i32/T)] (Nullable sm/Location)
+(fn/private lookup [(table sm/Index) (offset i32/T)] (pair/T i32/T (pair/T i32/T i32/T))
   (match (sm/maybe-lookup table offset)
-    ((Some loc) (ref/nullable loc))
-    ((None) (ref/null sm/Location))))
+    ((Some {:source :line :column}) (pair/make source (pair/make line column)))
+    ((None) (pair/make -1 (pair/make 0 0)))))
 
-; Identifies the file for a resolved position.
-; @returns its index in the source list.
-(fn source [(loc sm/Location)] i32/T (get loc source))
-; Locates the source row for a generated byte.
-; @returns the line stored in the resolved location.
-(fn line [(loc sm/Location)] i32/T (get loc line))
-; Pinpoints a position within a source line.
-; @returns the column stored in the resolved location.
-(fn column [(loc sm/Location)] i32/T (get loc column))
+; Returns the source, line and column of an instruction or a negative source for an unmapped byte.
+(export/values "lookup" lookup)

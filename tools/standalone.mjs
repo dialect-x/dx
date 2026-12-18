@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, realpathSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -88,7 +88,8 @@ export function compilerArgs(compiler, layout, query, names = [], {block, heap, 
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const entry = join(root, file)
   const bootstrap = bootstrapEntries.has(entry) &&
-    (query === 'check' || query === 'check-source' || query === 'session' || /^(?:build|module)(?:-inputs)?$/.test(query))
+    (query === 'check' || query === 'check-source' || query === 'session' || query === 'mapped-build' ||
+      /^(?:build|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const large = bootstrap || (tests && !block && compilerSuite(entry))
   // Emitting a test module can require the same graph as a standalone build.
@@ -249,18 +250,24 @@ export function printWat(binary, output) {
   }
 }
 
+async function mapCommand(compiler, layout, binary, positions, destination, frames) {
+  const {sourceMap} = await import('./source-map.mjs')
+  const reader = toolModule(compiler, fileURLToPath(new URL('./source-map.dx', import.meta.url)))
+  sourceMap(reader, binary, positions, name => definitionPath(name, layout), destination, frames)
+}
+
 /** Checks or builds one entry with the already selected compiler. */
-export function runStandalone(compiler, workspace, entry, output, format, option, checkout) {
+export async function runStandalone(compiler, destination, workspace, entry, output, format, option, checkout) {
   let layout
   try {
     // Module builds already have a private empty directory until the compiler returns.
-    withSourceLayout(entry, workspace, run, output && dirname(output))
+    await withSourceLayout(entry, workspace, run, output && dirname(output))
   } catch (error) {
     const message = error.stderr?.toString().trimEnd() || error.message
     console.error(layout ? sourceDiagnostic(message, layout) : message)
     process.exitCode = 1
   }
-  function run(source) {
+  async function run(source) {
     layout = source
     const mapped = option === '--source-map'
     if (!output) {
@@ -275,10 +282,9 @@ export function runStandalone(compiler, workspace, entry, output, format, option
     const imports = commandImports(bytes, output)
     if (mapped) {
       const {positions} = record
-      for (const row of positions) {
-        if (row.length === 5) row[2] = definitionPath(row[2], layout)
-      }
-      writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, positions}), {flag: 'wx'})
+      // Builds publish both artifacts here while runs defer mapping until a trap.
+      if (destination) await mapCommand(compiler, layout, bytes, positions, destination)
+      else writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, layout, positions}), {flag: 'wx'})
     }
     if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
     const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
@@ -292,4 +298,11 @@ export function runStandalone(compiler, workspace, entry, output, format, option
   }
 }
 
-if (import.meta.main) runStandalone(...process.argv.slice(2))
+if (import.meta.main) {
+  const args = process.argv.slice(2)
+  if (args.length === 2 && args[0] === '--trace') {
+    const work = args[1]
+    const {compiler, layout, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
+    await mapCommand(compiler, layout, readFileSync(join(work, 'command.wasm')), positions, null, join(work, 'frames'))
+  } else await runStandalone(...args)
+}
