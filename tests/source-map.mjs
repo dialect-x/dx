@@ -125,7 +125,7 @@ function checkBodies(file, helper, wasm, map) {
 }
 
 function checkClosures(file, helper, wasm, map) {
-  // Follow each factory’s ref.func to the real binary body, including both specializations of the same capturing lambda and a named-function adapter.
+  // Follow each factory’s immutable code global to its capturing lambda or named-function adapter.
   const captureSource = ['(fn (capture A) [(value A)] (-> A A)', '  (lambda [unused]', '    value))',
     '(fn plus [(x i32/T)] i32/T (+ x 1))', '(fn adapter [] (-> i32/T i32/T) plus)']
   writeFileSync(helper, captureSource.join('\n'))
@@ -170,16 +170,21 @@ function checkClosures(file, helper, wasm, map) {
   const checked = decoded.findEntry(0, callbackStart)
   assert.deepEqual([checked.generatedColumn, checked.originalSource, checked.originalLine, checked.originalColumn],
     [callbackStart, '../src%20%23.dx', factorySource.indexOf('  (if/likely flag (trap) ()))'), 2])
+  const slots = new Map()
+  for (const [, slot, name] of wat.matchAll(/\(global \(;(\d+);\) \(ref \d+\) ref\.func (\$\S+)\)$/gm)) {
+    slots.set(slot, name)
+  }
   const closures = []
   for (const [, , , body] of definitions) {
     const pos = decoded.findEntry(0, firstInstruction(body))
     if (pos.generatedColumn !== firstInstruction(body)) continue
-    const target = /ref\.func (\$(?:lambda\d+|[^\s]+\/lambda@\d+|support\/plus\/adapter))$/m.exec(body)
+    const load = /global\.get (\d+)$/m.exec(body)
+    const target = load && slots.get(load[1])
     if (!target) continue
-    const [, , , code, last] = definitions.find(def => def[1] === target[1])
+    const [, , , code, last] = definitions.find(def => def[1] === target)
     const start = firstInstruction(code)
     const loc = decoded.findEntry(0, start)
-    if (target[1] === '$support/plus/adapter') {
+    if (target === '$support/plus/adapter') {
       assert.notEqual(loc.generatedColumn, start)
       closures.push('adapter')
     } else {

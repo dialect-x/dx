@@ -67,12 +67,17 @@
 ; Negative words reserve the high bit for function immediates.
 ; The upper half counts local slots down from -1 and the lower half counts host slots down from -1073741824.
 
+(fn/private function-word [(index i32/T)] i32/T
+  (- -1 index))
+
 ; References a defined function during lowering.
 ; Defers its unsigned immediate until the writer knows the size of the import section.
 (fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
-  (vector/push out (- -1 index)))
+  (vector/push out (function-word index)))
 
 (struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value)) (signature i32/T)])
+
+(struct/private Callback [(signature i32/T) (declared bool/T)])
 
 (struct/private TagImport [(owner text/T) (name text/T) (index i32/T)])
 
@@ -93,7 +98,7 @@
   (mut scalar-sibling bool/T)
   (mut grouped i32/T)
   (referenced-imports (set/T i32/T))
-  (callbacks (map/T i32/T i32/T))
+  (callbacks (map/T i32/T Callback))
   (native-signatures (map/T text/T i32/T))
   (indices (map/T text/T i32/T))
   (entries (vector/T (array/T i32/T)))])
@@ -330,7 +335,7 @@
 ; Emits a function reference for a callback.
 ; Declares the function and assigns its recursive code signature.
 (fn declare-function [(heap Heap) (index i32/T) (signature i32/T)] unit/T
-  (map/put (get heap callbacks) index signature))
+  (map/put (get heap callbacks) index (new Callback signature false)))
 
 ; A recursion group occupies one section entry and one heap index per subtype.
 ; Every member in a marked mixed group gets a delimiter, including unnamed arrays.
@@ -730,6 +735,15 @@
 ; Describes a reachable global.
 ; Imported cells precede local constants, literals and writable text copies.
 (enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
+
+; Shares the immutable code reference across fresh closure environments.
+; Its global initializer declares the function, so the element section need not repeat it.
+(fn closure-slot [(heap Heap) (globals (vector/T Global)) (index i32/T) (signature i32/T)] i32/T
+  (let slot (vector/length globals)
+    (do (map/put (get heap callbacks) index (new Callback signature true))
+      (vector/push globals (variant _ Scalar (variant _ Ref signature) false
+        (array/literal i32/T 210 (function-word index))))
+      slot)))
 
 (enum/private Reader (Operands Value i32/T) (Helper Function))
 (struct/private Snapshot [(name text/T) (reader Reader)])
@@ -1154,7 +1168,9 @@
       (unsigned functions total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
-          ((Some code) (do (unsigned functions code) (vector/push declared (+ base i))))
+          ((Some code)
+            (do (unsigned functions (get code signature))
+              (if (get code declared) () (vector/push declared (+ base i)))))
           ((None)
             (let item (array/get items i)
               (unsigned functions (type-index indices entries

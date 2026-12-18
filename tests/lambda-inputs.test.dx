@@ -8,6 +8,21 @@
 (test "a callback signature fills a nested parameter type"
   (= (apply (step) (variant _ Some 42)) 42))
 
+(fn/private offsetter [(amount i32/T)] (-> i32/T i32/T)
+  (lambda [x] (+ x amount)))
+
+(test "shared callback code preserves fresh closures and independent captures"
+  (let/* [
+    (left (offsetter 2))
+    (right (offsetter 7))
+    (alias left)]
+    (and (! (ref/same (step) (step)))
+      (! (ref/same left (offsetter 2)))
+      (ref/same left alias)
+      (= (left 40) 42)
+      (= (right 40) 47)
+      (= (alias 7) 9))))
+
 (test "a written error type guides the immediate constructor"
   (= (apply (lambda [(x (result/T _ bool/T))] (result/value-or x 0))
     (variant _ Ok 42)) 42))

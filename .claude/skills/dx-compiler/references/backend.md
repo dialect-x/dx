@@ -17,7 +17,10 @@ When testing deep type graphs, expose the root in a reachable function signature
 An unused declaration can disappear before layout and a successful type check alone does not exercise emission.
 Inspect the emitted type section for dependency order and recursion groups as in the [pipeline tests](../../../../compiler/pipeline.test.dx).
 
-When sharing callback code, compare the emitted `ref.func` indices for equivalent and distinct targets in the [pipeline tests](../../../../compiler/pipeline.test.dx).
+When sharing callback code, compare the emitted `global.get` indices for equivalent and distinct targets in the [pipeline tests](../../../../compiler/pipeline.test.dx).
+Follow each immutable global back to its `ref.func` initializer in [source map tests](../../../../tests/source-map.mjs).
+Suites instantiate the module for each case, so check that both suite export modes leave closure references in the body.
+Measure fresh instantiation separately from recompilation when moving work into a global initializer.
 Check closure identity separately with [constructor references](../../../../tests/variant-functions.test.dx).
 For location checks, export the functions from a command with `--source-map` and verify that distinct sites retain their own locations.
 

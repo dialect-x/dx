@@ -103,6 +103,32 @@
         ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 3))
         (_ false)))))
 
+(test "a closure code global declares its own function after imported slots"
+  (let/* [
+    (heap (binary/heap))
+    (globals ((vector/create binary/Global)))
+    (params (array/literal binary/Value))
+    (results (array/literal binary/Value (variant _ I32)))
+    (signature (binary/structural-type heap params results))
+    (_ (iter/for-each (iter/range 0 128) (lambda [_]
+      (do (binary/import-function heap "env" "f" params results) ()))))
+    (_ (vector/push globals (variant _ Imported "env" "limit" (variant _ I32) false)))
+    (slot (binary/closure-slot heap globals 0 signature))
+    (items (array/literal binary/Function (scalar 0 0 (array/literal i32/T 65 42))))
+    (bytes (binary/module (array/literal text/T) items heap (array/of-vector globals)))]
+    (and (= slot 1)
+      (match (wasm/sections bytes)
+        ((Ok sections)
+          (let items (array/of-list sections)
+            (and (! (array/any items (lambda [item] (= (get item id) 9))))
+              (match (array/find items (lambda [item] (= (get item id) 6)))
+                ((Some {payload-offset at length size})
+                  (match (byte-array/slice bytes at (+ at size))
+                    ((Some (:bytes 1 100 0 0 210 128 1 11)) true)
+                    (_ false)))
+                (_ false)))))
+        (_ false)))))
+
 (test "only the first text comparison adds the three text readers"
   (let/* [
     (heap (binary/heap))

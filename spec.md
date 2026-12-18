@@ -155,11 +155,15 @@ The [binary writer](compiler/binary.dx) shortens nominal type markers in command
 [Binary tests](compiler/binary.test.dx) check chunk identity and [command tests](tests/command-reachability.mjs) exchange values with separately compiled modules.
 The [linking probes](verify/README.md#nominal-record-identity) check raw and optimized Wasm.
 
+The [emitter](compiler/emit.dx) shares the code reference for each closure site while allocating a fresh environment on every evaluation.
+The [pipeline tests](compiler/pipeline.test.dx) keep both forms of test suite lazy and the [closure tests](tests/lambda-inputs.test.dx) check independent captures.
+[Source map tests](tests/source-map.mjs) follow each code global to its original function.
+
 ## Next small milestone
 
-Measure the cost of repeatedly taking a function reference when allocating closures.
-Check whether an immutable global can share the code reference while each allocation keeps its own captures and identity.
-Compare self-builds, repeated test instantiation, standalone sizes and execution on both Wasmtime and V8.
+Reduce the cost of checking source from stdin with automatic checkout compiler selection.
+Reuse the verified compiler only while the seed and its source inputs still match.
+Compare successful checks, errors and rebuilds with explicit compiler selection and keep stdin intact during selection.
 
 ## Bootstrap details
 
@@ -1574,6 +1578,9 @@ Named callbacks share one Wasm adapter per specialized target and callback layou
 Constructor references such as `(variant/fn _ Left)` and `(variant/fn Choice Left)` share an adapter when the inferred enum, case and callback layout agree.
 With source maps enabled, each constructor site retains its own location.
 Each evaluation still allocates a distinct closure, so sharing code preserves `ref/same` results.
+The [emitter](compiler/emit.dx) loads closure code from an immutable global initialized by `ref.func`.
+The initializer declares the function, so it needs no duplicate element entry.
+Test suites keep the reference in the function body to avoid initializing unused code in every fresh instance.
 
 [Type aliases](.claude/skills/dx/references/types.md) can forward through long chains of bare names without consuming a call frame per link.
 The checker shares successful expansions within one pass and resolves them again after edits.

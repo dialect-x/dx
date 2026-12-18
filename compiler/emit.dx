@@ -396,6 +396,9 @@
             (vector/push (get plan globals) (variant _ Literal value))
             next))))))
 
+(fn/private load-global [(out (vector/T i32/T)) (slot i32/T)] unit/T
+  (do (vector/push out 35) (binary/unsigned out slot)))
+
 ; A fresh test instance rarely needs every literal in the suite.
 ; Keep ordinary code and global initializers on direct reads.
 (fn/private literal [(state State) (value text/T)] unit/T
@@ -411,7 +414,7 @@
             (do (vector/push delayed value) (map/put indices value next) next)))))
       (_ (literal-slot plan value))))]
     (if (< slot 0) (binary/defer-instructions out (- -1 slot))
-      (do (vector/push out 35) (binary/unsigned out slot)))))
+      (load-global out slot))))
 
 (fn/private pack-text [(bytes byte-array/T) (s text/T) (offset i32/T) (i i32/T :default 0)] i32/T
   (if (= i (text/code-unit-length s)) offset
@@ -459,9 +462,7 @@
 
 ; A constant initializer can copy the raw Wasm value but cannot run boolean normalization.
 (fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
-  (let slot (try/result (global-slot state target 0))
-    (do (vector/push out 35)
-      (variant _ Ok (binary/unsigned out slot)))))
+  (variant _ Ok (load-global out (try/result (global-slot state target 0)))))
 
 ; A mutable text cell starts with the shared reference but owns its subsequent writes.
 (fn/private global-value [(state State) (target cell/T) (expr body/Expr)] (result/T i32/T signature/Error)
@@ -1963,6 +1964,12 @@
     ((Some _) (vector/push (get state out) 256))
     ((None) ())))
 
+; Suites start an instance per case, so leave their code references lazy alongside their text.
+(fn/private load-closure-code [(plan Plan) (out (vector/T i32/T)) (slot i32/T)] unit/T
+  (match (get plan delayed)
+    ((Some _) (binary/reference (get plan heap) out (variant _ Local slot)))
+    (_ (load-global out slot))))
+
 ; The environment type is known only after lowering all nested callbacks.
 ; Prepend loads for the captured locals before the instructions that use them.
 (fn/private closure [(state State) (expr body/Expr)] (result/T unit/T signature/Error)
@@ -1984,9 +1991,8 @@
       (_ -1)))
     (_ (if (= callee -1) ()
       (match (map/get (get plan adapters) (pair/make callee base))
-        ((Some index)
-          (do (vector/push (get state out) 210)
-            (binary/function-index (get state out) index)
+        ((Some slot)
+          (do (load-closure-code plan (get state out) slot)
             (return (variant _ Ok (gc (get state out) 0 base)))))
         (_ ()))))
     (parts (get (concrete state (get expr type)) args))
@@ -2036,9 +2042,11 @@
         ((Some code) :when (ref/same (get code expr) expr)
           (do (set code index index) (set code base base)))
         (_ ()))
-      (binary/declare-function heap index (- base 1))
-      (if (!= callee -1) (map/put (get plan adapters) (pair/make callee base) index) ())
-      (vector/push out 210) (binary/function-index out index)
+      (let slot (match (get plan delayed)
+        ((Some _) (do (binary/declare-function heap index (- base 1)) index))
+        (_ (binary/closure-slot heap (get plan globals) index (- base 1))))
+        (do (if (!= callee -1) (map/put (get plan adapters) (pair/make callee base) slot) ())
+          (load-closure-code plan out slot)))
       (array/for-each captures (lambda [item]
         (match (get item type)
           ((Nullable _) (load out (get item outer)))
@@ -3891,7 +3899,7 @@
     (outputs (try/result (array/try-map results lower)))
     (heap (get plan heap))
     (type (binary/structural-type heap inputs outputs))
-    ; Component adapters use a function type here and closure adapters use their record type.
+    ; Function type keys hold component function slots and record type keys hold closure code slots.
     (key (pair/make index type))
     (_ (match (map/get (get plan adapters) key)
       ((Some known) (return (variant _ Ok (variant _ Local known))))

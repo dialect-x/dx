@@ -80,6 +80,23 @@
             (_ false)))
         (_ false)))))
 
+(test "closure code uses a private global except in fresh test instances"
+  (let/* [
+    (rows (array/init 32 (lambda [i] (text/format "(test \"case " i "\" (! (ref/same (make) (make))))"))))
+    (prepared (editor (text/format "(fn make [] (-> i32/T i32/T) (lambda [x] (+ x 1))) " (text/join rows " "))))
+    (graph (get prepared graph))
+    (index (get prepared index))
+    (has-global (lambda [(bytes byte-array/T)]
+      (match (wasm/sections bytes)
+        ((Ok sections) (list/any sections (lambda [item] (= (get item id) 6))))
+        (_ (trap)))))]
+    (and
+      (match (pipeline/plain-module graph index) ((Ok bytes) (has-global bytes)) (_ false))
+      (array/all (array/literal bool/T false true) (lambda [table]
+        (match (suite/compile graph index :table table)
+          ((Ok bytes) (! (has-global bytes)))
+          (_ false)))))))
+
 ; These fixtures use small single-byte data counts.
 (fn/private data-count [(bytes byte-array/T)] i32/T
   (match (wasm/sections bytes)
@@ -1666,7 +1683,7 @@
       "(fn wide [] (-> i64/T i64/T) identity)")) false))
     (adapter (lambda [(item wasm/DefinedFunction)]
       (match (instructions bytes item)
-        ((:array (RefFunc index) (StructNew _) (End)) index)
+        ((:array (GlobalGet index) (StructNew _) (End)) index)
         (_ (trap)))))]
     (match (wasm/defined-functions bytes)
       ((Ok (:array first again wide _ _ _ _))
@@ -1683,7 +1700,7 @@
       "(fn wide [] (-> i64/T (Choice i64/T)) (variant/fn Choice Left))")) false))
     (adapter (lambda [(item wasm/DefinedFunction)]
       (match (instructions bytes item)
-        ((:array (RefFunc index) (StructNew _) (End)) index)
+        ((:array (GlobalGet index) (StructNew _) (End)) index)
         (_ (trap)))))]
     (match (wasm/defined-functions bytes)
       ((Ok (:array first again right wide _ _ _))
@@ -1700,7 +1717,7 @@
     (match (wasm/defined-functions bytes)
       ((Ok (:array nested :rest))
         (match (instructions bytes nested)
-          ((:array (RefFunc _) (LocalGet 0) (StructNew _) (End)) true)
+          ((:array (GlobalGet _) (LocalGet 0) (StructNew _) (End)) true)
           (_ false)))
       (_ false))))
 
