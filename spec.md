@@ -42,11 +42,14 @@ Single source inspections now use the [dX request validator](compiler/session-re
 For a loose file with an explicit or packaged compiler the [launcher](dx) can return a successful query without starting Node.
 The [launcher tests](tests/local-compiler.mjs) compare this path with explicit workspace selection.
 
+The [pattern emitter](compiler/emit.dx) uses a conditional branch per alternative when no values need binding.
+[Pattern tests](tests/standalone/pattern.test.dx) check that nested choices keep an outer alias and evaluate the guard once.
+
 ## Next small milestone
 
-Reduce emitted code for pattern alternatives that introduce no bindings.
-Keep left-to-right short circuiting, guard evaluation and source positions intact.
-Measure standalone modules and a self-built compiler.
+Represent the Wasm shape of an immutable numeric record explicitly for dynamic casts.
+Keep ordinary records nominal and check parent layouts, local identity and cross-module links.
+Use the explicit layout only where [Wasm recovery](std/wasm.dx) needs to test or cast an erased reference.
 
 ## Bootstrap details
 

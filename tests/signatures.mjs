@@ -2277,6 +2277,9 @@ function checkJumpTables() {
   integers(`(${min} 1) (0 2) (${max} 3) (_ 4)`, [min, -1, 0, max], [1, 4, 2, 3], false)
   integers('(0 1) (255 2) (_ 3)', [0, 1, 255], [1, 3, 2], false)
   integers('(0 :when false 1) (0 2) (1 3) (_ 4)', [0, 1, 2], [2, 3, 4], false)
+  const sparse = compareEmission(`(fn f [(x i32/T)] i32/T
+    (match x ((:or 1 256 65536) 42) (_ -1)))`, [[1], [256], [65536], [0]], {results: [42, 42, 42, -1]})
+  assert.equal(listing(sparse).match(/\bbr_if 0\b/g)?.length, 3)
   const loop = compareEmission(`
 (fn f [(n i32/T)] i32/T
   (match n (1 41) (-1 0) (0 42) (_ (f (- n 2)))))`, [[100000], [99999]], {results: [42, 41]})

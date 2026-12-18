@@ -52,6 +52,23 @@
       (= (match (visit) (_ 42)) 42)
       (= (global/get visits) (+ before 1)))))
 
+(fn/private guarded-packet [(p Packet) (accept bool/T)] i32/T
+  (match p
+    ((Wrap (:as (:or (Left (:or 1 2)) (Left (:range 2 3)) (Right 4)) item))
+      :when (do (global/set visits (+ (global/get visits) 1)) accept)
+      (match item ((Left n) n) ((Right n) (- 0 n)) (_ (trap))))
+    ((Wrap (Left n)) (+ 10 n))
+    (_ 0)))
+
+(test "nested alternatives preserve the outer alias and run a shared guard once"
+  (let before (global/get visits)
+    (and
+      (= (guarded-packet (variant _ Wrap (variant _ Left 2)) false) 12)
+      (= (guarded-packet (variant _ Wrap (variant _ Left 3)) true) 3)
+      (= (guarded-packet (variant _ Wrap (variant _ Right 4)) true) -4)
+      (= (guarded-packet (variant _ Wrap (variant _ Empty)) true) 0)
+      (= (global/get visits) (+ before 3)))))
+
 (fn/private choose [(flag bool/T)] i32/T
   (match (do (global/set visits (+ (global/get visits) 1)) flag)
     (false (if flag (trap) 3))

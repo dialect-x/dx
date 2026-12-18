@@ -899,6 +899,7 @@
   (let/* [
     (out (get state out))
     (params (get (array/get choices 0) parameters))
+    (no-bindings (= (array/length params) 0))
     (targets (try/result (array/try-map params (lambda [(param pattern/Binding)] (result/T Binding signature/Error)
       (let/* [
         (locals (get state locals))
@@ -908,9 +909,13 @@
           (variant _ Ok (new Binding (get param token) slot))))))))]
     (do (vector/push out 2)
       (vector/push out 127)
+      ; With no bindings, br_if can carry true directly to the end of the block.
+      (if no-bindings (constant out 1) ())
       (try/result (array/try-for-each choices
         (lambda [(choice pattern/Alternative)] (result/T unit/T signature/Error)
           (do (try/result (predicate state index (get choice pattern)))
+            (if no-bindings
+              (do (vector/push out 13) (return (variant _ Ok (vector/push out 0)))) ())
             (vector/push out 4)
             (vector/push out 64)
             (try/result (array/try-fold targets 0
@@ -923,8 +928,10 @@
             (vector/push out 12)
             (vector/push out 1)
             (variant _ Ok (vector/push out 11))))))
-      (array/for-each targets (lambda [binding] (vector/push (get state slots) binding)))
-      (constant out 0)
+      ; If every choice failed, invert the retained true.
+      (if no-bindings (vector/push out 69)
+        (do (array/for-each targets (lambda [binding] (vector/push (get state slots) binding)))
+          (constant out 0)))
       (variant _ Ok (vector/push out 11)))))
 
 (fn/private enum-group [(state State) (type signature/Type)] (result/T binary/Enum signature/Error)
