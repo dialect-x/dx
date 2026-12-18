@@ -148,11 +148,11 @@
         (text/= (text/join (text/split (get fields second) ",") " / ") "α /  / β= / ")))
     (_ false)))
 
-(global greeting text/T "hello")
-(global (mut initial) text/T "initial")
-(memory heap 1)
-(data heap 0 [42])
-(passive-data seed [57])
+(global greeting text/T "hello") ; Shares a literal with a later function.
+(global (mut initial) text/T "initial") ; Starts with the same literal as an ordinary load.
+(memory heap 1) ; Holds the active and passive data bytes.
+(data heap 0 [42]) ; Initializes the first byte at startup.
+(passive-data seed [57]) ; Supplies the second byte before the test drops this segment.
 
 (fn/private labels [] (array/T text/T)
   (array/literal text/T
@@ -164,7 +164,9 @@
     "🙂🌙" "hello" "initial" "same" "same" ""))
 
 (fn/private match-globals [(items (array/T text/T))] bool/T
-  (and (ref/same (array/get items 41) (global/get greeting))
+  (and (ref/same (array/get items 41) "hello")
+    (ref/same (array/get items 42) "initial")
+    (ref/same (array/get items 41) (global/get greeting))
     (ref/same (array/get items 42) (global/get initial))))
 
 (test "text literals keep their identity across calls and global initializers"
@@ -180,4 +182,14 @@
       (= (text/code-unit-at (array/get first 40) 3) 57113)
       (match-globals first)
       (ref/same (array/get first 43) (array/get first 44))
+      (ref/same (array/get second 43) (array/get first 44))
       (= (text/code-unit-length (array/get first 45)) 0))))
+
+(test "overwriting a global leaves the original shared text available to later loads"
+  (let original (global/get initial)
+    (do
+      (global/set initial "updated")
+      (and
+        (ref/same original "initial")
+        (ref/same original (array/get (labels) 42))
+        (text/= (global/get initial) "updated")))))

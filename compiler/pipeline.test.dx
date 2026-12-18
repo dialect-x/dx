@@ -67,18 +67,23 @@
         (_ -1)))
     (_ -1)))
 
+(fn/private text-pool [(count i32/T) (copies i32/T) (segments i32/T)] bool/T
+  (let/* [
+    (values (array/init count (lambda [i] (text/format "\"label" i "\""))))
+    (items (text/join (array/repeat (text/join values " ") copies) " "))
+    (prepared (editor (text/format "(fn labels [] (array/T text/T) (array/literal text/T "
+      items ")) (test \"labels\" (= (array/length (labels)) " (* copies count) "))")))
+    (graph (get prepared graph))
+    (index (get prepared index))]
+    (and
+      (match (pipeline/plain-module graph index) ((Ok bytes) (= (data-count bytes) count)) (_ false))
+      (match (suite/compile graph index) ((Ok bytes) (= (data-count bytes) segments)) (_ false)))))
+
 (test "only large test pools combine single-use text literals into one data segment"
-  (let probe (lambda [(count i32/T) (segments i32/T)]
-    (let/* [
-      (values (array/init count (lambda [i] (text/format "\"label" i "\""))))
-      (prepared (editor (text/format "(fn labels [] (array/T text/T) (array/literal text/T "
-        (text/join values " ") ")) (test \"labels\" (= (array/length (labels)) " count "))")))
-      (graph (get prepared graph))
-      (index (get prepared index))]
-      (and
-        (match (pipeline/plain-module graph index) ((Ok bytes) (= (data-count bytes) count)) (_ false))
-        (match (suite/compile graph index) ((Ok bytes) (= (data-count bytes) segments)) (_ false)))))
-    (and (probe 31 31) (probe 32 1))))
+  (and (text-pool 31 1 31) (text-pool 32 1 1)))
+
+(test "test pools count distinct text literals even with repeated reads"
+  (and (text-pool 31 2 31) (text-pool 32 2 1)))
 
 (test "whole checks and cursor moves share one successful editor pass"
   (let/* [

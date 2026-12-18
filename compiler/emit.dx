@@ -366,7 +366,7 @@
     (variant _ Ok (call state work tail))))
 
 ; Nonnegative entries are global indices.
-; A negative entry records the first load, which a later use can promote to a shared global.
+; A negative entry reserves a delayed load that a global initializer can promote to a direct read.
 (fn/private literal-slot [(plan Plan) (value text/T)] i32/T
   (let indices (get plan indices)
     (match (map/get indices value)
@@ -387,15 +387,15 @@
     (slot (match (get plan delayed)
       ((Some delayed) :when (! (get state initializer))
         (match (map/get indices value)
-          ((Some index) (if (< index 0) (literal-slot plan value) index))
+          ((Some index) index)
           (_ (let next (- -1 (vector/length delayed))
             (do (vector/push delayed value) (map/put indices value next) next)))))
       (_ (literal-slot plan value))))]
     (if (< slot 0) (binary/defer-text out (- -1 slot))
       (do (vector/push out 35) (binary/unsigned out slot)))))
 
-; Repeated loads and constant initializers share eager globals.
-; Pool the remaining single-use literals when the space saved covers the loader.
+; Resolve all references after global initializers have claimed their shared literals.
+; Small pools keep direct reads to avoid a separate loader.
 (fn/private finish-text [(plan Plan) (out (vector/T binary/Function))] unit/T
   (let/* [
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))

@@ -41,8 +41,8 @@ The [component checks](tests/component.mjs) exercise both Boolean inputs and cal
 The compiler supplies the same one-based Unicode scalar coordinates to test listings, failure reports and source diagnostics.
 Use a rebuilt compiler with the checkout's test runner.
 
-Large test modules materialize single-use text literals on demand.
-Repeated references and global initializers still share direct reads.
+Large test modules materialize text literals on first use and reuse each reference within the instance.
+Literals used by global initializers keep direct reads at every site.
 Ordinary modules and commands keep their original literal layout.
 
 The [test host](tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, ABI, signature and emission query.
@@ -398,11 +398,14 @@ Wasm recovery carries each table’s address type through active segments, indir
 The [binary writer](compiler/binary.dx) attaches test locations and source digests to a completed module by copying its packed bytes.
 [Custom section tests](compiler/binary.test.dx) check repeated names, non-ASCII labels, empty data and independence from the input buffers.
 
+[Text tests](tests/text.test.dx) check that repeated reads in a test instance share the original value even when a mutable global changes.
+[Compiler checks](compiler/pipeline.test.dx) compare data segments in large test suites and standalone modules.
+
 ## Next small milestone
 
-Defer repeated text literal loads in large test suites so a fresh instance materializes only the values it uses.
-Preserve reference identity with global initializers and keep ordinary module and command output unchanged.
-Measure the cost of building and running the suites alongside their size.
+Use spare test workers for large suites that have no Wasm imports.
+Preserve fresh instances, property seed order, failure replay, diagnostics and output order.
+Keep imported suites serial and measure the time and memory tradeoff.
 
 ## Implementation notes
 

@@ -370,8 +370,9 @@ Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
 The `program/Checked` record carries the optional start target into the reachability queue.
 In `binary.dx`, literal globals allocate non-null arrays in their constant expressions.
 Mutable cells can copy the reference before the initializer fills the arrays and calls the dX start target.
-Only test suites defer single-use text loads in `emit/finish-text`.
-Retain eager globals for aliases and direct reads for ordinary builds because a single load site can run in a hot loop.
+Only test suites defer text loads in `emit/finish-text`.
+Resolve repeated loads after all initializers have claimed their globals so every use shares the same reference.
+Retain direct reads for ordinary builds because a single load site can run in a hot loop.
 Compare the data counts in `compiler/pipeline.test.dx` and run `tests/text.test.dx` for repeated loads, aliases and data drops.
 Keep the data count and data section conditional on data because an initializer can run without text.
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to exercise both cases and a startup trap.
