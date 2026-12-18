@@ -290,9 +290,67 @@ if [[ $entry == - ]] && { [[ $mode == check ]] || (( ${#module_flags[@]} )); }; 
 else
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
 fi
+# Verify the same ordered inputs used by saveProof before skipping Node.
+verify_inputs() {
+  local proof=$1 actual
+  shift
+  actual=$(set -o pipefail; sha256sum - "$@" | sha256sum) || return 1
+  [[ ${actual%% *} == "$proof" ]]
+}
+cached_inputs() {
+  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
+  local selected=$standalone
+  case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
+  local -a files=("$selected" "$entry")
+  [[ $cache == /* && -d $cache && ! $dir -ef $repo/std && ! -L $repo/std &&
+     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] || return 1
+  # An entry edited since the last proof was published can skip this lookup.
+  # Timestamps only reject candidates and never validate one.
+  if [[ $mode == check && $entry -nt $cache ]]; then return 1; fi
+  key=$(printf '%s' "$entry" | sha256sum) || return 1
+  base=$cache/${key%% *}
+  if [[ -n $local_seed ]]; then
+    [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
+    base+=.local
+  fi
+  [[ -f $base.inputs && ! -L $base.inputs ]] || return 1
+  if [[ $mode == check ]]; then
+    # A saved check still needs the standard preopen, even without standard imports.
+    [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
+  else
+    [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
+  fi
+  {
+    IFS= read -r proof && [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
+    while IFS= read -r name; do
+      [[ $name =~ ^((std|compiler)/)?[a-zA-Z0-9_-]+(\.dx)?$ ]] || return 1
+      case $name in
+        std/*|compiler/*) file=$repo/$name ;;
+        *) file=$dir/$name ;;
+      esac
+      [[ -f $file && ! -L $file && ( $mode == run || ! $file -nt $base.inputs ) ]] || return 1
+      files+=("$file")
+    done
+  } < "$base.inputs" || return 1
+  if [[ $mode == check ]]; then
+    # Check physical paths only after rejecting missing or newer inputs.
+    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&
+      cd -P -- "$repo" && [[ $PWD == "$repo" ]]) || return 1
+    verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
+  else
+    # Verify the private copy so a concurrent publication cannot change what executes.
+    cp -- "$base.wasm" "$run_module" || return 1
+    verify_inputs "$proof" "${files[@]}" < "$run_module"
+  fi
+}
 runner=("$repo/tools/standalone.mjs" "$standalone")
 if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)
+fi
+format=wasm
+if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && -z $workspace && $entry != - &&
+      -z $grant_dir && ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
+  format=$mode
 fi
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
@@ -301,9 +359,9 @@ if [[ $mode == check ]]; then
   if (( stdio )); then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
-  exec node "${runner[@]}" "" "$workspace" "$entry"
+  if [[ $format == check ]] && cached_inputs 2>/dev/null; then exit 0; fi
+  exec node "${runner[@]}" "" "$workspace" "$entry" "" "$format"
 fi
-format=wasm
 output=
 case $mode in
   run) ;;
@@ -383,43 +441,7 @@ set_host_flags() {
 }
 run_module=$work/command.wasm
 runner+=("$output")
-# Verify the same ordered inputs used by saveRun before skipping Node.
-cached_run() {
-  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build} key base proof name file actual
-  local selected=$standalone
-  case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
-  local -a files=("$selected" "$entry")
-  [[ $cache == /* && ! $dir -ef $repo/std && ! -L $repo/std &&
-     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] || return 1
-  key=$(printf '%s' "$entry" | sha256sum) || return 1
-  base=$cache/dx-run-v1/${key%% *}
-  if [[ -n $local_seed ]]; then
-    [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
-    base+=.local
-  fi
-  [[ -f $base.inputs && ! -L $base.inputs && -f $base.wasm && ! -L $base.wasm ]] || return 1
-  {
-    IFS= read -r proof && [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
-    while IFS= read -r name; do
-      [[ $name =~ ^((std|compiler)/)?[a-zA-Z0-9_-]+(\.dx)?$ ]] || return 1
-      case $name in
-        std/*|compiler/*) file=$repo/$name ;;
-        *) file=$dir/$name ;;
-      esac
-      [[ -f $file && ! -L $file ]] || return 1
-      files+=("$file")
-    done
-  } < "$base.inputs" || return 1
-  # Verify the private copy so a concurrent publication cannot change what executes.
-  cp -- "$base.wasm" "$run_module" || return 1
-  actual=$(set -o pipefail; sha256sum - "${files[@]}" < "$run_module" | sha256sum) || return 1
-  [[ ${actual%% *} == "$proof" ]]
-}
-if [[ $mode == run && $OSTYPE == linux* && -z $workspace &&
-      -z $grant_dir && ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
-  format=run
-fi
-if [[ $format == run ]] && cached_run 2>/dev/null; then
+if [[ $format == run ]] && cached_inputs 2>/dev/null; then
   imports='false false false'
 else
   if [[ $format == run && -e $run_module ]]; then rm -f -- "$run_module"; fi

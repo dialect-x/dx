@@ -73,14 +73,14 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   }
 }
 
-/** Publishes a validated plain command and its ordered SHA-256 checks for the Linux launcher. */
-export function saveRun(compiler, layout, {bytes, compilerHash, inputs}, checkout, locate) {
+/** Publishes the ordered SHA-256 checks for a successful loose check or plain command on Linux. */
+export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs}, checkout, locate) {
   if (layout.library || layout.file.includes('/') || inputs[0]?.[0] !== layout.file) return
   if (inputs.some(([name]) => name.includes('/') && !name.startsWith('std/'))) return
   const entry = locate(layout.file)
   const paths = new Map(inputs)
   if (checkout) {
-    // Bind a checkout run to the seed and every source used to rebuild the actual compiler.
+    // Bind a checkout proof to the seed and every source used to rebuild the actual compiler.
     if (checkout.digest !== compilerHash || checkout.library || checkout.inputs[0]?.[0] !== 'lookup.dx') return
     compiler = checkout.seed
     compilerHash = checkout.compilerHash
@@ -90,14 +90,14 @@ export function saveRun(compiler, layout, {bytes, compilerHash, inputs}, checkou
       paths.set(key, digest)
     }
   }
-  const base = join(cacheDir, 'dx-run-v1', hash(entry) + (checkout ? '.local' : ''))
-  // Match the exact output of sha256sum on the private copy, selected compiler and sources.
-  let sums = hash(bytes) + '  -\n' + compilerHash + '  ' + resolve(compiler) + '\n'
+  const base = join(cacheDir, 'dx-' + mode + '-v1', hash(entry) + (checkout ? '.local' : ''))
+  // The first sha256sum input is either the private command or the standard directory here-string.
+  let sums = hash(mode === 'check' ? layout.standard + '\n' : bytes) + '  -\n' + compilerHash + '  ' + resolve(compiler) + '\n'
   for (const [name, digest] of paths) {
     if (!digest || (name !== layout.file && !/^(?:(?:std|compiler)\/)?[a-zA-Z0-9_-]+(?:\.dx)?$/.test(name))) return
     sums += digest + '  ' + locate(name) + '\n'
   }
   const index = [hash(sums), ...Array.from(paths.keys()).slice(1)].join('\n') + '\n'
-  publish(base + '.wasm', bytes)
+  if (mode === 'run') publish(base + '.wasm', bytes)
   publish(base + '.inputs', index)
 }

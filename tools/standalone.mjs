@@ -3,7 +3,7 @@ import {mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, writeFileS
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {cachedCompilation, saveRun} from './standalone-cache.mjs'
+import {cachedCompilation, saveProof} from './standalone-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -247,13 +247,18 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     console.error(layout ? sourceDiagnostic(message, layout) : message)
     process.exitCode = 1
   }
+  function save(snapshot) {
+    saveProof(format, compiler, {...layout, standard}, snapshot, checkout, name =>
+      name.startsWith('compiler/') ? resolve(compilerDir, '..', name) : definitionPath(name, layout))
+  }
   async function run(source) {
     layout = source
     const mapped = option === '--source-map'
     if (!output) {
       if (!layout.stdin) {
         try {
-          cached(compiler, entry, layout, 'check')
+          const snapshot = cached(compiler, entry, layout, 'check')
+          if (format === 'check' && snapshot) save(snapshot)
           return
         } catch (error) {
           // A direct check needs no staging files and never publishes a cache record.
@@ -280,10 +285,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
     const flags = [needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'),
       imports.some(i => i.module === 'dx_tcp_v1')]
-    if (format === 'run' && snapshot && !flags.some(Boolean)) {
-      saveRun(compiler, layout, snapshot, checkout, name =>
-        name.startsWith('compiler/') ? resolve(compilerDir, '..', name) : definitionPath(name, layout))
-    }
+    if (format === 'run' && snapshot && !flags.some(Boolean)) save(snapshot)
     console.log(...flags)
   }
 }

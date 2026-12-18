@@ -1438,6 +1438,11 @@ The cache distinguishes export order and never stores the files being inspected 
 The ordinary `build`, `emit` and `module` queries still emit raw Wasm.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
 
+The Linux launcher can record a successful loose-file check in `_build/dx-check-v1/`.
+It binds the check to the installation’s standard directory even when the entry has no standard imports.
+A hit still verifies the compiler and every input against the recorded hashes.
+Compilers without `check-inputs` always perform a fresh check.
+
 For a loose command that can run directly under Wasmtime, the Linux launcher can store a validated copy in `_build/dx-run-v1/`.
 The index binds the Wasm bytes to the ordered paths and SHA-256 digests of the compiler, entry and imported sources.
 With a checkout build the index covers the seed and the compiler’s source graph as well.
@@ -3556,7 +3561,9 @@ Editors can send an unsaved buffer to `dx/patch` and replay the returned edits i
 The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
 `dx select` and its resident session preview the same edits in source order.
 
-On Linux with `sha256sum`, cached loose scripts can skip Node startup.
+On Linux with `sha256sum`, repeated checks and runs of loose files can skip Node startup.
+The launcher hashes the compiler or checkout seed and every recorded input.
+A newer timestamp can reject a saved check but cannot establish a cache hit.
 The [launcher checks](tests/launcher.mjs) block Node on a cache hit and require the normal path after an input changes.
 The [checkout checks](tests/local-compiler.mjs) cover changes to the compiler’s own dependencies.
 

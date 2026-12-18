@@ -106,6 +106,16 @@ exec "$ENGINE" "$@"`)
     const log = join(work, 'checks')
     const options = {DX_COMPILER: resolve(seed), SESSION_LOG: log}
     const verify = (status = 0, pattern = /^$/) => check(status, pattern, options, [], 'checked/main.dx')
+    function verifyMissingStandard() {
+      const standard = join(root, 'std')
+      const away = join(work, 'unavailable')
+      renameSync(standard, away)
+      try {
+        verify(1, /std|No such file|ENOENT/)
+      } finally {
+        renameSync(away, standard)
+      }
+    }
     writeFileSync(join(dir, 'main.dx'), '(import unused) (fn main [] unit/T ())', {flag: 'wx'})
     writeFileSync(file, valid, {flag: 'wx'})
     const timestamp = Math.floor(Date.now() / 1000)
@@ -125,6 +135,21 @@ exec "$ENGINE" "$@"`)
     const repeated = readFileSync(log, 'utf8').slice(first.length)
     if (fallback) assert.match(repeated, fresh)
     else assert.equal(repeated, '')
+    // The default cache moves with this temporary installation.
+    function verifyMovedInstallation() {
+      const moved = join(work, 'moved')
+      const previous = readFileSync(log, 'utf8')
+      renameSync(root, moved)
+      try {
+        execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
+        assert.match(readFileSync(log, 'utf8').slice(previous.length), fresh)
+      } finally {
+        renameSync(moved, root)
+      }
+    }
+    // The standard directory is required even for a loose entry without standard imports.
+    verifyMovedInstallation()
+    verifyMissingStandard()
     writeFileSync(file, valid.replace('42', '4x'))
     utimesSync(file, timestamp, timestamp)
     verify(1, /unused\.dx:1:21: unbound name '4x'/)
@@ -137,25 +162,9 @@ exec "$ENGINE" "$@"`)
     writeFileSync(file, valid, {flag: 'wx'})
     writeFileSync(join(dir, 'dx.lib'), '(library "sample")', {flag: 'wx'})
     verify()
-    // The default cache moves with this temporary installation.
-    const moved = join(work, 'moved')
-    const previous = readFileSync(log, 'utf8')
-    renameSync(root, moved)
-    try {
-      execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
-      assert.match(readFileSync(log, 'utf8').slice(previous.length), fresh)
-    } finally {
-      renameSync(moved, root)
-    }
+    verifyMovedInstallation()
     verify()
-    const standard = join(root, 'std')
-    const away = join(work, 'unavailable')
-    renameSync(standard, away)
-    try {
-      verify(1, /std|No such file|ENOENT/)
-    } finally {
-      renameSync(away, standard)
-    }
+    verifyMissingStandard()
     writeFileSync(join(dir, 'dx.lock'), '(broken)', {flag: 'wx'})
     verify(1, /dx\.lock/)
   }
@@ -346,20 +355,23 @@ exec "$ENGINE" "$@"`)
   check(1, /^again\n$/)
   assert.deepEqual(readFileSync(local), readFileSync(seed))
   if (process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0) {
-    // Use the real compiler graph so a transitive edit cannot hide behind a cached script.
+    // Use the real compiler graph so a transitive edit cannot hide behind a saved run or check.
     rmSync(join(root, 'compiler'), {recursive: true})
     copyForEdits(join(repo, 'compiler'), join(root, 'compiler'), ['body.dx'])
     const run = () => spawnSync(dx, ['run', 'app.dx'], {cwd: app, env, encoding: 'utf8'})
     const cold = run()
     assert.equal(cold.status, 0, cold.stderr)
+    check(0, /^$/)
     writeFileSync(launches, '')
     const warm = run()
+    check(0, /^$/)
     assert.equal(warm.status, 0, warm.stderr)
     assert.equal(readFileSync(launches, 'utf8'), '')
     writeFileSync(join(root, 'compiler/body.dx'), '(')
     const invalid = run()
     assert.equal(invalid.status, 1)
     assert.match(invalid.stderr, /body\.dx/)
+    check(1, /body\.dx/)
   }
   console.log('Local compiler selection and rebuild checks passed')
 } finally {
