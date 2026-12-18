@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {basename, isAbsolute, join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {bootstrapJobs} from '../tests/bootstrap-worker.mjs'
+import {runMutants} from './effect-mutant.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
@@ -6797,6 +6798,7 @@ for (const [source, , before, , file = effectFile] of models) checkSite(source.n
 checkSite('reporting', effectFile, reporting)
 if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
 
+const fixtures = {}
 const work = mkdtempSync(join(tmpdir(), 'dx effects '))
 // A model keeps its own source path across checks, replays and mutation comparisons.
 const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
@@ -6877,7 +6879,12 @@ async function replayValues(command, source, count, evidence, worker) {
 async function verify(command, source, count, mutation = null, evidence, worker) {
   const file = inputs.get(source)
   let accepted = 0, denied = 0
-  return withSession(command, file, worker, async request => {
+  const layout = mutation === 'bound' && sourceLayout(file)
+  const checker = layout && command()
+  if (checker) return run()
+  return withSession(command, file, worker, run)
+
+  async function run(request) {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
     for (const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} of cases) {
       if ((path !== undefined || report !== undefined) && mutation !== 'bound') {
@@ -6908,15 +6915,18 @@ async function verify(command, source, count, mutation = null, evidence, worker)
           assert.deepEqual(await request('type ' + position, evidence), {ok: true, type: answer}, text)
         }
       }
-      writeFileSync(file, text)
-      const {ok, diagnostic} = await request('check', evidence)
+      const files = checker && {...fixtures, [layout.file]: text}
+      if (!checker) writeFileSync(file, text)
+      const {ok, diagnostic: message} = checker ? checker.check(files, layout.file) : await request('check', evidence)
+      const diagnostic = checker && message ? sourceDiagnostic(message, layout) : message
       if (ok) {
-        if (mutation === 'bound' && expected) {
+        if (checker && expected) {
+          // Emit the witness in an independent instance of the same mutated compiler.
+          const {bytes, error} = command().compile(files, layout.file)
+          assert.equal(error, undefined, text + '\n' + error)
           // Stop at the first disallowed host call, even if the program would recurse forever.
-          const wasm = join(work, 'witness.wasm')
-          execFileSync('./dx', ['build', '--compiler', command, '--module', file, '-o', wasm])
           const reached = new Error('Reached a disallowed import')
-          const module = new WebAssembly.Module(readFileSync(wasm))
+          const module = new WebAssembly.Module(bytes)
           const env = Object.fromEntries(WebAssembly.Module.imports(module).map(({name}) =>
             [name, () => {
               if (forbidden.includes(name)) throw reached
@@ -7011,19 +7021,66 @@ async function verify(command, source, count, mutation = null, evidence, worker)
     assert.ok(!mutation, `${source.name} ${mutation} mutation escaped detection`)
     assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
-  })
+  }
 }
 
-// An import-free seed can build each checker from the same source snapshot.
-// The resulting commands use the same session protocol as a command-seeded run.
+async function checkModels(models, run) {
+  // Start larger models first and keep each model's request sequence intact.
+  const queue = models.slice().sort((a, b) => a[1] - b[1])
+  // Let the first real request populate Wasmtime's code cache before starting sibling sessions.
+  const workerCount = Math.min(concurrency, models.length)
+  const ready = workerCount > 1 ? Promise.withResolvers() : null
+  async function worker(index) {
+    const active = {}
+    if (ready) {
+      if (index) await ready.promise
+      else active.firstReply = ready.resolve
+    }
+    try {
+      while (queue.length) {
+        const [source, count] = queue.pop()
+        await run(source, count, active)
+      }
+    } catch (error) {
+      queue.length = 0
+      throw error
+    } finally {
+      // A failure before the first reply must also release the waiting workers.
+      active.firstReply?.()
+      await active.session?.finish()
+    }
+  }
+  const workers = Array.from({length: workerCount}, (_, index) => worker(index))
+  // Drain active sessions before the shared compiler and temporary inputs are removed.
+  const results = await Promise.allSettled(workers)
+  const failures = results.filter(result => result.status === 'rejected')
+  if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Effect checks failed')
+}
+
+// Each revision changes one source while sharing the unchanged syntax of the compiler.
 function snapshotBuilder(path) {
-  const host = createCompiler(new WebAssembly.Module(readFileSync(path)), moduleSnapshot('std'))
+  const standard = moduleSnapshot('std')
+  const seed = new WebAssembly.Module(readFileSync(path))
+  const host = createCompiler(seed, standard)
   const sources = moduleSnapshot('compiler')
   for (const [file, content] of originals) assert.equal(sources[file], content)
-  return (source, output, file = effectFile) => {
-    const result = host.buildCommand({...sources, [file]: source}, 'compiler/lookup.dx')
-    if (result.error) throw new Error(result.error)
-    writeFileSync(output, result.bytes, {flag: 'wx'})
+  const baseline = host.snapshot(sources)
+  return {
+    command(source, output) {
+      const input = source === original ? baseline : baseline.withChanges(effectFile, [{text: source}])
+      const result = input.buildCommand('compiler/lookup.dx')
+      if (result.error) throw new Error(result.error)
+      writeFileSync(output, result.bytes, {flag: 'wx'})
+    },
+    mutants(edits) {
+      // Recheck available memory after collecting the full baseline and comparison evidence.
+      const limit = jobs === undefined ? bootstrapJobs(undefined, concurrency) : concurrency
+      return runMutants(baseline, {seed, standard, sources}, edits, limit, async (module, members) => {
+        assert.deepEqual(WebAssembly.Module.imports(module), [])
+        const create = () => createCompiler(module, standard)
+        for (const [source, count] of members) await verify(create, source, count, 'bound')
+      })
+    },
   }
 }
 
@@ -7049,6 +7106,10 @@ try {
 (enum (Event A) (Move (Point A)))
 (fn (through A) [(x A) (f (-> A A))] A (f x))
 (fn (skip A) [(x A) (f (-> A A))] A x)`, {flag: 'wx'})
+  // Only the fixed model libraries, never another model's current entry, are visible to a mutant.
+  if (mutate) {
+    for (const [file, text] of Object.entries(moduleSnapshot(work))) fixtures[basename(file)] = text
+  }
   for (const file of inputs.values()) writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const build = adapter && snapshotBuilder(adapter)
   const configured = process.env.DX_COMPILER
@@ -7056,7 +7117,7 @@ try {
     throw new Error('DX_COMPILER must be an absolute path to a trusted compiler')
   }
   const command = build ? join(work, 'candidate.wasm') : compiler ?? (configured || localCompiler())
-  if (build) build(original, command)
+  if (build) build.command(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
@@ -7065,44 +7126,17 @@ try {
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
-  // Start larger models first and keep each model's request sequence intact.
-  const queue = chosen.slice().sort((a, b) => a[1] - b[1])
-  // Let the first real request populate Wasmtime's code cache before starting sibling sessions.
-  const workerCount = Math.min(concurrency, chosen.length)
-  const ready = workerCount > 1 ? Promise.withResolvers() : null
-  async function worker(index) {
-    const active = {}
-    if (ready) {
-      if (index) await ready.promise
-      else active.firstReply = ready.resolve
+  await checkModels(chosen, async (source, count, active) => {
+    const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
+    if (evidence) substituted.set(source, evidence)
+    await verify(command, source, count, null, evidence, active)
+    programs += count
+    if (replay.has(source)) {
+      const runs = await replayValues(command, source, count, evidence, active)
+      executions += runs
+      modules += count
     }
-    try {
-      while (queue.length) {
-        const [source, count] = queue.pop()
-        const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
-        if (evidence) substituted.set(source, evidence)
-        await verify(command, source, count, null, evidence, active)
-        programs += count
-        if (replay.has(source)) {
-          const runs = await replayValues(command, source, count, evidence, active)
-          executions += runs
-          modules += count
-        }
-      }
-    } catch (error) {
-      queue.length = 0
-      throw error
-    } finally {
-      // A failure before the first reply must also release the waiting workers.
-      active.firstReply?.()
-      await active.session?.finish()
-    }
-  }
-  const workers = Array.from({length: workerCount}, (_, index) => worker(index))
-  // Drain active sessions before the shared compiler and temporary inputs are removed.
-  const results = await Promise.allSettled(workers)
-  const failures = results.filter(result => result.status === 'rejected')
-  if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'Effect checks failed')
+  })
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
     const compile = build || mutationBuilder(command)
@@ -7111,33 +7145,35 @@ try {
       const missing = original.replace(reporting, '()')
       assert.notEqual(missing, original)
       const silent = join(work, 'silent.wasm')
-      compile(missing, silent)
+      compile.command(missing, silent)
       await verify(silent, callbacks, 784, 'report')
     }
     if (substituted.size) {
       const site = '(discharged index cache search work resolve)'
       assert.equal(original.split(site).length, 2)
       const concrete = join(work, 'concrete.wasm')
-      compile(original.replace(site, 'false'), concrete)
-      for (const [source, baseline] of substituted) {
+      compile.command(original.replace(site, 'false'), concrete)
+      await checkModels(chosen.filter(([source]) => substituted.has(source)), async (source, count, active) => {
+        const baseline = substituted.get(source)
         const evidence = {modules: [], replies: []}
-        const count = baseline.modules.length
-        await verify(concrete, source, count, null, evidence)
-        await replayValues(concrete, source, count, evidence)
+        await verify(concrete, source, count, null, evidence, active)
+        await replayValues(concrete, source, count, evidence, active)
         assert.deepEqual(evidence.replies, baseline.replies)
         assert.deepEqual(evidence.modules, baseline.modules)
         console.log(`Matched ${baseline.replies.length} checker replies and ${count} Wasm modules with row substitution disabled`)
+      })
+    }
+    // Compile identical edits only once but still check and execute a witness for every model.
+    const edits = []
+    for (const [file, models] of Map.groupBy(chosen, ([, , , , file = effectFile]) => file)) {
+      const content = originals.get(file)
+      const groups = Map.groupBy(models, ([, , before, after]) => content.replace(before, after))
+      for (const [mutant, members] of groups) {
+        assert.notEqual(mutant, content, 'Unchanged mutation for ' + members.map(([source]) => source.name).join(', '))
+        edits.push({file, text: mutant, members})
       }
     }
-    // Change only the checker and require a counterexample that executes the missed call.
-    for (const [source, count, before, after, file = effectFile] of chosen) {
-      const content = originals.get(file)
-      const mutant = content.replace(before, after)
-      assert.notEqual(mutant, content)
-      const output = join(work, source.name + '.wasm')
-      compile(mutant, output, file)
-      await verify(output, source, count, 'bound')
-    }
+    await compile.mutants(edits)
   }
 } finally {
   rmSync(work, {recursive: true, force: true})

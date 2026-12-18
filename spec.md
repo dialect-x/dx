@@ -85,12 +85,14 @@ Failed checks, source streams and editor requests never publish a successful fil
 The [SHA-256 implementation](std/sha256.dx) reads complete blocks with [signed word getters](std/byte-array.dx) to avoid allocating an option per word.
 Use `read-i32-be` or `read-i32-le` when four bytes might be missing.
 
-Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants.
+Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants for ordinary checks and replays.
 The compiler starts a fresh session for each model and its replay, including when they use the same path.
 Only entries named when starting a batch can replace the current entry.
 The [session tests](tests/build-session.mjs) cover a denied switch, a changed import and a return to the original file.
 The verifier compares observed host calls and results with each model’s independent predictions.
-Use `node verify/effect.mjs --jobs 1` to limit the verifier to one model at a time.
+With `--mutate`, models that make the same edit share one [compiler build](verify/effect-mutant.mjs).
+Each model checks its own programs and emits a counterexample with a fresh instance of the modified adapter.
+Use `node verify/effect.mjs --jobs 1` to run both the model checks and compiler builds serially.
 
 Inherited read-only callbacks may narrow their allowed host imports.
 Writable callbacks require the same effect bound in both views, including when a declaration uses a type alias.
@@ -3208,7 +3210,8 @@ The fieldWrites model checks 168 assignments through direct and aliased receiver
 The payloadBounds model checks 224 direct and applied enum constructors with either payload position carrying the callback.
 The constructorAliases model checks 96 direct and applied calls through concrete and generic constructor aliases.
 Use `node verify/effect.mjs --adapter SEED.wasm --model constructorAliases --mutate` with a trusted in-memory compiler to build both the candidate and the modified checker from one source snapshot.
-The verifier runs the resulting commands through the ordinary CLI.
+The verifier checks the original programs through the ordinary CLI.
+It checks the modified effect bound with an import-free adapter and executes the emitted counterexample.
 The returns model compares 48 programs that call returned functions directly or through another helper.
 One additional program passes the same callback between exports inside dX and via the host.
 The factory model compares 40 reports and bound checks with the results and host calls of the unbounded modules.

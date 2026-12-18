@@ -55,8 +55,8 @@ Run `node verify/effect.mjs` with the self-hosted compiler or select a particula
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../README.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
 With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
-The verifier uses that in-memory compiler to build all modified commands from the same source snapshot.
-The verifier still checks and replays programs through standalone commands.
+The verifier builds every mutation from the same source snapshot.
+It checks and replays the original programs through a standalone command.
 Choose one of `--adapter` and `--compiler` per run.
 
 Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
@@ -69,7 +69,16 @@ Each worker keeps one Wasmtime process and starts a fresh compiler session for e
 The compiler only accepts entry switches to the declared model files and resets its caches even when a replay reuses the same path.
 The verifier reads emitted modules directly from compiler replies.
 Progress lines from different models can interleave.
-Mutation checks run serially after the selected models pass.
+
+Mutation checks start after the selected models pass.
+The report mutation and the row substitution comparison each use a separate standalone command.
+The comparison runs the selected row models through fresh sessions and compares the original reply lines and Wasm modules byte for byte.
+
+For bound mutations, the verifier groups identical edits of the same file and builds one import-free compiler adapter per revision.
+The [revision workers](effect-mutant.mjs) use the same job limit and recheck available memory before starting when no limit was supplied.
+A single job or a single revision needs no worker threads.
+Each model has an independent compiler instance and supplies only the current entry, the fixed support modules and the standard library.
+A second instance emits the first incorrectly accepted program and the verifier executes the resulting Wasm to confirm the forbidden call.
 
 The summary counts checked programs, compiled modules and executions separately.
 Some models only check static decisions and others run the same module with several inputs.
