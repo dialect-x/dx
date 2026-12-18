@@ -547,11 +547,15 @@ A fresh editor check can share declaration scopes for those units under the same
 The [revision planner](compiler/revision.dx) separately invalidates checked bodies throughout the reverse import closure, including cycles.
 The [source](compiler/source.test.dx) and [revision tests](compiler/revision.test.dx) check changes to owners, resolvers, standard helpers and host permissions.
 
+[Wasm recovery](std/wasm.dx) retains open and derived function types within ordered recursion groups.
+An internal parent keeps its slot and an external parent keeps its identity even when a sibling has an identical signature.
+The [callback tests](tests/callback-recovery.mjs) link rebuilt children through both declarations, check wider parameters and narrower results and keep null calls trapping at runtime.
+
 ## Next small milestone
 
-Recover open and derived functions in ordered Wasm recursion groups.
-Preserve the identity of parents inside and outside the group and retain every sibling required by a selected export.
-Compare dynamic calls, casts and linking with the original modules.
+Connect bounded subscriptions to a loopback change feed.
+Let a linter and a test runner consume change notices independently and make backpressure visible to the publisher.
+Cover cancellation, retries and disconnected readers in pure dX and over HTTP.
 
 ## Implementation notes
 

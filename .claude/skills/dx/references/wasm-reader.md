@@ -600,16 +600,40 @@ See [recursive record tests](../../../../tests/gc-recovery.mjs) for links passed
 
 ### Groups of function types
 
-The reader preserves an ordered group of final, parentless function types with one `fn/type` declaration per slot and a single `wasm/rec`.
+The reader preserves an ordered group of function types with one `fn/type` declaration per slot and a single `wasm/rec`.
 Selecting one function retains all the type declarations in its group.
 An unsupported sibling makes recovery fail even when the selected function has a simple signature.
 A member can take or return a function from an earlier group or from any position in its own group.
 References within a group preserve the target slot and nullability.
-Recovery rejects cycles between functions and applies the existing callback depth and size limits to expanded signatures.
-Each use of a cached group counts its full expansion size and adds its nesting depth to the surrounding signature.
 
-Function imports and indirect calls can take a callback from the same group.
-The reader checks nested parameters and results for types that require a package identity, including records behind callback references.
+An open function uses `:wasm/open`.
+A derived function names an earlier open parent with `:wasm/parent`, including a parent in the same group.
+A parent in another group stays distinct from a sibling with the same signature.
+A child can accept a wider input or return a narrower result along a declared record, array or callback parent chain.
+The reader checks nullability in the same direction as each type.
+An earlier export can introduce an equivalent parent at a different index without changing which child signatures are valid.
+Calling a null child reference through a parent signature still traps.
+
+Here the parent takes a later sibling and the child accepts any non-null function.
+
+```dx
+(fn/type/private Use (FnRef Reader i32/T) :wasm/open)
+(fn/type/private Ignore (FnRef non-null-funcref i32/T) :wasm/parent Use)
+(fn/type/private Reader (FnRef i32/T))
+(wasm/rec [Use Ignore Reader])
+
+(fn/private read [] i32/T :wasm/type Reader 7)
+(fn/private ignore [(f non-null-funcref)] i32/T :wasm/type Ignore 42)
+
+(test "a grouped child accepts a call through its parent"
+  (let use (as Use (ref/func ignore))
+    (= (apply use (ref/func read)) 42)))
+```
+
+Recovery rejects cycles through callback signatures or parent links.
+Both kinds of edges count toward the callback depth and size limits.
+Each use of a cached group counts its full expansion size and adds its nesting depth to the surrounding signature.
+For imports, indirect calls and dynamic casts to named callbacks, the reader checks every sibling and inherited signature for types that require a package identity.
 
 Equivalent groups share declarations by position.
 Two slots within one group stay distinct even if their parameters and results match.

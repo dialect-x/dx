@@ -13,6 +13,9 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSiblingBoundaries(compile, assemble, recover, recoverAll)
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
+  checkGroupSubtypes(compile, assemble, recover, recoverAll)
+  checkGroupVariance(compile, assemble, recover, recoverAll)
+  checkGroupParents(assemble, recover)
   checkRecursiveSignatures(compile, assemble, recover, recoverAll)
   checkSubtypeTables(compile, assemble, recover, recoverAll)
   checkSubtypeGlobals(compile, assemble, recover, recoverAll)
@@ -156,7 +159,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   }
 
   for (const extra of [
-    '(rec (type $open (sub (func))) (type (func))) (type $root (sub (struct))) (type $data (sub final $root (struct (field (ref null $open))))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
+    '(rec (type $open (sub (func))) (type (array i32))) (type $root (sub (struct))) (type $data (sub final $root (struct (field (ref null $open))))) (type $mid (func (param (ref $data)))) (type $outer (func (param (ref $mid))))',
     '(type $outer (func (result (ref $outer))))',
     '(rec (type $outer (func (result (ref $cycle)))) (type $cycle (func (result (ref $outer)))))',
   ]) {
@@ -727,7 +730,7 @@ function checkFunctionGroups(compile, assemble, recover, recoverAll) {
   assert.equal(merged.match(/\(wasm\/rec /g).length, 1)
   const providers = [load(provider), load(compile(whole)), selected, load(compile(merged))]
   // Selecting a supported member must still validate every sibling.
-  for (const sibling of ['(sub (func))', '(func (result (ref 2)))', '(struct)']) {
+  for (const sibling of ['(sub (func (param (ref null 2))))', '(func (result (ref 2)))', '(struct)']) {
     const unsupported = assemble(`(module (rec (type $first (func)) (type (func)) (type ${sibling}))
       (func (export "first") (type $first)))`)
     assert.ok(WebAssembly.validate(unsupported))
@@ -748,6 +751,180 @@ function checkFunctionGroups(compile, assemble, recover, recoverAll) {
       }
     }
   }
+}
+
+function checkGroupSubtypes(compile, assemble, recover, recoverAll) {
+  // The parent's argument comes from a later sibling and the child widens it to any function.
+  const group = (a, b, c, parent = a, final = 'final') => `(rec
+    (type $${a} (sub (func (param (ref $${c})) (result anyref))))
+    (type $${b} (sub ${final} $${parent} (func (param (ref func)) (result (ref i31)))))
+    (type $${c} (func)))`
+  const types = group('base', 'child', 'later') + group('again', 'copy', 'next')
+  const provider = assemble(`(module ${types}
+    ${group('other', 'derived', 'third', 'base')}
+    ${group('open', 'extend', 'fourth', 'open', '')}
+    (type $leaf (sub final $extend (func (param (ref func)) (result (ref i31)))))
+    (func $leaf (export "leaf") (type $leaf) i32.const 17 ref.i31)
+    (func $child (export "child") (type $child) i32.const 42 ref.i31)
+    (func (export "base") (type $again) ref.null any)
+    (func (export "other") (type $other) ref.null any)
+    (func (export "open") (type $open) ref.null any)
+    (global (export "deep") (ref $open) (ref.func $leaf))
+    (global (export "wide") (ref $base) (ref.func $child)))`)
+  const client = assemble(`(module ${types}
+    (import "api" "base" (func $base (type $base)))
+    (import "api" "child" (func $child (type $copy)))
+    (func $later (type $later)) (elem declare func $later)
+    (table 1 (ref null $child))
+    (elem (i32.const 0) (ref $child) (ref.func $child))
+    (func (export "indirect") (result anyref) ref.func $later i32.const 0 call_indirect (type $base))
+    (func (export "run") (param (ref $child)) (result anyref) ref.func $later local.get 0 call_ref $base)
+    (func (export "up") (param (ref $child)) (result (ref $base)) local.get 0)
+    (func (export "cast") (param funcref) (result (ref $base)) local.get 0 ref.cast (ref $base))
+    (func (export "is") (param funcref) (result i32) local.get 0 ref.test (ref $again)))`)
+  const source = recoverAll(provider)
+  assert.equal(source.match(/\(wasm\/rec /g)?.length, 3)
+  assert.equal(recover(provider, 'other').match(/\(wasm\/rec /g)?.length, 2)
+  const rebuilt = compile(source)
+  const clients = [
+    [new WebAssembly.Module(client), true],
+    [new WebAssembly.Module(compile(recoverAll(client))), true],
+    [new WebAssembly.Module(compile(recover(client, 'indirect'))), false],
+  ]
+  for (const bytes of [provider, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.wide.value, api.child)
+    assert.equal(api.deep.value, api.leaf)
+    for (const [module, whole] of clients) {
+      const link = imports => new WebAssembly.Instance(module, {api: imports}).exports
+      const dx = link(api)
+      assert.equal(dx.indirect(), 42)
+      if (!whole) {
+        assert.deepEqual(Object.keys(dx), ['indirect'])
+        continue
+      }
+      assert.equal(dx.run(api.child), 42)
+      assert.equal(dx.up(api.child), api.child)
+      assert.equal(dx.cast(api.child), api.child)
+      assert.equal(dx.is(api.child), 1)
+      // Changing only a sibling's parent or finality must change every slot's identity.
+      for (const base of [api.other, api.open]) {
+        assert.equal(dx.is(base), 0)
+        assert.throws(() => dx.cast(base), WebAssembly.RuntimeError)
+        assert.throws(() => link({...api, base}), WebAssembly.LinkError)
+      }
+    }
+  }
+
+  for (const op of ['call_ref', 'return_call_ref']) {
+    const bytes = assemble(`(module
+      (rec (type $parent (sub (func (result i32))))
+        (type $child (sub final $parent (func (result i32)))))
+      (func (export "run") (result i32) ref.null $child ${op} $parent))`)
+    for (const code of [bytes, compile(recover(bytes, 'run'))]) {
+      const {run} = new WebAssembly.Instance(new WebAssembly.Module(code)).exports
+      assert.throws(() => run(), WebAssembly.RuntimeError)
+    }
+  }
+
+  // Identical candidate parents in different slots also give the group distinct identities.
+  const siblings = parent => `(rec (type (sub (func))) (type (sub (func))) (type (sub final ${parent} (func))))`
+  const slots = assemble(`(module ${siblings(0)} ${siblings(4)}
+    (func $f (type 3)) (elem declare func $f)
+    (func (export "is") (result i32) ref.func $f ref.test (ref 0)))`)
+  for (const bytes of [slots, compile(recover(slots, 'is'))]) {
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.is(), 0)
+  }
+}
+
+function checkGroupVariance(compile, assemble, recover, recoverAll) {
+  // The child widens the argument and narrows the result along a concrete parent chain.
+  for (const [layout, make, setup = ''] of [
+    ['(struct)', 'struct.new $b'],
+    ['(array i32)', 'i32.const 0 array.new_default $b'],
+    ['(func)', 'ref.func $make', '(func $make (type $b)) (elem declare func $make)'],
+  ]) {
+    // An earlier use can intern an equivalent parent with a different index.
+    const aliases = `(type $a (sub ${layout})) (type $copy (sub ${layout})) (type $b (sub final $copy ${layout}))`
+    const pair = `(type $parent (sub (func (param (ref $b)) (result (ref null $a)))))
+      (type $child (sub final $parent (func (param (ref null $a)) (result (ref $b)))))`
+    const groups = [`${aliases} (rec ${pair})`]
+    // A later sibling must be checked without reentering the unfinished group.
+    if (layout === '(func)') groups.push(`(rec ${pair} (type $a (sub (func))) (type $b (sub final $a (func))))`)
+    for (const types of groups) {
+      const original = assemble(`(module ${types} ${setup}
+        (func (export "prime") (param (ref $a)))
+        (func (export "produce") (type $child) ${make}))`)
+      const client = new WebAssembly.Module(assemble(`(module ${types}
+        (import "api" "produce" (func $produce (type $parent)))
+        (import "api" "produce" (func $exact (type $child)))
+        ${setup}
+        (func (export "run") (result i32) ${make} call $produce ref.test (ref $b)))`))
+      const rebuild = source => {
+        assert.match(source, /:wasm\/parent /)
+        return compile(source)
+      }
+      for (const bytes of [original, rebuild(recover(original, 'produce')), rebuild(recoverAll(original))]) {
+        const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+        assert.equal(new WebAssembly.Instance(client, {api}).exports.run(), 1)
+        assert.notEqual(api.produce(null), null)
+      }
+    }
+  }
+}
+
+function checkGroupParents(assemble, recover) {
+  const typed = types => assemble(`(module (rec ${types}) (func (export "run") (type 0) unreachable))`)
+  for (const types of [
+    '(type (func)) (type (sub final 0 (func)))',
+    '(type (sub (func))) (type (sub final 1 (func)))',
+    '(type (sub (func))) (type (sub final 2 (func))) (type (sub (func)))',
+    '(type (sub (func))) (type (sub final 0 (func))) ' +
+      '(type (sub (func (param (ref 0))))) (type (sub final 2 (func (param (ref 1)))))',
+    '(type (sub (func))) (type (sub final 0 (func))) ' +
+      '(type (sub (func (result (ref 0))))) (type (sub final 2 (func (result (ref null 1)))))',
+    '(type (sub (func))) (type (sub final 65535 (func)))',
+    '(type (sub (func (param anyref)))) (type (sub final 0 (func (param eqref))))',
+    '(type (sub (func (result eqref)))) (type (sub final 0 (func (result anyref))))',
+  ]) {
+    const bad = typed(types)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'run'), 'signature')
+  }
+  const dataParent = assemble(`(module (type $data (sub (struct)))
+    (rec (type $f (func)) (type (sub final $data (func)))) (func (export "run") (type $f)))`)
+  assert.equal(WebAssembly.validate(dataParent), false)
+  assert.equal(recover(dataParent, 'run'), 'signature')
+
+  // A valid Wasm signature can close a cycle through its child's parent edge.
+  const cycle = typed('(type (sub (func (param (ref 1))))) (type (sub final 0 (func (param funcref))))')
+  assert.ok(WebAssembly.validate(cycle))
+  assert.equal(recover(cycle, 'run'), 'signature')
+
+  // A child inherits identity requirements even from a sibling of its parent.
+  const hidden = `(type $record (struct (field i32)))
+    (rec (type $base (sub (func))) (type (func (param (ref $record)))))
+    (type $child (sub final $base (func)))`
+  for (const [body, error] of [
+    ['(import "api" "run" (func $f (type $child))) (export "run" (func $f))', 'signature'],
+    ['(table 1 funcref) (func (export "run") i32.const 0 call_indirect (type $base))', 'unsupported call'],
+    ['(func (export "run") (param funcref) (result i32) local.get 0 ref.test (ref $base))', 'invalid'],
+  ]) {
+    const bytes = assemble(`(module ${hidden} ${body})`)
+    assert.ok(WebAssembly.validate(bytes))
+    assert.equal(recover(bytes, 'run'), error)
+  }
+
+  const chain = count => typed(Array.from({length: count}, (_, i) =>
+    `(type (sub ${i ? i - 1 : ''} (func)))`).join(' '))
+  assert.equal(recover(chain(16), 'run').match(/:wasm\/parent /g)?.length, 15)
+  assert.equal(recover(chain(17), 'run'), 'depth 16')
+  // Expanding three declarations and their ancestors costs six copies of one node and 681 parameters.
+  const shape = `(func (param ${'i32 '.repeat(681)}))`
+  const wide = n => typed(`(type (sub ${shape})) (type (sub 0 ${shape})) (type (sub final 1 ${shape}))
+    (type (func (param ${'i32 '.repeat(n)})))`)
+  assert.equal(recover(wide(3), 'run').match(/:wasm\/parent /g)?.length, 2)
+  assert.equal(recover(wide(4), 'run'), 'size 4096')
 }
 
 function checkRecursiveSignatures(compile, assemble, recover, recoverAll) {

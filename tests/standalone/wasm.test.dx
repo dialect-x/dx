@@ -226,6 +226,22 @@
           (text/contains source ":wasm/parent R0000000000")))
       (_ false))))
 
+; The child accepts anyref and the call requests the sibling parent taking eqref.
+(test "a grouped callback keeps its parent when only the caller is selected"
+  (let bytes (binary (byte-array/literal
+    1 24 2 78 2 80 0 96 1 109 1 127 79 1 0 96 1 110 1 127 96 1 100 1 1 127
+    3 2 1 2
+    7 7 1 3 114 117 110 0 0
+    10 10 1 8 0 208 109 32 0 20 0 11))
+    (match (wasm/declaration bytes "run")
+      ((Ok source)
+        (and
+          (text/contains source "(fn/type R0000000000 (FnRef (Nullable eq/T) i32/T) :wasm/open)")
+          (text/contains source "(fn/type R0000000001 (FnRef (Nullable any/T) i32/T) :wasm/parent R0000000000)")
+          (text/contains source "(wasm/rec [R0000000000 R0000000001])")
+          (text/contains source "(apply (as R0000000000 p0) (ref/null eq/T))")))
+      (_ false))))
+
 ; The local holds a child that accepts anyref while call_ref requests the parent taking eqref.
 (test "a local callback widens to its declared parent at the call"
   (let bytes (binary (byte-array/literal
