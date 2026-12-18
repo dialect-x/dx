@@ -1224,7 +1224,9 @@ Add an unreachable helper with a type outside the lowering subset and require id
 For reordered labels, preserve evaluation order before loading arguments by parameter slot.
 Compare a shadowed local by binder identity and exercise both sides of index 127.
 
-For specialization, compare declaration identity and resolved type arguments before reusing a function index.
+For specialization, use `instance/key` to find candidates and compare declaration identity and resolved type arguments before reusing a function index.
+Run the growth check before reusing a specialization reached by a different path.
+When changing the key, run `node verify/effect.mjs --model methods --mutate` to confirm that a collision still exercises full type equality.
 Equal Wasm storage types alone cannot establish dX type identity.
 Test two instantiations, a repeated one through another generic and a recursive call.
 When checking recursive growth, pass the same generic argument to several slots and move an existing wrapper between them.

@@ -8,7 +8,6 @@
 (import symbol)
 (import variant)
 (import std/array)
-(import std/hash)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -43,22 +42,8 @@
     ({native-id (Some item)} (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
-; Resolve aliases before indexing and never use a named type's local spelling.
-(fn/private head-code [(type signature/Type)] i32/T
-  (match (get type head)
-    ((Named item) (get (get item token) start))
-    ((Builtin) (hash/of (get type name)))
-    (_ 0)))
-
-; Partition generic layouts and callbacks by their immediate argument heads.
-; Full type equality resolves collisions without traversing nested types to compute a key.
-(fn/private layout-key [(type signature/Type)] i32/T
-  (let base (signature/underlying type)
-    (array/fold (get base args) (head-code base) (lambda [code arg]
-      (+ (* code 31) (head-code (signature/underlying arg)))))))
-
 (fn/private known [(state T) (type signature/Type)] (option/T Node)
-  (match (map/get (get state nodes) (layout-key type))
+  (match (map/get (get state nodes) (signature/type-key type))
     ((Some items) (list/find items (lambda [node] (signature/same (get node type) type))))
     (_ (variant _ None))))
 
@@ -299,7 +284,7 @@
       (_ (identity/marker (get state entry) type))))
     (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _)) true) (_ false)) -1))]
     (do (set state count (+ order 1))
-      (let head (layout-key type)
+      (let head (signature/type-key type)
         (map/put (get state nodes) head (list/prepend node
           (match (map/get (get state nodes) head) ((Some items) items) (_ (list/empty))))))
       (set state stack (list/prepend node (get state stack)))

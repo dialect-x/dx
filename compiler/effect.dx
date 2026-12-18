@@ -85,7 +85,7 @@
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T Derivation))
   (closures (list/T body/Expr))])
-(type/alias/private Visits (map/T (pair/T Key (pair/T i32/T i32/T)) (list/T Work)))
+(type/alias/private Visits (map/T i32/T (list/T Work)))
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
   (projections (array/T signature/RowBinding))])
 (type/alias/private Imports (array/T symbol/Definition))
@@ -1837,12 +1837,13 @@
       ((Some y) (and (ref/same (get x decl) (get y decl)) (text/= (get x name) (get y name))))
       (_ false)))))
 
-; Use depth to separate recursive suffixes and the case key to narrow comparisons at the same depth.
+; Group visits by specialization, callback depth and case shape.
 ; The exact method, specialization and callback comparison still decides whether to enqueue a visit.
 (fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)
   (indices Indices :default (variant _ Empty)) (derived (option/T Derivation) :default (variant _ None))] unit/T
   (let/* [
-    (key (pair/make (symbol/result-key (get origin target)) (pair/make (callback-depth args) (callback-key args))))
+    (types (instance/key (get origin target) (get origin types)))
+    (key (+ (* 31 (+ (* 31 types) (callback-depth args))) (callback-key args)))
     (seen (get search seen))
     (prior (option/value-or (map/get seen key) (list/empty)))]
     (if (list/any prior (lambda [known]

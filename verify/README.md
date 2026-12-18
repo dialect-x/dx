@@ -83,6 +83,8 @@ The root chooses one helper and one of the two concrete callbacks.
 This gives 14 bodies per helper and four roots, or 784 programs.
 A second encoding replaces each callback argument with a type argument whose static trait method performs the same operation.
 The evaluator is shared across these 1,568 programs.
+Two additional method programs start with a nested array of integers and recurse with either the same type or a nested array of booleans.
+The receivers have the same outer and immediate constructors, so only a full type comparison distinguishes a pure loop from one that reaches the host.
 For each program the verifier first removes the root bound and asks for `effects root`.
 It compares the entire report with the expected path to `read` or `(effects)` when no host call is reachable.
 It then restores the bound and checks the verdict in the same session.

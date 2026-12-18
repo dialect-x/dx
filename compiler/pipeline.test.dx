@@ -704,6 +704,21 @@
         ((Ok (Link {name "pick" index 0} (Empty))) true)
         (_ false)))))
 
+(test "generic calls share aliases and distinguish deeper arguments in the same bucket"
+  (let bytes (output (editor (text/format
+    "(struct (Box T) [(value T)]) (type/alias Counts (array/T i32/T))\n"
+    "(fn (id T) [(x T)] T x)\n"
+    "(fn ints [(x (Box (array/T i32/T)))] (Box (array/T i32/T)) (id x))\n"
+    "(fn counts [(x (Box Counts))] (Box Counts) (id x))\n"
+    "(fn flags [(x (Box (array/T bool/T)))] (Box (array/T bool/T)) (id x))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array ints counts flags _ _))
+        (and
+          (match (instructions bytes ints) ((:array (LocalGet 0) (ReturnCall _ 3) :rest) true) (_ false))
+          (match (instructions bytes counts) ((:array (LocalGet 0) (ReturnCall _ 3) :rest) true) (_ false))
+          (match (instructions bytes flags) ((:array (LocalGet 0) (ReturnCall _ 4) :rest) true) (_ false))))
+      (_ false))))
+
 (test "immutable copies and calls reuse callback and argument slots"
   (let check (lambda [(kind text/T)]
     (let/* [

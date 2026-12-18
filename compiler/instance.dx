@@ -22,31 +22,42 @@
       ((Some parent) (expanding parent target args))
       ((None) false))))
 
-(struct/private Node [(item body/Function) (edges (list/T body/Expr))
-  (mut seen (list/T (array/T signature/Type)))])
-(struct/private Pending [(node Node) (origin T)])
-(struct/private Graph [(index symbol/T) (nodes (map/T i32/T (list/T Node))) (queue (vector/T Pending))])
+(struct/private Pending [(item body/Function) (edges (list/T body/Expr)) (origin T)])
+(struct/private Graph [(index symbol/T) (nodes (map/T i32/T (list/T Pending)))
+  (seen (map/T i32/T (list/T Pending))) (queue (vector/T Pending))])
 
-(fn/private key [(item symbol/Definition)] i32/T (get (get item token) start))
+(fn/private offset [(item symbol/Definition)] i32/T (get (get item token) start))
+
+; Groups specializations by declaration offset and the shallow hashes of their arguments.
+; Callers check declaration identity and full type equality within each bucket.
+(fn key [(target symbol/Definition) (types (array/T signature/Type))] i32/T
+  (array/fold types (offset target) (lambda [code type]
+    (+ (* code 31) (signature/type-key type)))))
 
 ; Resolve collisions by declaration identity, including names at equal offsets in different files.
 (fn/private follow [(graph Graph) (origin T) (site reader/Form) (target symbol/Definition)
   (args (array/T signature/Type)) (message text/T)] (result/T unit/T signature/Error)
   (let/* [
-    (bucket (match (map/get (get graph nodes) (key target))
+    (bucket (match (map/get (get graph nodes) (offset target))
       ((Some items) items)
       (_ (return (variant _ Ok ())))))
     (node (match (list/find bucket (lambda [item]
-      (ref/same target (get (get (get item item) signature) definition))))
+      (ref/same target (get (get item origin) target))))
       ((Some found) found)
       (_ (return (variant _ Ok ())))))
+    ; Check this path for growth even if another path already reached the same types.
     (_ (if (expanding origin target args)
-      (raise (signature/problem (get (get origin target) source) site message)) ()))]
-    (match (list/find (get node seen) (lambda [prior] (signature/same-types prior args)))
+      (raise (signature/problem (get (get origin target) source) site message)) ()))
+    (id (key target args))
+    (seen (get graph seen))
+    (items (option/value-or (map/get seen id) (list/empty)))]
+    (match (list/find items (lambda [item]
+      (let prior (get item origin)
+        (and (ref/same target (get prior target)) (signature/same-types (get prior types) args)))))
       ((Some _) (variant _ Ok ()))
-      (_ (do
-        (set node seen (list/prepend args (get node seen)))
-        (variant _ Ok (vector/push (get graph queue) (new Pending node (new T target args (variant _ Some origin))))))))))
+      (_ (let pending (with node {origin (new T target args (variant _ Some origin))})
+        (do (map/put seen id (list/prepend pending items))
+          (variant _ Ok (vector/push (get graph queue) pending))))))))
 
 ; Tests whether a type is independent of all remaining variables and projections.
 (fn closed [(type signature/Type)] bool/T
@@ -74,32 +85,32 @@
 (fn/private visit [(graph Graph) (i i32/T)] (result/T unit/T signature/Error)
   (match (vector/maybe-get (get graph queue) i)
     ((None) (variant _ Ok ()))
-    ((Some {node node origin origin})
+    ((Some {item {signature sig} edges edges origin origin})
       (let/* [
-        (sig (get (get node item) signature))
         (args (get origin types))
         (bindings (if (= (array/length args) 0) (inference/create sig)
           (inference/of-arguments (get sig variables) args)))
-        (_ (try/result (list/try-for-each (get node edges) (lambda [expr] (edge graph origin bindings expr)))))]
+        (_ (try/result (list/try-for-each edges (lambda [expr] (edge graph origin bindings expr)))))]
         (visit graph (+ i 1))))))
 
 ; Checks local specializations without emitting code or instantiating unused standard library bodies.
 (fn check [(index symbol/T) (items (array/T body/Function))] (result/T unit/T signature/Error)
   (if (! (array/any items (lambda [item] (> (array/length (get (get item signature) variables)) 0))))
     (variant _ Ok ())
-    (let graph (new Graph index (map/create) (vector/create))
+    (let graph (new Graph index (map/create) (map/create) (vector/create))
       (do
         (array/for-each items (lambda [item]
           (match (get item body)
             ((Some expr)
               (let/* [
                 (target (get (get item signature) definition))
-                (node (new Node item (demand/references expr) (list/empty)))
+                (origin (new T target (array/literal signature/Type) (variant _ None)))
+                (node (new Pending item (demand/references expr) origin))
                 (nodes (get graph nodes))
-                (id (key target))]
+                (id (offset target))]
                 (do
                   (if (> (array/length (get (get item signature) variables)) 0)
                     (map/put nodes id (list/prepend node (option/value-or (map/get nodes id) (list/empty)))) ())
-                  (vector/push (get graph queue) (new Pending node (new T target (array/literal signature/Type) (variant _ None)))))))
+                  (vector/push (get graph queue) node))))
             (_ ()))))
         (visit graph 0)))))

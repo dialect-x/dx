@@ -57,14 +57,15 @@ function callbacks(program, entry, target) {
 }
 
 // Encode the same state machine with type arguments selecting the implementation.
-function methods(program, entry, target) {
-  const types = {local: 'i32/T', read: 'bool/T', callback: 'A'}
+function methods(program, entry, target, nested = false) {
+  const type = name => nested ? `(array/T (array/T ${name}))` : name
+  const types = {local: type('i32/T'), read: type('bool/T'), callback: 'A'}
   return [
     '(import/fn read "env" "read" [] i32/T)',
     '(fn local [] i32/T 0)',
     '(trait Source (value [] i32/T :static))',
-    '(impl Source i32/T (value local))',
-    '(impl Source bool/T (value read))',
+    `(impl Source ${types.local} (value local))`,
+    `(impl Source ${types.read} (value read))`,
     ...program.map(({invoke, edge}, index) => {
       const tail = edge ? `((f${edge.next} ${types[edge.arg]}))` : '0'
       const body = invoke ? `(do (method/static Source value A) ${tail})` : tail
@@ -75,6 +76,14 @@ function methods(program, entry, target) {
 }
 
 function* recursiveCases(source) {
+  if (source === methods) {
+    // Both receivers start with two array constructors and share a shallow specialization key.
+    for (const arg of targets) {
+      const program = [{invoke: true, edge: {next: 0, arg}}, {invoke: false, edge: null}]
+      const path = hostPath(program, 0, 'local')
+      yield {text: methods(program, 0, 'local', true), expected: path !== null, path}
+    }
+  }
   for (const a of helpers) for (const b of helpers) {
     for (const entry of [0, 1]) for (const target of targets) {
       const program = [a, b]
@@ -6280,7 +6289,7 @@ const models = [
   [forwarding, 2048, '(and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))',
     '(same-known (get x value) (get y value) seen)'],
   [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
-  [methods, 784, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
+  [methods, 786, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
   [derived, 112, '(same-method (get known derived) derived)', 'true'],
   [choices, 324, '(union (targets bindings scope yes) (targets bindings scope no))',
     '(targets bindings scope yes)'],

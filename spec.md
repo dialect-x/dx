@@ -51,9 +51,11 @@ Depth checks still exercise Wasmtime's default stack.
 The command runner, Wasm suite and clean bootstrap default to at most 16 workers within CPU and memory limits.
 Use `--jobs 1` on either suite for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
 
-The emitter indexes checked bodies and queued specializations by declaration offset.
-It still compares definition identity within each bucket and keeps the first reusable slot in discovery order.
-The [pipeline checks](compiler/pipeline.test.dx) cover unrelated declarations at the same offset in different files.
+The emitter indexes checked bodies by declaration offset.
+The specialization checker, effect checker and emitter group generic calls by this offset and the resolved constructors of each type argument and its immediate children.
+The effect checker also distinguishes callback depth and case shape.
+Full comparisons preserve declaration identity and the first reusable slot in discovery order.
+The [pipeline checks](compiler/pipeline.test.dx) exercise unrelated declarations at the same offset and deeper type arguments with the same outer constructors.
 
 `dx type --sexp` renders the original atom, span, inferred type and outer arrow result directly in dX.
 Its optional definition paths use the same locations as the JSON queries.
@@ -3038,6 +3040,7 @@ Run `./dx test --cases 1000 tests/diff.test.dx tests/range-set.test.dx` to check
 ### Callback verification
 
 The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
+Two more trait cases revisit the same helper with nested arrays whose outer constructors coincide.
 Each graph must give the model’s exact path to the host or an empty report when its root has no bound.
 Another 2,048 programs vary the written order of named arguments independently of their destinations on recursive calls.
 The model checks the exact path in the report and the bound diagnostic, including revisits with swapped callbacks.

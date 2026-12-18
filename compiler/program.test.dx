@@ -3597,6 +3597,21 @@
         ((Err {message "cannot verify :effects []: generic -> trait method edit"}) true)
         (_ false)))))
 
+(test "host effects compare full type arguments when two specializations share their outer constructors"
+  (let/* [
+    (helpers (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+      "(trait Source (value [] i32/T :static)) "
+      "(impl Source (array/T (array/T i32/T)) (value local)) "
+      "(impl Source (array/T (array/T bool/T)) (value read)) "
+      "(fn (pick (A Source)) [] i32/T (method/static Source value A)) "))
+    (source (text/format helpers "(fn root [] i32/T :effects [] (do "
+      "((pick (array/T (array/T i32/T)))) ((pick (array/T (array/T bool/T))))))"))]
+    (and
+      (result/is-ok (check (text/replace source ":effects []" ":effects [read]") ""))
+      (match (check source "")
+        ((Err {message "cannot verify :effects []: root -> pick -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "host effects reject a concrete trait implementation that calls the host"
   (match (check (text/format
     "(trait Read (read [Self] i32/T)) (impl Read i32/T (read load)) "

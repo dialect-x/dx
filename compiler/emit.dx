@@ -310,8 +310,8 @@
             (signature/same-types (get item types) (get known types))))
         (_ false)))))
 
-; Offsets are cheap keys shared by declarations from unrelated files.
-; Each lookup still checks definition identity and preserves insertion order.
+; Offsets can coincide across files and different specializations can hash alike.
+; Each lookup checks definition identity and preserves insertion order.
 (fn/private (bucket A) [(index (map/T i32/T (vector/T A))) (key i32/T)] (vector/T A)
   (match (map/get index key)
     ((Some known) known)
@@ -326,7 +326,8 @@
   (let/* [
     (queue (get plan queue))
     (key (match item
-      ((:or (User origin) (Entry origin) (Unpack origin _)) (offset (get origin target)))
+      ((:or (User origin) (Entry origin) (Unpack origin _))
+        (specialization/key (get origin target) (get origin types)))
       (_ -1)))
     (candidates (bucket (get plan candidates) key))
     (known (vector/find candidates (lambda [i]

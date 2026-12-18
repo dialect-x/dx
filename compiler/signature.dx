@@ -4,6 +4,7 @@
 (import source)
 (import symbol)
 (import std/array)
+(import std/hash)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -801,6 +802,20 @@
           ({head (Builtin) name "Nullable" args (:array source)} (heap-widens inner source))
           (_ (heap-widens inner actual))))
       (_ false))))
+
+; Named types can have different local spellings at different call sites.
+(fn/private head-code [(type Type)] i32/T
+  (match (get type head)
+    ((Named item) (get (get item token) start))
+    ((Builtin) (hash/of (get type name)))
+    (_ 0)))
+
+; Hashes a type and its immediate argument heads after resolving aliases.
+; Callers use full type equality to resolve collisions.
+(fn type-key [(type Type)] i32/T
+  (let base (underlying type)
+    (array/fold (get base args) (head-code base) (lambda [code arg]
+      (+ (* code 31) (head-code (underlying arg)))))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
 
