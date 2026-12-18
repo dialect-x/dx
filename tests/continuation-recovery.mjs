@@ -1480,6 +1480,23 @@ export function checkContinuations(path, reverse, compile) {
   assert.deepEqual(reverse('wide'), {status: 1, stdout: '',
     stderr: 'callback expansion exceeds the recovery limit of 4096 signature nodes and slots\n'})
 
+  // The mutable global must link at the declared parent type even with a child-typed initializer.
+  const storedJob = `(type $step (func (result i32)))
+    (type $base (sub (cont $step)))
+    (type $child (sub final $base (cont $step)))`
+  crossLink(`(module ${storedJob}
+    (global (export "slot") (mut (ref null $base)) ref.null $child))`, 'slot',
+    `(module ${storedJob}
+      (import "host" "slot" (global $slot (mut (ref null $base))))
+      (table 1 (ref null $base) (ref.null $child))
+      (func $work (type $step) i32.const 42) (elem declare func $work)
+      (func (export "run") (result i32)
+        global.get $slot ref.is_null i32.const 0 table.get 0 ref.is_null i32.and
+        if (result i32)
+          ref.func $work cont.new $child global.set $slot
+          global.get $slot resume $base
+        else i32.const 0 end))`)
+
   const globals = `(module ${types}
     (global $initial (ref null $two) (ref.null nocont))
     (global $slot (export "slot") (mut (ref null $two)) (global.get $initial))

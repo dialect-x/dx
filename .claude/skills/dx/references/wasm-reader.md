@@ -213,6 +213,10 @@ An immutable typed continuation global may initialize an erased global or an era
 The import keeps its original signature.
 A [typed continuation table](wasm-interop.md#typed-continuation-tables) retains the parameter list and native result count of its entries.
 The reader checks compatible signatures and nullability on writes, copies and element transfers.
+A child-typed null can initialize a nullable parent global, a table default or an entry in a segment declared at the parent type.
+The recovered initializer uses the declared storage type.
+A read-only record or array field can narrow its continuation type to a declared child.
+A mutable field must keep its original type.
 The [continuation suite](../../../../tests/continuation-recovery.mjs) links original and recovered providers and consumers in both directions.
 
 Recover [`switch`](wasm-interop.md#switching-between-continuations) as `cont/switch`.

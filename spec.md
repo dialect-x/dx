@@ -654,11 +654,14 @@ The [module cache](tools/standalone-cache.mjs) keeps one build for the bundled s
 Alternating `dx select` with `dx fmt` or `dx fix` can reuse both builds while editing the compiler.
 [Cache tests](tests/search-cache.mjs) check reuse across equivalent compilers and invalidation after edits to the reader or its dependencies.
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#continuations) accepts a child-typed null for a global, table or element declared at a nullable parent continuation type.
+Read-only fields may narrow along the same parent chain.
+A [link test](tests/continuation-recovery.mjs) checks that a mutable global retains its declared parent type when a separate client writes and resumes a child.
+
 ## Next small milestone
 
-Recover a global whose declared continuation type is a parent of the initializer’s type.
-Retain the global’s declared type when widening a child reference or typed null.
-Check nullability and preserve mutable storage across separate Wasm clients.
+Speed up single-unit searches in `text/index-of` without changing UTF-16 offsets.
+Check unpaired surrogates and empty input, compare affected scripts and measure compiler edit latency and standalone size.
 
 ## Implementation notes
 

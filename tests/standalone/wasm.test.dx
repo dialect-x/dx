@@ -296,6 +296,41 @@
       ((Err (Expression (UnsupportedSignature))) true)
       (_ false))))
 
+; The null initializer is typed at the source before recovery writes the target type.
+(test "a null continuation initializer can widen to its parent but cannot narrow"
+  (let/* [
+    (module (lambda [(source i32/T) (target i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 17 4 96 0 0 80 0 93 0 79 1 1 93 0 96 0 1 127
+        3 2 1 3
+        6 7 1 99 target 1 208 source 11
+        7 5 1 1 102 0 0
+        10 7 1 5 0 35 0 209 11))))]
+    (and
+      (match (wasm/declaration (module 2 1) "f")
+        ((Ok source) (text/contains source "(global (mut g0) (Nullable R0000000001) (ref/null R0000000001))"))
+        (_ false))
+      (match (wasm/declaration (module 1 2) "f")
+        ((Err (Expression (Globals (UnsupportedType 0)))) true)
+        (_ false)))))
+
+(test "only read-only fields can refine a stored continuation to a child"
+  (let/* [
+    (module (lambda [(writable i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 33 6 96 0 0 80 0 93 0 79 1 1 93 0
+        80 0 95 1 99 1 writable 79 1 3 95 1 99 2 writable 96 1 100 4 0
+        3 2 1 5
+        7 5 1 1 102 0 0
+        10 4 1 2 0 11))))]
+    (and
+      (match (wasm/declaration (module 0) "f")
+        ((Ok source) (text/contains source "(struct R0000000004 [(field0 (Nullable R0000000002))] :wasm/parent R0000000003)"))
+        (_ false))
+      (match (wasm/declaration (module 1) "f")
+        ((Err (Expression (UnsupportedSignature))) true)
+        (_ false)))))
+
 ; The first slot is an open continuation and its callback returns that continuation.
 (test "a recursive continuation can precede the callback that returns it"
   (let bytes (binary (byte-array/literal
