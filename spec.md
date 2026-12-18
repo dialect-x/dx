@@ -117,10 +117,14 @@ The dX checker renders JSON and S-expression definition paths against the launch
 The [position tests](compiler/position.test.dx) keep the underlying answers relative and preserve misses.
 The resident checker retains successful inspections as UTF-8 bytes and revalidates every input before returning a cached reply.
 
+The [UTF-8 codec](std/utf8.dx) handles ASCII directly and validates surrogate pairs while computing the encoded length.
+Decoding fills a fresh packed UTF-16 buffer after validating the byte range.
+The [stream tests](tests/utf8-stream.test.dx) check original error offsets and independence from the input bytes.
+
 ## Next small milestone
 
-Reduce UTF-8 encoding and decoding costs for source files and compiler replies.
-Verify malformed input offsets, foreign UTF-16 values and the size of standalone clients.
+Move the Unicode data generator to dX and check that the pinned files regenerate identical tables.
+Keep malformed or mismatched inputs from replacing the checked-in data.
 
 ## Implementation notes
 
