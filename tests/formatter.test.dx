@@ -76,6 +76,17 @@
       "#!dx\r\n(fn f [] text/T \"🙂;)\") ; )\r; gap\n(fn/private g [] i32/T 2)")
     (repairs "(trait/view&private T" "(trait/view&private T)")))
 
+(test "repair closes an unfinished form before a named test at column one"
+  (and
+    (repairs "(test \"one\"\n  (and true true)\n\n(test \"two\" true)\n"
+      "(test \"one\"\n  (and true true))\n\n(test \"two\" true)\n")
+    (repairs "(fn f [] bool/T true ; ok\r\n; next\r\n(test\t  \"🙂\" (f)"
+      "(fn f [] bool/T true) ; ok\r\n; next\r\n(test\t  \"🙂\" (f))")
+    (repairs "(a\n  (test \"nested\" x)" "(a\n  (test \"nested\" x))")
+    (refuses "(a\n(test x)" "x:2:1: unclear declaration boundary")
+    (refuses "(a\n(test/helper \"name\")" "x:2:1: unclear declaration boundary")
+    (refuses "(a\n(test " "x:2:1: unclear declaration boundary")))
+
 (test "repair counts direct binding children and skips quoted delimiters"
   (and
     (repairs "(let/* [(a (f 1 2)] a" "(let/* [(a (f 1 2))] a)")

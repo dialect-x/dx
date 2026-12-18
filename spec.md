@@ -583,6 +583,8 @@ Both saved and unsaved previews reject binding capture even if the types agree.
 It emits nothing on no match or failure and can type-check a revision with `--check` before printing it.
 `dx fix -` and `dx fmt -` let a script repair delimiters and format dX without writing intermediate files.
 The installed command checks pipe source through repair, rename, patching, formatting and checking.
+The [repair pass](std/formatter.dx) recognizes a column-one `test` with a quoted name as a new declaration.
+The [formatter tests](tests/formatter.test.dx) distinguish a named test from an ordinary call and preserve intervening comments.
 
 Use `dx select --check` to validate a structural patch before previewing it or `--check --write` to apply it to one file.
 The compiler checks the complete revision under the entry’s own name with its original import resolution.

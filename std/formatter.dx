@@ -70,6 +70,10 @@
       (and (< end (text/code-unit-length s))
         (match (text/code-unit-at s end) ((:or 9 32) true) (_ false))
         (match base
+          ; Only a quoted name distinguishes a test declaration from an ordinary call.
+          ("test" :when (text/= name "test")
+            (let title (skip-indent s end)
+              (and (< title (text/code-unit-length s)) (= (text/code-unit-at s title) 34))))
           ((:or "fn" "struct" "enum" "impl" "trait" "type" "namespace" "import" "export" "memory") true)
           (_ false))))))
 
