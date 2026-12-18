@@ -55,6 +55,11 @@ Resolve unchanged parameters by slot and evaluate the remaining arguments before
 Use [tail recursion tests](../../../../tests/tail-recursion.test.dx) for argument exits, swaps, shadowed values and handler scope.
 Check the function marker, branch marker and annotated calls in [pipeline tests](../../../../compiler/pipeline.test.dx).
 
+A direct call through a closure parameter still needs the environment from that invocation.
+Exercise two different captures of the same literal in [the closure fixture](../../../../tests/fixtures/closure-capture.dx).
+When forwarding a known code address, delay the final choice until all reachable bodies have been lowered.
+Check both a late reference to an earlier forwarder and a self-tail call replacing the parameter, since the loop branch bypasses `enqueue`.
+
 When changing lambda lowering, exercise a return in an argument and a return in the body separately.
 Run `node tests/command-exports.mjs --compiler FILE.wasm closures discard` for local returns, shadowed captures and calls that must resume in the caller.
 Check `tests/run-wasm.sh --compiler FILE.wasm calls` before changing when callbacks use direct calls.

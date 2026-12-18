@@ -40,13 +40,23 @@
 (struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
 (enum/private Operation (Hash) (Equality) (Ordering Order))
 (struct/private Derivation [(origin specialization/T) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T (option/T StaticArgument)) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
+
+; Keep the closure and specialize only its immutable code pointer.
+; Record the actual function and heap indices as the literal is emitted.
+; Every forwarder shares the index so one conflicting caller disables the whole chain.
+(struct/private StaticCode [(expr body/Expr) (mut index i32/T) (mut base i32/T)])
+(struct/private StaticArgument [(slot i32/T) (code StaticCode)])
+; Each invocation still passes the actual environment, including newly captured values.
+(struct/private PendingCall [(code StaticCode) (tail bool/T) (fallback (array/T i32/T))])
+
 (struct/private Plan [(command bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) i32/T))
-  (indices (map/T text/T i32/T)) (delayed (option/T (vector/T text/T))) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
+  (indices (map/T text/T i32/T)) (delayed (option/T (vector/T text/T))) (pending-calls (vector/T PendingCall))
+  (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 ; A native result follows the right spine of pair/T.
 ; An internal join can split either field according to its consumer.
@@ -63,7 +73,7 @@
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
   (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T Label)))
   (native-output (option/T (array/T binary/Value))) (initializer bool/T) (lifted (vector/T Lifted))
-  (recursion (option/T Recursion)) (nesting i32/T)])
+  (recursion (option/T Recursion)) (nesting i32/T) (recording (option/T StaticCode))])
 
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
@@ -307,9 +317,9 @@
           (and (ref/same (get item target) (get known target))
             (signature/same-types (get item types) (get known types))))
         (_ false)))
-    ((User item)
+    ((User item _)
       (match right
-        ((:or (User known) (Entry known))
+        ((:or (User known _) (Entry known))
           (and (ref/same (get item target) (get known target))
             (signature/same-types (get item types) (get known types))))
         (_ false)))))
@@ -330,13 +340,18 @@
   (let/* [
     (queue (get plan queue))
     (key (match item
-      ((:or (User origin) (Entry origin) (Unpack origin _))
+      ((:or (User origin _) (Entry origin) (Unpack origin _))
         (specialization/key (get origin target) (get origin types)))
       (_ -1)))
     (candidates (bucket (get plan candidates) key))
     (known (vector/find candidates (lambda [i]
       (match (vector/maybe-get queue i)
-        ((Some entry) (can-reuse item entry))
+        ((Some entry) :when (can-reuse item entry)
+          (do
+            ; Even a late reference can invalidate an earlier single-caller assumption.
+            (match entry ((User _ (Some known)) (set (get known code) index -1)) (_ ()))
+            true))
+        ((Some _) false)
         (_ (trap))))))]
     (match known
       ((Some i) i)
@@ -356,7 +371,7 @@
 (fn/private named-call [(state State) (work Work) (tail bool/T)] (result/T unit/T signature/Error)
   (do
     (match work
-      ((User {target (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target)})
+      ((User {target (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target)} _)
         (match (try/result (direct-host (get state plan) target false))
           ((Some index)
             (do (call-op state tail)
@@ -391,7 +406,7 @@
           (_ (let next (- -1 (vector/length delayed))
             (do (vector/push delayed value) (map/put indices value next) next)))))
       (_ (literal-slot plan value))))]
-    (if (< slot 0) (binary/defer-text out (- -1 slot))
+    (if (< slot 0) (binary/defer-instructions out (- -1 slot))
       (do (vector/push out 35) (binary/unsigned out slot)))))
 
 ; Resolve all references after global initializers have claimed their shared literals.
@@ -420,14 +435,14 @@
                 (constant code count)
                 (vector/push code 16)
                 (binary/function-index code helper)
-                (binary/text-load (get plan heap) (array/of-vector code))
+                (binary/define-instructions (get plan heap) (array/of-vector code))
                 (iter/for-each (iter/range 0 count) (lambda [i]
                   (if (byte-array/write-i16-le bytes (+ offset (* 2 i)) (text/code-unit-at s i)) () (trap))))
                 (pair/make (+ index 1) (+ offset (* 2 count)))))
             (do
               (vector/push code 35)
               (binary/unsigned code (if (< slot 0) (literal-slot plan s) slot))
-              (binary/text-load (get plan heap) (array/of-vector code))
+              (binary/define-instructions (get plan heap) (array/of-vector code))
               (pair/make index offset))))))
       (if (! use-cache) ()
         (let body (text-op/literal (get plan heap) (get plan globals) (memory/literal-slot (get plan memories) bytes) size)
@@ -1766,14 +1781,14 @@
       (binary/unsigned out 1))))
 
 (fn/private instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))
-  (boundary bool/T :default false)]
+  (boundary bool/T :default false) (callback (option/T StaticArgument) :default (variant _ None))]
   (result/T Work signature/Error)
   (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
     ; Reject growing instantiations before adding a recursive edge.
     (if (and (> (array/length concrete) 0) (specialization/expanding (get state origin) target concrete))
       (raise (signature/problem (get state source) form "expanding generic call is unsupported"))
       (let item (new specialization/T target concrete (variant _ Some (get state origin)))
-        (variant _ Ok (if boundary (variant _ Entry item) (variant _ User item)))))))
+        (variant _ Ok (if boundary (variant _ Entry item) (variant _ User item callback)))))))
 
 ; The error payload is on the operand stack.
 ; Captured locals remain in scope and a nested raise must return only from the mapper.
@@ -1873,7 +1888,7 @@
       ((Some work)
         (if (match work
           ((Entry origin) (and (! (get item multiple)) (ref/same target (get origin target))))
-          ((User origin) :when (and (! (get item multiple)) (ref/same target (get origin target)))
+          ((User origin _) :when (and (! (get item multiple)) (ref/same target (get origin target)))
             (match (checked plan target)
               ((Ok entry) (! (array/any (get (get entry signature) parameters) (lambda [p] (marked (get p type))))))
               (_ false)))
@@ -1962,7 +1977,7 @@
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
       (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty)
-      (variant _ None) false (vector/create) (variant _ None) 0))
+      (variant _ None) false (vector/create) (variant _ None) 0 (variant _ None)))
     (_ (match (get expr op)
       ((Lambda inputs body)
         (do (array/for-each inputs (lambda [param]
@@ -1998,6 +2013,10 @@
                 (text/format (instance-name (symbol/entry (get plan symbols)) target
                   (array/map types (lambda [type] (concrete state type)))) "/adapter"))
               (_ (text/format (debug-instance (symbol/entry (get plan symbols)) (get state origin)) "/lambda@" (get (get expr form) start))))))))
+      (match (get state recording)
+        ((Some code) :when (ref/same (get code expr) expr)
+          (do (set code index index) (set code base base)))
+        (_ ()))
       (binary/declare-function heap index (- base 1))
       (if (!= callee -1) (map/put (get plan adapters) (pair/make callee base) index) ())
       (vector/push out 210) (binary/function-index out index)
@@ -2095,7 +2114,7 @@
       (variant _ Ok (save state (variant _ Ref base)))))))
 
 ; Pattern bindings can use nullable storage for a non-null callback.
-(fn/private invoke-saved [(state State) (site reader/Form) (native bool/T) (local i32/T)
+(fn/private invoke-reference [(state State) (site reader/Form) (native bool/T) (local i32/T)
   (base i32/T) (tail bool/T)] unit/T
   (let out (get state out)
     (do (read-slot state local)
@@ -2105,6 +2124,33 @@
       (vector/push out (if tail 21 20))
       (binary/unsigned out (if native base (- base 1)))
       (restore state))))
+
+; A late second caller can change the parameter after this body has been emitted.
+(fn/private invoke-saved [(state State) (site reader/Form) (native bool/T) (local i32/T)
+  (base i32/T) (tail bool/T)] unit/T
+  (match (get state recursion)
+    ((Some {entry (User _ (Some {slot slot code code}))})
+      :when (and (! native) (= slot local) (= base (get code base)) (>= (get code index) 0)
+        (! (hinted-call site)) (match (get (get state plan) mapping) ((None) true) (_ false)))
+      (let/* [
+        (pending (get (get state plan) pending-calls))
+        (fallback ((vector/create i32/T)))]
+        (do
+          (invoke-reference (with state {out fallback}) site native local base tail)
+          (binary/defer-instructions (get state out) (vector/length pending))
+          (vector/push pending (new PendingCall code tail (array/of-vector fallback))))))
+    (_ (invoke-reference state site native local base tail))))
+
+; Resolve every use only after the last reachable caller has been lowered.
+(fn/private finish-calls [(plan Plan)] unit/T
+  (vector/fold (get plan pending-calls) () (lambda [_ call]
+    (let index (get (get call code) index)
+      (binary/define-instructions (get plan heap)
+        (if (< index 0) (get call fallback)
+          (let out ((vector/create i32/T))
+            (do (vector/push out (if (get call tail) 18 16))
+              (binary/function-index out index)
+              (array/of-vector out)))))))))
 
 (fn/private same-reference [(first body/Expr) (second body/Expr)] bool/T
   (match (get first op)
@@ -2662,6 +2708,26 @@
         (constant out 0)
         (finish-writes out rest)))))
 
+; Track a trailing literal or a read of the same parameter slot through immutable aliases.
+; Mapped bodies keep instruction markers and test suites already defer literal loads.
+(fn/private static-argument [(state State) (args (array/T body/Argument))] (option/T StaticArgument)
+  (if (= 0 (array/length args)) (variant _ None)
+    (let item (array/get args (- (array/length args) 1))
+      (match (get (get item value) op)
+        ((Lambda _ _)
+          (match (get state plan)
+            ({delayed (None) mapping (None)}
+              (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1))))
+            (_ (variant _ None))))
+        ((Local token)
+          (match (get state recursion)
+            ((Some {entry (User _ (Some {slot formal code code}))}) :when (>= (get code index) 0)
+              (match (slot state token (get (get item value) type) 0)
+                ((Ok local) :when (= formal local) (variant _ Some (new StaticArgument (get item slot) code)))
+                (_ (variant _ None))))
+            (_ (variant _ None))))
+        (_ (variant _ None))))))
+
 ; Evaluate changed arguments in source order while every parameter still holds its original value.
 ; Pop the results into their destination slots in reverse order, including for named arguments.
 (fn/private restart [(state State) (loop Recursion) (site reader/Form) (args (array/T body/Argument))
@@ -2683,8 +2749,13 @@
         ((Local token) (= (try/result (slot state token (get value type) 0)) destination))
         (_ false)))]
       (if unchanged (restart state loop site args (+ i 1) slots)
-        (if (try/result (strict state value false)) (variant _ Ok true)
-          (restart state loop site args (+ i 1) (list/prepend destination slots)))))))
+        (do
+          ; A loop edge bypasses enqueue and can replace the callback parameter.
+          (match (get loop entry)
+            ((User _ (Some {slot slot code code})) :when (= slot destination) (set code index -1))
+            (_ ()))
+          (if (try/result (strict state value false)) (variant _ Ok true)
+            (restart state loop site args (+ i 1) (list/prepend destination slots))))))))
 
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (do (try/result (strict state expr tail)) (variant _ Ok ())))
@@ -3159,14 +3230,19 @@
         :when (= (get item index) (if (text/= owner "std/option") 1 0))
         (return (recovered state (get expr type) (text/= name "or-else") (get item index) payload fallback tail)))
       ((Call {op (Function target types) type signature} args)
-        (let work (try/result (instance state (get expr form) target types))
+        (let/* [
+          (callback (static-argument state args))
+          (work (try/result (instance state (get expr form) target types :callback callback)))
+          (arg-state (match callback
+            ((Some {code (:as {base -1} fresh)}) (with state {recording (variant _ Some fresh)}))
+            (_ state)))]
           (do
             (match (get state recursion)
               ((Some loop) :when (and tail (! (native-body state)) (can-reuse work (get loop entry))
                 (! (hinted-call (get expr form))))
                 (return (restart state loop (get expr form) args 0 (list/empty))))
               (_ ()))
-            (if (try/result (strict-arguments state (get signature args) args)) (return (variant _ Ok true)) ())
+            (if (try/result (strict-arguments arg-state (get signature args) args)) (return (variant _ Ok true)) ())
             (mark state out (get expr form))
             (instruction-hints state (get expr form))
             (try/result (named-call state work tail))
@@ -3189,7 +3265,7 @@
               (_ false)))))
           (ordinary (try/result (instance state (get expr form) target types boundary)))
           (work (if (vector-result parts)
-            (match ordinary ((:or (Entry item) (User item)) (variant Work Unpack item (array/get parts (- (array/length parts) 1)))) (_ (trap)))
+            (match ordinary ((:or (Entry item) (User item _)) (variant Work Unpack item (array/get parts (- (array/length parts) 1)))) (_ (trap)))
             ordinary))
           (index (enqueue plan work))]
           (do (binary/declare-function (get plan heap) index base)
@@ -3405,7 +3481,7 @@
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (recursion (option/T Recursion) :optional)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
-    (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create) recursion 0))
+    (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create) recursion 0 (variant _ None)))
 
 (fn/private native-body [(state State)] bool/T
   (match (get state native-output) ((Some _) true) (_ false)))
@@ -3435,7 +3511,8 @@
           (array/of-vector code))))))
 
 (fn/private lower [(plan Plan) (ordinal i32/T)
-  (instance specialization/T) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
+  (instance specialization/T) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))
+  (callback (option/T StaticArgument) :default (variant _ None))]
   (result/T binary/Function signature/Error)
   (let/* [
     (target (get instance target))
@@ -3463,7 +3540,7 @@
         (with plan {mapping (variant _ None)}))
       (_ plan)))
     ; Closures and lifted callbacks have their own frames even when they share the same origin.
-    (loop (new Recursion (variant _ User instance) false))
+    (loop (new Recursion (variant _ User instance callback) false))
     (state (initial-state local-plan instance source bindings slots (array/length params) :recursion loop))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
     ; The declared callback signature replaces the single result field for native entries.
@@ -3522,7 +3599,7 @@
     ((Direct target args)
       (if (and (> (array/length args) 0) (specialization/expanding origin target args))
         (raise (signature/problem (get receiver source) (get receiver token) "expanding generic method is unsupported"))
-        (variant _ Ok (variant _ User (new specialization/T target args (variant _ Some origin))))))
+        (variant _ Ok (variant _ User (new specialization/T target args (variant _ Some origin)) (variant _ None)))))
     ((DefaultRecord) (variant _ Ok (variant _ DefaultRecord origin decl receiver)))
     ((Values) (variant _ Ok (variant _ Values receiver output)))
     ((Generate kind) (variant _ Ok (variant _ Generate origin receiver (array/get inputs 0) output kind)))
@@ -3729,7 +3806,7 @@
 
 (fn/private debug-name [(entry text/T) (work Work)] text/T
   (match work
-    ((:or (User item) (Entry item)) (debug-instance entry item))
+    ((:or (User item _) (Entry item)) (debug-instance entry item))
     ((Unpack item _) (text/format (debug-instance entry item) "/values"))
     ((Callback _ name) name)
     ((Derived item) (text/format (signature/render-type (get item receiver)) "/"
@@ -3748,7 +3825,7 @@
 (fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
-    ((None) (do (finish-text plan out) (variant _ Ok (array/of-vector out))))
+    ((None) (do (finish-calls plan) (finish-text plan out) (variant _ Ok (array/of-vector out))))
     ((Some item)
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
@@ -3761,7 +3838,7 @@
         ((Callback code _) code)
         ((Unpack target result) (try/result (lower plan (vector/length out) target true (variant _ Some result))))
         ((Entry target) (try/result (lower plan (vector/length out) target true)))
-        ((User target) (try/result (lower plan (vector/length out) target false)))
+        ((User target callback) (try/result (lower plan (vector/length out) target false :callback callback)))
         ((Equal) (text-op/equal (get plan heap)))
         ((Validate) (text-op/validate (get plan heap)))
         ((DecimalLength wide) (text-op/decimal-length wide))
@@ -3962,7 +4039,7 @@
     (plan (new Plan command (match mode ((Component) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
       (match mode ((Suite _) (variant _ Some (vector/create))) (_ (variant _ None)))
-      (vector/create) (vector/create) (vector/create)))
+      (vector/create) (vector/create) (vector/create) (vector/create)))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
       (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
     (_ (try/result (array/try-for-each first (lambda [type]
@@ -3994,7 +4071,7 @@
     (slots (try/result (retain-externals plan externals)))
     (startup (match (get checked-graph startup)
       ((Some target) (enqueue plan
-        (variant _ User (new specialization/T target (array/literal signature/Type) (variant _ None)))))
+        (variant _ User (new specialization/T target (array/literal signature/Type) (variant _ None)) (variant _ None))))
       ((None) -1)))
     (functions (try/result (reachable plan (vector/create))))
     ; Wasmtime 48 looks up captured stacks by canonical index.

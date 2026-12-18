@@ -82,7 +82,7 @@
 ; Shares type indices across functions.
 ; Interns heap layouts in discovery order.
 (struct/opaque Heap [
-  (loads (vector/T (array/T i32/T)))
+  (deferred (vector/T (array/T i32/T)))
   (tags (vector/T i32/T))
   (tag-imports (vector/T TagImport))
   (snapshots (vector/T Snapshot))
@@ -492,15 +492,15 @@
 (struct/private Hint [(offset i32/T) (value Payload)])
 (type/alias/private HintTable (map/T i32/T (vector/T Hint)))
 (struct/private Hints [(branches HintTable) (frequencies HintTable) (targets HintTable)
-  (pending (vector/T (-> (array/T Weighted)))) (loads (array/T (array/T i32/T)))])
+  (pending (vector/T (-> (array/T Weighted)))) (deferred (array/T (array/T i32/T)))])
 
-; Defers a literal load until all reachable uses and aliases are known.
-(fn defer-text [(out (vector/T i32/T)) (index i32/T)] unit/T
+; Reserves an instruction sequence until all reachable calls or literals are known.
+(fn defer-instructions [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (+ 536870912 index)))
 
-; Records a text load after global initializers have claimed their shared literals.
-(fn text-load [(heap Heap) (code (array/T i32/T))] unit/T
-  (vector/push (get heap loads) code))
+; Defines the next deferred sequence in index order without nested metadata.
+(fn define-instructions [(heap Heap) (code (array/T i32/T))] unit/T
+  (vector/push (get heap deferred) code))
 
 ; Marks the following opcode with an unsigned instruction frequency byte.
 (fn frequency [(out (vector/T i32/T)) (value i32/T)] unit/T
@@ -578,7 +578,7 @@
   (hints (option/T Hints) :default (variant _ None))] unit/T
   (write-words out words hosts mapping ordinal hints (vector/length out) 0))
 
-; Negative words encode function slots and values above 255 encode metadata or delayed loads.
+; Negative words encode function slots and values above 255 encode metadata or deferred instruction sequences.
 (fn/private byte-end [(words (array/T i32/T)) (at i32/T)] i32/T
   (if (and (< at (array/length words)) (i32/less-unsigned (array/get words at) 256))
     (byte-end words (+ at 1)) at))
@@ -605,7 +605,7 @@
         (_ :when (>= word 536870912)
           (match hints
             ((Some tables)
-              (instructions out (array/get (get tables loads) (- word 536870912)) hosts))
+              (instructions out (array/get (get tables deferred) (- word 536870912)) hosts))
             (_ (trap))))
         (_ :when (and (>= word 257) (< word 515))
           (match hints
@@ -1051,7 +1051,7 @@
         ((Some item) (do (set item kind kind) (set item index index)))
         (_ (write-export exports name kind index)))))
     (code ((vector/create i32/T)))
-    (hints (new Hints (map/create) (map/create) (map/create) (get heap predictions) (array/of-vector (get heap loads))))
+    (hints (new Hints (map/create) (map/create) (map/create) (get heap predictions) (array/of-vector (get heap deferred))))
     (snapshots (get heap snapshots))
     (first-reader (array/length items))
     (count (+ first-reader (vector/length snapshots)))

@@ -13,7 +13,7 @@
     (second (factory 12 7))
     (chosen (if flag first second))]
     (chosen (first (second 30)))))
-(export "distinct" distinct)
+(export "distinct" distinct) ; Exposes the choice of captured environment.
 
 ; Retains the original captures after rebinding a local.
 (fn shadow [] i32/T
@@ -24,14 +24,14 @@
     (alias add)
     (a 39)]
     (alias (add (+ (trace a) (trace 1))))))
-(export "shadow" shadow)
+(export "shadow" shadow) ; Checks capture across local rebinding.
 
 ; Combines closures over two nested scopes.
 (fn nested [(outer i32/T)] i32/T
   (let build (lambda [(x i32/T)]
     (lambda [(y i32/T)] (+ outer (+ x y))))
     (apply (build 2) (apply (build 3) 35))))
-(export "nested" nested)
+(export "nested" nested) ; Exercises nested captures.
 
 ; Returns a closure whose inner function uses both offsets.
 (fn enclosing [(base i32/T)] (-> i32/T i32/T)
@@ -41,7 +41,7 @@
 
 ; Calls a closure built inside another closure.
 (fn inside [] i32/T (apply (enclosing 4) 2))
-(export "inside" inside)
+(export "inside" inside) ; Invokes the inner closure twice.
 
 ; Reads the same cell before and after mutation.
 (fn mutable [] i32/T
@@ -50,7 +50,7 @@
     (read (lambda [] (array/get cell 0)))
     (before (read))]
     (do (array/set cell 0 41) (+ before (read)))))
-(export "mutable" mutable)
+(export "mutable" mutable) ; Checks shared mutable storage.
 
 ; Captures a local function in an escaping closure.
 (fn via-closure [(offset i32/T)] (-> i32/T i32/T)
@@ -59,13 +59,46 @@
 
 ; Invokes the closure over the captured function.
 (fn via [] i32/T (apply (via-closure 2) 38))
-(export "via" via)
+(export "via" via) ; Exercises capture of a local function.
 
 ; Stops before evaluating the next argument on an early exit.
 (fn stop [(offset i32/T)] i32/T
   (let f (lambda [(x i32/T) (y i32/T)] (trace (+ offset (+ x y))))
     (do (f (trace 1) (trace 2)) (f (return 42) (trace 3)))))
-(export "stop" stop)
+(export "stop" stop) ; Checks argument order on return.
+
+(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T
+  (step (step x)))
+
+(fn/private relay [(x i32/T) (step (-> i32/T i32/T))] i32/T
+  (let alias step (twice x alias)))
+
+; Forwards one literal with a fresh captured value on each call.
+(fn advance [(n i32/T)] i32/T
+  (let offset (trace n)
+    (relay (trace 10) (lambda [x] (trace (+ x offset))))))
+(export "advance" advance) ; Exercises fresh captures.
+
+(fn/private replace [(x i32/T) (step (-> i32/T i32/T))] i32/T
+  (if (= x 0) (step 40)
+    (replace 0 (lambda [y] (+ x y)))))
+
+; Replaces the callback on a self-tail edge.
+(fn changed [(n i32/T)] i32/T
+  (replace n (lambda [x] (- x 10))))
+(export "changed" changed) ; Exercises a recursive replacement.
+
+(fn/private use-step [(x i32/T) (step (-> i32/T i32/T))] i32/T
+  (step (step x)))
+
+(fn/private by-reference [(n i32/T)] i32/T
+  (let saved (array/literal (-> i32/T (-> i32/T i32/T) i32/T) use-step)
+    (apply (array/get saved 0) n (lambda [x] (trace (+ x 10))))))
+
+; Reaches a previously emitted helper again through an escaping reference.
+(fn alias [(n i32/T)] i32/T
+  (+ (use-step n (lambda [x] (trace (+ x 1)))) (by-reference n)))
+(export "alias" alias) ; Exercises a late alias.
 
 ; Provides a command entry point for the host checks.
 (fn main [] unit/T ())

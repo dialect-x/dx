@@ -1414,6 +1414,34 @@
             (_ false))))
       (_ false))))
 
+(test "a forwarded closure uses its environment on direct calls and tail calls"
+  (let bytes (output (editor (text/format
+    "(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T (step (step x)))\n"
+    "(fn/private relay [(x i32/T) (step (-> i32/T i32/T))] i32/T (let alias step (twice x alias)))\n"
+    "(fn run [(n i32/T)] i32/T (relay 1 (lambda [x] (+ x n))))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ _ twice))
+        (let ops (instructions bytes twice)
+          (and
+            (array/any ops (lambda [op] (match op ((Call _ 1) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((ReturnCall _ 1) true) (_ false)))))))
+      (_ false))))
+
+(test "a late caller invalidates previously lowered calls through a forwarded formal"
+  (let bytes (output (editor (text/format
+    "(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T (step (step x)))\n"
+    "(fn/private relay [(x i32/T) (step (-> i32/T i32/T))] i32/T (twice x step))\n"
+    "(fn/private late [(x i32/T)] i32/T (relay x (lambda [y] (- y 2))))\n"
+    "(fn/private next [(x i32/T)] i32/T (late x))\n"
+    "(fn run [(n i32/T)] i32/T (+ (relay 1 (lambda [x] (+ x n))) (next n)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ _ _ twice :rest))
+        (let ops (instructions bytes twice)
+          (and
+            (array/any ops (lambda [op] (match op ((CallRef _ _) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((ReturnCallRef _ _) true) (_ false)))))))
+      (_ false))))
+
 (test "a tail call widens a factory result to a nullable callback"
   (let bytes (output (editor (text/format
     "(import/fn factory \"host\" \"factory\" [] (FnRef i32/T i32/T)) "
