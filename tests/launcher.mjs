@@ -1359,8 +1359,8 @@ async function checkCommands(write) {
       (memory/atomic-store-i32 heap address 42)
       (if (= 42 (memory/atomic-load-i32 heap address)) () (trap)))))`)
   assert.equal(invoke(['run', 'large.dx']), '')
-  // When Node cannot validate custom pages the fallback must still see the clock.
-  write('page-clock.dx', `(import/memory heap "env" "bytes" 1 2 :page-size 1)
+  // The fallback must see the clock after a ten-byte memory64 limit and a custom page size.
+  write('page-clock.dx', `(import/memory heap "env" "bytes" i64/T 0 (i64/literal "-1") :page-size 1)
 (import/table slots "env" "slots" funcref 0 2)
 (import/global seed "env" "seed" i32/T)
 (import/tag signal "env" "signal" [])

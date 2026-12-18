@@ -174,88 +174,29 @@ export function validateWithWasmtime(path, bytes) {
   }
 }
 
-// Only inspect a core binary after validation.
-// A command can request a capability after a memory whose limits Node rejects.
-function functionImports(bytes) {
-  let at = 8
-  function unsigned() {
-    let value = 0
-    for (let shift = 0; shift < 35 && at < bytes.length; shift += 7) {
-      const byte = bytes[at++]
-      value += (byte & 127) * 2 ** shift
-      if (byte < 128) return value
-    }
-    throw new Error('Invalid unsigned Wasm integer')
-  }
-  function label() {
-    const length = unsigned()
-    const start = at
-    at += length
-    return bytes.toString('utf8', start, at)
-  }
-  function skipInteger() {
-    // A memory64 limit can exceed JavaScript's exact integer range.
-    while (at < bytes.length) if (bytes[at++] < 128) return
-    throw new Error('Truncated Wasm integer')
-  }
-  function valueType() {
-    const type = bytes[at++]
-    if (type === 0x63 || type === 0x64) skipInteger()
-  }
-  function limits() {
-    const flags = unsigned()
-    skipInteger()
-    if (flags & 1) skipInteger()
-    if (flags & 8) skipInteger()
-  }
+// Read the validated module with the same dX decoder used for Wasm recovery.
+async function functionImports(compiler, bytes) {
+  const {transfer} = await import('./transfer.mjs')
+  const source = fileURLToPath(new URL('./host-import.dx', import.meta.url))
   const imports = []
-  while (at < bytes.length) {
-    const id = bytes[at++]
-    const size = unsigned()
-    if (id === 2) {
-      const count = unsigned()
-      for (let i = 0; i < count; i++) {
-        const module = label()
-        const name = label()
-        switch (bytes[at++]) {
-          case 0:
-            skipInteger()
-            imports.push({module, name})
-            break
-          case 1:
-            valueType()
-            limits()
-            break
-          case 2:
-            limits()
-            break
-          case 3:
-            valueType()
-            at++ // Mutability.
-            break
-          case 4:
-            at++ // Tag attribute.
-            skipInteger()
-            break
-          default:
-            throw new Error('Unknown Wasm import kind')
-        }
-      }
-      break
-    }
-    if (id > 2) break
-    at += size
+  const api = new WebAssembly.Instance(toolModule(compiler, source), {host: {report}}).exports
+  const {input, readText} = transfer(api)
+
+  function report(module, name) {
+    imports.push({module: readText(module), name: readText(name)})
   }
+
+  if (!api.read(input(bytes))) throw new Error('Cannot decode standalone Wasm imports')
   return imports
 }
 
-function commandImports(bytes, path) {
+function commandImports(compiler, bytes, path) {
   try {
     return WebAssembly.Module.imports(new WebAssembly.Module(bytes)).filter(item => item.kind === 'function')
   } catch (error) {
     if (!(error instanceof WebAssembly.CompileError)) throw error
     validateWithWasmtime(path, bytes)
-    return functionImports(bytes)
+    return functionImports(compiler, bytes)
   }
 }
 
@@ -298,7 +239,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     const bytes = layout.stdin ? compileStandalone(compiler, entry, 'module', {layout})
       : mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes
     writeFileSync(output, bytes, {flag: 'wx'})
-    const imports = commandImports(bytes, output)
+    const imports = await commandImports(compiler, bytes, output)
     if (mapped) {
       const {positions} = record
       // Builds publish both artifacts here while runs defer mapping until a trap.

@@ -12,7 +12,7 @@ const large = process.argv[2] === '--large'
 const fallback = '(option/value-or (line-index/maybe-offset (source/lines file) line column) '
 const workloads = {
   '--large': ['compiler/position.dx', fallback + '-1', n => fallback + `-${n + 1}`, fallback + 'false'],
-  '--wasm': ['tools/wasm-to-dx.dx', '(byte-array/repeat 0 size)', n => `(byte-array/repeat ${n} size)`],
+  '--wasm': ['tools/wasm-to-dx.dx', '(array/repeat "" count)', n => `(array/repeat "${n}" count)`],
   '--payments': ['app/json-total.dx', '(get item cents)', n => `(+ (get item cents) ${n})`],
 }
 const unsaved = process.argv[2] === '--unsaved'
@@ -72,6 +72,8 @@ let current, baseline
 try {
   if (large) {
     cpSync(new URL('../compiler/', import.meta.url), join(work, 'compiler'), {recursive: true})
+  } else if (mode === '--wasm') {
+    cpSync(new URL('../tools/transfer.dx', import.meta.url), join(work, 'transfer.dx'), {errorOnExist: true, force: false})
   } else if (!workload) {
     writeFileSync(file, '(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))')
     for (let i = 1; i < 64; i++) {

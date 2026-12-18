@@ -1,0 +1,25 @@
+(import host-import)
+(import std/array)
+(import std/equal)
+(import std/text)
+(import std/vector)
+
+(test "only functions and exact functions reach the host in compact import order"
+  (let/* [
+    (bytes (byte-array/literal
+      0 97 115 109 1 0 0 0 1 4 1 96 0 0
+      2 31 2
+      ; Module m groups a function, global and tag.
+      1 109 0 127 3 1 120 0 0 1 121 3 127 0 1 122 4 0 0
+      ; Module n shares an exact function type between the empty name and λ.
+      1 110 0 126 32 0 2 0 2 206 187))
+    (names ((vector/create text/T)))]
+    (and (host-import/functions bytes (lambda [owner name]
+      (vector/push names (text/format owner "." name))))
+      (equal/same (array/of-vector names) (array/literal _ "m.x" "n." "n.λ")))))
+
+(test "an unsupported import rejects the whole section before reporting any functions"
+  (let bytes (byte-array/literal
+    0 97 115 109 1 0 0 0 1 4 1 96 0 0
+    2 12 2 1 109 1 120 0 0 1 109 1 121 255)
+    (! (host-import/functions bytes (lambda [_ _] (trap))))))

@@ -4,37 +4,22 @@
 (import std/text)
 (import std/utf8)
 (import std/wasm :as w)
+(import transfer)
 
-; Holds a module or URL on input and encoded bytes on output.
-(memory scratch 1)
-; Shares the transfer buffer with the host.
-(export "memory" (memory scratch))
-
-(fn/private load [(data byte-array/T) (i i32/T)] byte-array/T
-  (if (= i (byte-array/length data)) data
-    (do (byte-array/set data i (memory/load-byte scratch i))
-      (load data (+ i 1)))))
-
-(fn/private store [(data byte-array/T) (i i32/T)] unit/T
-  (if (= i (byte-array/length data)) ()
-    (do (memory/store-byte scratch i (byte-array/get data i))
-      (store data (+ i 1)))))
-
-; Counts the bytes to reserve before copying a result.
-(fn size [(data byte-array/T)] i32/T (byte-array/length data))
-
-; Copies a result into scratch memory.
-(fn copy [(data byte-array/T)] unit/T (store data 0))
-
-(fn/private input [(size i32/T)] byte-array/T
-  (load (byte-array/repeat 0 size) 0))
+(export "memory" (memory transfer/scratch)) ; Shares the transfer page.
+(export "buffer" transfer/buffer) ; Allocates the input.
+(export "copy-input" transfer/copy-input) ; Loads one page of input.
+(export "units" transfer/units) ; Counts the output code units.
+(export "copy-text" transfer/copy-text) ; Copies a page of UTF-16 units.
+(export "size" transfer/size) ; Counts the encoded section bytes.
+(export "copy-bytes" transfer/copy-bytes) ; Copies a page of binary output.
 
 (fn/private decode [(data byte-array/T)] text/T
   (match (utf8/decode data) ((Ok value) value) (_ (trap))))
 
-; Encodes the URL in scratch memory as a sourceMappingURL custom section.
-(fn url-section [(size i32/T)] byte-array/T
-  (let payload (match (w/encode-name (decode (input size))) ((Ok data) data) (_ (trap)))
+; Encodes a UTF-8 URL as a sourceMappingURL custom section.
+(fn url-section [(url byte-array/T)] byte-array/T
+  (let payload (match (w/encode-name (decode url)) ((Ok data) data) (_ (trap)))
     (match (w/encode-custom-section "sourceMappingURL" payload)
       ((Ok bytes) bytes)
       (_ (trap)))))
@@ -100,20 +85,17 @@
     ((Ok xs) (bodies data xs (new Builder rows source (sm/create)) 0))
     (_ (trap))))
 
-(fn/private encode [(text text/T)] byte-array/T
-  (match (utf8/encode text) ((Ok data) data) (_ (trap))))
+(fn/private prepare [(data byte-array/T) (rows (array/T Marker))] (pair/T bool/T text/T)
+  (match (instructions data rows source-index)
+    ((Ok value) (pair/make true value))
+    ((Err error) (pair/make false error))))
 
-(fn/private prepare [(size i32/T) (rows (array/T Marker))] (pair/T bool/T byte-array/T)
-  (match (instructions (input size) rows source-index)
-    ((Ok value) (pair/make true (encode value)))
-    ((Err error) (pair/make false (encode error)))))
-
-; Reads a module from scratch memory and returns success with mappings or failure with a diagnostic.
+; Returns success with mappings or failure with a diagnostic.
 (export/values "prepare" prepare)
 
 ; Decodes the mappings for repeated frame lookups.
-(fn index [(mappings byte-array/T)] sm/Index
-  (match (sm/try-decode (decode mappings))
+(fn index [(mappings text/T)] sm/Index
+  (match (sm/try-decode mappings)
     ((Ok table) table)
     ((Err _) (trap))))
 

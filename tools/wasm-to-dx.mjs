@@ -2,37 +2,18 @@ import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {toolModule, takeCommandCompiler} from './standalone.mjs'
+import {transfer} from './transfer.mjs'
 
 /** Builds a reusable reader with a single transfer page for input, labels and output. */
 export function buildReader(compiler) {
   const source = fileURLToPath(new URL('./wasm-to-dx.dx', import.meta.url))
   const api = new WebAssembly.Instance(toolModule(compiler, source)).exports
-  const page = Buffer.from(api.memory.buffer)
-
-  function input(bytes) {
-    const target = api.buffer(bytes.length)
-    for (let offset = 0; offset < bytes.length; offset += page.length) {
-      api['copy-input'](target, offset, bytes.copy(page, 0, offset))
-    }
-    return target
-  }
+  const {input, readText} = transfer(api)
 
   function labels(names) {
     const selection = api.labels(names.length)
     names.forEach((name, i) => api['set-label'](selection, i, input(Buffer.from(name))))
     return selection
-  }
-
-  function readText(value) {
-    const length = api.units(value)
-    const capacity = page.length / 2
-    let result = ''
-    for (let offset = 0; offset < length; offset += capacity) {
-      const count = Math.min(length - offset, capacity)
-      api['copy-text'](value, offset, count)
-      result += page.toString('utf16le', 0, count * 2)
-    }
-    return result
   }
 
   return {input, labels, recover: api.recover, readText}

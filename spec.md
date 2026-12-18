@@ -162,10 +162,14 @@ Checkout evaluation, recovery and resident checks and builds select the compiler
 The [startup tests](tests/local-compiler.mjs) count launches, check complete rebuild diagnostics and protect compiler aliases from session output.
 The shell rejects invalid session input and output paths before rebuilding.
 
+The launcher uses [the dX import reader](tools/host-import.dx) after fallback validation for modules the host engine cannot inspect directly.
+It decodes the full import section before reporting any functions, including those after memory64 limits and custom page sizes.
+The reader, source mapper and recovery tool share [one transfer page per instance](tools/transfer.dx).
+
 ## Next small milestone
 
-Use the dX Wasm reader for imports of validated modules that the host engine cannot inspect directly.
-Check capability selection after memory64 imports and keep the ordinary build path fast.
+Let higher-order helpers name the callback cases of a standard result beneath consecutive standard options.
+Check numeric and named rows, omitted payloads, imported aliases and independent permissions for `Ok` and `Err`.
 
 ## Implementation notes
 

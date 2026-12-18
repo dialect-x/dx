@@ -3,32 +3,13 @@
 (import std/text)
 (import std/utf8)
 (import std/wasm)
+(import transfer)
 
-; Reuses one page for incoming bytes and outgoing UTF-16 code units.
-(memory scratch 1)
-; Shares the transfer page with the recovery command.
-(export "memory" (memory scratch))
-
-; Allocates space for a Wasm module or UTF-8 export name.
-(fn buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
-
-; Copies the first `count` bytes of the transfer page into `bytes` at `offset`.
-(fn copy-input [(bytes byte-array/T) (offset i32/T) (count i32/T)] unit/T
-  (if (= count 0) ()
-    (let i (- count 1)
-      (do (byte-array/set bytes (+ offset i) (memory/load-byte scratch i))
-        (copy-input bytes offset i)))))
-
-; Sizes a recovered source string or diagnostic.
-; @returns its length in UTF-16 code units.
-(fn units [(s text/T)] i32/T (text/code-unit-length s))
-
-; Writes `count` UTF-16 units starting at `offset` into the transfer page.
-(fn copy-text [(s text/T) (offset i32/T) (count i32/T)] unit/T
-  (if (= count 0) ()
-    (let i (- count 1)
-      (do (memory/store-i16 scratch (* i 2) (text/code-unit-at s (+ offset i)))
-        (copy-text s offset i)))))
+(export "memory" (memory transfer/scratch)) ; Shares the transfer page.
+(export "buffer" transfer/buffer) ; Allocates the input.
+(export "copy-input" transfer/copy-input) ; Loads one page of input.
+(export "units" transfer/units) ; Counts the output code units.
+(export "copy-text" transfer/copy-text) ; Copies a page of UTF-16 units.
 
 ; Prepares a selection of Wasm exports.
 ; Allocates the requested number of empty name slots.

@@ -1,24 +1,11 @@
 import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
+import {transfer} from './transfer.mjs'
 
 /** Writes a paired module and source map or resolves a trapped command's frames. */
 export function sourceMap(reader, binary, positions, pathFor, output, frames) {
   const api = new WebAssembly.Instance(reader, {map: {source: sourceIndex}}).exports
-  function reserve(size) {
-    const extra = size - api.memory.buffer.byteLength
-    if (extra > 0) api.memory.grow(Math.ceil(extra / 65536))
-    return Buffer.from(api.memory.buffer, 0, size)
-  }
-  function input(data) {
-    reserve(data.length).set(data)
-    return data.length
-  }
-  function outputBytes(data) {
-    // Consume the view before the next transfer reuses scratch memory.
-    const buffer = reserve(api.size(data))
-    api.copy(data)
-    return buffer
-  }
+  const {input, readText, readBytes} = transfer(api)
   const directory = frames ? process.cwd() : dirname(resolve(output))
   const sources = []
   const sourceIndices = new Map()
@@ -44,7 +31,7 @@ export function sourceMap(reader, binary, positions, pathFor, output, frames) {
     api.put(rows, i, ordinal, offset, path === undefined, line, column)
   }
   const [ok, mappings] = api.prepare(input(binary), rows)
-  if (!ok) throw new Error(outputBytes(mappings).toString())
+  if (!ok) throw new Error(readText(mappings))
   if (frames) {
     const index = api.index(mappings)
     const offsets = readFileSync(frames, 'utf8').trim().split('\n').map(Number)
@@ -59,9 +46,9 @@ export function sourceMap(reader, binary, positions, pathFor, output, frames) {
   }
 
   const name = basename(output)
-  const map = {version: 3, file: name, sources, names: [], mappings: outputBytes(mappings).toString('ascii')}
+  const map = {version: 3, file: name, sources, names: [], mappings: readText(mappings)}
   const encoded = api['url-section'](input(Buffer.from(encodeURIComponent(name + '.map'))))
-  const section = outputBytes(encoded)
+  const section = readBytes(encoded)
 
   // Stage complete files on the destination filesystem before publishing the binary.
   const temp = mkdtempSync(join(directory, '.dx-map-'))
