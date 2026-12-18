@@ -1621,8 +1621,10 @@ A written inference hole at any depth in the result requires a full check.
 The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespaces, including cycles.
 It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
 Otherwise, effect analysis can reuse standard helper bodies checked in the independent baseline.
-Each [edited call](compiler/revision.test.dx) still has to satisfy the current effect bound with its new callback arguments.
-The checker revalidates affected functions, specialization growth, effect bounds, exports and tests.
+The [effect checker](compiler/effect.dx) reuses a completed proof only when every function with an explicit `:effects` bound retains its checked body.
+A change to any such function restarts the full proof in declaration order.
+The checker still validates callback arguments and results in [edited functions](compiler/revision.test.dx).
+It also revalidates specialization growth, exports and tests.
 Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
 Builds still check bodies afresh.

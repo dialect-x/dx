@@ -1,3 +1,4 @@
+(import effect)
 (import pipeline)
 (import position)
 (import program)
@@ -283,3 +284,75 @@
       (match (pipeline/query (library-edit history "pure" :target "std/alternate") 4 32 true)
         ((Ok "std/alternate.dx:1:5") true)
         (_ false)))))
+
+; Put one independent bound before the editable or dynamically selected declarations.
+(fn/private proof-edit [(history pipeline/History) (entry text/T) (gate text/T)
+  (extension text/T :default "") (provider text/T :default "")] pipeline/Prepared
+  (let input (match (source/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok (text/format "(import std/guard) (import gate) (import extension) " entry)))
+      ("std/guard.dx" (variant _ Ok "(fn safe [] i32/T :effects [] (value)) (fn/private value [] i32/T 1)"))
+      ("gate.dx" (variant _ Ok gate))
+      ("extension.dx" (variant _ Ok extension))
+      ("provider.dx" (variant _ Ok provider))
+      ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T))"))
+      (_ (variant _ Err path)))) :standard true)
+    ((Ok graph) graph)
+    (_ (trap)))
+    (match (pipeline/prepare-edit history input "check" "")
+      ((Ok prepared) prepared)
+      (_ (trap)))))
+
+(test "reusing an unchanged proof skips its private helper while validating new callback arguments"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(callback text/T)] (proof-edit history
+      (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn run [] i32/T (gate/use " callback "))")
+      "(fn use [(f (-> i32/T :effects []))] i32/T (f))")))
+    (old (match (pipeline/check (prepare "(lambda [] 1)")) ((Ok items) items) (_ (trap))))
+    (issue (pipeline/check (prepare "read")))
+    (repaired (prepare "(lambda [] 2)"))
+    (items (match (pipeline/check repaired) ((Ok items) items) (_ (trap))))
+    (index (get (saved repaired) index))
+    (visited (array/literal bool/T false))
+    (resolve (lambda [(table symbol/T) (item symbol/Definition)]
+      (do (array/set visited 0 true) (program/check-definition table item))))]
+    (and
+      (match issue ((Err message) (text/contains message "callback argument 'f' must be host-independent")) (_ false))
+      (result/is-ok (effect/check index items old resolve))
+      (! (array/get visited 0))
+      (result/is-ok (effect/check index items (array/literal _) resolve))
+      (array/get visited 0))))
+
+(fn/private proof-change [(gate text/T) (extension text/T) (before text/T) (after text/T) (route text/T)] bool/T
+  (let/* [
+    (history (pipeline/history))
+    (check (lambda [(session pipeline/History) (provider text/T)]
+      (pipeline/check (proof-edit session "(fn run [] i32/T 0)" gate extension provider))))]
+    (and
+      (result/is-ok (check history before))
+      (match (check history after)
+        ((Err message) (and (text/contains message route)
+          (match (check (pipeline/history) after) ((Err expected) (text/= message expected)) (_ false))))
+        (_ false))
+      (result/is-ok (check history before)))))
+
+(test "edits to an import or a globally selected method invalidate a later bound"
+  (let/* [
+    (local "(import/fn read \"env\" \"read\" [] i32/T) (fn expose [(x i32/T)] i32/T x)")
+    (host (text/replace local "i32/T x)" "i32/T (read))"))]
+    (and
+      (proof-change "(import provider) (fn value [] i32/T :effects [] (provider/expose 1))"
+        "" local host "value -> provider/expose -> provider/read -> env.read")
+      (proof-change "(trait Load (get [Self] i32/T)) (fn value [] i32/T :effects [] (method Load get 1))"
+        "(import gate) (import provider) (impl gate/Load i32/T (get provider/expose))"
+        local host "value -> provider/expose -> provider/read -> env.read"))))
+
+(test "derived equality rechecks an externally supplied comparison after its body changes"
+  (let local "(import gate) (import/fn signal \"env\" \"signal\" [] bool/T) (fn compare [(a gate/Key) (b gate/Key)] bool/T true)"
+    (proof-change
+      (text/format "(import std/equal :as e) (struct Key []) (struct Box [(v Key)] :derive [e/Eq]) "
+        "(fn value [(x Box)] bool/T :effects [] (method e/Eq equal x x))")
+      "(import std/equal :as e) (import gate) (import provider) (impl e/Eq gate/Key (equal provider/compare))"
+      local (text/replace local "true)" "(signal))")
+      "value -> Box -> provider/compare -> provider/signal -> env.signal")))

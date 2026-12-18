@@ -212,7 +212,7 @@
 ; Checks local definitions and retains host signatures without executable bodies.
 ; @param command-main Identifies the function the command wrapper will invoke after initialization.
 ; @param dependencies Reuses library bodies only while all standard sources and imported namespaces remain unchanged.
-; @param previous Supplies checked functions in declaration order for validation of an editor revision.
+; @param previous Supplies a successful check in declaration order after planning an editor revision.
 (fn check [(input source/Program) (index symbol/T)
   (command-main (option/T symbol/Definition) :default (variant _ None))
   (previous (array/T body/Function) :default (array/literal _))
@@ -317,7 +317,7 @@
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))
         (_ (try/result (instance/check index items)))
-        (_ (try/result (effect/check index items (match dependencies
+        (_ (try/result (effect/check index items previous (match dependencies
           ((None) check-definition)
           ((Some cache) (lambda [symbols item] (dependency cache symbols item)))))))]
         (variant _ Ok (new Checked rec-groups (array/get (get input units) 0) items

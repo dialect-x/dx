@@ -4336,22 +4336,30 @@
               (array/try-for-each values (lambda [value] (apply verify value (variant _ None))))))))))
     (_ (variant _ Ok ()))))
 
+; Roots with the same permitted imports share visits in declaration order.
+; Reuse the completed walk only if every root retains its checked body.
+(fn/private needs-proof [(items (array/T body/Function)) (previous (array/T body/Function)) (i i32/T)] bool/T
+  (if (= i (array/length items)) false
+    (let item (array/get items i)
+      (match (annotation (get (get item signature) definition))
+        ((Some _) :when (or (>= i (array/length previous)) (! (ref/same item (array/get previous i)))) true)
+        (_ (needs-proof items previous (+ i 1)))))))
+
 ; Checks explicit host-access bounds against resolved calls before emission.
-(fn check [(index symbol/T) (items (array/T body/Function))
+; @param previous Supplies the successful check selected by the revision planner or an empty array.
+(fn check [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
-  (let bounded (array/any items (lambda [item]
-    (match (annotation (get (get item signature) definition)) ((Some _) true) (_ false))))
-    (if (! bounded) (variant _ Ok ())
-      (let/* [
-        (cache (bodies items))
-        (proofs ((vector/create Proof)))]
-        (array/try-for-each items (lambda [item]
-          (let root (get (get item signature) definition)
-            (match (annotation root)
-              ((Some bound)
-                (let allowed (try/result (resolve-bound index (get item signature) bound))
-                  (let proof (proof-for proofs (get allowed imports))
-                    (walk index cache (get proof seen) root (variant _ Enforce bound (get proof imports))
-                      (get allowed callbacks) resolve))))
-              (_ (variant _ Ok ()))))))))))
+  (if (! (needs-proof items previous 0)) (variant _ Ok ())
+    (let/* [
+      (cache (bodies items))
+      (proofs ((vector/create Proof)))]
+      (array/try-for-each items (lambda [item]
+        (let root (get (get item signature) definition)
+          (match (annotation root)
+            ((Some bound)
+              (let allowed (try/result (resolve-bound index (get item signature) bound))
+                (let proof (proof-for proofs (get allowed imports))
+                  (walk index cache (get proof seen) root (variant _ Enforce bound (get proof imports))
+                    (get allowed callbacks) resolve))))
+            (_ (variant _ Ok ())))))))))
