@@ -3602,80 +3602,6 @@ ${alias ? `(type/alias Handler ${contract})` : ''}
   }
 }
 
-function* resultHelperRows() {
-  yield* callbackHelperRows('result')
-  yield* callbackHelperRows('error')
-}
-
-function* optionalHelperRows() {
-  yield* callbackHelperRows('option')
-}
-
-function* directHelperRows() {
-  yield* callbackHelperRows('direct')
-}
-
-function* callbackHelperRows(wrapper) {
-  yield* helperShape(wrapper, 'FnRef', '[i32/T i32/T]')
-  yield* helperShape(wrapper, 'FnRef', '[]')
-  yield* helperShape(wrapper, 'FnRef', 'i32/T')
-  yield* helperShape(wrapper, '->', 'i32/T')
-}
-
-function* helperShape(wrapper, kind, output) {
-  const optional = wrapper !== 'direct'
-  const wrapped = wrapper === 'result' || wrapper === 'error'
-  const active = wrapper === 'error' ? 'Err' : 'Ok'
-  const inactive = wrapper === 'error' ? 'Ok' : 'Err'
-  const wrap = type => wrapper === 'error' ? `(result/T i32/T ${type})`
-    : wrapped ? `(result/T ${type} i32/T)` : optional ? `(option/T ${type})` : type
-  const callback = wrap(`(${kind} ${output})`)
-  const packed = output !== 'i32/T'
-  const empty = output === '[]'
-  const apply = optional ? '(apply g)' : '(apply f)'
-  const result = empty ? `(do ${apply} 4)` : packed ? `(get ${apply} second)` : apply
-  const body = wrapped ? `(match f ((${active} g) ${result}) ((${inactive} n) n))` : optional ? `(match f ((Some g) ${result}) ((None) 3))` : result
-  const functions = empty ? `(fn/private local [] unit/T ())
-(fn/private fetch [] unit/T (do (read) ()))` : packed ? `(fn/private local [] (pair/T i32/T i32/T) (pair/make 1 5))
-(fn/private fetch [] (pair/T i32/T i32/T) (pair/make 2 (read)))` : '(fn/private local [] i32/T 5)'
-  for (const named of [false, true]) for (const inline of [false, true]) {
-    const row = named ? 'E' : '0'
-    const input = named ? wrap(`(${kind} ${output} :effects [(row E)])`) : callback
-    const helper = `(-> ${input} i32/T :effects [(row ${row})])`
-    const target = inline ? `(lambda [f] ${body})` : 'invoke'
-    for (const mode of optional ? ['some', 'none', 'choice'] : ['direct']) for (const host of [true, false]) {
-      const name = host ? (packed ? 'fetch' : 'read') : 'local'
-      const ref = packed ? `(ref/values ${name})` : kind === 'FnRef' ? `(ref/func ${name})` : name
-      const some = `(variant _ ${wrapped ? active : 'Some'} ${ref})`
-      const none = wrapped ? `(variant _ ${inactive} 3)` : '(variant _ None)'
-      const value = !optional ? ref : mode === 'some' ? some : mode === 'none' ? none : `(if flag ${some} ${none})`
-      for (const setup of [false, true]) for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const arg = setup ? `(do (read) ${value})` : value
-        const text = `(import std/${wrapped ? 'result' : 'option'})
-(import std/pair)
-(import/fn read "env" "read" [] i32/T)
-${functions}
-(fn/private invoke [(f ${callback})] i32/T ${body})
-(fn/private use [(k ${helper}) (f ${callback})] i32/T :effects [(call f)] (k f))
-(fn root [(flag bool/T)] i32/T${bound} (use :f ${arg} :k ${target}))`
-        const path = setup ? ['root', 'read'] : host && mode !== 'none'
-          ? ['root', 'use', ...(inline ? [] : ['invoke']), ...(packed ? ['fetch'] : []), 'read'] : null
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        const runs = [0, 1].map(input => {
-          const present = !optional || mode === 'some' || (mode === 'choice' && input === 1)
-          return {input, calls: Number(setup) + Number(present && host), result: !present ? 3 : empty ? 4 : host ? 7 : 5}
-        })
-        const signature = `(-> ${wrap(`(${kind} ${output} :effects [(row 0)])`)} i32/T :effects [(row 0)])`
-        const line = text.split('\n').findIndex(line => line.startsWith('(fn/private invoke ')) + 1
-        const queries = inline ? [] : [[`${line} 13`, signature]]
-        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1, queries}
-      }
-    }
-  }
-}
-
 function* aggregateRows() {
   const common = {param: '(n i32/T)', samples: [-11, 42], inline: true,
     result: (n, changed, invoked) => n + (changed ? 7 : Number(invoked))}
@@ -3784,6 +3710,9 @@ const capturedEnums = new Delivery('captured-enums', 'verify/enum-callback.dx')
 const enumParameters = new Delivery('enum-parameters', 'verify/enum-callback.dx')
 const deferredHelpers = new Delivery('deferred-helpers', 'verify/enum-callback.dx')
 const capturedResults = new Delivery('captured-results', 'verify/enum-callback.dx')
+const directHelperRows = new Delivery('direct-helper-rows', 'verify/callback-helper.dx')
+const optionalHelperRows = new Delivery('optional-helper-rows', 'verify/callback-helper.dx')
+const resultHelperRows = new Delivery('result-helper-rows', 'verify/callback-helper.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')

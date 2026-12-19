@@ -1,0 +1,84 @@
+(import callback-helper :as sample)
+(import std/array)
+(import std/set)
+(import std/text)
+
+(fn/private silent [(item sample/Case)] bool/T
+  (match (get item runs)
+    ((:array {calls 0} {calls 0}) true)
+    (_ false)))
+
+(fn/private prediction [(item sample/Case)] bool/T
+  (let/* [
+    (code (get item text))
+    (denied (get item expected))
+    (grant (text/contains code " :effects [read]"))
+    (bound (if grant " :effects [read]" " :effects []"))]
+    (and (text/= (text/replace code bound "") (get item unbounded))
+      (text/= (get item replay) (if denied (get item unbounded) code))
+      (match (get item runs) ((:array {input 0} {input 1}) true) (_ false))
+      (match (get item path)
+        ((None) (and (! denied) (silent item)))
+        ((Some _)
+          (and (if grant (! denied) denied)
+            (> (get (array/get (get item runs) (get item input)) calls) 0)))))))
+
+(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (denied i32/T) (quiet i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+      (= (array/length (array/filter cases silent)) quiet)
+      (array/all cases (lambda [item]
+        (and (set/insert seen (get item text)) (prediction item)))))))
+
+(test "a helper can read under a grant, read against the bound or make no host calls"
+  (and
+    (matrix (sample/direct-helper-rows) 128 48 32)
+    (matrix (sample/optional-helper-rows) 384 144 96)
+    (matrix (sample/result-helper-rows) 768 288 192)))
+
+(fn/private signatures [(cases (array/T sample/Case))] bool/T
+  (array/all cases (lambda [item]
+    (let code (get item text)
+      (match (get item queries)
+        ((:array) (text/contains code " :k (lambda [f]"))
+        ((:array (:array at type))
+          (and (text/contains code " :k invoke")
+            (text/= at (if (text/contains code "(fn/private fetch ") "6 13" "5 13"))
+            (text/ends-with type " i32/T :effects [(row 0)])")
+            (= (array/length (text/split type " :effects [(row 0)]")) 3)))
+        (_ false))))))
+
+(test "named helpers expose the inferred row even for absent or local callbacks"
+  (and (signatures (sample/direct-helper-rows))
+    (signatures (sample/optional-helper-rows))
+    (signatures (sample/result-helper-rows))))
+
+; The second group of 96 uses references with no results.
+; Its second group of eight starts with a callback on false followed by the absent argument.
+(test "a false flag can invoke a reference with no returned values"
+  (let cases (sample/optional-helper-rows)
+    (and
+      (match (array/get cases 104)
+        ({input 0 expected true path (Some (:array "root" "use" "invoke" "fetch" "read"))
+          runs (:array {calls 1 result 4} {calls 0 result 3})} true)
+        (_ false))
+      (match (array/get cases 106)
+        ({input 0 path (Some (:array "root" "read")) runs (:array {calls 2 result 4} {calls 1 result 3})} true)
+        (_ false))
+      (match (array/get cases 108)
+        ({expected false path (None) runs (:array {calls 0 result 3} {calls 0 result 3})} true)
+        (_ false)))))
+
+; The second group of 384 places the callback in Err and the data in Ok.
+(test "either result payload can reach the host only on false"
+  (let cases (sample/result-helper-rows)
+    (and
+      (match (array/get cases 8)
+        ({input 0 expected true text code runs (:array {calls 1 result 7} {calls 0 result 3})}
+          (text/contains code "(if flag (variant _ Err 3) (variant _ Ok (ref/values fetch)))"))
+        (_ false))
+      (match (array/get cases 393)
+        ({input 0 expected false text code runs (:array {calls 1 result 7} {calls 0 result 3})}
+          (text/contains code "(if flag (variant _ Ok 3) (variant _ Err (ref/values fetch)))"))
+        (_ false)))))

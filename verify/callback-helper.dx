@@ -1,0 +1,157 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Describes the combined setup and invocation reads and the return value for one input.
+(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Describes a helper application with a bounded root, an effect query and a runnable source.
+; A null path requests an empty report even when the root grants a read.
+(struct Case [(text text/T) (path (option/T (array/T text/T))) (expected bool/T)
+  (unbounded text/T) (replay text/T) (runs (array/T Run)) (input i32/T)
+  (queries (array/T (array/T text/T)))] :derive [json/Encode])
+
+; Encodes the selected cases once before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(enum/private Wrapper (Direct) (Optional) (Success) (Failure))
+(enum/private Output (Pair) (Unit) (Scalar) (Closure))
+(enum/private Choice (Always) (Absent) (WhenTrue) (WhenFalse))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(fn/private callback [(wrapper Wrapper) (shape Output) (row text/T)] text/T
+  (let/* [
+    (kind (match shape ((Closure) "->") (_ "FnRef")))
+    (output (match shape ((Pair) "[i32/T i32/T]") ((Unit) "[]") (_ "i32/T")))
+    (type (text/format "(" kind " " output row ")"))]
+    (match wrapper
+      ((Direct) type)
+      ((Optional) (text/format "(option/T " type ")"))
+      ((Success) (text/format "(result/T " type " i32/T)"))
+      ((Failure) (text/format "(result/T i32/T " type ")")))))
+
+(fn/private functions [(shape Output)] text/T
+  (match shape
+    ((Pair) (text/format "(fn/private local [] (pair/T i32/T i32/T) (pair/make 1 5))\n"
+      "(fn/private fetch [] (pair/T i32/T i32/T) (pair/make 2 (read)))"))
+    ((Unit) "(fn/private local [] unit/T ())\n(fn/private fetch [] unit/T (do (read) ()))")
+    (_ "(fn/private local [] i32/T 5)")))
+
+(fn/private invoke [(wrapper Wrapper) (shape Output)] text/T
+  (let/* [
+    (call (match wrapper ((Direct) "(apply f)") (_ "(apply g)")))
+    (value (match shape
+      ((Pair) (text/format "(get " call " second)"))
+      ((Unit) (text/format "(do " call " 4)"))
+      (_ call)))]
+    (match wrapper
+      ((Direct) value)
+      ((Optional) (text/format "(match f ((Some g) " value ") ((None) 3))"))
+      ((Success) (text/format "(match f ((Ok g) " value ") ((Err n) n))"))
+      ((Failure) (text/format "(match f ((Err g) " value ") ((Ok n) n))")))))
+
+(fn/private argument [(wrapper Wrapper) (shape Output) (choice Choice) (host bool/T)] text/T
+  (let/* [
+    (name (if host "read" "local"))
+    (ref (match shape
+      ((Closure) name)
+      ((Scalar) (text/format "(ref/func " name ")"))
+      (_ (text/format "(ref/values " (if host "fetch" "local") ")"))))
+    (yes (match wrapper
+      ((Direct) ref)
+      ((Optional) (text/format "(variant _ Some " ref ")"))
+      ((Success) (text/format "(variant _ Ok " ref ")"))
+      ((Failure) (text/format "(variant _ Err " ref ")"))))
+    (no (match wrapper ((Success) "(variant _ Err 3)") ((Failure) "(variant _ Ok 3)") (_ "(variant _ None)")))]
+    (match choice
+      ((Always) yes)
+      ((Absent) no)
+      ((WhenTrue) (text/format "(if flag " yes " " no ")"))
+      ((WhenFalse) (text/format "(if flag " no " " yes ")")))))
+
+; A read during argument evaluation takes precedence over a longer path through the helper.
+(fn/private route [(setup bool/T) (host bool/T) (inline bool/T) (packed bool/T)] (option/T (array/T text/T))
+  (if setup (variant _ Some (array/literal _ "root" "read"))
+    (if host (variant _ Some
+      (if inline
+        (if packed (array/literal _ "root" "use" "fetch" "read") (array/literal _ "root" "use" "read"))
+        (if packed (array/literal _ "root" "use" "invoke" "fetch" "read")
+          (array/literal _ "root" "use" "invoke" "read"))))
+      (variant _ None))))
+
+(fn/private execution [(input i32/T) (choice Choice) (shape Output) (host bool/T) (setup bool/T)] Run
+  (let/* [
+    (present (match choice
+      ((Always) true) ((Absent) false) ((WhenTrue) (= input 1)) ((WhenFalse) (= input 0))))
+    (calls (+ (if setup 1 0) (if (and present host) 1 0)))
+    (result (if present (match shape ((Unit) 4) (_ (if host 7 5))) 3))]
+    (new Run input calls result)))
+
+; Each shape varies the row spelling, the helper implementation and then the argument.
+; A group of eight arguments varies the callback target, eager setup and the root grant.
+(fn/private helper [(i i32/T) (wrapper Wrapper)] Case
+  (let/* [
+    (direct (match wrapper ((Direct) true) (_ false)))
+    (group (i32// i (if direct 8 24)))
+    (shape (match (i32// group 4)
+      (0 (variant Output Pair)) (1 (variant _ Unit)) (2 (variant _ Scalar)) (_ (variant _ Closure))))
+    (named-row (bit group 1))
+    (inline (bit group 0))
+    (host (! (bit i 2)))
+    (setup (bit i 1))
+    (allow (bit i 0))
+    ; A constant absent argument has no callback to vary.
+    ; Use its other target slot for a host callback selected only on false.
+    (choice (match (if direct 0 (i32/% (i32// i 8) 3))
+      (0 (variant Choice Always))
+      (1 (if host (variant _ WhenFalse) (variant _ Absent)))
+      (_ (variant _ WhenTrue))))
+    (packed (match shape ((:or (Pair) (Unit)) true) (_ false)))
+    (package (match wrapper ((:or (Success) (Failure)) "result") (_ "option")))
+    (type (callback wrapper shape ""))
+    (input (if named-row (callback wrapper shape " :effects [(row E)]") type))
+    (helper (text/format "(-> " input " i32/T :effects [(row " (if named-row "E" "0") ")])"))
+    (body (invoke wrapper shape))
+    (value (argument wrapper shape choice host))
+    (bound (if allow " :effects [read]" " :effects []"))
+    (source (text/format "(import std/" package ")\n"
+      "(import std/pair)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      (functions shape) "\n"
+      "(fn/private invoke [(f " type ")] i32/T " body ")\n"
+      "(fn/private use [(k " helper ") (f " type ")] i32/T :effects [(call f)] (k f))\n"
+      "(fn root [(flag bool/T)] i32/T" bound " (use :f " (if setup (text/format "(do (read) " value ")") value)
+      " :k " (if inline (text/format "(lambda [f] " body ")") "invoke") "))"))
+    (unbounded (text/replace source bound ""))
+    (path (route setup host inline packed))
+    (expected (and (! allow) (or setup host)))
+    (runs (array/init 2 (lambda [index] (execution index choice shape host setup))))
+    (witness (match choice ((WhenFalse) 0) (_ 1)))
+    (signature (text/format "(-> " (callback wrapper shape " :effects [(row 0)]") " i32/T :effects [(row 0)])"))
+    (queries (if inline (array/literal (array/T text/T))
+      (array/literal _ (array/literal _ (if packed "6 13" "5 13") signature))))]
+    (new Case source path expected unbounded (if expected unbounded source) runs witness queries)))
+
+; Exercises named and inline helpers with a direct closure or native function reference.
+(fn direct-helper-rows [] (array/T Case)
+  (array/init 128 (lambda [i] (helper i (variant _ Direct)))))
+
+; Checks both branches of optional callback arguments with independent setup and grants.
+(fn optional-helper-rows [] (array/T Case)
+  (array/init 384 (lambda [i] (helper i (variant _ Optional)))))
+
+; Checks callbacks in either result payload against the helper’s inferred row.
+(fn result-helper-rows [] (array/T Case)
+  (array/init 768 (lambda [i]
+    (helper (i32/% i 384) (if (< i 384) (variant _ Success) (variant _ Failure))))))

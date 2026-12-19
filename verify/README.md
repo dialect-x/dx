@@ -256,17 +256,20 @@ Replacing the captured helper with an empty target must allow an executable forb
 Run `node verify/effect.mjs --model directHelperRows --mutate` for 128 programs and 256 executions.
 Compare positional and named rows on closure inputs and native references with zero, one or two results.
 Check the inferred signature of each named helper and replay the emitted module against an independent host call count.
+A native reference with no results can read the host even when it leaves the same return value as a local callback.
 Removing the invocation of a callback slot must expose a forbidden host call.
 
 Run `node verify/effect.mjs --model optionalHelperRows --mutate` for 384 programs and 768 executions.
 Repeat the same comparisons for helpers that match a standard option.
 Pass both a named helper and an inline lambda with reordered arguments.
 Exercise present, absent and conditional callbacks with independent host calls during setup.
+Put the host callback on either branch and select a replay input that reaches it.
 Losing the target of a present callback must permit an executable forbidden read.
 
 Run `node verify/effect.mjs --model resultHelperRows --mutate` for 768 programs and 1,536 executions.
 Compare closure and native signatures with callbacks in either result payload for successful, failed and conditional tasks.
 Check that the data case skips invocation while setup calls remain visible in every case.
+Run the callback on either input for both `Ok` and `Err`.
 Discarding the callback target during row substitution must expose a forbidden host call.
 
 Run `node verify/effect.mjs --model fixedHelperRows --mutate` for 192 programs and 384 executions.
@@ -344,8 +347,10 @@ The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forward
 Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
 An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
 The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
+The [dX callback helper models](callback-helper.dx) generate `directHelperRows`, `optionalHelperRows` and `resultHelperRows`.
+Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
 The verifier checks that every dX selector emits distinct source texts before it asks the compiler to check any program.
-Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.

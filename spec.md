@@ -148,6 +148,7 @@ If only one branch can reach the host, the mutation test uses an input that take
 The [matched argument cases](verify/callback-result.test.dx) vary both the selected payload and the fallback and require distinct source programs.
 The [enum callback models](verify/enum-callback.dx) also track early setup effects and invocations whose result is discarded.
 Their [deferred call tests](verify/enum-callback.test.dx) vary the active branch, count repeated invocations and check argument order through a helper.
+The [callback helper tests](verify/callback-helper.test.dx) distinguish denied, granted and absent reads even when a native callback returns no values.
 The [verifier](verify/effect.mjs) rejects duplicate sources within each model generated in dX.
 
 The [error mapper models](verify/error-mapper.dx) predict the effects of constructing and invoking an error callback separately.
