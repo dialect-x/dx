@@ -52,7 +52,10 @@ try {
   const valid = join(cwd, 'valid.dx')
   const before = '(f\nx)'
   writeFileSync(valid, before, {flag: 'wx'})
-  for (const args of [[], ['--check'], ['valid.dx', '--check'], ['valid.dx', '--unknown'], ['-', 'valid.dx'], ['valid.dx', '-']]) {
+  for (const args of [
+    [], ['--check'], ['valid.dx', '--check'], ['valid.dx', '--unknown'], ['-', 'valid.dx'], ['valid.dx', '-'],
+    ['--check', 'valid.dx', 'bad input.dx', '--unknown'], ['--check', 'valid.dx', 'bad input.dx', '-'],
+  ]) {
     const result = spawnSync(dx, ['fmt', ...args], {cwd, encoding: 'utf8'})
     assert.equal(result.status, 2)
     assert.match(result.stderr, /dx fmt .*FILE\.\.\./)

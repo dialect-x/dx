@@ -122,7 +122,7 @@ Large project checks, inspections and builds share a [compiler heap setting](ben
 The [launcher](dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
 The [launcher checks](tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
-Installed `dx fix` previews, `dx fmt -` and single-input formatting checks can run the [bundled dX formatter](tools/preview.dx) without Node or access to the source directory.
+Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or short lists of source files can run the [bundled dX formatter](tools/preview.dx) without Node or directory access.
 [Launcher tests](tests/launcher.mjs) check file names, invalid input and unchanged files.
 The [editing tests](tests/select.mjs) cover a closed output pipe.
 
@@ -369,10 +369,13 @@ The [Linux bootstrap](tests/bootstrap.mjs) lets launcher and compiler checks reu
 [Exact callback types](.claude/skills/dx/references/wasm-interop.md#exact-function-references) preserve a successful cast across parameters, locals and results.
 The [Wasm reader](std/wasm.dx) keeps these types in signatures and [linked tests](tests/callback-recovery.mjs) distinguish a parent function from a proper subtype.
 
+Short `dx fmt --check` lists can reuse the [dX preview command](tools/preview.dx) without granting directory access.
+[Launcher tests](tests/launcher.mjs) check diagnostic order and failures that precede clean files.
+
 ## Next small milestone
 
-Use the bundled dX formatter for short lists of files in `dx fmt --check`.
-Keep diagnostics in argument order and preserve any earlier failure when later files change.
+Read and write an ordered Wasm `target_features` section and inspect it from dX.
+Keep unknown names and distinguish malformed metadata from unsupported prefixes without enabling any runtime features.
 
 ## Bootstrap details
 
@@ -1699,12 +1702,12 @@ For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting).
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
-An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or a single `.dx` file.
+An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
 The host reads and writes files while the dX documentation reader selects and formats Markdown fences.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
-`dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
+For writes, `dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
 
 Checked storage separates setup effects from delayed lambda bodies through branch choices, consecutive standard options and standard results.
 A guard or an earlier expression still needs permission at the write site even when the caller discards the stored value.

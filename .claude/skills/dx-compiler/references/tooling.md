@@ -12,7 +12,9 @@ Check several edited files together with `./dx fmt --check FILE...` to amortize 
 Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm instance across the checkout.
 A fresh checkout needs the trusted seed before this check.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
-Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or a single `.dx` file use the [preview command](../../../../tools/preview.dx) without directory grants.
+Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files use the [preview command](../../../../tools/preview.dx) without directory grants.
+For multi-file checks, compare a clean last file after a failure and a later file that changes while an earlier one is reported.
+Measure both checkout and installed launchers before adjusting the cutoffs for switching to one reader across the whole list.
 On Linux with `sha256sum`, a checkout can reuse the preview command after checking its seed and source hashes.
 Keep stdin untouched while building so the live reader can repair a broken preview tool.
 Check warm reuse and dependency edits in the `local-compiler` group.

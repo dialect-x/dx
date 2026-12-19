@@ -476,34 +476,50 @@ stream_directory() {
   [[ $1 != - && $1 != *::* && /$1/ != */../* && -d $1 && ! -L $1 && -r $1 && -x $1 ]]
 }
 # A short list can reuse one verified command with no directory grants.
-# Longer lists amortize the session host's startup across a single matcher.
+# Longer lists share the session host's startup across all inputs.
 stream_files() {
-  local view=$1 query=$2 path status found=1 work= run_module
-  shift 2
-  (( $# >= 2 && $# <= 4 )) && stream_arguments "$query" "$@" || return 0
-  for path in "$@"; do
-    [[ $path != - && -f $path && ! -L $path && -r $path && ( $mode == search || $path != *.json ) ]] || return 0
-  done
-  if type -P wasmtime >/dev/null && prepare_stream_tool "$mode" --cached; then
+  local path status work= run_module limit=4 initial=1
+  local -a tool options host
+  if [[ $mode == fmt ]]; then
+    tool=(preview)
+    options=(check)
+    host=("$repo/tools/indent-dx.mjs" --check)
+    initial=0
+    if [[ -f $repo/tools/bootstrap.mjs ]]; then limit=5; else limit=8; fi
+  else
+    tool=("$mode" --cached)
+    options=("$1" "$2")
+    shift 2
     local prefix=$((${#request[@]} - $#))
+    host=("$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}")
+  fi
+  (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
+  for path in "$@"; do
+    [[ $path != - && -f $path && ! -L $path && -r $path ]] || return 0
+    [[ $mode != select || $path != *.json ]] || return 0
+    [[ $mode != fmt || $path == *.dx ]] || return 0
+  done
+  if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
+    # Keep any failure for format checks and any match for queries.
+    local result=$initial
     while (( $# )); do
       status=0
       if [[ ! -f $1 || -L $1 ]] || ! { exec 3< "$1"; } 2>/dev/null; then
-        # A later path may have changed while the previous file was printed.
-        node "$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}" "$@" || status=$?
-        if [[ $status == 1 ]]; then exit "$found"; fi
-        exit "$status"
+        # A later path may have changed while processing the previous file.
+        node "${host[@]}" "$@" || status=$?
+        set --
+      else
+        "${plain_compiler[@]}" "$run_module" "${options[@]}" "$1" <&3 3<&- || status=$?
+        exec 3<&-
+        shift
       fi
-      "${plain_compiler[@]}" "$run_module" "$view" "$query" "$1" <&3 3<&- || status=$?
-      exec 3<&-
       case $status in
-        0) found=0 ;;
-        1) ;;
+        "$initial") ;;
+        0|1) result=$status ;;
         *) exit "$status" ;;
       esac
-      shift
     done
-    exit "$found"
+    exit "$result"
   fi
   release_stream_tool
 }
@@ -629,6 +645,7 @@ if [[ $mode == fmt ]]; then
   for path in "$@"; do
     [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
   done
+  if [[ ${flags[0]-} == --check && $# -gt 1 ]]; then stream_files "$@"; fi
   exec node "$repo/tools/indent-dx.mjs" ${flags[@]+"${flags[@]}"} "$@"
 fi
 standalone=

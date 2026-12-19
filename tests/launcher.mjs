@@ -1489,9 +1489,17 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['fmt', '--check', '-'], {...invalid, input: unformatted}), '<stdin>\n')
   writeFileSync(join(app, name), unformatted)
   assert.equal(invoke(['fmt', '--check', name], invalid), name + '\n')
+  // Format checks keep reporting errors after a failure and still fail after a clean file.
+  write('formatted.dx', fixed)
+  write('invalid.dx', Buffer.from([0xff]))
+  assert.equal(invoke(['fmt', '--check', name, 'invalid.dx', './' + name, 'formatted.dx'], invalid),
+    name + '\ninvalid.dx: The encoded data was not valid for encoding utf-8\n./' + name + '\n')
   assert.equal(readFileSync(join(app, name), 'utf8'), unformatted)
   writeFileSync(join(app, name), fixed)
   assert.equal(invoke(['fmt', '--check', name], auto), '')
+  assert.equal(invoke(['fmt', '--check', name, 'formatted.dx'], auto), '')
+  rmSync(join(app, 'formatted.dx'))
+  rmSync(join(app, 'invalid.dx'))
   writeFileSync(join(app, name), '#!dx\r\n(🙂]')
   assert.match(invoke(['fmt', '--check', name], invalid), /^source 🙂\.dx:2:3: expected/)
   assert.match(invoke(['fix', name], invalid), /^source 🙂\.dx:2:3: expected/)
@@ -2072,6 +2080,7 @@ async function checkCommands() {
   assert.ok(trace.includes('dX source locations\n  0: fail.dx:3:' + (column + 1) + '\n'), trace)
   write('another file.dx', '(fn other [] i32/T\n1)')
   const formatPaths = ['main.dx', 'another file.dx']
+  assert.match(invoke(['fmt', '--compiler', missing, '--check', ...formatPaths], {status: 1}), /missing\.wasm/)
   assert.equal(invoke(['fmt', '--check', ...formatPaths], {status: 1, selected: missing}), 'another file.dx\n')
   invoke(['fmt', ...formatPaths], {selected: missing})
   assert.equal(readFileSync(join(app, 'another file.dx'), 'utf8'), '(fn other [] i32/T\n  1)')

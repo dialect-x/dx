@@ -542,8 +542,10 @@ An input error leaves the entire batch untouched.
 A filesystem failure during writing can leave earlier files updated.
 
 In a checkout, formatting uses the cached [dX formatter](standard-library.md#source-formatting) built with `lib/dx.wasm`.
-On Linux with `sha256sum`, `./dx fmt -`, single-input checks on stdin or a `.dx` file and `./dx fix` previews can reuse one compiled command after verifying its inputs.
-The installed command runs `dx fmt -` and `dx fmt --check` on stdin or a single `.dx` entry with a bundled dX formatter.
+On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a short list of regular `.dx` files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
+The installed command bundles the same dX formatter.
+Each file in a short check runs as a separate input stream without a directory grant.
+Longer lists, mixed inputs and writes share a single reader in the host.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.
