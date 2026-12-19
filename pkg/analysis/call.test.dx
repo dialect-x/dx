@@ -308,3 +308,80 @@
           (and (= (map/size slots) 1)
             (match (map/get slots 0) ((Some 0) true) (_ false)))))
       (_ false))))
+
+; Captured with dx calls --bindings to keep handler scopes and declaration identities together.
+(test "protected expressions and handlers contribute only their completing results"
+  (let/* [
+    (source (text/format
+      "(tag stop [i32/T])\n"
+      "(tag skip [])\n"
+      "; @returns-unit ms\n"
+      "(fn slow [] i32/T 7)\n"
+      "; @returns-unit s\n"
+      "(fn fast [] i32/T 5)\n"
+      "; @param-unit n s\n"
+      "(fn take [(n i32/T)] i32/T n)\n"
+      "(fn keep [(x i32/T)] i32/T\n"
+      "  (try (throw stop 1) (catch stop [_] x) (catch/all [exc] (rethrow exc))))\n"
+      "(fn shadow [(x i32/T)] i32/T (try x (catch/ref stop [x _] x)))\n"
+      "(fn split [(x i32/T) (y i32/T)] i32/T (try x (catch/all y)))\n"
+      "(fn never [(x i32/T)] i32/T (try (throw skip) (catch/all (trap))))\n"
+      "(fn demo [] i32/T\n"
+      "  (do (take (try (slow) (catch/ref stop [x _] (fast)) (catch skip [] (slow)) (catch/all 0)))\n"
+      "    (take (keep (slow))) (if false (never 1) 0) (shadow 1) (split 1 2)\n"
+      "    (take (try (throw skip) (catch/all (slow))))))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"handled.dx\" \"sha256:28b09b4b6de8eec40708deaa90827d6e16123682503b8cefc73b306fe516955f\")"
+      " (decl 0 0 130 159 134 138)"
+      " (decl 1 0 52 72 56 60)"
+      " (decl 2 0 325 385 329 334)"
+      " (decl 3 0 262 324 266 272)"
+      " (decl 4 0 386 452 390 395)"
+      " (decl 5 0 160 261 164 168)"
+      " (decl 6 0 91 111 95 99)"
+      " (call 0 639 683 (direct 0) (arg 0 645 682))"
+      " (call 1 674 680 (direct 1))"
+      " (call 2 623 634 (direct 2) (arg 0 630 631) (arg 1 632 633))"
+      " (call 3 612 622 (direct 3) (arg 0 620 621))"
+      " (call 4 599 608 (direct 4) (arg 0 606 607))"
+      " (call 5 568 588 (direct 0) (arg 0 574 587))"
+      " (call 6 574 587 (direct 5) (arg 0 580 586))"
+      " (call 7 580 586 (direct 1))"
+      " (call 8 477 563 (direct 0) (arg 0 483 562))"
+      " (call 9 488 494 (direct 1))"
+      " (call 10 540 546 (direct 1))"
+      " (call 11 517 523 (direct 6))"
+      " (bindings 1 (file \"handled.dx\" \"sha256:28b09b4b6de8eec40708deaa90827d6e16123682503b8cefc73b306fe516955f\")"
+      " (bind 0 \"n\" 141 142) (read 0 157 158)"
+      " (bind 1 \"x\" 171 172) (read 1 225 226)"
+      " (bind 2 \"x\" 275 276) (read 2 296 297)"
+      " (bind 3 \"x\" 337 338)"
+      " (bind 4 \"y\" 347 348) (read 3 368 369) (read 4 381 382)"
+      " (bind 5 \"x\" 398 399)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "handled.dx" source))]
+    (match (call/try-parse sources report)
+      ((Ok facts)
+        (let/* [
+          (index (call/index facts))
+          (slots (call/returned-slots index))
+          (take (lambda [(site call/Site) (_ i32/T)] (match (get site target) ((Direct {id 0}) true) (_ false))))
+          (trace (lambda [(budget i32/T)] (call/origins index budget :returns (variant _ Some slots) :include (variant _ Some take))))]
+          (and
+            ; Only take and keep return an unchanged parameter.
+            (= (map/size slots) 2)
+            (match (map/get slots 5) ((Some 0) true) (_ false))
+            (match (apply trace 100)
+              ((:array
+                {flows (:array
+                  {producer {id 9} steps (Link (Body {start 483 end 562}) (Empty))}
+                  {producer {id 11} steps (Link (Arm {start 495 end 524}) (Empty))}
+                  {producer {id 10} steps (Link (Arm {start 525 end 547}) (Empty))})
+                  unknown (Some {steps (Link (Arm {start 548 end 561}) (Empty))}) exhausted false}
+                {flows (:array {producer {id 7} steps (Link (Returned _ 0) (Empty))}) unknown (None)}
+                {flows (:array {producer {id 1} steps (Link (Arm {start 663 end 681}) (Empty))}) unknown (None)}) true)
+              (_ false))
+            (match (apply trace 2)
+              ((:array {flows (:array {producer {id 9}}) unknown (None) exhausted true} :rest) true)
+              (_ false)))))
+      (_ false))))

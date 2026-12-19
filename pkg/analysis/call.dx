@@ -270,7 +270,8 @@
 ; Argument tracing and helper summaries follow the same result expressions.
 (enum/private Forwarding
   (Both reader/Form reader/Form)
-  (Arms (array/T reader/Form))
+  (Arms (array/T reader/Form) bool/T)
+  (Exit)
   (Last reader/Form)
   (Body reader/Form)
   (Other))
@@ -283,7 +284,13 @@
       (Group 40 (:array {value (Symbol "if/let")} _ _ {value (Keyword "when")} _ yes no)))
       (variant _ Both yes no))
     ((Group 40 (:as (:array {value (Symbol "match")} _ _ :rest) parts))
-      (variant _ Arms parts))
+      (variant _ Arms parts false))
+    ((Group 40 (:as (:array {value (Symbol "try")} _ _ :rest) parts))
+      (variant _ Arms parts true))
+    ((:or (Group 40 (:array {value (Symbol "throw")} _ :rest))
+      (Group 40 (:array {value (Symbol "rethrow")} _))
+      (Group 40 (:array {value (Symbol "trap")})))
+      (variant _ Exit))
     ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) parts))
       (variant _ Last (array/get parts (- (array/length parts) 1))))
     ((:or (Group 40 (:array {value (Symbol "let")} _ _ body))
@@ -291,12 +298,19 @@
       (variant _ Body body))
     (_ (variant _ Other))))
 
-(fn/private arm-body [(arm reader/Form)] (option/T reader/Form)
-  (match (get arm value)
-    ((:or (Group 40 (:array _ body))
-      (Group 40 (:array _ {value (Keyword "when")} _ body)))
-      (variant _ Some body))
-    (_ (variant _ None))))
+(fn/private arm-body [(arm reader/Form) (handler bool/T)] (option/T reader/Form)
+  (if handler
+    (match (get arm value)
+      ((:or (Group 40 (:array {value (Symbol (:or "catch" "catch/ref"))} _ {value (Group 91 _)} body))
+        (Group 40 (:array {value (Symbol "catch/all")} {value (Group 91 _)} body))
+        (Group 40 (:array {value (Symbol "catch/all")} body)))
+        (variant _ Some body))
+      (_ (variant _ None)))
+    (match (get arm value)
+      ((:or (Group 40 (:array _ body))
+        (Group 40 (:array _ {value (Keyword "when")} _ body)))
+        (variant _ Some body))
+      (_ (variant _ None)))))
 
 (fn/private forward [(work Work) (value reader/Form) (steps (list/T Step))] unit/T
   (let span (new binding/Span (get value start) (get value end))
@@ -305,14 +319,17 @@
         (do
           (enqueue work yes (list/prepend (variant Step Then span) steps))
           (enqueue work no (list/prepend (variant Step Else span) steps))))
-      ((Arms parts)
-        (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
-          (let arm (array/get parts i)
-            (match (arm-body arm)
-              ((Some body)
-                (enqueue work body (list/prepend (variant Step Arm
-                  (new binding/Span (get arm start) (get arm end))) steps)))
-              (_ (record-gap work arm (variant Stop Expression) steps)))))))
+      ((Arms parts handlers)
+        (do
+          (if handlers (enqueue work (array/get parts 1) (list/prepend (variant Step Body span) steps)) ())
+          (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
+            (let arm (array/get parts i)
+              (match (arm-body arm handlers)
+                ((Some body)
+                  (enqueue work body (list/prepend (variant Step Arm
+                    (new binding/Span (get arm start) (get arm end))) steps)))
+                (_ (record-gap work arm (variant Stop Expression) steps))))))))
+      ((Exit) ())
       ((Last last) (enqueue work last (list/prepend (variant Step Last span) steps)))
       ((Body body) (enqueue work body (list/prepend (variant Step Body span) steps)))
       ((Other) (record-gap work value (variant Stop Expression) steps)))))
@@ -406,11 +423,13 @@
     ((Group _ parts) (array/any parts contains-return))
     (_ false)))
 
-(fn/private prepend-arms [(parts (array/T reader/Form)) (i i32/T) (rest (list/T reader/Form))]
+; Only try contributes a result before the arms.
+; The scrutinee of a match never supplies its result directly.
+(fn/private prepend-arms [(parts (array/T reader/Form)) (handlers bool/T) (i i32/T) (rest (list/T reader/Form))]
   (option/T (list/T reader/Form))
-  (if (< i 2) (variant _ Some rest)
-    (match (arm-body (array/get parts i))
-      ((Some body) (prepend-arms parts (- i 1) (list/prepend body rest)))
+  (if (< i 2) (variant _ Some (if handlers (list/prepend (array/get parts 1) rest) rest))
+    (match (arm-body (array/get parts i) handlers)
+      ((Some body) (prepend-arms parts handlers (- i 1) (list/prepend body rest)))
       (_ (variant _ None)))))
 
 (struct/private Frame [(id i32/T) (params (array/T reader/Form)) (pending (list/T reader/Form))
@@ -486,7 +505,7 @@
             (with frame {pending (list/prepend value (get frame pending))}) stack))))))
     (_ stack)))
 
-; All paths must reach the same parameter token.
+; All completing paths must reach the same parameter token.
 ; Dropping a frame without recording a slot leaves its callers unresolved.
 (fn/private advance [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
   (let rest (get frame pending)
@@ -504,8 +523,9 @@
       (_ (match (forwarding value)
         ((Both yes no) (list/prepend (with frame {pending (list/prepend yes (list/prepend no rest))}) stack))
         ((:or (Last body) (Body body)) (list/prepend (with frame {pending (list/prepend body rest)}) stack))
-        ((Arms parts)
-          (match (prepend-arms parts (- (array/length parts) 1) rest)
+        ((Exit) (list/prepend frame stack))
+        ((Arms parts handlers)
+          (match (prepend-arms parts handlers (- (array/length parts) 1) rest)
             ((Some pending) (list/prepend (with frame {:pending}) stack))
             (_ stack)))
         ((Other) (follow-call state value frame stack)))))))

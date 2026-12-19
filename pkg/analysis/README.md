@@ -103,8 +103,11 @@ A captured alias keeps the original binding ID even if a later declaration shado
 Projections, mutable field reads and arithmetic stop the trace.
 
 The search follows both branches of `if`, `if/likely`, `if/unlikely` and `if/let`, every `match` arm body, the final expression of `do` and the result body of `let` or `let/*`.
-An `Arm` step spans the entire written arm so diagnostics can identify the pattern and optional guard.
+For `try`, the search visits the protected expression first and then each `catch`, `catch/ref` or `catch/all` handler in source order.
+A `Body` step spans the enclosing `try` when a result comes from the protected expression.
+An `Arm` step spans the entire written match arm or exception handler.
 Only the body forwards a result.
+A direct `throw`, `rethrow` or `trap` produces no value on that path.
 Direction and frequency annotations never exclude a possible result or influence the order of the search.
 A read of a pattern variable stays unknown even when it shadows a local with a known initializer.
 Breadth-first traversal visits each distinct form once per argument and retains one shortest path per producer.
@@ -135,7 +138,10 @@ For example, `(apply (lambda [a b] b) 2 (clock))` forwards slot 1 and `(|> (cloc
 A lambda may inspect a capture to choose a branch, but returning the capture cannot prove an argument unchanged.
 More complex bodies require entry-file bindings and follow each read back to the exact parameter token.
 The summary follows immutable aliases, local binding bodies and the final expression of `do`.
-Every arm of `match`, `if`, `if/likely`, `if/unlikely` or `if/let` must reach the same parameter.
+Every completing arm of `match`, `if`, `if/likely`, `if/unlikely` or `if/let` must reach the same parameter.
+The same rule covers a protected expression and its exception handlers.
+For example, `(try (throw stop) (catch stop [] x))` forwards `x`.
+If every alternative exits without a result, there is no summary.
 Hints and guards never eliminate an arm.
 A pattern variable that shadows the parameter has a different binding and cannot establish this summary.
 The summary visits a shared initializer once even when several branches read it.

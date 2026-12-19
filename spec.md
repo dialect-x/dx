@@ -336,10 +336,13 @@ The [compiler](compiler/body.dx) and [Wasm reader](std/wasm.dx) support exact dy
 The [Node supervisor](app/supervise.mjs) honors shared signals even when a prior listener stops event propagation.
 Cancellation during setup reaches [dX](app/supervise.dx) before the first job starts and a tied deadline wins.
 
+The [analysis library](pkg/analysis/README.md#linking-nested-results-to-parameters) traces results through `try` and each exception handler.
+The [call tests](pkg/analysis/call.test.dx) check scope, early exits, diagnostic spans and a limited traversal budget.
+
 ## Next small milestone
 
-Trace result origins through `try` and its exception handlers.
-Prove that a helper forwards a parameter only when every completing branch returns that same parameter.
+Allow declared immutable numeric arrays to opt into structural runtime checks.
+Preserve parent and recursion group identity when recovering dynamic tests on open packed arrays.
 
 ## Bootstrap details
 
@@ -4850,6 +4853,9 @@ A shadowing local resolves to its own initializer and the resulting parameter sl
 An early return in an initializer prevents the summary even when the binding itself goes unused.
 This includes `raise`, `try/option` and `try/result`, including propagation in a pipeline.
 A nested lambda has its own return destination.
+A protected expression and each handler can forward a result.
+A direct `throw`, `rethrow` or `trap` contributes no result.
+A summary requires at least one completing path and the same parameter on every completing path.
 
 The [flow diagnostic reader](pkg/analysis/README.md#reading-flow-diagnostics) checks source revisions and reconstructs ordered paths from `check-flow --sexp`.
 Warnings, incomplete alternatives and budget exhaustion remain distinguishable in the same report.
