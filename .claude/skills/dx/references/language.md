@@ -476,6 +476,9 @@ Invoking the result requires permission for `read` even when a particular call s
 The checker verifies every return at the declaration, including when no consumer calls the closure.
 The inner list bounds invocation and the outer list bounds construction.
 A return inside a lambda exits only that lambda.
+When a function returns a callback from the middle of a `do` or a binding sequence, the effect checker follows the returned value.
+Work before the exit still counts.
+The compiler type-checks the remaining expressions even when no path can reach them.
 Use an explicit result bound when construction and invocation need separate checks.
 Recursive calls can conservatively include effects from nested lambdas.
 

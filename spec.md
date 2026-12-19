@@ -29,12 +29,15 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Resolve a returned callback when a sequence exits before its final expression.
-Preserve earlier work and distinguish conditional exits from a suffix that cannot run.
+Reuse independent checked functions on a direct build after an edit without requiring a new check request.
+Compare fresh command and module output after failed edits, changes to exports and predicted calls.
 
 ## Bootstrap details
 
-The [dX factory models](verify/factory.dx) now generate 153 programs that return callbacks or store them in records.
+The [effect checker](compiler/effect.dx) follows a returned callback past an unconditional exit in a binding or sequence.
+Its [exit tests](verify/factory.test.dx) distinguish earlier setup, the selected callback and unreachable code.
+
+The [dX factory models](verify/factory.dx) generate 345 programs that return callbacks or store them in records.
 The [tests](verify/factory.test.dx) check both invocation paths when an opaque closure passes through the host.
 
 The [layout pass](compiler/layout.dx) and [local binding analysis](compiler/demand.dx) keep collision links in their existing records.

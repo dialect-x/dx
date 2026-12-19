@@ -3361,6 +3361,9 @@
     (if (= end (sequence-end parent)) parent (sequence-result parent 0 end tail))
     (let step (sequence-step parent i)
       (match (get step op)
+        ; An unconditional exit keeps the prefix and replaces the unreachable suffix.
+        (_ :when (signature/exits (get step type))
+          (guarded-result parent (- i 1) i step))
         ((If condition yes no) :when (or (ends-branch yes) (ends-branch no))
           (let/* [
             (rest (sequence-result parent (+ i 1) end tail))

@@ -1150,6 +1150,7 @@ function prepareDeliveries(command) {
 const returns = new Delivery('returns', 'verify/factory.dx')
 const factories = new Delivery('factories', 'verify/factory.dx')
 const wrappers = new Delivery('wrappers', 'verify/factory.dx')
+const callbackExits = new Delivery('callback-exits', 'verify/factory.dx')
 const indexAliases = new Delivery('index-aliases', 'verify/index.dx')
 const helperIndices = new Delivery('helper-indices', 'verify/index.dx')
 const lambdaIndices = new Delivery('lambda-indices', 'verify/index.dx')
@@ -3152,6 +3153,7 @@ const models = [
   [aliases, 64, '((Some param) (vector/push pending (argument-proof',
     '((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof'],
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
+  [callbackExits, 192, '(guarded-result parent (- i 1) i step)', '(guarded-result parent (- i 1) i tail)'],
   [returns, 49, '((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (TryResult _ _ _) (TryOption _ _ _))'],
   [inferredFields, 256, '(same-field (get item field) field)', 'true'],

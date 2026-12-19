@@ -10606,6 +10606,40 @@
       (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
       (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))
 
+(test "unconditional callback exits keep setup and ignore later values without hiding type errors"
+  (let/* [
+    (source (text/format "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) "
+      "(fn make [(f (-> i32/T))] (-> i32/T) (do (tick) (return f) (read) read)) "
+      "(fn run [] i32/T :effects [tick] (apply (make local)))"))
+    (bad (lambda [(code text/T) (reason text/T)] bool/T
+      (match (check code "") ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and (result/is-ok (check source ""))
+      (bad (text/replace source "[tick]" "[]") "run -> make -> tick -> env.tick")
+      (bad (text/replace source "(make local)" "(make read)") "run -> read -> env.read")
+      (bad (text/replace source "(read) read" "(missing) read") "missing"))))
+
+(test "returning from every branch of a binding preserves both callback targets"
+  (let/* [
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn make [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T) "
+      "(let _ (if flag (return f) (return g)) local)) "
+      "(fn run [(flag bool/T)] i32/T :effects [] (apply (make flag local local)))"))
+    (denied (lambda [(args text/T)] bool/T
+      (match (check (text/replace source "local local" args) "")
+        ((Err {message message}) (text/contains message "run -> read -> env.read"))
+        (_ false))))]
+    (and (result/is-ok (check source "")) (denied "read local") (denied "local read"))))
+
+(test "a known unreachable callback cannot replace a returned unknown target"
+  (let source (text/format "(fn local [] i32/T 42) "
+    "(fn make [(xs (array/T (-> i32/T)))] (-> i32/T) (do (return (array/get xs 0)) local)) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (make xs)))")
+    (and (text/contains (report-effects source "run") "(unresolved \"indirect call\"")
+      (match (check (text/replace source "i32/T (apply" "i32/T :effects [] (apply") "")
+        ((Err {message message}) (text/contains message "run -> indirect call")) (_ false)))))
+
 (test "early callback returns preserve setup and independent aliases across successive guards"
   (let input (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) "

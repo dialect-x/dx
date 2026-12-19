@@ -1,5 +1,6 @@
 (import factory)
 (import std/array)
+(import std/bool)
 (import std/map)
 (import std/text)
 
@@ -40,4 +41,33 @@
         (_ false))
       (match (array/get wrapped 60)
         ({expected true unresolved true path (Some (:array "root" "invoke")) runs (:array {calls 0 result 126})} true)
+        (_ false)))))
+
+(test "a callback exit witness selects a flag that reaches the denied import"
+  (let items (factory/callback-exits)
+    (and (= (array/length items) 192)
+      (match (array/get items 72)
+        ({input 1 path (Some (:array "root" "invoke" "read"))
+          runs (:array {input 0 calls 0 result 42} {input 1 calls 1 result 7})} true)
+        (_ false))
+      (match (array/get items 97)
+        ({input 0 path (Some (:array "root" "read"))
+          runs (:array {input 0 calls 1 result 7} {input 1 calls 0 result 42})} true)
+        (_ false))
+      (array/all items (lambda [item]
+        (let/* [
+          (runs (get item runs))
+          (denied (get item expected))]
+          (and (! (get item unresolved))
+            (bool/= (> (get (array/get runs (get item input)) calls) 0) denied)
+            (bool/= (array/any runs (lambda [run] (> (get run calls) 0))) denied))))))))
+
+(test "setup runs before a returned callback and code after the exit never runs"
+  (let items (factory/callback-exits)
+    (and
+      (match (array/get items 16)
+        ({path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 42} {calls 1 result 42})} true)
+        (_ false))
+      (match (array/get items 20)
+        ({path (None) runs (:array {calls 0 result 42} {calls 0 result 42})} true)
         (_ false)))))

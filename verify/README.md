@@ -402,8 +402,9 @@ The same module generates 960 `mixedResultInputs` programs with a fixed permissi
 These programs check separate reports for the consumer, its forwarder and the root.
 The module also generates `pairedRows` and `fixedHelperRows` for 384 pairs of equivalent contract spellings.
 Each pair must emit identical Wasm and preserve the calls and results on both inputs.
-The [dX factory models](factory.dx) generate `returns`, `factories` and `wrappers`.
+The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers` and `callbackExits`.
 They check 153 programs with two independent callback choices or a closure that travels through the host.
+Another 192 programs distinguish callback exits from code that cannot run.
 The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
@@ -1364,7 +1365,7 @@ Run `node verify/effect.mjs --model returns --mutate` for 48 programs that invok
 Each program supplies two independently chosen callbacks to the same function.
 The checker follows generic identities, aliases, chained calls and immutable field reads.
 A forwarding lambda reports the captured callback at invocation and leaves construction host-independent.
-An early return can leave the target unresolved.
+A direct return passes the callback to its consumer even when a later expression names a different function.
 
 A final program exports both a producer and a consumer.
 Returning the import as a closure requires no host call and the consumer reports a dependency on its argument.
@@ -1432,6 +1433,11 @@ Check both the factory and its caller because setup and consumption can reach th
 The Wasm host records both inputs and returns their sum plus one.
 Compare the ordered input pairs and each pull result, including exhaustion and independent accumulator state.
 Removing only the nested capture from a factory summary must expose a forbidden host call.
+
+Run `node verify/effect.mjs --model callbackExits --mutate` for 192 callback producers with an unconditional exit.
+Vary the position of a host call before and after the exit in a `do` or binding sequence.
+Use both values of the flag to check which callback runs after nested returns, bindings and branch choices.
+Replacing the exit with the unreachable suffix must expose a host call on the selected input.
 
 Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
