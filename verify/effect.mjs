@@ -59,26 +59,6 @@ function* fields() {
   }
 }
 
-// Only the chosen position can call the host.
-// Replay without the helper bound to witness the effect even when the checker rejects the program.
-function* indexedGrants() {
-  for (const allowed of [[0], [1], [2], [0, 2], [2, 0], [2, 1, 0]]) {
-    const slot = allowed.map(i => `(call (immutable-array/get xs ${i}))`).join(' ')
-    for (const i of [0, 1, 2, 3]) for (const deferred of [false, true]) {
-      const items = [0, 1, 2, 3].map(j => j === i ? 'read' : 'local').join(' ')
-      const call = `(apply (immutable-array/get xs ${i}))`
-      const invoke = `(helper (immutable-array/literal (-> i32/T) ${items}))`
-      const program = grant => `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 42)
-(fn helper [(xs (immutable-array/T (-> i32/T)))]
-  ${deferred ? `(-> i32/T${grant}) (lambda [] ${call})` : `i32/T${grant} ${call}`})
-(fn root [] i32/T ${deferred ? `(apply ${invoke})` : invoke})`
-      yield {text: program(` :effects [${slot}]`), expected: !allowed.includes(i), slot,
-        replay: program(''), calls: 1, result: 7}
-    }
-  }
-}
-
 // Check a symbolic slot against concrete callers, including a deferred invocation.
 function* indexedInputs() {
   for (const kind of ['->', 'FnRef']) for (const boxed of [false, true]) {
@@ -2198,6 +2178,7 @@ const mixedRows = new Delivery('mixed-rows')
 const projectedInputs = new Delivery('projected-inputs')
 const aggregateInputs = new Delivery('aggregate-inputs')
 const recordUpdates = new Delivery('record-updates')
+const indexedGrants = new Delivery('indexed-grants', 'verify/contract.dx')
 const contracts = new Delivery('contracts', 'verify/contract.dx')
 const aliases = new Delivery('aliases', 'verify/contract.dx')
 const higher = new Delivery('higher', 'verify/contract.dx')
@@ -4413,7 +4394,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields ||
           source === resultWrites || (source === nullableBounds && slot === 'run')
-        if (source === indexedGrants || ((source === resultFieldCases || source === delayedFields) && slot)) {
+        if ((source === resultFieldCases || source === delayedFields) && slot) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (sample.diagnostics !== undefined) {
           const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]

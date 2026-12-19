@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check calls through a granted callback position in dX.
-Compare immediate and deferred diagnostics and verify the selected witness.
+Reuse independent checked functions when an editor inserts or removes a function in another file.
+Compare signature queries, diagnostics and executable output against fresh checks.
 
 ## Bootstrap details
+
+The [dX indexed grants](verify/contract.dx) check 48 programs with immediate and deferred calls.
+Their [tests](verify/contract.test.dx) keep the middle index forbidden when positions zero and two appear in either order and check the full diagnostic for each rejected call.
 
 The [dX index models](verify/index.dx) check 1,500 programs that select, forward or initialize callbacks in immutable arrays.
 Their [tests](verify/index.test.dx) distinguish eager reads during initialization and indexing from calls through the selected callback.

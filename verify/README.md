@@ -983,7 +983,9 @@ Inferred and explicitly annotated pairs must emit identical Wasm.
 The mutation shifts the selected index by one and must allow a forbidden host call to execute.
 
 Run `node verify/effect.mjs --model indexedGrants --mutate` for 48 combinations of single and multiple grants, positions and invocation times.
-Each program places a host import in the invoked slot and local callbacks everywhere else.
+The [dX model](contract.dx) places a host import in the invoked slot and local callbacks everywhere else.
+The [tests](contract.test.dx) require both orderings of positions zero and two to leave position one forbidden.
+Only a deferred call must report a returned callback exceeding its permitted effects.
 Removing the permission bound lets the harness execute each rejected example and observe the call.
 The mutation extends a grant into the preceding gap and must admit a forbidden call.
 

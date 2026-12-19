@@ -60,3 +60,37 @@
         (and
           (exchanged (array/get cases (+ form 9)) (array/get cases (+ form 41)) "f" 315)
           (exchanged (array/get cases (+ form 38)) (array/get cases (+ form 6)) "g" 420)))))))
+
+(fn/private gap [(c contract/Case) (labels text/T)] bool/T
+  (and
+    (get c expected)
+    (text/contains (get c text) (text/format ":effects [" labels "]"))
+    (text/contains (get c replay) "(apply (immutable-array/get xs 1))")
+    (text/= (array/get (get c diagnostics) 0)
+      (text/format
+        (if (text/contains (get c replay) "(lambda []") "returned callback exceeds its permitted effects: " "")
+        "cannot verify :effects [" labels "]: helper -> indirect call"))))
+
+(test "granting indices zero and two in either order leaves one forbidden for direct and deferred calls"
+  (let/* [
+    (cases (contract/indexed-grants))
+    (zero "(call (immutable-array/get xs 0))")
+    (two "(call (immutable-array/get xs 2))")]
+    (and
+      (selection cases 48 28)
+      (array/all cases (lambda [c]
+        (and
+          (= (get c calls) 1)
+          (= (get c result) 7)
+          (! (text/contains (get c replay) ":effects")))))
+      (array/all (array/literal i32/T 26 27) (lambda [i]
+        (let/* [
+          (forward (array/get cases i))
+          (reverse (array/get cases (+ i 8)))
+          (full (array/get cases (+ i 16)))]
+          (and
+            (gap forward (text/format zero " " two))
+            (gap reverse (text/format two " " zero))
+            (! (get full expected))
+            (text/= (get forward replay) (get reverse replay))
+            (text/= (get forward replay) (get full replay)))))))))

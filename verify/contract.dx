@@ -113,3 +113,39 @@
 
 ; Checks two opposing contracts for one declaration and reports the first failing argument.
 (fn aliases [] (array/T Case) (array/init 64 alias))
+
+; Reversing a grant changes its printed order without filling a gap between positions.
+(fn/private positions [(i i32/T)] (array/T i32/T)
+  (match i
+    (3 (array/literal _ 0 2))
+    (4 (array/literal _ 2 0))
+    (5 (array/literal _ 2 1 0))
+    (_ (array/literal _ i))))
+
+(fn/private indexed [(i i32/T)] Case
+  (let/* [
+    (allowed (positions (i32// i 8)))
+    (index (i32/% (i32// i 2) 4))
+    (deferred (bit i 0))
+    (denied (! (array/any allowed (lambda [slot] (= slot index)))))
+    (grants (array/map allowed (lambda [slot] (text/format "(call (immutable-array/get xs " slot "))"))))
+    (bound (text/format ":effects [" (text/join grants " ") "]"))
+    (items (array/init 4 (lambda [slot] (target (= slot index)))))
+    (call (text/format "(apply (immutable-array/get xs " index "))"))
+    (invoke (text/format "(helper (immutable-array/literal (-> i32/T) " (text/join items " ") "))"))
+    (source (text/format (prelude false)
+      "(fn helper [(xs (immutable-array/T (-> i32/T)))]\n  "
+      (if deferred
+        (text/format "(-> i32/T " bound ") (lambda [] " call ")")
+        (text/format "i32/T " bound " " call))
+      ")\n(fn root [] i32/T " (if deferred (text/format "(apply " invoke ")") invoke) ")"))
+    (replay (text/replace source (text/format " " bound) ""))
+    (diagnostics (if denied
+      (array/literal _ (text/format
+        (if deferred "returned callback exceeds its permitted effects: " "")
+        "cannot verify " bound ": helper -> indirect call"))
+      (array/literal _)))]
+    (new Case source denied replay 1 7 diagnostics)))
+
+; Checks the exact indexed grants used immediately or by a closure returned from the helper.
+(fn indexed-grants [] (array/T Case) (array/init 48 indexed))
