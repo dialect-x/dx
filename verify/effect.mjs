@@ -905,6 +905,7 @@ const remainingCases = new Delivery('remaining-cases', 'verify/pattern.dx')
 const unknownGuards = new Delivery('unknown-guards', 'verify/pattern.dx')
 const negatedGuards = new Delivery('negated-guards', 'verify/pattern.dx')
 const logicalGuards = new Delivery('logical-guards', 'verify/pattern.dx')
+const operandGuards = new Delivery('operand-guards', 'verify/pattern.dx')
 const setupGuards = new Delivery('setup-guards', 'verify/pattern.dx')
 const rejectedGuards = new Delivery('rejected-guards', 'verify/pattern.dx')
 const catchAllGuards = new Delivery('catch-all-guards', 'verify/pattern.dx')
@@ -2843,6 +2844,7 @@ const models = [
     '((Some condition) :when (! (option/value-or (constant-boolean condition) true)) (variant _ Some false))'],
   [setupGuards, 352, '(option/value-or (constant-boolean condition) false)',
     '(option/value-or (constant-boolean condition) true)'],
+  [operandGuards, 320, '((Dynamic) (and command', '((Dynamic) (or (! command)', 'compiler/fold.dx'],
   [logicalGuards, 256, '(bool/!= flag both)\n          (boolean-value flag inverted prior)',
     '(bool/!= flag both)\n          (boolean-value both inverted prior)', 'compiler/body.dx'],
   [negatedGuards, 256, '((AfterSetup value) :when (no-early-exit body) (variant _ Some value))',
@@ -2909,7 +2911,7 @@ if (requested.size && chosen.length !== requested.size) {
 
 // A checker refactor can leave a mutation stale even when all programs still pass.
 const effectFile = 'compiler/effect.dx'
-const originals = new Map([effectFile, 'compiler/demand.dx', 'compiler/body.dx'].map(file => [file, readFileSync(file, 'utf8')]))
+const originals = new Map([effectFile, 'compiler/demand.dx', 'compiler/body.dx', 'compiler/fold.dx'].map(file => [file, readFileSync(file, 'utf8')]))
 const original = originals.get(effectFile)
 const reporting = '(record-finding report work kind (array/literal _ module field))'
 const shapeKey = '(i32/^ mixed (i32/>>> mixed 16))'
@@ -3236,7 +3238,7 @@ try {
     for (const [file, text] of Object.entries(moduleSnapshot(work))) fixtures[basename(file)] = text
   }
   for (const file of inputs.values()) writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, negatedGuards, logicalGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
+  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, negatedGuards, logicalGuards, operandGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   // Recursive checks can run forever and these models only supply static predictions.
   const checkOnly = new Set([callbacks, methods, forwarding, derived, defaults, choices, matches, allowances, delegation])
   const substituted = new Map()

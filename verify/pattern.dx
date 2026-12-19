@@ -467,6 +467,27 @@
       (6 (new Guard {code "(or (and flag false) (do (tick) flag))" state (variant _ Variable) ticks 1}))
       (_ (new Guard {code "(and (do (tick) flag) (! true))" state (variant _ Off) ticks 1})))))))
 
+; Compares reachable operands and skipped host calls before selecting the match arm.
+(fn operand-guards [] (array/T Case)
+  (array/init 320 (lambda [i]
+    (guarded i (match (i32// i 32)
+      (0 (new Guard {code "(and flag (do (read) false) (do (tick) true))"
+        state (variant _ Off) reads 1 when (variant _ OnTrue)}))
+      (1 (new Guard {code "(or flag (do (tick) true) (do (read) false))"
+        state (variant _ On) ticks 1 when (variant _ OnFalse)}))
+      (2 (new Guard {code "(and false (do (read) true))" state (variant _ Off)}))
+      (3 (new Guard {code "(bool/|| (! (let x (tick) false)) (do (read) false))" state (variant _ On) ticks 1}))
+      (4 (new Guard {code "(and (and flag false) (do (read) true))" state (variant _ Off)}))
+      (5 (new Guard {code "(or (do (tick) flag) true (do (read) false))" state (variant _ On) ticks 1}))
+      (6 (new Guard {code "(or (and flag true) (do (read) true))"
+        state (variant _ On) reads 1 when (variant _ OnFalse)}))
+      (7 (new Guard {code "(and (or flag false) (do (tick) false) (do (read) true))"
+        state (variant _ Off) ticks 1 when (variant _ OnTrue)}))
+      (8 (new Guard {code "(bool/&& flag true (do (read) flag))"
+        state (variant _ Variable) reads 1 when (variant _ OnTrue)}))
+      (_ (new Guard {code "(or flag false (do (tick) flag))"
+        state (variant _ Variable) ticks 1 when (variant _ OnFalse)})))))))
+
 ; Counts setup in an accepted guard separately from calls in the chosen arm.
 (fn setup-guards [] (array/T Case)
   (array/init 352 (lambda [i]

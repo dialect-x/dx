@@ -11099,6 +11099,35 @@
       (reject "i32/T (do (choose (variant _ Stop) f) (apply (lambda [] i32/T (f))))"
         "(relay (lambda [] (read)))"))))
 
+(test "short-circuit effects stop after the deciding operand and still check every argument"
+  (let/* [
+    (run (lambda [(expr text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] bool/T) (import/fn tick \"env\" \"tick\" [] bool/T) "
+        "(fn expect [(f (-> bool/T :effects []))] bool/T true) "
+        "(fn root [(flag bool/T)] bool/T :effects [tick] " expr ")") "")))
+    (deny (lambda [(expr text/T)]
+      (match (run expr)
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (run "(and flag false (read))"))
+      (result/is-ok (run "(or true (read))"))
+      (result/is-ok (run "(bool/&& flag (return true) (read))"))
+      (result/is-ok (run "(bool/|| flag (! (let v (tick) false)) (read))"))
+      (result/is-ok (run "(or (and flag false (read)) (or (tick) true) (read))"))
+      (deny "(and flag (read) false)")
+      (deny "(or flag (do (read) true) (read))")
+      (deny "(and flag (return (read)) (tick))")
+      (deny "(or (and flag true) (read))")
+      (deny "(select false (read) true)")
+      (match (run "(and false 42)")
+        ((Err {message "argument 2 of 'and' expects bool/T, got i32/T"}) true)
+        (_ false))
+      (match (run "(or true (expect read))")
+        ((Err {message "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "a decisive short-circuit guard keeps its dynamic prefix and excludes the unreachable callback"
   (let/* [
     (run (lambda [(guard text/T) (yes text/T) (no text/T)]

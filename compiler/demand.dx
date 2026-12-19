@@ -763,6 +763,9 @@
                       (match (get value op)
                         ((Lambda _ _) :when stored stack)
                         (_ (field-step (and (> (array/length checked) 0) (array/get checked i)) value stack))))))))
+              ; Only invocation analysis can skip later operands after checking their types and callback contracts.
+              ((Primitive (:as (:or "and" "or") name) args) :when defer-fields
+                (array/fold (fold/logical-prefix name args) rest (lambda [stack arg] (need arg stack))))
               ; Defer direct lambda bodies but still inspect every other initializer.
               ((Primitive (:or "array/literal" "array/repeat") items) :when (and defer-fields (callback-array (get expr type)))
                 (array/fold items rest (lambda [stack item]
@@ -804,7 +807,7 @@
 ; Pass false for nested to stay within the current return destination.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
 ; Supply helpers to inspect nonescaping helpers separately and identify unread parameters.
-; Only invocation analysis may narrow a match to reachable arms while retaining its subject.
+; Only invocation analysis may narrow match arms or skip unreachable short-circuit operands.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))

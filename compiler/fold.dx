@@ -153,16 +153,26 @@
       (evaluate (new Budget 64) (list/empty) expr))
     (_ (variant _ Unknown))))
 
-; Keep the dynamic prefix and the first operand that prevents further evaluation.
-(fn/private prefix [(args (array/T body/Expr)) (i i32/T) (both bool/T)] (array/T body/Expr)
-  (if (>= (+ i 1) (array/length args)) args
-    (let arg (array/get args i)
-      (if (or (signature/exits (get arg type))
+; Earlier setup can return or trap, but it cannot make an operand after the stop value run.
+; Command builds can also fold pure scalar expressions that need the checked function bodies.
+(fn/private stops [(arg body/Expr) (both bool/T) (command bool/T)] bool/T
+  (or (signature/exits (get arg type))
+    (match (body/boolean-tail arg)
+      ((:or (Immediate flag) (AfterSetup flag)) (bool/!= flag both))
+      ((Dynamic) (and command
         (match (condition arg)
           ((Bool flag) (bool/!= flag both))
-          (_ false)))
-        (array/init (+ i 1) (lambda [index] (array/get args index)))
-        (prefix args (+ i 1) both)))))
+          (_ false)))))))
+
+(fn/private prefix [(args (array/T body/Expr)) (i i32/T) (both bool/T) (command bool/T)] (array/T body/Expr)
+  (if (>= (+ i 1) (array/length args)) args
+    (if (stops (array/get args i) both command)
+      (array/init (+ i 1) (lambda [index] (array/get args index)))
+      (prefix args (+ i 1) both command))))
+
+; Keeps the operands of `and` or `or` through the first one that prevents further evaluation.
+(fn logical-prefix [(name text/T) (args (array/T body/Expr)) (command bool/T :default false)] (array/T body/Expr)
+  (prefix args 0 (text/= name "and") command))
 
 (fn/private known-guard [(arm body/Arm)] bool/T
   (match (get arm guard)
@@ -242,6 +252,6 @@
             ((Bool false) (variant _ Unit))
             (_ op)))
         ((Primitive (:as (:or "and" "or") name) args)
-          (let kept (prefix args 0 (text/= name "and"))
+          (let kept (logical-prefix name args :command true)
             (if (ref/same kept args) op (variant _ Primitive name kept))))
         (_ op)))))

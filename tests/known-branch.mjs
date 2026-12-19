@@ -94,16 +94,25 @@ export async function checkKnownBranches(build) {
   // The host supplies only the reachable prefix, even through a local callback.
   const logical = await build(`(import/fn observe "host" "observe" [i32/T] bool/T)
 (import/fn missing "absent" "missing" [] bool/T)
-(fn first [] bool/T (and (observe 1) false (missing)))
-(fn second [] bool/T (or (observe 2) true (missing)))
-(fn early [] i32/T (if (or (observe 3) (return 7) (missing)) 4 5))
+(fn first [] bool/T :effects [observe] (and (observe 1) false (missing)))
+(fn second [] bool/T :effects [observe] (or (observe 2) true (missing)))
+(fn early [] i32/T :effects [observe] (if (or (observe 3) (return 7) (missing)) 4 5))
 (fn capture [(input bool/T)] bool/T
   (let/* [
     (v (observe 4))
     (f (lambda [(x bool/T)] (and x false v)))]
     (or (f input) (f true))))
 (fn risky [(x i32/T)] bool/T (and (= (i32// 42 x) 1) false (missing)))
-(fn main [] unit/T (while (and false (missing)) (trap)))
+(fn negated [(flag bool/T)] bool/T :effects [observe]
+  (or flag (! (do (observe 5) false)) (missing)))
+(fn nested [(flag bool/T)] bool/T :effects [observe]
+  (and (and flag (do (observe 6) false)) (missing)))
+(fn setup [(x i32/T)] bool/T :effects []
+  (and (let q (i32// 9 x) false) (missing)))
+(fn main [] unit/T :effects [] (while (and false (missing)) (trap)))
+(export "negated" negated)
+(export "nested" nested)
+(export "setup" setup)
 (export "first" first)
 (export "second" second)
 (export "early" early)
@@ -122,7 +131,11 @@ export async function checkKnownBranches(build) {
     assert.equal(api.capture(flag), 0)
     assert.equal(api.risky(42), 0)
     assert.throws(() => api.risky(0), WebAssembly.RuntimeError)
-    assert.deepEqual(log, [1, 2, 3, 4])
+    assert.equal(api.negated(flag), 1)
+    assert.equal(api.nested(flag), 0)
+    assert.equal(api.setup(1), 0)
+    assert.throws(() => api.setup(0), WebAssembly.RuntimeError)
+    assert.deepEqual(log, [1, 2, 3, 4, flag ? 6 : 5])
   }
 
   // Selecting a value still evaluates both operands, even with a literal condition.

@@ -946,6 +946,10 @@ For the direct guard cases compare the inferred import paths on an unbounded rep
 Compare direct calls and early returns with invoking or discarding a selected callback.
 The mutation treats every guard as false and must expose a forbidden call on the true input.
 
+Run `node verify/effect.mjs --model operandGuards --mutate` for 320 programs and 640 executions.
+Compare host calls before and after a decisive operand in `and` and `or`.
+The mutation stops at an unknown operand and misses a call that runs on one input.
+
 Run `node verify/effect.mjs --model logicalGuards --mutate` for 256 programs and 512 executions.
 The second operand of a short-circuit guard can force the guard to accept or reject the arm.
 Compare the two inputs to distinguish calls in that operand from calls in the selected body.

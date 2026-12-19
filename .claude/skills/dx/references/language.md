@@ -2602,6 +2602,11 @@ The command still calls `tick` and omits `read` if it has no other use.
 Negation with `!` or `bool/!` reverses a known guard result.
 For example, `(match flag (_ :when (! (do (tick) false)) 3) (_ (read)))` also needs permission for `tick` alone.
 A return in the setup can bypass the negation.
+The effect checker counts calls in `and` and `or` through the first operand that prevents further evaluation.
+For example, `(and flag (do (tick) false) (read))` needs permission for `tick` alone.
+Every operand still has to satisfy its type and callback contracts.
+The eager `select` checks host calls in both values.
+
 A short-circuit expression can have a known result even when one operand is unknown.
 For example, `(and flag (do (tick) false))` cannot select the arm body, but the guard calls `tick` when `flag` is true.
 A trap or return in an evaluated operand still takes effect.

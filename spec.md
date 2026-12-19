@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Exclude unreachable operands of `and` and `or` from inferred host calls.
-Check the types of every operand and preserve earlier calls, traps and returns.
+Allow structural records to hold immutable references to read-only packed arrays.
+Verify width, nullability, exactness and rejection of mutable layouts through independent modules and Wasm recovery.
 
 ## Bootstrap details
+
+The [effect checker](compiler/demand.dx) and [command optimizer](compiler/fold.dx) share the reachable operands of `and` and `or`.
+The [operand model](verify/pattern.dx) compares effect reports and host calls in 320 guarded programs on both inputs.
 
 The [launcher](tests/launcher.mjs) and [local compiler](tests/local-compiler.mjs) checks run independent operations in separate directories.
 The [worker tests](tests/bootstrap-worker.test.mjs) check that a failed check reports its diagnostic after both copies are idle.
@@ -4064,7 +4067,9 @@ For example, when `result/and-then` fixes the error type to `text/T`, the checke
 After the error value is corrected, the checker can ask for the missing success type.
 
 The standalone compiler resolves `bool/&&` and `bool/||` through aliases of `std/bool`.
-Each operand is checked even when short-circuit evaluation skips it.
+Each operand must satisfy its type and callback contracts even when short-circuit evaluation skips it.
+The effect checker excludes calls after a known `false` in `and`, a known `true` in `or` or an unconditional exit.
+For example, `(and flag (do (tick) false) (read))` counts `tick` but cannot call `read`.
 When emitting a command, the compiler stops after the first decisive constant or unconditional exit in `and` or `or`.
 Earlier operands can still call the host, trap or exit.
 The same analysis removes unreachable imports and closure captures in a discarded branch.

@@ -1410,7 +1410,9 @@ A known final value can follow calls or an early exit.
 Test both the effect report and a command with no implementation for the unreachable import.
 
 When pruning branches, use the same decision in `fold/control` for local reads, direct lambda captures and emission.
-Keep pre-optimization checks on the full expression.
+For short-circuit operations, use `fold/logical-prefix` in both invocation analysis and command emission.
+Keep type checking and callback obligations on the full expression.
+Test a skipped call alongside the same call before the decisive operand and in an eager `select`.
 Compare a command with its minimal equivalent and run a dynamic prefix with a host callback and a trapping operand.
 Run `node tests/command-exports.mjs --compiler FILE.wasm known-branches aggregates errors` and `tests/commands.sh command-exports` after changing shared branch or aggregate fixtures.
 Keep runtime assertions on both paths and scope exact instruction or byte comparisons to the compiler that promises that layout.
