@@ -3935,8 +3935,9 @@ function* transformRows({type, inferred = type, initial, change, extract, result
 
 // Keep the model selector used by the verifier and the corresponding dX export together.
 class Delivery {
-  constructor(entry) {
+  constructor(entry, module = 'verify/delivery.dx') {
     this.entry = entry
+    this.module = module
     this.name = entry.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
   }
 }
@@ -3944,10 +3945,11 @@ class Delivery {
 // Generate the selected cases once so a mutant cannot change its own inputs.
 function prepareDeliveries(command) {
   const selected = [...inputs.keys()].filter(source => source instanceof Delivery)
-  if (!selected.length) return
-  const api = new WebAssembly.Instance(toolModule(command, 'verify/delivery.dx', undefined, workerHeap)).exports
-  const {readText} = transfer(api)
-  for (const model of selected) model.cases = JSON.parse(readText(api.encode(api[model.entry]())))
+  for (const [module, models] of Map.groupBy(selected, model => model.module)) {
+    const api = new WebAssembly.Instance(toolModule(command, module, undefined, workerHeap)).exports
+    const {readText} = transfer(api)
+    for (const model of models) model.cases = JSON.parse(readText(api.encode(api[model.entry]())))
+  }
 }
 
 // These delivery models also participate in row substitution checks.
@@ -3957,94 +3959,9 @@ const namedInputs = new Delivery('named-inputs')
 const ignoredInputs = new Delivery('ignored-inputs')
 const directChoices = new Delivery('direct-choices')
 const helperChoices = new Delivery('helper-choices')
-
-// Compare extraction and aliasing against two independent inline applications.
-function* localRows() {
-  for (const readAt of ['', 'first', 'second']) for (const uses of [1, 2]) {
-    const helper = `(lambda [(f (-> i32/T))] ${uses === 1 ? '(f)' : '(+ (f) (f))'})`
-    const call = (left, right) => `(+ (first ${left}) (second ${right}))`
-    for (const eager of [false, true]) for (const allow of [false, true]) {
-      const init = eager ? `(do (read) ${helper})` : helper
-      const bound = allow ? ' :effects [read]' : ' :effects []'
-      const path = eager ? ['root', 'read'] : readAt ? ['root', readAt, 'read'] : null
-      const count = readAt ? uses : 0
-      for (const body of [
-        eager ? `(do (read) ${call(helper, helper)})` : call(helper, helper),
-        `(let h ${init} ${call('h', 'h')})`,
-        `(let h ${init} (let g h ${call('h', 'g')}))`,
-        `(let h ${init} (let g h (let h g ${call('g', 'h')})))`,
-      ]) {
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 0)
-(fn/private first [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${readAt === 'first' ? 'read' : 'local'}))
-(fn/private second [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${readAt === 'second' ? 'read' : 'local'}))
-(fn root [] i32/T${bound} ${body})`
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        yield {text, path, unbounded, expected, replay: expected ? unbounded : text,
-          calls: count + Number(eager), result: 7 * count}
-      }
-    }
-  }
-}
-
-// Invoke one captured closure twice with independently chosen callback sources.
-function* lambdaRows() {
-  for (const reads of [false, true]) for (const fixed of [false, true]) {
-    for (const x of ['f', 'local', 'tick']) for (const y of ['f', 'local', 'tick']) {
-      for (const capture of [false, true]) {
-        const terms = [x, y].map(name => capture ? `(h ${name})` : `(${name})`)
-        const contract = ` :effects [${fixed ? 'tick ' : ''}(row 0)]`
-        const use = `(use (lambda [f] (+ ${terms.join(' ')})))`
-        const root = capture ? `(let h (lambda [(x (-> i32/T))] (x)) ${use})` : use
-        const calls = reads ? [x, y].filter(name => name === 'f').length : 0
-        const ticks = [x, y].filter(name => name === 'tick').length
-        const expected = ticks > 0 && !fixed
-        const bound = capture ? '' : ` :effects [${[reads && 'read', fixed && 'tick'].filter(Boolean).join(' ')}]`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn/private use [(k (-> (-> i32/T) i32/T${contract}))] i32/T (k ${reads ? 'read' : 'local'}))
-(fn root [] i32/T${bound} ${root})`
-        yield {text, expected, denied: ['tick'],
-          replay: expected ? text.replace(contract, '').replace(bound, '') : text,
-          runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
-      }
-    }
-  }
-}
-
-// The receiver must budget for the whole contract even if this helper ignores its input.
-function* helperRows() {
-  for (const fixed of [false, true]) for (const ticks of [0, 1]) {
-    for (const uses of [0, 1, 2]) for (const reads of [false, true]) for (const alias of [false, true]) {
-      const callback = reads ? 'read' : 'local'
-      const contract = ` :effects [${fixed ? 'tick ' : ''}(row 0)]`
-      const body = ['0', '(f)', '(+ (f) (f))'][uses]
-      const call = alias ? `(let h k (h ${callback}))` : `(k ${callback})`
-      for (const omit of reads && (!ticks || fixed) ? [false, true] : [false]) {
-        const bound = ` :effects [${[fixed && 'tick', reads && !omit && 'read'].filter(Boolean).join(' ')}]`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn helper [(f (-> i32/T))] i32/T (+ ${body} ${ticks ? '(tick)' : '0'}))
-(fn/private use [(k (-> (-> i32/T) i32/T${contract}))] i32/T${bound} ${call})
-(fn root [] i32/T (use helper))`
-        const expected = omit || (ticks === 1 && !fixed)
-        const calls = reads ? uses : 0
-        const example = {text, expected, denied: [omit ? 'read' : 'tick'],
-          replay: expected ? text.replace(contract, '').replace(bound, '') : text,
-          runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
-        yield example
-        const named = text.replace('(k (-> (-> i32/T)', '(k (-> (-> i32/T :effects [(row E)])').replace('(row 0)', '(row E)')
-        yield {...example, text: named, replay: expected ? example.replay : named, sameAsPrevious: true}
-        const alias = `(type/alias (Helper A) (-> (-> A :effects [(row E)]) A :effects [${fixed ? 'tick ' : ''}(row E)]))`
-        const shared = text.replace(`(k (-> (-> i32/T) i32/T${contract}))`, '(k (Helper i32/T))') + '\n' + alias
-        yield {...example, text: shared, replay: expected ? example.replay : shared, sameAsPrevious: true}
-      }
-    }
-  }
-}
+const localRows = new Delivery('local-rows')
+const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
+const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 
 // Identify free slots independently of both the callee order and the concrete root.
 function* openRows() {

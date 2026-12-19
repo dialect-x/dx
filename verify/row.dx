@@ -1,0 +1,113 @@
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Predicts the two import counts and result of a nullary root.
+(struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Pairs a callback contract with a runnable program and its expected denial.
+; Omits the path field because these cases check bounds without requesting an effect report.
+; The verifier uses sameAsPrevious to compare Wasm across equivalent contract spellings.
+(struct Case [(text text/T) (expected bool/T) (denied (array/T text/T)) (replay text/T)
+  (runs (array/T Run)) (sameAsPrevious bool/T)] :derive [json/Encode])
+
+; Encodes the selected models once before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(fn/private bit [(n i32/T) (place i32/T)] bool/T
+  (!= (i32/& n (i32/<< 1 place)) 0))
+
+(fn/private prelude [] text/T
+  (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+    "(fn local [] i32/T 0)\n"))
+
+(fn/private bound [(first text/T) (second text/T)] text/T
+  (text/format " :effects [" first (if (or (text/= first "") (text/= second "")) "" " ") second "]"))
+
+(fn/private contract [(type text/T) (fixed bool/T) (named bool/T)] text/T
+  (text/format "(-> (-> " type (if named " :effects [(row E)]" "") ") " type
+    " :effects [" (if fixed "tick " "") (if named "(row E)" "(row 0)") "])"))
+
+(fn/private program [(render (-> text/T text/T text/T)) (fixed bool/T) (limit text/T)
+  (rejected bool/T) (denied text/T) (calls i32/T) (ticks i32/T)] Case
+  (let/* [
+    (source (render (contract "i32/T" fixed false) limit))
+    (replay (if rejected (render "(-> (-> i32/T) i32/T)" "") source))
+    (run (new Run calls ticks (+ (* 7 calls) (* 11 ticks))))]
+    (new Case source rejected (array/literal _ denied) replay (array/literal _ run) false)))
+
+(fn/private uses [(left text/T) (right text/T) (name text/T)] i32/T
+  (+ (if (text/= left name) 1 0) (if (text/= right name) 1 0)))
+
+(fn/private lambda-row [(names (array/T text/T)) (n i32/T)] Case
+  (let/* [
+    (group (i32// n 18))
+    (reads (bit group 1))
+    (fixed (bit group 0))
+    (left (array/get names (i32/% (i32// n 6) 3)))
+    (right (array/get names (i32/% (i32/>>> n 1) 3)))
+    (capture (bit n 0))
+    (call (lambda [(name text/T)] (text/format (if capture "(h " "(") name ")")))
+    (use (text/format "(use (lambda [f] (+ " (call left) " " (call right) ")))"))
+    (root (if capture (text/format "(let h (lambda [(x (-> i32/T))] (x)) " use ")") use))
+    (limit (if capture "" (bound (if reads "read" "") (if fixed "tick" ""))))
+    (render (lambda [(type text/T) (grant text/T)]
+      (text/format (prelude)
+        "(fn/private use [(k " type ")] i32/T (k " (if reads "read" "local") "))\n"
+        "(fn root [] i32/T" grant " " root ")")))
+    (calls (if reads (uses left right "f") 0))
+    (ticks (uses left right "tick"))]
+    (program render fixed limit (and (> ticks 0) (! fixed)) "tick" calls ticks)))
+
+; Invokes two independently chosen callbacks directly or through one captured helper.
+(fn lambda-rows [] (array/T Case)
+  (let names (array/literal text/T "f" "local" "tick")
+    (array/init 72 (lambda [i] (lambda-row names i)))))
+
+; Rejected variants replay the same unbounded program as the numeric row.
+(fn/private alternative [(example Case) (source text/T)] Case
+  (with example {text source sameAsPrevious true replay (if (get example expected) (get example replay) source)}))
+
+(fn/private helper-group [(fixed bool/T) (tick bool/T) (count i32/T) (reads bool/T)
+  (alias bool/T) (omit bool/T)] (iter/T Case)
+  (let/* [
+    (callback (if reads "read" "local"))
+    (call (if alias (text/format "(let h k (h " callback "))") (text/format "(k " callback ")")))
+    (body (match count (0 "0") (1 "(f)") (_ "(+ (f) (f))")))
+    (limit (bound (if fixed "tick" "") (if (and reads (! omit)) "read" "")))
+    (render (lambda [(type text/T) (grant text/T)]
+      (text/format (prelude)
+        "(fn helper [(f (-> i32/T))] i32/T (+ " body " " (if tick "(tick)" "0") "))\n"
+        "(fn/private use [(k " type ")] i32/T" grant " " call ")\n"
+        "(fn root [] i32/T (use helper))")))
+    (numeric (program render fixed limit (or omit (and tick (! fixed))) (if omit "read" "tick")
+      (if reads count 0) (if tick 1 0)))
+    (named (render (contract "i32/T" fixed true) limit))
+    (shared (text/format (render "(Helper i32/T)" limit) "\n(type/alias (Helper A) " (contract "A" fixed true) ")"))]
+    (iter/of-array (array/literal _ numeric (alternative numeric named) (alternative numeric shared)))))
+
+; Compares numeric rows, named rows and generic aliases under the same callback contract.
+(fn helper-rows [] (array/T Case)
+  (array/of-iter (iter/flat-map (iter/range 0 48) (lambda [i]
+    (let/* [
+      (group (i32// i 12))
+      (fixed (bit group 1))
+      (tick (bit group 0))
+      (count (i32/% (i32/>>> i 2) 3))
+      (reads (bit i 1))
+      (alias (bit i 0))
+      ; Omit a required read only when the helper itself has permission for its ticks.
+      (limits (if (and reads (or (! tick) fixed)) 2 1))]
+      (iter/flat-map (iter/range 0 limits) (lambda [omit]
+        (helper-group fixed tick count reads alias (= omit 1)))))))))

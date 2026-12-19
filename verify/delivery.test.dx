@@ -234,3 +234,25 @@
 
 (test "condition setup always runs and only select evaluates an unchosen arm"
   (grants (delivery/helper-choices) 72 30 selected))
+
+(fn/private local-application [(item delivery/Case)] bool/T
+  (match item
+    ({text source input 0 runs (:array {input 0 calls calls result result})}
+      (let/* [
+        (setup (text/contains source "(do (read) "))
+        (reading (text/contains source "(k read)"))
+        (first (text/contains source "(k read))\n(fn/private second"))
+        (count (if reading (if (text/contains source "(+ (f) (f))") 2 1) 0))]
+        (and
+          (= calls (+ count (if setup 1 0)))
+          (= result (* 7 count))
+          (match (get item path)
+            ((None) (= calls 0))
+            ((Some (:array "root" "read")) setup)
+            ((Some (:array "root" name "read"))
+              (and (! setup) reading (text/= name (if first "first" "second"))))
+            (_ false)))))
+    (_ false)))
+
+(test "a shared initializer reads once and takes precedence over both receiver paths"
+  (grants (delivery/local-rows) 96 40 local-application))

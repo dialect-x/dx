@@ -1,0 +1,65 @@
+(import row)
+(import std/array)
+(import std/iter)
+(import std/set)
+(import std/text)
+
+(fn/private programs [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
+      (array/all cases (lambda [item]
+        (match item
+          ({text source replay replay runs (:array {calls calls ticks ticks result result})}
+            (and
+              (set/insert seen source)
+              (= result (+ (* 7 calls) (* 11 ticks)))
+              (if (get item expected) (! (text/contains replay ":effects")) (text/= source replay))))
+          (_ false)))))))
+
+(test "the captured helper must check tick even when the same closure also calls a local function"
+  (let cases (row/lambda-rows)
+    (and
+      (programs cases 72 20)
+      (array/all cases (lambda [item] (! (get item sameAsPrevious))))
+      (array/any cases (lambda [item]
+        (match item
+          ({text source expected true denied (:array "tick") runs (:array {calls 0 ticks 1 result 11})}
+            (and (text/contains source "(k local)") (text/contains source "(+ (h tick) (h f))")))
+          (_ false)))))))
+
+(test "each helper contract compares three spellings and replays the same rejected witness"
+  (let cases (row/helper-rows)
+    (and
+      (programs cases 198 90)
+      (iter/all (iter/range 0 66) (lambda [i]
+        (let/* [
+          (start (* i 3))
+          (numeric (array/get cases start))
+          (named (array/get cases (+ start 1)))
+          (alias (array/get cases (+ start 2)))]
+          (and
+            (text/contains (get numeric text) "(row 0)")
+            (text/contains (get named text) "(-> i32/T :effects [(row E)])")
+            (text/contains (get alias text) "(k (Helper i32/T))")
+            (! (get numeric sameAsPrevious))
+            (get named sameAsPrevious)
+            (get alias sameAsPrevious)
+            (or (! (get numeric expected))
+              (and (text/= (get numeric replay) (get named replay))
+                (text/= (get numeric replay) (get alias replay)))))))))))
+
+; A permitted tick does not witness an omitted read even when it is the only call.
+(test "the receiver can owe read for an ignored argument while the helper executes an allowed tick"
+  (let/* [
+    (ignored (array/filter (row/helper-rows) (lambda [item]
+      (match item
+        ({expected true denied (:array "read") runs (:array {calls 0})} true)
+        (_ false)))))
+    (ticking (array/filter ignored (lambda [item]
+      (match item
+        ({text source runs (:array {ticks 1 result 11})}
+          (and (text/contains source "(+ 0 (tick))") (text/contains source "i32/T :effects [tick] ")))
+        (_ false)))))]
+    (and (= (array/length ignored) 18) (= (array/length ticking) 6))))

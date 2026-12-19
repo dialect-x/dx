@@ -693,10 +693,10 @@
 
 ; The effect query always drops the bound while runtime checks retain every accepted bound.
 (fn/private bounded [(source text/T) (allow bool/T) (reached bool/T) (runs (array/T Run))
-  (through bool/T :default false) (input i32/T :default 1)] Case
+  (through bool/T :default false) (receiver text/T :default "use") (input i32/T :default 1)] Case
   (let/* [
     (path (if (! reached) (variant (option/T (array/T text/T)) None)
-      (variant _ Some (if through (array/literal _ "root" "use" "read") (array/literal _ "root" "read")))))
+      (variant _ Some (if through (array/literal _ "root" receiver "read") (array/literal _ "root" "read")))))
     (expected (and reached (! allow)))
     (unbounded (text/replace source (permission allow) ""))]
     (new Case source expected false path input runs
@@ -950,3 +950,33 @@
 (fn helper-choices [] (array/T Case)
   (let kinds (array/literal Selection (variant _ Lazy) (variant _ Eager) (variant _ Guarded))
     (array/init 72 (lambda [i] (helper-case (array/get kinds (i32// i 24)) i)))))
+
+(fn/private local-row [(i i32/T)] Case
+  (let/* [
+    (reader (match (i32/>>> i 5) (1 "first") (2 "second") (_ "")))
+    (twice (bit i 4))
+    (setup (bit i 3))
+    (allow (bit i 2))
+    (helper (text/format "(lambda [(f (-> i32/T))] " (if twice "(+ (f) (f))" "(f)") ")"))
+    (init (argument setup helper))
+    (call (lambda [(x text/T) (y text/T)] (text/format "(+ (first " x ") (second " y "))")))
+    (body (match (i32/& i 3)
+      (0 (argument setup (call helper helper)))
+      (1 (text/format "(let h " init " " (call "h" "h") ")"))
+      (2 (text/format "(let h " init " (let g h " (call "h" "g") "))"))
+      (_ (text/format "(let h " init " (let g h (let h g " (call "g" "h") ")))"))))
+    (use (lambda [(name text/T)] (text/format
+      "(fn/private " name " [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k "
+      (target (text/= name reader)) "))\n")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 0)\n"
+      (use "first") (use "second")
+      "(fn root [] i32/T" (permission allow) " " body ")"))
+    (uses (if (text/= reader "") 0 (if twice 2 1)))
+    (calls (+ uses (if setup 1 0)))]
+    (bounded source allow (> calls 0) (array/literal _ (new Run 0 calls (* 7 uses)))
+      :through (! setup) :receiver reader :input 0)))
+
+; Compares two independent applications with a shared helper, an alias and a shadowed binding.
+(fn local-rows [] (array/T Case) (array/init 96 local-row))

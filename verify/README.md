@@ -323,10 +323,12 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
-The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `helperChoices`.
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `localRows`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
-Run `./dx test verify/delivery.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
-The verifier loads this module only for selected delivery models and shares the same cases across the original and mutated compilers.
+The [dX row models](row.dx) generate `lambdaRows` and `helperRows` with separate counts for `read` and `tick`.
+They omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.
 The predicate of an `if`, a match guard or a selected payload compares two integers.
@@ -439,7 +441,8 @@ Each group compares a numeric row, an inline named row and a generic contract al
 Half the combinations include a fixed host import.
 The receiver invokes the helper directly or through a local alias with a local or reading callback.
 The helper invokes that callback zero, one or two times and can also call `tick`.
-The receiver must cover the callback even when the supplied helper ignores it.
+In 18 rejected programs the receiver omits `read` even though the helper ignores its callback.
+Twelve of those make no host calls and six execute only a permitted `tick`.
 The helper must have permission for its own `tick` independently of the callback.
 For rejected programs the replay removes the two bounds and checks the return value and both import counts.
 Skipping the proof of the supplied helper must let a forbidden `tick` execute.
