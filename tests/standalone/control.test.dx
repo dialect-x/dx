@@ -36,6 +36,22 @@
         (trap)))
     (= (global/get visits) 4)))
 
+(test "an unconditional loop can continue from a pattern loop and break on its final read"
+  (do
+    (global/set visits 0)
+    (while :outer :frequency 255 true
+      (do
+        (while/let true (step) (continue :outer))
+        (break :outer)
+        (trap)))
+    (= (global/get visits) 4)))
+
+(test "a condition ending in true still evaluates its effects"
+  (do
+    (global/set visits 0)
+    (while (do (step) true) (break))
+    (= (global/get visits) 1)))
+
 (fn/private (pick A) [(first A) (second A)] A first)
 
 (fn/private early [] bool/T

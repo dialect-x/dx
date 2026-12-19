@@ -3347,6 +3347,16 @@ function checkConditionalFrequencies(compile, {assemble, recover, recoverAll}) {
 }
 
 function checkLoopFrequencies(compile, {assemble, recoverAll}) {
+  const unconditional = compile('(fn run [] i32/T (do (while :frequency 47 true (break)) 7))')
+  const first = compile(recoverAll(unconditional))
+  assert.deepEqual(compile(recoverAll(first)), first)
+  for (const input of [unconditional, first]) {
+    const wat = execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'})
+    assert.doesNotMatch(wat, /\bbr_if\b/)
+    assert.deepEqual(instructionFrequencies(input), [[3, 47]])
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(input)).exports.run(), 7)
+  }
+
   // The first hint points to the loop and the second points into its block type.
   const countdown = assemble(String.raw`(module
     (func (export "run") (param i32) (result i32)

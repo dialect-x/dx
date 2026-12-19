@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Omit the redundant condition branch for literal `while true` loops.
-Preserve both labels, frequency hints, condition effects and exits on repeated Wasm recovery.
+Separate checked declaration types from the passes that build them.
+Measure how many functions the compiler rechecks after a header edit and compare editor replies with a clean build.
 
 ## Bootstrap details
+
+[Unconditional loops](compiler/emit.dx) omit the test for a literal `true` while keeping the break and continue targets.
+The [Wasm interface tests](tests/wasm-sections.mjs) check that the loop frequency survives recovery and that a second recovery produces the same bytes.
 
 The [checker](compiler/body.dx) reuses its binding work list for block and exception initializers.
 The [emitter](compiler/emit.dx) releases dispatch frames before compiling nested control flow.

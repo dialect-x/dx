@@ -155,6 +155,9 @@ Keep a nested handler in the initializer and use the binding afterward so that a
 When scheduling an inner condition in `branch-steps`, preserve scalar folding before adding the outer `Open` frame.
 An unreachable import in a constant condition catches accidental changes to command dependencies.
 An extra conversion between `bool/T` and Wasm i32 can grow the module on every pass while preserving its results.
+For loops, keep the exit block and restart label even when a literal `true` eliminates the condition check.
+A recovered loop uses `while true`, so emitting a branch on the literal would add another conditional on every pass.
+Check the loop frequency and compare two recoveries with `tests/run-wasm.sh wasm-interface`.
 Use different field types and arities for a match subject and its arm result to catch accidental reuse of the subject layout.
 Inspect the native entry separately from the ordinary function.
 When an adapter starts emitting a user body, check that its generated preamble stays unmapped and the first user instruction maps to the body.
