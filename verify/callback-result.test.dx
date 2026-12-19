@@ -172,3 +172,46 @@
           ({input 1 expected true path (Some (:array "root" "read"))
             runs (:array {input 0 calls 0 result 3} {input 1 calls 1 result 7})} true)
           (_ false)))))))
+
+(fn/private matched [(item sample/Case)] bool/T
+  (let/* [
+    (code (text/replace (text/replace (get item text) "(ref/func read)" "read") "(ref/func local)" "local"))
+    (left (text/contains code "(new Pair read local) (new Pair local read)"))
+    (fallback (or (text/contains code "(_ read)") (text/contains code "(_ (new Hook read))")))
+    (a (text/contains code "(variant Action A "))
+    (b (text/contains code "(variant Action B "))
+    (yes (if a left (if b (! left) fallback)))
+    (no (if (text/contains code "(variant Action Skip)") fallback (if b (! left) left)))]
+    (match (get item runs)
+      ((:array first second)
+        (and (= (get item input) (if yes 1 0))
+          (outcome first 0 (if no 7 3))
+          (outcome second 1 (if yes 7 3))))
+      (_ false))))
+
+(test "a matched argument selects the first pair for A and the second for B"
+  (let cases (sample/matched-inputs)
+    (and (matrix cases 160 112 0)
+      (array/all cases matched)
+      (= (array/length (array/filter cases (lambda [item]
+        (text/contains (get item text) "(visit (variant Action Skip)")))) 16))))
+
+(test "B and Skip disagree in both directions for each callback kind, wrapper and binding"
+  (let/* [
+    (cases (array/filter (sample/matched-inputs) (lambda [item]
+      (text/contains (get item text) "(visit (if flag (variant Action B "))))
+    (seen ((set/create text/T)))]
+    (and (= (array/length cases) 16)
+      (array/all cases (lambda [item]
+        (let/* [
+          (code (get item text))
+          (kind (if (text/contains code "(FnRef i32/T)") "native" "closure"))
+          (result (if (text/contains code "(get value run)") "hook" "bare"))
+          (binding (if (text/contains code "(choose (lambda ") "saved" "inline"))]
+          (and
+            (set/insert seen (text/format kind result binding (get item input)))
+            (text/contains code "(variant Action Skip)")
+            (match item
+              ({input 0 runs (:array {calls 1 result 7} {calls 0 result 3})} true)
+              ({input 1 runs (:array {calls 0 result 3} {calls 1 result 7})} true)
+              (_ false)))))))))

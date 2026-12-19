@@ -1,4 +1,5 @@
 (import std/array)
+(import std/bool)
 (import std/json)
 (import std/option)
 (import std/text)
@@ -299,3 +300,48 @@
 ; Distinguishes immediate reads by a returned helper from later calls through its result.
 (fn helper-results [] (array/T Case)
   (array/init 70 (lambda [i] (if (< i 6) (returned-helper i) (helper-result (- i 6))))))
+
+(struct/private Branch [(source text/T) (host bool/T)])
+
+(fn/private pair [(native bool/T) (first bool/T)] text/T
+  (text/format "(new Pair " (target native first) " " (target native (! first)) ")"))
+
+(fn/private matched-input [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 5))
+    (native (bit group 4))
+    (wrapped (bit group 3))
+    (first (bit group 2))
+    (fallback (bit group 1))
+    (saved (bit group 0))
+    (slot (i32/% i 5))
+    (type (arrow native))
+    (payload (text/format (pair native first) " " (pair native (! first))))
+    (a (new Branch (text/format "(variant Action A " payload ")") first))
+    (b (new Branch (text/format "(variant Action B " payload ")") (! first)))
+    (skip (new Branch "(variant Action Skip)" fallback))
+    ; The constant Skip ignores field order, so use one order to contrast B with the fallback.
+    (yes (match slot (0 b) (2 (if (bool/= first fallback) b skip)) (_ a)))
+    (no (match slot ((:or 0 4) b) (1 a) (_ skip)))
+    (subject (if (ref/same yes no) (get yes source)
+      (text/format "(if flag " (get yes source) " " (get no source) ")")))
+    (result (lambda [(value text/T)] (if wrapped (text/format "(new Hook " value ")") value)))
+    (choose (text/format "(lambda [(x Action)]\n"
+      "      (match x\n"
+      "        ((A {left run} _) " (result "run") ")\n"
+      "        ((B _ p) " (result "(get p left)") ")\n"
+      "        (_ " (result (target native fallback)) ")))"))
+    (source (text/format (prelude)
+      "(struct Pair [(left " type ") (right " type ")])\n"
+      "(enum Action (A Pair Pair) (B Pair Pair) (Skip))\n"
+      "(struct Hook [(run " type ")])\n"
+      "(fn (visit A B) [(x A) (k (-> A B))] B (k x))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (let/* [\n    " (if saved (text/format "(choose " choose ")\n    ") "")
+      "(value (visit " subject " " (if saved "choose" choose) "))]\n"
+      "    (apply " (if wrapped "(get value run)" "value") ")))"))
+    (runs (array/literal _ (invoke 0 (get no host)) (invoke 1 (get yes host))))]
+    (predict source runs (if (get yes host) 1 0))))
+
+; Checks which callback survives matching two enum payloads with identical field types or a fallback.
+(fn matched-inputs [] (array/T Case) (array/init 160 matched-input))

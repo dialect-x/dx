@@ -339,6 +339,7 @@ Half of these repaired programs make no host calls.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.
+It also generates 160 distinct `matchedInputs` programs that select callbacks from enum arguments.
 The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forwardedErrors`, `libraryMappers`, `savedMappers` and `savedPropagation`.
 Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
 An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
@@ -491,6 +492,9 @@ An update to the mutable left field leaves the target of the right field intact.
 Run `node verify/effect.mjs --model matchedInputs --mutate` for 160 programs matching enum arguments in inline and saved lambdas.
 Each program runs both values of a boolean flag and returns a callback directly or inside a record.
 Two cases carry identical payload types but select different slots.
+A constant `Skip` ignores the order of the fields.
+The model uses it once per fallback and varies the flag between `B` and `Skip` in 16 programs with opposite targets.
+Eight reach the host on the false branch and eight on the true branch.
 The mutation ignores the case identity and permits a reachable import.
 
 Run `node verify/effect.mjs --model projectedInputs --mutate` for 48 programs selecting immutable and mutable paths inside a lambda.

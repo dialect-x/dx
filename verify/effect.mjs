@@ -3774,6 +3774,7 @@ const caseResults = new Delivery('case-results', 'verify/callback-result.dx')
 const inlineFactories = new Delivery('inline-factories', 'verify/callback-result.dx')
 const factoryInputs = new Delivery('factory-inputs', 'verify/callback-result.dx')
 const helperResults = new Delivery('helper-results', 'verify/callback-result.dx')
+const matchedInputs = new Delivery('matched-inputs', 'verify/callback-result.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
@@ -3939,45 +3940,6 @@ function* propagatedResults() {
         }))
         yield {text, replay: text.replace(' :effects [tick]', ''), expected: runs[1].calls > 0,
           runs, queries, input: 1, slot: invoke ? 'direct' : 'relay'}
-      }
-    }
-  }
-}
-
-// Both cases carry the same payload types but select different slots.
-function* matchedInputs() {
-  for (const native of [false, true]) for (const wrapped of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const result = name => wrapped ? `(new Hook ${name})` : name
-    for (const first of [false, true]) for (const fallback of [false, true]) {
-      const pair = read => `(new Pair ${ref(read ? 'read' : 'local')} ${ref(read ? 'local' : 'read')})`
-      const payload = `${pair(first)} ${pair(!first)}`
-      const a = `(variant Action A ${payload})`
-      const b = `(variant Action B ${payload})`
-      for (const saved of [false, true]) for (const [subject, yes, no] of [
-        [b, !first, !first], [a, first, first], ['(variant Action Skip)', fallback, fallback],
-        [`(if flag ${a} (variant Action Skip))`, first, fallback],
-        [`(if flag ${a} ${b})`, first, !first]
-      ]) {
-        const choose = `(lambda [(x Action)]
-      (match x
-        ((A {left run} _) ${result('run')})
-        ((B _ p) ${result('(get p left)')})
-        (_ ${result(ref(fallback ? 'read' : 'local'))})))`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(struct Pair [(left ${type}) (right ${type})])
-(enum Action (A Pair Pair) (B Pair Pair) (Skip))
-(struct Hook [(run ${type})])
-(fn (visit A B) [(x A) (k (-> A B))] B (k x))
-(fn root [(flag bool/T)] i32/T :effects []
-  (let/* [
-    ${saved ? `(choose ${choose})\n    ` : ''}(value (visit ${subject} ${saved ? 'choose' : choose}))]
-    (apply ${wrapped ? '(get value run)' : 'value'})))`
-        const expected = yes || no
-        const runs = [no, yes].map((calls, input) => ({input, calls: Number(calls), result: calls ? 7 : 3}))
-        yield {text, expected, path: expected ? ['root', 'read'] : null, input: Number(yes), runs}
       }
     }
   }
