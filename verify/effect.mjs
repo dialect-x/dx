@@ -135,6 +135,8 @@ const optionalProducers = new Delivery('optional-producers', 'verify/producer.dx
 const pairedProducers = new Delivery('paired-producers', 'verify/result-producer.dx')
 const optionalCaseProducers = new Delivery('optional-case-producers', 'verify/result-producer.dx')
 const resultProducers = new Delivery('result-producers', 'verify/result-producer.dx')
+const payloadResults = new Delivery('payload-results', 'verify/factory-payload.dx')
+const optionalResults = new Delivery('optional-results', 'verify/factory-payload.dx')
 const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
 const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
@@ -1011,107 +1013,6 @@ function* errorExits(style) {
         })
         const queries = [['5 5', `(-> (option/T i32/T) ${marked} (result/T i32/T ${marked}) :effects [${setup ? 'tick' : ''}])`]]
         yield {text, replay: text.replace(' :effects [tick]', ''), runs, queries, slot: mode, input: 0, expected: !!runs[0].calls}
-      }
-    }
-  }
-}
-
-// One case carries the callback and only the opposite case runs setup.
-function* payloadResults() {
-  yield* resultFactories('Err', 'Ok')
-  yield* resultFactories('Ok', 'Err')
-}
-
-function* resultFactories(tag, other) {
-  const result = type => tag === 'Ok' ? `(result/T ${type} i32/T)` : `(result/T i32/T ${type})`
-  for (const [kind, callback] of [
-    ['->', `(variant _ ${tag} (lambda [] (f)))`],
-    ['->', `(let h (lambda [] (f)) (variant _ ${tag} h))`],
-    ['FnRef', `(variant _ ${tag} f)`],
-  ]) {
-    const type = `(${kind} i32/T)`
-    const marked = `(${kind} i32/T :effects [(row 1)])`
-    const argument = name => kind === '->' ? name : `(ref/func ${name})`
-    const match = name => `(match ${name} ((${tag} h) (apply h)) ((${other} n) n))`
-    for (const early of [false, true]) for (const onTrue of [false, true]) for (const setup of [false, true]) {
-      const data = `(variant _ ${other} ${setup ? '(tick)' : '5'})`
-      const yes = onTrue ? callback : data
-      const body = `(if flag ${early ? `(return ${yes})` : yes} ${onTrue ? data : callback})`
-      for (const target of ['local', 'read']) for (const mode of ['discard', 'match', 'invoke']) {
-        const use = mode === 'discard' ? '0' : mode === 'invoke' ? '(invoke value)' : match('value')
-        const text = `(import std/result)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [(flag bool/T) (f ${type})] ${result(type)} ${body})
-(fn invoke [(v ${result(type)})] i32/T ${match('v')})
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (let/* [
-    (via make)
-    (_ (via flag ${argument('read')}))
-    (value (via flag ${argument(target)}))]
-    ${use}))`
-        const runs = [0, 1].map(input => {
-          const selected = Boolean(input) === onTrue
-          const calls = Number(selected && mode !== 'discard' && target === 'read')
-          const ticks = setup && !selected ? 2 : 0
-          const result = mode === 'discard' ? 0 : selected ? 3 + 4 * calls : setup ? 11 : 5
-          return {input, calls, ticks, result}
-        })
-        const queries = [['5 5', `(-> bool/T ${marked} ${result(marked)} :effects [${setup ? 'tick' : ''}])`]]
-        yield {text, replay: text.replace(' :effects [tick]', ''), expected: runs.some(run => run.calls > 0),
-          runs, queries, input: Number(onTrue), slot: mode}
-      }
-    }
-  }
-}
-
-// The inner callback owns the inferred row even when the factory sometimes returns None.
-function* optionalResults() {
-  for (const kind of ['->', 'FnRef']) for (const early of [false, true]) {
-    const type = `(${kind} i32/T)`
-    const marked = `(${kind} i32/T :effects [(row 1)])`
-    const argument = name => kind === '->' ? name : `(ref/func ${name})`
-    const choices = kind === '->' ? [
-      ['(variant _ Some (lambda [] (f)))', false],
-      ['(let saved (variant _ Some (lambda [] (f))) saved)', false],
-      ['(let h (lambda [] (f)) (variant _ Some h))', false],
-      ['(let h (do (tick) (lambda [] (f))) (variant _ Some h))', true],
-    ] : [['(variant _ Some f)', false]]
-    const none = '(variant _ None)'
-    const match = value => `(match ${value} ((Some h) (apply h)) ((None) 0))`
-    for (const [some, initialized] of choices) for (const present of [false, true]) for (const setup of [false, true]) {
-      const yes = present ? some : none
-      const choice = `(if flag ${early ? `(return ${yes})` : yes} ${present ? none : some})`
-      const body = setup ? `(do (tick) ${choice})` : choice
-      for (const target of ['local', 'read']) for (const mode of ['discard', 'match', 'invoke']) {
-        const use = mode === 'discard' ? '0' : mode === 'invoke' ? '(invoke value)' : match('value')
-        const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [(flag bool/T) (f ${type})] (option/T ${type}) ${body})
-(fn invoke [(v (option/T ${type}))] i32/T ${match('v')})
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (let/* [
-    (via make)
-    (_ (via flag ${argument('read')}))
-    (value (via flag ${argument(target)}))]
-    ${use}))`
-        const runs = [0, 1].map(input => {
-          const selected = Boolean(input) === present
-          const called = mode !== 'discard' && selected
-          const calls = Number(called && target === 'read')
-          const ticks = (setup ? 2 : 0) + (initialized && selected ? 2 : 0)
-          return {input, calls, ticks, result: called ? 3 + 4 * calls : 0}
-        })
-        const expected = runs.some(run => run.calls > 0)
-        const queries = [['5 5', `(-> bool/T ${marked} (option/T ${marked}) :effects [${setup || initialized ? 'tick' : ''}])`]]
-        const example = {text, replay: text.replace(' :effects [tick]', ''), expected, runs, queries,
-          input: Number(present), slot: mode}
-        yield example
-        const declared = code => code.replace(`(option/T ${type})`, `(option/T (${kind} i32/T :effects [(call f)]))`)
-        yield {...example, text: declared(text), replay: declared(example.replay), sameAsPrevious: true}
       }
     }
   }

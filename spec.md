@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate optional and result callback factory checks in dX.
-Predict the effects of creating and invoking each callback and verify intermediate types at the original source positions.
+Generate the error paths for callback factories in dX.
+Check when delayed fallbacks run and when an error propagates through the command and in-memory compiler.
 
 ## Bootstrap details
+
+The [factory models](verify/factory-payload.dx) check 768 programs returning callbacks in options and results.
+Their [tests](verify/factory-payload.test.dx) distinguish construction from invocation and compare each declared option bound with its inferred counterpart.
 
 The [Wasm reader](std/wasm.dx) recognizes the case count in private enums represented by a single immutable tag.
 [Recovery tests](tests/gc-recovery.mjs) check nominal identities and reject any interface that could expose a count as a function.

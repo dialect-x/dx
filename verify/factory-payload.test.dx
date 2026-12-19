@@ -1,0 +1,91 @@
+(import factory-payload :as model)
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/json)
+(import std/text)
+
+(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T) (ticks i32/T)] bool/T
+  (and
+    (= (array/length cases) total)
+    (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
+    (= ticks (array/fold cases 0 (lambda [n c]
+      (array/fold (get c runs) n (lambda [k run] (+ k (get run ticks)))))))
+    (array/all cases (lambda [c]
+      (and
+        (text/= (get c replay) (text/replace (get c text) " :effects [tick]" ""))
+        (match c
+          ({runs (:array {input 0} {input 1}) queries (:array (:array "5 5" _))}
+            (bool/= (get c expected) (= (get (array/get (get c runs) (get c input)) calls) 1)))
+          (_ false)))))))
+
+(test "returning a callback through either arm keeps setup on the opposite input"
+  (let cases (model/payload-results)
+    (and
+      (matrix cases 288 96 288)
+      (array/all cases (lambda [c] (! (get c declared))))
+      (match (array/get cases 9)
+        ({use (Discard) expected false runs (:array {ticks 0 result 0} {ticks 2 result 0})} true) (_ false))
+      (match (array/get cases 10)
+        ({use (Match) expected true input 0 runs (:array {ticks 0 calls 1 result 7} {ticks 2 calls 0 result 11})}
+          (text/contains (get (array/get cases 10) text) "(variant _ Err (lambda [] (f)))"))
+        (_ false))
+      (match (array/get cases 287)
+        ({use (Invoke) expected true input 1 runs (:array {ticks 2 calls 0 result 11} {ticks 0 calls 1 result 7})
+          queries (:array (:array "5 5" query))}
+          (and
+            (text/contains (get (array/get cases 287) text) "(return (variant _ Ok f))")
+            (text/contains query "(result/T (FnRef i32/T :effects [(row 1)]) i32/T) :effects [tick]")))
+        (_ false)))))
+
+(test "every declared option changes only the factory result bound and keeps the inferred query"
+  (let cases (model/optional-results)
+    (and
+      (matrix cases 480 160 1152)
+      (iter/all (iter/range 0 240) (lambda [i]
+        (let/* [
+          (first (array/get cases (* i 2)))
+          (second (array/get cases (+ (* i 2) 1)))
+          (query (lambda [(item model/Case)] (array/get (array/get (get item queries) 0) 1)))]
+          (and
+            (! (get first declared))
+            (get second declared)
+            (text/contains (get second text) " :effects [(call f)]")
+            (text/= (get first text) (text/replace (get second text) " :effects [(call f)]" ""))
+            (text/= (query first) (query second))
+            (text/contains (query first) " :effects [(row 1)]")
+            (= (get first input) (get second input))
+            (bool/= (get first expected) (get second expected)))))))))
+
+(test "an initializer can tick twice more than unconditional setup even if its option is discarded"
+  (let cases (model/optional-results)
+    (and
+      (match (array/get cases 144)
+        ({use (Discard) expected false runs (:array {ticks 2 result 0} {ticks 0 result 0})} true) (_ false))
+      (match (array/get cases 156)
+        ({use (Discard) expected false runs (:array {ticks 4 result 0} {ticks 2 result 0})} true) (_ false))
+      (match (array/get cases 164)
+        ({use (Match) expected true input 0 runs (:array {calls 1 ticks 4 result 7} {calls 0 ticks 2 result 0})} true)
+        (_ false))
+      (match (array/get cases 382)
+        ({use (Invoke) expected true input 1 runs (:array {calls 0 ticks 2 result 0} {calls 1 ticks 4 result 7})} true)
+        (_ false)))))
+
+(test "saving an option, saving its callback and returning a native reference use distinct factories"
+  (let cases (model/optional-results)
+    (and
+      (text/contains (get (array/get cases 48) text) "(let saved (variant _ Some (lambda [] (f))) saved)")
+      (text/contains (get (array/get cases 96) text) "(let h (lambda [] (f)) (variant _ Some h))")
+      (text/contains (get (array/get cases 479) text) "(option/T (FnRef i32/T :effects [(call f)]))")
+      (text/contains (get (array/get cases 479) text) "(fn invoke [(v (option/T (FnRef i32/T)))]"))))
+
+(test "only the second option asks for a comparison with the previous module"
+  (let cases (model/optional-results)
+    (match (model/encode (array/literal _ (array/get cases 8) (array/get cases 9)))
+      ((Array (:array inferred declared))
+        (and
+          (match (json/field inferred "sameAsPrevious") ((None) true) (_ false))
+          (match (json/field declared "sameAsPrevious") ((Some (Bool true)) true) (_ false))
+          (match (json/field declared "slot") ((Some (String "match")) true) (_ false))
+          (match (json/field inferred "input") ((Some (Number "0")) true) (_ false))))
+      (_ false))))

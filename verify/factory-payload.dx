@@ -1,0 +1,125 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Distinguishes dropping the returned value, matching it locally and passing it to a helper.
+(enum Use (Discard) (Match) (Invoke))
+
+; Counts callback reads separately from setup in both factory calls.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Predicts the factory type, consumer diagnostic and both executions.
+(struct Case [(text text/T) (replay text/T) (expected bool/T) (runs (array/T Run))
+  (queries (array/T (array/T text/T))) (input i32/T) (use Use) (declared bool/T)])
+
+; Only an explicitly bounded option asks for comparison with the preceding inferred result.
+(fn/private encode-case [(item Case)] json/T
+  (let/* [
+    (source (new json/Member "text" (json/of (get item text))))
+    (replay (new json/Member "replay" (json/of (get item replay))))
+    (expected (new json/Member "expected" (json/of (get item expected))))
+    (runs (new json/Member "runs" (json/of (get item runs))))
+    (queries (new json/Member "queries" (json/of (get item queries))))
+    (input (new json/Member "input" (json/of (get item input))))
+    (slot (new json/Member "slot" (json/of (match (get item use)
+      ((Discard) "discard") ((Match) "match") ((Invoke) "invoke")))))]
+    (variant _ Object (if (get item declared)
+      (array/literal _ source replay expected runs queries input slot (new json/Member "sameAsPrevious" (json/of true)))
+      (array/literal _ source replay expected runs queries input slot)))))
+
+; Encodes all cases before the verifier builds a mutant.
+(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+
+(enum/private Arm (Failure) (Success) (Present))
+(enum/private Form (Inline) (SavedCase) (SavedCallback) (Initialized) (Native))
+
+(fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
+
+(fn/private container [(arm Arm) (type text/T)] text/T
+  (match arm
+    ((Failure) (text/format "(result/T i32/T " type ")"))
+    ((Success) (text/format "(result/T " type " i32/T)"))
+    ((Present) (text/format "(option/T " type ")"))))
+
+(fn/private wrap [(form Form) (tag text/T)] text/T
+  (let payload (lambda [(item text/T)] (text/format "(variant _ " tag " " item ")"))
+    (match form
+      ((Inline) (payload "(lambda [] (f))"))
+      ((SavedCase) (text/format "(let saved " (payload "(lambda [] (f))") " saved)"))
+      ((SavedCallback) (text/format "(let h (lambda [] (f)) " (payload "h") ")"))
+      ((Initialized) (text/format "(let h (do (tick) (lambda [] (f))) " (payload "h") ")"))
+      ((Native) (payload "f")))))
+
+; A result performs setup only on its data arm.
+; An option can run setup unconditionally and again while saving the present callback.
+(fn/private execute [(input i32/T) (witness i32/T) (used bool/T) (host bool/T)
+  (optional bool/T) (setup bool/T) (initialized bool/T)] Run
+  (let/* [
+    (selected (= input witness))
+    (calls (if (and used selected host) 1 0))
+    (ticks (if optional
+      (+ (if setup 2 0) (if (and selected initialized) 2 0))
+      (if (and setup (! selected)) 2 0)))
+    (result (if (! used) 0 (if selected (+ 3 (* 4 calls)) (if optional 0 (if setup 11 5)))))]
+    (new Run input calls ticks result)))
+
+(fn/private sample [(i i32/T) (arm Arm) (form Form) (early bool/T) (declared bool/T)] Case
+  (let/* [
+    (group (i32// i 3))
+    (use (match (i32/% i 3) (0 (variant Use Discard)) (1 (variant _ Match)) (_ (variant _ Invoke))))
+    (used (match use ((Discard) false) (_ true)))
+    (present (bit group 2))
+    (setup (bit group 1))
+    (host (bit group 0))
+    (native (match form ((Native) true) (_ false)))
+    (initialized (match form ((Initialized) true) (_ false)))
+    (optional (match arm ((Present) true) (_ false)))
+    (tag (match arm ((Failure) "Err") ((Success) "Ok") ((Present) "Some")))
+    (other (match arm ((Failure) "Ok") ((Success) "Err") ((Present) "None")))
+    (arrow (lambda [(effects text/T)] (text/format "(" (if native "FnRef" "->") " i32/T" effects ")")))
+    (type (arrow ""))
+    (marked (arrow " :effects [(row 1)]"))
+    (result (container arm (if declared (arrow " :effects [(call f)]") type)))
+    (argument (lambda [(name text/T)] (if native (text/format "(ref/func " name ")") name)))
+    (extract (lambda [(value text/T)]
+      (text/format "(match " value " ((" tag " h) (apply h)) ((" other (if optional ") 0))" " n) n))"))))
+    (callback (wrap form tag))
+    (data (if optional "(variant _ None)" (text/format "(variant _ " other (if setup " (tick))" " 5)"))))
+    (yes (if present callback data))
+    (choice (text/format "(if flag " (if early (text/format "(return " yes ")") yes) " " (if present data callback) ")"))
+    (body (if (and optional setup) (text/format "(do (tick) " choice ")") choice))
+    (consumer (match use ((Discard) "0") ((Match) (extract "value")) ((Invoke) "(invoke value)")))
+    (source (text/format "(import std/" (if optional "option" "result") ")\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(fn make [(flag bool/T) (f " type ")] " result " " body ")\n"
+      "(fn invoke [(v " (container arm type) ")] i32/T " (extract "v") ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [tick]\n  (let/* [\n"
+      "    (via make)\n    (_ (via flag " (argument "read") "))\n"
+      "    (value (via flag " (argument (if host "read" "local")) "))]\n    " consumer "))"))
+    (query (text/format "(-> bool/T " marked " " (container arm marked)
+      " :effects [" (if (or setup initialized) "tick" "") "])"))
+    (witness (if present 1 0))
+    (runs (array/init 2 (lambda [input] (execute input witness used host optional setup initialized))))]
+    (new Case source (text/replace source " :effects [tick]" "") (and used host) runs
+      (array/literal _ (array/literal _ "5 5" query)) witness use declared)))
+
+; Places the callback on either result arm and counts setup on the other arm.
+(fn payload-results [] (array/T Case)
+  (array/init 288 (lambda [i]
+    (let/* [
+      (arm (if (< i 144) (variant Arm Failure) (variant _ Success)))
+      (form (match (i32/% (i32// i 48) 3)
+        (0 (variant Form Inline)) (1 (variant _ SavedCallback)) (_ (variant _ Native))))]
+      (sample i arm form (bit (i32// i 3) 3) false)))))
+
+; Pairs each inferred option with the same factory declaring the callback bound explicitly.
+(fn optional-results [] (array/T Case)
+  (array/init 480 (lambda [i]
+    (let/* [
+      (shape (i32// i 48))
+      (early (if (< shape 8) (>= shape 4) (= shape 9)))
+      (form (if (>= shape 8) (variant Form Native)
+        (match (i32/% shape 4)
+          (0 (variant _ Inline)) (1 (variant _ SavedCase)) (2 (variant _ SavedCallback)) (_ (variant _ Initialized)))))]
+      (sample (i32// i 2) (variant _ Present) form early (bit i 0))))))

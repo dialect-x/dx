@@ -747,6 +747,9 @@ Check both option cases with an inline closure, a locally bound closure and a cl
 Count setup on the discarded result as well as the one used by the caller.
 Dropping the fallback target must let a forbidden import execute.
 
+The [dX factory models](factory-payload.dx) check a callback returned in an option or either arm of a result.
+Their [tests](factory-payload.test.dx) count setup in both factory calls and check that a caller can discard the returned value without invoking its callback.
+
 Run `node verify/effect.mjs --model payloadResults --mutate` for 288 programs returning callbacks through `result/T`.
 Compare closure and native reference rows across early returns, discarded results and matches in the caller or a helper.
 Place the callback in either case and count setup in the opposite case separately from invocation.
