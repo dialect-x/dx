@@ -5,6 +5,7 @@
 (import revision)
 (import source)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/equal)
 (import std/option)
@@ -30,11 +31,11 @@
 
 (fn/private rechecks-cycle [(before source/Program) (after source/Program)] bool/T
   (let/* [
-    (index (match (symbol/collect before) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect before trait/resolve-item) ((Ok table) table) (_ (trap))))
     (pass (match (program/check before index) ((Ok checked) checked) (_ (trap))))
     (old (get pass functions))
     (input (match (revision/plan before after) ((Some plan) plan) (_ (trap))))
-    (next (match (symbol/collect input (variant _ Some index)) ((Ok table) table) (_ (trap))))]
+    (next (match (symbol/collect input trait/resolve-item (variant _ Some index)) ((Ok table) table) (_ (trap))))]
     (match (program/check input next :previous old)
       ((Ok {functions (:array run read helper value id)})
         (and

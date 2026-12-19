@@ -1,5 +1,4 @@
 (import default)
-(import inference)
 (import pattern)
 (import propagation)
 (import record)
@@ -8,7 +7,6 @@
 (import reference)
 (import signature)
 (import symbol)
-(import trait)
 (import std/array)
 (import std/bool)
 (import std/iter)
@@ -115,7 +113,7 @@
           (_ :when (vector/any seen (lambda [entry]
             (let parent (get entry type)
               (and (! (get entry complete)) (signature/same-head parent base)
-                (inference/grows (get parent args) (get base args)))))) false)
+                (signature/expands (get parent args) (get base args)))))) false)
           (_
             (let/* [
               (entry (new DataCheck base false))
@@ -1083,7 +1081,7 @@
   (resolve (option/T (-> T signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
   (result/T T signature/Error)
   (let/* [
-    (ctx (signature/context index item owner (variant _ Some trait/resolve-item)))
+    (ctx (signature/context index item owner :can-project true))
     ([header native] (native-header (get (get item form) value)))
     ([value priority] (try/result (declaration ctx header)))]
     (match value

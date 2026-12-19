@@ -1,6 +1,7 @@
 (import std/reader)
 (import source)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -103,7 +104,7 @@
         (and (match (array/of-vector reads)
           ((:array "src/app.dx" "src/a.dx" "src/nested/c.dx" "src/b.dx") true)
           (_ false))
-          (match (symbol/collect program)
+          (match (symbol/collect program trait/resolve-item)
             ((Err _) false)
             ((Ok index)
               (match (symbol/lookup index "b" (variant _ Function) "x/f")
@@ -181,7 +182,7 @@
     (app (load "main.dx" (variant _ None)))
     (doc (load "main.dx" (variant _ Some code)))
     (dep (load "dep.dx" (variant _ None)))
-    (index (match (symbol/collect app) ((Ok table) table) (_ (trap))))]
+    (index (match (symbol/collect app trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (and
       (match (get doc units) ((:array {body {owner ""}} _) true) (_ false))
       (ref/same (array/get (get app units) 1) (array/get (get dep units) 0))
@@ -189,7 +190,7 @@
       (match (get (get dep document) written)
         ((:array _ {start 4 end 7 value (Symbol "get")} :rest) true)
         (_ false))
-      (match (symbol/collect dep (variant _ Some index))
+      (match (symbol/collect dep trait/resolve-item (variant _ Some index))
         ((Err (ReservedName {path "dep.dx"} 4 "get" _)) true)
         (_ false)))))
 

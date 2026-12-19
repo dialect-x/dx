@@ -666,7 +666,7 @@ Select monomorphic entries.
 Missing, private and duplicate names fail the whole request.
 Exported functions share one queue of reachable helpers and one table of literals.
 Reachable generic helpers specialize at concrete calls, including nested arrays and named types.
-Check `inference/grows` for the expanding recursion guard shared by function specialization and heap layout.
+Check `signature/expands` for the expanding recursion guard shared by function specialization and heap layout.
 It uses reference identity to recognize a previous argument inside a wrapper.
 When optimizing `inference/substitute`, keep freshly constructed types distinct even if they have no arguments.
 Check both recursive resets and the three-slot specialization model in `compiler/program.test.dx`.
@@ -965,7 +965,10 @@ Run `node tests/check-session.mjs --compiler FILE.wasm --items` for exact diagno
 Resolve an implementation’s member definitions in its own namespace and the method signature in the trait’s namespace.
 Check `iter/of-cursor` for an associated result and `lookup/get` on a map for an associated parameter and result.
 
-Keep concrete projection lookup behind `signature/Resolver` so the parser can load without importing the trait checker.
+Pass `trait/resolve-item` to `symbol/collect` so the signature checker can resolve concrete projections without importing the trait checker.
+Enable `:can-project true` only for function and method headers, including test wrappers.
+A callback permission in a record or alias still needs the host import’s own header context for a type query.
+Run `./dx test --filter "host permission queries" compiler/position.test.dx` after changing this boundary.
 After changing imports, run `./dx check` on the affected files as entry points as well as on `compiler/lookup.dx`.
 For `type/of` follow `signature/project`, `inference/substitute` and `trait/concrete-item`.
 When forwarding a projection, look up equalities on the replacement binder before retaining a symbolic projection.

@@ -18,7 +18,7 @@
 
 ; Detects a type argument growing through direct or mutually recursive calls.
 (fn expanding [(ancestor T) (target symbol/Definition) (args (array/T signature/Type))] bool/T
-  (or (and (ref/same target (get ancestor target)) (inference/grows (get ancestor types) args))
+  (or (and (ref/same target (get ancestor target)) (signature/expands (get ancestor types) args))
     (match (get ancestor parent)
       ((Some parent) (expanding parent target args))
       ((None) false))))

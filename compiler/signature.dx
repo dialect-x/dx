@@ -5,6 +5,7 @@
 (import symbol)
 (import std/array)
 (import std/hash)
+(import std/iter)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -70,7 +71,7 @@
 ; Resolves written types within a declaration.
 ; Tracks visibility, display scope and in-scope type variables.
 (struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
-  (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T) (resolver (option/T Resolver))
+  (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T) (can-project bool/T)
   (ambiguous (array/T text/T))])
 
 ; Resolves an alias body where the caller can enforce a callback contract.
@@ -79,9 +80,10 @@
 
 ; Starts checking a declaration.
 ; Prepares its resolution environment and selects the display namespace.
+; @param can-project Enables `type/of` in a function, method or test scope.
 (fn context [(index symbol/T) (item symbol/Definition) (display text/T)
-  (resolver (option/T Resolver) :default (variant _ None))] Context
-  (new Context index display item (map/create) (list/empty) (! (get item private)) resolver (array/literal _)))
+  (can-project bool/T :default false)] Context
+  (new Context index display item (map/create) (list/empty) (! (get item private)) can-project (array/literal _)))
 
 ; Resolves types inside an implementation.
 ; Relaxes public interface checks for local annotations.
@@ -127,7 +129,7 @@
 (fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
   (args (array/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)]
   (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface (variant _ None) (array/literal _))
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface false (array/literal _))
     (do
       (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
         (let name (try/result (parameter-name child (array/get params (+ i 1))))
@@ -517,9 +519,8 @@
       (:as {value (Symbol name)} member) written))
       (let/* [
         (index (get ctx index))
-        (resolve-item (match (get ctx resolver)
-          ((Some resolve-item) resolve-item)
-          (_ (raise (error ctx token "type/of requires a function, method or test scope")))))
+        (resolve-item (if (get ctx can-project) (symbol/resolver index)
+          (raise (error ctx token "type/of requires a function, method or test scope"))))
         (decl (try/result (symbol/lookup index (owner ctx) (variant _ Trait) label)
           :map-error (lambda [_] (error ctx target (symbol/unknown index (owner ctx) (variant _ Trait) label)))))
         (_ (if (and (get ctx public-interface) (get decl private))
@@ -657,9 +658,9 @@
 
 ; Resolves a method signature in its trait namespace.
 ; Binds the receiver and its associated types for parameter and result annotations.
-(fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated)) (resolver Resolver)] Context
+(fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated))] Context
   (let/* [
-    (ctx (context index trait (get trait owner) (variant _ Some resolver)))
+    (ctx (context index trait (get trait owner) :can-project true))
     (vars (get ctx variables))
     (ambiguous ((vector/create text/T)))]
     (do
@@ -761,7 +762,7 @@
 ; Creates a child scope with its own type variables and visibility rules.
 (fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface (variant _ None) (array/literal _))
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface false (array/literal _))
     (do (try/result (variables child head (variant _ None)))
       (variant _ Ok child))))
 
@@ -795,7 +796,7 @@
     (match (get (get item form) value)
       ((Group 40 (:array _ head :rest))
         (let/* [
-          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false (variant _ None) (array/literal _)))
+          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false false (array/literal _)))
           (vars (try/result (variables child head (variant _ None))))
           (bare (= (array/length written) 0))
           (_ (if bare () (try/result (check-arity ctx token name (array/length vars) (- (array/length written) 1)))))
@@ -976,6 +977,31 @@
     (or (ref/same a b)
       (and (same-head a b)
         (match (get a native-id) ((Some _) true) (_ (same-types (get a args) (get b args))))))))
+
+; Stop at a forwarded argument even if it contains another slot's type.
+; Moving an existing wrapper between slots does not create a new wrapper.
+(fn/private wraps [(previous (array/T Type)) (input Type) (argument Type)] bool/T
+  (let type (underlying input)
+    (and (! (array/any previous (lambda [prior] (ref/same (underlying prior) type))))
+      (array/any (get type args) (lambda [part]
+        (or (ref/same (underlying part) argument) (wraps previous part argument)))))))
+
+; A caller can pass one argument object to multiple slots.
+; For (T T) becoming ((array/T T) i32/T), the wrapper may have come from the second slot.
+; Wait for a later specialization to distinguish the slots unless every possible source grows.
+(fn/private growing-slot [(previous (array/T Type)) (current (array/T Type)) (i i32/T)] bool/T
+  (if (= i (array/length current)) false
+    (let argument (underlying (array/get previous i))
+      (or (and (wraps previous (array/get current i) argument)
+        (iter/all (iter/range 0 (array/length previous)) (lambda [j]
+          (or (= i j) (! (ref/same argument (underlying (array/get previous j))))
+            (wraps previous (array/get current j) argument)))))
+        (growing-slot previous current (+ i 1))))))
+
+; Detects expanding recursion on the same declaration.
+; Checks whether a type argument wraps its earlier value in another constructor.
+(fn expands [(previous (array/T Type)) (current (array/T Type))] bool/T
+  (and (= (array/length previous) (array/length current)) (growing-slot previous current 0)))
 
 (fn/private flatten-results [(type Type) (slots (vector/T Type))] unit/T
   (match (underlying type)

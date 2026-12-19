@@ -8,6 +8,7 @@
 (import signature)
 (import source)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -32,7 +33,7 @@
   (result/T (array/T body/Function) signature/Error)
   (let/* [
     (graph (load-program input dependency))
-    (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
+    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
 (test "module declaration names remain available as fields, parameters and public namespace functions"
@@ -171,6 +172,18 @@
     "(fn f [] unit/T (take (lambda [] true) (lambda [] true)))") "")
     ((Err {message "cannot infer type argument 'T' for 'take'"}) true)
     (_ false)))
+
+(test "concrete projections remain unavailable in aliases and stored data declarations"
+  (let prefix "(trait Read (type Item))\n(impl Read i32/T (type Item i32/T))\n"
+    (array/all (array/literal _
+      "(type/alias Bad (type/of Read Item i32/T))"
+      "(struct Bad [(x (type/of Read Item i32/T))])"
+      "(enum Bad (Case (type/of Read Item i32/T)))")
+      (lambda [decl]
+        (match (check (text/format prefix decl) "")
+          ((Err problem) (text/= (signature/format-error problem)
+            "app.dx:3:18: type/of requires a function, method or test scope"))
+          (_ false))))))
 
 (test "projected equalities need evidence for each receiver in declaration order"
   (let reject (lambda [(decl text/T) (expected text/T)]
@@ -545,7 +558,7 @@
       (let/* [
         (input (text/format "(import dep) (fn demo [(flag bool/T) (f (-> i32/T i32/T))] i32/T " expr ")"))
         (graph (load-program input dep))
-        (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))
+        (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))
         (pass (match (program/check graph index) ((Ok value) value) (_ (trap))))]
         (match (call-site/snapshot graph (get pass functions) (array/literal body/Function) true)
           ((Ok rows) rows)
@@ -1212,7 +1225,7 @@
       "  (let x (id 1) (if (let id (lambda [(n i32/T)] (= n x)) (id x)) (id true) (d/ok)))) "
       "(fn/private (id A) [(x A)] _ x)")
       "(fn/private id [] bool/T true) (fn ok [] bool/T (id))"))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (checked (program/check input index))
     (callee (lambda [(table symbol/T)] (symbol/callee table owner "id")))]
@@ -1251,7 +1264,7 @@
       (let/* [
         (code (if first (text/format use worker caller) (text/format use caller worker)))
         (input (load-program code ""))
-        (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+        (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))]
         (match (program/check input index)
           ((Ok {functions items})
             (let checked (get (array/get items (if first 1 2)) signature)
@@ -1268,7 +1281,7 @@
   (let/* [
     (prefix "(import dep :as d) (fn f [] i32/T (")
     (input (load-program (text/format prefix "d/id (d/id 42)))") "(fn id [(n i32/T)] i32/T n)"))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (file (get (array/get (get input units) 0) source))
     (recording (symbol/recording index file))
     (at (text/code-unit-length prefix))
@@ -5423,7 +5436,7 @@
 (fn/private report-effects [(code text/T) (name text/T)] text/T
   (let/* [
     (input (load-program code ""))
-    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))
     (items (match (program/check input index) ((Ok value) (get value functions)) (_ (trap))))
     (root (match (symbol/lookup index (get input entry) (variant _ Function) name) ((Ok item) item) (_ (trap))))]
     (match (effect/reports index items (get input entry) (array/literal _ root) program/check-definition)
@@ -5437,7 +5450,7 @@
       "(struct Box [(mut edit (-> i32/T))]) "
       "(fn later [] i32/T (tick)) "
       "(fn root [(h Box)] i32/T (do (apply (get h edit)) (later)))") ""))
-    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))
     (owner (get input entry))
     (root (match (symbol/lookup index owner (variant _ Function) "root") ((Ok item) item) (_ (trap))))
     (checked (match (program/check-definition index root) ((Ok item) item) (_ (trap))))
@@ -8248,7 +8261,7 @@
   (let/* [
     (input (load-program "(import dep :as d) (fn f [(r d/R) (e d/E)] unit/T ())"
       "(struct Value []) (struct R [(value Value)]) (enum E (Found Value))"))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (decl (match (function/check index item) ((Ok sig) sig) (_ (trap))))
@@ -8291,7 +8304,7 @@
       "(import dep) (enum Mode (On) (Off)) (enum Event (Carry dep/Value)) "
       "(fn ping [] i32/T 1) (fn f [(m Mode) (e Event)] i32/T (ping))")
       "(struct Value [])"))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (file (get item source))
@@ -8324,7 +8337,7 @@
     (input (load-program (text/format
       "(struct Left []) (struct Right []) (struct Pair [(x Left) (y Right)]) "
       "(enum Side (Both Left Right)) (fn f [(p Pair) (s Side)] unit/T ())") ""))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (file (get item source))
@@ -8373,7 +8386,7 @@
       "(struct Data []) (type/alias Alias Data) (struct Box [(item Alias)]) "
       "(type/alias Task (-> i32/T :effects [])) (struct Handler [(run Task)]) "
       "(fn f [(b Box) (h Handler)] unit/T ())") ""))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (file (get item source))
@@ -8399,7 +8412,7 @@
       "(fn f [(r dep/R) (e dep/E)] unit/T ())")
       (text/format "(import app) (struct R [(value (app/Alias i32/T))]) "
         "(enum E (Found (app/Alias i32/T)))")))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (file (get item source))
@@ -8424,7 +8437,7 @@
       "(import dep) (struct (Box A) [(value A)]) (type/alias (Alias A) (Box A)) "
       "(fn f [(x (Box i32/T))] (Box i32/T) (dep/echo (dep/echo x)))")
       "(import app) (fn echo [(x (app/Alias i32/T))] (app/Alias i32/T) x)"))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (file (get item source))
@@ -8443,7 +8456,7 @@
   (let/* [
     (input (load-program "(import dep :as d) (fn f [(r d/R) (e d/E)] unit/T ())"
       "(struct/opaque R [(run (-> i32/T :effects []))]) (enum/opaque E (Value (-> i32/T :effects [])))"))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (owner (get input entry))
     (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (decl (match (function/check index item) ((Ok sig) sig) (_ (trap))))
@@ -8471,7 +8484,7 @@
       "(type/alias/private Hook (-> i32/T :effects [])) (type/alias (Id A) A) "
       "(struct (Box A) [(direct A) (through (Id A))]) (enum (Event A) (Run A (Id A))) "
       "(fn/private f [(k Hook) (b (Box i32/T)) (e (Event i32/T))] unit/T ())") ""))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (item (match (symbol/lookup index (get input entry) (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (decl (match (function/check index item) ((Ok fn-type) fn-type) (_ (trap))))
     (ctx (get decl body-context))
@@ -9249,7 +9262,7 @@
 (test "host effects substitute by slot and merge only identical imports"
   (let/* [
     (input (load-program "(import/fn a \"env\" \"read\" [] i32/T) (import/fn b \"env\" \"read\" [] i32/T)" ""))
-    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))
     (lookup (lambda [(name text/T)] symbol/Definition
       (match (symbol/lookup index (get input entry) (variant _ Function) name) ((Ok item) item) (_ (trap)))))
     (a (apply lookup "a"))

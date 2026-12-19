@@ -321,6 +321,10 @@ The launcher checks the output length and compares the source with the open file
 [Launcher tests](tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
 The [editing tests](tests/select.mjs) cover a closed output pipe.
 
+The [symbol index](compiler/symbol.dx) supplies the [associated type resolver](compiler/trait.dx) to each checking pass.
+[Function headers](compiler/function.dx) and method headers enable `type/of` in their own scopes.
+[Position tests](compiler/position.test.dx) check that a callback permission inside a record or alias still shows the host import’s resolved type.
+
 During an editor check the [symbol index](compiler/symbol.dx) can reuse completed call signatures that produced no cursor reports.
 Each written call still records its destination.
 For a record or enum without type arguments, the checker can reuse the member list when every report resolves a token inside that declaration to a nonlocal definition.

@@ -14,6 +14,7 @@
 (import signature)
 (import source)
 (import symbol)
+(import trait)
 (import test-case)
 (import view)
 (import std/array)
@@ -50,13 +51,13 @@
 
 (fn/private expand [(input source/Program) (label text/T) (name text/T)] (result/T source/Program text/T)
   (if (! (view/needs-expansion input)) (variant _ Ok input)
-    (let headers (try/result (symbol/collect (view/headers input))
+    (let headers (try/result (symbol/collect (view/headers input) trait/resolve-item)
       :map-error (lambda [error] (explain label name error)))
       (result/map-error (view/expand headers input) signature/format-error))))
 
 (fn/private resolve [(input source/Program) (label text/T) (name text/T) (editor bool/T)
   (previous (option/T symbol/T) :default (variant _ None))] (result/T Prepared text/T)
-  (let index (try/result (symbol/collect input previous) :map-error (lambda [error] (explain label name error)))
+  (let index (try/result (symbol/collect input trait/resolve-item previous) :map-error (lambda [error] (explain label name error)))
     (variant _ Ok (new Prepared input index (variant _ None)
       (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None) relative (new Emission input index (variant _ None))))))
 
@@ -259,7 +260,7 @@
     (prior (get cache current))
     (plan (option/and-then prior (lambda [old] (revision/plan (get old input) expanded))))
     (graph (option/value-or plan expanded))
-    (index (try/result (symbol/collect graph (option/map prior (lambda [old] (get old index))))
+    (index (try/result (symbol/collect graph trait/resolve-item (option/map prior (lambda [old] (get old index))))
       :map-error (lambda [error] (explain "function" "" error))))
     (previous (match prior
       ((Some old) :when (match plan ((Some _) true) (_ false)) (get old functions))
@@ -373,7 +374,7 @@
       :map-error source/format-error))
     (updated (with root {units (array/init (array/length units) (lambda [i]
       (if (= i 0) (array/get (get root units) 0) (array/get units i))))}))
-    (index (try/result (symbol/collect updated :previous (variant _ Some (get prior index)))
+    (index (try/result (symbol/collect updated trait/resolve-item :previous (variant _ Some (get prior index)))
       :map-error (lambda [error] (explain "function" name error))))]
     (variant _ Ok (with prior {graph updated index index}))))
 
@@ -542,7 +543,7 @@
       ((Some checked) (get checked index))
       ((None) (get (try/option built) index))))
     (input (try/option (revision/plan (get old graph) expanded)))
-    (index (try/option (option/of-result (symbol/collect input (variant _ Some previous)))))]
+    (index (try/option (option/of-result (symbol/collect input trait/resolve-item (variant _ Some previous)))))]
     (variant _ Some (new Prepared input index (variant _ None)
       (variant _ Some (position/cache input index pass)) (variant _ None) relative (new Emission input index built)))))
 

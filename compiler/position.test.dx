@@ -2,6 +2,7 @@
 (import position)
 (import source)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/equal)
 (import std/result)
@@ -13,7 +14,7 @@
   (match (source/single (source/create "sample.dx" code))
     ((Err _) false)
     ((Ok input)
-      (match (symbol/collect input)
+      (match (symbol/collect input trait/resolve-item)
         ((Err _) false)
         ((Ok index)
           (match (position/query input index line column definition)
@@ -225,7 +226,7 @@
   (let/* [
     (code "; 🙂\r\n(fn f [(x i32/T)] i32/T (do \"🙂\" x))")
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (doc (selector/of-document "sample.dx" code (get input document)))
     (query (match (selector/try-parse "(atom x)") ((Ok plan) plan) (_ (trap))))]
     (match (selector/try-select query doc)
@@ -249,7 +250,7 @@
     (second (+ (+ first 1) (text/code-unit-length between)))
     (use (- (text/code-unit-length code) 3))
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (and
       (match (position/anchor-offset input 1 6) ((Ok 6) true) (_ false))
       (match (position/query-offsets input index (array/literal i32/T 2 3 4 6 first second use) false)
@@ -319,7 +320,7 @@
   (expected (array/T text/T))] bool/T
   (let/* [
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (cache (variant option/T Some (position/cache input index)))
     (individual (array/try-map offsets (lambda [at] (position/query-offset input index at definition))))]
     (match (position/query-offsets input index offsets (! definition) :cache cache)
@@ -334,7 +335,7 @@
     (code (text/format "(fn/private boot [] unit/T ())\n(start boot)\n"
       "(export \"boot\" boot)\n(export/values \"raw\" boot)"))
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (sites (array/literal i32/T 86 38 53 59 12))
     (location "sample.dx:1:13")
     (type "(-> unit/T)")]
@@ -350,7 +351,7 @@
     (load (lambda [(code text/T)]
       (match (source/single (source/create "sample.dx" code)) ((Ok input) input) (_ (trap)))))
     (input (load "(fn (id A) [(x A)] A x) (fn f [] i32/T (let alias id (alias 42)))"))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (cache (variant option/T Some (position/cache input index)))
     (ask (lambda [(graph source/Program) (table symbol/T) (definition bool/T)]
       (let requests (position/cursors (get (array/get (get graph units) 0) source)
@@ -358,7 +359,7 @@
         (match (position/checked graph table requests cache) ((Ok pass) pass) (_ (trap))))))
     (first (ask input index true))
     (changed (load "(fn other [] bool/T true)"))
-    (other (match (symbol/collect changed) ((Ok table) table) (_ (trap))))
+    (other (match (symbol/collect changed trait/resolve-item) ((Ok table) table) (_ (trap))))
     (offsets (array/init (text/code-unit-length (get (get (array/get (get input units) 0) source) text)) (lambda [i] i)))
     (same (lambda [(definition bool/T)]
       (match (position/query-offsets input index offsets definition)
@@ -406,7 +407,7 @@
       "    (let item (use item)\n"
       "      (let get-item (lambda [] i32/T item) (get-item)))))"))
     (input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))]
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (and
       (match (position/references-at input index 69)
         ((Ok {definition "sample.dx:1:9" forms (:array {start 8} {start 67} {start 95})}) true)
@@ -1189,7 +1190,7 @@
         ("dep.dx" (variant _ Ok "(trait Base (type Item))"))
         (_ (variant _ Err path))))))
     (input (match graph ((Ok value) value) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok value) value) (_ (trap))))]
+    (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))]
     (match (position/query input index 8 17 false)
       ((Ok answer) (text/= answer
         "(-> T (-> (type/of d/Base Item T) (type/of Child Other T) (type/of d/Base Item T)) (type/of d/Base Item T))"))
@@ -1404,6 +1405,19 @@
     (code (text/format "(fn local [] i32/T 42)\n(fn/private pass [(k " type ")] i32/T\n  (apply k local))"))]
     (and (at code 3 10 type false) (at code 3 10 "sample.dx:2:20"))))
 
+(test "host permission queries resolve projections even inside records and aliases"
+  (let code (text/format
+    "(trait Read (type Item))\n"
+    "(impl Read i32/T (type Item i32/T))\n"
+    "(import/fn read \"env\" \"read\" [] (type/of Read Item i32/T))\n"
+    "(struct Stored [(action (-> i32/T :effects [read]))])\n"
+    "(type/alias Act (-> i32/T :effects [read]))")
+    (and
+      (at code 4 45 "(-> i32/T)" false)
+      (at code 5 37 "(-> i32/T)" false)
+      (at code 4 45 "sample.dx:3:12")
+      (at code 5 37 "sample.dx:3:12"))))
+
 (test "callback effect names navigate to their host declarations"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"
@@ -1442,7 +1456,7 @@
         ("std/list.dx" (variant _ Ok "(enum (T A) (Empty) (Link A (T A))) (fn (empty A) [] (T A) (variant _ Empty))"))
         (_ (variant _ Err path)))) :standard true))
     (input (match loaded ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (cache (variant option/T Some (position/cache input index)))]
     (lambda [(line i32/T) (column i32/T)] text/T
       (let fresh (match (position/query input index line column false) ((Ok answer) answer) (_ (trap)))

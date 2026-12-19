@@ -4,6 +4,7 @@
 (import signature)
 (import source)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/bool)
 (import std/iter)
@@ -56,7 +57,7 @@
       "(enum (Maybe A) (Some A) (None)) "
       "(fn (left X Y) [" args "] unit/T ()) (fn (right X Y) [" args "] unit/T ())"))
     (input (match (source/single (source/create "case.dx" code)) ((Ok graph) graph) (_ (trap))))
-    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (sig (declaration index "left"))
     (left (parameters sig))
     (right (parameters (declaration index "right")))

@@ -2,7 +2,6 @@
 (import binary)
 (import identity)
 (import name)
-(import inference)
 (import record)
 (import signature)
 (import symbol)
@@ -281,7 +280,7 @@
     (type (try/result (signature/native-shape (get state symbols) input)))
     (shape (try/result (describe state type)))
     (_ (match (list/find path (lambda [parent]
-      (and (signature/same-head type parent) (inference/grows (get parent args) (get type args)))))
+      (and (signature/same-head type parent) (signature/expands (get parent args) (get type args)))))
       ((Some _)
         (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported")))
       (_ ())))

@@ -1,4 +1,3 @@
-(import inference)
 (import record)
 (import signature)
 (import symbol)
@@ -275,7 +274,7 @@
     (_ (if (list/any active (lambda [parent]
       (match (get parent type)
         ({head (Named prior) args args} :when (ref/same prior item)
-          (inference/grows args (get type args)))
+          (signature/expands args (get type args)))
         (_ false)))) (raise "cannot display evaluation result") ()))
     (id (group state))
     (_ (set state active (list/prepend (new Active type id) active)))

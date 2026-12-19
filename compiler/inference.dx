@@ -364,28 +364,3 @@
             ((Some expected) :when (! (signature/accepts expected actual)) (check-shape state written actual true))
             (_ (check-shape state written actual)))))
       (_ (variant _ Ok ())))))
-
-; Stop at a forwarded argument even if it contains another slot's type.
-; Moving an existing wrapper between slots does not create a new wrapper.
-(fn/private wraps [(previous (array/T signature/Type)) (input signature/Type) (argument signature/Type)] bool/T
-  (let type (signature/underlying input)
-    (and (! (array/any previous (lambda [prior] (ref/same (signature/underlying prior) type))))
-      (array/any (get type args) (lambda [part]
-        (or (ref/same (signature/underlying part) argument) (wraps previous part argument)))))))
-
-; A caller can pass one argument object to multiple slots.
-; For (T T) becoming ((array/T T) i32/T), the wrapper may have come from the second slot.
-; Wait for a later specialization to distinguish the slots unless every possible source grows.
-(fn/private growing-slot [(previous (array/T signature/Type)) (current (array/T signature/Type)) (i i32/T)] bool/T
-  (if (= i (array/length current)) false
-    (let argument (signature/underlying (array/get previous i))
-      (or (and (wraps previous (array/get current i) argument)
-        (iter/all (iter/range 0 (array/length previous)) (lambda [j]
-          (or (= i j) (! (ref/same argument (signature/underlying (array/get previous j))))
-            (wraps previous (array/get current j) argument)))))
-        (growing-slot previous current (+ i 1))))))
-
-; Detects expanding recursion on the same declaration.
-; Checks whether a type argument wraps its earlier value in another constructor.
-(fn grows [(previous (array/T signature/Type)) (current (array/T signature/Type))] bool/T
-  (and (= (array/length previous) (array/length current)) (growing-slot previous current 0)))

@@ -4,6 +4,7 @@
 (import signature)
 (import source)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/result)
 (import std/text)
@@ -12,7 +13,7 @@
   (match (source/single (source/create "input.dx" input))
     ((Err _) (trap))
     ((Ok program)
-      (match (symbol/collect program)
+      (match (symbol/collect program trait/resolve-item)
         ((Err _) (trap))
         ((Ok index) index)))))
 
@@ -496,7 +497,7 @@
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         (_ (variant _ Err path)))) :standard true))
     (index (match program
-      ((Ok tree) (match (symbol/collect tree) ((Ok found) found) (_ (trap))))
+      ((Ok tree) (match (symbol/collect tree trait/resolve-item) ((Ok found) found) (_ (trap))))
       (_ (trap))))
     (item (match (symbol/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (sig (match (function/check index item) ((Ok checked) checked) (_ (trap))))]
@@ -659,7 +660,7 @@
         ("std/result.dx" (variant _ Ok "(enum (T A E) (Ok A) (Err E))"))
         (_ (raise path)))))
     (program (match (source/load "main.dx" load true) ((Ok p) p) (_ (trap))))
-    (index (match (symbol/collect program) ((Ok table) table) (_ (trap))))
+    (index (match (symbol/collect program trait/resolve-item) ((Ok table) table) (_ (trap))))
     (item (match (symbol/lookup index "main" (variant _ Function) "f") ((Ok d) d) (_ (trap))))]
     (match (function/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
 
@@ -927,7 +928,7 @@
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         (_ (variant _ Err path)))) :standard true))
     (index (match program
-      ((Ok tree) (match (symbol/collect tree) ((Ok found) found) (_ (trap))))
+      ((Ok tree) (match (symbol/collect tree trait/resolve-item) ((Ok found) found) (_ (trap))))
       (_ (trap))))
     (item (match (symbol/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
     (sig (match (function/check index item) ((Ok checked) checked) (_ (trap))))]

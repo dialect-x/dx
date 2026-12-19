@@ -174,7 +174,7 @@
       (_ ())))
     (declared ((vector/create signature/Bound)))
     (items (try/result (method-items index sig head trait receiver) :map-error (lambda [err] (get err message))))
-    (ctx (signature/method-context index trait receiver items resolve-item))
+    (ctx (signature/method-context index trait receiver items))
     (tokens (try/result (signature/variables ctx head (variant _ Some declared)) :map-error (lambda [err] (get err message))))
     (expected (+ offset (array/length tokens)))
     (_ (if (= actual expected) () (raise (count-message "type parameter" expected actual))))
@@ -893,7 +893,7 @@
   (items (array/T signature/Associated)) (head reader/Form) (params (array/T reader/Form)) (result reader/Form)]
   (result/T Method signature/Error)
   (let/* [
-    (ctx (signature/method-context index trait receiver items resolve-item))
+    (ctx (signature/method-context index trait receiver items))
     (bounds ((vector/create signature/Bound)))
     (variables (try/result (signature/variables ctx head (variant _ Some bounds))))
     (inputs (try/result (array/try-init (- (array/length params) 1)

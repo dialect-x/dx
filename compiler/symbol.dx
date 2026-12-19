@@ -53,7 +53,7 @@
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
-  (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
+  (resolver signature/Resolver) (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
   (direct (option/T Direct)) (mut checked-storage bool/T)
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey CheckedMembers))
   (callees (map/T (pair/T text/T text/T) function/T))
@@ -325,6 +325,9 @@
                 (_ ()))))))))
     (_ ())))
 
+; Supplies the associated type resolver for this program and all its checking passes.
+(fn resolver [(index T)] signature/Resolver (get index resolver))
+
 ; Follows a projection through implementation signatures.
 ; Shares the index and rejects recursive visits to the same annotation.
 (fn enter-projection [(index T) (token reader/Form)] (option/T T)
@@ -481,9 +484,11 @@
 
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
+; @param resolve-item Resolves a concrete associated type using this index and its active projection stack.
 ; @param previous Supplies declaration identities for units shared by reference under the same entry.
-(fn collect [(program source/Program) (previous (option/T T) :default (variant _ None))] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form)
+(fn collect [(program source/Program) (resolve-item signature/Resolver)
+  (previous (option/T T) :default (variant _ None))] (result/T T Error)
+  (let index (new T (get program entry) (map/create) (vector/create) resolve-item (array/literal reader/Form)
     (variant _ None) (array/literal Cursor) (variant _ None) false (map/create) (map/create) (map/create) (map/create) (map/create) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit]

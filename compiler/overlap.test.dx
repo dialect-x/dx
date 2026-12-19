@@ -2,6 +2,7 @@
 (import signature)
 (import source)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/result)
 (import std/text)
@@ -10,7 +11,7 @@
   (let/* [
     (loaded (source/load "app.dx" (lambda [_] (variant _ Ok input))))
     (graph (match loaded ((Ok tree) tree) (_ (trap))))
-    (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
+    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (match (program/check graph index)
       ((Ok _) (! conflict))
       ((Err problem) (and conflict
