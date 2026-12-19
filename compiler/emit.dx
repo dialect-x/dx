@@ -883,6 +883,22 @@
       (_ (trap))))]
     (if exact (binary/exact-heap out index) (binary/signed out index))))
 
+; The success branch carries the refined reference out of the inner block.
+; Both arms discard their reference and leave a boolean in the outer block.
+(fn/private descriptor-branch [(out (vector/T i32/T)) (target binary/Value)] unit/T
+  (let/* [
+    (nullable (match target ((Nullable _) true) ((ExactRef _ n) n) (_ false)))]
+    (do
+      (vector/push out 251)
+      (vector/push out 37)
+      (vector/push out (if nullable 3 1))
+      (vector/push out 0)
+      (vector/push out 110)
+      (match target
+        ((:or (Ref i) (Nullable i)) (binary/signed out i))
+        ((ExactRef i _) (binary/exact-heap out i))
+        (_ (trap))))))
+
 (fn/private predicate [(state State) (index i32/T) (pattern pattern/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get pattern op)
@@ -3242,12 +3258,19 @@
             ((Ref index) (gc out 34 index))
             (_ (trap)))
           (variant _ Ok (restore state))))
-      ((CastDescriptor arg info)
-        (do (try/result (expression state arg false))
-          (try/result (expression state info false))
-          (mark state out (get expr form))
-          (cast out false (try/result (layout state (get expr type))) :descriptor true)
-          (variant _ Ok (restore state))))
+      ((CastDescriptor test-only selected arg info)
+        (let/* [
+          (inner (if test-only (nested (nested state)) state))
+          (_ (if test-only (vector/append-range out (array/literal i32/T 2 127 2 110) 0 4) ()))
+          (_ (try/result (expression inner arg false)))
+          (_ (try/result (expression inner info false)))
+          (target (try/result (layout state selected)))]
+          (do
+            (mark state out (get expr form))
+            (if test-only (descriptor-branch out target) (cast out false target :descriptor true))
+            (restore state)
+            (variant _ Ok (if test-only
+              (vector/append-range out (array/literal i32/T 26 65 0 12 1 11 26 65 1 11) 0 10) ())))))
       ((Cast test-only exact target arg)
         (do (try/result (expression state arg false))
           (if test-only () (mark state out (get expr form)))

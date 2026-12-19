@@ -42,6 +42,12 @@
     "(fn take [(x any/T) (d D)] A\n  (ref/cast A x :wasm/descriptor d))")
     (and (at code 5 15 "sample.dx:4:12") (at code 5 34 "sample.dx:4:22"))))
 
+(test "a descriptor test locates both references under the boolean expression"
+  (let code (text/format
+    "(struct A [] :wasm/descriptor D :wasm/structural)\n(struct D [] :wasm/structural)\n(wasm/rec [A D])\n"
+    "(fn take [(x any/T) (d D)] bool/T\n  (ref/test A x :wasm/descriptor d))")
+    (and (at code 5 15 "sample.dx:4:12") (at code 5 34 "sample.dx:4:22"))))
+
 (test "a subtype links its parent and descriptor to different declarations"
   (let code (text/format
     "(struct A [] :wasm/open :wasm/descriptor D)\n(struct D [] :wasm/open)\n"

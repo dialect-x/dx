@@ -443,7 +443,7 @@
               (answer q (get q source) label type))
             ((Group 40 (:array head :rest)) (answer q (get q source) head type))
             (_ ())) ()))
-      ((:or (While a b) (CastDescriptor a b)) (do (visit q a) (visit q b)))
+      ((:or (While a b) (CastDescriptor _ _ a b)) (do (visit q a) (visit q b)))
       ((Try value arms)
         (do (visit q value) (array/for-each arms (lambda [arm]
           (let payload (match (get arm tag) ((Some tag) (get tag payload)) (_ (array/literal signature/Type)))

@@ -273,7 +273,7 @@
     ((Variant _ _ args) (array/fold args rest (lambda [stack arg]
       (variant _ Visit arg needed stack))))
     ((With base items) (need base (array/fold items rest (lambda [stack item] (need (get item value) stack)))))
-    ((:or (Set a _ _ b) (While a b) (CastDescriptor a b)) (need a (need b rest)))
+    ((:or (Set a _ _ b) (While a b) (CastDescriptor _ _ a b)) (need a (need b rest)))
     ((Get value _ _) (variant _ Visit value needed rest))
     ((Leave _ operand) (need (body/leave-value operand) rest))
     ((:or (TestEqual value _) (Cast _ _ _ value) (Descriptor _ value) (Present value) (Rethrow value)

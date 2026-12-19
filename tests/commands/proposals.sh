@@ -284,6 +284,23 @@ cat > descriptor.dx <<'DX'
 (fn exit-source [] i32/T
   (ref/cast Row (return 3) :wasm/descriptor (new Info (tick 2))))
 
+; Compares a child through its parent and records the operand order.
+(fn test-parent [(x (Nullable any/T)) (tag (Nullable Meta))] bool/T
+  (ref/test (Nullable Base) (do (tick 1) x) :wasm/descriptor (do (tick 2) tag)))
+; Tests an exact child and rejects a null source.
+(fn test-child [(x (Nullable any/T)) (tag (:wasm/exact Tag))] bool/T
+  (ref/test :wasm/exact Child x :wasm/descriptor tag))
+; Retains a possible null descriptor trap when the boolean is unused.
+(fn drop-test [(tag (Nullable Meta))] i32/T
+  (do (ref/test (Nullable Base) (ref/null none/T) :wasm/descriptor tag) 42))
+; Leaves the outer block from either operand before the comparison.
+(fn leave-test [(x any/T) (tag Meta) (stage i32/T)] i32/T
+  (block :done i32/T
+    (if (ref/test Base
+      (if (= stage 1) (leave :done 17) (do (tick 1) x))
+      :wasm/descriptor (if (= stage 2) (leave :done 21) (do (tick 2) tag)))
+      5 6)))
+
 ; Reads a child through its parent type.
 (fn number [(x Base)] i32/T (get x n))
 ; Builds metadata for a child.
@@ -427,6 +444,21 @@ assert.equal(dx['exit-cast'](), 17)
 assert.deepEqual(events.splice(0), [1])
 assert.equal(dx['exit-source'](), 3)
 assert.deepEqual(events, [])
+for (const [value, info, result] of [[item, tag, 1], [item, other, 0], [null, tag, 1], [42, tag, 0]]) {
+  assert.equal(dx['test-parent'](value, info), result)
+  assert.deepEqual(events.splice(0), [1, 2])
+  assert.equal(dx['test-child'](value, info), Number(value === item && info === tag))
+}
+for (const value of [item, null, 42]) {
+  assert.throws(() => dx['test-parent'](value, null), WebAssembly.RuntimeError)
+  assert.deepEqual(events.splice(0), [1, 2])
+}
+assert.equal(dx['drop-test'](tag), 42)
+assert.throws(() => dx['drop-test'](null), WebAssembly.RuntimeError)
+for (const [stage, info, result, trace] of [[1, tag, 17, []], [2, tag, 21, [1]], [0, tag, 5, [1, 2]], [0, other, 6, [1, 2]]]) {
+  assert.equal(dx['leave-test'](item, info, stage), result)
+  assert.deepEqual(events.splice(0), trace)
+}
 for (const site of ['global', 'table']) {
   const module = load('trap-' + site + '.wasm')
   assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)

@@ -73,7 +73,7 @@
   (Project i32/T (array/T Expr))
   (Cast bool/T bool/T signature/Type Expr)
   (Descriptor signature/Type Expr)
-  (CastDescriptor Expr Expr)
+  (CastDescriptor bool/T signature/Type Expr Expr)
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (TableInit Table Passive (array/T Expr)) (DropElements Passive)
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table signature/Type (array/T Expr))
@@ -2850,7 +2850,7 @@
     (exact (match items ((:array _ {value (Keyword "wasm/exact")} :rest) true) (_ false)))
     (start (if exact 2 1))
     (test-only (text/= name "ref/test"))
-    (attached (and (! test-only) (= (array/length items) (+ start 4))
+    (attached (and (= (array/length items) (+ start 4))
       (match (get (array/get items (+ start 2)) value)
         ((Keyword "wasm/descriptor") true) (_ false))))
     (_ (try/result (check-count scope items start name (if attached 4 2))))
@@ -2872,29 +2872,31 @@
             "expected an exception reference" "expected a function reference")))))
       (if (reference/external heap) (try/result (external-operand scope site))
         (try/result (reference-operand scope site (try/result (infer scope site)) :allow-any true)))))
-    (result (if test-only (builtin scope form "bool/T")
-      (if exact (signature/exact-reference target) target)))]
+    (selected (if exact (signature/exact-reference target) target))
+    (result (if test-only (builtin scope form "bool/T") selected))]
     (if attached
-      (descriptor-cast scope form annotation arg result (array/get items (+ start 3)))
+      (descriptor-cast scope form annotation arg selected (array/get items (+ start 3)) test-only result)
       (variant _ Ok (if (signature/exits (get arg type)) arg
         (new Expr form result (variant Op Cast test-only exact target arg)))))))
 
 ; An exact alias carries the same descriptor requirement as an explicit exact cast.
 (fn/private descriptor-cast [(scope Scope) (form reader/Form) (annotation reader/Form) (arg Expr)
-  (result signature/Type) (site reader/Form)] (result/T Expr signature/Error)
+  (selected signature/Type) (site reader/Form) (test-only bool/T) (result signature/Type)]
+  (result/T Expr signature/Error)
   (let/* [
-    (heap (reference/heap result))
+    (heap (reference/heap selected))
     (type (signature/ordinary-reference heap))
     (descriptor (match (try/result (record/descriptor (get scope index) type))
       ((Some info) info)
-      ((None) (raise (error scope annotation "ref/cast with :wasm/descriptor expects a described record")))))
+      ((None) (raise (error scope annotation (text/format (if test-only "ref/test" "ref/cast")
+        " with :wasm/descriptor expects a described record"))))))
     (exact (match heap ({head (Builtin) name ":wasm/exact"} true) (_ false)))
     (value (try/result (infer scope site (variant _ Some descriptor))))
     (info (try/result (descriptor-operand scope (new Attachment site descriptor) value :exact exact)))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
       (if (signature/exits (get info type))
         (new Expr form (get info type) (variant Op Interrupted result (array/literal Expr arg info)))
-        (new Expr form result (variant Op CastDescriptor arg info)))))))
+        (new Expr form result (variant Op CastDescriptor test-only selected arg info)))))))
 
 (fn/private same-reference [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)

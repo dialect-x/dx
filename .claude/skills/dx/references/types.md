@@ -125,12 +125,17 @@ Reading an exact child through `Base` yields an ordinary `Meta`.
 Use the ordinary record type as the first argument even if the operand is nullable or exact.
 The [callback effect restrictions](language.md#host-access-bounds) also apply to fields reached through a descriptor chain.
 
-To check a record against a particular descriptor, end `ref/cast` with `:wasm/descriptor` and the descriptor expression.
-The cast evaluates the source first and then the descriptor.
+To compare a record with a particular descriptor, end `ref/test` or `ref/cast` with `:wasm/descriptor` and the descriptor expression.
+Both operations evaluate the source first and then the descriptor.
+On a mismatch, the test returns false and the cast traps.
 A successful cast returns the original reference.
 Two descriptors with identical fields are distinct if they come from different allocations.
 
 ```dx
+; Checks for the same metadata object through the parent type.
+(fn matches [(value (Nullable any/T)) (info Meta)] bool/T
+  (ref/test Base value :wasm/descriptor info))
+
 ; Accepts a child through its parent when the supplied metadata is the same object.
 (fn check-parent [(value any/T) (info Meta)] Base
   (ref/cast Base value :wasm/descriptor info))
@@ -142,7 +147,8 @@ Two descriptors with identical fields are distinct if they come from different a
 
 An ordinary target accepts the descriptor of the named record or a subtype.
 An [exact target](wasm-interop.md#exact-record-and-array-references) requires its own exact descriptor.
-A null source yields null for a nullable result and traps otherwise.
+A null source matches only a nullable target.
+In that case the test returns true and the cast returns null.
 A null descriptor always traps, even when the source is null or the result is discarded.
 
 ### Named native callbacks

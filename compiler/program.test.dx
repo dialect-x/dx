@@ -2385,18 +2385,42 @@
       (! (accept "(fn run [] dep/A (ref/cast dep/A (trap) :wasm/descriptor 0))"))
       (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null-func) :wasm/descriptor (new dep/D)))"))
       (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null none/T) :wasm/descriptor (ref/null nofunc/T)))"))
-      (! (accept "(fn run [] bool/T (ref/test dep/A (ref/null none/T) :wasm/descriptor (new dep/D)))"))
+      (accept "(fn run [] bool/T (ref/test dep/A (ref/null none/T) :wasm/descriptor (new dep/D)))")
       (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null none/T) :wasm/descriptor))"))
       (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null none/T) (new dep/D)))"))
       (! (result/is-ok (check (text/format dep "(fn down [(x any/T) (d D)] A (ref/cast A x :wasm/descriptor d))") ""))))))
 
-(test "a discarded descriptor cast retains both operand effects"
+(test "descriptor tests keep their selected type separate from their boolean result"
+  (let/* [
+    (pre (text/format
+      "(struct A [] :wasm/open :wasm/descriptor D :wasm/structural) (struct D [] :wasm/open :wasm/structural) "
+      "(struct B [] :wasm/parent A :wasm/descriptor E :wasm/structural) (struct E [] :wasm/parent D :wasm/structural) "
+      "(wasm/rec [A D B E]) (type/alias Strict (:wasm/exact A)) "))
+    (valid (lambda [(target text/T) (arg text/T) (result text/T)]
+      (result/is-ok (check (text/format pre "(fn inspect [(x (Nullable any/T)) (d " arg ")] " result
+        " (ref/test " target " x :wasm/descriptor d))") ""))))]
+    (and
+      (valid "A" "D" "bool/T")
+      (valid "(Nullable A)" "E" "bool/T")
+      (valid ":wasm/exact (Nullable B)" "(Nullable (:wasm/exact E))" "bool/T")
+      (valid "Strict" "(:wasm/exact D)" "bool/T")
+      (valid "Strict" "(Nullable none/T)" "bool/T")
+      (! (valid "A" "D" "A"))
+      (! (valid "A" "D" "i32/T"))
+      (! (valid "B" "D" "bool/T"))
+      (! (valid "Strict" "D" "bool/T"))
+      (! (valid "Strict" "(:wasm/exact E)" "bool/T"))
+      (! (valid ":wasm/exact A" "(Nullable D)" "bool/T"))
+      (! (valid "D" "A" "bool/T"))
+      (! (valid "any/T" "D" "bool/T")))))
+
+(fn/private discarded-descriptor-effects [(op text/T)] bool/T
   (let run (lambda [(effects text/T)]
     (check (text/format
       "(struct A [] :wasm/descriptor D :wasm/structural) (struct D [] :wasm/structural) (wasm/rec [A D]) "
       "(import/fn first \"env\" \"first\" [] i32/T) (import/fn second \"env\" \"second\" [] i32/T) "
       "(fn root [(x any/T) (d D)] i32/T :effects [" effects "] "
-      "(do (ref/cast A (do (first) x) :wasm/descriptor (do (second) d)) 0))") ""))
+      "(do (" op " A (do (first) x) :wasm/descriptor (do (second) d)) 0))") ""))
     (and (result/is-ok (run "first second"))
       (match (run "first")
         ((Err {message reason}) (text/contains reason "root -> second -> env.second"))
@@ -2404,6 +2428,12 @@
       (match (run "second")
         ((Err {message reason}) (text/contains reason "root -> first -> env.first"))
         (_ false)))))
+
+(test "a discarded descriptor cast retains both operand effects"
+  (discarded-descriptor-effects "ref/cast"))
+
+(test "a discarded descriptor test retains both operand effects"
+  (discarded-descriptor-effects "ref/test"))
 
 (test "descriptor chains carry checked callback fields through casts and host boundaries"
   (let/* [

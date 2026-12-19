@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let `ref/test` compare descriptor identity with the same targets as `ref/cast`.
-Return false on a mismatch and preserve the trap on a null descriptor.
+Recover `br_on_cast_desc_eq` and `br_on_cast_desc_eq_fail` with the appropriate reference type on each path.
+Keep operand evaluation, descriptor traps and additional branch values intact.
 
 ## Bootstrap details
+
+A [descriptor test](.claude/skills/dx/references/types.md#custom-descriptors) compares metadata with `ref/test` and returns a boolean.
+A mismatch returns false and a null descriptor traps even if the result is discarded.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) recovers descriptor casts with their exactness, nullability and operand order.
 It retains the identity check and possible traps when the result is discarded.
