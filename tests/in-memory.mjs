@@ -180,7 +180,8 @@ assert.match(compiler.compile({...plain, [entry]: plain[entry] + '\n(export "rea
 assert.deepEqual(compiler.snapshot(plain).compile(entry).bytes, expected.bytes)
 assert.equal(instantiate(compiler.compile(files, entry)).twice(), 86)
 
-const withLibrary = createCompiler(module, {'std/sample.dx': '(fn value [] i32/T 7)'})
+const library = {'std/sample.dx': '(fn value [] i32/T 7)'}
+const withLibrary = createCompiler(module, library)
 const caller = {[entry]: '(import std/sample) (fn run [] i32/T (sample/value))'}
 const call = caller[entry].indexOf('sample/value') + 1
 assert.deepEqual(withLibrary.definitionAt(caller, entry, 1, call), {ok: true, definition: 'std/sample.dx:1:5'})
@@ -232,6 +233,16 @@ assert.deepEqual(badExport.typeAt(entry, 1, 5), {ok: true, type: '(-> i32/T)'})
 assert.deepEqual(badExport.definitionAt(entry, 1, 5), {ok: true, definition: 'app.dx:1:5'})
 assert.deepEqual(badExport.check(entry), {ok: false, diagnostic: 'app.dx:1:33: duplicate export answer'})
 assert.equal(instantiate(withLibrary.compile(caller, entry, 'run')).run(), 7)
+
+// Each trusted adapter starts from the sealed library, even if the host changes its source object.
+library['std/sample.dx'] = '(fn value [] i32/T 9)'
+const other = createCompiler(module, library)
+const fresh = withLibrary.withAdapter(module)
+assert.equal(instantiate(other.withAdapter(module).compile(caller, entry)).run(), 9)
+assert.equal(instantiate(fresh.compile(caller, entry)).run(), 7)
+assert.deepEqual(fresh.check(caller, entry, false), unavailable)
+assert.deepEqual(compiler.withAdapter(module).check(caller, entry), unavailable)
+assert.throws(() => fresh.withAdapter(emptyModule), /Rebuild compiler\/adapter\.dx/)
 assert.match(compiler.compile(caller, entry, 'run').error, /std\/sample/)
 assert.equal(compiler.unpack(compiler.pack('a🙂λ')), 'a🙂λ')
 

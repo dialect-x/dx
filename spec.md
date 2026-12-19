@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse standard library text across fresh in-memory adapters in the effect verifier.
-Keep memory, workspaces and compiler state isolated for each checker and witness.
+Preview structural edits across a directory with the dX selection tool.
+Preserve match order, precise diagnostics and the read-only contract.
 
 ## Bootstrap details
+
+The [effect verifier](verify/README.md) supplies the same sealed standard library texts to fresh [compiler adapters](tools/in-memory.mjs).
+Each checker and witness has its own memory, file table and workspace.
 
 The [binary writer](compiler/binary.dx) uses exports to declare function references and emits a separate declaration for each remaining private target.
 The [writer tests](compiler/binary.test.dx) cover aliases, reordered imports and a command entry hidden by its wrapper.

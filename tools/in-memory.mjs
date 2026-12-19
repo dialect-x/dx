@@ -9,6 +9,10 @@
  * @returns A compiler that returns {bytes} on success or {error} for a source diagnostic.
  */
 export function createCompiler(module, standardLibrary) {
+  return instantiate(module, standardLibrary)
+}
+
+function instantiate(module, standardLibrary, prepared) {
   const host = new WebAssembly.Instance(module).exports
 
   if (!host.memory || !host.offsets) throw new TypeError('Rebuild compiler/adapter.dx with --module for the in-memory transfer page')
@@ -59,7 +63,9 @@ export function createCompiler(module, standardLibrary) {
     return files
   }
 
-  const library = table(standardLibrary ?? {})
+  const texts = prepared ?? Object.entries(standardLibrary ?? {}).map(([path, source]) => [pack(path), pack(source)])
+  const library = host.files()
+  for (const [path, source] of texts) host.put(library, path, source)
   const empty = host.files()
   function select(path, name, loader, standard) {
     const requested = Array.isArray(name) ? name : [name]
@@ -258,6 +264,10 @@ export function createCompiler(module, standardLibrary) {
     pack,
     unpack,
     snapshot,
+    /** Instantiates another trusted dX adapter sharing only sealed standard library texts. */
+    withAdapter(module) {
+      return instantiate(module, standardLibrary, texts)
+    },
     check(sources, path, standard) {
       return snapshot(sources).check(path, standard)
     },

@@ -113,6 +113,7 @@ The [revision workers](effect-mutant.mjs) use the same job limit and recheck ava
 A single job or a single revision needs no worker threads.
 Each worker can reuse checked functions outside the edited file and its importers after validating the revision plan.
 Every revision still emits a fresh adapter.
+The seed transfers and validates the standard library once, then each trusted adapter gets a fresh source table containing those sealed texts.
 Each model has an independent compiler instance and supplies only the current entry, the fixed support modules and the standard library.
 A second instance emits the first incorrectly accepted program and the verifier executes the resulting Wasm to confirm the forbidden call.
 

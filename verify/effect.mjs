@@ -5074,7 +5074,7 @@ function snapshotBuilder(path) {
       const limit = jobs === undefined ? bootstrapJobs(undefined, concurrency) : concurrency
       return runMutants(baseline, {seed, standard, sources}, edits, limit, async (module, members) => {
         assert.deepEqual(WebAssembly.Module.imports(module), [])
-        const create = () => createCompiler(module, standard)
+        const create = () => host.withAdapter(module)
         for (const [source, count] of members) await verify(create, source, count, {mutation: 'bound'})
       })
     },
