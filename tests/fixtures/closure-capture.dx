@@ -122,5 +122,23 @@
   (alternate (lambda [] n)))
 (export "swapped" swapped) ; Exercises a conflicting callback slot.
 
+(fn/private bump [(x i32/T)] i32/T (+ x 1))
+
+(fn/private lower [(x i32/T)] i32/T (- x 1))
+
+(fn/private keep [(step (-> i32/T i32/T))] (-> i32/T i32/T)
+  (do (trace (step 41)) step))
+
+; Returns a fresh closure after calling its named function.
+(fn named [] (-> i32/T i32/T) (keep bump))
+(export "named" named) ; Exposes each closure for an identity check.
+
+(fn/private switch [(n i32/T) (x i32/T) (step (-> i32/T i32/T))] i32/T
+  (if (<= n 0) x (switch (- n 1) (step x) lower)))
+
+; Changes the callback after the first iteration.
+(fn changing [(n i32/T)] i32/T (switch n 0 bump))
+(export "changing" changing) ; Exercises a loop that replaces a named callback.
+
 ; Provides a command entry point for the host checks.
 (fn main [] unit/T ())

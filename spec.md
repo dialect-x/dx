@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce indirect calls when a helper receives one known named function.
-Preserve closure identity and keep the indirect path if a later caller supplies a different function.
+Recover private WasmGC arrays of non-null final records.
+Check recovered code offsets and malformed bodies against the original module.
 
 ## Bootstrap details
+
+The [emitter](compiler/emit.dx) calls a known named callback directly when a helper takes it as its last written argument.
+The [closure checks](tests/closure.mjs) preserve fresh closure identity and exercise loops that replace the callback.
+[Pipeline tests](compiler/pipeline.test.dx) cover nested arguments, reused adapters and late callers that require indirect calls.
 
 The [effect checker](compiler/signature.dx) treats the four built-in recursive array types as data in callback rows.
 The [recursive array model](verify/callback-helper.dx) compares 192 programs that mutate arrays, preserve cycles or return new immutable parents.

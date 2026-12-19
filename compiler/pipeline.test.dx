@@ -2873,6 +2873,52 @@
             (_ false))))
       (_ false))))
 
+(test "a named callback reuses an adapter already returned by another export"
+  (let bytes (output (editor (text/format
+    "(fn/private bump [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn/private twice [(x i32/T) (f (-> i32/T i32/T))] i32/T (f (f x)))\n"
+    "(fn address [] (-> i32/T i32/T) bump)\n"
+    "(fn run [(x i32/T)] i32/T (twice x bump))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ _ _ twice))
+        (let ops (instructions bytes twice)
+          (and
+            (array/any ops (lambda [op] (match op ((Call _ 3) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((ReturnCall _ 3) true) (_ false)))))))
+      (_ false))))
+
+(test "nested argument lists record the inner lambda and the outer named callback"
+  (let bytes (output (editor (text/format
+    "(fn/private bump [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn/private twice [(x i32/T) (f (-> i32/T i32/T))] i32/T (f (f x)))\n"
+    "(fn/private plus [(x i32/T) (f (-> i32/T i32/T))] i32/T (+ 4 (f x)))\n"
+    "(fn run [(x i32/T)] i32/T (twice (plus x (lambda [y] (+ y x))) bump))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ plus _ _ twice))
+        (let ops (instructions bytes twice)
+          (and
+            (array/any (instructions bytes plus) (lambda [op] (match op ((Call _ 1) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((Call _ 4) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((ReturnCall _ 4) true) (_ false)))))))
+      (_ false))))
+
+(test "a second named callback restores indirect calls through a forwarder"
+  (let bytes (output (editor (text/format
+    "(fn/private bump [(x i32/T)] i32/T (+ x 1))\n"
+    "(fn/private dec [(x i32/T)] i32/T (- x 1))\n"
+    "(fn/private twice [(x i32/T) (f (-> i32/T i32/T))] i32/T (f (f x)))\n"
+    "(fn/private relay [(x i32/T) (f (-> i32/T i32/T))] i32/T (twice x f))\n"
+    "(fn/private later [(x i32/T)] i32/T (relay x dec))\n"
+    "(fn/private other [(x i32/T)] i32/T (later x))\n"
+    "(fn run [(x i32/T)] i32/T (- (relay x bump) (other x)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ _ _ _ twice :rest))
+        (let ops (instructions bytes twice)
+          (and
+            (array/any ops (lambda [op] (match op ((CallRef _ _) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((ReturnCallRef _ _) true) (_ false)))))))
+      (_ false))))
+
 (test "a forwarded closure uses its environment on direct calls and tail calls"
   (let bytes (output (editor (text/format
     "(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T (step (step x)))\n"

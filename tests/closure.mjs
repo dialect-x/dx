@@ -84,6 +84,10 @@ export async function checkClosures(build) {
 
     const events = []
     const api = await traceFixture(build, 'capture', events)
+    assert.notEqual(api.named(), api.named())
+    assert.deepEqual(events.splice(0), [42, 42])
+    assert.equal(api.changing(1), 1)
+    assert.equal(api.changing(100_000), -99_998)
     assert.equal(api.advance(1), 12)
     assert.equal(api.advance(16), 42)
     assert.deepEqual(events.splice(0), [1, 10, 11, 12, 16, 10, 26, 42])
