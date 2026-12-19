@@ -82,13 +82,14 @@ Before reusing an entire editor pass, check the entry document and every resolve
 An unchanged entry can still have a different transitive import.
 Run `./dx test --filter "retained documents" compiler/revision.test.dx` for the shared pass and the failing leaf edit.
 
-For replacements of free functions or edits to gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
+For changes to free functions or edits to gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
 The source loader registers inline namespaces consecutively with the same source identity and original reader roots.
 Compare the written forms in order, including imports and module directives, before any declaration expansion.
 Reject the entire plan if any changed file fails validation.
 Use `node bench/edit-query.mjs --files COMMAND.wasm BASELINE.wasm` to compare a pair of edits with overlapping importers.
 Ignore gaps only between reader forms at file scope or inside a namespace.
-A free function can replace another only in its existing declaration slot.
+If a file or namespace changes its declaration count, compare all forms other than free functions in their original order.
+A different count requires ordinary checking of every affected unit.
 Recheck the entire affected set if any replacement changes a code unit before or after the body.
 Run `node bench/edit-query.mjs --site gap COMMAND.wasm BASELINE.wasm` to compare a saved comment edit with fresh sessions.
 Run `node bench/edit-query.mjs --multiple COMMAND.wasm BASELINE.wasm` to check shifted declarations against fresh sessions.
@@ -101,6 +102,8 @@ An unchanged source can still refer to a renamed type in another file.
 Change that type without using the referring declaration and check the error and repair in `compiler/pipeline.test.dx`.
 A retained unit has no import path back to an affected one, so a layout growth cycle cannot cross that boundary.
 Before reusing checked bodies, give every affected importer a fresh unit in `revision/plan` and require the old function’s declaration to match by identity.
+Use `program/first-slots` to find the first previous function for each namespace because edits can shift later units.
+Check both import orders and a failed insertion before verifying shifted definitions and independent function identities.
 Check cached import cycles and changes to standard helpers with `./dx test compiler/revision.test.dx`.
 Check the entire graph for specialization growth after assembling the functions in source order.
 The [specialization cache](../../../../compiler/instance.dx) retains only references collected before following specialized edges.

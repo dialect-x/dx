@@ -95,11 +95,22 @@
             (set changes ordinary true))
           true))))))
 
+(fn/private without-functions [(forms (array/T reader/Form))] (array/T reader/Form)
+  (array/filter forms (lambda [form]
+    (match (function-body form) ((None) true) (_ false)))))
+
 (fn/private same-forms [(left (array/T reader/Form)) (old text/T) (right (array/T reader/Form)) (next text/T)
   (changes Changes)] bool/T
-  (and (= (array/length left) (array/length right))
+  (if (= (array/length left) (array/length right))
     (iter/all (iter/range 0 (array/length left)) (lambda [i]
-      (same-form (array/get left i) old (array/get right i) next changes)))))
+      (same-form (array/get left i) old (array/get right i) next changes)))
+    ; An insertion or removal still has to preserve every other declaration in order.
+    (let/* [
+      (a (without-functions left))
+      (b (without-functions right))]
+      (do
+        (set changes ordinary true)
+        (and (= (array/length a) (array/length b)) (same-forms a old b next changes))))))
 
 ; The loader registers a file and its inline namespaces consecutively on one source.
 (fn/private file-end [(units (array/T source/Unit)) (file source/Source) (i i32/T)] i32/T
@@ -152,7 +163,7 @@
             (_ false))))))))
 
 ; Selects the previous units whose complete import closure remains unchanged.
-; One free function can replace another in the same declaration slot.
+; Free functions can change, appear or disappear between unchanged declarations.
 ; A changed header or inferred result disables isolated checking for the entire revision.
 ; Returns no plan when global implementations can expose an affected namespace outside that closure.
 (fn plan [(before source/Program) (after source/Program)] (option/T Plan)

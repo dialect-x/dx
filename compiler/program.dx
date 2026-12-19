@@ -230,32 +230,38 @@
       (set/insert seen (get (get (array/get units root) body) owner))
       (postorder units visit skip slots seen pending))))
 
-; A diagnostic visits imports out of loader order.
-; Reconstruct their original starting slots only on failure and still check each declaration by identity.
+(fn/private function-owner [(item body/Function)] text/T
+  (get (get (get item signature) definition) owner))
+
+; Edits can shift later declarations and diagnostics can visit imports out of loader order.
+; Locate each prior namespace by owner and still check every declaration by identity.
 (fn/private first-slots [(previous (array/T body/Function))] (map/T text/T i32/T)
   (let slots ((map/create text/T i32/T))
     (do
       (array/fold previous 0 (lambda [i item]
-        (let owner (get (get (get item signature) definition) owner)
+        (let owner (function-owner item)
           (do
-            (if (map/contains slots owner) () (map/put slots owner i))
+            ; The loader keeps each namespace's functions together.
+            (if (or (= i 0) (! (text/= owner (function-owner (array/get previous (- i 1))))))
+              (map/put slots owner i) ())
             (+ i 1)))))
       slots)))
 
 ; Keep loader order for functions and initializers and diagnose dependencies first on failure.
 (fn/private check-units [(units (array/T source/Unit)) (previous (array/T body/Function))
   (visit (-> source/Unit i32/T (result/T unit/T signature/Error)))] (result/T unit/T signature/Error)
-  (do
-    (try/result (array/try-fold units 0 (lambda [(slot i32/T) (unit source/Unit)] (result/T i32/T signature/Error)
-      (match (apply visit unit -1)
-        ((Ok _) (variant _ Ok (+ slot 1)))
-        ((Err problem)
-          (let slots (first-slots previous)
-            (do
-              (try/result (dependencies units (lambda [dep]
-                (apply visit dep (option/value-or (map/get slots (get (get dep body) owner)) -1))) slot slot))
-              (raise problem))))))))
-    (variant _ Ok ())))
+  (let/* [
+    (slots (first-slots previous))
+    (visit-unit (lambda [(unit source/Unit)]
+      (apply visit unit (option/value-or (map/get slots (get (get unit body) owner)) -1))))]
+    (do
+      (try/result (array/try-fold units 0 (lambda [(slot i32/T) (unit source/Unit)] (result/T i32/T signature/Error)
+        (match (visit-unit unit)
+          ((Ok _) (variant _ Ok (+ slot 1)))
+          ((Err problem)
+            (do (try/result (dependencies units visit-unit slot slot))
+              (raise problem)))))))
+      (variant _ Ok ()))))
 
 ; A null descriptor traps before the module starts even when nobody reads the result.
 ; Widening a fresh allocation to a nullable reference cannot introduce a null.

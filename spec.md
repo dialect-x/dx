@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse independent checked functions when an editor inserts or removes a function in another file.
-Compare signature queries, diagnostics and executable output against fresh checks.
+Generate callback projection and access path cases in dX.
+Check which calls reach a host import and replay each rejected path against the compiler and adapter.
 
 ## Bootstrap details
+
+The [revision tests](compiler/revision.test.dx) check both import orders when a function is added or removed in a cycle.
+A failed insertion must leave the last successful revision available for repairs.
 
 The [dX indexed grants](verify/contract.dx) check 48 programs with immediate and deferred calls.
 Their [tests](verify/contract.test.dx) keep the middle index forbidden when positions zero and two appear in either order and check the full diagnostic for each rejected call.
@@ -47,7 +50,8 @@ All nine models without ordinary execution now generate programs and mutation wi
 The [specialization checker](compiler/instance.dx) can skip callers whose only generic references lead to standard helpers outside the checked graph.
 The [regressions](compiler/revision.test.dx) distinguish declarations at the same offset and check both partial and saturated masks.
 
-The [resident checker](compiler/revision.dx) can retain independent dependencies when one free function replaces another in the same declaration slot.
+The [resident checker](compiler/revision.dx) can retain independent dependencies when free functions are added, removed or replaced.
+The [program checker](compiler/program.dx) finds earlier bodies by namespace and confirms each declaration by identity.
 The [editor](compiler/pipeline.dx) checks all affected callers and can verify later body edits against the new headers.
 
 The [test compiler](compiler/suite.dx) can emit only the selected test roots while checking every test body.
@@ -1752,11 +1756,11 @@ A failed load leaves the last complete graph available for recovery.
 Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
 When the plain source loader retains the entry document and every resolved unit, the [editor](compiler/pipeline.dx) can reuse that entire baseline.
 This avoids rechecking a program after an edit outside its import graph.
-Replacements of free functions across several files can reuse checked functions outside the changed files and their reverse imports.
+Edits to free functions across several files can reuse checked functions outside the changed files and their reverse imports.
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.
 The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
-A changed header or an edit to a function with an inferred result requires ordinary checking of the affected units.
+A changed declaration count, a changed header or an edit to a function with an inferred result requires ordinary checking of the affected units.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
 After a successful recording the editor can retain one summary of changed headers, eligible declaration identities and entry specialization.
 This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.
@@ -2854,7 +2858,9 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-Editor requests can reuse independent checked bodies when an `fn` or `fn/private` replaces another in the same slot or a comment or separator changes between declarations.
+Editor requests can reuse independent checked bodies after additions, removals and replacements of `fn` and `fn/private` declarations.
+Comments and separators between declarations can also change.
+If a file or namespace changes its declaration count, every other kind of form must remain unchanged and in its original order.
 The loader shares the original top-level forms across namespaces from each file.
 The planner compares them in written order, including every import and module directive.
 An isolated check requires the complete header to stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.

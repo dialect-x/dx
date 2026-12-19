@@ -150,6 +150,46 @@
     (and (rechecks-cycle short long) (rechecks-cycle long short)
       (rechecks-cycle long multi) (rechecks-cycle multi short))))
 
+(fn/private shifted [(stable-first bool/T) (remove bool/T)] bool/T
+  (let/* [
+    (history (pipeline/history))
+    (entry (text/format
+      (if stable-first "(import stable) (import worker) " "(import worker) (import stable) ")
+      "(fn run [] i32/T (+ (worker/read) (stable/id 2)))"))
+    (short "(fn read [] i32/T 1)")
+    (long "(fn/private seed [] i32/T 1)\r\n(fn read [] i32/T (seed))")
+    (prepare (lambda [(worker text/T)]
+      (let input (match (source/load "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok entry))
+          ("worker.dx" (variant _ Ok (text/format "(import app)\r\n" worker)))
+          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x) (fn other [] i32/T 9)"))
+          (_ (variant _ Err path)))))
+        ((Ok value) value)
+        (_ (trap)))
+        (match (pipeline/prepare-edit history input "check" "")
+          ((Ok value) value)
+          (_ (trap))))))
+    (first (match (pipeline/check (prepare (if remove long short))) ((Ok items) items) (_ (trap))))
+    (bad (pipeline/check (prepare (text/format "(fn/private dropped [] i32/T missing)\r\n" long))))
+    (after (prepare (if remove short long)))
+    (at (match (text/index-of entry "worker/read") ((Some offset) offset) (_ (trap))))
+    (definition (pipeline/query-offset after at true))
+    (last (match (pipeline/check after) ((Ok items) items) (_ (trap))))
+    (start (if stable-first 1 (if remove 3 2)))
+    (end (if stable-first 1 (if remove 2 3)))]
+    (and
+      (match bad ((Err "worker.dx:2:30: unbound name 'missing'") true) (_ false))
+      (match definition
+        ((Ok value) (text/= value (if remove "worker.dx:2:5" "worker.dx:3:5")))
+        (_ false))
+      (! (ref/same (array/get first 0) (array/get last 0)))
+      (ref/same (array/get first start) (array/get last end))
+      (ref/same (array/get first (+ start 1)) (array/get last (+ end 1))))))
+
+(test "adding and removing free functions keeps independent bodies and moves definitions after errors"
+  (and (shifted false false) (shifted false true) (shifted true false) (shifted true true)))
+
 (test "comments move a definition in a cycle while independent checks survive"
   (let/* [
     (history (pipeline/history))
@@ -270,7 +310,7 @@
       (graph "(fn helper [] i32/T :effects [] 1)")
       (graph "(fn helper [] i32/T :effects [] (stable/id 2))"))))
 
-(test "function replacements preserve independent units but require ordinary checks after a header or inference edit"
+(test "function replacements preserve independent units but require ordinary checks after a count, header or inference edit"
   (let/* [
     (ordinary (lambda [(a source/Program) (b source/Program)]
       (match (revision/plan a b) ((Some {edits (None)}) true) (_ false))))
@@ -291,7 +331,15 @@
       (ordinary (graph "(fn/private helper [] (-> (Box _)) a)") (graph "(fn/private helper [] (-> (Box _)) b)"))
       (ordinary (graph "(fn/private helper [] (-> i32/T) a)") (graph "(fn/private helper [] (-> f32/T) b)"))
       (rejects old (graph "(fn/private helper [] i32/T 2)" "(import stable)"))
-      (rejects old (graph "(fn/private helper [] i32/T 2) (fn extra [] i32/T 0)"))
+      (ordinary old (graph "(fn/private helper [] i32/T 2) (fn extra [] i32/T 0)"))
+      (ordinary (graph "(fn extra [] i32/T 0) (fn/private helper [] i32/T 2)") old)
+      (ordinary (graph "(fn helper [] i32/T 1) (struct Token [])")
+        (graph "(fn/private next [] i32/T 2) (struct Token []) (fn helper [] i32/T (next))"))
+      (rejects old (graph "(fn/private helper [] i32/T 2) (struct Token [])"))
+      (rejects old (graph "(fn/private helper [] i32/T 2) (import/fn side \"env\" \"side\" [] i32/T)"))
+      (rejects old (graph "(fn/private helper [] i32/T 2) (test \"extra\" true)"))
+      (rejects (graph "(struct A []) (struct B []) (fn helper [] i32/T 1)")
+        (graph "(struct B []) (fn extra [] i32/T 0) (struct A []) (fn helper [] i32/T 2)"))
       (rejects old (graph "(struct Helper [])"))
       (rejects (graph "(fn/private helper [] i32/T 1)" implementation)
         (graph "(fn/private helper [] i32/T 2)" implementation)))))
