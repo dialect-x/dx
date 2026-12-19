@@ -259,3 +259,52 @@
           ((:array (None) (None) (None) (Some 0)) true)
           (_ false))))
     (_ false)))
+
+; Captured with dx calls --bindings so the slots and read identities come from one checked program.
+(test "propagation and raise stop forwarding only in their own function"
+  (let/* [
+    (source (text/format
+      "(import std/option)\n"
+      "(import std/result)\n"
+      "(type/alias O (option/T i32/T))\n"
+      "(type/alias R (result/T i32/T i32/T))\n"
+      "(fn opt [(x O) (y O)] O (do (try/option y) x))\n"
+      "(fn err [(x R) (y R)] R (let _ (try/result y) x))\n"
+      "(fn fail [(x R) (flag bool/T)] R (do (if flag (raise 3) ()) x))\n"
+      "(fn pipe [(x O) (y O)] O (do (|> y try/option) x))\n"
+      "(fn inner [(x O)] O (do (apply (lambda [] i32/T (return 4))) x))\n"
+      "(fn uses [(a O) (b R)] unit/T (do (opt a a) (err b b) (fail b true) (pipe a a) (inner a) ()))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"early.dx\" \"sha256:67d2c92454f23cac20e959d517faed511d0ed8ecd12d9b61d4acc05818dd50b0\")"
+      " (decl 0 0 322 386 326 331)"
+      " (decl 1 0 271 321 275 279)"
+      " (decl 2 0 207 270 211 215)"
+      " (decl 3 0 157 206 161 164)"
+      " (decl 4 0 110 156 114 117)"
+      " (call 0 346 382 (indirect 353 381))"
+      " (call 1 466 475 (direct 0) (arg 0 473 474))"
+      " (call 2 455 465 (direct 1) (arg 0 461 462) (arg 1 463 464))"
+      " (call 3 441 454 (direct 2) (arg 0 447 448) (arg 1 449 453))"
+      " (call 4 431 440 (direct 3) (arg 0 436 437) (arg 1 438 439))"
+      " (call 5 421 430 (direct 4) (arg 0 426 427) (arg 1 428 429))"
+      " (bindings 1 (file \"early.dx\" \"sha256:67d2c92454f23cac20e959d517faed511d0ed8ecd12d9b61d4acc05818dd50b0\")"
+      " (bind 0 \"x\" 120 121)"
+      " (bind 1 \"y\" 126 127) (read 0 153 154) (read 1 150 151)"
+      " (bind 2 \"x\" 167 168)"
+      " (bind 3 \"y\" 173 174) (read 2 203 204) (read 3 200 201)"
+      " (bind 4 \"x\" 218 219)"
+      " (bind 5 \"flag\" 224 228) (read 4 267 268) (read 5 248 252)"
+      " (bind 6 \"x\" 282 283)"
+      " (bind 7 \"y\" 288 289) (read 6 318 319) (read 7 304 305)"
+      " (bind 8 \"x\" 334 335) (read 8 383 384)"
+      " (bind 9 \"a\" 398 399)"
+      " (bind 10 \"b\" 404 405) (read 9 473 474) (read 9 463 464) (read 9 461 462) (read 10 447 448) (read 10 438 439) (read 10 436 437) (read 9 428 429) (read 9 426 427)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "early.dx" source))]
+    (match (call/try-parse sources report)
+      ((Ok facts)
+        ; Only inner forwards its first parameter because the return belongs to the lambda.
+        (let slots (call/returned-slots (call/index facts))
+          (and (= (map/size slots) 1)
+            (match (map/get slots 0) ((Some 0) true) (_ false)))))
+      (_ false))))

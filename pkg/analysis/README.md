@@ -139,7 +139,10 @@ Every arm of `match`, `if`, `if/likely`, `if/unlikely` or `if/let` must reach th
 Hints and guards never eliminate an arm.
 A pattern variable that shadows the parameter has a different binding and cannot establish this summary.
 The summary visits a shared initializer once even when several branches read it.
-A missing link, a transformation or an explicit `return` keeps the summary unknown.
+A missing link, a transformation or a possible early return keeps the summary unknown.
+This includes `return`, `raise`, `try/option` and `try/result`, even in a discarded initializer or pipeline stage.
+For example, `(do (try/option guard) x)` can return `None` without reaching `x`.
+A return inside a nested lambda stops that lambda and does not prevent the surrounding function from forwarding a parameter.
 Each flow rule computes its slots once per declaration after validating all annotations.
 Each `Returned` step records the invocation span and slot.
 An `Applied` step also retains the written lambda span for explanations.

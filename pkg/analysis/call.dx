@@ -392,10 +392,17 @@
             (_ ())))))
       (new Index ordered results aliases callbacks))))
 
-; An initializer can return before the final expression even when its binding is unused.
+; An unused initializer or pipeline stage can return before the final expression.
+; A nested lambda has its own return destination.
 (fn/private contains-return [(form reader/Form)] bool/T
   (match (get form value)
-    ((Group 40 (:array {value (Symbol "return")} :rest)) true)
+    ((Group 40 (:array {value (Symbol (:or "return" "raise" "try/option" "try/result"))} :rest)) true)
+    ((Group 40 (:array {value (Symbol "lambda")} {value (Group 91 _)} _ :rest)) false)
+    ((Group 40 (:as (:array {value (Symbol "|>")} :rest) parts))
+      (array/any parts (lambda [part]
+        (match (get part value)
+          ((Symbol (:or "try/option" "try/result")) true)
+          (_ (contains-return part))))))
     ((Group _ parts) (array/any parts contains-return))
     (_ false)))
 

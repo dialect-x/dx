@@ -324,10 +324,13 @@ The [source loader](compiler/source.dx) skips the occurrence index for dependenc
 The [reader](std/reader.dx) scans past an already checked initial character while retaining full validation for UTF-16 surrogate pairs.
 [Source tests](compiler/source.test.dx) check entry positions and promotion of a cached dependency to the entry file.
 
+The [analysis library](pkg/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.
+The [call tests](pkg/analysis/call.test.dx) distinguish a return inside a nested lambda from one in the helper and cover a bare propagation stage in a pipeline.
+
 ## Next small milestone
 
-Keep flow analysis from treating an argument as an unchanged result when a helper can propagate an early error or absence.
-Distinguish a nested lambda’s return from the enclosing function’s result.
+Preserve the identity and native signature of an imported function when recovering a Wasm reference with zero or multiple results.
+Test erased locals, typed tables and calls through the stored reference.
 
 ## Bootstrap details
 
@@ -4836,6 +4839,8 @@ The [resultHelperRows model](verify/README.md#host-access-through-callbacks) com
 [Return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
 A shadowing local resolves to its own initializer and the resulting parameter slot applies separately at each invocation.
 An early return in an initializer prevents the summary even when the binding itself goes unused.
+This includes `raise`, `try/option` and `try/result`, including propagation in a pipeline.
+A nested lambda has its own return destination.
 
 The [flow diagnostic reader](pkg/analysis/README.md#reading-flow-diagnostics) checks source revisions and reconstructs ordered paths from `check-flow --sexp`.
 Warnings, incomplete alternatives and budget exhaustion remain distinguishable in the same report.
