@@ -579,6 +579,10 @@ For a protected `match`, check its input and every guard before collecting deliv
 Bind the pattern variables before resolving a payload from an arm.
 Run `node verify/effect.mjs --model matchedThrows --model throwingSubjects --model throwingGuards --mutate` and check the guarded match tests in `compiler/pipeline.test.dx`.
 
+Include every reachable initializer and discarded step when collecting throws in a protected `let` or `do`.
+A `do` retains checked steps after the first definite exit, even though the handler cannot see their throws.
+Run `node verify/effect.mjs --model bindingThrows --model sequenceThrows --mutate` to compare a visible earlier throw with a call that can hide one.
+
 For a callback or aggregate returned by `try`, combine normal completion and all completing handlers.
 Check both direct and saved results with `node verify/effect.mjs --model tryResults --model tryAggregates --mutate`.
 Check that explicit returns, throws and rethrows contribute no fallthrough target.

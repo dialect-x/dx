@@ -360,10 +360,13 @@ The [effect checker](compiler/effect.dx) follows callbacks thrown by the arms of
 The [CSV cursor](std/csv.dx) attaches a one-based record and field to syntax and input failures on a fallible stream.
 The [column filter](app/csv-columns.dx) and [tape reader](pkg/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
 
+The [effect checker](compiler/effect.dx) follows callbacks through protected `let` bindings and `do` sequences.
+[Generated checks](verify/README.md#host-access-through-callbacks) exercise a competing throw in an earlier step and a throw after an unconditional exit.
+
 ## Next small milestone
 
-Track callbacks thrown from a `let` binding or a `do` sequence in a protected expression.
-Check that an earlier step can replace the final callback delivered to a tagged handler.
+Reuse compiled Wasmtime code across the isolated launcher and compiler tests on Linux.
+Keep dX caches separate and compare the time and results of the full bootstrap checks.
 
 ## Bootstrap details
 
@@ -5858,6 +5861,7 @@ It follows a native callback through a direct `throw` to a matching `catch` or `
 This also works through enum payloads and immutable record fields constructed from those values.
 When nested `if` or `match` expressions select throws of the same tag, the checker combines the possible values at each payload position.
 An arm can pass a callback from its pattern to the handler.
+A protected `let` can pass a locally bound callback and the checker includes throws from every initializer and every step of a `do` sequence up to the first definite exit.
 If a predicate, scrutinee, guard, completing branch or operand can itself throw, the handler may receive different callbacks and the target stays unresolved.
 For a callback returned directly or inside a record, enum or immutable array, the checker combines the possible results of the protected expression and its handlers.
 A throw or rethrow produces no normal value.

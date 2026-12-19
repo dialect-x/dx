@@ -1649,6 +1649,15 @@
 
 (struct/private Delivery [(tag body/Tag) (args (array/T body/Expr))])
 
+; A sequence retains its checked suffix even when an earlier step cannot complete.
+(fn/private delivery-steps [(steps (array/T body/Expr)) (i i32/T) (pending (list/T body/Expr))]
+  (list/T body/Expr)
+  (if (= i (array/length steps)) pending
+    (let/* [
+      (step (array/get steps i))
+      (work (list/prepend step pending))]
+      (if (signature/exits (get step type)) work (delivery-steps steps (+ i 1) work)))))
+
 ; A scrutinee, guard or completing branch can throw before any visible delivery.
 ; Distinct imported tags may refer to the same runtime tag.
 (fn/private deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent (list/T Delivery))]
@@ -1668,6 +1677,14 @@
           (do
             (unpack bindings scope subject arms)
             (deliveries bindings scope (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work))) sent)))
+        ; A discarded step or an unused binding can deliver the first callback.
+        ((Let entries result)
+          (do
+            (learn bindings scope entries)
+            (deliveries bindings scope
+              (array/fold entries (list/prepend result rest) (lambda [work entry] (list/prepend (get entry value) work))) sent)))
+        ((Do steps)
+          (deliveries bindings scope (delivery-steps steps 0 rest) sent))
         ((Throw tag args) :when (and (direct-payloads (list/of-array args))
           (match sent
             ((Link first _) (ref/same (get (get first tag) item) (get tag item)))
@@ -1692,7 +1709,7 @@
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
   (match (get value op)
-    ((:or (Throw _ _) (If _ _ _) (Match _ _))
+    ((:or (Throw _ _) (If _ _ _) (Match _ _) (Let _ _) (Do _))
       (match (deliveries bindings scope (list/prepend value (list/empty)) (list/empty))
         ((Link first rest)
           (array/for-each handlers (lambda [arm]

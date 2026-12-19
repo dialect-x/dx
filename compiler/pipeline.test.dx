@@ -653,6 +653,50 @@
         (_ false))))]
     (and (apply reject "(unsafe)" "flag") (apply reject "flag" "(unsafe)"))))
 
+(test "a binding before a throw can supply an alias or deliver a different callback"
+  (let/* [
+    (program (lambda [(first text/T) (last text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Job [(work (FnRef i32/T))]) (tag retry [Job]) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (let act (try (let/* [(f (ref/func " last ")) (item (new Job f)) "
+      "      (_ (if flag (throw retry (new Job (ref/func " first "))) ()))] (throw retry item)) "
+      "    (catch/ref retry [{:work} e] work)) (act)))"))))
+    (reject (lambda [(early text/T) (late text/T)]
+      (match (pipeline/check (apply program early late))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false))))]
+    (and
+      (match (pipeline/check (apply program "local" "local")) ((Ok _) true) (_ false))
+      (apply reject "read" "local")
+      (apply reject "local" "read"))))
+
+(test "an earlier sequence step can replace a direct throw or prevent resolving the handler"
+  (let/* [
+    (program (lambda [(step text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(tag retry [(FnRef i32/T)]) (fn stop [] unit/T (throw retry (ref/func read))) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (try (do () (if flag " step " ()) (throw retry (ref/func local))) "
+      "    (catch retry [act] (act))))"))))]
+    (and
+      (match (pipeline/check (apply program "(throw retry (ref/func local))")) ((Ok _) true) (_ false))
+      (match (pipeline/check (apply program "(throw retry (ref/func read))"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false))
+      (match (pipeline/check (apply program "(stop)"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false)))))
+
+(test "a throw after a sequence step that exits on both paths cannot reach the handler"
+  (match (pipeline/check (editor (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+    "(tag retry [(FnRef i32/T)]) (fn run [(flag bool/T)] i32/T :effects [] "
+    "  (try (do (if flag (throw retry (ref/func local)) (throw retry (ref/func local))) "
+    "    (throw retry (ref/func read))) (catch retry [act] (act))))")))
+    ((Ok _) true)
+    (_ false)))
+
 (test "another imported tag may share the handler at runtime"
   (let prepared (editor (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "

@@ -329,6 +329,12 @@ In a guarded `match`, vary the callback at each payload position across the firs
 Check a throw from the scrutinee or guard before any arm supplies its callback.
 The mutations keep only the first arm or trust an expression that delivers an earlier host callback.
 
+Run `node verify/effect.mjs --model bindingThrows --model sequenceThrows --mutate` for 96 programs and 192 executions.
+Check the final callback and a competing throw in an unused binding or a discarded step.
+A throw after an unconditional exit must never supply a callback to the handler.
+Calling a helper that can throw in the same position must leave the handler unresolved.
+The mutations visit only the body of a binding or the last step of a sequence.
+
 Run `node verify/effect.mjs --model tryAggregates --mutate` for 96 programs and 192 executions.
 Select a callback from a record, enum or immutable array supplied by a protected expression or its handler.
 Check saved and immediate results after a normal return, a throw and a rethrow.
