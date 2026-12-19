@@ -90,36 +90,6 @@ function* indexedInputs() {
   }
 }
 
-// A helper can permit both fields while invoking just one.
-// Its abstract proof must not cover a concrete caller that supplies a host callback.
-function* projections() {
-  for (const native of [false, true]) for (const field of ['run', 'other']) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const reports = {helper: `(effects\n  (callback "h" "${field}" (path "helper")))`}
-    for (const both of [true, false]) for (const alias of [false, true]) {
-      const bound = both ? '(call (get h run)) (call (get h other))' : `(call (get h ${field}))`
-      const call = alias ? `(let copy h (apply (get copy ${field})))` : `(apply (get h ${field}))`
-      for (const run of targets) for (const other of targets) {
-        const calls = Number((field === 'run' ? run : other) === 'read')
-        for (const reversed of [false, true]) for (const named of [false, true]) {
-          const fields = reversed ? `{other ${ref(other)} run ${ref(run)}}` : `${ref(run)} ${ref(other)}`
-          const hooks = `(new Hooks ${fields})`
-          const args = named ? `:offset 1 :h ${hooks}` : `${hooks} 1`
-          const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(run ${type}) (other ${type})])
-(fn local [] i32/T 42)
-(fn helper [(h Hooks) (offset i32/T)] i32/T :effects [${bound}]
-  (+ offset ${call}))
-(fn root [] i32/T :effects [] (helper ${args}))`
-          yield {text, expected: calls > 0, path: calls ? ['root', 'helper', 'read'] : null,
-            reports, calls, result: calls ? 8 : 43}
-        }
-      }
-    }
-  }
-}
-
 function* compareFieldContracts(example, grant) {
   const infer = text => text.replace(` :effects [${grant}]`, '')
   const replay = infer(example.replay)
@@ -256,39 +226,6 @@ function* resultFieldPaths(caseGrants = false) {
               sameAsPrevious: names.length === 2 && names[0] === 'Err'}
           }
         } else yield {text, expected, reports, path, runs, input: runs[1].calls}
-      }
-    }
-  }
-}
-
-// Both parents lead to the same leaf declaration.
-// A cached visit must distinguish their positions even after the children exchange places.
-function* paths() {
-  for (const native of [false, true]) for (const field of ['left', 'right']) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const reports = {helper: `(effects\n  (callback "h" "${field}" "run" (path "helper")))`}
-    const permit = key => `(call (get (get h ${key}) run))`
-    for (const both of [false, true]) for (const alias of [false, true]) {
-      const bound = both ? `${permit('left')} ${permit('right')}` : permit(field)
-      const call = alias ? `(let child (get h ${field}) (apply (get child run)))` : `(apply (get (get h ${field}) run))`
-      for (const left of targets) for (const right of targets) for (const swap of [false, true]) {
-        const next = swap ? '(new Hooks (get h right) (get h left))' : 'h'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hook [(run ${type})])
-(struct Hooks [(left Hook) (right Hook)])
-(fn local [] i32/T 42)
-(fn helper [(h Hooks)] i32/T :effects [${bound}]
-  ${call})
-(fn root [] i32/T :effects []
-  (let h (new Hooks {right (new Hook ${ref(right)}) left (new Hook ${ref(left)})})
-    (+ (* 2 (helper h)) (helper ${next}))))`
-        const first = field === 'left' ? left : right
-        const second = swap ? (field === 'left' ? right : left) : first
-        const calls = Number(first === 'read') + Number(second === 'read')
-        const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
-        yield {text, expected: calls > 0, path: calls ? ['root', 'helper', 'read'] : null,
-          reports, calls, result}
       }
     }
   }
@@ -2178,6 +2115,8 @@ const mixedRows = new Delivery('mixed-rows')
 const projectedInputs = new Delivery('projected-inputs')
 const aggregateInputs = new Delivery('aggregate-inputs')
 const recordUpdates = new Delivery('record-updates')
+const projections = new Delivery('projections', 'verify/projection.dx')
+const paths = new Delivery('paths', 'verify/projection.dx')
 const indexedGrants = new Delivery('indexed-grants', 'verify/contract.dx')
 const contracts = new Delivery('contracts', 'verify/contract.dx')
 const aliases = new Delivery('aliases', 'verify/contract.dx')

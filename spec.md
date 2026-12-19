@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate callback projection and access path cases in dX.
-Check which calls reach a host import and replay each rejected path against the compiler and adapter.
+Reduce temporary allocations while emitting local expressions.
+Check evaluation order, source locations and the normalization of exported parameters before comparing self-build times.
 
 ## Bootstrap details
+
+The [dX projection models](verify/projection.dx) check 256 single-field calls and 128 pairs of calls through nested records.
+The [tests](verify/projection.test.dx) distinguish the first visit from the second after a swap and require the helper report to name only the field it invokes.
 
 The [revision tests](compiler/revision.test.dx) check both import orders when a function is added or removed in a cycle.
 A failed insertion must leave the last successful revision available for repairs.
@@ -481,6 +484,10 @@ The [editing tests](tests/select.mjs) cover a closed output pipe.
 
 The [checked declaration types](compiler/declaration.dx) describe enum cases, record fields, function headers and parameter patterns.
 The [symbol index](compiler/symbol.dx) and [type resolver](compiler/signature.dx) share them without importing the checkers that build them.
+
+The [symbol index](compiler/symbol.dx) supplies the [associated type resolver](compiler/trait.dx) to each checking pass.
+[Function headers](compiler/function.dx) and method headers enable `type/of` in their own scopes.
+[Position tests](compiler/position.test.dx) check that a callback permission inside a record or alias still shows the host import’s resolved type.
 
 The [symbol index](compiler/symbol.dx) supplies the [associated type resolver](compiler/trait.dx) to each checking pass.
 [Function headers](compiler/function.dx) and method headers enable `type/of` in their own scopes.

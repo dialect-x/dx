@@ -1,0 +1,109 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Names the callback field that the helper actually invokes.
+(struct Reports [(helper text/T)] :derive [json/Encode])
+
+; Predicts the root check, root and helper reports and one execution without the root bound.
+; A null path requests an empty root report.
+(struct Case [(text text/T) (expected bool/T) (path (option/T (array/T text/T)))
+  (reports Reports) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Encodes the selected programs before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(fn/private arrow [(native bool/T)] text/T
+  (if native "(FnRef i32/T)" "(-> i32/T)"))
+
+(fn/private reference [(native bool/T) (host bool/T)] text/T
+  (let name (if host "read" "local")
+    (if native (text/format "(ref/func " name ")") name)))
+
+(fn/private calls [(host bool/T)] i32/T (if host 1 0))
+(fn/private value [(host bool/T)] i32/T (if host 7 42))
+
+(fn/private predict [(source text/T) (field text/T) (nested bool/T) (reads i32/T) (result i32/T)] Case
+  (let/* [
+    (report (text/format "(effects\n  (callback \"h\" \"" field "\"" (if nested " \"run\"" "")
+      " (path \"helper\")))"))
+    (path (if (> reads 0)
+      (variant (option/T (array/T text/T)) Some (array/literal _ "root" "helper" "read"))
+      (variant _ None)))]
+    (new Case source (> reads 0) path (new Reports report) reads result)))
+
+(fn/private projection [(i i32/T)] Case
+  (let/* [
+    (native (bit i 7))
+    (field (if (bit i 6) "other" "run"))
+    (type (arrow native))
+    (bound (if (bit i 5)
+      (text/format "(call (get h " field "))")
+      "(call (get h run)) (call (get h other))"))
+    (call (if (bit i 4)
+      (text/format "(let copy h (apply (get copy " field ")))")
+      (text/format "(apply (get h " field "))")))
+    (run (bit i 3))
+    (other (bit i 2))
+    (a (reference native run))
+    (b (reference native other))
+    (fields (if (bit i 1) (text/format "{other " b " run " a "}") (text/format a " " b)))
+    (hooks (text/format "(new Hooks " fields ")"))
+    (args (if (bit i 0) (text/format ":offset 1 :h " hooks) (text/format hooks " 1")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Hooks [(run " type ") (other " type ")])\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn helper [(h Hooks) (offset i32/T)] i32/T :effects [" bound "]\n"
+      "  (+ offset " call "))\n"
+      "(fn root [] i32/T :effects [] (helper " args "))"))
+    (host (if (text/= field "run") run other))]
+    (predict source field false (calls host) (+ 1 (value host)))))
+
+; Checks single and joint permissions with reversed initializers, named arguments and aliases.
+(fn projections [] (array/T Case) (array/init 256 projection))
+
+(fn/private permit [(name text/T)] text/T
+  (text/format "(call (get (get h " name ") run))"))
+
+(fn/private child [(i i32/T)] Case
+  (let/* [
+    (native (bit i 6))
+    (field (if (bit i 5) "right" "left"))
+    (bound (if (bit i 4) (text/format (permit "left") " " (permit "right")) (permit field)))
+    (call (if (bit i 3)
+      (text/format "(let child (get h " field ") (apply (get child run)))")
+      (text/format "(apply (get (get h " field ") run))")))
+    (left (bit i 2))
+    (right (bit i 1))
+    (swap (bit i 0))
+    (next (if swap "(new Hooks (get h right) (get h left))" "h"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Hook [(run " (arrow native) ")])\n"
+      "(struct Hooks [(left Hook) (right Hook)])\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn helper [(h Hooks)] i32/T :effects [" bound "]\n"
+      "  " call ")\n"
+      "(fn root [] i32/T :effects []\n"
+      "  (let h (new Hooks {right (new Hook " (reference native right) ") left (new Hook "
+      (reference native left) ")})\n"
+      "    (+ (* 2 (helper h)) (helper " next "))))"))
+    (first (if (text/= field "left") left right))
+    (second (if swap (if (text/= field "left") right left) first))]
+    (predict source field true (+ (calls first) (calls second)) (+ (* 2 (value first)) (value second)))))
+
+; Checks both visits to a nested callback field when the caller can exchange the child records.
+(fn paths [] (array/T Case) (array/init 128 child))

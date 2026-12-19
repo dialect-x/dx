@@ -1,0 +1,50 @@
+(import projection)
+(import std/array)
+(import std/set)
+(import std/text)
+
+(fn/private selection [(cases (array/T projection/Case)) (total i32/T) (denied i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) total)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
+      (array/all cases (lambda [c]
+        (and
+          (set/insert seen (get c text))
+          (match (get c path)
+            ((None) (and (! (get c expected)) (= (get c calls) 0)))
+            ((Some path) (and (get c expected) (> (get c calls) 0)
+              (text/= (text/join path " ") "root helper read"))))))))))
+
+(fn/private witness [(c projection/Case) (field text/T) (calls i32/T) (result i32/T)] bool/T
+  (and
+    (= (get c calls) calls)
+    (= (get c result) result)
+    (text/= (get (get c reports) helper)
+      (text/format "(effects\n  (callback \"h\" " field " (path \"helper\")))"))))
+
+(test "permitting both fields does not invoke the unused import in a reversed initializer"
+  (let/* [
+    (cases (projection/projections))
+    (selected (array/get cases 11))
+    (ignored (array/get cases 75))]
+    (and
+      (selection cases 256 128)
+      (array/all (array/literal _ selected ignored) (lambda [c]
+        (and
+          (text/contains (get c text) "[(call (get h run)) (call (get h other))]")
+          (text/contains (get c text) ":offset 1 :h (new Hooks {other local run read})"))))
+      (witness selected "\"run\"" 1 8)
+      (witness ignored "\"other\"" 0 43))))
+
+(test "swapping children between calls distinguishes the first visit from the second at the same leaf"
+  (let/* [
+    (cases (projection/paths))
+    (left "\"left\" \"run\"")]
+    (and
+      (selection cases 128 80)
+      (witness (array/get cases 2) left 0 126)
+      (witness (array/get cases 3) left 1 91)
+      (witness (array/get cases 4) left 2 21)
+      (witness (array/get cases 5) left 1 56)
+      (witness (array/get cases 35) "\"right\" \"run\"" 1 56))))

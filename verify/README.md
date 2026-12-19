@@ -1032,7 +1032,7 @@ It compares both the return value and the number of host calls with the model, i
 Run `node verify/effect.mjs --model projections --mutate` for 256 programs with a helper that permits one or both immutable callback fields.
 The report for the helper must name only the parameter and field it invokes, even when both fields appear in its bound.
 The caller supplies a concrete record with a local function or host import in each field.
-The model varies direct and aliased reads, ordinary functions and native references, field initialization order and named argument order.
+The [dX models](projection.dx) vary direct and aliased reads, ordinary functions and native references, field initialization order and named argument order.
 Only the 128 callers that select the local function satisfy the empty bound.
 Each unbounded caller must return the selected callback's result plus one and make exactly the expected number of host calls.
 
@@ -1064,6 +1064,7 @@ Its report must name the parameter, parent field and leaf in order.
 The caller invokes the helper twice and optionally swaps the child records before the second call.
 Only 48 callers avoid host access on both visits.
 The Wasm replay weights the first result twice and counts calls to the host.
+The [projection tests](projection.test.dx) distinguish a host call on the first visit from one on the second even when both executions make a single host call.
 
 Run `node verify/effect.mjs --model records --mutate` to check 128 recursive programs with record arguments.
 A helper calls one field through two forwarding steps, then calls itself once with either the original record or a record with the two fields exchanged.
