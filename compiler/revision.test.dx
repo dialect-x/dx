@@ -34,7 +34,7 @@
     (index (match (symbol/collect before trait/resolve-item) ((Ok table) table) (_ (trap))))
     (pass (match (program/check before index) ((Ok checked) checked) (_ (trap))))
     (old (get pass functions))
-    (input (match (revision/plan before after) ((Some plan) plan) (_ (trap))))
+    (input (match (revision/plan before after) ((Some plan) (get plan input)) (_ (trap))))
     (next (match (symbol/collect input trait/resolve-item (variant _ Some index)) ((Ok table) table) (_ (trap))))]
     (match (program/check input next :previous old)
       ((Ok {functions (:array run read helper value id)})
@@ -217,7 +217,7 @@
     (old (siblings "1" "2" "3"))
     (next (siblings "(+ 1 2)" "20" "345" :gap "; Inline.\n"))
     (before (get old units))
-    (after (match (revision/plan old next) ((Some graph) (get graph units)) (_ (trap))))]
+    (after (match (revision/plan old next) ((Some plan) (get (get plan input) units)) (_ (trap))))]
     (and
       (match after
         ((:array _ {source a roots left} {source b roots right} _ _)
@@ -354,6 +354,99 @@
   (match (get input positions)
     ((Some cache) (match (position/saved cache) ((Some pass) pass) (_ (trap))))
     (_ (trap))))
+
+(fn/private callback-edit [(history pipeline/History) (entry text/T) (target text/T) (gap text/T :default "")]
+  pipeline/Prepared
+  (let input (match (source/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok (text/format "(import proxy :as p) (import keep) " entry)))
+      ("proxy.dx" (variant _ Ok (text/format gap "(import origin :as s) (fn select [] (-> i32/T) (let f (s/get) f))")))
+      ("origin.dx" (variant _ Ok (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn/private pure [] i32/T 1) "
+        "(fn get [] (-> i32/T) (let alias " target " alias))")))
+      ("keep.dx" (variant _ Ok "(fn keep [] i32/T 1)"))
+      (_ (variant _ Err path)))))
+    ((Ok graph) graph)
+    (_ (trap)))
+    (match (pipeline/prepare-edit history input "check" "")
+      ((Ok prepared) prepared)
+      (_ (trap)))))
+
+(test "a verified body edit leaves cursor reports and inferred effects to the next fresh pass"
+  (let/* [
+    (history (pipeline/history))
+    (entry "(fn run [] i32/T (apply (p/select)))")
+    (first (callback-edit history entry "pure"))
+    (initial (pipeline/verify first))
+    (broken (pipeline/verify (callback-edit history entry "missing")))
+    (gap "; Moved 🙂.\r\n")
+    (next (callback-edit history entry "read" gap))
+    (fresh (callback-edit (pipeline/history) entry "read" gap))
+    (report (lambda [(input pipeline/Prepared)] (pipeline/effects input "app" (array/literal _ "run"))))]
+    (and
+      (result/is-ok initial)
+      (match broken ((Err message) (text/contains message "unbound name 'missing'")) (_ false))
+      (result/is-ok (pipeline/verify next))
+      (match (get next positions)
+        ((Some cache) (match (position/saved cache) ((None) true) (_ false)))
+        (_ false))
+      (match (pipeline/query next 1 61 true) ((Ok "proxy.dx:2:27") true) (_ false))
+      (match (report first) ((Ok "(effects)") true) (_ false))
+      (match (report next) ((Ok text) (text/contains text "\"origin/read\"")) (_ false))
+      (equal/same (report next) (report fresh))
+      (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
+      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true)))))
+
+(test "a changed callback behind two import aliases invalidates every kind of downstream effect proof"
+  (let/* [
+    (use "(fn use [(f (-> i32/T :effects []))] i32/T (f)) ")
+    (rejects (lambda [(entry text/T)]
+      (let/* [
+        (history (pipeline/history))
+        (initial (pipeline/verify (callback-edit history entry "pure")))
+        (invalid (pipeline/verify (callback-edit history entry "read")))
+        (repaired (pipeline/verify (callback-edit history entry "(lambda [] 2)")))]
+        (and (result/is-ok initial) (result/is-ok repaired)
+          (match invalid
+            ((Err message) (and (text/contains message "origin/read -> env.read")
+              (match (pipeline/verify (callback-edit (pipeline/history) entry "read"))
+                ((Err expected) (text/= message expected))
+                (_ false))))
+            (_ false))))))]
+    (and
+      (rejects "(fn run [] i32/T :effects [] (apply (p/select)))")
+      (rejects "(fn run [] (-> i32/T :effects []) (p/select))")
+      (rejects (text/format use "(fn run [] i32/T (use (p/select)))"))
+      (rejects (text/format use "(test \"run\" (= (use (p/select)) 1))")))))
+
+(test "a position query alone cannot certify an invalid export for later body edits"
+  (let/* [
+    (history (pipeline/history))
+    (entry "(fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"run\" missing)")
+    (first (callback-edit history entry "pure"))]
+    (and
+      (result/is-ok (pipeline/query first 1 61 true))
+      (match (pipeline/verify (callback-edit history entry "read"))
+        ((Err message) (text/contains message "unknown function missing"))
+        (_ false)))))
+
+(test "verified edits check every written function across inline and sibling namespaces"
+  (let/* [
+    (history (pipeline/history))
+    (check (lambda [(fresh pipeline/History) (left text/T) (right text/T) (inline text/T)]
+      (pipeline/verify (match (pipeline/prepare-edit fresh (siblings left right inline) "check" "")
+        ((Ok prepared) prepared)
+        (_ (trap))))))
+    (initial (check history "1" "2" "3"))
+    (bad (check history "11" "22" "false"))]
+    (and
+      (result/is-ok initial)
+      (match bad
+        ((Err message) (match (check (pipeline/history) "11" "22" "false")
+          ((Err expected) (text/= message expected))
+          (_ false)))
+        (_ false))
+      (result/is-ok (check history "11" "22" "33")))))
 
 (test "retained documents reuse the checked pass until a transitive input changes"
   (let/* [

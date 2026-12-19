@@ -61,28 +61,37 @@
 (fn/private same-span [(old text/T) (i i32/T) (end i32/T) (next text/T) (j i32/T) (stop i32/T)] bool/T
   (and (= (- end i) (- stop j)) (common-prefix old i next j (- end i) 0)))
 
+; Pairs the written declarations surrounding one edit to a function body.
+(struct Edit [(before reader/Form) (after reader/Form)])
+
+; Retains both the graph for ordinary checking and the declarations whose bodies need validation.
+(struct Plan [(input source/Program) (edits (array/T Edit))])
+
 ; Compare written forms because generated packers can refer to sites outside their own declarations.
 ; The reader retains imports and module directives while excluding comments and separators between forms.
 ; Namespace members have their own gaps and may contain eligible function bodies.
-(fn/private same-form [(a reader/Form) (old text/T) (b reader/Form) (next text/T)] bool/T
+(fn/private same-form [(a reader/Form) (old text/T) (b reader/Form) (next text/T)
+  (edits (vector/T Edit))] bool/T
   (or (same-span old (get a start) (get a end) next (get b start) (get b end))
     (match (get a value)
       ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) left))
         (match (get b value)
           ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) right))
-            (same-forms left old right next))
+            (same-forms left old right next edits))
           (_ false)))
       (_ (let/* [
         (x (match (function-body a) ((Some body) body) (_ (return false))))
         (y (match (function-body b) ((Some body) body) (_ (return false))))]
         (and
           (same-span old (get a start) (get x start) next (get b start) (get y start))
-          (same-span old (get x end) (get a end) next (get y end) (get b end))))))))
+          (same-span old (get x end) (get a end) next (get y end) (get b end))
+          (do (vector/push edits (new Edit a b)) true)))))))
 
-(fn/private same-forms [(left (array/T reader/Form)) (old text/T) (right (array/T reader/Form)) (next text/T)] bool/T
+(fn/private same-forms [(left (array/T reader/Form)) (old text/T) (right (array/T reader/Form)) (next text/T)
+  (edits (vector/T Edit))] bool/T
   (and (= (array/length left) (array/length right))
     (iter/all (iter/range 0 (array/length left)) (lambda [i]
-      (same-form (array/get left i) old (array/get right i) next)))))
+      (same-form (array/get left i) old (array/get right i) next edits)))))
 
 ; The loader registers a file and its inline namespaces consecutively on one source.
 (fn/private file-end [(units (array/T source/Unit)) (file source/Source) (i i32/T)] i32/T
@@ -90,7 +99,7 @@
     (file-end units file (+ i 1))))
 
 (fn/private collect-edits [(left (array/T source/Unit)) (right (array/T source/Unit))
-  (i i32/T) (roots (vector/T text/T))] bool/T
+  (i i32/T) (roots (vector/T text/T)) (edits (vector/T Edit))] bool/T
   (if (= i (array/length left)) true
     (let/* [
       (a (array/get left i))
@@ -100,10 +109,10 @@
       (end (file-end left old (+ i 1)))
       (_ (if (!= end (file-end right next (+ i 1))) (return false) ()))
       (_ (if (text/= (get old text) (get next text)) ()
-        (if (same-forms (get a roots) (get old text) (get b roots) (get next text))
+        (if (same-forms (get a roots) (get old text) (get b roots) (get next text) edits)
           (vector/push roots (get (get b body) owner))
           (return false))))]
-      (collect-edits left right end roots))))
+      (collect-edits left right end roots edits))))
 
 ; Keep all namespaces in a file on one source identity for cursor and call reports.
 ; Follow reverse imports through cycles, including the edited namespace itself.
@@ -136,7 +145,7 @@
 
 ; Selects the previous units whose complete import closure remains unchanged.
 ; Returns no plan when global implementations can expose an affected namespace outside that closure.
-(fn plan [(before source/Program) (after source/Program)] (option/T source/Program)
+(fn plan [(before source/Program) (after source/Program)] (option/T Plan)
   (let/* [
     (left (get before units))
     (right (get after units))
@@ -146,14 +155,16 @@
     (_ (if (iter/all (iter/range 0 size) (lambda [i] (same-unit (array/get left i) (array/get right i)))) ()
       (return (variant _ None))))
     (roots ((vector/create text/T)))
-    (_ (if (and (collect-edits left right 0 roots) (> (vector/length roots) 0)) ()
+    (edits ((vector/create Edit)))
+    (_ (if (and (collect-edits left right 0 roots edits) (> (vector/length roots) 0)) ()
       (return (variant _ None))))
     (changed (affected right (array/of-vector roots)))
     (_ (if (or (! (set/contains changed (get after entry))) (= (set/size changed) size)
       (array/any right (lambda [unit] (global-change unit changed))))
-      (return (variant _ None)) ()))]
-    (variant _ Some (with after {units (array/init size (lambda [i]
+      (return (variant _ None)) ()))
+    (units (array/init size (lambda [i]
       (let unit (array/get right i)
         (if (set/contains changed (get (get unit body) owner))
           (new source/Unit (get unit source) (get unit body) (get unit roots))
-          (array/get left i)))))}))))
+          (array/get left i))))))]
+    (variant _ Some (new Plan (with after {units units}) (array/of-vector edits)))))

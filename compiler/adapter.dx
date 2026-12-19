@@ -35,7 +35,7 @@
 
 ; Checks the entry and its dependencies without generating Wasm.
 (fn check [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
-  (result/map (pipeline/check (try/result input)) (lambda [_] "")))
+  (result/map (pipeline/verify (try/result input)) (lambda [_] "")))
 
 ; Queries an entry token and returns empty text when there is no answer.
 (fn query [(input (result/T pipeline/Prepared text/T))

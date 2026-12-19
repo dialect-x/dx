@@ -718,7 +718,7 @@
       ((:array "check")
         (inspect cache overlay line (variant _ Check) ""
           (lambda [prepared _]
-            (do (try/result (pipeline/check prepared)) (variant _ Ok "{\"ok\":true}")))))
+            (do (try/result (pipeline/verify prepared)) (variant _ Ok "{\"ok\":true}")))))
       ((:array "bindings")
         (inspect cache overlay line (variant _ Bindings) ""
           (lambda [prepared _]

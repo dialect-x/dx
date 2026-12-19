@@ -108,7 +108,13 @@ Change a caller’s type while reusing its dependency and compare method selecti
 For [effect checking](../../../../compiler/effect.dx), compare each function with an explicit bound by identity with the function in its slot in the previous successful check.
 If one changed, revisit all bounded functions in declaration order because proofs with the same permitted imports share visits.
 Recheck the entry and keep every namespace from one file on the same source object so recorded positions and call reports agree.
-Share the recorded pass whether a cursor query or a check arrives first.
+Use [pipeline/verify](../../../../compiler/pipeline.dx) only for requests that need success or a diagnostic.
+A plain editor revision can validate the changed functions alone if their written results are fixed and neither their old nor new bodies participate in local specialization.
+Keep the full pass for effect and callback proofs outside the unchanged standard closure and for generic roots inside it.
+Match both written declaration forms by identity because unrelated files can use the same offsets.
+Discard the isolated pass even after success and run the ordinary checker on any failure.
+Compare the first type, call and inferred effect reports after a successful edit with a fresh session.
+Share the recorded pass once a request needs checked bodies or cursor reports.
 Validate exports on the first whole-program request even when a cursor query already checked the bodies.
 Only an independently prepared snapshot can replace the baseline, so retained functions cannot form a chain through previous edits.
 Keep the baseline’s [standard helper cache](../../../../compiler/program.dx) read-only during edits because each newly checked body retains its revision’s symbol index.

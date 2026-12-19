@@ -27,8 +27,8 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse previously checked declarations for successful resident checks of body edits with unchanged signatures.
-Preserve specialization checks, effect diagnostics and editor locations when the new bodies need fresh analysis.
+Generate mixed result and callback arguments in dX for the [effect verifier](verify/README.md).
+Check the exact diagnostic path and both inputs for every grant.
 
 ## Bootstrap details
 
@@ -334,6 +334,10 @@ The [execution comparison](verify/README.md) checks inline annotations and alias
 
 After a function body edit, the [resident checker](compiler/program.dx) reuses validated type declarations in modules whose entire import graph stayed unchanged.
 The [revision plan](compiler/revision.dx) still invalidates all affected importers.
+When a [resident check](compiler/pipeline.dx) only needs a success response, it can verify changes to monomorphic functions with written result types in isolation.
+Changes involving local specialization or dependent effect proofs still require the full check.
+Diagnostics, editor reports and builds use the ordinary pass with current declarations and locations.
+The [revision tests](compiler/revision.test.dx) change the target of a returned callback through two aliases and compare the resulting effects, errors and module bytes with fresh checks.
 An [editor regression](compiler/pipeline.test.dx) checks that renaming an imported type diagnoses an unused field in an unchanged file and that restoring the name clears the error.
 
 The [emitter](compiler/emit.dx) writes the UTF-16 code units of shared test literals into their final pool offsets.

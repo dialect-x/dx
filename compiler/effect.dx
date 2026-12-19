@@ -4581,13 +4581,16 @@
             (if (and (= (array/length slots) 0) (= (array/length entries) 0)) " must be host-independent: " " exceeds its permitted effects: ")
             (get issue message))))))))
 
+(fn/private callback-proof [(sig declaration/Function)] bool/T
+  (or (get sig contracts) (signature/bounded (get sig result))))
+
 ; Validate every supplied callback even if the callee never invokes it.
 (fn contracts [(index symbol/T) (item body/Function)
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
   (match item
     ({signature sig body (Some expr)}
-      :when (or (get sig contracts) (signature/bounded (get sig result)))
+      :when (callback-proof sig)
       (let/* [
         (cache (bodies (array/literal _ item)))
         (factory (with (factories index cache resolve) {capture true}))
@@ -4644,6 +4647,11 @@
                 (_ ())))]
               (array/try-for-each values (lambda [value] (apply verify value (variant _ None))))))))))
     (_ (variant _ Ok ()))))
+
+; Identifies a body whose validity can depend on the effects of other bodies.
+(fn requires-proof [(item body/Function)] bool/T
+  (let sig (get item signature)
+    (or (callback-proof sig) (match (annotation (get sig definition)) ((Some _) true) (_ false)))))
 
 ; Roots with the same permitted imports share visits in declaration order.
 ; Reuse the completed walk only if every root retains its checked body.
