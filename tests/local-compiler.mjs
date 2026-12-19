@@ -169,13 +169,16 @@ exec "$ENGINE" "$@"`)
     const full = prefix + 'é'.repeat((large.inputBytes - prefix.length) / 2)
     assert.equal(Buffer.byteLength(full), large.inputBytes)
     writeFileSync(entry, full, {flag: 'wx'})
-    function inspect(mib) {
-      const result = spawnSync(probe, ['type', '--compiler', resolve(seed), entry, '--offset', '4'],
+    const compilerFile = join(root, 'compiler/inspect.dx')
+    writeFileSync(compilerFile, prefix, {flag: 'wx'})
+    function inspect(mib, file = entry) {
+      const result = spawnSync(probe, ['type', '--compiler', resolve(seed), file, '--offset', '4'],
         {env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20)}, encoding: 'utf8'})
       assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /i32\/T/)
     }
     inspect(128)
+    inspect(128, compilerFile)
     mkdirSync(join(proc, 'self'), {recursive: true})
     mkdirSync(join(groups, 'parent', 'child'), {recursive: true})
     writeFileSync(join(proc, 'self/cgroup'), '0::/parent/child\n', {flag: 'wx'})
@@ -186,11 +189,13 @@ exec "$ENGINE" "$@"`)
     inspect(128)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 1048576 kB\n')
     inspect(256)
+    inspect(512, compilerFile)
     writeFileSync(entry, full.slice(0, -1) + 'x')
     inspect(128)
     writeFileSync(entry, full)
     writeFileSync(join(groups, 'parent/memory.high'), '536870912\n')
     inspect(128)
+    inspect(128, compilerFile)
     writeFileSync(join(groups, 'parent/memory.high'), 'max\n')
     writeFileSync(join(groups, 'memory.high'), 'max\n', {flag: 'wx'})
     writeFileSync(join(groups, 'memory.max'), '536870912\n', {flag: 'wx'})
@@ -587,8 +592,27 @@ exec "$ENGINE" "$@"`)
     const piped = (source = input) => spawnSync(dx, ['check', '-'], {cwd: app, env, input: source, encoding: 'utf8'})
     checkListing()
     check(0, /^$/)
-    assert.equal(piped().status, 0)
+    const queries = [
+      ['type', '1', '5'], ['definition', '2', '25'], ['references', '1', '10'],
+      ['rename', '1', '10', 'item'], ['effects', 'main'], ['calls'], ['bindings'],
+    ]
+    const sample = 'inspection.dx'
+    writeFileSync(join(app, sample), `(fn id [(x i32/T)] i32/T x)
+(fn main [] unit/T (do (id 1) ()))`, {flag: 'wx'})
+    const lookup = ([mode, ...args], ...flags) =>
+      spawnSync(dx, [mode, ...flags, sample, ...args], {cwd: app, env, encoding: 'utf8'})
+    const compare = (query, expected) => {
+      const actual = lookup(query)
+      assert.equal(actual.status, expected.status, actual.stderr)
+      assert.equal(actual.stdout, expected.stdout)
+      assert.equal(actual.stderr, expected.stderr)
+    }
+    const expected = queries.map(query => lookup(query, '--compiler', local, '--workspace', '.'))
+    for (const reply of expected) assert.equal(reply.status, 0, reply.stderr)
+    // An ordinary inspection makes the rebuilt command available to later inspections and piped checks.
+    compare(queries[0], expected[0])
     writeFileSync(launches, '')
+    queries.forEach((query, i) => compare(query, expected[i]))
     const warm = run()
     checkListing()
     check(0, /^$/)
@@ -598,6 +622,9 @@ exec "$ENGINE" "$@"`)
     assert.match(diagnostic.stderr, /^<stdin>:.*expects unit\/T, got bool\/T/)
     assert.equal(warm.status, 0, warm.stderr)
     assert.equal(readFileSync(launches, 'utf8'), '')
+    for (const query of [['type', '1', '1'], ['type', '--offset', '-0']]) {
+      compare(query, lookup(query, '--compiler', local, '--workspace', '.'))
+    }
     // A broken tool hands the original stream to the live reader.
     const listing = join(root, 'tools/select.dx')
     const original = readFileSync(listing)
@@ -610,6 +637,9 @@ exec "$ENGINE" "$@"`)
     assert.equal(invalid.status, 1)
     assert.match(invalid.stderr, /body\.dx/)
     check(1, /body\.dx/)
+    const broken = lookup(queries[0])
+    assert.equal(broken.status, 1)
+    assert.match(broken.stderr, /body\.dx/)
     const stale = piped()
     assert.equal(stale.status, 1)
     assert.match(stale.stderr, /body\.dx/)

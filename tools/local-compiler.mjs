@@ -47,6 +47,13 @@ function selection() {
   return {compiler: path, checkout}
 }
 
+// Piped checks and inspections can reuse the command through the same proof as a loose run.
+function saveCompiler(checkout) {
+  if (process.platform !== 'linux' || !checkout) return
+  const {seed, layout} = checkout
+  saveProof('run', seed, layout, checkout, undefined, name => definitionPath(name, layout))
+}
+
 // The shell has already checked the entry and seed.
 // The rebuilt compiler path is only known here.
 function invoke({compiler, checkout}, destination, args) {
@@ -63,11 +70,7 @@ function invoke({compiler, checkout}, destination, args) {
     }
   }
   const [workspace, entry, output, format, option] = args
-  // A piped check can reuse this command through the same proof as a loose run.
-  if (process.platform === 'linux' && checkout && entry === '-' && !workspace && !output) {
-    const {seed, layout} = checkout
-    saveProof('run', seed, layout, checkout, undefined, name => definitionPath(name, layout))
-  }
+  if (entry === '-' && !workspace && !output) saveCompiler(checkout)
   return runStandalone(compiler, destination, workspace, entry, output, format, option, checkout)
 }
 
@@ -77,7 +80,10 @@ if (import.meta.main) {
     if (!selected) throw new Error('Missing local seed')
     const [mode, destination, ...args] = process.argv.slice(2)
     if (mode === '--invoke') await invoke(selected, destination, args)
-    else console.log(selected.compiler)
+    else {
+      if (mode === '--save-run') saveCompiler(selected.checkout)
+      console.log(selected.compiler)
+    }
   } catch (error) {
     console.error(rebuildError(error))
     process.exitCode = 1

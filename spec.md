@@ -39,7 +39,8 @@ The [binary writer](compiler/binary.dx) combines a local store and its immediate
 A [source marker](compiler/binary.test.dx) or [branch hint](tests/branch-hint.mjs) between them keeps the read separate.
 
 Single source inspections now use the [dX request validator](compiler/session-request.dx) and [command renderer](compiler/lookup.dx).
-For a loose file with an explicit or packaged compiler the [launcher](dx) can return a successful query without starting Node.
+For a loose file the [launcher](dx) can return a successful query without starting Node when the compiler is explicit, packaged or verified in a Linux checkout.
+Queries on compiler files can use the bootstrap heap when Linux has enough available memory and the visible control groups impose no limit.
 The [launcher tests](tests/local-compiler.mjs) compare this path with explicit workspace selection.
 
 The [pattern emitter](compiler/emit.dx) uses a conditional branch per alternative when no values need binding.
@@ -167,9 +168,9 @@ On Linux, [`dx check -`](dx) reuses a verified checkout compiler before reading 
 
 ## Next small milestone
 
-Reuse verified checkout compiler selection for ordinary source inspections such as `dx type` and `dx definition`.
-Check position diagnostics, usage and failure statuses alongside successful replies.
-Measure repeated queries on small scripts and on compiler sources.
+Stream file and form matches from a single requested directory in dX.
+Preserve sorted traversal, filter behavior, output before a later filesystem error and diagnostics for malformed input.
+Measure time to the first match as well as completion on small and large directories.
 
 ## Bootstrap details
 
