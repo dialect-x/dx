@@ -94,3 +94,101 @@
                 (and (= no (if invoke 5 0)) (= reads (if (and invoke host) 1 0))
                   (= yes (if invoke (if host 7 42) 0))))
               (_ false)))))))))
+
+(fn/private mixed-run [(item model/Case) (use text/T)] bool/T
+  (let/* [
+    (invoke (text/contains use "(apply h)"))
+    (fallback (text/contains use "(apply g)"))
+    (tick (text/contains use "[tick]"))
+    (invalid (= (get item input) 0))]
+    (match (get item runs)
+      ((:array {input 0 calls reads ticks ticks result first} {input 1 calls calls ticks 0 result second})
+        (and
+          (= reads (if (and fallback invalid) 1 0))
+          (= ticks (if (and fallback (! invalid) tick) 1 0))
+          (= first (if fallback (if invalid 7 (if tick 11 42)) 0))
+          (= calls (if invoke 1 0))
+          (= second (if invoke 7 0))))
+      (_ false))))
+
+(test "a fixed argument is checked even when the task is discarded or only its named case runs"
+  (let/* [
+    (all (model/mixed-result-inputs))
+    (bad (array/filter all (lambda [item]
+      (! (text/contains (array/get (text/lines (get item text)) 6) ":effects")))))
+    (skipped (array/filter bad (lambda [item] (= (get (array/get (get item runs) 0) calls) 0))))]
+    (and
+      (distinct all 960 576)
+      (= (array/length bad) 384)
+      (= (array/length skipped) 192)
+      (= (array/length (array/filter skipped (lambda [item] (= (get (array/get (get item runs) 1) calls) 0)))) 96)
+      (array/all bad (lambda [item]
+        (let/* [
+          (source (get item text))
+          (use (array/get (text/lines source) 3))
+          (tick (text/contains use "[tick]"))
+          (repaired (text/replace (text/replace source (if tick ":effects [tick]" ":effects []") ":effects [read]")
+            (if tick "[(row E) tick]" "[(row E) ]") "[(row E) read]"))]
+          (and
+            (get item expected)
+            (= (get item input) 0)
+            (mixed-run item use)
+            (= (array/length (get item queries)) 0)
+            (text/= repaired (get item replay))
+            (text/= repaired (get item unbounded))
+            (match (get item diagnostics)
+              ((:array message) (text/= message (if tick
+                "callback argument 'task' exceeds its permitted effects: cannot verify :effects [tick]: root -> read -> env.read"
+                "callback argument 'task' must be host-independent: cannot verify :effects []: root -> read -> env.read")))
+              (_ false)))))))))
+
+(test "a mixed result root can deny only the named case and must query both helper types"
+  (let cases (array/filter (model/mixed-result-inputs) (lambda [item]
+    (text/contains (array/get (text/lines (get item text)) 6) ":effects")))
+    (and
+      (distinct cases 576 192)
+      (array/all cases (lambda [item]
+        (let/* [
+          (lines (text/lines (get item text)))
+          (use (array/get lines 3))
+          (root (array/get lines 6))
+          (invoke (text/contains use "(apply h)"))
+          (denied (and invoke (! (text/contains root "read]"))))
+          (route (if (text/contains root "(pass ") "pass -> use" "use"))]
+          (and
+            (= (get item input) 1)
+            (bool/= (get item expected) denied)
+            (mixed-run item use)
+            (match (get item queries)
+              ((:array (:array "4 13" direct) (:array "5 13" relay))
+                (and (text/= direct relay) (text/contains direct "(row 0 ")))
+              (_ false))
+            (match (get item diagnostics)
+              ((:array message) (and denied (text/= message (text/format "cannot verify :effects ["
+                (if (text/contains root "[tick]") "tick" "") "]: root -> " route " -> read -> env.read"))))
+              ((:array) (! denied))
+              (_ false)))))))))
+
+(test "the result helper reports its callback case while the root reports each import once"
+  (array/all (model/mixed-result-inputs) (lambda [item]
+    (let/* [
+      (source (get item text))
+      (body (array/get (text/lines source) 3))
+      (tag (if (text/contains body "(Ok h)") "Ok" "Err"))
+      (runs (get item runs))
+      (fixed (array/get runs 0))
+      (read (array/any runs (lambda [run] (= (get run calls) 1))))
+      (tick (= (get fixed ticks) 1))
+      (report (get item report))]
+      (and
+        (match (get item denied) ((:array "read") true) (_ false))
+        (= (array/length (text/split report "\"env\" \"read\"")) (if read 2 1))
+        (= (array/length (text/split report "\"env\" \"tick\"")) (if tick 2 1))
+        (match (get item reports)
+          ((Some {use use pass pass})
+            (and
+              (text/= pass (text/replace use "(path \"use\"" "(path \"pass\" \"use\""))
+              (bool/= (text/contains use (text/format "(case \"" tag "\")")) (text/contains body "(apply h)"))
+              (bool/= (text/contains use "\"env\" \"read\"") (= (get fixed calls) 1))
+              (bool/= (text/contains use "\"env\" \"tick\"") tick)))
+          (_ false)))))))

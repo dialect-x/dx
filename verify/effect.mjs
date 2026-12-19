@@ -2717,66 +2717,8 @@ function resultReport(path, tags, imports) {
   return rows.length ? `(effects\n  ${rows.sort().join('\n  ')})` : '(effects)'
 }
 
-// The fixed case is an argument obligation even when the callee only uses the named row.
 function wrapResult(head, depth, value) {
   return `(${head} `.repeat(depth) + value + ')'.repeat(depth)
-}
-
-function* mixedResultInputs() {
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const depth of [2, 1, 0]) for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
-    const option = (head, value) => wrapResult(head, depth, value)
-    const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const wrap = (a, b) => option('option/T', tag === 'Ok' ? `(r/T ${a} ${b})` : `(r/T ${b} ${a})`)
-    for (const grant of ['tick', '']) for (const relay of [false, true]) {
-      const type = row => wrap(`(${open} i32/T :effects [${row}])`, `(${fixed} i32/T :effects [${grant}])`)
-      const row = `(row 0 ${tag})`
-      for (const mode of ['both', 'row', 'fixed', 'discard']) {
-        const run = mode === 'both' || mode === 'row'
-        const fallback = mode === 'both' || mode === 'fixed'
-        const effects = [fallback && grant, run && row].filter(Boolean).join(' ')
-        const arrow = `(-> ${type(row)} i32/T :effects [${effects}])`
-        const arms = `(${option('Some', `(${tag} h)`)} ${run ? '(apply h)' : '0'}) (${option('Some', `(${other} g)`)} ${fallback ? '(apply g)' : '0'})`
-        const body = mode === 'discard' ? '0' : `(match task ${arms}${depth ? ' (_ 0)' : ''})`
-        const name = relay ? 'pass' : 'use'
-        const helper = (name, code) => `(fn/private ${name} [(task ${type('(row E)')})] i32/T :effects [(row E) ${grant}] ${code})`
-        for (const invalid of [true, false]) {
-          const target = invalid ? 'read' : grant || 'local'
-          const value = option('variant _ Some', `(if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, target)}))`)
-          const program = `(import std/result :as r)${depth ? ' (import std/option)' : ''}
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-${helper('use', body)}
-${helper('pass', '(use task)')}
-(fn local [] i32/T 42)
-(fn root [(flag bool/T)] i32/T (${name} ${value}))`
-          const runs = [0, 1].map(input => {
-            const invoked = input ? run && 'read' : fallback && target
-            return {input, calls: Number(invoked === 'read'), ticks: Number(invoked === 'tick'),
-              result: !invoked ? 0 : invoked === 'read' ? 7 : invoked === 'tick' ? 11 : 42}
-          })
-          const tags = run ? [tag] : []
-          const fixedCalls = fallback ? [target] : []
-          const reports = {
-            use: resultReport(['use'], tags, fixedCalls),
-            pass: resultReport(['pass', 'use'], tags, fixedCalls),
-          }
-          const report = resultReport(relay ? ['root', 'pass', 'use'] : ['root', 'use'], [], [run && 'read', ...fixedCalls])
-          if (invalid) {
-            const replay = program.replaceAll(`:effects [${grant}]`, ':effects [read]').replaceAll(`[(row E) ${grant}]`, '[(row E) read]')
-            yield {text: program, replay, runs, reports, report, unbounded: replay, expected: true, bound: grant ? [grant] : [], input: 0, slot: 'task'}
-          } else {
-            for (const expected of run ? [true, false] : [false]) {
-              const bound = [fallback && grant, run && !expected && 'read'].filter(Boolean)
-              const text = program.replace('bool/T)] i32/T ', `bool/T)] i32/T :effects [${bound.join(' ')}] `)
-              yield {text, replay: program, runs, reports, report, unbounded: program, expected, bound, input: 1, via: relay ? 'pass -> use -> ' : 'use -> ',
-                queries: [['4 13', arrow], ['5 13', arrow]]}
-            }
-          }
-        }
-      }
-    }
-  }
 }
 
 // Compare an explicit shared binder with a whole-parameter permission on independent cases.
@@ -2916,6 +2858,7 @@ const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
 const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
 const genericHelperRows = new Delivery('generic-helper-rows', 'verify/receiver.dx')
 const resultRows = new Delivery('result-rows', 'verify/receiver.dx')
+const mixedResultInputs = new Delivery('mixed-result-inputs', 'verify/result-delegation.dx')
 const independentResults = new Delivery('independent-results', 'verify/result-delegation.dx')
 const optionalDelegation = new Delivery('optional-delegation', 'verify/result-delegation.dx')
 const delegatedResults = new Delivery('delegated-results', 'verify/result-delegation.dx')
@@ -5110,10 +5053,6 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           const [name] = forbidden
           const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
           assert.ok(diagnostic.endsWith(prefix + `store/${name} -> env.${name}`), text + '\n' + diagnostic)
-        } else if (source === mixedResultInputs && slot === 'task') {
-          const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
-          assert.ok(diagnostic.endsWith(`callback argument 'task' ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> read -> env.read`),
-            text + '\n' + diagnostic)
         } else if (producer || field || source === constructorAliases || source === payloadBounds || source === resultPayloads ||
           source === permissions || source === native || source === optionalBounds || source === nullableBounds || source === nestedBounds || source === resultBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'

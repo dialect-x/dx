@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate mixed result and callback arguments in dX for the [effect verifier](verify/README.md).
-Check the exact diagnostic path and both inputs for every grant.
+Omit the unit drop at a native return after an unconditional exit.
+Keep the drop after a conditional branch with a path that returns normally.
 
 ## Bootstrap details
+
+The [result argument model](verify/result-delegation.dx) predicts both inputs, callback reports and failure paths for a named effect row paired with a fixed callback bound.
+The [effect verifier](verify/README.md) checks the diagnostic even when the consumer discards that callback.
 
 The [binary writer](compiler/binary.dx) starts a native function directly when there are no text literals to prepare and no dX unit result to drop.
 [Start function tests](tests/wasm-sections.mjs) check repeated recovery, instantiation and calls to a shared body.

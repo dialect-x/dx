@@ -367,6 +367,8 @@ The [dX result delegation models](result-delegation.dx) generate `independentRes
 All 560 programs check both producer types and the root’s effect report before replaying the unbounded root on each input.
 A fixed result case receives the opposite host callback as its argument so a mistaken input dependency changes the report.
 Of the 1,600 executions, 480 exercise an absent option layer without calling either import.
+The same module generates 960 `mixedResultInputs` programs with a fixed permission on one case and a named dependency on the other.
+These programs check separate reports for the consumer, its forwarder and the root.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.
@@ -1192,6 +1194,9 @@ Run `node verify/effect.mjs --model mixedResultInputs --mutate` for 960 programs
 Check the result on its own and beneath one or two standard options.
 Private helpers exercise each case separately, both cases and neither case while the exported entry takes only a boolean.
 Compare the helper and forwarder reports against the selected case and fixed imports, then check the concrete caller’s report against both Wasm executions.
+Of 384 fixed argument rejections, 192 invoke the forbidden callback on input zero.
+The other 192 skip that callback, including 96 that discard the entire task and call neither import on either input.
+A further 192 programs pass the argument check but forbid the named case at the root, where input one invokes `read`.
 The mutation skips the fixed argument check and exposes a forbidden host call.
 
 Run `node verify/effect.mjs --model independentResults --mutate` for 160 programs with two returned callbacks.

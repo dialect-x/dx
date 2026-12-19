@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json)
+(import std/option)
 (import std/text)
 (import std/transfer)
 
@@ -11,11 +12,14 @@
 ; Predicts both import counts and the return value for one input.
 (struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
-; Predicts a bounded root, its unbounded effect report and the types of both result producers.
-; The mutation checks the forbidden import on the selected input in a fresh instance.
+; Predicts the reports of a result consumer and its forwarder before the caller supplies either case.
+(struct Reports [(use text/T) (pass text/T)] :derive [json/Encode])
+
+; Predicts the bounded check, effect reports and executions for a result program.
+; A fixed argument must satisfy its declared bound even if the consumer never invokes it.
 (struct Case [(text text/T) (expected bool/T) (replay text/T) (unbounded text/T) (report text/T)
   (queries (array/T (array/T text/T))) (input i32/T) (denied (array/T text/T))
-  (runs (array/T Run)) (diagnostics (array/T text/T))] :derive [json/Encode])
+  (runs (array/T Run)) (diagnostics (array/T text/T)) (reports (option/T Reports))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
 (fn encode [(cases (array/T Case))] text/T
@@ -26,9 +30,9 @@
 (fn/private bit [(n i32/T) (place i32/T)] bool/T
   (!= (i32/& n (i32/<< 1 place)) 0))
 
-(fn/private arrow [(native bool/T) (grant text/T)] text/T
+(fn/private arrow [(native bool/T) (grant text/T) (explicit bool/T :default false)] text/T
   (text/format (if native "(FnRef i32/T" "(-> i32/T")
-    (if (text/= grant "") "" (text/format " :effects [" grant "]")) ")"))
+    (if (and (! explicit) (text/= grant "")) "" (text/format " :effects [" grant "]")) ")"))
 
 (fn/private reference [(native bool/T) (name text/T)] text/T
   (if native (text/format "(ref/func " name ")") name))
@@ -48,7 +52,7 @@
     (diagnostics (if expected
       (array/literal _ (text/format "cannot verify" limit ": root -> " target " -> env." target))
       (array/literal text/T)))]
-    (new Case source expected replay replay report queries input (array/literal _ target) runs diagnostics)))
+    (new Case source expected replay replay report queries input (array/literal _ target) runs diagnostics (variant _ None))))
 
 (fn/private wrap [(depth i32/T) (head text/T) (value text/T)] text/T
   (iter/fold (iter/range 0 depth) value (lambda [inner _] (text/format "(" head " " inner ")"))))
@@ -68,9 +72,9 @@
     (1 "(return (make f g flag))")
     (_ (wrap depth "variant _ Some" (wrap depth "try/option" "(make f g flag)")))))
 
-(fn/private arm [(depth i32/T) (tag text/T) (invoke bool/T)] text/T
-  (text/format "(" (wrap depth "Some" (text/format "(" tag (if invoke " h)" " _)")))
-    (if invoke " (apply h))" " 0)")))
+(fn/private arm [(depth i32/T) (tag text/T) (name text/T) (invoke bool/T)] text/T
+  (text/format "(" (wrap depth "Some" (text/format "(" tag " " name ")"))
+    (if invoke (text/format " (apply " name "))") " 0)")))
 
 ; Each producer is called through pass and directly, with two grants per case and one discarded result.
 (fn/private independent [(depth i32/T) (index i32/T)] Case
@@ -104,7 +108,8 @@
     (discard (= slot 4))
     (success (and (>= slot 2) (! discard)))
     (body (if discard (text/format "(do " call " 0)")
-      (text/format "(match " call " " (arm depth "Ok" success) " " (arm depth "Err" (! success))
+      (text/format "(match " call " " (arm depth "Ok" (if success "h" "_") success) " "
+        (arm depth "Err" (if success "_" "h") (! success))
         (if (= depth 0) ")" " (_ 0))"))))
     (runs (array/init (+ depth 2) (lambda [input]
       (if (and success (= input 1)) (new Run input 1 0 7)
@@ -156,3 +161,85 @@
 ; Follows an input dependency through one result producer or two.
 (fn delegated-results [] (array/T Case)
   (array/init 80 delegated))
+
+(fn/private grants [(fixed text/T) (row text/T)] text/T
+  (if (text/= fixed "") row (if (text/= row "") fixed (text/format fixed " " row))))
+
+; The helper reports a callback case, while the caller reports each concrete import only once.
+(fn/private report [(path text/T) (tag text/T) (read bool/T) (tick bool/T)] text/T
+  (text/format "(effects"
+    (if (text/= tag "") "" (text/format "\n  (callback \"task\" (case \"" tag "\") (path " path "))"))
+    (if read (text/format "\n  (import/fn \"env\" \"read\" (path " path " \"read\"))") "")
+    (if tick (text/format "\n  (import/fn \"env\" \"tick\" (path " path " \"tick\"))") "") ")"))
+
+(fn/private run [(input i32/T) (invoke bool/T) (target text/T)] Run
+  (if (! invoke) (new Run input 0 0 0)
+    (match target
+      ("read" (new Run input 1 0 7))
+      ("tick" (new Run input 0 1 11))
+      (_ (new Run input 0 0 42)))))
+
+(fn/private argument-error [(grant text/T)] text/T
+  (text/format "callback argument 'task' "
+    (if (text/= grant "") "must be host-independent" "exceeds its permitted effects")
+    ": cannot verify :effects [" grant "]: root -> read -> env.read"))
+
+; Applying both callbacks or only the named row checks three cases per mode.
+; A bad argument comes first, then a missing root permission and then a valid call.
+; Applying only the fixed callback or discarding the result skips the missing root permission.
+(fn/private mixed [(index i32/T)] Case
+  (let/* [
+    (group (i32// index 10))
+    (depth (- 2 (i32// group 32)))
+    (err (bit group 4))
+    (open (bit group 3))
+    (fixed (bit group 2))
+    (grant (if (bit group 1) "" "tick"))
+    (relay (bit group 0))
+    (slot (i32/% index 10))
+    (invoke (< slot 6))
+    (fallback (or (< slot 3) (and (>= slot 6) (< slot 8))))
+    (invalid (if invoke (= (i32/% slot 3) 0) (! (bit slot 0))))
+    (missing (and invoke (= (i32/% slot 3) 1)))
+    (tag (if err "Err" "Ok"))
+    (other (if err "Ok" "Err"))
+    (target (if invalid "read" (if (text/= grant "") "local" "tick")))
+    (task (lambda [(row text/T) (limit text/T)]
+      (let/* [
+        (f (arrow open row))
+        (g (arrow fixed limit :explicit true))]
+        (wrap depth "option/T" (if err (text/format "(r/T " g " " f ")") (text/format "(r/T " f " " g ")"))))))
+    (body (if (or invoke fallback)
+      (text/format "(match task " (arm depth tag "h" invoke) " " (arm depth other "g" fallback)
+        (if (= depth 0) ")" " (_ 0))")) "0"))
+    (value (wrap depth "variant _ Some" (text/format "(if flag (variant _ " tag " " (reference open "read")
+      ") (variant _ " other " " (reference fixed target) "))")))
+    (render (lambda [(limit text/T) (bound text/T)]
+      (let params (text/format " [(task " (task "(row E)" limit) ")] i32/T :effects [(row E) " limit "] ")
+        (text/format "(import std/result :as r)" (if (= depth 0) "" " (import std/option)")
+          "\n(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"
+          "\n(fn/private use" params body ")\n(fn/private pass" params "(use task))\n(fn local [] i32/T 42)"
+          "\n(fn root [(flag bool/T)] i32/T" bound (if relay " (pass " " (use ") value "))"))))
+    (used (if fallback grant ""))
+    (bound (grants used (if (and invoke (! missing)) "read" "")))
+    (source (render grant (if invalid "" (text/format " :effects [" bound "]"))))
+    (replay (render (if invalid "read" grant) ""))
+    (row (text/format "(row 0 " tag ")"))
+    (signature (text/format "(-> " (task row grant) " i32/T :effects [" (grants used (if invoke row "")) "])"))
+    (queries (if invalid (array/literal (array/T text/T))
+      (array/literal _ (array/literal _ "4 13" signature) (array/literal _ "5 13" signature))))
+    (cases (if invoke tag ""))
+    (reads (and fallback invalid))
+    (ticks (and fallback (text/= target "tick")))
+    (reports (new Reports (report "\"use\"" cases reads ticks) (report "\"pass\" \"use\"" cases reads ticks)))
+    (root (report (if relay "\"root\" \"pass\" \"use\"" "\"root\" \"use\"") "" (or invoke reads) ticks))
+    (runs (array/literal _ (run 0 fallback target) (run 1 invoke "read")))
+    (diagnostics (if invalid (array/literal _ (argument-error grant))
+      (if missing (array/literal _ (text/format "cannot verify :effects [" bound "]: root -> "
+        (if relay "pass -> " "") "use -> read -> env.read")) (array/literal text/T))))]
+    (new Case source (or invalid missing) replay replay root queries (if invalid 0 1)
+      (array/literal _ "read") runs diagnostics (variant _ Some reports))))
+
+; Checks one named dependency and one fixed permission on a result argument beneath zero to two options.
+(fn mixed-result-inputs [] (array/T Case)
+  (array/init 960 mixed))
