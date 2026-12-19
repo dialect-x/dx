@@ -342,10 +342,13 @@ The [call tests](pkg/analysis/call.test.dx) check scope, early exits, diagnostic
 Declared [immutable numeric arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) can opt into `:wasm/structural` checks alongside records.
 [Recovery tests](tests/gc-recovery.mjs) exchange arrays across modules and check storage width, parent identity and recursion group position.
 
+The [test runner](tools/test.mjs) uses the same Wasmtime heap to build the checkout documentation reader and compile its examples.
+[Launcher tests](tests/local-compiler.mjs) compare the effective settings at ordinary and constrained worker budgets.
+
 ## Next small milestone
 
-Reuse one compiler configuration when collecting and running documentation examples.
-Keep smaller heaps for workers under memory pressure and compare cold and warm runs.
+Make the dX supervisor check the deadline before committing each claim, paced launch and retry.
+Cover timer setup, a token that arrives exactly at the deadline and cleanup of running workers.
 
 ## Bootstrap details
 
@@ -413,10 +416,11 @@ The launcher supplies display roots independently of the compiler's directory gr
 WasmGC layout lookup groups concrete types by the resolved constructor and the constructors of its immediate arguments.
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
-The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries, test listings and test execution, 64 MiB for small `check --stdio` sessions and 32 MiB for evaluation, build sessions and documentation examples.
+The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries, test listings and test execution, 64 MiB for small `check --stdio` sessions and 32 MiB for evaluation and build sessions.
+The checkout builds the documentation reader with the same heap as its examples so Wasmtime can reuse one compilation.
 The [standalone helper](tools/standalone.mjs) uses 256 MiB for one-shot project checks, inspections and builds when the entry spans at least 32 KiB and the host reports at least 1 GiB available.
 A resident checker can also meet the size threshold with its first request.
-Ordinary test listings and execution fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
+Ordinary test listings, execution and documentation collection fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
 Resident checks of this checkout’s compiler sources use 256 MiB, with the bootstrap heap for compiler test suites and bootstrap entries.
 The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.
 Compiler test workers keep 512 MiB when the runner has less than 1 GiB per requested worker.

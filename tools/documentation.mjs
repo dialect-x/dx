@@ -7,10 +7,10 @@ import {transfer} from './transfer.mjs'
  * Opens the bundled reader or builds the checkout reader when a compiler is available.
  * Rejects unpaired UTF-16 surrogates in sources and search terms.
  */
-export function catalogReader(compiler) {
+export function catalogReader(compiler, heap) {
   const path = new URL('../lib/catalog.wasm', import.meta.url)
   const module = existsSync(path) ? new WebAssembly.Module(readFileSync(path))
-    : compiler && toolModule(compiler, fileURLToPath(new URL('../pkg/catalog.dx', import.meta.url)))
+    : compiler && toolModule(compiler, fileURLToPath(new URL('../pkg/catalog.dx', import.meta.url)), undefined, heap)
   if (!module) return
   const api = new WebAssembly.Instance(module).exports
   const {inputText, readText} = transfer(api)

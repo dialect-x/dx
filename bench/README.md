@@ -454,8 +454,9 @@ The same memory and size thresholds raise the session heap to 256 MiB.
 Either the saved entry or the first request can meet the size threshold.
 This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
 When querying this checkout’s compiler, it starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.
-Evaluation sessions, build sessions and documentation examples start with 32 MiB.
-Ordinary test listings and execution also start with 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
+Evaluation and build sessions start with 32 MiB.
+Documentation examples and the checkout reader that collects them share the ordinary test heap.
+Test listings, execution and the reader use 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
 The bootstrap heap starts at 512 MiB.
 On Linux it starts at 1.5 GiB when at least 32 GiB is available and every visible cgroup allows unlimited memory.
 Any visible `memory.high` or `memory.max` limit or an unreadable controller keeps the smaller setting.

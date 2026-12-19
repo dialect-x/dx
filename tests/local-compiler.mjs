@@ -62,10 +62,13 @@ checkHeap('app', 'entry.dx', 'session', 32, large)
 checkHeap('compiler', 'body.dx', 'session', 256, large, ['check'])
 for (const query of ['tests', 'test-list']) {
   checkHeap('compiler', 'rename.test.dx', query, bootstrapMiB)
-  checkHeap('compiler', 'rename.test.dx', query, 32, {block: true})
+  checkHeap('compiler', 'rename.test.dx', query, 128, {block: true})
   checkHeap('app', 'rename.test.dx', query, 128)
   checkHeap('compiler', 'lookup.dx', query, 128)
-  checkHeap('app', 'rename.test.dx', query, 32, {block: true})
+  checkHeap('app', 'rename.test.dx', query, 128, {block: true})
+  checkHeap('app', 'notes.md', query, 128, {block: true})
+  checkHeap('app', 'notes.md', query, 32, {block: true, lowMemory: true})
+  checkHeap('app', 'notes.md', query, bootstrapMiB, {block: true, heap: bootstrapHeap, lowMemory: true})
   checkHeap('app', 'rename.test.dx', query, bootstrapMiB, {heap: bootstrapHeap})
   checkHeap('app', 'rename.test.dx', query, 32, {lowMemory: true})
   checkHeap('compiler', 'rename.test.dx', query, 512, {lowMemory: true})
@@ -531,6 +534,24 @@ exec "$ENGINE" "$@"`)
     assert.equal(limited.length, heap(edits[0]) === small ? 2 : 3)
     for (const call of limited) assert.equal(heap(call), small)
     if (limited.length === 3) assert.match(limited[0], / --help$/)
+
+    // A cold documentation test builds the catalog and its example with the same engine configuration.
+    copyForEdits(join(repo, 'pkg'), join(root, 'pkg'))
+    writeFileSync(join(app, 'notes.md'), '```dx\n(test "example" true)\n```\n', {flag: 'wx'})
+    for (const jobs of [1, 2147483647]) {
+      writeFileSync(log, '')
+      const cache = mkdtempSync(join(work, 'example cache '))
+      const args = ['test', '--compiler', resolve(seed), '--jobs', String(jobs), '--list', 'notes.md']
+      assert.equal(execFileSync(dx, args, {
+        cwd: app, encoding: 'utf8', env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: log},
+      }), 'notes.md:2:17 example\n')
+      const launches = readFileSync(log, 'utf8').trim().split('\n')
+      assert.equal(launches.length, 2)
+      assert.match(launches[0], / --entry catalog\.dx .*module-inputs$/)
+      assert.match(launches[1], / --test-block test-list$/)
+      assert.equal(heap(launches[0]), heap(launches[1]))
+      if (jobs > 1) assert.equal(heap(launches[1]), small)
+    }
   }
   // Exercise a linked compiler even when the caller supplied a regular file.
   const selected = join(work, 'selected.wasm')

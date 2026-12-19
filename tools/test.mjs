@@ -6,6 +6,7 @@ import {catalogReader} from './documentation.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests} from './test-compiler.mjs'
 import {runTests} from './test-runtime.mjs'
+import {testHeap} from './standalone.mjs'
 
 const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
 let list = false
@@ -93,12 +94,12 @@ async function run(file, {module, tests, moduleBytes}, workers) {
 
 function* suites() {
   let reader
-  const documentation = () => reader ??= catalogReader(standalone.compiler)
+  const documentation = file => reader ??= catalogReader(standalone.compiler, testHeap(file, true, standalone.lowMemory))
   for (const file of files.values()) {
     try {
       if (/\.md$/i.test(file)) {
         const source = readFile(file)
-        for (const [index, line, start, end] of documentation().examples(source, 'test')) {
+        for (const [index, line, start, end] of documentation(file).examples(source, 'test')) {
           // Preserve diagnostic and test body locations without temporary files.
           yield {file, block: {index, source: '\n'.repeat(line) + source.slice(start, end)}}
         }
@@ -106,7 +107,7 @@ function* suites() {
         const source = file.endsWith('.dx') ? readFile(file) : undefined
         // A runnable example needs a marker line followed by a fence.
         // Leave comment and fence recognition to the dX reader.
-        const example = source && /@example[\r\n]/.test(source) && documentation().exampleSource(source)
+        const example = source && /@example[\r\n]/.test(source) && documentation(file).exampleSource(source)
         yield example ? {file, block: {index: 0, source: example}} : {file}
       }
     } catch (error) {

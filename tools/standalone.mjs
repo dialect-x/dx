@@ -126,7 +126,8 @@ export function compilerSuite(entry) {
 /** Selects the engine configuration shared by a group of test workers. */
 export function testHeap(entry, block, lowMemory) {
   if (!block && compilerSuite(entry)) return lowMemory ? baseBootstrapHeap : bootstrapHeap
-  return block || lowMemory ? workerHeap : projectHeap
+  // Use this same configuration for the documentation reader and its example blocks.
+  return lowMemory ? workerHeap : projectHeap
 }
 
 const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
@@ -192,21 +193,21 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
  * Runs a trusted compiler with independent source and standard library directories.
  * @returns The compiler output, consuming stdin only for an explicit source stream.
  */
-export function compileStandalone(compiler, entry, query, {block, source, names = [], layout = sourceLayout(entry)} = {}) {
+export function compileStandalone(compiler, entry, query, {block, source, names = [], layout = sourceLayout(entry), heap} = {}) {
   try {
-    return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, {block}),
+    return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, {block, heap}),
       {input: source ?? block?.source, stdio: layout.stdin && source === undefined ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
   }
 }
 
-function cached(compiler, entry, layout, query, names = [], checkout) {
+function cached(compiler, entry, layout, query, names = [], {checkout, heap} = {}) {
   checkGrants(layout.root)
   return cachedCompilation(compiler, entry, {...layout, standard}, query, names, name => definitionPath(name, layout),
     seed => {
       try {
-        return compileStandalone(seed, entry, query + '-inputs', {layout, names})
+        return compileStandalone(seed, entry, query + '-inputs', {layout, names, heap})
       } catch (error) {
         // The supported release seed can check a file without reporting its inputs.
         if (query !== 'check' || !error.message.startsWith("lookup: invalid kind 'check-inputs', expected one of ")) throw error
@@ -226,9 +227,9 @@ export function componentSnapshot(compiler, entry, layout) {
 }
 
 /** Compiles a tool with its declared exports or an ordered list of requested functions. */
-export function toolModule(compiler, entry, names) {
+export function toolModule(compiler, entry, names, heap) {
   const query = names === undefined ? 'module' : 'emit'
-  return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names).bytes)
+  return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names, {heap}).bytes)
 }
 
 /** Validates a private build artifact with the target engine when Node lacks a Wasm proposal. */
@@ -324,7 +325,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     if (!output) {
       if (!layout.stdin) {
         try {
-          const snapshot = cached(compiler, entry, layout, 'check', [], checkout)
+          const snapshot = cached(compiler, entry, layout, 'check', [], {checkout})
           if (format === 'check' && snapshot) save(snapshot)
           return
         } catch (error) {
@@ -336,7 +337,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
       compileStandalone(compiler, entry, 'check', {layout})
       return
     }
-    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build', [], checkout)
+    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build', [], {checkout})
     const record = mapped && JSON.parse(compileStandalone(compiler, entry, 'mapped-build', {layout}))
     const bytes = layout.stdin ? compileStandalone(compiler, entry, 'module', {layout})
       : mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes
