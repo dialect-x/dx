@@ -940,7 +940,9 @@ Six more cases count calls in a computed guard before a closure is returned.
 A mismatching tag must skip the guard even when another arm invokes the same callback.
 
 Run `node verify/effect.mjs --model unknownGuards --mutate` for 96 programs with a boolean parameter as the match input.
-Run both input values and count subject setup, guard calls and callback invocations separately from the returned value.
+The [dX pattern generator](pattern.dx) predicts guard reads and ticks for both boolean inputs.
+Its [tests](pattern.test.dx) distinguish a read while deciding the guard from a read in the selected callback.
+For the direct guard cases compare the inferred import paths on an unbounded replay.
 Compare direct calls and early returns with invoking or discarding a selected callback.
 The mutation treats every guard as false and must expose a forbidden call on the true input.
 

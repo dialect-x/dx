@@ -1,24 +1,28 @@
 (import std/array)
 (import std/json)
+(import std/option)
 (import std/text)
 
-; Counts host reads and setup or guard ticks for one factory input.
+; Counts host reads and setup or guard ticks for one match input.
 (struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Predicts a bounded match, its unbounded replay and the first input that reaches the host.
 ; An accepted match has no such input and uses the verifier's default of zero.
+; A report requests an independent effect query on the unbounded source.
 (struct Case [(text text/T) (runs (array/T Run)) (expected bool/T) (input i32/T)
-  (bound (array/T text/T)) (via text/T) (replay text/T)] :derive [json/Encode])
+  (bound (array/T text/T)) (via text/T) (replay text/T)
+  (report (option/T text/T) :default (variant _ None))
+  (unbounded (option/T text/T) :default (variant _ None))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
 (fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (fn/private predict [(source text/T) (runs (array/T Run)) (via text/T :default "")] Case
   (let witness (array/find runs (lambda [run] (> (get run calls) 0)))
-    (new Case source runs
-      (match witness ((Some _) true) (_ false))
-      (match witness ((Some run) (get run input)) (_ 0))
-      (array/literal _ "tick") via (text/replace source " :effects [tick]" ""))))
+    (new Case {text source :runs
+      expected (match witness ((Some _) true) (_ false))
+      input (match witness ((Some run) (get run input)) (_ 0))
+      bound (array/literal _ "tick") :via replay (text/replace source " :effects [tick]" "")})))
 
 (fn/private prelude [] text/T
   (text/format
@@ -160,10 +164,12 @@
       (4 (array/literal _ off x on))
       (_ (array/literal _ on x on)))))
 
+(fn/private passes [(tag State) (input i32/T)] bool/T
+  (match tag ((Variable) (bit input 0)) ((On) true) ((Off) false)))
+
 ; Slot three is the fallback when none of the three alternatives matches.
 (fn/private first-match [(tags (array/T State)) (input i32/T)] i32/T
-  (match (array/find-index tags (lambda [tag]
-    (match tag ((Variable) (bit input 0)) ((On) true) ((Off) false))))
+  (match (array/find-index tags (lambda [tag] (passes tag input)))
     ((Some index) index)
     (_ 3)))
 
@@ -363,3 +369,91 @@
 
 ; Checks aliases and alternatives against the constructors left after an earlier arm.
 (fn remaining-cases [] (array/T Case) (array/init 320 remaining))
+
+; A guard can call the host even when the match takes a different arm.
+(struct/private Guard [(code text/T) (state State) (ticks i32/T :default 0) (reads i32/T :default 0)])
+
+(fn/private subject [(setup bool/T)] text/T
+  (if setup "(do (tick) flag)" "flag"))
+
+(fn/private evaluate-guard [(guard Guard) (setup bool/T) (mode Mode) (input i32/T)
+  (yes bool/T) (no bool/T)] Run
+  (let/* [
+    (host (if (passes (get guard state) input) yes no))
+    (run (execution input mode host (+ (tick setup) (get guard ticks))))]
+    (with run {calls (+ (get guard reads) (get run calls))})))
+
+(fn/private guarded [(i i32/T) (guard Guard)] Case
+  (let/* [
+    (left (! (bit i 4)))
+    (right (bit i 3))
+    (setup (bit i 2))
+    (flow (match (i32/% i 4)
+      (0 (variant Flow Call)) (1 (variant _ Return)) (2 (variant _ Keep)) (_ (variant _ Drop))))
+    (mode (action flow))
+    (choice (text/format "(match " (subject setup) " (_ :when " (get guard code) " "
+      (arm flow 0 (target left)) ") (_ " (arm flow 1 (target right)) "))"))
+    (body (match mode
+      ((Invoke) (text/format "(apply " choice ")"))
+      ((Discard) (text/format "(let _ " choice " 0)"))
+      (_ choice)))
+    (source (text/format (prelude) "(fn root [(flag bool/T)] i32/T :effects [tick] " body ")"))
+    (runs (array/init 2 (lambda [input] (evaluate-guard guard setup mode input left right))))
+    (item (predict source runs))
+    (report (text/format "(effects"
+      (if (get item expected) "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
+      (if (> (get (array/get runs 0) ticks) 0) "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\"))" "") ")"))]
+    (with item {report (variant _ Some report) unbounded (variant _ Some (get item replay))})))
+
+; The first arm bypasses the guard and every later return.
+(fn/private wildcard [(i i32/T) (guard Guard)] Case
+  (let/* [
+    (left (! (bit i 7)))
+    (right (bit i 6))
+    (fallback (bit i 5))
+    (setup (bit i 1))
+    (drop (bit i 0))
+    (mode (if drop (variant Mode Discard) (variant _ Invoke)))
+    (branch (lambda [(place i32/T) (host bool/T)]
+      (if (bit i place) (text/format "(return " (target host) ")") (target host))))
+    (source (text/format (prelude)
+      "(fn helper [(flag bool/T)] (-> i32/T)\n"
+      "  (let h (match " (subject setup) "\n"
+      "    (true " (branch 2 left) ")\n"
+      "    (_ :when " (get guard code) " " (branch 3 right) ")\n"
+      "    (_ :when flag " (branch 4 fallback) ")\n"
+      "    (_ " (target fallback) "))\n"
+      "    (lambda [] (h))))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [tick] (let h (helper flag) " (if drop "0" "(h)") "))"))]
+    (predict source (array/literal _
+      (evaluate-guard guard setup mode 0 right fallback)
+      (execution 1 mode left (tick setup))))))
+
+; Compares an input-dependent guard with a false guard and a guard with setup.
+(fn unknown-guards [] (array/T Case)
+  (array/init 96 (lambda [i]
+    (guarded i (match (i32// i 32)
+      (0 (new Guard {code "flag" state (variant _ Variable)}))
+      (1 (new Guard {code "false" state (variant _ Off)}))
+      (_ (new Guard {code "(do (tick) flag)" state (variant _ Variable) ticks 1})))))))
+
+; Counts setup in an accepted guard separately from calls in the chosen arm.
+(fn setup-guards [] (array/T Case)
+  (array/init 352 (lambda [i]
+    (match (i32// i 32)
+      (0 (guarded i (new Guard {code "(let x (tick) (do (tick) flag))" state (variant _ Variable) ticks 2})))
+      (1 (guarded i (new Guard {code "(let x (tick) (do (tick) true))" state (variant _ On) ticks 2})))
+      (2 (guarded i (new Guard {code "(do (read) true)" state (variant _ On) reads 1})))
+      (_ (wildcard (- i 96) (new Guard {code "(do (tick) true)" state (variant _ On) ticks 1})))))))
+
+; Counts the effects of a rejected guard even when the fallback discards its callback.
+(fn rejected-guards [] (array/T Case)
+  (array/init 320 (lambda [i]
+    (match (i32// i 32)
+      (0 (guarded i (new Guard {code "(do (read) false)" state (variant _ Off) reads 1})))
+      (1 (guarded i (new Guard {code "(let x (tick) (do (tick) false))" state (variant _ Off) ticks 2})))
+      (_ (wildcard (- i 64) (new Guard {code "(do (tick) false)" state (variant _ Off) ticks 1})))))))
+
+; Checks an unconditional wildcard before a guarded fallback and a shared continuation.
+(fn catch-all-guards [] (array/T Case)
+  (array/init 256 (lambda [i] (wildcard i (new Guard {code "true" state (variant _ On)})))))

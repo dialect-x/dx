@@ -48,83 +48,6 @@ function* alternativeEnumArms() {
   for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'alternative')
 }
 
-function* catchAllGuards(guard = 'true', guardTicks = 0, passes = true) {
-  for (const left of ['read', 'local']) for (const right of ['local', 'read']) {
-    for (const fallback of ['local', 'read']) for (let mask = 0; mask < 8; mask++) {
-      for (const setup of [false, true]) for (const invoke of [true, false]) {
-        const arm = (bit, value) => mask & bit ? '(return ' + value + ')' : value
-        const subject = setup ? '(do (tick) flag)' : 'flag'
-        const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn helper [(flag bool/T)] (-> i32/T)
-  (let h (match ${subject}
-    (true ${arm(1, left)})
-    (_ :when ${guard} ${arm(2, right)})
-    (_ :when flag ${arm(4, fallback)})
-    (_ ${fallback}))
-    (lambda [] (h))))
-(fn root [(flag bool/T)] i32/T (let h (helper flag) ${invoke ? '(h)' : '0'}))`
-        const text = replay.replace('i32/T (let h (helper', 'i32/T :effects [tick] (let h (helper')
-        const runs = [passes ? right : fallback, left].map((name, input) => {
-          const calls = Number(invoke && name === 'read')
-          return {input, calls, ticks: Number(setup) + (input ? 0 : guardTicks), result: invoke ? 3 + 4 * calls : 0}
-        })
-        const input = runs.findIndex(run => run.calls > 0)
-        yield {text, replay, runs, input, expected: input >= 0, bound: ['tick'], via: ''}
-      }
-    }
-  }
-}
-
-// Neither input value is known when checking the root.
-function* unknownGuards() {
-  yield* guardActions('flag', Boolean)
-  yield* guardActions('false', () => false)
-  yield* guardActions('(do (tick) flag)', Boolean, 1)
-}
-
-function* setupGuards() {
-  yield* guardActions('(let x (tick) (do (tick) flag))', Boolean, 2)
-  yield* guardActions('(let x (tick) (do (tick) true))', () => true, 2)
-  yield* guardActions('(do (read) true)', () => true, 0, 1)
-  yield* catchAllGuards('(do (tick) true)', 1)
-}
-
-function* rejectedGuards() {
-  yield* guardActions('(do (read) false)', () => false, 0, 1)
-  yield* guardActions('(let x (tick) (do (tick) false))', () => false, 2)
-  yield* catchAllGuards('(do (tick) false)', 1, false)
-}
-
-function* guardActions(guard, selectLeft, guardTicks = 0, guardReads = 0) {
-  for (const left of ['read', 'local']) for (const right of ['local', 'read']) {
-    for (const setup of [false, true]) for (const mode of ['call', 'exit', 'invoke', 'discard']) {
-      const subject = setup ? '(do (tick) flag)' : 'flag'
-      const callback = mode === 'invoke' || mode === 'discard'
-      const yes = callback ? left : mode === 'exit' ? '(return (' + left + '))' : '(' + left + ')'
-      const no = callback ? right : '(' + right + ')'
-      const match = '(match ' + subject + ' (_ :when ' + guard + ' ' + yes + ') (_ ' + no + '))'
-      const body = mode === 'invoke' ? '(apply ' + match + ')' : mode === 'discard' ? '(let _ ' + match + ' 0)' : match
-      const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn root [(flag bool/T)] i32/T ${body})`
-      const runs = [0, 1].map(input => {
-        const selected = selectLeft(input) ? left : right
-        const call = mode !== 'discard' && selected === 'read'
-        const calls = guardReads + Number(call)
-        const ticks = Number(setup) + guardTicks
-        return {input, calls, ticks, result: mode === 'discard' ? 0 : call ? 7 : 3}
-      })
-      const input = runs.findIndex(run => run.calls > 0)
-      const text = replay.replace('i32/T ' + body, 'i32/T :effects [tick] ' + body)
-      const report = resultReport(['root'], [], [input >= 0 && 'read', runs[0].ticks && 'tick'])
-      yield {text, replay, runs, input, expected: input >= 0, bound: ['tick'], via: '', unbounded: replay, report}
-    }
-  }
-}
-
 function* literalGuards() {
   for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'guard')
   // A computed guard runs during construction only when its pattern matches.
@@ -979,6 +902,10 @@ const armPrefixes = new Delivery('arm-prefixes', 'verify/pattern.dx')
 const splitArms = new Delivery('split-arms', 'verify/pattern.dx')
 const coveredCases = new Delivery('covered-cases', 'verify/pattern.dx')
 const remainingCases = new Delivery('remaining-cases', 'verify/pattern.dx')
+const unknownGuards = new Delivery('unknown-guards', 'verify/pattern.dx')
+const setupGuards = new Delivery('setup-guards', 'verify/pattern.dx')
+const rejectedGuards = new Delivery('rejected-guards', 'verify/pattern.dx')
+const catchAllGuards = new Delivery('catch-all-guards', 'verify/pattern.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')

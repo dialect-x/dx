@@ -166,3 +166,52 @@
       (match (array/get cases 314)
         ({expected false runs (:array {ticks 1} {ticks 2} {ticks 1} {ticks 2} {calls 0 ticks 1 result 0})} true)
         (_ false)))))
+
+(test "a guard on an unknown flag selects the first forbidden input and reports its own tick"
+  (let cases (pattern/unknown-guards)
+    (and
+      (= (array/length cases) 96)
+      (match (array/get cases 0)
+        ({input 1 runs (:array {calls 0 result 3} {calls 1 result 7})} true)
+        (_ false))
+      (match (array/get cases 32)
+        ({expected false report (Some "(effects)")} true)
+        (_ false))
+      (match (array/get cases 64)
+        ({input 1 runs (:array {ticks 1} {ticks 1}) report (Some report) unbounded (Some code) replay source}
+          (and (text/= code source)
+            (text/= report (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))"
+              "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))"))))
+        (_ false)))))
+
+(test "a read in the guard survives a discarded callback or a rejected arm"
+  (let/* [
+    (setup (pattern/setup-guards))
+    (rejected (pattern/rejected-guards))]
+    (and
+      (= (array/length setup) 352)
+      (= (array/length rejected) 320)
+      (match (array/get setup 67)
+        ({expected true input 0 runs (:array {calls 1 result 0} {calls 1 result 0})} true)
+        (_ false))
+      (match (array/get rejected 0)
+        ({expected true runs (:array {calls 1 result 3} {calls 1 result 3})} true)
+        (_ false))
+      (match (array/get rejected 8)
+        ({expected true runs (:array {calls 2 result 7} {calls 2 result 7})} true)
+        (_ false)))))
+
+(test "an early return skips wildcard setup and a rejected wildcard falls through"
+  (let cases (pattern/catch-all-guards)
+    (and
+      (= (array/length cases) 256)
+      (match (array/get cases 68)
+        ({text code runs (:array {calls 1 ticks 0} {calls 1 ticks 0})}
+          (text/contains code "(true (return read))"))
+        (_ false))
+      (match (array/get (pattern/setup-guards) 164)
+        ({input 0 runs (:array {calls 1 ticks 1} {calls 1 ticks 0})} true)
+        (_ false))
+      (match (array/get (pattern/rejected-guards) 132)
+        ({input 1 runs (:array {calls 0 ticks 1} {calls 1 ticks 0})} true)
+        (_ false)))))

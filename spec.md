@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the four effect models for unknown, accepted, rejected and catch-all guards to dX.
-Compare guard setup and early returns across both inputs and retain the existing mutation witnesses.
+Recognize negated constant guards when checking host effects.
+Keep calls made during guard evaluation and preserve uncertainty for unknown conditions and early returns.
 
 ## Bootstrap details
+
+The [dX pattern generator](verify/pattern.dx) predicts setup calls and early returns in 1,024 programs with match guards.
+Its [tests](verify/pattern.test.dx) check host calls during setup, rejection and invocation separately.
 
 The [emitter](compiler/emit.dx) combines predicates as it projects record, array and enum fields.
 It evaluates every selected field in order and preserves the payload cast even when no predicate remains.
@@ -579,6 +582,7 @@ After a function body edit, the [resident checker](compiler/program.dx) reuses v
 The [revision plan](compiler/revision.dx) still invalidates all affected importers.
 When a [resident check](compiler/pipeline.dx) only needs a success response, it can verify changes to monomorphic functions with written result types in isolation.
 Changes involving local specialization or dependent effect proofs still require the full check.
+The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 After an isolated success the [editor](compiler/position.dx) can record the entry against all current declarations when no other unit or specialization can add reports for that source.
 A type, definition, reference, binding or call query can request the same check and share that recording even before an explicit check.
