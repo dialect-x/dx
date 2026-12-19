@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid duplicating initial null stores when recovering mutable Wasm locals.
-Keep the operand type check, subsequent writes, conditional initialization and the value of a tee.
+Give lowered functions their actual Wasm result slots so a direct native call can avoid registering a callback.
+Keep reference identity, native signatures and cross-module links intact when a function also escapes as a value.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) can initialize a local with its first unconditional null assignment after checking the source heap type.
+The [reader tests](tests/standalone/wasm.test.dx) preserve a tee result and a later reset inside a block.
 
 The [callback models](verify/result-delegation.dx) predict paired effect rows and the permissions required by a helper that has one fixed callback.
 The [tests](verify/result-delegation.test.dx) distinguish two equally short diagnostic paths and a permitted call preceding a forbidden one.

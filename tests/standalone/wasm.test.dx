@@ -1424,6 +1424,22 @@
           (text/contains source "(i32/+ 42 ")))
       (_ false))))
 
+(test "a first null tee initializes a local and a later block still resets it"
+  (let/* [
+    (bytes (byte-array/literal 1 1 112 208 115 34 0 2 64 208 112 33 0 11 209 11))
+    (wrong (byte-array/literal 1 1 112 208 109 34 0 2 64 208 112 33 0 11 209 11))
+    (sig (new wasm/FunctionType (variant _ Empty) (variant _ Link (variant _ Numeric (variant _ I32)) (variant _ Empty))))]
+    (and
+      (match (wasm/expression bytes (body bytes) sig)
+        ((Ok source)
+          (and (text/contains source "(array/literal funcref (ref/null-func))")
+            (= (array/length (text/split source "(array/set l0 ")) 2)
+            (text/contains source "(ref/is-null (as funcref (ref/null-func)))")))
+        (_ false))
+      (match (wasm/expression wrong (body wrong) sig)
+        ((Err (UnsupportedOperandType 1)) true)
+        (_ false)))))
+
 (test "float locals keep their first literal bits and still apply a nested write"
   (let/* [
     (narrow (byte-array/literal 1 1 125 65 127 190 33 0 2 64 67 0 0 0 128 33 0 11 32 0 188 11))

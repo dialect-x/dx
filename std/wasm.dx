@@ -2948,7 +2948,8 @@
       (write-expression (list/prepend value (list/empty)) out)
       (text/append out ")") (variant Expression Fragment name))))
 
-(fn/private assign-local [(ctx Reconstructor) (position i32/T) (index i32/T) (ty SlotType) (value Expression)] unit/T
+(fn/private assign-local [(ctx Reconstructor) (position i32/T) (index i32/T) (ty SlotType) (value Expression)
+  (literal-null bool/T)] unit/T
   (match (local-cells ctx index)
     ((None)
       (let layout (get ctx parameters)
@@ -2965,8 +2966,9 @@
           ; Assignments inside a branch or loop still have to run on every visit.
           ((None) :when (and (i32/>= index (get (get ctx parameters) count))
             (match (get ctx resume) ((Function) true) (_ false))
-            (match value ((:or (Constant _) (WideLiteral _) (FloatLiteral _ _) (VectorBytes _ _)) true) (_ false)))
-            (do (bind-cell ctx cells index ty value) (return ())))
+            (or literal-null (match value ((:or (Constant _) (WideLiteral _) (FloatLiteral _ _) (VectorBytes _ _)) true) (_ false))))
+            ; The checked null can initialize the declared slot even when its source heap is narrower.
+            (do (bind-cell ctx cells index ty (if literal-null (local-default ty) value)) (return ())))
           (_ (bind-cell ctx cells index ty (local-initial ctx index ty)))))
         (stored (if (nondefault-local ctx index ty)
           (variant Expression Unary (variant Operator Numeric "(ref/nullable ") value) value))]
@@ -8032,7 +8034,7 @@
               ((Link value remaining)
                 (let stored (try/result (slot-operand ctx ty value position))
                   (do (if (nondefault-local ctx i ty) (do (set/insert (get ctx initialized) i) ()) ())
-                    (assign-local ctx position i ty stored)
+                    (assign-local ctx position i ty stored (match value ((Reference (Null _)) true) (_ false)))
                     (reconstruct rest ctx (+ position 1) (match op
                       ((LocalTee _) (list/prepend (slot-value ty stored) remaining)) (_ remaining)))))))))
         ((RefFunc index)

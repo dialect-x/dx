@@ -1592,6 +1592,8 @@ A nullable cell can hold a value across branches without establishing that a wri
 Local indices start after the parameters.
 A read before the first write reconstructs as `0` for an i32 local or `(i64/literal "0")` for an i64 local.
 A nullable eq, i31, struct, array, erased callback, typed callback or continuation local starts at null on every invocation.
+A first null assignment at function scope can initialize a fresh cell after the reader checks that the source heap type fits the declared local.
+Writes to parameters and resets inside loops or branches remain explicit.
 A read of a reference preserves object identity across later assignments and branches.
 Both `local.set` and `local.tee` update the local, and `local.tee` also leaves the value on the stack.
 In bodies with writes, computed values use sequential `let/*` bindings.

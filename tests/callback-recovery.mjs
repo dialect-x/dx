@@ -239,6 +239,14 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
       local.get 0 ref.cast (ref $step))
     (func (export "invoke") (param (ref (exact $step))) (result i32)
       i32.const 41 local.get 0 call_ref $step)
+    (func (export "stored") (param (ref null (exact $step))) (result (ref null (exact $step)))
+      (local (ref null (exact $step)))
+      ref.null nofunc local.set 1
+      block local.get 0 local.set 1 end local.get 1)
+    (func (export "wider") (param (ref null $base)) (result (ref null $base))
+      (local (ref null $base))
+      ref.null $left local.set 1
+      block local.get 0 local.set 1 end local.get 1)
     (func (export "pair") (param (ref null (exact $step))) (result (ref null (exact $step)) i32)
       (local (ref null (exact $step))) local.get 0 local.set 1 local.get 1 i32.const 7)
     (func (export "call") (param funcref) (result i32)
@@ -248,6 +256,9 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   assert.match(all, /\(as \(:wasm\/exact \S+\) \(new /)
   assert.match(all, /\(as \(:wasm\/exact \S+\) \(array\/type\/literal /)
   assert.match(all, /\(ref\/cast :wasm\/exact \(Nullable /)
+  const stored = recover(original, 'stored')
+  assert.match(stored, /\(array\/literal \(Nullable \(:wasm\/exact (\w+)\)\) \(ref\/null \(:wasm\/exact \1\)\)\)/)
+  assert.equal(stored.match(/\(array\/set /g)?.length, 1)
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'take'))]
   for (const input of clients) {
@@ -268,6 +279,8 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
     '(type $a (array i8)) (func (export "bad") (result (ref (exact $a))) (local (ref $a)) array.new_fixed $a 0 local.set 0 local.get 0)',
     '(type $a (array i8)) (func (export "bad") (param (ref null (exact $a))) (result (ref (exact $a))) local.get 0)',
     '(rec (type $a (struct)) (type $b (struct))) (func (export "bad") (param (ref (exact $a))) (result (ref (exact $b))) local.get 0)',
+    '(func (export "bad") (local (ref null (exact $step))) ref.null $step local.set 0 block ref.null nofunc local.set 0 end)',
+    '(func (export "bad") (local (ref $step)) ref.null nofunc local.set 0 block ref.null nofunc local.set 0 end)',
     '(func (export "bad") (param (ref $step)) (result (ref (exact $step))) local.get 0)',
     '(func (export "bad") (param (ref (exact $child))) (result (ref (exact $step))) local.get 0)',
     '(func (export "bad") (param (ref null (exact $step))) (result (ref (exact $step))) local.get 0)',
@@ -1018,6 +1031,10 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(api.slot(sample.second), sample.second)
       assert.throws(() => api.slot(sample.first), WebAssembly.RuntimeError)
       assert.equal(api.checked(parent), parent)
+      assert.equal(api.stored(parent), parent)
+      assert.equal(api.stored(null), null)
+      assert.equal(api.wider(left), left)
+      assert.equal(api.wider(null), null)
       assert.deepEqual(api.pair(parent), [parent, 7])
       assert.deepEqual(api.pair(null), [null, 7])
       const strict = check => new WebAssembly.Instance(contract, {host: {check, invoke: api.invoke}}).exports
