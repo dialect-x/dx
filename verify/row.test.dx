@@ -12,9 +12,10 @@
       (array/all cases (lambda [item]
         (and
           (set/insert seen (get item text))
-          (if (get item expected)
-            (! (text/contains (get item replay) ":effects"))
-            (text/= (get item text) (get item replay)))))))))
+          (match (get item diagnostic)
+            ((Some message) (and (get item expected) (! (text/= message ""))
+              (! (text/contains (get item replay) ":effects"))))
+            ((None) (and (! (get item expected)) (text/= (get item text) (get item replay)))))))))))
 
 (fn/private programs [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
   (and (matrix cases count rejected)
@@ -73,8 +74,8 @@
   (let types ((set/create text/T))
     (and
       (array/all cases (lambda [item]
-        (match (get item type)
-          ((Some type) (do (set/insert types type) true))
+        (match (get item queries)
+          ((:array (:array "5 5" type)) (do (set/insert types type) true))
           (_ false))))
       (= (set/size types) count))))
 
@@ -85,7 +86,7 @@
       (signatures cases 7)
       (= (array/length (array/filter cases (lambda [item]
         (match item
-          ({type (Some "(-> (-> i32/T :effects [(row 0)]) (-> i32/T) i32/T :effects [(row 0)])")
+          ({queries (:array (:array "5 5" "(-> (-> i32/T :effects [(row 0)]) (-> i32/T) i32/T :effects [(row 0)])"))
             runs (:array {calls 0 ticks 2 result 22})} true)
           (_ false))))) 4))))
 
@@ -102,7 +103,7 @@
       (array/any cases (lambda [item]
         (match item
           ({text source expected true input 1
-            type (Some "(-> bool/T (-> i32/T) (-> i32/T :effects [(row 2)]) i32/T :effects [read tick (row 2)])")
+            queries (:array (:array "5 5" "(-> bool/T (-> i32/T) (-> i32/T :effects [(row 2)]) i32/T :effects [read tick (row 2)])"))
             runs (:array {calls 0 ticks 2 result 0} {calls 1 ticks 2 result 7})}
             (text/contains source "(select (do (tick) read) y (do (tick) flag))"))
           (_ false)))))))
@@ -115,7 +116,33 @@
       (= (array/length cases) 48)
       (array/all cases (lambda [item]
         (match item
-          ({text source expected false type (Some "(-> bool/T (-> i32/T) (-> i32/T) i32/T :effects [tick])")
+          ({text source expected false queries (:array (:array "5 5" "(-> bool/T (-> i32/T) (-> i32/T) i32/T :effects [tick])"))
             runs (:array {calls 0 ticks ticks result 0} {calls 0 ticks 2 result 0})}
             (= ticks (if (text/contains source "(select ") 2 1)))
           (_ false)))))))
+
+(fn/private reports [(cases (array/T row/Case)) (message text/T)] i32/T
+  (array/length (array/filter cases (lambda [item]
+    (match (get item diagnostic)
+      ((Some actual) (text/= actual message))
+      ((None) false))))))
+
+(test "a forbidden tick identifies the callback argument and the helper that invoked it"
+  (let/* [
+    (inline (row/lambda-rows))
+    (helpers (row/helper-rows))
+    (prefix "callback argument 'k' exceeds its permitted effects: cannot verify :effects [(row 0)]: root -> ")]
+    (and
+      (array/all inline (lambda [item] (= (array/length (get item queries)) 0)))
+      (array/all helpers (lambda [item] (= (array/length (get item queries)) 0)))
+      (= (reports inline (text/format prefix "tick -> env.tick")) 20)
+      (= (reports helpers (text/format prefix "helper -> tick -> env.tick")) 36)
+      (= (reports helpers "cannot verify :effects []: use -> read -> env.read") 18)
+      (= (reports helpers "cannot verify :effects [tick]: use -> read -> env.read") 36))))
+
+(test "the outer row keeps its fixed tick when the forwarded call exceeds the bound"
+  (and
+    (= (reports (row/open-rows)
+      "cannot verify :effects [(call x) (call y)]: outer -> inner -> read -> env.read") 30)
+    (= (reports (row/row-choices)
+      "cannot verify :effects [(call x) (call y) tick]: outer -> inner -> read -> env.read") 42)))

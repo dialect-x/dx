@@ -15,10 +15,12 @@
 ; Pairs a callback contract with a runnable program and its expected denial.
 ; Omits the path field because these cases check bounds without requesting an effect report.
 ; The verifier uses sameAsPrevious to compare Wasm across equivalent contract spellings.
-; Forwarded rows also predict the inferred type of the outer function and select an input for the mutation.
+; Each rejection predicts the full diagnostic after the source location.
+; Forwarded rows also query the outer function's type and select an input for the mutation.
 (struct Case [(text text/T) (expected bool/T) (denied (array/T text/T))
   (replay text/T) (runs (array/T Run)) (sameAsPrevious bool/T :default false)
-  (type (option/T text/T) :optional) (input i32/T :default 0)] :derive [json/Encode])
+  (diagnostic (option/T text/T)) (queries (array/T (array/T text/T)) :default (array/literal _))
+  (input i32/T :default 0)] :derive [json/Encode])
 
 ; Encodes the selected models once before compiling any mutant.
 (fn encode [(cases (array/T Case))] text/T
@@ -47,12 +49,23 @@
   (text/format "(-> (-> " type (if named " :effects [(row E)]" "") ") " type
     " :effects [" (if fixed "tick " "") (if named "(row E)" "(row 0)") "])"))
 
+(enum/private Failure (LambdaTick) (HelperTick) (OmittedRead))
+
+(fn/private message [(failure Failure) (limit text/T)] text/T
+  (match failure
+    ((OmittedRead) (text/format "cannot verify" limit ": use -> read -> env.read"))
+    (_ (text/format "callback argument 'k' exceeds its permitted effects: "
+      "cannot verify :effects [(row 0)]: root -> "
+      (match failure ((HelperTick) "helper -> ") (_ "")) "tick -> env.tick"))))
+
 (fn/private program [(render (-> text/T text/T text/T)) (fixed bool/T) (limit text/T)
-  (rejected bool/T) (denied text/T) (calls i32/T) (ticks i32/T)] Case
+  (rejected bool/T) (failure Failure) (calls i32/T) (ticks i32/T)] Case
   (let/* [
     (source (render (contract "i32/T" fixed false) limit))
-    (replay (if rejected (render "(-> (-> i32/T) i32/T)" "") source))]
-    (new Case {text source expected rejected denied (array/literal _ denied) :replay
+    (replay (if rejected (render "(-> (-> i32/T) i32/T)" "") source))
+    (denied (match failure ((OmittedRead) "read") (_ "tick")))
+    (diagnostic (if rejected (variant (option/T text/T) Some (message failure limit)) (variant _ None)))]
+    (new Case {text source expected rejected denied (array/literal _ denied) :replay :diagnostic
       runs (array/literal _ (run calls ticks))})))
 
 (fn/private uses [(left text/T) (right text/T) (name text/T)] i32/T
@@ -76,7 +89,7 @@
         "(fn root [] i32/T" grant " " root ")")))
     (calls (if reads (uses left right "f") 0))
     (ticks (uses left right "tick"))]
-    (program render fixed limit (and (> ticks 0) (! fixed)) "tick" calls ticks)))
+    (program render fixed limit (and (> ticks 0) (! fixed)) (variant _ LambdaTick) calls ticks)))
 
 ; Invokes two independently chosen callbacks directly or through one captured helper.
 (fn lambda-rows [] (array/T Case)
@@ -99,7 +112,8 @@
         "(fn helper [(f (-> i32/T))] i32/T (+ " body " " (if tick "(tick)" "0") "))\n"
         "(fn/private use [(k " type ")] i32/T" grant " " call ")\n"
         "(fn root [] i32/T (use helper))")))
-    (numeric (program render fixed limit (or omit (and tick (! fixed))) (if omit "read" "tick")
+    (numeric (program render fixed limit (or omit (and tick (! fixed)))
+      (if omit (variant _ OmittedRead) (variant _ HelperTick))
       (if reads count 0) (if tick 1 0)))
     (named (render (contract "i32/T" fixed true) limit))
     (shared (text/format (render "(Helper i32/T)" limit) "\n(type/alias (Helper A) " (contract "A" fixed true) ")"))]
@@ -137,7 +151,11 @@
   (allow bool/T :default false) (input i32/T :default 0)] Case
   (let expected (and (! allow) (array/any runs (lambda [run] (> (get run calls) 0))))
     (new Case {text source :expected denied (array/literal _ "read")
-      replay (if expected (text/replace source clause "") source) :runs :type :input})))
+      diagnostic (if expected
+        (variant _ Some (text/format "cannot verify" clause ": outer -> inner -> read -> env.read"))
+        (variant _ None))
+      queries (array/literal _ (array/literal _ "5 5" type))
+      replay (if expected (text/replace source clause "") source) :runs :input})))
 
 (fn/private open-row [(f text/T) (g text/T) (i i32/T)] Case
   (let/* [

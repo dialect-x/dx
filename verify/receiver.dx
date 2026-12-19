@@ -9,30 +9,19 @@
 (export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 ; Predicts a receiver check, the repaired effect path, type queries and one execution.
-; The outer option distinguishes a missing diagnostic slot from an explicit null.
+; A null path requests an empty effect report and a null diagnostic predicts acceptance.
 (struct Case [(text text/T) (expected bool/T) (unbounded text/T) (replay text/T)
   (path (option/T (array/T text/T))) (queries (array/T (array/T text/T)))
-  (calls i32/T) (result i32/T) (slot (option/T (option/T text/T)))] :derive [json/Encode])
-
-; The derived encoder writes both empty option layers as null.
-; Keep null paths for effect queries but omit the slot on direct receiver aliases.
-(fn/private message [(sample Case)] json/T
-  (let value (json/of sample)
-    (match (get sample slot)
-      ((Some _) value)
-      ((None) (match value
-        ((Object fields)
-          (variant _ Object (array/filter fields (lambda [field] (! (text/= (get field key) "slot"))))))
-        (_ (trap)))))))
+  (calls i32/T) (result i32/T) (diagnostic (option/T text/T))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
 (fn encode [(cases (array/T Case))] text/T
-  (match (json/write (array/map cases message))
+  (match (json/write cases)
     ((Ok line) line)
     (_ (trap))))
 
 (enum/private Row (First) (Second) (Both))
-(enum/private Route (Direct) (Pass) (Forward) (Relay))
+(enum/private Route (Direct) (Pass) (Relay))
 
 (fn/private bit [(i i32/T) (place i32/T)] bool/T
   (!= (i32/& i (i32/<< 1 place)) 0))
@@ -81,22 +70,32 @@
 (fn/private query [(at text/T) (type text/T)] (array/T text/T)
   (array/literal _ at type))
 
+(enum/private Contract (Valid) (Receiver) (Mismatch text/T Row Row))
+
+(fn/private compatible [(contract Contract)] bool/T
+  (match contract ((Valid) true) (_ false)))
+
+(fn/private message [(contract Contract) (path (option/T (array/T text/T)))] text/T
+  (match contract
+    ((Receiver) "a function requiring a bounded callback must be called directly or passed to a matching helper parameter")
+    ((Mismatch label required declared)
+      (text/format label " must accept " (helper required) " but declares " (helper declared)))
+    ((Valid) (match path
+      ((Some names) (text/format "cannot verify :effects []: " (text/join names " -> ") " -> env.read"))
+      (_ (trap))))))
+
 (fn/private check [(route Route) (source text/T) (unbounded text/T) (reads bool/T) (allow bool/T)
-  (queries (array/T (array/T text/T))) (fault text/T :default "")] Case
+  (queries (array/T (array/T text/T))) (contract Contract :default (variant _ Valid))] Case
   (let/* [
-    (mismatch (! (text/= fault "")))
-    (expected (or mismatch (and reads (! allow))))
+    (expected (or (! (compatible contract)) (and reads (! allow))))
     (path (if (! reads) (variant (option/T (array/T text/T)) None)
       (variant _ Some (match route
         ((Direct) (array/literal _ "root" "use" "read"))
         ((Relay) (array/literal _ "root" "relay" "pass" "use" "read"))
         (_ (array/literal _ "root" "pass" "use" "read"))))))
-    (slot (match route
-      ((Direct) (variant (option/T (option/T text/T)) None))
-      ((Pass) (variant _ Some (variant _ Some (if mismatch fault "root"))))
-      (_ (variant _ Some (if mismatch (variant _ Some fault) (variant _ None))))))]
+    (diagnostic (if expected (variant (option/T text/T) Some (message contract path)) (variant _ None)))]
     (new Case source expected unbounded (if expected unbounded source) path queries
-      (if reads 1 0) (if reads 7 3) slot)))
+      (if reads 1 0) (if reads 7 3) diagnostic)))
 
 (fn/private combinations [(count i32/T) (make (-> i32/T i32/T i32/T Case))] (array/T Case)
   (array/init (* 4 count) (lambda [i]
@@ -117,7 +116,8 @@
         "(fn root [] i32/T" limit " "
         (if alias (text/format "(let (safe " (receiver rows) ") use (pass safe))") "(pass use)") ")")))]
     (check (variant _ Pass) (render offered (bound allow)) (render (if valid offered (variant _ Both)) "")
-      (= slot host) allow (array/literal _ (query "4 20" (receiver required))) (if valid "" "receiver"))))
+      (= slot host) allow (array/literal _ (query "4 20" (receiver required)))
+      (if valid (variant _ Valid) (variant _ Receiver)))))
 
 ; Tests a receiver passed directly or through a typed alias with ordinary calls and apply.
 (fn receiver-rows [] (array/T Case) (combinations 24 receiver-row))
@@ -130,8 +130,9 @@
     (offered (if (bit i 1) required (variant _ Both)))
     (allow (bit i 0))
     ; The receiver must accept every slot promised by the relay before checking the forwarder.
-    (fault (if (! (includes offered middle)) "receiver" (if (includes middle required) "" "forwarder")))
-    (checked (if (text/= fault "") middle required))
+    (fault (if (! (includes offered middle)) (variant Contract Receiver)
+      (if (includes middle required) (variant _ Valid) (variant _ Mismatch "callback input 0.0" required middle))))
+    (checked (if (compatible fault) middle required))
     (render (lambda [(contract Row) (limit text/T)]
       (text/format (use host offered) (pass slot)
         "(fn/private relay [(f " (forwarder contract) ")] i32/T\n  (" (if apply "apply " "") "f use))\n"
@@ -149,15 +150,16 @@
     (allow (bit i 0))
     (original (row slot))
     ; The alias must first cover the original helper and then fit the supplied receiver.
-    (valid (includes alias original))
-    (fault (if (! valid) "alias" (if (includes actual alias) "" "receiver")))
-    (middle (if valid alias original))
-    (outer (if (text/= fault "") actual (variant _ Both)))
+    (fits (includes alias original))
+    (fault (if (! fits) (variant Contract Mismatch "alias receiver input 0" original alias)
+      (if (includes actual alias) (variant _ Valid) (variant _ Receiver))))
+    (middle (if fits alias original))
+    (outer (if (compatible fault) actual (variant _ Both)))
     (render (lambda [(contract Row) (rows Row) (limit text/T)]
       (text/format (use host rows) (pass slot) "(fn root [] i32/T" limit
         "\n  (let (forward " (forwarder contract) ")\n    pass\n    (forward use)))")))
     (type (inferred middle))]
-    (check (variant _ Forward) (render alias actual (bound allow)) (render middle outer "") (= slot host) allow
+    (check (variant _ Pass) (render alias actual (bound allow)) (render middle outer "") (= slot host) allow
       (array/literal _ (query "6 9" type) (query "7 5" (inferred original)) (query "8 6" type)) fault)))
 
 ; Checks the binder, initializer and call of an aliased forwarding function.

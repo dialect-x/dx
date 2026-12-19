@@ -225,11 +225,13 @@ Replacing a captured forwarding lambda with an empty target must let a forbidden
 Run `node verify/effect.mjs --model relayRows --mutate` for 96 programs passing a named forwarder through another function.
 Vary the relay’s contract independently of the helper supplied by the forwarder and the receiver supplied by the relay.
 Distinguish an invalid forwarder from an invalid receiver and from an otherwise valid call that reaches a forbidden import.
+If both contracts fail, the receiver error takes precedence in the relay.
 Replay with a compatible intermediate contract and verify both ordinary calls and `apply`.
 Ignoring calls through local functions must expose a forbidden read.
 
 Run `node verify/effect.mjs --model forwardRows --mutate` for 72 programs that alias the forwarding function itself.
 Check the original helper’s row against the alias and the alias against the supplied receiver.
+If both contracts fail, the alias error takes precedence and names the required and declared helper types.
 Inspect the alias binder, initializer and call independently.
 For rejected programs repair only incompatible bounds before replaying the same callback selections.
 Ignoring callback dispatch must expose a forbidden read.
@@ -333,10 +335,12 @@ The mutations skip checking an enum argument or an optional initializer that can
 The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `recordUpdates`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows` and `rowChoices` with separate counts for `read` and `tick`.
-The two forwarding models also predict the outer function’s type and choose an input that executes a denied read on rejection.
+Each rejected row predicts the complete diagnostic following the source location, including the bound and the path to the denied import.
+The two forwarding models also supply a type query at the outer function’s declaration and choose an input that executes a denied read on rejection.
 They omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
 The [dX receiver models](receiver.dx) generate `receiverRows`, `relayRows`, `forwardRows` and `aliasRows`.
 Their 296 programs check the effect path and the callback types at each use.
+They predict the complete diagnostic before repairing a rejected contract for execution.
 In 128 programs the verifier repairs an incompatible contract before execution while keeping the original callback arguments.
 Half of these repaired programs make no host calls.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
@@ -471,6 +475,7 @@ The helper invokes that callback zero, one or two times and can also call `tick`
 In 18 rejected programs the receiver omits `read` even though the helper ignores its callback.
 Twelve of those make no host calls and six execute only a permitted `tick`.
 The helper must have permission for its own `tick` independently of the callback.
+A denied `tick` identifies the callback argument and the path through `helper`, while a missing `read` names the bound on `use`.
 For rejected programs the replay removes the two bounds and checks the return value and both import counts.
 Skipping the proof of the supplied helper must let a forbidden `tick` execute.
 

@@ -139,11 +139,13 @@ For a helper that ignores its argument, a receiver’s declared effect can rule 
 The tests distinguish that conservative path from a forbidden read that executes.
 
 The [row models](verify/row.dx) count calls to `read` and `tick` separately and compare the Wasm emitted for numeric rows, named rows and generic aliases.
+They supply the type queries and the expected diagnostic text after the source location.
 When a helper ignores its input, the checker can reject a missing `read` grant even if the helper executes only a permitted `tick`.
 The forwarding cases compare inferred signatures with actual calls.
 Passing the same callback twice can contribute a single row variable while making two calls at runtime.
 
 The [receiver models](verify/receiver.dx) distinguish a rejected callback contract from a forbidden host call.
+The [receiver tests](verify/receiver.test.dx) check whether the receiver or its forwarding declaration is diagnosed first before executing the repaired source.
 To check the runtime prediction of an incompatible contract, they widen the affected callback positions and replay the original arguments.
 
 The [callback result models](verify/callback-result.dx) track returned functions through record fields, enum payloads and shared subtrees.

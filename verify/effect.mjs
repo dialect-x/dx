@@ -1,7 +1,7 @@
 // Checks host access through callbacks, static trait methods and structural derivations.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, isAbsolute, join} from 'node:path'
 import {parseArgs} from 'node:util'
@@ -5589,7 +5589,7 @@ checkSite('genericResults', effectFile, specialization)
 if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
 
 const fixtures = {}
-const work = mkdtempSync(join(tmpdir(), 'dx effects '))
+const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx effects ')))
 // A model keeps its own source path across checks, replays and mutation comparisons.
 const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
 
@@ -5668,7 +5668,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
     const cases = source instanceof Delivery ? source.cases
       : source === callbacks || source === methods ? recursiveCases(source) : source()
     for (const sample of cases) {
-      const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
+      const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
       // Keep related requests together so the session can reuse its last checked source.
       let current
       function select(program) {
@@ -5698,9 +5698,9 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           }
         }
       }
-      if ((queries || source === openRows || source === rowChoices) && !mutation) {
+      if (queries && !mutation) {
         select(replay)
-        for (const [position, answer] of queries ?? [['5 5', type]]) {
+        for (const [position, answer] of queries) {
           assert.deepEqual(await request('type ' + position, evidence), {ok: true, type: answer}, text)
         }
       }
@@ -5738,17 +5738,11 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           source === resultWrites || (source === nullableBounds && slot === 'run')
         if (source === indexedGrants || ((source === distinctRows || source === returnedCases || source === caseCalls) && !bound)) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
-        } else if (source === relayRows && slot === 'forwarder') {
-          assert.ok(diagnostic.includes('callback input 0.0 must accept'), text + '\n' + diagnostic)
         } else if ((source === resultFieldCases || source === delayedFields) && slot) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (source === mixedForwardRows && slot) {
           const label = slot === 'alias' ? 'alias receiver' : 'callback'
           assert.ok(diagnostic.includes(label + ' input 0.0 must accept'), text + '\n' + diagnostic)
-        } else if (source === forwardRows && slot === 'alias') {
-          assert.ok(diagnostic.includes('alias receiver input 0 must accept'), text + '\n' + diagnostic)
-        } else if ((source === relayRows || source === receiverRows || source === forwardRows) && slot === 'receiver') {
-          assert.ok(diagnostic.endsWith('passed to a matching helper parameter'), text + '\n' + diagnostic)
         } else if (source === slotRows) {
           if (forbidden.length) {
             const [name] = forbidden
@@ -5757,12 +5751,9 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
             assert.ok(diagnostic.includes("callback argument 'k' exceeds its permitted effects"), text + '\n' + diagnostic)
             assert.ok(diagnostic.endsWith(' -> indirect call'), text + '\n' + diagnostic)
           }
-        } else if (source === lambdaRows) {
-          assert.ok(diagnostic.includes("callback argument 'k' exceeds its permitted effects"), text + '\n' + diagnostic)
-          assert.ok(diagnostic.endsWith('root -> tick -> env.tick'), text + '\n' + diagnostic)
-        } else if (source === helperRows) {
-          const suffix = forbidden.includes('read') ? 'use -> read -> env.read' : 'root -> helper -> tick -> env.tick'
-          assert.ok(diagnostic.endsWith(suffix), text + '\n' + diagnostic)
+        } else if (sample.diagnostic !== undefined) {
+          const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
+          assert.equal(body, sample.diagnostic, text + '\n' + diagnostic)
         } else if (source === pairedStorage || source === optionalResultStorage) {
           const [name] = forbidden
           const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
@@ -5793,10 +5784,6 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
         } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === optionalSplit || source === nativeSplit || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
-        } else if (source === openRows || source === rowChoices) {
-          const fixed = source === rowChoices ? ' tick' : ''
-          assert.ok(diagnostic.endsWith(`cannot verify :effects [(call x) (call y)${fixed}]: outer -> inner -> read -> env.read`),
-            text + '\n' + diagnostic)
         } else if (source === substitutions) {
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> pass -> helper -> `
           assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)

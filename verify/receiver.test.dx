@@ -7,30 +7,34 @@
 (fn/private ordinary [(program text/T)] text/T
   (text/replace (text/replace program " :effects []" "") " :effects [read]" ""))
 
+(fn/private declared [(line text/T)] text/T
+  (if (text/contains line "(row 0) (row 1)") "(row 0) (row 1)"
+    (if (text/contains line "(row 0)") "(row 0)" "(row 1)")))
+
 ; Rewrite only the annotation on a particular source line.
 (fn/private update [(lines (array/T text/T)) (index i32/T) (target text/T)] unit/T
-  (let/* [
-    (line (array/get lines index))
-    (current (if (text/contains line "(row 0) (row 1)") "(row 0) (row 1)"
-      (if (text/contains line "(row 0)") "(row 0)" "(row 1)")))]
-    (array/set lines index (text/replace line current target))))
+  (let line (array/get lines index)
+    (array/set lines index (text/replace line (declared line) target))))
 
-; An invalid alias changes the intervening type and the receiver.
-; A relay repairs the intervening type only, even when the receiver reports the error.
+; Reconstruct repairs from the original contracts independently of the predicted diagnostic.
 (fn/private repaired [(item receiver/Case)] bool/T
   (let/* [
     (source (get item text))
     (lines (text/split (ordinary source) "\n"))
     (both "(row 0) (row 1)")
-    (required (if (text/contains source "(x))") "(row 0)" "(row 1)"))]
+    (required (if (text/contains source "(x))") "(row 0)" "(row 1)"))
+    (relay (text/contains source "(fn/private relay"))
+    (alias (text/contains source "(let (forward "))
+    (pass (text/contains source "(fn/private pass"))
+    (at (if (and pass (text/contains source "(let (safe ")) 5 2))
+    (offered (declared (array/get lines at)))
+    (middle (if (or relay alias) (declared (array/get lines (if relay 4 5))) required))
+    (fits (text/contains middle required))]
     (do
-      (match (get item slot)
-        ((Some (Some "alias")) (do (update lines 2 both) (update lines 5 required)))
-        ((Some (Some "forwarder")) (update lines 4 required))
-        ((Some (Some "receiver"))
-          (if (text/contains source "(fn/private relay") (update lines 4 required)
-            (update lines (if (text/contains source "(let (safe ") 5 2) both)))
-        (_ ()))
+      (if (and pass (! (and fits (text/contains offered middle))))
+        (if relay (update lines 4 required)
+          (do (update lines at both) (if (! fits) (update lines 5 required) ())))
+        ())
       (text/= (text/join lines "\n") (get item unbounded)))))
 
 (fn/private execution [(item receiver/Case)] bool/T
@@ -61,6 +65,9 @@
         (and (set/insert seen (get item text))
           (execution item)
           (repaired item)
+          (match (get item diagnostic)
+            ((Some message) (and (get item expected) (! (text/= message ""))))
+            ((None) (! (get item expected))))
           (text/= (get item replay) (if (get item expected) (get item unbounded) (get item text)))))))))
 
 (test "receiver repairs keep both callback arguments and their host path"
@@ -78,27 +85,48 @@
           (text/contains (get item replay) (text/format "(fn/private relay [(f " type ")]"))))
       (_ false)))))
 
-(fn/private slots [(cases (array/T receiver/Case)) (missing i32/T) (empty i32/T)] bool/T
+(fn/private messages [(cases (array/T receiver/Case))] bool/T
   (match (json/read (receiver/encode cases))
     ((Ok (Array items))
       (and
         (= (array/length items) (array/length cases))
         (= (array/length (array/filter items (lambda [item]
-          (match (json/field item "slot") ((None) true) (_ false))))) missing)
-        (= (array/length (array/filter items (lambda [item]
-          (match (json/field item "slot") ((Some (Null)) true) (_ false))))) empty)
-        (= (array/length (array/filter items (lambda [item]
           (match (json/field item "path") ((Some (Null)) true) (_ false))))) (i32// (array/length cases) 2))
         (array/all items (lambda [item]
-          (match (json/field item "path") ((Some _) true) (_ false))))))
+          (and
+            (match (json/field item "slot") ((None) true) (_ false))
+            (match (json/field item "path") ((Some _) true) (_ false))
+            (match (json/field item "diagnostic") ((Some _) true) (_ false)))))))
     (_ false)))
 
-(test "receiver messages preserve empty effect queries and distinguish absent slots from null"
+(test "receiver messages always request an effect report even for an empty path"
+  (and (messages (receiver/alias-rows))
+    (messages (receiver/forward-rows))
+    (messages (receiver/relay-rows))
+    (messages (receiver/receiver-rows))))
+
+(fn/private reports [(item receiver/Case) (message text/T)] bool/T
+  (match (get item diagnostic) ((Some actual) (text/= actual message)) (_ false)))
+
+; In case six both contracts disagree and the selected callback also reads the host.
+(test "a relay checks the receiver first while a forwarding alias checks its declaration first"
+  (let/* [
+    (relay (receiver/relay-rows))
+    (forward (receiver/forward-rows))
+    (first "(-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])")
+    (second "(-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])")
+    (failure "a function requiring a bounded callback must be called directly or passed to a matching helper parameter")]
+    (and
+      (reports (array/get relay 6) failure)
+      (reports (array/get relay 4) (text/format "callback input 0.0 must accept " first " but declares " second))
+      (reports (array/get forward 6) (text/format "alias receiver input 0 must accept " first " but declares " second))
+      (reports (array/get forward 56) (text/format "alias receiver input 0 must accept " second " but declares " first)))))
+
+(test "a valid contract reports the entire route to the missing read"
   (and
-    (slots (receiver/alias-rows) 32 0)
-    (slots (receiver/forward-rows) 0 24)
-    (slots (receiver/relay-rows) 0 48)
-    (slots (receiver/receiver-rows) 0 0)))
+    (reports (array/get (receiver/alias-rows) 0) "cannot verify :effects []: root -> use -> read -> env.read")
+    (reports (array/get (receiver/forward-rows) 0) "cannot verify :effects []: root -> pass -> use -> read -> env.read")
+    (reports (array/get (receiver/relay-rows) 0) "cannot verify :effects []: root -> relay -> pass -> use -> read -> env.read")))
 
 (test "a forwarding alias uses the repaired contract at the binder and call but the original at pass"
   (let widened (array/filter (receiver/forward-rows) (lambda [item]
