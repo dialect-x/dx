@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate callback field initializers and positional inputs in dX.
-Preserve evaluation order and verify identical code for inferred and explicit grants.
+Reduce temporary allocations when emitting nested scalar expressions.
+Check operand order, traps, source locations and the cost of rebuilding the compiler.
 
 ## Bootstrap details
+
+The [projection models](verify/projection.dx) check eager reads in both field initializers and delayed calls through immutable array slots.
+Each of the 64 inferred and explicitly granted pairs must emit identical Wasm.
 
 The [dX verification models](verify/README.md#host-access-through-callbacks) pass typed JSON values to a shared [writer](verify/writer.dx).
 Each generator still compiles independently and a run without dX models never loads the writer.

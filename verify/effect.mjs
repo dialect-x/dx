@@ -24,72 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// A read in an initializer always runs, even when the other field supplies the callback.
-function* fields() {
-  const values = ['read', 'local', 'eager']
-  for (const native of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const call = native ? '(apply f)' : '(f)'
-    const reference = name => native ? `(ref/func ${name})` : name
-    const value = name => name === 'eager' ? `(do (read) ${reference('local')})` : reference(name)
-    for (const first of values) for (const second of values) {
-      for (const field of ['first', 'second']) for (const reversed of [false, true]) {
-        const inputs = reversed
-          ? `{second ${value(second)} first ${value(first)}}`
-          : `${value(first)} ${value(second)}`
-        const selected = field === 'first' ? first : second
-        const calls = [first, second].filter(name => name === 'eager').length + Number(selected === 'read')
-        for (const alias of [false, true]) {
-          const record = `(new Hooks ${inputs})`
-          const bindings = alias
-            ? `(hooks ${record}) (other hooks) (f (get other ${field}))`
-            : `(f (get ${record} ${field}))`
-          const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(first ${type}) (second ${type})])
-(fn local [] i32/T 42)
-(fn root [] i32/T :effects []
-  (let/* [
-    ${bindings}]
-    ${call}))`
-          yield {text, expected: calls > 0, path: calls ? ['root', 'read'] : null,
-            calls, result: selected === 'read' ? 7 : 42}
-        }
-      }
-    }
-  }
-}
-
-// Check a symbolic slot against concrete callers, including a deferred invocation.
-function* indexedInputs() {
-  for (const kind of ['->', 'FnRef']) for (const boxed of [false, true]) {
-    const type = `(immutable-array/T (${kind} i32/T))`
-    const ref = name => kind === '->' ? name : `(ref/func ${name})`
-    for (const i of [0, 1]) for (const deferred of [false, true]) {
-      const get = input => `(immutable-array/get ${boxed ? `(get ${input} items)` : input} ${i})`
-      const call = `(apply ${get('xs')})`
-      const row = `:effects [(row ${get('0')})]`
-      const output = deferred ? `(-> i32/T ${row}) :effects []` : `i32/T ${row}`
-      const helperType = `(-> ${boxed ? 'Box' : type} ${output})`
-      const reports = {helper: deferred ? '(effects)' :
-        `(effects\n  (callback "xs"${boxed ? ' "items"' : ''} (index ${i}) (path "helper")))`}
-      for (const left of ['read', 'local']) for (const right of targets) {
-        const items = `(immutable-array/literal (${kind} i32/T) ${ref(left)} ${ref(right)})`
-        const invoke = `(helper ${boxed ? `(new Box ${items})` : items})`
-        const program = grant => `(import/fn read "env" "read" [] i32/T)
-(struct Box [(items ${type})])
-(fn helper [(xs ${boxed ? 'Box' : type})] ${deferred ? `(-> i32/T${grant}) (lambda [] ${call})` : `i32/T${grant} ${call}`})
-(fn local [] i32/T 42)
-(fn root [] i32/T :effects [] ${deferred ? `(apply ${invoke})` : invoke})`
-        const calls = Number([left, right][i] === 'read')
-        const path = deferred ? ['root', 'read'] : ['root', 'helper', 'read']
-        const example = {expected: !!calls, path: calls ? path : null, reports, helperType, calls, result: calls ? 7 : 42}
-        yield {...example, text: program('')}
-        yield {...example, text: program(` :effects [(call ${get('xs')})]`), sameAsPrevious: true}
-      }
-    }
-  }
-}
-
 function* compareFieldContracts(example, grant) {
   const infer = text => text.replace(` :effects [${grant}]`, '')
   const replay = infer(example.replay)
@@ -2119,6 +2053,8 @@ const mixedRows = new Delivery('mixed-rows')
 const projectedInputs = new Delivery('projected-inputs')
 const aggregateInputs = new Delivery('aggregate-inputs')
 const recordUpdates = new Delivery('record-updates')
+const fields = new Delivery('fields', 'verify/projection.dx')
+const indexedInputs = new Delivery('indexed-inputs', 'verify/projection.dx')
 const projections = new Delivery('projections', 'verify/projection.dx')
 const paths = new Delivery('paths', 'verify/projection.dx')
 const indexedGrants = new Delivery('indexed-grants', 'verify/contract.dx')

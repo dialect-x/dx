@@ -1,27 +1,72 @@
 (import projection)
 (import std/array)
+(import std/option)
 (import std/set)
 (import std/text)
+
+(fn/private metadata [(c projection/Case)] bool/T
+  (let/* [
+    (source (get c text))
+    (helper (text/contains source "(fn helper "))
+    (indexed (text/contains source "(immutable-array/get "))
+    (declared (text/contains source ":effects [(call (immutable-array/get "))
+    (via (and helper (! (text/contains source "(apply (helper "))))]
+    (and
+      (match (get c reports) ((Some _) helper) ((None) (! helper)))
+      (match (get c helperType) ((Some _) indexed) ((None) (! indexed)))
+      (if declared (get c sameAsPrevious) (! (get c sameAsPrevious)))
+      (match (get c path)
+        ((None) (and (! (get c expected)) (= (get c calls) 0)))
+        ((Some path) (and (get c expected) (> (get c calls) 0)
+          (text/= (text/join path " ") (if via "root helper read" "root read"))))))))
 
 (fn/private selection [(cases (array/T projection/Case)) (total i32/T) (denied i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
       (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
-      (array/all cases (lambda [c]
-        (and
-          (set/insert seen (get c text))
-          (match (get c path)
-            ((None) (and (! (get c expected)) (= (get c calls) 0)))
-            ((Some path) (and (get c expected) (> (get c calls) 0)
-              (text/= (text/join path " ") "root helper read"))))))))))
+      (array/all cases (lambda [c] (and (set/insert seen (get c text)) (metadata c)))))))
 
-(fn/private witness [(c projection/Case) (field text/T) (calls i32/T) (result i32/T)] bool/T
-  (and
-    (= (get c calls) calls)
-    (= (get c result) result)
-    (text/= (get (get c reports) helper)
-      (text/format "(effects\n  (callback \"h\" " field " (path \"helper\")))"))))
+(fn/private result [(c projection/Case) (calls i32/T) (value i32/T)] bool/T
+  (and (= (get c calls) calls) (= (get c result) value)))
+
+(fn/private reported [(c projection/Case) (expected text/T)] bool/T
+  (match (get c reports)
+    ((Some reports) (text/= (get reports helper) expected))
+    ((None) false)))
+
+(fn/private witness [(c projection/Case) (field text/T) (calls i32/T) (value i32/T)] bool/T
+  (and (result c calls value)
+    (reported c (text/format "(effects\n  (callback \"h\" " field " (path \"helper\")))"))))
+
+(test "an ignored initializer can read the host even when the selected callback is local"
+  (let cases (projection/fields)
+    (and
+      (selection cases 144 112)
+      (text/contains (get (array/get cases 40) text) "(new Hooks local (do (read) local))")
+      (result (array/get cases 40) 1 42)
+      (result (array/get cases 16) 2 7)
+      (result (array/get cases 20) 1 42)
+      (text/contains (get (array/get cases 139) text) "{second (do (read) (ref/func local))")
+      (result (array/get cases 139) 2 42))))
+
+(test "deferring an indexed call moves the row from the helper to the returned callback"
+  (let/* [
+    (cases (projection/indexed-inputs))
+    (row ":effects [(row (immutable-array/get (get 0 items) 1))]")]
+    (and
+      (selection cases 128 64)
+      (array/all (array/literal i32/T 118 119) (lambda [i]
+        (let/* [
+          (direct (array/get cases i))
+          (deferred (array/get cases (+ i 8)))]
+          (and
+            (result direct 1 7) (result deferred 1 7)
+            (reported direct "(effects\n  (callback \"xs\" \"items\" (index 1) (path \"helper\")))")
+            (reported deferred "(effects)")
+            (text/= (option/value-or (get direct helperType) "") (text/format "(-> Box i32/T " row ")"))
+            (text/= (option/value-or (get deferred helperType) "")
+              (text/format "(-> Box (-> i32/T " row ") :effects [])")))))))))
 
 (test "permitting both fields does not invoke the unused import in a reversed initializer"
   (let/* [

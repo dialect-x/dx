@@ -980,7 +980,8 @@ The mutation must accept a program that reaches an undeclared import on the sele
 
 Run `node verify/effect.mjs --model indexedInputs --mutate` for 128 programs selecting closures and native references by literal index.
 Each program checks the helper’s reported callback and inferred type against the imports and return value of a concrete caller.
-The model covers direct array parameters and immutable record fields with immediate and deferred calls.
+The [dX model](projection.dx) covers direct array parameters and immutable record fields with immediate and deferred calls.
+The [projection tests](projection.test.dx) check that deferring the call moves its row to the returned callback and leaves the helper report empty.
 Inferred and explicitly annotated pairs must emit identical Wasm.
 The mutation shifts the selected index by one and must allow a forbidden host call to execute.
 
@@ -1027,7 +1028,8 @@ The mutation checks that considering only the first element for a computed index
 
 Run `node verify/effect.mjs --model fields --mutate` for 144 programs that select one of two immutable callback fields.
 Each field holds a local function, a host import or a local function constructed after an immediate host call.
-The generator varies positional and reversed named initializers, direct and aliased receivers, the selected field and the function representation.
+The [dX generator](projection.dx) varies positional and reversed named initializers, direct and aliased receivers, the selected field and the function representation.
+The 112 rejected programs include reads performed while constructing the unselected field.
 The verifier removes the root bound and requests every module in one replay session.
 It compares both the return value and the number of host calls with the model, including for programs rejected under `:effects []`.
 
