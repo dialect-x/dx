@@ -1025,6 +1025,7 @@ for (const types of [
   '(rec (type $open (sub (func))) (type (func)))',
   '(rec (type $open (sub (func))) (type (sub final $open (func))))',
   '(rec (type $open (sub (func))) (type (array i32)))',
+  '(rec (type $open (sub (func))) (type (array (ref null $open))))',
 ]) {
   const instances = recoveredModules(`(module ${types}
     (type $root (sub (struct)))
@@ -1044,11 +1045,11 @@ for (const types of [
   }
 }
 
-// An indexed array element still prevents recovery of the complete group.
-const opaqueRecord = `(rec (type $open (sub (func))) (type (array (ref null $open))))
+// A forward reference from an array element still prevents recovery of the complete group.
+const opaqueRecord = `(rec (type (array (ref null $open))) (type $open (sub (func))))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 for (const [type, body, opcode, position] of [
-  ['(rec (type $a (sub (array i8))) (type (func (param (ref $a)))))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
+  ['(rec (type (func (param (ref $a)))) (type $a (sub (array i8))))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
   [opaqueRecord, 'ref.null $open struct.new $opaque ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:
@@ -1568,7 +1569,7 @@ for (const siblings of ['(type (struct))', '(type (struct)) (type (struct))', '(
 }
 
 {
-  const signature = '(rec (type $f (func (param i32))) (type (struct)) (type (struct (field (ref $f)))))'
+  const signature = '(rec (type (struct (field (ref $f)))) (type (struct)) (type $f (func (param i32))))'
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
     input: `(module ${signature} (import "host" "f" (func (type $f))) (export "field" (func 0)))`,
   })

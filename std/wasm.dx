@@ -3126,6 +3126,14 @@
 (fn/private inline-visitor [(types TypeSection) (group RecGroup) (sig FunctionType)] bool/T
   (and (! (callback-first types group)) (callback-back-edge sig (visitor-record types group))))
 
+; A trailing function can refer to a record without participating in a cycle.
+(fn/private stores-visitor [(types TypeSection) (start i32/T) (last i32/T) (target i32/T)] bool/T
+  (iter/any (iter/range start (+ last 1)) (lambda [i]
+    (match (get (array/get (get types types) i) composite)
+      ((Struct fields) (list/any fields (lambda [field]
+        (match (get field storage) ((Value ty) (callback-record ty target)) (_ false)))))
+      (_ false)))))
+
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
   (if (or (< (get group count) 2) (> (get group count) 65)) (variant _ None)
     (let/* [
@@ -3144,10 +3152,12 @@
         (match (get callback composite)
           ((Function sig)
             (let/* [
+              (inline (inline-visitor types group sig))
               (supported (lambda [(ty ValueType)] (and (! (callback-record ty target)) (record-callback-value types ty last first))))]
               (if (and (or (root-type callback)
                 (and (= start last) (! (callback-back-edge sig last))))
-                (or (= start last) (inline-visitor types group sig))
+                (or (= start last) inline)
+                (or (! inline) (stores-visitor types start last target))
                 (list/all (get sig parameters) supported) (list/all (get sig results) supported))
                 (variant _ Some sig) (variant _ None))))
           (_ (variant _ None)))
@@ -3327,13 +3337,14 @@
     ; Earlier members supply parent layouts before the whole group has a canonical identity.
     (prior ((vector/create AggregateLayout)))
     (earlier (lambda [(i i32/T)] (vector/maybe-get prior (- i begin))))
+    (visitor (lambda [(i i32/T)] (result/of-option (get visibility callback) (variant ExpressionError UnsupportedSignature))))
     (_ (try/result (iter/try-for-each (iter/range 0 count)
       (lambda [(i i32/T)] (result/T unit/T ExpressionError)
         (let/* [
           (index (+ begin i))
           (is-array (array-at types index))
           (fields (try/result (member-fields types index is-array fail)))
-          (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields earlier fail)))]
+          (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields earlier visitor fail)))]
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
     ; The separator is outside the alphabet of generated field types.
@@ -3414,20 +3425,28 @@
     (_ false)))
 
 ; Packed fields have the same operand type as full i32 fields but different storage.
-(fn/private inherits-fields [(bindings DeclarationBindings) (base AggregateLayout) (params ParameterLayout)
+(fn/private inherits-fields [(bindings DeclarationBindings) (group RecGroup) (base AggregateLayout) (params ParameterLayout)
   (writable (set/T i32/T)) (widths (map/T i32/T i32/T))] bool/T
-  (let fields (get base fields)
+  (let/* [
+    (fields (get base fields))
+    ; Earlier sibling links are already checked but the group has no canonical index yet.
+    (widens (lambda [(target SlotType) (source SlotType)]
+      (match target
+        ((Callback {type {heap (TypeIndex i)}}) :when (in-group group i)
+          (signature-slot-fits (variant _ Body bindings) (get (get bindings interface) types) source target))
+        (_ (accepts-transfer bindings target source)))))]
     (and (<= (get fields count) (get params count))
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
         (and (or (same-slot (parameter-type fields i) (parameter-type params i))
           (and (! (set/contains writable i))
-            (accepts-transfer bindings (parameter-type fields i) (parameter-type params i))))
+            (widens (parameter-type fields i) (parameter-type params i))))
           (bool/= (set/contains (get base writable) i) (set/contains writable i))
           (= (option/value-or (map/get (get base widths) i) 0) (option/value-or (map/get widths i) 0))))))))
 
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T) (positional bool/T)
-  (fields (list/T FieldType)) (prior (-> i32/T (option/T AggregateLayout))) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
+  (fields (list/T FieldType)) (prior (-> i32/T (option/T AggregateLayout)))
+  (callback (-> i32/T (result/T CallSignature ExpressionError))) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
   (let/* [
     (layouts (get bindings aggregates))
     ; Packed slots share i32 operands but have distinct heap types.
@@ -3436,7 +3455,7 @@
       (_ "array")) ""))
     (writable ((set/create i32/T)))
     (widths ((map/create i32/T i32/T)))
-    (params (try/result (aggregate-fields bindings group visibility fields is-array 0 (map/create) writable widths fail)))
+    (params (try/result (aggregate-fields bindings group callback fields is-array 0 (map/create) writable widths fail)))
     (ty (array/get (get (get (get bindings interface) types) types) index))
     (open (! (get ty final)))
     (parent (match (get ty supertype)
@@ -3444,7 +3463,7 @@
       ((Some i)
         (let base (try/result (result/of-option (if (in-group group i)
           (prior i) (map/get layouts i)) fail))
-          (if (and (text/= storage (get base storage)) (inherits-fields bindings base params writable widths)) (variant _ Some base)
+          (if (and (text/= storage (get base storage)) (inherits-fields bindings group base params writable widths)) (variant _ Some base)
             (return (raise fail)))))))
     (key (text/builder))
     ; Local parent positions are relative while external parents use canonical indices.
@@ -3616,7 +3635,8 @@
                     (text/append out "])\n")))
                 (_ ())))))))))
 
-(fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility) (fields (list/T FieldType)) (is-array bool/T)
+(fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (callback (-> i32/T (result/T CallSignature ExpressionError)))
+  (fields (list/T FieldType)) (is-array bool/T)
   (i i32/T) (slots (map/T i32/T SlotType)) (writable (set/T i32/T)) (widths (map/T i32/T i32/T)) (fail ExpressionError)]
   (result/T ParameterLayout ExpressionError)
   (match fields
@@ -3634,13 +3654,13 @@
               ((TypeIndex child) :when (in-group group child)
                 (match (indexed-heap-kind types child)
                   ((Some (Func))
-                    (let shape (try/result (result/of-option (get visibility callback) (variant ExpressionError UnsupportedSignature)))
+                    (let shape (try/result (callback child))
                       (variant SlotType Callback (new CallbackType ref shape))))
                   (_ (variant SlotType Gc ref (source-aggregate bindings child)))))
               (_ (try/result (reference-slot bindings ref (variant _ Body bindings) fail)))))))
         (do (match slot ((Word) ()) (_ (map/put slots i slot)))
           (if (get field mutable) (do (set/insert writable i) ()) ())
-          (aggregate-fields bindings group visibility more is-array (+ i 1) slots writable widths fail))))))
+          (aggregate-fields bindings group callback more is-array (+ i 1) slots writable widths fail))))))
 
 ; Only references inside this group receive relative positions in a key.
 ; An earlier dependency can have a later canonical index after deduplication.
@@ -4725,9 +4745,14 @@
             (match (get ref heap)
               ((TypeIndex i) :when (in-group group i)
                 (let/* [
+                  (kind (indexed-heap-kind (get (get bindings interface) types) i))
+                  (_ (match kind
+                    ((Some (:or (Struct) (Array)))
+                      (return (variant _ Ok (variant SlotType Gc ref (source-aggregate bindings i)))))
+                    (_ ())))
                   (shape (try/result (sibling-shape bindings group i path (+ depth 1) budget)))
                   (cb (new CallbackType ref shape))]
-                  (return (variant _ Ok (match (indexed-heap-kind (get (get bindings interface) types) i)
+                  (return (variant _ Ok (match kind
                     ((Some (Cont))
                       (do (array/set (get path mentioned) (- i (get group first)) true)
                         (variant SlotType Continuation cb)))
@@ -4877,7 +4902,8 @@
     (slot (lambda [(value SlotType)] unit/T
       (do (text/append out " ")
         (match value
-          ((:or (Callback {type {heap (TypeIndex i) :nullable}}) (Continuation {type {heap (TypeIndex i) :nullable}}))
+          ((:or (Callback {type {heap (TypeIndex i) :nullable}}) (Continuation {type {heap (TypeIndex i) :nullable}})
+            (Gc {heap (TypeIndex i) :nullable} _))
             :when (in-group group i)
             (text/append out (text/format (if nullable "?@" "@") (- i (get group first)))))
           (_ (write-slot-type out value))))))]
@@ -4971,12 +4997,6 @@
 
 (enum/private GroupMember (Callable CallSignature) (Storage AggregateLayout))
 
-; Independent members may inherit from earlier slots but cannot refer to another concrete type in a field or signature.
-(fn/private independent-value [(type ValueType)] bool/T
-  (match type
-    ((Reference {heap (:or (TypeIndex _) (Exact _))}) false)
-    (_ true)))
-
 (fn/private group-members [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)
   (continuations bool/T)] (result/T (array/T GroupMember) ExpressionError)
   (let/* [
@@ -4992,17 +5012,24 @@
     (path (signature-path group false))
     (visibility (new Visibility true (variant _ None) (variant _ None)))
     (layouts ((map/create i32/T AggregateLayout)))
-    (prior (lambda [(index i32/T)] (map/get layouts index)))]
+    (prior (lambda [(index i32/T)] (map/get layouts index)))
+    (callback (lambda [(index i32/T)] (sibling-shape bindings group index path (+ depth 1) budget)))]
     (array/try-init count (lambda [(i i32/T)] (result/T GroupMember ExpressionError)
       (let/* [
         (index (+ first i))
         (member (array/get (get types types) index))
+        ; A concrete slot can name only a member already validated in this group.
+        (supported (lambda [(value ValueType)]
+          (match value
+            ((Reference {heap (TypeIndex target)}) (and (in-group group target) (i32/less-unsigned target index)))
+            ((Reference {heap (Exact _)}) false)
+            (_ true))))
         (_ (match (get member supertype)
           ((Some parent) :when (! (in-group group parent)) (raise fail))
           (_ ())))]
         (match (get member composite)
           ((Function sig)
-            (if (and (list/all (get sig parameters) independent-value) (list/all (get sig results) independent-value))
+            (if (and (list/all (get sig parameters) supported) (list/all (get sig results) supported))
               (variant _ Ok (variant _ Callable (try/result (sibling-shape bindings group index path depth budget :root true))))
               (raise fail)))
           (_ (let/* [
@@ -5011,8 +5038,8 @@
             (left (reserve-slots fields (- (get budget left) 1)))
             (_ (if (< left 0) (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) (set budget left left)))
             (_ (if (list/all fields (lambda [field]
-              (match (get field storage) ((Value value) (independent-value value)) (_ true)))) () (raise fail)))
-            (layout (try/result (resolve-aggregate bindings group visibility index is-array true fields prior fail)))]
+              (match (get field storage) ((Value value) (supported value)) (_ true)))) () (raise fail)))
+            (layout (try/result (resolve-aggregate bindings group visibility index is-array true fields prior callback fail)))]
             (do (map/put layouts index layout)
               (variant _ Ok (variant _ Storage layout)))))))))))
 

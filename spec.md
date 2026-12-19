@@ -228,10 +228,14 @@ WAT assembly still uses the [host](tools/wasm-to-dx.mjs).
 The [change feed](app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements even when a worker rejoins and the label repeats.
 The [loopback tests](tests/listener.mjs) check that reading a label keeps the publisher blocked until the worker confirms it.
 
+A [Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-independent-records-and-arrays) can use earlier functions, records and arrays in signatures and fields.
+The reader compares references by group position and nullability and charges nested callback shapes against the signature limit.
+The [callback tests](tests/callback-recovery.mjs) link independently compiled providers and consumers and reject groups that refer to a different sibling with the same layout.
+
 ## Next small milestone
 
-Recover Wasm functions grouped with records and arrays when a field or signature names an earlier member.
-Check independent consumers, equivalent groups at different offsets and the signature expansion limit.
+Reduce the time to rebuild the compiler and run its edited test suites on large Linux hosts.
+Check memory limits and parallel builds and keep smaller heaps for ordinary projects and constrained environments.
 
 ## Bootstrap details
 

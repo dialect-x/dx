@@ -64,8 +64,22 @@
           (text/contains source ":wasm/open")))
       (_ false))))
 
-; The first array refers to the otherwise independent function in slot one.
-(test "a hidden concrete field prevents both selected and whole recovery"
+; The array element is a nullable reference to the function in slot zero.
+(test "a mixed group keeps the earlier callback in its array element"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    1 12 1 78 3 96 0 0 94 99 0 0 95 0
+    3 2 1 0
+    7 8 1 4 114 101 97 100 0 0
+    10 4 1 2 0 11)
+    (match (wasm/declaration bytes "read")
+      ((Ok source)
+        (and (text/contains source ":wasm/type ")
+          (text/contains source "(wasm/rec [")
+          (text/contains source "(immutable-array/T (Nullable ")))
+      (_ false))))
+
+; Reversing the first two slots moves the callback beyond the array.
+(test "a hidden forward reference prevents both selected and whole recovery"
   (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
     1 12 1 78 3 94 99 1 0 96 0 0 95 0
     3 2 1 1

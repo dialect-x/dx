@@ -2528,7 +2528,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  const bad = assemble(`(module (rec (type $open (sub (func))) (type (array (ref null $open)))) (type $root (sub (struct)))
+  const bad = assemble(`(module (rec (type (array (ref null $open))) (type $open (sub (func)))) (type $root (sub (struct)))
     (type $t (sub final $root (struct (field (ref null $open)))))
     (type $f (func (param (ref $t))))
     (func (export "run") (param (ref $f))))`)
@@ -2676,8 +2676,17 @@ function checkRecursiveCallbacks(compile, recover, recoverAll) {
     assert.throws(() => link(bytes), WebAssembly.LinkError)
     assert.equal(link(bytes, matching).run(), 1)
   }
+  // This record has no callback field, so the reference in the signature never closes a cycle.
+  const pair = `(rec (type $node (struct (field i32))) ${callback})`
+  const simple = assemble(`(module ${pair} ${identity})`)
+  const reader = new WebAssembly.Module(assemble(`(module ${pair}
+    (import "lib" "identity" (func $identity (type $callback)))
+    (func (export "run") (result i32) i32.const 42 struct.new $node call $identity struct.get $node 0))`))
+  for (const bytes of [simple, compile(recover(simple, 'identity')), compile(recoverAll(simple))]) {
+    assert.throws(() => link(bytes), WebAssembly.LinkError)
+    assert.equal(link(bytes, reader).run(), 42)
+  }
   for (const body of [
-    `(rec (type $node (struct (field i32))) ${callback}) ${identity}`,
     `(rec ${record} (type $callback (sub (func (param (ref $node)) (result (ref $node)))))) ${identity}`,
     `${group} (func (export "identity") (param (ref $node)) (result (ref $node)) local.get 0)`,
     `(rec ${record} ${callback} (type (struct))) ${identity}`,

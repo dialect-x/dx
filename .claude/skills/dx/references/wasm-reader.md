@@ -717,8 +717,16 @@ A function can share a recursion group with records and arrays in any order.
 The reader preserves the complete group when parameters, results, fields and array elements use numbers, vectors or supported abstract references.
 Fields and array elements can also use packed storage.
 Each parent must be an earlier member of the same group.
-For concrete references between members see [records with recursive callbacks](#records-with-recursive-callbacks).
-Other indexed fields or signatures in a mixed group prevent recovery.
+
+Function parameters and results, record fields and array elements can refer to earlier functions, records or arrays in the same group.
+Compare each reference by its relative position and nullability so equivalent groups at different offsets reuse their declarations.
+When checking inherited fields, compare already validated sibling links directly.
+Looking up the group’s canonical identity at that point would restart its own validation.
+An immutable field can narrow its callback type to a declared child while a mutable field must keep its exact type.
+
+An indexed slot outside this group or a forward reference prevents recovery through this path.
+The separate rules for [records with recursive callbacks](#records-with-recursive-callbacks) still allow a record and its visitor to refer to one another.
+A function import can still require an unavailable nominal type if a sibling signature mentions a record or declared array.
 
 The reader names each member and lists the names in binary order in a single `wasm/rec`.
 Even an unused packed field affects whether another module can import a selected function.
@@ -785,7 +793,8 @@ An immutable field can narrow to the child callback while a mutable field keeps 
 A dynamic cast can target the callback when its parameters, results and ancestors preserve identity across modules.
 
 A trailing callback can also follow a chain of records where each record extends its immediate predecessor.
-When a parameter or result refers to the last record, the reader emits the trailing callback inline.
+When a parameter or result refers to the last record and a field refers back to the callback, the reader emits the trailing callback inline.
+Without that field, the function can use a [named declaration for an earlier record](#functions-with-independent-records-and-arrays).
 That reference can appear in any position.
 Other parameters and results may refer to ancestors of the last record.
 Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier types.
@@ -1957,6 +1966,7 @@ At level 16, scalar and supported abstract reference slots still work.
 To bound the size of the inline types it emits, the reader allows 4,096 units of expansion per enclosing signature.
 Each nested function costs one unit plus one per parameter and result.
 A [record or array grouped with functions](#functions-with-independent-records-and-arrays) costs one unit plus one per field or element slot.
+An earlier callback used as a field or array element also counts its signature expansion at the nested depth.
 A parameter or result that refers to another signature also incurs the cost of expanding that signature.
 Repeated uses count separately even when the binary shares one type index.
 For example, eight callbacks with 511 parameters and no results use exactly 4,096 units.

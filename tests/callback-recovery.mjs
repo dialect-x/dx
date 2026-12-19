@@ -17,6 +17,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkMixedFunctionGroups(compile, assemble, recover, recoverAll)
+  checkEarlierMembers(compile, assemble, recover, recoverAll)
   checkFunctionCycles(compile, assemble, recover, recoverAll)
   checkGroupSubtypes(compile, assemble, recover, recoverAll)
   checkRecordGroupSubtypes(compile, assemble, recover, recoverAll)
@@ -165,7 +166,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   }
 
   const mixed = assemble(`(module ${types}
-    (rec (type $open (sub (func))) (type (array (ref null $open))))
+    (rec (type (array (ref null $open))) (type $open (sub (func))))
     (type $root (sub (struct)))
     (type $data (sub final $root (struct (field (ref null $open)))))
     (type $mid (func (param (ref $data))))
@@ -796,6 +797,19 @@ function checkGroupLimits(assemble, recover) {
     (func (export "run") (param ${'(ref $f) '.repeat(count)})))`)
   assert.equal(recover(mixed(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
   assert.equal(recover(mixed(9), 'run'), 'size 4096')
+  // The array field and the initial declaration each expand the 254-parameter callback.
+  const linked = count => assemble(`(module
+    (rec (type $f (func (param ${'i32 '.repeat(254)}))) (type (array (ref null $f))))
+    (func (export "run") (param ${'(ref $f) '.repeat(count)})))`)
+  assert.equal(recover(linked(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
+  assert.equal(recover(linked(9), 'run'), 'size 4096')
+  const field = count => assemble(`(module
+    (rec (type $f (func))
+      ${Array.from({length: count - 1}, (_, i) => `(type (func (param (ref ${i}))))`).join(' ')}
+      (type (struct (field (ref ${count - 1})))))
+    (func (export "run") (type $f)))`)
+  assert.equal(recover(field(15), 'run').match(/\(fn\/type /g)?.length, 15)
+  assert.equal(recover(field(16), 'run'), 'depth 16')
 }
 
 function checkSiblingBoundaries(compile, assemble, recover, recoverAll) {
@@ -990,9 +1004,11 @@ function checkMixedFunctionGroups(compile, assemble, recover, recoverAll) {
 
   // A hidden sibling still contributes to the selected function's identity.
   for (const [siblings, valid] of [
-    ['(type (array (ref null $f)))', true],
-    ['(type (func)) (type (struct (field (ref null $f))))', true],
-    ['(type $a (array i32)) (type (func (param (ref $a))))', true],
+    ['(type (array (ref null $next))) (type $next (func))', true],
+    ['(type (struct (field (ref null $next)))) (type $next (func))', true],
+    ['(type (func (param (ref $a)))) (type $a (array i32))', true],
+    ['(type $a (array (ref null $a)))', true],
+    ['(type (array (ref null $outside)))', true],
     ['(type (sub final $outside (array i32)))', true],
     ['(type $a (sub (array i32))) (type (sub final $a (array i64)))', false],
     ['(type $a (struct)) (type (sub final $a (struct)))', false],
@@ -1001,6 +1017,87 @@ function checkMixedFunctionGroups(compile, assemble, recover, recoverAll) {
       (rec (type $f (func)) ${siblings}) (func (export "f") (type $f)))`)
     assert.equal(WebAssembly.validate(bytes), valid)
     assert.equal(recover(bytes, 'f'), 'signature')
+  }
+}
+
+function checkEarlierMembers(compile, assemble, recover, recoverAll) {
+  const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
+  const group = `(rec
+    (type $inc (func (param i32) (result i32)))
+    (type $dec (func (param i32) (result i32)))
+    (type $box (struct (field (ref $inc)) (field (ref $dec))))
+    (type $other (struct (field (ref $inc)) (field (ref $dec))))
+    (type $rows (array (mut (ref null $box))))
+    (type $apply (func (param (ref $box) (ref null $rows)) (result i32)))
+    (type $factory (func (result (ref $box))))
+    (type $invoke (func (param (ref $apply)) (result i32))))`
+  // Only one target position changes between groups of otherwise identical signatures and fields.
+  const changedParam = group.replace('(param (ref $box)', '(param (ref $other)')
+  const changedField = group.replace('(field (ref $inc))', '(field (ref $dec))')
+  const provider = assemble(`(module ${group} ${group.replaceAll('$', '$copy')}
+    ${changedParam.replaceAll('$', '$arg')} ${changedField.replaceAll('$', '$field')}
+    (func $inc (export "inc") (type $copyinc) local.get 0 i32.const 1 i32.add)
+    (func $dec (type $dec) local.get 0 i32.const 1 i32.sub)
+    (elem declare func $dec)
+    (func $make (export "make") (type $factory) ref.func $inc ref.func $dec struct.new $copybox)
+    (func (export "apply") (type $copyapply) i32.const 41 local.get 0 struct.get $box 0 call_ref $inc)
+    (func (export "invoke") (type $invoke) call $make ref.null $rows local.get 0 call_ref $copyapply)
+    (func (export "arg") (type $arginc) local.get 0)
+    (func (export "field") (type $fieldinc) local.get 0))`)
+  const client = assemble(`(module ${group}
+    (import "api" "inc" (func $inc (type $inc)))
+    (func (export "run") (result i32) i32.const 41 call $inc))`)
+  const original = load(provider)
+  const source = recoverAll(provider)
+  assert.equal(source.match(/\(wasm\/rec /g)?.length, 3)
+  const whole = compile(source)
+  const selected = {}
+  for (const name of Object.keys(original)) selected[name] = load(compile(recover(provider, name)))[name]
+  for (const api of [original, load(whole), load(compile(recoverAll(whole))), selected]) {
+    const link = inc => load(client, {api: {inc}})
+    assert.equal(link(api.inc).run(), 42)
+    assert.throws(() => link(api.arg), WebAssembly.LinkError)
+    assert.throws(() => link(api.field), WebAssembly.LinkError)
+    assert.equal(api.apply(original.make(), null), 42)
+    assert.equal(original.apply(api.make(), null), 42)
+    assert.equal(api.invoke(original.apply), 42)
+    assert.equal(original.invoke(api.apply), 42)
+  }
+  // A hidden sibling signature needs a nominal record identity even though the import itself takes an integer.
+  assert.equal(recover(client, 'run'), 'signature')
+
+  // Storing a callback in an array leaves its own signature suitable for importing.
+  const storage = '(rec (type $inc (func (param i32) (result i32))) (type $array (array (ref null $inc))))'
+  const callback = assemble(`(module ${storage}
+    (func (export "inc") (type $inc) local.get 0 i32.const 1 i32.add))`)
+  const use = assemble(`(module ${storage}
+    (import "api" "inc" (func $inc (type $inc))) (elem declare func $inc)
+    (func (export "run") (result i32)
+      i32.const 41 ref.func $inc array.new_fixed $array 1 i32.const 0 array.get $array call_ref $inc))`)
+  for (const bytes of [use, compile(recover(use, 'run'))]) {
+    for (const api of [load(callback), load(compile(recover(callback, 'inc')))]) {
+      assert.equal(load(bytes, {api}).run(), 42)
+    }
+    assert.throws(() => load(bytes, {api: original}), WebAssembly.LinkError)
+  }
+
+  const inherited = mutable => `(rec
+    (type $base (sub (func (result i32))))
+    (type $child (sub final $base (func (result i32))))
+    (type $box (sub (struct (field ${mutable ? '(mut (ref null $base))' : '(ref null $base)'}))))
+    (type $derived (sub final $box (struct (field ${mutable ? '(mut (ref $child))' : '(ref $child)'})))))`
+  for (const mutable of [false, true]) {
+    const bytes = assemble(`(module ${inherited(mutable)}
+      (func $child (export "child") (type $child) i32.const 42)
+      (func (export "make") (result (ref $derived)) ref.func $child struct.new $derived)
+      (func (export "run") (param (ref $box)) (result i32) local.get 0 struct.get $box 0 call_ref $base))`)
+    assert.equal(WebAssembly.validate(bytes), !mutable)
+    if (mutable) assert.equal(recover(bytes, 'child'), 'signature')
+    else {
+      const api = load(compile(recoverAll(bytes)))
+      assert.equal(api.run(load(bytes).make()), 42)
+      assert.equal(load(bytes).run(api.make()), 42)
+    }
   }
 }
 
