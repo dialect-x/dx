@@ -2,6 +2,17 @@
 (import std/array)
 (import std/set)
 
+; Each input runs once even when the model starts with the true branch.
+(fn/private complete [(runs (array/T delivery/Run)) (width i32/T)] bool/T
+  (let inputs ((set/create i32/T))
+    (and (= (array/length runs) width)
+      (array/all runs (lambda [run]
+        (and (>= (get run input) 0) (< (get run input) width)
+          (set/insert inputs (get run input))
+          (match run
+            ((:or {calls 0 result 3} {calls 1 result 7}) true)
+            (_ false))))))))
+
 ; Every rejected case supplies a concrete input that reaches the host in the unbounded program.
 (fn/private matrix [(cases (array/T delivery/Case)) (width i32/T)
   (safe i32/T) (direct i32/T) (indirect i32/T)] bool/T
@@ -14,17 +25,34 @@
         (let runs (get item runs)
           (and
             (set/insert sources (get item text))
-            (= (array/length runs) width)
+            (complete runs width)
             (if (get item expected)
-              (match (array/maybe-get runs (get item input))
-                ((Some {calls 1 result 7}) true)
-                (_ false))
-              (array/all runs (lambda [run] (and (= (get run calls) 0) (= (get run result) 3)))))
+              (array/any runs (lambda [run] (and (= (get run input) (get item input)) (= (get run calls) 1))))
+              (array/all runs (lambda [run] (= (get run calls) 0))))
             (match (get item path)
               ((None) (and (! (get item expected)) (! (get item unresolved))))
               ((Some (:array "root" "read")) (and (get item expected) (! (get item unresolved))))
               ((Some (:array "root")) (and (get item expected) (get item unresolved)))
               (_ false)))))))))
+
+(test "conditional deliveries exercise both payload slots and ordinary completion"
+  (matrix (delivery/conditional-throws) 2 24 72 0))
+
+(test "interruptions replace the visible callback from a conditional"
+  (matrix (delivery/interrupted-throws) 2 0 0 12))
+
+(test "matched deliveries exercise guarded, unguarded and fallback branches"
+  (matrix (delivery/matched-throws) 3 8 56 0))
+
+(test "a match subject or guard can interrupt the chosen delivery"
+  (and
+    (matrix (delivery/throwing-subjects) 2 0 0 4)
+    (matrix (delivery/throwing-guards) 2 0 0 4)))
+
+(test "an earlier throw in a binding or statement takes precedence"
+  (and
+    (matrix (delivery/binding-throws) 2 8 24 16)
+    (matrix (delivery/sequence-throws) 2 8 24 16)))
 
 (test "tagged deliveries cover three modes and both handler orders"
   (matrix (delivery/tagged-throws) 3 16 112 0))

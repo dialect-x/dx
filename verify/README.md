@@ -323,6 +323,10 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the eleven models from `conditionalThrows` through `initializedThrows`.
+Run `./dx test verify/delivery.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+The verifier loads this module only for selected delivery models and shares the same cases across the original and mutated compilers.
+
 Run `node verify/effect.mjs --model conditionalThrows --model interruptedThrows --mutate` for 108 programs and 216 executions.
 Vary the selected payload position independently of the other callback and return a function, record or case through either kind of tagged handler.
 Check both outcomes of a normal branch and an earlier throw in a predicate, unused operand or completing branch.
@@ -338,10 +342,6 @@ Check the final callback and a competing throw in an unused binding or a discard
 A throw after an unconditional exit must never supply a callback to the handler.
 Calling a helper that can throw in the same position must leave the handler unresolved.
 The mutations visit only the body of a binding or the last step of a sequence.
-
-The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the next four checks.
-Run `./dx test verify/delivery.test.dx` to check coverage and witness inputs without building a mutant.
-The verifier loads this module only for selected delivery models and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model taggedThrows --mutate` for 128 programs and 384 executions.
 Check two local tags with equal or different payloads in both handler orders.

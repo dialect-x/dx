@@ -4097,154 +4097,33 @@ function* caughtOptionFields() {
   }
 }
 
-// A handler must account for every delivery of the selected payload position.
-function* conditionalThrows() {
-  const run = (input, name) => ({input, calls: Number(name === 'read'), result: name === 'read' ? 7 : 3})
-  for (const shape of ['callback', 'record', 'case']) for (const capture of [false, true]) {
-    const type = shape === 'callback' ? '(FnRef i32/T)' : shape === 'record' ? 'Job' : 'Task'
-    const value = name => shape === 'callback' ? `(ref/func ${name})`
-      : shape === 'record' ? `(new Job (ref/func ${name}))` : `(variant Task Run (ref/func ${name}))`
-    const invoke = shape === 'callback' ? '(item)' : shape === 'record' ? '(apply (get item work))'
-      : '(match item ((Run act) (act)) ((Skip) 3))'
-    for (const slot of [0, 1]) for (const normal of [false, true]) {
-      const other = name => name === 'read' ? 'local' : 'read'
-      const send = name => `(throw retry ${value(slot ? other(name) : name)} ${value(slot ? name : other(name))})`
-      const handler = capture ? 'catch/ref retry [a b caught]' : 'catch retry [a b]'
-      for (const first of targets) for (const last of targets) {
-        const body = `(if flag ${send(first)} ${normal ? value(last) : send(last)})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(struct Job [(work (FnRef i32/T))])
-(enum Task (Run (FnRef i32/T)) (Skip))
-(tag retry [${type} ${type}])
-(fn/private local [] i32/T 3)
-(fn root [(flag bool/T)] i32/T :effects []
-  (let item (try ${body} (${handler} ${slot ? 'b' : 'a'})) ${invoke}))`
-        const expected = first === 'read' || last === 'read'
-        yield {text, expected, path: expected ? ['root', 'read'] : null, input: Number(first === 'read'),
-          runs: [run(1, first), run(0, last)]}
-      }
-    }
+// Keep the model selector used by the verifier and the corresponding dX export together.
+class Delivery {
+  constructor(entry) {
+    this.entry = entry
+    this.name = entry.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
   }
 }
 
-// A call anywhere in the conditional can replace the visible payload.
-function* interruptedThrows() {
-  for (const capture of [false, true]) for (const nested of [false, true]) {
-    const handler = capture ? 'catch/ref retry [{:work} _ caught]' : 'catch retry [{:work} _]'
-    const send = arg => `(throw retry (new Job (ref/func local)) ${arg})`
-    for (const position of ['predicate', 'operand', 'completion']) {
-      const predicate = position === 'predicate'
-      const other = position === 'completion' ? '(interrupt)' : send(position === 'operand' ? '(interrupt)' : '0')
-      const branch = `(if ${predicate ? '(interrupt)' : 'flag'} ${send('0')} ${other})`
-      const body = nested ? `(if flag ${send('0')} ${branch})` : branch
-      const text = `(import/fn read "env" "read" [] i32/T)
-(struct Job [(work (FnRef i32/T))])
-(tag retry [Job i32/T])
-(fn/private local [] i32/T 3)
-(fn/private interrupt [] ${predicate ? 'bool/T' : 'i32/T'} (throw retry (new Job (ref/func read)) 0))
-(fn root [(flag bool/T)] i32/T :effects []
-  (try ${body} (${handler} (work))))`
-      const always = predicate && !nested
-      yield {text, expected: true, unresolved: true, path: ['root'], input: 0,
-        runs: [{input: 0, result: 7, calls: 1}, {input: 1, result: always ? 7 : 3, calls: Number(always)}]}
-    }
-  }
-}
-
-// A guarded arm, an ordinary arm and the fallback can each contribute the selected callback.
-function* matchedThrows() {
-  for (const capture of [false, true]) for (const slot of [0, 1]) for (const normal of [false, true]) {
-    const handler = capture ? 'catch/ref retry [a b caught]' : 'catch retry [a b]'
-    const send = name => {
-      const other = name === 'read' ? 'local' : 'read'
-      return `(throw retry (ref/func ${slot ? other : name}) (ref/func ${slot ? name : other}))`
-    }
-    for (const first of targets) for (const second of targets) for (const last of targets) {
-      const choices = [first, second, last]
-      const input = choices.indexOf('read')
-      const text = `(import/fn read "env" "read" [] i32/T)
-(tag retry [(FnRef i32/T) (FnRef i32/T)])
-(fn/private local [] i32/T 3)
-(fn root [(n i32/T)] i32/T :effects []
-  (let ready (= n 0)
-    (let act (try (match n
-      (_ :when ready ${send(first)})
-      (1 ${send(second)})
-      (_ ${normal ? `(ref/func ${last})` : send(last)}))
-      (${handler} ${slot ? 'b' : 'a'}))
-      (act))))`
-      yield {text, expected: input >= 0, path: input >= 0 ? ['root', 'read'] : null, input,
-        runs: choices.map((name, input) => ({input, calls: Number(name === 'read'), result: name === 'read' ? 7 : 3}))}
-    }
-  }
-}
-
-// An earlier throw can replace even a payload shared by all visible arms.
-function* interruptedMatch(subject) {
-  for (const capture of [false, true]) for (const nested of [false, true]) {
-    const handler = capture ? 'catch/ref retry [act caught]' : 'catch retry [act]'
-    const send = '(throw retry (ref/func local))'
-    const part = '(interrupt flag)'
-    const match = `(match ${subject ? part : 'flag'} (_ :when ${subject ? 'flag' : part} ${send}) (_ ${send}))`
-    const body = nested ? `(if flag ${match} ${send})` : match
-    const text = `(import/fn read "env" "read" [] i32/T)
-(tag retry [(FnRef i32/T)])
-(fn/private local [] i32/T 3)
-(fn/private interrupt [(stop bool/T)] bool/T (if stop (throw retry (ref/func read)) false))
-(fn root [(flag bool/T)] i32/T :effects [] (try ${body} (${handler} (act))))`
-    yield {text, expected: true, unresolved: true, path: ['root'], input: 1,
-      runs: [{input: 0, result: 3, calls: 0}, {input: 1, result: 7, calls: 1}]}
-  }
-}
-
-function* throwingSubjects() { yield* interruptedMatch(true) }
-function* throwingGuards() { yield* interruptedMatch(false) }
-
-// A prefix can deliver a different callback before the final throw runs.
-function* orderedThrows(bind) {
-  for (const capture of [false, true]) for (const record of [false, true]) {
-    const value = name => record ? `(new Job (ref/func ${name}))` : `(ref/func ${name})`
-    const handler = `catch${capture ? '/ref' : ''} retry [${record ? '{work act}' : 'act'}${capture ? ' caught' : ''}]`
-    for (const saved of [false, true]) for (const first of [...targets, 'interrupt']) for (const last of targets) {
-      const unresolved = first === 'interrupt'
-      const prefix = unresolved ? '(interrupt flag)' : `(if flag (throw retry ${value(first)}) ())`
-      const dead = saved ? ` (throw retry ${value('read')})` : ''
-      const body = bind ? `(let/* [(work ${value(last)}) (_ ${prefix}) (item work)] (throw retry item))`
-        : `(do () ${prefix} (throw retry ${value(last)})${dead})`
-      const caught = `(try ${body} (${handler} ${saved ? 'act' : '(act)'}))`
-      const text = `(import/fn read "env" "read" [] i32/T)
-(struct Job [(work (FnRef i32/T))])
-(tag retry [${record ? 'Job' : '(FnRef i32/T)'}])
-(fn/private local [] i32/T 3)
-(fn/private interrupt [(stop bool/T)] unit/T (if stop (throw retry ${value('read')}) ()))
-(fn root [(flag bool/T)] i32/T :effects [] ${saved ? `(let f ${caught} (f))` : caught})`
-      const expected = first !== 'local' || last === 'read'
-      yield {text, expected, unresolved, path: unresolved ? ['root'] : expected ? ['root', 'read'] : null,
-        input: Number(first !== 'local'), runs: [last, first].map((name, input) =>
-          ({input, calls: Number(name !== 'local'), result: name === 'local' ? 3 : 7}))}
-    }
-  }
-}
-
-function* bindingThrows() { yield* orderedThrows(true) }
-function* sequenceThrows() { yield* orderedThrows(false) }
+const conditionalThrows = new Delivery('conditional-throws')
+const interruptedThrows = new Delivery('interrupted-throws')
+const matchedThrows = new Delivery('matched-throws')
+const throwingSubjects = new Delivery('throwing-subjects')
+const throwingGuards = new Delivery('throwing-guards')
+const bindingThrows = new Delivery('binding-throws')
+const sequenceThrows = new Delivery('sequence-throws')
+const taggedThrows = new Delivery('tagged-throws')
+const projectedThrows = new Delivery('projected-throws')
+const indexedThrows = new Delivery('indexed-throws')
+const initializedThrows = new Delivery('initialized-throws')
 
 // Generate the selected cases once so a mutant cannot change its own inputs.
-const deliveries = new Map()
-function taggedThrows() { return deliveries.get(taggedThrows) }
-function projectedThrows() { return deliveries.get(projectedThrows) }
-function indexedThrows() { return deliveries.get(indexedThrows) }
-function initializedThrows() { return deliveries.get(initializedThrows) }
-
 function prepareDeliveries(command) {
-  const selected = [
-    [taggedThrows, 'tagged-throws'], [projectedThrows, 'projected-throws'],
-    [indexedThrows, 'indexed-throws'], [initializedThrows, 'initialized-throws'],
-  ].filter(([model]) => inputs.has(model))
+  const selected = [...inputs.keys()].filter(source => source instanceof Delivery)
   if (!selected.length) return
   const api = new WebAssembly.Instance(toolModule(command, 'verify/delivery.dx', undefined, workerHeap)).exports
   const {readText} = transfer(api)
-  for (const [model, name] of selected) deliveries.set(model, JSON.parse(readText(api.encode(api[name]()))))
+  for (const model of selected) model.cases = JSON.parse(readText(api.encode(api[model.entry]())))
 }
 
 // Either the protected expression or a completing handler can supply an aggregate.
@@ -7525,7 +7404,8 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
   return withSession(command, file, worker, run)
 
   async function run(request) {
-    const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
+    const cases = source instanceof Delivery ? source.cases
+      : source === callbacks || source === methods ? recursiveCases(source) : source()
     for (const sample of cases) {
       const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
       // Keep related requests together so the session can reuse its last checked source.

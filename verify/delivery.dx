@@ -22,13 +22,16 @@
 
 (fn/private target [(read bool/T)] text/T (if read "read" "local"))
 
-(fn/private forecast [(program text/T) (unresolved bool/T) (input i32/T) (calls (array/T bool/T))] Case
+(fn/private forecast [(program text/T) (unresolved bool/T) (input i32/T) (calls (array/T bool/T))
+  (reverse bool/T :default false)] Case
   (let/* [
     (expected (array/any calls (lambda [called] called)))
     (path (if unresolved (variant (option/T (array/T text/T)) Some (array/literal _ "root"))
       (if expected (variant _ Some (array/literal _ "root" "read")) (variant _ None))))
-    (runs (array/init (array/length calls) (lambda [i]
-      (if (array/get calls i) (new Run i 1 7) (new Run i 0 3)))))]
+    (count (array/length calls))
+    (runs (array/init count (lambda [position]
+      (let i (if reverse (- (- count 1) position) position)
+        (if (array/get calls i) (new Run i 1 7) (new Run i 0 3))))))]
     (new Case program expected unresolved path input runs)))
 
 (fn/private invoke [(saved bool/T) (caught text/T)] text/T
@@ -37,6 +40,152 @@
 (fn/private arm [(capture bool/T) (saved bool/T) (tag text/T) (names text/T)] text/T
   (text/format (if capture "(catch/ref " "(catch ") tag " [" names
     (if capture " e] " "] ") (if saved "act)" "(act))")))
+
+(enum/private Payload (Callback) (Record) (CaseValue))
+
+(fn/private payload-type [(shape Payload)] text/T
+  (match shape
+    ((Callback) "(FnRef i32/T)")
+    ((Record) "Job")
+    ((CaseValue) "Task")))
+
+(fn/private payload [(shape Payload) (read bool/T)] text/T
+  (let ref (text/format "(ref/func " (target read) ")")
+    (match shape
+      ((Callback) ref)
+      ((Record) (text/format "(new Job " ref ")"))
+      ((CaseValue) (text/format "(variant Task Run " ref ")")))))
+
+; The unselected slot deliberately disagrees with the selected one.
+(fn/private send [(shape Payload) (second bool/T) (read bool/T)] text/T
+  (let left (if second (! read) read)
+    (text/format "(throw retry " (payload shape left) " " (payload shape (! left)) ")")))
+
+(fn/private handler [(capture bool/T) (names text/T)] text/T
+  (text/format (if capture "catch/ref" "catch") " retry [" names (if capture " caught]" "]")))
+
+(fn/private select-slot [(capture bool/T) (second bool/T)] text/T
+  (text/format "(" (handler capture "a b") (if second " b)" " a)")))
+
+(fn/private conditional [(n i32/T)] Case
+  (let/* [
+    (shape (match (i32/>>> n 5) (0 (variant Payload Callback)) (1 (variant _ Record)) (_ (variant _ CaseValue))))
+    (capture (bit n 4))
+    (second (bit n 3))
+    (normal (bit n 2))
+    (first (bit n 1))
+    (last (bit n 0))
+    (type (payload-type shape))
+    (action (match shape
+      ((Callback) "(item)")
+      ((Record) "(apply (get item work))")
+      ((CaseValue) "(match item ((Run act) (act)) ((Skip) 3))")))
+    (body (text/format "(if flag " (send shape second first) " "
+      (if normal (payload shape last) (send shape second last)) ")"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Job [(work (FnRef i32/T))])\n"
+      "(enum Task (Run (FnRef i32/T)) (Skip))\n"
+      "(tag retry [" type " " type "])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (let item (try " body " " (select-slot capture second) ") " action "))"))]
+    (forecast source false (if first 1 0) (array/literal _ last first) :reverse true)))
+
+; A predicate, a payload operand or normal completion can throw before a visible delivery.
+(fn/private interrupted [(n i32/T)] Case
+  (let/* [
+    (outer (i32// n 3))
+    (capture (bit outer 1))
+    (nested (bit outer 0))
+    (position (i32/% n 3))
+    (predicate (= position 0))
+    (deliver (lambda [(arg text/T)] (text/format "(throw retry (new Job (ref/func local)) " arg ")")))
+    (plain (deliver "0"))
+    (other (match position
+      (0 plain)
+      (1 (deliver "(interrupt)"))
+      (_ "(interrupt)")))
+    (branch (text/format "(if " (if predicate "(interrupt)" "flag") " " plain " " other ")"))
+    (body (if nested (text/format "(if flag " plain " " branch ")") branch))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Job [(work (FnRef i32/T))])\n"
+      "(tag retry [Job i32/T])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [] " (if predicate "bool/T" "i32/T") " (throw retry (new Job (ref/func read)) 0))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (try " body " (" (handler capture "{:work} _") " (work))))"))]
+    (forecast source true 0 (array/literal _ true (and predicate (! nested))))))
+
+(fn/private matched [(n i32/T)] Case
+  (let/* [
+    (capture (bit n 5))
+    (second (bit n 4))
+    (normal (bit n 3))
+    (calls (array/literal _ (bit n 2) (bit n 1) (bit n 0)))
+    (callback (variant Payload Callback))
+    (fallback (if normal (payload callback (array/get calls 2)) (send callback second (array/get calls 2))))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(tag retry [(FnRef i32/T) (FnRef i32/T)])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (let ready (= n 0)\n"
+      "    (let act (try (match n\n"
+      "      (_ :when ready " (send callback second (array/get calls 0)) ")\n"
+      "      (1 " (send callback second (array/get calls 1)) ")\n"
+      "      (_ " fallback "))\n"
+      "      " (select-slot capture second) ")\n"
+      "      (act))))"))]
+    (forecast source false (option/value-or (array/find-index calls (lambda [called] called)) -1) calls)))
+
+; The subject or guard can throw before every arm with the same visible callback.
+(fn/private interrupted-match [(subject bool/T) (n i32/T)] Case
+  (let/* [
+    (capture (bit n 1))
+    (nested (bit n 0))
+    (plain "(throw retry (ref/func local))")
+    (part "(interrupt flag)")
+    (choice (text/format "(match " (if subject part "flag") " (_ :when " (if subject "flag" part)
+      " " plain ") (_ " plain "))"))
+    (body (if nested (text/format "(if flag " choice " " plain ")") choice))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(tag retry [(FnRef i32/T)])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [(stop bool/T)] bool/T (if stop (throw retry (ref/func read)) false))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (try " body " (" (handler capture "act") " (act))))"))]
+    (forecast source true 1 (array/literal _ false true))))
+
+; A throw in an earlier binding or statement wins over the final delivery.
+(fn/private ordered [(bind bool/T) (n i32/T)] Case
+  (let/* [
+    (outer (i32// n 6))
+    (capture (bit outer 2))
+    (record (bit outer 1))
+    (saved (bit outer 0))
+    (first (i32/% (i32// n 2) 3))
+    (last (bit n 0))
+    (indirect (= first 2))
+    (read (!= first 0))
+    (shape (if record (variant Payload Record) (variant _ Callback)))
+    (prefix (if indirect "(interrupt flag)"
+      (text/format "(if flag (throw retry " (payload shape read) ") ())")))
+    (dead (if saved (text/format " (throw retry " (payload shape true) ")") ""))
+    (body (if bind
+      (text/format "(let/* [(work " (payload shape last) ") (_ " prefix ") (item work)] (throw retry item))")
+      (text/format "(do () " prefix " (throw retry " (payload shape last) ")" dead ")")))
+    (arm (handler capture (if record "{work act}" "act")))
+    (caught (text/format "(try " body " (" arm " " (if saved "act" "(act)") "))"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Job [(work (FnRef i32/T))])\n"
+      "(tag retry [" (payload-type shape) "])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [(stop bool/T)] unit/T (if stop (throw retry " (payload shape true) ") ()))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] " (invoke saved caught) ")"))]
+    (forecast source indirect (if read 1 0) (array/literal _ last read))))
 
 ; Only a handler for the same local declaration can receive a delivery.
 (fn/private tagged [(n i32/T)] Case
@@ -140,6 +289,27 @@
   (match (json/write cases)
     ((Ok line) line)
     (_ (trap))))
+
+; Generates direct and wrapped callbacks sent from if expressions.
+(fn conditional-throws [] (array/T Case) (array/init 96 conditional))
+
+; Generates interrupted deliveries in predicates, operands and ordinary completion.
+(fn interrupted-throws [] (array/T Case) (array/init 12 interrupted))
+
+; Generates deliveries from a guarded arm, a plain arm and the fallback.
+(fn matched-throws [] (array/T Case) (array/init 64 matched))
+
+; Generates throws during match subject evaluation.
+(fn throwing-subjects [] (array/T Case) (array/init 4 (lambda [i] (interrupted-match true i))))
+
+; Generates throws during guard evaluation.
+(fn throwing-guards [] (array/T Case) (array/init 4 (lambda [i] (interrupted-match false i))))
+
+; Generates deliveries during binding initialization.
+(fn binding-throws [] (array/T Case) (array/init 48 (lambda [i] (ordered true i))))
+
+; Generates deliveries from statement sequences with unreachable suffixes.
+(fn sequence-throws [] (array/T Case) (array/init 48 (lambda [i] (ordered false i))))
 
 ; Checks distinct local tags, handler order and callback selection across three deliveries.
 (fn tagged-throws [] (array/T Case) (array/init 128 tagged))
