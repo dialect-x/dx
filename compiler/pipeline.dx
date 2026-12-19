@@ -1,14 +1,11 @@
 (import binding)
 (import body)
 (import call-site)
-(import emit)
 (import effect)
 (import function)
 (import global :as cell)
 (import instance)
-(import line-map)
 (import position)
-(import preview)
 (import revision)
 (import std/reader)
 (import program :as graph)
@@ -51,7 +48,8 @@
 
 (fn/private relative [(answer text/T)] text/T answer)
 
-(fn/private expand [(input source/Program) (label text/T) (name text/T)] (result/T source/Program text/T)
+; Expands trait views before collecting symbols in a fresh or revised graph.
+(fn expand [(input source/Program) (label text/T) (name text/T)] (result/T source/Program text/T)
   (if (! (view/needs-expansion input)) (variant _ Ok input)
     (let headers (try/result (symbol/collect (view/headers input) trait/resolve-item)
       :map-error (lambda [error] (explain label name error)))
@@ -69,33 +67,19 @@
   (resolve (try/result (expand input label name)) label name editor))
 
 ; Resolves a public function that a host can request by name.
-(fn/private export-target [(index symbol/T) (start text/T) (name text/T)]
+(fn export-target [(index symbol/T) (start text/T) (name text/T)]
   (result/T symbol/Definition text/T)
   (let/* [
     (target (try/result (symbol/lookup index start (variant _ Function) name)
       :map-error (lambda [error] (explain "function" name error))))]
     (if (get target private) (raise (text/format "private function " name)) (variant _ Ok target))))
 
-; Emits only the requested functions and their dependencies in a host module.
-(fn emit-entry [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))]
-  (result/T byte-array/T text/T)
-  (let/* [
-    (seen ((set/create text/T)))
-    (items (try/result (graph/check input index) :map-error signature/format-error))
-    (exports (try/result (array/try-map names (lambda [(name text/T)] (result/T emit/Export text/T)
-      (if (set/insert seen name)
-        (let target (match (get items expression)
-          ((Some item) :when (and (text/= name "main") (text/= start (get input entry))) item)
-          (_ (try/result (export-target index start name))))
-          (variant _ Ok (new emit/Export name target false)))
-        (raise (text/format "duplicate export " name)))))))]
-    (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))
-
-(struct/private Exports [(functions (vector/T emit/Export)) (externals (array/T emit/External))])
+; Holds the host declarations exported by one namespace.
+(struct Exports [(functions (vector/T graph/Export)) (externals (array/T graph/External))])
 
 (fn/private function-export [(index symbol/T) (start text/T) (file source/Source) (target reader/Form)
   (name text/T) (label text/T) (op text/T)]
-  (result/T emit/Export signature/Error)
+  (result/T graph/Export signature/Error)
   (let/* [
     (item (try/result (symbol/lookup index start (variant _ Function) name)
       :map-error (lambda [error] (signature/problem file target (text/format (explain "function" name error)
@@ -118,10 +102,10 @@
           ((Some _) :when (! (function/native-values sig))
             (raise (signature/problem file target "use export for a single native result")))
           (_ (do (try/result (signature/native-parts (body/arrow sig) op)) ()))) ())
-      (variant _ Ok (new emit/Export label item native)))))
+      (variant _ Ok (new graph/Export label item native)))))
 
 (fn/private external-target [(index symbol/T) (owner text/T) (file source/Source) (kind text/T) (token reader/Form)]
-  (result/T emit/ExternalTarget signature/Error)
+  (result/T graph/ExternalTarget signature/Error)
   (variant _ Ok (match kind
     ("table" (variant _ Table (try/result (body/resolve-table index owner file token))))
     ("global" (variant _ Global (try/result (cell/lookup index owner file token))))
@@ -149,8 +133,8 @@
   (let/* [
     (start (get (get unit body) owner))
     (file (get unit source))
-    (exports ((vector/create emit/Export)))
-    (externals ((vector/create emit/External)))
+    (exports ((vector/create graph/Export)))
+    (externals ((vector/create graph/External)))
     (_ (try/result (array/try-for-each (get (get unit body) declarations)
       (lambda [(form reader/Form)] (result/T unit/T signature/Error)
         (match (get form value)
@@ -164,7 +148,7 @@
                   (variant _ Ok (vector/push exports (try/result (function-export index start file target name label op)))))
                 ((Group 40 (:array {value (Symbol (:as (:or "table" "global" "tag") kind))} token)) :when (text/= op "export")
                   (let resolved (try/result (external-target index start file kind token))
-                    (variant _ Ok (vector/push externals (new emit/External label resolved)))))
+                    (variant _ Ok (vector/push externals (new graph/External label resolved)))))
                 ((Group 40 (:array {value (Symbol "memory")} (:as {value (Symbol name)} memory))) :when (text/= op "export")
                   (do (try/result (symbol/lookup index start (variant _ Memory) name)
                     :map-error (lambda [_] (signature/problem file memory (symbol/unknown index start (variant _ Memory) name))))
@@ -176,9 +160,9 @@
       :map-error signature/format-error))]
     (variant _ Ok (new Exports exports (array/of-vector externals)))))
 
-; Check dependency declarations without making their labels entry points or reserving their names.
+; Checks dependency declarations without making their labels entry points or reserving their names.
 ; Only the entry namespace has implicit exports or a command wrapper.
-(fn/private explicit-exports [(input source/Program) (index symbol/T) (command bool/T)] (result/T Exports text/T)
+(fn explicit-exports [(input source/Program) (index symbol/T) (command bool/T)] (result/T Exports text/T)
   (let/* [
     (units (get input units))
     (entry (array/get units 0))
@@ -194,12 +178,6 @@
           (variant _ Ok ())))))
       (variant _ Ok exports))))
 
-; Emits a plain module with implicit functions and explicit exports.
-; Uses structural function types at the canonical ABI boundary for component targets.
-(fn plain-module [(input source/Program) (index symbol/T) (component bool/T :default false)] (result/T byte-array/T text/T)
-  (let items (try/result (graph/check input index) :map-error signature/format-error)
-    (module-of input index items component)))
-
 ; Prefer source volume over file count because a single compiler module can dominate the live graph.
 ; Count inline namespaces once and stop before subtracting from a negative balance.
 (fn/private fits-build-cache [(units (array/T source/Unit)) (i i32/T) (left i32/T)] bool/T
@@ -209,8 +187,11 @@
         (fits-build-cache units (+ i 1) (if (and (> i 0) (ref/same file (get (array/get units (- i 1)) source)))
           left (- left (text/code-unit-length (get file text)))))))))
 
-; Builds a command or plain module with a fresh symbol pass, export checks and emission state.
-(fn prepared-build [(prepared Prepared) (plain bool/T)] (result/T byte-array/T text/T)
+; Checks a prepared build and retains a reusable baseline only after successful lowering.
+; The lowering step can still record predictions while checking reachable standard bodies.
+(fn with-build [(prepared Prepared) (plain bool/T)
+  (lower (-> source/Program symbol/T graph/Checked (option/T Command) (option/T graph/Dependencies)
+    (result/T byte-array/T text/T)))] (result/T byte-array/T text/T)
   (let/* [
     (input (get prepared graph))
     (units (get input units))
@@ -228,240 +209,33 @@
           (position/for-emission cache input (get prepared index)
             :baseline (or (! cached) (match prior ((None) true) (_ false))))))
       (_ (array/literal _))))
-    ; Let a one-shot build release checked bodies as soon as lowering finishes.
-    (_ (if (! cached)
-      (return (if plain
-        (module-of input index (try/result (graph/check input index :previous inspected) :map-error signature/format-error) false)
-        (fresh-command input index inspected))) ()))
     (entry (if plain (variant (option/T Command) None) (variant _ Some (try/result (command-entry input index)))))
     (previous (match prior
-      ((Some old) :when (= (array/length inspected) 0) (get old functions))
+      ((Some old) :when (and cached (= (array/length inspected) 0)) (get old functions))
       (_ inspected)))
     ; Keep the baseline read-only during edits so new bodies cannot retain a chain of revisions.
-    (cache (graph/dependency-cache (option/map prior (lambda [old] (get old dependencies)))
-      :baseline-index (option/map prior (lambda [old] (get old index)))))
-    (dependencies (variant (option/T graph/Dependencies) Some cache))
+    (dependencies (if cached
+      (variant (option/T graph/Dependencies) Some
+        (graph/dependency-cache (option/map prior (lambda [old] (get old dependencies)))
+          :baseline-index (option/map prior (lambda [old] (get old index)))))
+      (variant _ None)))
     (items (try/result (graph/check input index (option/map entry (lambda [item] (get item main)))
       previous dependencies) :map-error signature/format-error))
-    (bytes (try/result (match entry
-      ((Some target) (command-of input index items target :dependencies dependencies))
-      (_ (module-of input index items false dependencies)))))]
+    ; Release the checked graph during lowering unless this pass can become a new baseline.
+    (cache (match dependencies
+      ((Some cache) :when (match prior ((None) true) (_ false)) cache)
+      (_ (return (apply lower input index items entry dependencies)))))
+    (bytes (try/result (apply lower input index items entry dependencies)))]
     (do
-      ; Lazy standard bodies can record predictions during emission.
-      (match prior
-        ((None) :when (! (symbol/has-predictions index))
-          (set state saved (variant _ Some (new Built index (get items functions) cache))))
-        (_ ()))
+      (if (symbol/has-predictions index) ()
+        (set state saved (variant _ Some (new Built index (get items functions) cache))))
       (variant _ Ok bytes))))
 
-; Retain one independent module check separately from the editor's cursor recording.
-(struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))])
+; Pairs the command target with its checked exports and reserved start wrapper.
+(struct Command [(main symbol/Definition) (declared Exports)])
 
-; Keeps a checked baseline for plain module builds in one workspace.
-(struct/opaque Builds [(mut current (option/T ModuleCheck))])
-
-; Starts a module compiler without a previous check.
-(fn builds [] Builds (new Builds (variant _ None)))
-
-; Rechecks affected declarations and emits a fresh module after every edit.
-(fn build-module [(cache Builds) (input source/Program)] (result/T byte-array/T text/T)
-  (let/* [
-    (expanded (try/result (expand input "function" "")))
-    (prior (get cache current))
-    (plan (option/and-then prior (lambda [old] (revision/plan (get old input) expanded))))
-    (graph (match plan ((Some saved) (get saved input)) (_ expanded)))
-    (index (try/result (symbol/collect graph trait/resolve-item (option/map prior (lambda [old] (get old index))))
-      :map-error (lambda [error] (explain "function" "" error))))
-    (previous (match prior
-      ((Some old) :when (match plan ((Some _) true) (_ false)) (get old functions))
-      (_ (array/literal _))))
-    (items (try/result (graph/check graph index :previous previous) :map-error signature/format-error))
-    (bytes (try/result (module-of graph index items false)))]
-    (do
-      ; A reused body does not record its predictions in the new symbol index.
-      ; Never retain a dependent pass or one with call target annotations.
-      (match plan
-        ((None) (set cache current (if (or (< (array/length (get graph units)) 2) (symbol/has-predictions index))
-          (variant _ None) (variant _ Some (new ModuleCheck graph index (get items functions))))))
-        (_ ()))
-      (variant _ Ok bytes))))
-
-(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (component bool/T)
-  (dependencies (option/T graph/Dependencies) :default (variant _ None))]
-  (result/T byte-array/T text/T)
-  (let/* [
-    (start (get input entry))
-    (declared (try/result (explicit-exports input index false)))
-    (exports ((vector/create emit/Export)))
-    (entry (get (get items entry) body))]
-    (do
-      (if (get entry explicit) ()
-        (match (get items expression)
-          ((Some target) (vector/push exports (new emit/Export "main" target false)))
-          (_ (try/result (array/try-for-each (get entry declarations)
-            (lambda [(form reader/Form)] (result/T unit/T text/T)
-              (match (get form value)
-                ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest))
-                  (variant _ Ok (vector/push exports (new emit/Export name (try/result (export-target index start name)) false))))
-                (_ (variant _ Ok ())))))))))
-      (vector/append exports (get declared functions))
-      (result/map-error (emit/module start index items (array/of-vector exports)
-        (if component (variant _ Component) (variant _ Plain)) (get declared externals) :dependencies dependencies)
-        signature/format-error))))
-
-; Holds a compiled expression and records whether it can display text.
-(struct ExpressionModule [(bytes byte-array/T) (strings bool/T)])
-
-; Distinguishes unfinished input, checked types and compiled expressions.
-(enum Evaluation (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
-
-; Keep synthetic bindings out of the expression's vocabulary.
-(fn/private fresh-prefix [(expression text/T) (prefix text/T)] text/T
-  (if (text/contains expression prefix) (fresh-prefix expression (text/format prefix prefix)) prefix))
-
-; Keeps one prepared standard library graph per evaluator session.
-(struct/opaque EvaluationCache [(documents source/Cache) (mut previous (option/T EvaluationSnapshot))])
-
-(struct/private EvaluationSnapshot [(imports text/T) (prepared Prepared) (dependencies graph/Dependencies)])
-
-; Creates an empty cache for a new evaluator session.
-(fn evaluation-cache [] EvaluationCache (new EvaluationCache (source/cache) (variant _ None)))
-
-; Supplies the standard sources and cache for one expression.
-(struct EvaluationImports [(names (array/T text/T)) (load source/Loader) (cache EvaluationCache)])
-
-; Each namespace must be a single standard module name before it enters generated source.
-(fn/private standard-name [(name text/T) (i i32/T)] bool/T
-  (if (= i (text/code-unit-length name)) (> i 4)
-    (match (text/code-unit-at name i)
-      ((:range 97 122) (standard-name name (+ i 1)))
-      ((:or 45 (:range 48 57)) :when (> i 4) (standard-name name (+ i 1)))
-      (_ false))))
-
-(fn/private import-header [(imports EvaluationImports)] (result/T text/T text/T)
-  (let lines (try/result (array/try-map (get imports names) (lambda [name] (result/T text/T text/T)
-    (if (and (text/starts-with name "std/") (standard-name name 4))
-      (variant _ Ok (text/format "(import " name ")\n"))
-      (raise "expected a standard library namespace such as std/path")))))
-    (variant _ Ok (text/join lines ""))))
-
-; Checks one isolated expression and returns its inferred type or a module that computes its value.
-(fn evaluate [(expression text/T) (type-only bool/T :default false)
-  (imports (option/T EvaluationImports) :default (variant _ None))] (result/T Evaluation text/T)
-  (match (reader/read-one expression)
-    ((Ok (None)) (variant _ Ok (variant _ Empty)))
-    ((Ok (Some _))
-      (let header (match imports ((Some sources) (try/result (import-header sources))) (_ ""))
-        (compile-expression expression imports header :type-only type-only)))
-    ((Err (:as (Unclosed _ _) error))
-      (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
-    ((Err error) (raise (reader/format-error "<eval>" expression error)))))
-
-; Checks a complete expression and reports empty or incomplete input as a diagnostic.
-(fn expression-type [(expression text/T) (imports (option/T EvaluationImports) :default (variant _ None))]
-  (result/T text/T text/T)
-  (match (try/result (evaluate expression :type-only true :imports imports))
-    ((Typed type) (variant _ Ok type))
-    ((Empty) (raise "expected one expression"))
-    ((Incomplete message) (raise message))
-    ((Compiled _ _ _) (trap))))
-
-(fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
-  (array/all (get graph units) (lambda [unit]
-    (let file (get unit source)
-      (or (text/= (get file path) "eval.dx")
-        (match (apply load (get file path))
-          ((Ok content) (text/= content (get file text)))
-          (_ false)))))))
-
-; The generated entry contains only imports and functions, so it cannot change library trait views.
-; Rebuild its declarations and all inference tables while retaining the expanded library units.
-(fn/private replace-expression [(prior Prepared) (wrapper text/T) (name text/T)] (result/T Prepared text/T)
-  (let/* [
-    (graph (get prior graph))
-    (units (get graph units))
-    (root (try/result (source/single (source/create "eval.dx" wrapper) :owner (get graph entry))
-      :map-error source/format-error))
-    (updated (with root {units (array/init (array/length units) (lambda [i]
-      (if (= i 0) (array/get (get root units) 0) (array/get units i))))}))
-    (index (try/result (symbol/collect updated trait/resolve-item :previous (variant _ Some (get prior index)))
-      :map-error (lambda [error] (explain "function" name error))))]
-    (variant _ Ok (with prior {graph updated index index}))))
-
-; Accessors belong to the same request and must see exactly the sources used to infer the type.
-(fn/private evaluation-input [(sources EvaluationImports) (declarations text/T) (wrapper text/T)
-  (name text/T) (same-request bool/T)] (result/T Prepared text/T)
-  (let/* [
-    (cache (get sources cache))
-    (load (lambda [(file text/T)] (result/T text/T text/T)
-      (if (text/= file "eval.dx") (variant _ Ok wrapper)
-        (if (text/starts-with file "std/") (apply (get sources load) file)
-          (raise "only standard library imports are available")))))
-    (_ (match (get cache previous)
-      ((Some snapshot) :when (and (text/= declarations (get snapshot imports))
-        (or same-request (unchanged-library (get (get snapshot prepared) graph) load)))
-        (return (replace-expression (get snapshot prepared) wrapper name)))
-      (_ ())))
-    (input (try/result (source/load-entry "eval.dx" load true (variant _ None) (variant _ None)
-      :reuse (variant _ Some (get cache documents))) :map-error source/format-error))
-    (prepared (try/result (prepare input "function" name)))]
-    (do
-      (set cache previous (variant _ Some (new EvaluationSnapshot declarations prepared (graph/dependency-cache))))
-      (variant _ Ok prepared))))
-
-; Only request accessors for the checked result and keep ordinary numbers on a single pass.
-(fn/private compile-expression [(expression text/T) (imports (option/T EvaluationImports)) (declarations text/T)
-  (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false)] (result/T Evaluation text/T)
-  (let/* [
-    (prefix (fresh-prefix expression (fresh-prefix declarations "dx-eval-")))
-    (name (text/format prefix "value"))
-    (header (text/format declarations "(fn/private " name " [] _ :effects []\n"))
-    (helpers (match planned ((Some plan) (get plan source)) (_ "")))
-    (wrapper (text/format header expression "\n)\n" helpers))
-    ; Library tokens belong to their own files and generated helper tokens lie outside the expression.
-    (report (lambda [(problem signature/Error)] text/T
-      (if (text/starts-with (get (get problem source) path) "std/") (signature/format-error problem)
-        (let/* [
-          (at (- (get (get problem token) start) (text/code-unit-length header)))
-          (offset (if (or (< at 0) (> at (text/code-unit-length expression))) 0 at))]
-          (text/format (reader/location "<eval>" expression offset) ": " (get problem message))))))
-    (prepared (try/result (match imports
-      ((None) (prepare (try/result (source/single (source/create "<eval>" wrapper))
-        :map-error source/format-error) "function" name))
-      ((Some sources) (evaluation-input sources declarations wrapper name (! (text/= helpers "")))))))
-    (owner (get (get prepared graph) entry))
-    (index (get prepared index))
-    (target (try/result (symbol/lookup index owner (variant _ Function) name)
-      :map-error (lambda [error] (explain "function" name error))))
-    (sig (try/result (body/resolve index target) :map-error report))
-    (dependencies (match imports
-      ((Some sources) (option/map (get (get sources cache) previous) (lambda [snapshot] (get snapshot dependencies))))
-      (_ (variant _ None))))
-    ; Type queries still check the entire body, including the host bound.
-    (_ (if type-only
-      (do
-        (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report)
-        (return (variant _ Ok (variant _ Typed (signature/render-type (get sig result)))))) ()))
-    (plan (match planned
-      ((Some ready) ready)
-      (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
-    (_ (if (and (text/= helpers "") (! (text/= (get plan source) "")))
-      (return (compile-expression expression imports declarations (variant _ Some plan))) ()))
-    (type (get plan type))
-    (checked (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report))
-    (exports ((vector/create emit/Export)))]
-    (do
-      (vector/push exports (new emit/Export "value"
-        (if (get plan wrapped) (try/result (export-target index owner (text/format prefix "preview"))) target) false))
-      (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
-        (variant _ Ok (vector/push exports (new emit/Export label
-          (try/result (export-target index owner (text/format prefix label))) false))))))
-      (let bytes (try/result (emit/module owner index checked (array/of-vector exports)) :map-error report)
-        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings))))))))
-
-(struct/private Command [(main symbol/Definition) (declared Exports)])
-
-(fn/private command-entry [(input source/Program) (index symbol/T)] (result/T Command text/T)
+; Resolves a local main function before checking the command and its exports.
+(fn command-entry [(input source/Program) (index symbol/T)] (result/T Command text/T)
   (let/* [
     (start (get input entry))
     (main (try/result (export-target index start "main")))
@@ -470,32 +244,8 @@
       (_ (raise "expected a local (fn main [] unit/T ...)"))))
     (declared (try/result (explicit-exports input index true)))]
     (do
-      (vector/push (get declared functions) (new emit/Export "_start" main false))
+      (vector/push (get declared functions) (new graph/Export "_start" main false))
       (variant _ Ok (new Command main declared)))))
-
-(fn/private command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry Command)
-  (mapping (option/T line-map/T) :default (variant _ None))
-  (hosts (option/T (vector/T text/T)) :default (variant _ None))
-  (dependencies (option/T graph/Dependencies) :default (variant _ None))] (result/T byte-array/T text/T)
-  (let declared (get entry declared)
-    (result/map-error (emit/module (get input entry) index items (array/of-vector (get declared functions))
-      (variant _ Command hosts) (get declared externals) mapping dependencies) signature/format-error)))
-
-; Emits a WASI command with a wrapper around the entry namespace’s main function.
-; @param hosts Collects the module name of each retained function import.
-(fn command [(input source/Program) (index symbol/T)
-  (mapping (option/T line-map/T) :default (variant _ None))
-  (hosts (option/T (vector/T text/T)) :optional)] (result/T byte-array/T text/T)
-  (fresh-command input index (array/literal _) mapping hosts))
-
-; A one-shot command can consume earlier declarations without retaining the checked graph after lowering.
-(fn/private fresh-command [(input source/Program) (index symbol/T) (previous (array/T body/Function))
-  (mapping (option/T line-map/T) :default (variant _ None))
-  (hosts (option/T (vector/T text/T)) :default (variant _ None))] (result/T byte-array/T text/T)
-  (let/* [
-    (entry (try/result (command-entry input index)))
-    (items (try/result (graph/check input index (variant _ Some (get entry main)) previous) :map-error signature/format-error))]
-    (command-of input index items entry mapping hosts)))
 
 (fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))
   (dependencies (option/T graph/Dependencies))]

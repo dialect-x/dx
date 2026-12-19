@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let checker clients load the pipeline without also importing the Wasm emitter.
-Preserve export validation, revision planning and the lifetime of checked bodies during command and module builds.
+Add a map lookup with a ready default that preserves stored nulls.
+Measure it on scope and definition lookups in the compiler and on sparse sampling.
 
 ## Bootstrap details
+
+The [checker and editor](compiler/pipeline.dx) resolve exports without importing the Wasm emitter.
+The [builders](compiler/build.dx) and [expression evaluator](compiler/evaluation.dx) share [export records](compiler/program.dx) with the checker.
 
 After a verified body edit the [editor](compiler/pipeline.dx) can reuse independent declarations in a command or module build without recording positions again.
 The [revision tests](compiler/revision.test.dx) cover transitive importers, stale symbol indexes and predicted call targets.
@@ -626,7 +629,7 @@ Piped checks and inspections can now use an explicit `--workspace` directly with
 The [launcher](dx) grants the resolved directory and the standard library.
 [Checkout tests](tests/local-compiler.mjs) cover local dependency edits and diagnostics when a workspace link moves during a query.
 
-The [evaluator](compiler/pipeline.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
+The [evaluator](compiler/evaluation.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
 [Session tests](tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) shows standard dates, local datetimes, UTC timestamps, durations and UUIDs as quoted text while preserving the inferred type.
@@ -7038,7 +7041,7 @@ The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exp
 The wrapper is separate from the initializer that sets up shared literal data.
 The `emit` query preserves the requested function names and signatures.
 The rebuilt command [emits a seed](tests/seed.mjs) with `./dx build --module compiler/adapter.dx`.
-The [host interface](compiler/adapter.dx) and the CLI share [source preparation and function emission](compiler/pipeline.dx).
+The [host interface](compiler/adapter.dx) and the CLI share [source preparation](compiler/pipeline.dx) and [function emission](compiler/build.dx).
 The [JavaScript binding](tools/in-memory.mjs) accepts source snapshots and returns Wasm bytes or a diagnostic.
 Omitting the names uses the same module exports as `./dx build --module`.
 Passing a nonempty list selects those functions in order and retains their dependencies.

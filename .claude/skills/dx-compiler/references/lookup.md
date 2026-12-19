@@ -162,7 +162,7 @@ The adapter shares that baseline through `adapter/copy-files` and calls `pipelin
 Expand packed traits before planning reuse and collect the final index against the selected units once.
 Compare sibling snapshots with fresh checks in `tests/editor.mjs` and assert checked function identity in `compiler/pipeline.test.dx`.
 Keep module emission separate from cursor recording.
-Plain adapter builds can retain one independent successful check through `pipeline/build-module`.
+Plain adapter builds can retain one independent successful check through [`build/module`](../../../../compiler/build.dx).
 Use the same revision plan and declaration identity checks as the editor and rebuild the symbol index, layout checks, exports and Wasm for each module.
 Skip reuse when a baseline recorded `call/targets` predictions because the index stores them separately from the checked bodies.
 Compare metadata on an unchanged dependency with a fresh build after editing its caller.
@@ -1105,7 +1105,7 @@ Test different specializations of one generic function in the same module with r
 Run `node tests/signatures.mjs --exports` for `checkGenericAliases` and `checkNativeReferences`.
 
 For native result vectors, trace `signature/native-parts`, `signature/packed` and the `Unpack` work item in `compiler/emit.dx`.
-The command builder records the label, target and result convention in `emit/Export`.
+The command builder records the label, target and result convention in `program/Export`.
 Trace `export-slot` to see how `export/values` shares a native entry with `ref/values`.
 Compare the actual function references in the host and call the ordinary export separately to verify the boxed result.
 Keep a bare result variable distinct from an entire result vector when collecting evidence.

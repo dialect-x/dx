@@ -1,0 +1,122 @@
+(import body)
+(import emit)
+(import line-map)
+(import pipeline)
+(import program :as graph)
+(import revision)
+(import signature)
+(import source)
+(import symbol)
+(import trait)
+(import std/array)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Emits only the requested functions and their dependencies in a host module.
+(fn selected [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (seen ((set/create text/T)))
+    (items (try/result (graph/check input index) :map-error signature/format-error))
+    (exports (try/result (array/try-map names (lambda [(name text/T)] (result/T graph/Export text/T)
+      (if (set/insert seen name)
+        (let target (match (get items expression)
+          ((Some item) :when (and (text/= name "main") (text/= start (get input entry))) item)
+          (_ (try/result (pipeline/export-target index start name))))
+          (variant _ Ok (new graph/Export name target false)))
+        (raise (text/format "duplicate export " name)))))))]
+    (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))
+
+; Emits a plain module with implicit functions and explicit exports.
+; Uses structural function types at the canonical ABI boundary for component targets.
+(fn plain [(input source/Program) (index symbol/T) (component bool/T :default false)] (result/T byte-array/T text/T)
+  (let items (try/result (graph/check input index) :map-error signature/format-error)
+    (module-of input index items component)))
+
+; Retain one independent module check separately from the editor's cursor recording.
+(struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))])
+
+; Keeps a checked baseline for plain module builds in one workspace.
+(struct/opaque Cache [(mut current (option/T ModuleCheck))])
+
+; Starts a module compiler without a previous check.
+(fn cache [] Cache (new Cache (variant _ None)))
+
+; Rechecks affected declarations and emits a fresh module after every edit.
+(fn module [(cache Cache) (input source/Program)] (result/T byte-array/T text/T)
+  (let/* [
+    (expanded (try/result (pipeline/expand input "function" "")))
+    (prior (get cache current))
+    (plan (option/and-then prior (lambda [old] (revision/plan (get old input) expanded))))
+    (graph (match plan ((Some saved) (get saved input)) (_ expanded)))
+    (index (try/result (symbol/collect graph trait/resolve-item (option/map prior (lambda [old] (get old index))))
+      :map-error (lambda [error] (pipeline/explain "function" "" error))))
+    (previous (match prior
+      ((Some old) :when (match plan ((Some _) true) (_ false)) (get old functions))
+      (_ (array/literal _))))
+    (items (try/result (graph/check graph index :previous previous) :map-error signature/format-error))
+    (bytes (try/result (module-of graph index items false)))]
+    (do
+      ; A reused body does not record its predictions in the new symbol index.
+      ; Never retain a dependent pass or one with call target annotations.
+      (match plan
+        ((None) (set cache current (if (or (< (array/length (get graph units)) 2) (symbol/has-predictions index))
+          (variant _ None) (variant _ Some (new ModuleCheck graph index (get items functions))))))
+        (_ ()))
+      (variant _ Ok bytes))))
+
+(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (component bool/T)
+  (dependencies (option/T graph/Dependencies) :default (variant _ None))]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (start (get input entry))
+    (declared (try/result (pipeline/explicit-exports input index false)))
+    (exports ((vector/create graph/Export)))
+    (entry (get (get items entry) body))]
+    (do
+      (if (get entry explicit) ()
+        (match (get items expression)
+          ((Some target) (vector/push exports (new graph/Export "main" target false)))
+          (_ (try/result (array/try-for-each (get entry declarations)
+            (lambda [(form reader/Form)] (result/T unit/T text/T)
+              (match (get form value)
+                ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest))
+                  (variant _ Ok (vector/push exports (new graph/Export name (try/result (pipeline/export-target index start name)) false))))
+                (_ (variant _ Ok ())))))))))
+      (vector/append exports (get declared functions))
+      (result/map-error (emit/module start index items (array/of-vector exports)
+        (if component (variant _ Component) (variant _ Plain)) (get declared externals) :dependencies dependencies)
+        signature/format-error))))
+
+(fn/private command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry pipeline/Command)
+  (mapping (option/T line-map/T) :default (variant _ None))
+  (hosts (option/T (vector/T text/T)) :default (variant _ None))
+  (dependencies (option/T graph/Dependencies) :default (variant _ None))] (result/T byte-array/T text/T)
+  (let declared (get entry declared)
+    (result/map-error (emit/module (get input entry) index items (array/of-vector (get declared functions))
+      (variant _ Command hosts) (get declared externals) mapping dependencies) signature/format-error)))
+
+; Emits a WASI command with a wrapper around the entry namespace’s main function.
+; @param hosts Collects the module name of each retained function import.
+(fn command [(input source/Program) (index symbol/T)
+  (mapping (option/T line-map/T) :default (variant _ None))
+  (hosts (option/T (vector/T text/T)) :optional)] (result/T byte-array/T text/T)
+  (let/* [
+    (entry (try/result (pipeline/command-entry input index)))
+    (items (try/result (graph/check input index (variant _ Some (get entry main))) :map-error signature/format-error))]
+    (command-of input index items entry mapping hosts)))
+
+(fn/private lower [(input source/Program) (index symbol/T) (items graph/Checked)
+  (entry (option/T pipeline/Command)) (dependencies (option/T graph/Dependencies))]
+  (result/T byte-array/T text/T)
+  (match entry
+    ((Some target) (command-of input index items target :dependencies dependencies))
+    (_ (module-of input index items false dependencies))))
+
+; Builds a command or plain module from an editor snapshot with a fresh symbol pass.
+(fn prepared [(snapshot pipeline/Prepared) (plain bool/T)] (result/T byte-array/T text/T)
+  (pipeline/with-build snapshot plain lower))

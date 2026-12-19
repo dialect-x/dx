@@ -11,6 +11,8 @@
 (import std/path)
 (import suite)
 (import symbol)
+(import build)
+(import evaluation)
 (import pipeline)
 (import preview)
 (import text-op)
@@ -426,11 +428,11 @@
           (inputs (try/result (utf8/encode (try/result (source-inputs original files)))
             :map-error (lambda [_] "invalid test input metadata")))]
           (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
-      ((Plain) (variant _ Ok (variant _ Module (try/result (pipeline/plain-module input index)))))
+      ((Plain) (variant _ Ok (variant _ Module (try/result (build/plain input index)))))
       ((Mapped)
         (let/* [
           (mapping (line-map/create))
-          (bytes (try/result (pipeline/command input index (variant _ Some mapping))))]
+          (bytes (try/result (build/command input index (variant _ Some mapping))))]
           (variant _ Ok (variant _ Lines (array/literal text/T
             (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"positions\":" (line-map/json mapping) "}"))))))
       ((:or (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs))
@@ -438,11 +440,11 @@
           (hosts ((vector/create text/T)))
           (bytes (try/result (match query
             ((BuildInputs) (match proof
-              ((Some _) (pipeline/command input index :hosts hosts))
-              ((None) (pipeline/command input index))))
-            ((EmitInputs) (pipeline/emit-entry input index start names))
-            ((ComponentInputs) (pipeline/plain-module input index :component true))
-            (_ (pipeline/plain-module input index)))))]
+              ((Some _) (build/command input index :hosts hosts))
+              ((None) (build/command input index))))
+            ((EmitInputs) (build/selected input index start names))
+            ((ComponentInputs) (build/plain input index :component true))
+            (_ (build/plain input index)))))]
           (variant _ Ok (match proof
             ((Some stamp)
               (variant _ WithProof bytes (if (vector/all hosts (lambda [owner] (text/= owner "wasi_snapshot_preview1")))
@@ -450,9 +452,9 @@
             ((None) (variant _ Lines (array/literal text/T
               (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"inputs\":" (try/result (source-inputs original files)) "}"))))))))
       ((Build)
-        (variant _ Ok (variant _ Module (try/result (pipeline/command input index)))))
+        (variant _ Ok (variant _ Module (try/result (build/command input index)))))
       ((Emit)
-        (variant _ Ok (variant _ Module (try/result (pipeline/emit-entry input index start names)))))
+        (variant _ Ok (variant _ Module (try/result (build/selected input index start names)))))
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
@@ -474,7 +476,7 @@
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(input Input) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
-  (evaluation pipeline/EvaluationCache) (mut text-reader text/T) (mut standard (map/T text/T StandardFile))
+  (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T StandardFile))
   (mut sources (map/T text/T CachedFile)) (locate (-> text/T text/T))])
 (struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
@@ -578,7 +580,7 @@
   (inspect cache (variant _ None) (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) ""
     (lambda [prepared files]
       (let/* [
-        (bytes (try/result (pipeline/prepared-build prepared plain)))
+        (bytes (try/result (build/prepared prepared plain)))
         (paths (array/map files json/quote))]
         (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
           "\",\"sources\":[" (text/join paths ",") "]}"))))))
@@ -623,10 +625,10 @@
       (do (set cache text-reader field) field))))
 
 (fn/private evaluation-imports [(cache SessionCache) (names (array/T text/T))]
-  (result/T (option/T pipeline/EvaluationImports) text/T)
+  (result/T (option/T evaluation/Imports) text/T)
   (if (= (array/length names) 0) (variant _ Ok (variant _ None))
     (if (and (get (get cache input) standard) (! (get (get cache input) separate)))
-      (variant _ Ok (variant _ Some (new pipeline/EvaluationImports names (standard-loader cache) (get cache evaluation))))
+      (variant _ Ok (variant _ Some (new evaluation/Imports names (standard-loader cache) (get cache evaluation))))
       (raise "evaluation imports require the standard library directory"))))
 
 (fn/private query-reply [(cache SessionCache) (line text/T) (overlay (option/T text/T))]
@@ -644,7 +646,7 @@
         (_ (array/literal text/T))))))
       (expression (try/result (json/read-string (match selection ((Some fields) (get fields second)) (_ payload)))
         :map-error (lambda [_] "expected a JSON string containing one expression")))
-      (value (try/result (pipeline/evaluate expression :type-only type-only :imports imports)))]
+      (value (try/result (evaluation/evaluate expression :type-only type-only :imports imports)))]
       (variant _ Ok (encoded (match value
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
@@ -753,7 +755,7 @@
 
 ; Keeps validated replies and checked bodies local to one session.
 (fn/private fresh-session [(input Input) (locate (-> text/T text/T))] SessionCache
-  (new SessionCache input (variant _ None) (source/cache) (pipeline/history) (pipeline/evaluation-cache) ""
+  (new SessionCache input (variant _ None) (source/cache) (pipeline/history) (evaluation/cache) ""
     (map/create) (map/create) locate))
 
 ; Each switch starts with an empty cache, even when checking and emitting the same file.
@@ -879,7 +881,7 @@
         ((:array expression :rest modules)
           (let cache (fresh-session entry (lambda [name] name))
             (match (result/and-then (evaluation-imports cache modules)
-              (lambda [imports] (pipeline/expression-type expression :imports imports)))
+              (lambda [imports] (evaluation/type expression :imports imports)))
               ((Ok type) (cli/println type))
               ((Err message) (do (cli/eprintln message) (cli/exit 3))))))
         (_ (cli/exit 2))))

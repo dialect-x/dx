@@ -1256,7 +1256,10 @@ Use [check and position queries](lookup.md#checking-position-queries) for editor
 Use `node tools/bootstrap.mjs --module NEXT.wasm FILE.wasm` to rebuild the adapter or omit `--module` for the command.
 With an in-memory seed, run Node by absolute path with an empty `PATH` to verify neither build invokes external tools.
 Compare bytes with an independent build and execute the command with real arguments.
-Keep shared compilation logic in [pipeline.dx](../../../../compiler/pipeline.dx) and CLI dependencies in `lookup.dx`.
+Keep source preparation, export checks and editor state in [pipeline.dx](../../../../compiler/pipeline.dx) so inspection tools can use them without importing the Wasm emitter.
+Share command and module builds through [build.dx](../../../../compiler/build.dx) and keep CLI dependencies in `lookup.dx`.
+Use `build/prepared` to lower an editor snapshot.
+Its call to `pipeline/with-build` checks the current graph and records an eligible baseline only after lowering succeeds.
 Plain modules retain declared function imports from the source graph even if no exported function calls them.
 Check `WebAssembly.Module.imports` on the actual plain module because selecting individual functions with `emit` can hide an unwanted dependency.
 [Seed preparation](../../../../tests/seed.mjs) builds the module and captures source snapshots.

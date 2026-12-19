@@ -1,4 +1,5 @@
 (import body)
+(import build)
 (import effect)
 (import instance)
 (import pipeline)
@@ -60,7 +61,7 @@
     (index (get prepared index))
     (functions (lambda [] (position/for-emission cache input index)))
     (cold (functions))
-    (expected (pipeline/prepared-build prepared true))
+    (expected (build/prepared prepared true))
     (items (match (pipeline/check prepared) ((Ok values) values) (_ (trap))))]
     (and
       (= (array/length cold) 0)
@@ -68,18 +69,18 @@
       (= (array/length (position/for-emission cache input (symbol/for-pass index))) 0)
       (= (array/length (position/for-emission cache (edit "(stable/id 2)") index)) 0)
       (result/is-ok expected)
-      (equal/same expected (pipeline/prepared-build prepared true))
+      (equal/same expected (build/prepared prepared true))
       (ref/same items (functions)))))
 
 (test "plain module edits refresh import cycles after failures and preserve independent specializations"
   (let/* [
-    (cache (pipeline/builds))
-    (build (lambda [(value text/T)] (pipeline/build-module cache (edit value))))
+    (cache (build/cache))
+    (build (lambda [(value text/T)] (build/module cache (edit value))))
     (first (match (build "(stable/id 1)") ((Ok bytes) bytes) (_ (trap))))
     (same (lambda [(value text/T) (valid bool/T)]
       (let built (build value)
         (and (equal/same (result/is-ok built) valid)
-          (equal/same built (pipeline/build-module (pipeline/builds) (edit value)))))))]
+          (equal/same built (build/module (build/cache) (edit value)))))))]
     (and
       (same "(stable/id false)" false)
       (same "(stable/missing 1)" false)
@@ -88,7 +89,7 @@
 
 (test "module edits retain the call target metadata of an unchanged dependency"
   (let/* [
-    (cache (pipeline/builds))
+    (cache (build/cache))
     (load (lambda [(value text/T)]
       (match (source/load "app.dx" (lambda [path]
         (match path
@@ -102,9 +103,9 @@
     (before (load "1"))
     (after (load "2"))]
     (and
-      (result/is-ok (pipeline/build-module cache before))
-      (match (pipeline/build-module cache after)
-        ((Ok bytes) (match (pipeline/build-module (pipeline/builds) after)
+      (result/is-ok (build/module cache before))
+      (match (build/module cache after)
+        ((Ok bytes) (match (build/module (build/cache) after)
           ((Ok fresh) (equal/same bytes fresh)) (_ false)))
         (_ false)))))
 
@@ -123,8 +124,8 @@
           ((Ok graph) graph)
           (_ (trap))))
         (next (match (pipeline/prepare-edit history input "function" "") ((Ok ready) ready) (_ (trap))))
-        (bytes (pipeline/prepared-build next true))]
-        (and (result/is-ok bytes) (equal/same bytes (pipeline/build-module (pipeline/builds) input))))))]
+        (bytes (build/prepared next true))]
+        (and (result/is-ok bytes) (equal/same bytes (build/module (build/cache) input))))))]
     (and (build "1") (build "2"))))
 
 (test "a private body edit rechecks the import cycle and reuses an independent generic function"
@@ -354,19 +355,19 @@
   (let/* [
     (history (pipeline/history))
     (first (editor history "(stable/id 1)"))
-    (bytes (pipeline/prepared-build first true))
+    (bytes (build/prepared first true))
     (before (get (get first graph) units))
     (same (lambda [(value text/T) (valid bool/T)]
       (let/* [
         (next (editor history value))
         (input (get next graph))
         (after (get input units))
-        (built (pipeline/prepared-build next true))]
+        (built (build/prepared next true))]
         (and
           (ref/same (array/get before 3) (array/get after 3))
           (! (ref/same (array/get before 1) (array/get after 1)))
           (equal/same (result/is-ok built) valid)
-          (equal/same built (pipeline/build-module (pipeline/builds) input))))))]
+          (equal/same built (build/module (build/cache) input))))))]
     (and
       (result/is-ok bytes)
       (match (get first positions)
@@ -376,7 +377,7 @@
       (same "(stable/missing 1)" false)
       (same "(stable/id 200)" true)
       (ref/same first (editor history "(stable/id 1)"))
-      (equal/same bytes (pipeline/prepared-build (editor history "(stable/id 1)") true)))))
+      (equal/same bytes (build/prepared (editor history "(stable/id 1)") true)))))
 
 (test "resident commands refresh lazy standard bodies after errors and import changes"
   (let/* [
@@ -397,10 +398,10 @@
           (_ (trap))))
         (next (match (pipeline/prepare-edit history input "function" "") ((Ok ready) ready) (_ (trap))))
         (fresh (match (pipeline/prepare input "function" "") ((Ok ready) ready) (_ (trap))))
-        (built (pipeline/prepared-build next false))]
+        (built (build/prepared next false))]
         (and
           (equal/same (result/is-ok built) valid)
-          (equal/same built (pipeline/command (get fresh graph) (get fresh index)))))))]
+          (equal/same built (build/command (get fresh graph) (get fresh index)))))))]
     (and
       (same "1" "helper" "2" true)
       (same "3" "helper" "2" true)
@@ -457,11 +458,11 @@
       (! (complete next))
       (ref/same prior (offered next))
       (= (array/length (offered (with fresh {positions (get next positions)}))) 0)
-      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true))
+      (equal/same (build/prepared next true) (build/prepared fresh true))
       (! (complete next))
       (! (result/is-ok (pipeline/verify broken)))
       (= (array/length (offered broken)) 0)
-      (! (result/is-ok (pipeline/prepared-build broken true))))))
+      (! (result/is-ok (build/prepared broken true))))))
 
 (test "fresh builds after a cursor query must resolve the edited callback through its importers"
   (let/* [
@@ -477,11 +478,11 @@
       (result/is-ok query)
       (! (complete next))
       (ref/same prior (offered next))
-      (let bytes (pipeline/prepared-build next false)
+      (let bytes (build/prepared next false)
         (and (result/is-ok bytes)
-          (! (equal/same bytes (pipeline/prepared-build first false)))
-          (equal/same bytes (pipeline/prepared-build fresh false))))
-      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true))
+          (! (equal/same bytes (build/prepared first false)))
+          (equal/same bytes (build/prepared fresh false))))
+      (equal/same (build/prepared next true) (build/prepared fresh true))
       (! (complete next))
       (equal/same (pipeline/effects next "app" (array/literal _ "run"))
         (pipeline/effects fresh "app" (array/literal _ "run"))))))
@@ -519,11 +520,11 @@
           (result/is-ok (pipeline/verify next))
           (! (complete next))
           (equal/same (= (array/length (offered next)) 0) prior)
-          (let bytes (pipeline/prepared-build next plain)
+          (let bytes (build/prepared next plain)
             (and (result/is-ok bytes)
-              (equal/same bytes (pipeline/prepared-build fresh plain))
-              (equal/same bytes (pipeline/prepared-build next plain))))
-          (equal/same (pipeline/prepared-build next (! plain)) (pipeline/prepared-build fresh (! plain)))))))]
+              (equal/same bytes (build/prepared fresh plain))
+              (equal/same bytes (build/prepared next plain))))
+          (equal/same (build/prepared next (! plain)) (build/prepared fresh (! plain)))))))]
     (array/all both (lambda [prior] (array/all both (lambda [plain] (check prior plain)))))))
 
 (test "a new baseline forgets proof and specialization decisions for the same names"
@@ -562,13 +563,13 @@
 
 (test "plain module builds recheck the whole import cycle after signature and inference edits"
   (let/* [
-    (cache (pipeline/builds))
+    (cache (build/cache))
     (same (lambda [(helper text/T) (valid bool/T)]
       (let/* [
         (input (graph helper))
-        (actual (pipeline/build-module cache input))]
+        (actual (build/module cache input))]
         (and (equal/same (result/is-ok actual) valid)
-          (equal/same actual (pipeline/build-module (pipeline/builds) input))))))]
+          (equal/same actual (build/module (build/cache) input))))))]
     (and
       (same "(fn/private helper [] i32/T 1)" true)
       (same "(fn/private helper [] _ false)" false)
@@ -684,7 +685,7 @@
                 (pipeline/selector-details fresh "(atom p/select)"))
               (equal/same (! (complete next)) local)
               (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
-              (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true))))))]
+              (equal/same (build/prepared next true) (build/prepared fresh true))))))]
         (and
           (result/is-ok first)
           (complete changed)
@@ -721,10 +722,10 @@
       (result/is-ok (pipeline/verify again))
       (! (complete again))
       (equal/same (pipeline/calls again true) (pipeline/calls fresh true))
-      (equal/same (pipeline/prepared-build (with fresh {positions (get again positions) emission (get again emission)}) true)
-        (pipeline/prepared-build fresh true))
+      (equal/same (build/prepared (with fresh {positions (get again positions) emission (get again emission)}) true)
+        (build/prepared fresh true))
       (! (complete again))
-      (equal/same (pipeline/prepared-build again true) (pipeline/prepared-build fresh true))
+      (equal/same (build/prepared again true) (build/prepared fresh true))
       (complete again)
       (result/is-ok (pipeline/check again))
       (! (ref/same (saved edited) (saved again)))
@@ -757,7 +758,7 @@
         (_ false))
       (equal/same (pipeline/selector-details again "(atom helper)")
         (pipeline/selector-details fresh "(atom helper)"))
-      (equal/same (pipeline/prepared-build again true) (pipeline/prepared-build fresh true)))))
+      (equal/same (build/prepared again true) (build/prepared fresh true)))))
 
 (test "redoing a header defers recording until the next build"
   (let/* [
@@ -769,15 +770,15 @@
         (history (pipeline/history))
         (observe (lambda [(prepared pipeline/Prepared) (build bool/T)]
           (and
-            (or (! build) (! build-first) (result/is-ok (pipeline/prepared-build prepared plain)))
+            (or (! build) (! build-first) (result/is-ok (build/prepared prepared plain)))
             (result/is-ok (pipeline/verify prepared))
-            (or (! build) build-first (result/is-ok (pipeline/prepared-build prepared plain))))))
+            (or (! build) build-first (result/is-ok (build/prepared prepared plain))))))
         (first (callback-edit history run "pure"))
         (start (observe first baseline))
         (edited (callback-edit history more "pure"))
         (checked (observe edited (! baseline)))
         (broken (callback-edit history more "missing"))
-        (failed (pipeline/prepared-build broken plain))
+        (failed (build/prepared broken plain))
         (back (callback-edit history run "pure"))
         (again (callback-edit history more "pure"))
         (fresh (callback-edit (pipeline/history) more "pure"))]
@@ -788,10 +789,10 @@
           (! (result/is-ok failed))
           (ref/same first back)
           (or (! build-first)
-            (equal/same (pipeline/prepared-build again plain) (pipeline/prepared-build fresh plain)))
+            (equal/same (build/prepared again plain) (build/prepared fresh plain)))
           (result/is-ok (pipeline/verify again))
           (! (complete again))
-          (equal/same (pipeline/prepared-build again plain) (pipeline/prepared-build fresh plain))
+          (equal/same (build/prepared again plain) (build/prepared fresh plain))
           (complete again)
           (let next (callback-edit history more "read")
             (and (result/is-ok (pipeline/verify next)) (! (complete next))))))))]
@@ -806,15 +807,15 @@
     (more (text/format "(fn extra [] i32/T 2) " run))
     (prior (callback-edit history (text/format "(type/alias New i32/T) " run) "pure"))
     (_ (pipeline/check prior))
-    (built (pipeline/prepared-build prior true))
+    (built (build/prepared prior true))
     (first (callback-edit history run "pure"))
     (_ (pipeline/check first))
-    (no-main (pipeline/prepared-build first false))
+    (no-main (build/prepared first false))
     (edited (callback-edit history more "pure"))
-    (missing-main (pipeline/prepared-build edited false))
+    (missing-main (build/prepared edited false))
     (_ (pipeline/verify edited))
     (broken (callback-edit history more "missing"))
-    (invalid (pipeline/prepared-build broken true))
+    (invalid (build/prepared broken true))
     (back (callback-edit history run "pure"))
     (again (callback-edit history more "pure"))]
     (and
@@ -826,7 +827,7 @@
       (ref/same first back)
       (result/is-ok (pipeline/verify again))
       (! (complete again))
-      (equal/same missing-main (pipeline/prepared-build again false))
+      (equal/same missing-main (build/prepared again false))
       (ref/same first (callback-edit history run "pure"))
       (let last (callback-edit history more "pure")
         (and (result/is-ok (pipeline/verify last)) (! (complete last)))))))
@@ -848,11 +849,11 @@
       (ref/same first back)
       (result/is-ok (pipeline/verify again))
       (! (complete again))
-      (let command (pipeline/prepared-build again false)
-        (and (result/is-ok command) (equal/same command (pipeline/prepared-build edited false))))
+      (let command (build/prepared again false)
+        (and (result/is-ok command) (equal/same command (build/prepared edited false))))
       (! (complete again))
-      (let module (pipeline/prepared-build again true)
-        (and (result/is-ok module) (equal/same module (pipeline/prepared-build edited true))))
+      (let module (build/prepared again true)
+        (and (result/is-ok module) (equal/same module (build/prepared edited true))))
       (complete again))))
 
 (test "a renamed cyclic helper supports later body checks only at its current declaration"
@@ -874,7 +875,7 @@
           (! (complete current))
           (match (pipeline/query current 1 36 true) ((Ok "bridge.dx:2:5") true) (_ false))
           (equal/same (pipeline/calls current true) (pipeline/calls fresh true))
-          (equal/same (pipeline/prepared-build current true) (pipeline/prepared-build fresh true))))))]
+          (equal/same (build/prepared current true) (build/prepared fresh true))))))]
     (and
       (result/is-ok first)
       (complete changed)
@@ -995,7 +996,7 @@
       (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
       (equal/same (pipeline/bindings next) (pipeline/bindings fresh))
       (! (complete next))
-      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true))
+      (equal/same (build/prepared next true) (build/prepared fresh true))
       (! (complete next))
       (match (report first) ((Ok "(effects)") true) (_ false))
       (match (report next) ((Ok text) (text/contains text "\"origin/read\"")) (_ false))
@@ -1519,10 +1520,10 @@
 (fn/private proof-change [(gate text/T) (extension text/T) (before text/T) (after text/T) (route text/T)] bool/T
   (let/* [
     (history (pipeline/history))
-    (builds (pipeline/builds))
+    (builds (build/cache))
     (prepare (lambda [(session pipeline/History) (provider text/T)]
       (proof-edit session "(fn run [] i32/T 0)" gate extension provider)))
-    (build (lambda [(provider text/T)] (pipeline/build-module builds (get (prepare (pipeline/history) provider) graph))))]
+    (build (lambda [(provider text/T)] (build/module builds (get (prepare (pipeline/history) provider) graph))))]
     (and
       (result/is-ok (pipeline/check (prepare history before)))
       (result/is-ok (build before))

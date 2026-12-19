@@ -1,3 +1,4 @@
+(import build)
 (import pipeline)
 (import rename :as edit)
 (import source)
@@ -13,10 +14,10 @@
 (import std/result)
 
 ; Holds one revision of the workspace and bounded caches shared by its branches.
-(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds pipeline/Builds)])
+(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds build/Cache)])
 
 ; Pairs the source loader with a syntax cache and separate baselines for editor queries and module builds.
-(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds pipeline/Builds)])
+(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds build/Cache)])
 
 (fn/private program [(entry text/T) (loader Workspace) (standard bool/T)] (result/T source/Program text/T)
   (result/map-error (source/load-entry entry (get loader read) standard
@@ -118,22 +119,22 @@
     (_ (if (= (array/length names) 0) (raise "expected at least one name") ()))
     (prepared (try/result (prepare entry loader standard (array/get names 0))))
     (input (get prepared graph))]
-    (pipeline/emit-entry input (get prepared index) (get input entry) names)))
+    (build/selected input (get prepared index) (get input entry) names)))
 
 ; Compiles a plain module with the exports declared in its source.
 (fn compile-module [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
-  (pipeline/build-module (get loader builds) (try/result (program entry loader standard))))
+  (build/module (get loader builds) (try/result (program entry loader standard))))
 
 ; Builds a WASI command without executing it or granting it host access.
 (fn build-command [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let prepared (try/result (prepare entry loader standard ""))
-    (pipeline/command (get prepared graph) (get prepared index))))
+    (build/command (get prepared graph) (get prepared index))))
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.
-(fn files [] Files (new Files (map/create) (source/cache) (pipeline/history) (pipeline/builds)))
+(fn files [] Files (new Files (map/create) (source/cache) (pipeline/history) (build/cache)))
 
 ; Supplies a file to the loader.
 ; Stores the source under its relative path.

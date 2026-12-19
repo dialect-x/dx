@@ -4162,9 +4162,6 @@
         (do (vector/push out body)
           (reachable plan out))))))
 
-; Binds a Wasm label to a dX function and its result convention.
-(struct Export [(label text/T) (target symbol/Definition) (native bool/T)])
-
 ; Canonical lifting requires a standalone function type even when the dX entry also serves as a typed callback.
 (fn/private component-slot [(plan Plan) (sig declaration/Function) (index i32/T) (results (array/T signature/Type))]
   (result/T binary/FunctionSlot signature/Error)
@@ -4244,12 +4241,6 @@
           (if component (component-slot plan sig index (get output args))
             (variant _ Ok (variant _ Local index))))))))
 
-; Retains the resolved declaration so export validation and lowering use the same target.
-(enum ExternalTarget (Global cell/T) (Table body/Table) (Tag body/Tag))
-
-; Associates a host label with a resolved global, table or exception tag.
-(struct External [(label text/T) (target ExternalTarget)])
-
 (fn/private module-state [(plan Plan) (item symbol/Definition)] State
   (let origin (new specialization/T item (array/literal signature/Type) (variant _ None))
     (initial-state plan origin (get item source) (inference/of-binders (array/literal reader/Form)) (vector/create) 0)))
@@ -4307,9 +4298,9 @@
     (variant _ Ok (variant _ Active slot (array/of-vector (get state out)) (get item bytes)))))
 
 ; Retain initializer dependencies before draining the function queue.
-(fn/private retain-externals [(plan Plan) (items (array/T External))]
+(fn/private retain-externals [(plan Plan) (items (array/T program/External))]
   (result/T (array/T binary/External) signature/Error)
-  (array/try-map items (lambda [(item External)] (result/T binary/External signature/Error)
+  (array/try-map items (lambda [(item program/External)] (result/T binary/External signature/Error)
     (let label (get item label)
       (variant _ Ok (match (get item target)
         ((Global cell) (new binary/External label (variant _ Global)
@@ -4344,15 +4335,15 @@
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 ; @param dependencies Supplies the same validated standard bodies used for this check.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
-  (exports (array/T Export)) (mode Mode :default (variant _ Selected))
-  (externals (array/T External) :default (array/literal _))
+  (exports (array/T program/Export)) (mode Mode :default (variant _ Selected))
+  (externals (array/T program/External) :default (array/literal _))
   (mapping (option/T line-map/T) :default (variant _ None))
   (dependencies (option/T program/Dependencies) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
   (lower-module entry index checked-graph exports mode externals mapping (array/literal _) dependencies))
 
 (fn/private lower-module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
-  (exports (array/T Export)) (mode Mode) (externals (array/T External)) (mapping (option/T line-map/T)) (first (array/T signature/Type))
+  (exports (array/T program/Export)) (mode Mode) (externals (array/T program/External)) (mapping (option/T line-map/T)) (first (array/T signature/Type))
   (dependencies (option/T program/Dependencies))]
   (result/T byte-array/T signature/Error)
   (let/* [

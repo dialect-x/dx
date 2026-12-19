@@ -68,7 +68,7 @@
         (array/filter all (lambda [test] (text/contains (get test label) filter))))))
     (compact (and table (>= (array/length tests) 32)))
     (bytes (try/result (emit/module (get input entry) index items
-      (array/map tests (lambda [test] (new emit/Export (get test name) (get test target) false)))
+      (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
       (variant _ Suite compact))))]
     (variant _ Ok (if compact
       (match (utf8/encode (listing tests))

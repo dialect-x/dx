@@ -1,5 +1,7 @@
 (import adapter)
 (import line-map)
+(import build)
+(import evaluation)
 (import pipeline)
 (import position)
 (import source)
@@ -131,7 +133,7 @@
         ((Ok sections) (list/any sections (lambda [item] (= (get item id) 6))))
         (_ (trap)))))]
     (and
-      (match (pipeline/plain-module graph index) ((Ok bytes) (has-global bytes)) (_ false))
+      (match (build/plain graph index) ((Ok bytes) (has-global bytes)) (_ false))
       (array/all (array/literal bool/T false true) (lambda [table]
         (match (suite/compile graph index :table table)
           ((Ok bytes) (! (has-global bytes)))
@@ -155,7 +157,7 @@
     (graph (get prepared graph))
     (index (get prepared index))]
     (and
-      (match (pipeline/plain-module graph index) ((Ok bytes) (= (data-count bytes) count)) (_ false))
+      (match (build/plain graph index) ((Ok bytes) (= (data-count bytes) count)) (_ false))
       (match (suite/compile graph index) ((Ok bytes) (= (data-count bytes) segments)) (_ false)))))
 
 (test "only large test pools combine single-use text literals into one data segment"
@@ -352,7 +354,7 @@
 (test "adapter details reuse the checked snapshot after invalid coordinates"
   (let/* [
     (loader (new adapter/Workspace (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)"))
-      (source/cache) (pipeline/history) (pipeline/builds)))
+      (source/cache) (pipeline/history) (build/cache)))
     (input (adapter/open "sample.dx" loader false))
     (prepared (match input ((Ok value) value) (_ (trap))))
     (hits (adapter/selector-details input "(atom x)"))
@@ -1226,8 +1228,8 @@
     (and
       (match (pipeline/query prepared 1 18 false) ((Ok "i32/T") true) (_ false))
       (match (pipeline/check prepared) ((Err message) (text/= message expected)) (_ false))
-      (match (pipeline/plain-module graph index) ((Err message) (text/= message expected)) (_ false))
-      (match (pipeline/command graph index) ((Err message) (text/= message expected)) (_ false)))))
+      (match (build/plain graph index) ((Err message) (text/= message expected)) (_ false))
+      (match (build/command graph index) ((Err message) (text/= message expected)) (_ false)))))
 
 (test "a partial export result identifies the nested hole before native layout validation"
   (let check (lambda [(op text/T)]
@@ -1297,8 +1299,8 @@
       (and
         (match (pipeline/query prepared 2 5 false) ((Ok "(-> unit/T)") true) (_ false))
         (match (pipeline/check prepared) ((Err msg) (text/= msg expected)) (_ false))
-        (match (pipeline/plain-module input index) ((Err msg) (text/= msg expected)) (_ false))
-        (match (pipeline/command input index) ((Err msg) (text/= msg expected)) (_ false)))))
+        (match (build/plain input index) ((Err msg) (text/= msg expected)) (_ false))
+        (match (build/command input index) ((Err msg) (text/= msg expected)) (_ false)))))
     (and
       (reject "(export \"gone\" missing)" "16: unknown function missing")
       (reject "(export \"oops\")" "1: invalid export")
@@ -1395,14 +1397,14 @@
   (let/* [
     (input (get prepared graph))
     (index (get prepared index))
-    (compiled (if command (pipeline/command input index) (pipeline/plain-module input index)))]
+    (compiled (if command (build/command input index) (build/plain input index)))]
     (match compiled ((Ok bytes) bytes) (_ (trap)))))
 
 (test "component lifts use a standalone signature while ordinary exports retain their callback marker"
   (let/* [
     (prepared (editor (text/format "(fn/private signal [(b bool/T)] unit/T ())\n"
       "(export/values \"signal\" signal) (export/values \"notify\" signal)")))
-    (core (match (pipeline/plain-module (get prepared graph) (get prepared index) :component true)
+    (core (match (build/plain (get prepared graph) (get prepared index) :component true)
       ((Ok bytes) bytes) (_ (trap))))]
     (and
       (match (wasm/type-section (output prepared false))
@@ -1422,7 +1424,7 @@
   (let/* [
     (rejects (lambda [(code text/T) (expected text/T)]
       (let p (editor code)
-        (match (pipeline/command (get p graph) (get p index))
+        (match (build/command (get p graph) (get p index))
           ((Err message) (text/= message expected))
           (_ false)))))
     (shape "a command requires (fn main [] unit/T ...) as its entry point")]
@@ -1440,8 +1442,8 @@
     (graph (get p graph))
     (index (get p index))]
     (and
-      (match (pipeline/plain-module graph index) ((Ok _) true) (_ false))
-      (match (pipeline/command graph index)
+      (match (build/plain graph index) ((Ok _) true) (_ false))
+      (match (build/command graph index)
         ((Err "sample.dx:1:31: command entry 'main' cannot also be the start function") true)
         (_ false)))))
 
@@ -1495,7 +1497,7 @@
       "(import/fn live \"sample\" \"read\" [] unit/T)\n"
       "(fn main [] unit/T (do (if false (dead) ()) (live) (live)))")))
     (hosts ((vector/create text/T)))]
-    (match (pipeline/command (get prepared graph) (get prepared index) :hosts hosts)
+    (match (build/command (get prepared graph) (get prepared index) :hosts hosts)
       ((Ok bytes)
         (and (equal/same bytes (output prepared true))
           (match (array/of-vector hosts) ((:array "sample") true) (_ false))
@@ -1680,7 +1682,7 @@
       "    n))\n"
       "(export \"run\" run) (fn main [] unit/T ())")))
     (table (line-map/create))
-    (compiled (pipeline/command (get input graph) (get input index) (variant _ Some table)))
+    (compiled (build/command (get input graph) (get input index) (variant _ Some table)))
     (positions (line-map/json table))]
     (and (result/is-ok compiled)
       (text/contains positions "[0,0,\"sample.dx\",1,2]")
@@ -2002,22 +2004,22 @@
         ("std/local.dx" (variant _ Ok "(import neighbor) (fn answer [] i32/T 0)"))
         (_ (trap)))))
     (imports (lambda [(name text/T)]
-      (variant (option/T pipeline/EvaluationImports) Some
-        (new pipeline/EvaluationImports (array/literal _ name) load (pipeline/evaluation-cache)))))
+      (variant (option/T evaluation/Imports) Some
+        (new evaluation/Imports (array/literal _ name) load (evaluation/cache)))))
     (demo (imports "std/demo"))]
     (and
-      (match (pipeline/evaluate "(demo/answer)" :imports demo)
+      (match (evaluation/evaluate "(demo/answer)" :imports demo)
         ((Ok (Compiled "i32/T" (Leaf "i32/T") {strings false})) true)
         (_ false))
-      (match (pipeline/evaluate "(+ 1\n false)" :imports demo :type-only true)
+      (match (evaluation/evaluate "(+ 1\n false)" :imports demo :type-only true)
         ((Err "<eval>:2:2: argument 2 of '+' expects i32/T, got bool/T") true)
         (_ false))
-      (match (pipeline/evaluate "1" :imports (imports "std/local"))
+      (match (evaluation/evaluate "1" :imports (imports "std/local"))
         ((Err reason) (text/contains reason "only standard library imports are available"))
         (_ false))
       (array/all (array/literal _ "neighbor" "std/" "std/../x" "std/a/b" "std/x) (import y")
         (lambda [name]
-          (match (pipeline/evaluate "1" :imports (imports name))
+          (match (evaluation/evaluate "1" :imports (imports name))
             ((Err "expected a standard library namespace such as std/path") true)
             (_ false)))))))
 
@@ -2034,11 +2036,11 @@
             (array/set reads 0 (+ 1 (array/get reads 0)))
             (variant _ Ok (array/get leaf 0))))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
-    (query (lambda [expression] (pipeline/evaluate expression :imports imports :type-only true)))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
+    (query (lambda [expression] (evaluation/evaluate expression :imports imports :type-only true)))]
     (and
-      (match (pipeline/evaluate "(demo/read)" :imports imports)
+      (match (evaluation/evaluate "(demo/read)" :imports imports)
         ((Ok (Compiled "text/T" (Leaf "text/T") {strings true})) true)
         (_ false))
       (= (array/get reads 0) 1)
@@ -2062,9 +2064,9 @@
           "(fn make [] (T i32/T) (new (T i32/T) 9))\n"
           "(fn broken [] i32/T false)")))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/vector") load (pipeline/evaluation-cache))))
-    (query (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/vector") load (evaluation/cache))))
+    (query (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
       (match (query "(vector/make)")
         ((Err "<eval>:1:1: unbound name 'vector/length'") true)
@@ -2072,7 +2074,7 @@
       (match (query "(vector/broken)")
         ((Err "std/vector.dx:3:21: function result expects i32/T, got bool/T") true)
         (_ false))
-      (match (pipeline/evaluate "(vector/make)" :imports imports :type-only true)
+      (match (evaluation/evaluate "(vector/make)" :imports imports :type-only true)
         ((Ok (Typed "(vector/T i32/T)")) true)
         (_ false)))))
 
@@ -2094,9 +2096,9 @@
             "(import/fn poll \"host\" \"poll\" [] text/T) "
             "(fn/private show [(x T)] text/T " (array/get display 0) ") (impl text/Display T (display show))")))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/lookalike") load (pipeline/evaluation-cache))))
-    (query (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo" "std/lookalike") load (evaluation/cache))))
+    (query (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
       (match (query "(demo/read)")
         ((Ok (Compiled "std/duration/T" (Leaf "text/T") {strings true})) true)
@@ -2106,7 +2108,7 @@
         (_ false))
       (do
         (array/set display 0 "(poll)")
-        (match (pipeline/evaluate "(demo/read)" :imports imports :type-only true)
+        (match (evaluation/evaluate "(demo/read)" :imports imports :type-only true)
           ((Ok (Typed "std/duration/T")) true)
           (_ false)))
       (match (query "(array/literal _ (demo/read))")
@@ -2130,23 +2132,23 @@
         ("std/option.dx" (variant _ Ok "(enum (T A) (Some A) (None))"))
         ("std/lookalike.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/lookalike") load (pipeline/evaluation-cache))))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo" "std/lookalike") load (evaluation/cache))))]
     (and
-      (match (pipeline/evaluate "(demo/get)" :imports imports)
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
         ((Ok (Compiled "(std/option/T i32/T)"
           (Enum 0 (:array {name "Some" items (:array (Leaf "i32/T"))} {name "None" items (:array)})) _)) true)
         (_ false))
-      (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
+      (match (evaluation/evaluate "(array/literal _ (demo/get))" :imports imports)
         ((Ok (Compiled "(array/T (std/option/T i32/T))"
           (Sequence "array" 0 (Enum 1 (:array {name "Some" items (:array (Leaf "i32/T"))} {name "None" items (:array)}))) _)) true)
         (_ false))
-      (match (pipeline/evaluate "(demo/root)" :imports imports)
+      (match (evaluation/evaluate "(demo/root)" :imports imports)
         ((Ok (Compiled _ (Enum 0 (:array
           {name "Some" items (:array (Record 1 (:array {name "next" shape (Ancestor 0)})))}
           {name "None" items (:array)})) _)) true)
         (_ false))
-      (match (pipeline/evaluate "(variant (lookalike/T i32/T) None)" :imports imports)
+      (match (evaluation/evaluate "(variant (lookalike/T i32/T) None)" :imports imports)
         ((Ok (Compiled _ (Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf "i32/T"))})) _)) true)
         (_ false)))))
 
@@ -2168,9 +2170,9 @@
           "(fn (size A) [(a (T A))] i32/T 0) "
           "(fn (preview A) [(a (T A)) (n i32/T)] (array/T A) (array/literal A))")))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
-    (match (pipeline/evaluate "(demo/get)" :imports imports)
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
+    (match (evaluation/evaluate "(demo/get)" :imports imports)
       ((Ok (Compiled "(std/map/T text/T (std/set/T i32/T))"
         (Indexed "map" 0 (:array (Leaf "text/T") (Indexed "set" 1 (:array (Leaf "i32/T"))))) _)) true)
       (_ false))))
@@ -2190,9 +2192,9 @@
           "(fn (size K V) [(a (T K V))] i32/T 0) "
           "(fn (maybe-at K V) [(a (T K V)) (i i32/T)] (option/T (Entry K V)) (variant _ None))")))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
-    (match (pipeline/evaluate "(demo/get)" :imports imports)
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
+    (match (evaluation/evaluate "(demo/get)" :imports imports)
       ((Ok (Compiled "(std/rb-tree/T i32/T bool/T)" (Indexed "rb-tree" 0 (:array (Leaf "i32/T") (Leaf "bool/T"))) _)) true)
       (_ false))))
 
@@ -2208,13 +2210,13 @@
           "(fn (maybe-get A) [(v (T A)) (i i32/T)] (option/T A) (variant _ Some (get v item)))")))
         ("std/other.dx" (variant _ Ok "(struct (T A) [(item A)])"))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/other") load (pipeline/evaluation-cache))))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo" "std/other") load (evaluation/cache))))]
     (and
-      (match (pipeline/evaluate "(demo/get)" :imports imports)
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
         ((Ok (Compiled "(std/vector/T i32/T)" (Sequence "vector" 0 (Leaf "i32/T")) _)) true)
         (_ false))
-      (match (pipeline/evaluate "(new (other/T i32/T) 1)" :imports imports)
+      (match (evaluation/evaluate "(new (other/T i32/T) 1)" :imports imports)
         ((Ok (Compiled _ (Record 0 (:array {name "item" shape (Leaf "i32/T")})) _)) true)
         (_ false)))))
 
@@ -2229,13 +2231,13 @@
           "(fn (one A) [(v A)] (T A) (new T v)) (fn (size A) [(v (T A))] i32/T 1) "
           "(fn (maybe-at A) [(v (T A)) (i i32/T)] (option/T A) (variant _ Some (get v item)))")))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
     (and
-      (match (pipeline/evaluate "(demo/get)" :imports imports)
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
         ((Ok (Compiled "(std/bag/T i32/T)" (Sequence "bag" 0 (Leaf "i32/T")) _)) true)
         (_ false))
-      (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
+      (match (evaluation/evaluate "(array/literal _ (demo/get))" :imports imports)
         ((Ok (Compiled _ (Sequence "array" 0 (Sequence "bag" 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
@@ -2253,9 +2255,9 @@
           "(fn (one A K) [(x A) (k K)] (T A K) (new T x k)) (fn (size A K) [(s (T A K))] i32/T 1) "
           "(fn (maybe-at A K) [(s (T A K)) (i i32/T)] (option/T A) (variant _ Some (get s value)))")))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
-    (match (pipeline/evaluate "(demo/get)" :imports imports)
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
+    (match (evaluation/evaluate "(demo/get)" :imports imports)
       ((Ok (Compiled "(std/sorted-array/T i32/T (array/T std/key/T))" (Sequence "sorted-array" 0 (Leaf "i32/T")) _)) true)
       (_ false))))
 
@@ -2266,16 +2268,16 @@
         ("std/demo.dx" (variant _ Ok "(import std/list) (fn get [] (list/T i32/T) (variant _ Empty))"))
         ((:or "std/list.dx" "std/other.dx") (variant _ Ok "(enum (T A) (Empty) (Link A (T A)))"))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/other") load (pipeline/evaluation-cache))))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo" "std/other") load (evaluation/cache))))]
     (and
-      (match (pipeline/evaluate "(demo/get)" :imports imports)
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
         ((Ok (Compiled "(std/list/T i32/T)" (Linked 0 (Leaf "i32/T")) _)) true)
         (_ false))
-      (match (pipeline/evaluate "(variant (other/T i32/T) Empty)" :imports imports)
+      (match (evaluation/evaluate "(variant (other/T i32/T) Empty)" :imports imports)
         ((Ok (Compiled _ (Enum 0 (:array _ {name "Link" items (:array (Leaf "i32/T") (Ancestor 0))})) _)) true)
         (_ false))
-      (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
+      (match (evaluation/evaluate "(array/literal _ (demo/get))" :imports imports)
         ((Ok (Compiled _ (Sequence "array" 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
@@ -2290,9 +2292,9 @@
           "(fn nested [] (box/T (box/T i32/T)) (new box/T (new box/T 42)))")))
         ("std/box.dx" (variant _ Ok "(struct (T A) [(mut value A)])"))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
-    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
+    (run (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
       (match (run "(demo/nested)")
         ((Ok (Compiled _ (Record 0 (:array {name "value" shape (Record 1 (:array {shape (Leaf "i32/T")}))})) _)) true)
@@ -2308,11 +2310,11 @@
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (variant _ Ok "(struct (Box A) [(value A)])")))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
     (input (text/format (text/join (array/repeat "(array/literal _ " 16) "")
       "(new demo/Box (lambda [(n i32/T)] n))" (text/join (array/repeat ")" 16) "")))]
-    (match (pipeline/evaluate input :imports imports)
+    (match (evaluation/evaluate input :imports imports)
       ((Err message) (text/starts-with message "cannot display evaluation result"))
       (_ false))))
 
@@ -2322,9 +2324,9 @@
       (match file
         ((:or "std/pair.dx" "std/other.dx") (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/pair" "std/other") load (pipeline/evaluation-cache))))
-    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/pair" "std/other") load (evaluation/cache))))
+    (run (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
       (match (run "(new pair/T (array/literal _ 1) (array/literal _ true))")
         ((Ok (Compiled _ (Pair 0 (Sequence "array" 1 (Leaf "i32/T")) (Sequence "array" 2 (Leaf "bool/T"))) _)) true)
@@ -2343,9 +2345,9 @@
         "(enum/opaque Hidden (Secret i32/T)) (fn hidden [] Hidden (variant _ Secret 1)) "
         "(enum (Choice A) (Empty) (Two A A)) (enum Only (Single i32/T)) "
         "(enum Tree (End) (Branch Tree Tree))"))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))
-    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
+    (run (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
       (match (run "(variant (demo/Choice (array/T i32/T)) Empty)")
         ((Ok (Compiled _ (Enum 0 (:array {name "Empty" items (:array)}
@@ -2370,9 +2372,9 @@
       (match file
         ((:or "std/result.dx" "std/other.dx") (variant _ Ok "(enum (T A E) (Ok A) (Err E))"))
         (_ (trap)))))
-    (imports (variant (option/T pipeline/EvaluationImports) Some
-      (new pipeline/EvaluationImports (array/literal _ "std/result" "std/other") load (pipeline/evaluation-cache))))
-    (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/result" "std/other") load (evaluation/cache))))
+    (run (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
       (match (run "(variant (result/T (array/T text/T) byte-array/T) Err (byte-array/literal))")
         ((Ok (Compiled _ (Enum 0 (:array
@@ -2391,66 +2393,66 @@
 
 (test "single type queries preserve incomplete input and escaped text"
   (and
-    (match (pipeline/expression-type " ; comment")
+    (match (evaluation/type " ; comment")
       ((Err "expected one expression") true)
       (_ false))
-    (match (pipeline/expression-type "\n(")
+    (match (evaluation/type "\n(")
       ((Err "<eval>:2:1: unclosed delimiter, expected )") true)
       (_ false))
-    (match (pipeline/expression-type "(let x \"\\\"%s\"\n (lambda [] x))")
+    (match (evaluation/type "(let x \"\\\"%s\"\n (lambda [] x))")
       ((Ok "(-> text/T)") true)
       (_ false))))
 
 (test "expression type queries check the body without requiring a displayable result"
   (and
-    (match (pipeline/evaluate "(let x 1 (lambda [(y i32/T)] (+ x y)))" :type-only true)
+    (match (evaluation/evaluate "(let x 1 (lambda [(y i32/T)] (+ x y)))" :type-only true)
       ((Ok (Typed "(-> i32/T i32/T)")) true)
       (_ false))
-    (match (pipeline/evaluate "(array/literal _ (lambda [(x i32/T)] x))" :type-only true)
+    (match (evaluation/evaluate "(array/literal _ (lambda [(x i32/T)] x))" :type-only true)
       ((Ok (Typed "(array/T (-> i32/T i32/T))")) true)
       (_ false))
-    (match (pipeline/evaluate "(i32// 1 0)" :type-only true)
+    (match (evaluation/evaluate "(i32// 1 0)" :type-only true)
       ((Ok (Typed "i32/T")) true)
       (_ false))
-    (match (pipeline/evaluate "(lambda [(x i32/T)] i32/T false)" :type-only true)
+    (match (evaluation/evaluate "(lambda [(x i32/T)] i32/T false)" :type-only true)
       ((Err "<eval>:1:27: lambda result expects i32/T, got bool/T") true)
       (_ false))))
 
 (test "packed evaluation results add one accessor level and preserve their storage type"
   (and
-    (match (pipeline/evaluate "(byte-array/literal 0 128 255)")
+    (match (evaluation/evaluate "(byte-array/literal 0 128 255)")
       ((Ok (Compiled "byte-array/T" (Sequence "array" 0 (Leaf "byte-array/T")) _)) true)
       (_ false))
-    (match (pipeline/evaluate "(array/repeat (immutable-u16-array/literal 65535) 2)")
+    (match (evaluation/evaluate "(array/repeat (immutable-u16-array/literal 65535) 2)")
       ((Ok (Compiled "(array/T immutable-u16-array/T)" (Sequence "array" 0 (Sequence "array" 1 (Leaf "immutable-u16-array/T"))) _)) true)
       (_ false))))
 
 (test "nullable evaluation preserves the type and counts only actual array layers"
   (and
-    (match (pipeline/evaluate "(i31/from-i32 -1)")
+    (match (evaluation/evaluate "(i31/from-i32 -1)")
       ((Ok (Compiled "i31/T" (Leaf "i31/T") _)) true)
       (_ false))
-    (match (pipeline/evaluate "(ref/null i31/T)")
+    (match (evaluation/evaluate "(ref/null i31/T)")
       ((Ok (Compiled "(Nullable i31/T)" (Leaf "i31/T") _)) true)
       (_ false))
-    (match (pipeline/evaluate "(ref/null (array/T (Nullable i31/T)))")
+    (match (evaluation/evaluate "(ref/null (array/T (Nullable i31/T)))")
       ((Ok (Compiled "(Nullable (array/T (Nullable i31/T)))" (Sequence "array" 0 (Leaf "i31/T")) _)) true)
       (_ false))
-    (match (pipeline/evaluate "(ref/null (array/T eq/T))")
+    (match (evaluation/evaluate "(ref/null (array/T eq/T))")
       ((Err "cannot display evaluation result of type (Nullable (array/T eq/T))") true)
       (_ false))))
 
 (test "SIMD evaluation preserves the result type and exposes only packed bytes at the leaf"
   (and
-    (match (pipeline/evaluate "(i32x4/splat 42)")
+    (match (evaluation/evaluate "(i32x4/splat 42)")
       ((Ok (Compiled "v128/T" (Sequence "array" 0 (Leaf "byte-array/T")) _)) true)
       (_ false))
-    (match (pipeline/evaluate "(immutable-array/repeat (i8x16/splat -1) 2)")
+    (match (evaluation/evaluate "(immutable-array/repeat (i8x16/splat -1) 2)")
       ((Ok (Compiled "(immutable-array/T v128/T)" (Sequence "array" 0 (Sequence "array" 1 (Leaf "byte-array/T"))) _)) true)
       (_ false))))
 
 (test "evaluation stops before following a required recursive element forever"
-  (match (pipeline/evaluate "(recursive-array/literal/required)")
+  (match (evaluation/evaluate "(recursive-array/literal/required)")
     ((Err "cannot display evaluation result of type recursive-array/Required") true)
     (_ false)))
 
@@ -3137,7 +3139,7 @@
       (match (pipeline/query prepared 3 28 true) ((Ok "sample.dx:1:21") true) (_ false))
       (match (pipeline/query prepared 3 39 true) ((Ok "sample.dx:1:21") true) (_ false))
       (same-output prepared (program "42"))
-      (match (pipeline/command (get bad graph) (get bad index))
+      (match (build/command (get bad graph) (get bad index))
         ((Err "sample.dx:3:20: field 'ok' of record 'Entry' expects bool/T, got i32/T") true)
         (_ false)))))
 
@@ -3295,7 +3297,7 @@
       (expected (text/format "sample.dx:" error))]
       (and
         (match (pipeline/check prepared) ((Err message) (text/= message expected)) (_ false))
-        (match (pipeline/command (get prepared graph) (get prepared index))
+        (match (build/command (get prepared graph) (get prepared index))
           ((Err message) (text/= message expected)) (_ false)))))
     (and
       (rejects "(global dead i32/T (global/get missing))" "1:32: unknown global missing")
@@ -3426,8 +3428,8 @@
     (and
       (match (pipeline/check (client entry valid)) ((Ok _) true) (_ false))
       (match (pipeline/check prepared) ((Err message) (text/= message expected)) (_ false))
-      (match (pipeline/plain-module input index) ((Err message) (text/= message expected)) (_ false))
-      (match (pipeline/command input index) ((Err message) (text/= message expected)) (_ false)))))
+      (match (build/plain input index) ((Err message) (text/= message expected)) (_ false))
+      (match (build/command input index) ((Err message) (text/= message expected)) (_ false)))))
 
 (test "only entry functions are implicit exports and explicit mode can reexport dependencies"
   (let/* [

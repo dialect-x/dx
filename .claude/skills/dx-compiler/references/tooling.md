@@ -141,7 +141,7 @@ For repeated calls, compare [compiler snapshots](../../../../bench/README.md#rep
 
 ## Evaluator results
 
-Trace `pipeline/evaluate` through the compiler session in `compiler/lookup.dx` and the [display runtime](../../../../tools/eval-runtime.mjs).
+Trace [`evaluation/evaluate`](../../../../compiler/evaluation.dx) through the compiler session in `compiler/lookup.dx` and the [display runtime](../../../../tools/eval-runtime.mjs).
 The session accepts `eval [--type] [--import std/path,std/option] JSON_STRING`.
 For a single `eval --type EXPR`, the launcher can call `eval-type -- EXPR [std/NAME ...]` directly.
 Keep the expression in one literal argument and use the same 32 MiB initial heap and standard loader as the session.

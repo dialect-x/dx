@@ -154,6 +154,15 @@
 ; Records host declarations in source order across all five index spaces.
 (enum Import (Host declaration/Function) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
+; Binds a Wasm label to a dX function and its result convention.
+(struct Export [(label text/T) (target symbol/Definition) (native bool/T)])
+
+; Retains the resolved declaration so export validation and lowering use the same target.
+(enum ExternalTarget (Global cell/T) (Table body/Table) (Tag body/Tag))
+
+; Associates a host label with a resolved global, table or exception tag.
+(struct External [(label text/T) (target ExternalTarget)])
+
 ; Marks a constant initializer whose descriptor operand can trap during instantiation.
 (enum Initializer (Global cell/T) (Table body/Table) (Passive body/Passive))
 
