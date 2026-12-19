@@ -222,3 +222,52 @@
       (text/= (symbol/alias-hint table "" (variant _ Global) "item/value") ". Did you mean 'b/value'?")
       (text/= (symbol/alias-hint table "client" (variant _ Global) "item/value") "")
       (text/= (symbol/alias-hint table "client" (variant _ Global) "right/item/value") ". Did you mean 'other/value'?"))))
+
+(test "same-offset traits keep separate receivers and refresh a shared implementation scope"
+  (let/* [
+    (cache (source/cache))
+    (entry "(import left :as l) (import right :as r) (impl l/Read r/Box) (impl r/Read l/Box) (impl l/Read l/Box)")
+    (shared "(trait Read (read [Self] i32/T)) ")
+    (left (text/format shared "(struct Box [])"))
+    (load (lambda [(right text/T) (previous (option/T symbol/T))]
+      (match (source/load-entry "main.dx" (lambda [path]
+        (match path
+          ("main.dx" (variant _ Ok entry))
+          ("left.dx" (variant _ Ok left))
+          ("right.dx" (variant _ Ok (text/format shared right)))
+          (_ (trap))))
+        false (variant _ None) (variant _ None) :reuse (variant _ Some cache))
+        ((Ok graph)
+          (match (collect graph previous)
+            ((Ok table) table)
+            (_ (trap))))
+        (_ (trap)))))
+    (old (load "(struct Box [])" (variant _ None)))
+    (current (load "(struct Box [(value i32/T)])" (variant _ Some old)))
+    (hidden (load "(struct/private Box [])" (variant _ Some current)))
+    (trait (lambda [(table symbol/T) (scope text/T)]
+      (match (symbol/lookup table scope (variant _ Trait) "Read") ((Ok item) item) (_ (trap)))))
+    (box (lambda [(table symbol/T) (scope text/T)]
+      (match (symbol/lookup table scope (variant _ Type) "Box") ((Ok item) item) (_ (trap)))))
+    (targets (lambda [(table symbol/T) (item symbol/Definition)]
+      (symbol/implementations table item (lambda [impl]
+        (variant (option/T (option/T symbol/Definition)) Some (get impl target))))))
+    (left-trait (trait old "left"))
+    (right-trait (trait current "right"))
+    (left-box (box current "left"))]
+    (and (= (get (get left-trait token) start) (get (get right-trait token) start))
+      (ref/same left-trait (trait current "left"))
+      (! (ref/same (box old "right") (box current "right")))
+      (match (targets old left-trait)
+        ((:array (Some a) (Some b)) (and (ref/same a (box old "right")) (ref/same b left-box)))
+        (_ false))
+      (match (targets current left-trait)
+        ((:array (Some a) (Some b)) (and (ref/same a (box current "right")) (ref/same b left-box)))
+        (_ false))
+      (match (targets hidden left-trait)
+        ((:array (None) (Some b)) (ref/same b left-box))
+        (_ false))
+      (= 0 (array/length (targets current (trait old "right"))))
+      (match (targets current right-trait)
+        ((:array (Some b)) (ref/same b left-box))
+        (_ false)))))

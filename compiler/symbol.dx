@@ -28,8 +28,9 @@
 (struct/private Scope [(unit source/Unit) (aliases (map/T text/T text/T))
   (prefixes (map/T text/T text/T)) (definitions (map/T Key (Nullable Definition))) (mut summary (option/T Summary))])
 ; Indexes a trait implementation.
-; Keeps the resolved trait with the receiver form and its namespace.
-(struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
+; Keeps the resolved trait and any bare receiver declaration from this program.
+(struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form)
+  (form reader/Form) (target (option/T Definition))])
 ; Tracks one source position during resolution before specialization can erase a reference.
 (struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T) (mut binder i32/T)
   (mut helper (option/T (pair/T Definition signature/Type)))])
@@ -50,7 +51,7 @@
 
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
-(struct/opaque T [(root text/T) (scopes (map/T text/T (Nullable Scope))) (instances (vector/T Implementation))
+(struct/opaque T [(root text/T) (scopes (map/T text/T (Nullable Scope))) (instances (map/T i32/T (vector/T Implementation)))
   (resolver signature/Resolver) (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
   (direct (option/T Direct)) (mut checked-storage bool/T)
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey CheckedMembers))
@@ -484,13 +485,23 @@
       (if (get summary checked-storage) (set index checked-storage true) ())
       (get summary implementations))))
 
+; Resolves a bare receiver in its implementation namespace for the current program.
+; A shared implementation form can refer to a newly loaded receiver declaration.
+; Structured receivers and aliases still require the full type checker.
+(fn implementation [(index T) (file source/Source) (owner text/T) (trait Definition)
+  (receiver reader/Form) (form reader/Form)] Implementation
+  (let target (match (get receiver value)
+    ((Symbol name) (option/of-result (lookup index owner (variant _ Type) name)))
+    (_ (variant _ None)))
+    (new Implementation file owner trait receiver form target)))
+
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
 ; @param resolve-item Resolves a concrete associated type using this index and its active projection stack.
 ; @param previous Supplies declaration identities for units shared by reference under the same entry.
 (fn collect [(program source/Program) (resolve-item signature/Resolver)
   (previous (option/T T) :default (variant _ None))] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) resolve-item (array/literal reader/Form)
+  (let index (new T (get program entry) (map/create) (map/create) resolve-item (array/literal reader/Form)
     (variant _ None) (array/literal Cursor) (variant _ None) false (map/create) (map/create) (map/create) (map/create) (map/create) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit]
@@ -514,7 +525,9 @@
             (match (get form value)
               ((Group 40 (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest))
                 (match (lookup index owner (variant _ Trait) name)
-                  ((Ok item) (vector/push (get index instances) (new Implementation (get unit source) owner item receiver form)))
+                  ((Ok item)
+                    (map/push (get index instances) (get (get item token) start)
+                      (implementation index (get unit source) owner item receiver form)))
                   (_ ())))
               (_ (if (and (! (get index checked-storage)) (storage-declaration form))
                 (set index checked-storage true) ()))))))))
@@ -522,14 +535,18 @@
 
 ; Resolves a trait for a concrete receiver.
 ; Collects successful matches and their inferred arguments in declaration order.
+; The token offset narrows the search, but traits from different files can share that offset.
 (fn (implementations A) [(index T) (trait Definition) (resolve (-> Implementation (option/T A)))] (array/T A)
-  (let out ((vector/create A))
-    (do (vector/fold (get index instances) () (lambda [_ entry]
-      (if (ref/same trait (get entry trait))
-        (match (apply resolve entry)
-          ((Some value) (vector/push out value))
-          (_ ())) ())))
-      (array/of-vector out))))
+  (match (map/get (get index instances) (get (get trait token) start))
+    ((None) (array/literal A))
+    ((Some group)
+      (let out ((vector/create A))
+        (do (vector/fold group () (lambda [_ entry]
+          (if (ref/same trait (get entry trait))
+            (match (apply resolve entry)
+              ((Some value) (vector/push out value))
+              (_ ())) ())))
+          (array/of-vector out))))))
 
 (fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)
   (match (map/get-or (get scope definitions) (new Key kind name) (ref/null Definition))

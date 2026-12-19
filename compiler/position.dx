@@ -529,7 +529,7 @@
         (_ (follow q head (variant _ Trait)))
         (item (match (symbol/lookup (get q index) (get q owner) (variant _ Trait) name)
           ((Ok item) item) (_ (return (variant _ Ok ())))))
-        (impl (new symbol/Implementation (get q source) (get q owner) item receiver form))
+        (impl (symbol/implementation (get q index) (get q source) (get q owner) item receiver form))
         (members (try/result (trait/implementation-members (get q index) impl)))]
         (array/try-for-each parts (lambda [part]
           (if (ref/same part receiver) (variant _ Ok ()) (member q item members part true))))))

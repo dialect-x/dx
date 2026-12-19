@@ -92,13 +92,13 @@
         (match (get type head)
           ((Builtin) :when (text/= name (get type name))
             (variant _ Some (new Candidate impl (get type args))))
-          (_ (match (symbol/lookup index (get impl owner) (variant _ Type) name)
+          (_ (match (get impl target)
             ; A closed alias selects one concrete receiver.
             ; A named callback or continuation fixes its own slots and declaration identity.
-            ((Ok {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"
+            ((Some {form {value (Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"
               "fn/type" "fn/type/private" "cont/type" "cont/type/private"))} :rest))}})
               (structured index impl type))
-            ((Ok target)
+            ((Some target)
               (match (get type head)
                 ((Named item) :when (ref/same target item) (variant _ Some (new Candidate impl (get type args))))
                 (_ (variant _ None))))
@@ -538,7 +538,7 @@
       (let/* [
         (trait (try/result (symbol/lookup index owner (variant _ Trait) name)
           :map-error (lambda [_] (signature/problem source token (symbol/unknown index owner (variant _ Trait) name)))))
-        (impl (new symbol/Implementation source owner trait receiver form))
+        (impl (symbol/implementation index source owner trait receiver form))
         (_ (try/result (check-overlap index trait checked-traits)))
         (_ (try/result (check-labels impl parts)))
         (members (try/result (implementation-members index impl)))

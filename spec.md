@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated trait lookups during compilation.
-Check receiver identity and declaration order when traits share a source offset and an imported type changes.
+Accept the four built-in recursive array types as data in callback effect rows.
+Check updates that create cycles and the difference between invoking and skipping a callback.
 
 ## Bootstrap details
+
+The [symbol index](compiler/symbol.dx) groups implementations by trait token offset and checks declaration identity before accepting a match.
+It resolves bare receiver names in each program, including when a previous revision shares the implementation’s syntax.
+[Symbol tests](compiler/symbol.test.dx) check ordering, matching offsets in different files and changes to the imported receiver.
 
 The [Wasm reader](std/wasm.dx) searches section lists directly and propagates integer decoding errors at the read site.
 [Recovery tests](tests/gc-recovery.mjs) rebuild a function index reader twice and check the offset of a truncated index.
