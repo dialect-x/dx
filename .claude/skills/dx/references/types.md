@@ -1504,6 +1504,10 @@ It subtracts the smallest label and routes gaps and outlying values to the wildc
 Labels can appear in any order and several alternatives can share a body.
 For example, `(match n ((:or 2 -2 1) 10) (0 20) (_ 30))` returns 30 for the gap at −1.
 
+A sequence of literals starting at zero can branch directly to surrounding blocks when every arm, including the wildcard, leaves with `()` or the same i32 constant.
+The table uses the existing block labels, so it can exceed the usual 256-entry limit without nesting a new block for each arm.
+The [block tests](../../../../tests/standalone/block.test.dx) check selector effects and outer and inner exits.
+
 A flat enum match can dispatch on the tag when at least three named arms bind or ignore their payloads.
 Only the selected arm reads its fields.
 Guards, nested payload tests and sparse labels keep ordered checks.

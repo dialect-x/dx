@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep large zero-based integer matches compact when each arm leaves a surrounding block with the same constant.
-Check selector evaluation, label depths and the default for indices outside the table across repeated Wasm recovery.
+Keep repeated Wasm recovery from adding boolean conversions to `select` and redundant zero writes to mutable locals.
+Preserve side effects, parameter values and resets inside branches and loops.
 
 ## Bootstrap details
+
+[Consecutive integer matches](.claude/skills/dx/references/types.md#match-dispatch) can branch straight to surrounding blocks with a shared constant.
+The [emission checks](tests/signatures.mjs) exercise every index of a 257-entry table, negative selectors and values above the last index.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers legacy `try` with ordered `catch` and `catch_all` handlers as ordinary dX exception handling.
 The [execution checks](tests/cli-recovery.mjs) cover block arguments, tag payloads and exceptions that escape a handler.
@@ -2086,7 +2089,9 @@ The self-hosted compiler emits WasmGC directly and reads the dX standard library
 [Array allocations](.claude/skills/dx/references/standard-library.md#arrays) can infer a written `_` from an expected element type in `new-default`, `from-data` and `from-elements`.
 The checker reports the type at the hole and checks that it supports the requested operation.
 [Dense matches](.claude/skills/dx/references/types.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
-The emitter limits tables to 256 entries with at least half the slots occupied.
+Tables that introduce one block per arm have at most 256 entries and at least half the slots occupied.
+A zero-based sequence of unguarded literals followed by a wildcard can branch to existing block labels when every arm leaves with the same i32 constant or with `()`.
+The emitter places the shared value below the selector and uses one table without an intermediate block for each arm.
 Guards, sparse integer labels and nested payload tests keep ordered matching.
 A run of at least twelve unguarded text literals can skip impossible UTF-16 lengths before checking equality in source order.
 The emitter checks one shared length directly or dispatches on the low three bits of different lengths.

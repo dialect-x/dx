@@ -39,6 +39,24 @@
 (fn/private mark [(trace Trace) (digit i32/T)] i32/T
   (do (set trace digits (+ (* 10 (get trace digits)) digit)) digit))
 
+(fn/private dispatch-exit [(trace Trace) (index i32/T)] i32/T
+  (block :outer i32/T
+    (+ 27 (block :inner i32/T
+      (match (do (mark trace 1) index)
+        (0 (leave :inner 15))
+        (1 (leave :outer 15))
+        (2 (leave :inner 15))
+        (_ (leave :outer 15)))))))
+
+(test "consecutive exits evaluate the selector once and use the original block labels"
+  (let trace (new Trace 0)
+    (and (= (dispatch-exit trace 0) 42)
+      (= (dispatch-exit trace 1) 15)
+      (= (dispatch-exit trace 2) 42)
+      (= (dispatch-exit trace -1) 15)
+      (= (dispatch-exit trace 3) 15)
+      (= (get trace digits) 11111))))
+
 (test "select evaluates both candidates before its condition"
   (let trace (new Trace 0)
     (and (= (select (mark trace 1) (mark trace 2) (= (mark trace 3) 3)) 1)

@@ -221,7 +221,8 @@ A function can inline a private initializer and skip the chain validation needed
 
 For changes to recovered GC types, start with `tests/run-wasm.sh gc-recovery` and run `tests/run-wasm.sh wasm-interface` at integration.
 The latter includes GC, callback, atomic and SIMD recovery.
-After changing a public reader error enum, search for an existing variant in `tests/` and `tools/` to find exhaustive matches in embedded dX fixtures.
+After changing a public reader enum, search for an existing variant in `tests/` and `tools/` to find exhaustive matches in embedded dX fixtures.
+For a new `wasm/Instruction`, update the [instruction reporter](../../../../tests/wasm-sections.mjs) and run `tests/run-wasm.sh wasm-bodies` with a positive decode case.
 For `wasm/ExpressionError`, run both `wasm-bodies` and `wasm-interface` because each compiles its own reader client.
 The focused runner shares the recovery fixture and skips duplicate groups when both are requested.
 When adding support for a formerly rejected layout, check [CLI fixtures](../../../../tests/cli-recovery.mjs) and [raw byte fixtures](../../../../tests/wasm-sections.mjs) for the old rejection.

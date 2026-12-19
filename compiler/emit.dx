@@ -1327,11 +1327,15 @@
               (_ (variant _ Ok ()))))))))
     (_ (variant _ Ok ()))))
 
+(fn/private emit-table [(out (vector/T i32/T)) (targets (array/T i32/T)) (fallback i32/T)] unit/T
+  (do (vector/push out 14)
+    (binary/unsigned out (array/length targets))
+    (array/for-each targets (lambda [depth] (binary/unsigned out depth)))
+    (binary/unsigned out fallback)))
+
 (fn/private jump [(state State) (index i32/T) (part pattern/T) (table JumpTable)]
   (result/T unit/T signature/Error)
-  (let/* [
-    (out (get state out))
-    (targets (get table targets))]
+  (let out (get state out)
     (do
       (if (get table tagged)
         (let group (try/result (enum-group state (get part type)))
@@ -1339,10 +1343,7 @@
         (load out index))
       ; Unsigned table indexing sends values below the base to the default as well.
       (if (= (get table base) 0) () (do (constant out (get table base)) (vector/push out 107)))
-      (vector/push out 14)
-      (binary/unsigned out (array/length targets))
-      (array/for-each targets (lambda [depth] (binary/unsigned out depth)))
-      (variant _ Ok (binary/unsigned out (get table fallback))))))
+      (variant _ Ok (emit-table out (get table targets) (get table fallback))))))
 
 ; The target labels surround a single dispatch and preserve source order for the bodies.
 (fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)
@@ -1468,6 +1469,45 @@
           (_ (variant _ None)))))
     (_ (variant _ None))))
 
+; A constant exit value can stay below the selector on the Wasm stack.
+; Both unit and i32 use one i32 slot.
+(fn/private leave-word [(operand body/ExitValue)] (option/T i32/T)
+  (match (get (body/leave-value operand) op)
+    ((Unit) (variant _ Some 0))
+    ((Int n) (variant _ Some n))
+    (_ (variant _ None))))
+
+; A consecutive match on exits needs no intermediate block for each arm.
+(fn/private direct-leaves [(state State) (subject body/Expr) (arms (array/T body/Arm))]
+  (result/T bool/T signature/Error)
+  (let/* [
+    (skip (variant (result/T bool/T signature/Error) Ok false))
+    (last (- (array/length arms) 1))
+    (_ (if (< last 1) (return skip) ()))
+    (labels (get state labels))
+    ([value fallback] (match (array/get arms last)
+      ({guard (None) pattern {op (Wildcard)} body {op (Leave label operand)}}
+        (match (leave-word operand)
+          ((Some word) (pair/make word (label-depth labels label 0)))
+          (_ (return skip))))
+      (_ (return skip))))
+    (targets (array/repeat 0 last))
+    (eligible (iter/all (iter/range 0 last) (lambda [i]
+      (match (array/get arms i)
+        ({guard (None) pattern {op (Interval low high false)} body {op (Leave label operand)}}
+          :when (and (= (i64/low-bits low) i) (i64/= low high))
+          (match (leave-word operand)
+            ((Some word) :when (= value word)
+              (do (array/set targets i (label-depth labels label 0)) true))
+            (_ false)))
+        (_ false)))))
+    (out (get state out))]
+    (if (! eligible) skip
+      (do (constant out value)
+        (try/result (expression state subject false))
+        (emit-table out targets fallback)
+        (variant _ Ok true)))))
+
 (fn/private branches [(state State) (type signature/Type) (subject body/Expr) (cases (array/T body/Arm)) (tail bool/T)
   (results Results)]
   (result/T unit/T signature/Error)
@@ -1475,6 +1515,7 @@
     (out (get state out))
     (arms (if (get (get state plan) command) (fold/candidates subject cases) cases))
     (_ (if (try/result (direct-results state subject arms tail results)) (return (variant _ Ok ())) ()))
+    (_ (if (try/result (direct-leaves state subject arms)) (return (variant _ Ok ())) ()))
     (_ (try/result (expression state subject false)))
     (index (try/result (store state (get subject type))))
     (choice (presence arms))]

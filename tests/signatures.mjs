@@ -2277,6 +2277,31 @@ function checkJumpTables() {
   integers(`(${min} 1) (0 2) (${max} 3) (_ 4)`, [min, -1, 0, max], [1, 4, 2, 3], false)
   integers('(0 1) (255 2) (_ 3)', [0, 1, 255], [1, 3, 2], false)
   integers('(0 :when false 1) (0 2) (1 3) (_ 4)', [0, 1, 2], [2, 3, 4], false)
+  // The labels already enclose the match, even above the limit for distinct arm bodies.
+  const exits = Array.from({length: 257}, (_, i) => `(${i} (leave :${i % 2 ? 'outer' : 'inner'} ()))`).join(' ')
+  const indices = [min, -1, ...Array.from({length: 258}, (_, i) => i), max]
+  const direct = compareEmission(`
+(fn f [(n i32/T)] i32/T
+  (do
+    (block :outer unit/T
+      (do
+        (block :inner unit/T (match n ${exits} (_ (leave :outer ()))))
+        (return 42)))
+    15))`, indices.map(i => [i]), {
+    results: indices.map(i => i >= 0 && i <= 256 && i % 2 === 0 ? 42 : 15),
+  })
+  const directWat = listing(direct)
+  assert.match(directWat, /i32\.const 0\s+local\.get 0\s+br_table\b/)
+  assert.equal(directWat.match(/\bblock\b/g)?.length, 2)
+  assert.doesNotMatch(directWat, /\bi32\.eq\b|\bif\b/)
+  compareEmission(`
+(fn f [(n i32/T)] i32/T
+  (block :out i32/T
+    (match n
+      (0 :when false (leave :out 42))
+      (0 (leave :out 7))
+      (1 (leave :out (if (= n 1) 19 (trap))))
+      (_ (leave :out 42)))))`, [[0], [1], [2]], {results: [7, 19, 42]})
   const sparse = compareEmission(`(fn f [(x i32/T)] i32/T
     (match x ((:or 1 256 65536) 42) (_ -1)))`, [[1], [256], [65536], [0]], {results: [42, 42, 42, -1]})
   assert.equal(listing(sparse).match(/\bbr_if 0\b/g)?.length, 3)
