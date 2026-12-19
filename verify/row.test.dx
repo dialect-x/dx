@@ -1,10 +1,11 @@
 (import row)
 (import std/array)
+(import std/bool)
 (import std/iter)
 (import std/set)
 (import std/text)
 
-(fn/private matrix [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
+(fn/private selection [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) count)
@@ -13,9 +14,16 @@
         (and
           (set/insert seen (get item text))
           (match (get item diagnostic)
-            ((Some message) (and (get item expected) (! (text/= message ""))
-              (! (text/contains (get item replay) ":effects"))))
-            ((None) (and (! (get item expected)) (text/= (get item text) (get item replay)))))))))))
+            ((Some message) (and (get item expected) (! (text/= message ""))))
+            ((None) (! (get item expected))))))))))
+
+(fn/private matrix [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
+  (and
+    (selection cases count rejected)
+    (array/all cases (lambda [item]
+      (if (get item expected)
+        (! (text/contains (get item replay) ":effects"))
+        (text/= (get item text) (get item replay)))))))
 
 (fn/private programs [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
   (and (matrix cases count rejected)
@@ -146,3 +154,71 @@
       "cannot verify :effects [(call x) (call y)]: outer -> inner -> read -> env.read") 30)
     (= (reports (row/row-choices)
       "cannot verify :effects [(call x) (call y) tick]: outer -> inner -> read -> env.read") 42)))
+
+(test "the scalar occupies slot one and duplicate imports need one grant but can execute twice"
+  (let cases (row/slot-rows)
+    (and
+      (selection cases 160 96)
+      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item queries)) 0)))) 32)
+      (array/all cases (lambda [item]
+        (match item
+          ({expected true denied (:array) queries (:array) replay source} (! (text/contains source ":effects")))
+          ({queries (:array (:array "4 19" type))} (! (text/contains type "(row 1)")))
+          (_ false))))
+      (array/any cases (lambda [item]
+        (match item
+          ({text source expected false
+            queries (:array (:array "4 19" "(-> (-> i32/T) i32/T (-> i32/T) i32/T :effects [(row 0) (row 2)])"))
+            runs (:array {calls 2 ticks 0 result 17})}
+            (text/contains source "[(row 2) (row 0)]))] i32/T :effects [read] (k read 3 read)"))
+          (_ false)))))))
+
+(test "an incompatible helper and an omitted but unused import have different diagnostics"
+  (let/* [
+    (cases (row/slot-rows))
+    (prefix "callback argument 'k' exceeds its permitted effects: cannot verify :effects [(row 2)]: root -> ")
+    (unused (array/filter cases (lambda [item]
+      (match item
+        ({expected true denied (:array "read") runs (:array {calls 0})} true)
+        ({expected true denied (:array "tick") runs (:array {ticks 0})} true)
+        (_ false)))))]
+    (and
+      (= (reports cases (text/format prefix "helper -> indirect call")) 8)
+      (= (reports cases (text/format prefix "indirect call")) 8)
+      (= (array/length unused) 28)
+      (= (array/length (array/filter unused (lambda [item] (text/= (array/get (get item denied) 0) "read")))) 14)
+      (= (reports cases "cannot verify :effects [read]: use -> tick -> env.tick") 8)
+      (= (reports cases "cannot verify :effects [tick]: use -> read -> env.read") 8))))
+
+(test "the mixed forwarder compares each inline type with its named alias and runs both inputs"
+  (let cases (row/mixed-forward-rows)
+    (and
+      (selection cases 256 192)
+      (iter/all (iter/range 0 256) (lambda [i]
+        (match (array/get cases i)
+          ({sameAsPrevious named input 1 denied (:array "read")
+            queries (:array (:array "10 9" _) (:array "11 5" _))
+            runs (:array {input 1 calls 1 ticks 0 result 7} {input 0 calls 0 ticks ticks result result})}
+            (and (bool/= named (= (i32/% i 2) 1))
+              (or (and (= ticks 1) (= result 11)) (and (= ticks 0) (= result 3)))))
+          (_ false))))
+      (= (reports cases "cannot verify :effects [tick]: root -> pass -> use -> read -> env.read") 64))))
+
+(test "the Err callback stays open when repairing the fixed Ok permission at either input"
+  (let/* [
+    (cases (row/mixed-forward-rows))
+    (failure (text/format " input 0.0 must accept (r/T (-> i32/T :effects [tick]) (FnRef i32/T))"
+      " but declares (r/T (-> i32/T :effects []) (FnRef i32/T))"))]
+    (and
+      (= (reports cases (text/format "alias receiver" failure)) 8)
+      (= (reports cases (text/format "callback" failure)) 8)
+      (array/any cases (lambda [item]
+        (match item
+          ({diagnostic (Some message) text source queries (:array (:array _ alias) (:array _ original))}
+            (and
+              (text/= message (text/format "callback" failure))
+              (text/contains source "(variant _ Err (ref/func read)) (variant _ Ok tick)")
+              (text/contains source "(type/alias Middle (-> (-> (r/T (-> i32/T :effects [])")
+              (text/= alias original)
+              (text/contains alias "(r/T (-> i32/T :effects [tick]) (FnRef i32/T)) i32/T :effects [tick (row 0 Err)]")))
+          (_ false)))))))

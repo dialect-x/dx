@@ -146,6 +146,8 @@ They supply the type queries and the expected diagnostic text after the source l
 When a helper ignores its input, the checker can reject a missing `read` grant even if the helper executes only a permitted `tick`.
 The forwarding cases compare inferred signatures with actual calls.
 Passing the same callback twice can contribute a single row variable while making two calls at runtime.
+The slot cases keep scalar arguments in the numbering and distinguish a missing grant from a call to the omitted import.
+The mixed forwarding cases predict both payload types at an incompatible input and check the alias and its initializer after repair.
 
 The [receiver models](verify/receiver.dx) distinguish a rejected callback contract from a forbidden host call.
 The [receiver tests](verify/receiver.test.dx) check whether the receiver or its forwarding declaration is diagnosed first before executing the repaired source.

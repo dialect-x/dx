@@ -3098,83 +3098,6 @@ function* substitutions() {
   }
 }
 
-// Slot one is a scalar. The declared dependency and the actual invocation are independent.
-function* slotRows() {
-  const arrow = '(-> (-> i32/T) i32/T (-> i32/T) i32/T'
-  for (const allowed of [3, 1, 2]) for (const used of [3, 1, 2, 0]) {
-    const rows = [0, 2].filter((_, i) => allowed & (1 << i)).map(slot => `(row ${slot})`)
-    const contract = ` :effects [${rows.slice().reverse().join(' ')}]`
-    const type = `${arrow} :effects [${rows.join(' ')}])`
-    const invalid = (used & ~allowed) !== 0
-    const body = `(+ n (+ ${used & 1 ? '(f)' : '0'} ${used & 2 ? '(g)' : '0'}))`
-    for (const left of ['read', 'tick']) for (const right of ['tick', 'read']) {
-      const args = [left, right]
-      const required = [...new Set(args.filter((_, i) => allowed & (1 << i)))]
-      const invoked = args.filter((_, i) => used & (1 << i))
-      const calls = invoked.filter(name => name === 'read').length
-      const ticks = invoked.length - calls
-      for (const inline of [false, true]) for (const omit of invalid ? [false] : [false, true]) {
-        const bound = ` :effects [${(omit ? required.slice(0, -1) : required).join(' ')}]`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn helper [(f (-> i32/T)) (n i32/T) (g (-> i32/T))] i32/T ${body})
-(fn/private use [(k ${arrow}${contract}))] i32/T${bound} (k ${left} 3 ${right}))
-(fn root [] i32/T (use ${inline ? `(lambda [f n g] ${body})` : 'helper'}))`
-        const expected = invalid || omit
-        const replay = invalid ? text.replace(contract, '').replace(bound, '') : omit ? text.replace(bound, '') : text
-        yield {text, expected, replay, denied: omit ? required.slice(-1) : [],
-          queries: invalid ? undefined : [['4 19', type]], runs: [{calls, ticks, result: 3 + 7 * calls + 11 * ticks}]}
-      }
-    }
-  }
-}
-
-// Each input arrow reverses which side must accept the other side's fixed permission.
-function* mixedForwardRows() {
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
-    const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const handler = (grant, display = false) => {
-      const a = `(${open} i32/T${display ? '' : ' :effects [(row E)]'})`
-      const b = `(${fixed} i32/T :effects [${grant ? 'tick' : ''}])`
-      const pair = tag === 'Ok' ? `${a} ${b}` : `${b} ${a}`
-      return `(-> (r/T ${pair}) i32/T :effects [tick (row ${display ? '0 ' + tag : 'E'})])`
-    }
-    const inferred = grant => `(-> (-> ${handler(grant, true)} bool/T i32/T :effects [(row 0)]) bool/T i32/T :effects [(row 0)])`
-    for (const original of [true, false]) for (const middle of [true, false]) for (const last of [true, false]) {
-      for (const allow of [false, true]) for (const named of [false, true]) {
-        const mismatch = middle && !original ? 'alias' : last && !middle ? 'receiver' : null
-        const program = (start, alias, limit) => {
-          const receiver = (name, grant) => named ? name : `(-> ${handler(grant)} bool/T i32/T)`
-          const fallback = last ? 'tick' : 'local'
-          return `(import std/result :as r)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k ${named ? 'Handler' : handler(last)}) (flag bool/T)] i32/T
-  (k (if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, fallback)}))))
-(fn/private pass [(run ${receiver('Original', start)}) (flag bool/T)] i32/T
-  (run (lambda [t] (match t ((Ok f) (apply f)) ((Err g) (apply g)))) flag))
-(fn root [(flag bool/T)] i32/T${limit}
-  (let (forward (-> ${receiver('Middle', alias)} bool/T i32/T))
-    pass
-    (forward use flag)))
-${named ? `(type/alias Handler ${handler(last)})
-(type/alias Original (-> ${handler(start)} bool/T i32/T))
-(type/alias Middle (-> ${handler(alias)} bool/T i32/T))` : ''}`
-        }
-        const bound = allow ? ['read', 'tick'] : ['tick']
-        const text = program(original, middle, ` :effects [${bound.join(' ')}]`)
-        const replay = program(mismatch || original, mismatch || middle, '')
-        yield {text, replay, expected: !!mismatch || !allow, slot: mismatch, input: 1, bound,
-          via: 'pass -> use -> ', sameAsPrevious: named,
-          queries: [['10 9', inferred(mismatch || middle)], ['11 5', inferred(mismatch || original)]],
-          runs: [{input: 1, calls: 1, ticks: 0, result: 7}, {input: 0, calls: 0, ticks: Number(last), result: last ? 11 : 3}]}
-      }
-    }
-  }
-}
-
 // A packed value can cross the library boundary without carrying another callback.
 function* packedRows() {
   for (const name of ['text', 'byte-array', 'immutable-byte-array', 'u16-array', 'immutable-u16-array']) {
@@ -3432,6 +3355,8 @@ const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 const openRows = new Delivery('open-rows', 'verify/row.dx')
 const rowChoices = new Delivery('row-choices', 'verify/row.dx')
+const slotRows = new Delivery('slot-rows', 'verify/row.dx')
+const mixedForwardRows = new Delivery('mixed-forward-rows', 'verify/row.dx')
 const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
 const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
 const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
@@ -5740,17 +5665,6 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if ((source === resultFieldCases || source === delayedFields) && slot) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
-        } else if (source === mixedForwardRows && slot) {
-          const label = slot === 'alias' ? 'alias receiver' : 'callback'
-          assert.ok(diagnostic.includes(label + ' input 0.0 must accept'), text + '\n' + diagnostic)
-        } else if (source === slotRows) {
-          if (forbidden.length) {
-            const [name] = forbidden
-            assert.ok(diagnostic.endsWith(`use -> ${name} -> env.${name}`), text + '\n' + diagnostic)
-          } else {
-            assert.ok(diagnostic.includes("callback argument 'k' exceeds its permitted effects"), text + '\n' + diagnostic)
-            assert.ok(diagnostic.endsWith(' -> indirect call'), text + '\n' + diagnostic)
-          }
         } else if (sample.diagnostic !== undefined) {
           const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
           assert.equal(body, sample.diagnostic, text + '\n' + diagnostic)

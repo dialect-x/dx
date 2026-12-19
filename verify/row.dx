@@ -16,7 +16,7 @@
 ; Omits the path field because these cases check bounds without requesting an effect report.
 ; The verifier uses sameAsPrevious to compare Wasm across equivalent contract spellings.
 ; Each rejection predicts the full diagnostic after the source location.
-; Forwarded rows also query the outer function's type and select an input for the mutation.
+; Some rows also check inferred types and select an input for the mutation.
 (struct Case [(text text/T) (expected bool/T) (denied (array/T text/T))
   (replay text/T) (runs (array/T Run)) (sameAsPrevious bool/T :default false)
   (diagnostic (option/T text/T)) (queries (array/T (array/T text/T)) :default (array/literal _))
@@ -51,12 +51,18 @@
 
 (enum/private Failure (LambdaTick) (HelperTick) (OmittedRead))
 
+; The same diagnostic covers a direct lambda and a named helper that makes an undeclared call.
+(fn/private callback-error [(bound text/T) (helper bool/T) (target text/T)] text/T
+  (text/format "callback argument 'k' exceeds its permitted effects: cannot verify" bound
+    ": root -> " (if helper "helper -> " "") target))
+
+(fn/private missing [(limit text/T) (name text/T)] text/T
+  (text/format "cannot verify" limit ": use -> " name " -> env." name))
+
 (fn/private message [(failure Failure) (limit text/T)] text/T
   (match failure
-    ((OmittedRead) (text/format "cannot verify" limit ": use -> read -> env.read"))
-    (_ (text/format "callback argument 'k' exceeds its permitted effects: "
-      "cannot verify :effects [(row 0)]: root -> "
-      (match failure ((HelperTick) "helper -> ") (_ "")) "tick -> env.tick"))))
+    ((OmittedRead) (missing limit "read"))
+    (_ (callback-error " :effects [(row 0)]" (match failure ((HelperTick) true) (_ false)) "tick -> env.tick"))))
 
 (fn/private program [(render (-> text/T text/T text/T)) (fixed bool/T) (limit text/T)
   (rejected bool/T) (failure Failure) (calls i32/T) (ticks i32/T)] Case
@@ -216,3 +222,114 @@
   (let kinds (array/literal Choice (variant _ Conditional) (variant _ Select) (variant _ Match))
     (pairs 12 (lambda [left right i]
       (choice-row (array/get kinds (i32/% i 3)) left right (i32// i 3))))))
+
+; The scalar argument occupies slot one but contributes no callback.
+; Compare a reversed declaration with the normalized order in the inferred type.
+(fn/private slots [(group i32/T)] (iter/T Case)
+  (let/* [
+    (allowed (match (i32// group 4) (0 3) (1 1) (_ 2)))
+    (used (match (i32/% group 4) (0 3) (1 1) (2 2) (_ 0)))
+    (invalid (!= (i32/& allowed used) used))
+    (first (if (bit allowed 0) "(row 0)" ""))
+    (second (if (bit allowed 1) "(row 2)" ""))
+    (contract (bound second first))
+    (arrow "(-> (-> i32/T) i32/T (-> i32/T) i32/T")
+    (type (text/format arrow (bound first second) ")"))
+    (body (text/format "(+ n (+ " (if (bit used 0) "(f)" "0") " " (if (bit used 1) "(g)" "0") "))"))]
+    (iter/map (iter/range 0 (if invalid 8 16)) (lambda [i]
+      (let/* [
+        (pair (if invalid i (i32// i 2)))
+        (left (if (bit pair 2) "tick" "read"))
+        (right (if (bit pair 1) "read" "tick"))
+        (inline (bit pair 0))
+        (omit (and (! invalid) (bit i 0)))
+        ; Repeated arguments require only one grant even when they execute twice.
+        (both (and (= allowed 3) (! (text/= left right))))
+        (last (if (or both (= allowed 2)) right left))
+        (limit (bound (if both left "") (if omit "" last)))
+        (calls (lambda [(name text/T)] (uses (if (bit used 0) left "") (if (bit used 1) right "") name)))
+        (reads (calls "read"))
+        (ticks (calls "tick"))
+        (target (if inline (text/format "(lambda [f n g] " body ")") "helper"))
+        (render (lambda [(row text/T) (permission text/T)]
+          (text/format
+            "(import/fn read \"env\" \"read\" [] i32/T)\n"
+            "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+            "(fn helper [(f (-> i32/T)) (n i32/T) (g (-> i32/T))] i32/T " body ")\n"
+            "(fn/private use [(k " arrow row "))] i32/T" permission " (k " left " 3 " right "))\n"
+            "(fn root [] i32/T (use " target "))")))
+        (source (render contract limit))
+        (replay (if invalid (render "" "") (if omit (render contract "") source)))]
+        (new Case {text source expected (or invalid omit) :replay
+          diagnostic (if invalid (variant _ Some (callback-error contract (! inline) "indirect call"))
+            (if omit (variant _ Some (missing limit last)) (variant _ None)))
+          denied (if omit (array/literal _ last) (array/literal _))
+          queries (if invalid (array/literal _) (array/literal _ (array/literal _ "4 19" type)))
+          runs (array/literal _ (new Run 0 reads ticks (+ 3 (+ (* 7 reads) (* 11 ticks)))))}))))))
+
+; Checks permission and actual invocation for two callback slots separated by a scalar.
+(fn slot-rows [] (array/T Case)
+  (array/of-iter (iter/flat-map (iter/range 0 12) slots)))
+
+(fn/private reference [(native bool/T) (name text/T)] text/T
+  (if native (text/format "(ref/func " name ")") name))
+
+; The open callback carries the forwarded row while the other has a fixed permission.
+(fn/private mixed [(i i32/T)] Case
+  (let/* [
+    (error (bit i 7))
+    (tag (if error "Err" "Ok"))
+    (other (if error "Ok" "Err"))
+    (open (bit i 6))
+    (fixed (bit i 5))
+    (original (! (bit i 4)))
+    (middle (! (bit i 3)))
+    (last (! (bit i 2)))
+    (allow (bit i 1))
+    (named (bit i 0))
+    ; Each nested input reverses which side must accept the fixed permission.
+    (alias (and middle (! original)))
+    (mismatch (or alias (and last (! middle))))
+    (payload (lambda [(grant bool/T) (display bool/T)]
+      (let/* [
+        (a (text/format (if open "(FnRef" "(->") " i32/T" (if display "" " :effects [(row E)]") ")"))
+        (b (text/format (if fixed "(FnRef" "(->") " i32/T :effects [" (if grant "tick" "") "])"))]
+        (text/format "(r/T " (if error (text/format b " " a) (text/format a " " b)) ")"))))
+    (handler (lambda [(grant bool/T) (display bool/T)]
+      (text/format "(-> " (payload grant display) " i32/T :effects [tick (row "
+        (if display (text/format "0 " tag) "E") ")])")))
+    (inferred (lambda [(grant bool/T)]
+      (text/format "(-> (-> " (handler grant true)
+        " bool/T i32/T :effects [(row 0)]) bool/T i32/T :effects [(row 0)])")))
+    (receiver (lambda [(grant bool/T)] (text/format "(-> " (handler grant false) " bool/T i32/T)")))
+    (program (lambda [(start bool/T) (forward bool/T) (limit text/T)]
+      (text/format "(import std/result :as r)\n"
+        "(import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+        "(fn local [] i32/T 3)\n"
+        "(fn/private use [(k " (if named "Handler" (handler last false)) ") (flag bool/T)] i32/T\n"
+        "  (k (if flag (variant _ " tag " " (reference open "read") ") (variant _ " other " "
+        (reference fixed (if last "tick" "local")) "))))\n"
+        "(fn/private pass [(run " (if named "Original" (receiver start)) ") (flag bool/T)] i32/T\n"
+        "  (run (lambda [t] (match t ((Ok f) (apply f)) ((Err g) (apply g)))) flag))\n"
+        "(fn root [(flag bool/T)] i32/T" limit "\n"
+        "  (let (forward (-> " (if named "Middle" (receiver forward)) " bool/T i32/T))\n"
+        "    pass\n    (forward use flag)))\n"
+        (if named (text/format "(type/alias Handler " (handler last false) ")\n"
+          "(type/alias Original " (receiver start) ")\n"
+          "(type/alias Middle " (receiver forward) ")") ""))))
+    (limit (if allow " :effects [read tick]" " :effects [tick]"))
+    (start (or mismatch original))
+    (forward (or mismatch middle))
+    (expected (or mismatch (! allow)))]
+    (new Case {text (program original middle limit) :expected denied (array/literal _ "read")
+      diagnostic (if expected (variant _ Some (if mismatch
+        (text/format (if alias "alias receiver" "callback") " input 0.0 must accept " (payload true true)
+          " but declares " (payload false true))
+        "cannot verify :effects [tick]: root -> pass -> use -> read -> env.read")) (variant _ None))
+      replay (program start forward "") sameAsPrevious named input 1
+      queries (array/literal _ (array/literal _ "10 9" (inferred forward)) (array/literal _ "11 5" (inferred start)))
+      runs (array/literal _ (new Run 1 1 0 7) (if last (new Run 0 0 1 11) (new Run 0 0 0 3)))})))
+
+; Checks open and fixed permissions through forwarding aliases with callbacks in opposite result cases.
+(fn mixed-forward-rows [] (array/T Case) (array/init 256 mixed))

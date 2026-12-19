@@ -202,7 +202,9 @@ Choose any nonempty subset of permitted callbacks and any subset of actual invoc
 Supply the same import twice or two different imports in either order.
 Check named helpers and inline lambdas against each contract.
 For valid helpers also check the receiver with one required import omitted and query the normalized type.
-For invalid helpers remove the bounds before replaying the actual calls.
+Across the 64 omissions, 28 replays never call the missing import, split evenly between `read` and `tick`.
+The other 36 reach the denied import.
+For 32 incompatible helpers check the path to the indirect call and remove both bounds before replaying.
 Replacing every row position with zero must allow a forbidden call through the third input.
 
 Run `node verify/effect.mjs --model receiverRows --mutate` for 96 programs forwarding a receiver through a function parameter.
@@ -238,7 +240,9 @@ Ignoring callback dispatch must expose a forbidden read.
 
 Run `node verify/effect.mjs --model mixedForwardRows --mutate` for 256 programs and 512 executions.
 Compare named and inline contracts through a forwarding alias and a supplied receiver.
-Vary the fixed permission independently at each level and check the input path of each mismatch.
+Vary the fixed permission independently at each level and check the input path and both payload types of each mismatch.
+Repair incompatible permissions before querying the alias and its initializer.
+Input one selects the open callback and reads from the host, while input zero calls either `tick` or a local function.
 Check both case orders with closures and native references and require identical Wasm for equivalent spellings.
 Skipping the selected result callback must expose a forbidden read.
 
@@ -334,10 +338,10 @@ The mutations skip checking an enum argument or an optional initializer that can
 
 The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `recordUpdates`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
-The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows` and `rowChoices` with separate counts for `read` and `tick`.
-Each rejected row predicts the complete diagnostic following the source location, including the bound and the path to the denied import.
-The two forwarding models also supply a type query at the outer function’s declaration and choose an input that executes a denied read on rejection.
-They omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
+The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
+Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.
+`openRows` and `rowChoices` also supply a type query at the outer function’s declaration and choose an input that executes a denied read on rejection.
+The row models omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
 The [dX receiver models](receiver.dx) generate `receiverRows`, `relayRows`, `forwardRows` and `aliasRows`.
 Their 296 programs check the effect path and the callback types at each use.
 They predict the complete diagnostic before repairing a rejected contract for execution.
