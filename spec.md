@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the verifier’s callback field and payload contract cases from JavaScript to dX.
-Preserve generated source pairs, diagnostics and Wasm comparisons across direct and aliased contracts.
+Track the callback selected by an `if` with a known condition when the result is invoked.
+Keep the effects of evaluating the condition and verify unknown choices, eager operands and callback contracts.
 
 ## Bootstrap details
+
+The [storage verifier](verify/storage.dx) generates 920 pairs of inline and aliased callback contracts in dX.
+Its [tests](verify/storage.test.dx) distinguish rejected storage from a host call that actually executes.
 
 The [Wasm reader](std/wasm.dx) preserves unused compact identity markers at the end of structural record groups.
 [Cross-module tests](tests/gc-recovery.mjs) distinguish identical record layouts and reject active callback slots.

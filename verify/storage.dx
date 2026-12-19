@@ -1,0 +1,192 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Predicts both host counters and the result of using or discarding a stored callback.
+(struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Pairs a storage check with its runnable source and the forbidden import for a mutation.
+; Only an enum payload has a positive slot number.
+(struct Case [(text text/T) (replay text/T) (expected bool/T) (bound (array/T text/T))
+  (denied (array/T text/T)) (slot i32/T) (runs (array/T Run)) (sameAsPrevious bool/T)] :derive [json/Encode])
+
+; Encodes each inline declaration followed by its equivalent generic alias.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(struct/private Contract [(read bool/T) (native bool/T) (alias bool/T)])
+(enum/private Storage (Field) (OptionalField) (Write) (Payload i32/T) (Constructor))
+
+(fn/private odd [(n i32/T)] bool/T (= (i32/% n 2) 1))
+
+(fn/private name [(n i32/T)] text/T
+  (match n (0 "local") (1 "read") (2 "tick") (_ "")))
+
+(fn/private callback [(target text/T) (native bool/T) (direct bool/T :default false)] text/T
+  (if native (text/format "(ref/func " target ")")
+    (if direct target (text/format "(lambda [] (" target "))"))))
+
+(fn/private wrap [(value text/T) (optional bool/T) (qualified bool/T :default false)] text/T
+  (if optional
+    (if (text/= value "") "(variant _ None)"
+      (text/format "(variant " (if qualified "option/T" "_") " Some " value ")"))
+    value))
+
+(fn/private invoke [(expr text/T) (optional bool/T)] text/T
+  (if optional (text/format "(match " expr " ((Some f) (apply f)) ((None) 0))")
+    (text/format "(apply " expr ")")))
+
+(fn/private outcome [(target text/T) (used bool/T)] Run
+  (if used (match target
+    ("local" (new Run 0 0 42))
+    ("read" (new Run 1 0 7))
+    ("tick" (new Run 0 1 11))
+    (_ (new Run 0 0 0)))
+    (new Run 0 0 0)))
+
+; Keep the rejection independent of the eventual call and replay both failures through the inline type.
+(fn/private sample [(spec Contract) (site Storage) (target text/T) (used bool/T) (optional bool/T)
+  (declare (-> text/T text/T)) (root text/T) (helper text/T :default "")] Case
+  (let/* [
+    (named (get spec alias))
+    (kind (if (get spec native) "FnRef" "->"))
+    (bound (if (get spec read) (array/literal text/T "read") (array/literal text/T)))
+    (clause (text/format " :effects [" (text/join bound " ") "]"))
+    (expected (match target ("read" (! (get spec read))) ("tick" true) (_ false)))
+    (denied (match site
+      ((Constructor) (array/literal text/T "tick"))
+      (_ (if expected (array/literal _ target) (array/literal _)))))
+    (slot (match site ((Payload n) n) (_ 0)))
+    (maybe (match site ((OptionalField) true) (_ false)))
+    (prelude (text/format (match site
+      ((Field) "")
+      ((OptionalField) "(import std/option :as o)\n")
+      (_ "(import std/option)\n"))
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"))
+    (source (lambda [(alias bool/T) (checked bool/T)]
+      (let/* [
+        (suffix (if checked clause ""))
+        (hook (if alias "(Hook i32/T)" (text/format "(" kind " i32/T" suffix ")")))
+        (type (if maybe (if alias "(Maybe i32/T)" (text/format "(o/T " hook ")"))
+          (if optional (text/format "(option/T " hook ")") hook)))
+        ; Declare the alias after its use to test order-independent lookup.
+        (aliases (if alias (text/format "\n(type/alias (Hook A) (" kind " A" suffix "))"
+          (if maybe "\n(type/alias (Maybe A) (o/T (Hook A)))" "")) ""))]
+        (text/format prelude (declare type) aliases helper "\n(fn root [] i32/T"
+          (if checked " :effects [read tick]" "") root ")"))))
+    (program (source named true))]
+    (new Case program (if expected (source false false) program) expected bound denied slot
+      (array/literal _ (outcome target used)) named)))
+
+; Vary permission and representation outside the site choices and put the alias last in every pair.
+(fn/private contracts [(size i32/T) (make (-> Contract i32/T Case))] (array/T Case)
+  (array/init (* 8 size) (lambda [i]
+    (let/* [
+      (pair (i32// i 2))
+      (group (i32// pair size))]
+      (make (new Contract (>= group 2) (odd group) (odd i)) (i32/% pair size))))))
+
+; Checks construction and copying even when the new immutable field is never used.
+(fn field-bounds [] (array/T Case)
+  (contracts 36 (lambda [spec i]
+    (let/* [
+      (native (get spec native))
+      (copy (>= i 18))
+      (indirect (odd (i32// i 9)))
+      (mode (i32/% (i32// i 3) 3))
+      (target (name (i32/% i 3)))
+      (arg (callback target native :direct (! indirect)))
+      (value (if (and indirect native) (text/format "(let g " arg " g)") arg))
+      (make (if copy (text/format "(with (new Hooks " (callback "local" native :direct true) ") {run " value "})")
+        (text/format "(new Hooks " value ")")))
+      (body (match mode (0 "(apply (get h run))") (1 "(let {run f} h (apply f))") (_ "0")))]
+      (sample spec (variant _ Field) target (!= mode 2) false
+        (lambda [type] (text/format "(struct Hooks [(run " type ")])"))
+        (text/format " (let h " make " " body ")"))))))
+
+; Varies named, positional and copy construction with absent, defaulted and present options.
+(fn optional-fields [] (array/T Case)
+  (contracts 72 (lambda [spec i]
+    (let/* [
+      (modifier (match (i32// i 24) (0 "") (1 " :optional") (_ " :default (variant _ None)")))
+      (mode (i32/% (i32// i 8) 3))
+      (used (! (odd (i32// i 4))))
+      (target (name (i32/% i 4)))
+      (absent (text/= target ""))
+      (value (if absent "" (callback target (get spec native))))
+      (option (wrap value true))
+      (fields (if (and absent (! (text/= modifier ""))) "{}"
+        (text/format "{run " (if (text/= modifier " :optional") value option) "}")))
+      (make (match mode
+        (0 (text/format "(new Hooks " fields ")"))
+        (1 (text/format "(new Hooks " option ")"))
+        (_ (text/format "(with (new Hooks (variant _ None)) {run " option "})"))))]
+      (sample spec (variant _ OptionalField) target used true
+        (lambda [type] (text/format "(struct Hooks [(run " type modifier ")])"))
+        (text/format " (let h " make " " (if used (invoke "(get h run)" true) "0") ")"))))))
+
+; Replaces the initial local callback directly or through a second reference.
+(fn field-writes [] (array/T Case)
+  (contracts 42 (lambda [spec i]
+    (let/* [
+      ; Only optional storage allows a fourth target that clears the field.
+      (optional (>= i 18))
+      (index (if optional (- i 18) i))
+      (width (if optional 4 3))
+      (access (i32// index width))
+      (other (>= access 3))
+      (mode (i32/% access 3))
+      (used (!= mode 2))
+      (native (get spec native))
+      (target (name (i32/% index width)))
+      (initial (wrap (callback "local" native :direct true) optional))
+      (value (wrap (if (text/= target "") "" (callback target native)) optional))
+      (write (text/format "(set " (if other "other" "h") " run " value ")"))
+      (body (match mode
+        (0 (invoke "(get h run)" optional))
+        (1 (text/format "(let {run value} h " (invoke "value" optional) ")"))
+        (_ "0")))]
+      (sample spec (variant _ Write) target used optional
+        (lambda [type] (text/format "(struct Hooks [(mut run " type ")])"))
+        (text/format "\n  (let h (new Hooks " initial ") (do "
+          (if other (text/format "(let other h " write ")") write) " " body "))"))))))
+
+; Places the callback in either payload slot of a direct or first-class constructor.
+(fn payload-bounds [] (array/T Case)
+  (contracts 56 (lambda [spec i]
+    (let/* [
+      (slot (if (< i 28) 1 2))
+      (pair (lambda [(value text/T) (other text/T)]
+        (if (= slot 1) (text/format value " " other) (text/format other " " value))))
+      (construct (if (odd (i32// i 14)) "apply (variant/fn Event Run)" "variant Event Run"))
+      (used (! (odd (i32// i 7))))
+      (index (i32/% i 7))
+      (optional (>= index 3))
+      (target (name (if optional (- index 3) index)))
+      (value (wrap (if (text/= target "") "" (callback target (get spec native))) optional))]
+      (sample spec (variant _ Payload slot) target used optional
+        (lambda [type] (text/format "(enum Event (Run " (pair type "i32/T") ") (Idle))"))
+        (text/format "\n  (let event (" construct " " (pair value "1") ") " (if used "(use event)" "0") ")")
+        :helper (text/format "\n(fn/private use [(e Event)] i32/T\n  (match e ((Run "
+          (pair "value" "_") ") " (invoke "value" optional) ") ((Idle) 0)))"))))))
+
+; Reuses a generic constructor alias after its first specialization with a safe callback.
+(fn constructor-aliases [] (array/T Case)
+  (array/init 192 (lambda [i]
+    (let/* [
+      (index (i32// i 2))
+      (generic (< index 48))
+      (native (odd (i32// index 24)))
+      (optional (odd (i32// index 12)))
+      (apply-call (odd (i32// index 6)))
+      (used (! (odd (i32// index 3))))
+      (target (name (i32/% index 3)))
+      (initial (wrap (callback "local" native :direct true) optional :qualified true))
+      (value (wrap (callback target native) optional :qualified true))
+      (body (if used (text/format "(match event ((Run _ value) " (invoke "value" optional) ") ((Idle) 0))") "0"))]
+      (sample (new Contract true native (odd i)) (variant _ Constructor) target used optional
+        (lambda [type] (text/format "(enum (Event A) (Run A " type ") (Idle))"))
+        (text/format "\n  (let/* [\n    (make (variant/fn " (if generic "Event" "(Event i32/T)") " Run))\n"
+          "    (alias make)\n    (_ (make " (if generic "true" "1") " " initial "))\n"
+          "    (event (" (if apply-call "apply " "") "alias 2 " value "))]\n    " body ")"))))))

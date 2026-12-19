@@ -1,0 +1,63 @@
+(import storage)
+(import std/array)
+(import std/iter)
+(import std/text)
+
+; Count rejection independently of invocation and compare each alias with its adjacent inline case.
+(fn/private matrix [(cases (array/T storage/Case)) (size i32/T) (rejections i32/T) (each-host i32/T)] bool/T
+  (and
+    (= (array/length cases) size)
+    (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejections)
+    (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) calls)))) each-host)
+    (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) ticks)))) each-host)
+    (iter/all (iter/range 0 (i32// size 2)) (lambda [i]
+      (let/* [
+        (plain (array/get cases (* 2 i)))
+        (named (array/get cases (+ (* 2 i) 1)))]
+        (and
+          (! (get plain sameAsPrevious)) (get named sameAsPrevious)
+          (! (text/contains (get plain text) "(type/alias"))
+          (text/contains (get named text) "(type/alias (Hook A)")
+          (if (get plain expected)
+            (and (get named expected)
+              (! (text/contains (get plain replay) ":effects"))
+              (text/= (get plain replay) (get named replay)))
+            (and (! (get named expected))
+              (text/= (get plain text) (get plain replay))
+              (text/= (get named text) (get named replay))))))))))
+
+(test "a discarded field needs the same callback proof as an invoked field"
+  (let/* [
+    (direct (storage/field-bounds))
+    (optional (storage/optional-fields))
+    (writes (storage/field-writes))]
+    (and
+      (matrix direct 288 144 64)
+      (matrix optional 576 216 72)
+      (matrix writes 336 144 64)
+      (text/contains (get (array/get optional 1) text) "(type/alias (Maybe A) (o/T (Hook A)))")
+      (match (array/get direct 14)
+        ({expected true denied (:array "read") runs (:array {calls 0 ticks 0 result 0})} true)
+        (_ false))
+      (match (array/get writes 2)
+        ({expected true denied (:array "read") runs (:array {calls 1 ticks 0 result 7})} true)
+        (_ false)))))
+
+(test "payload checks preserve the slot and specialize the aliased constructor twice"
+  (let/* [
+    (payload (storage/payload-bounds))
+    (alias (storage/constructor-aliases))]
+    (and
+      (matrix payload 448 192 64)
+      (matrix alias 192 64 32)
+      (match (array/get payload 2)
+        ({slot 1 expected true denied (:array "read")} true)
+        (_ false))
+      (match (array/get payload 58)
+        ({slot 2 expected true denied (:array "read")} true)
+        (_ false))
+      (match (array/get alias 4)
+        ({expected true bound (:array "read") denied (:array "tick") runs (:array {ticks 1 result 11})} true)
+        (_ false))
+      (text/contains (get (array/get alias 4) text) "(_ (make true local))")
+      (text/contains (get (array/get alias 4) text) "(event (alias 2 "))))

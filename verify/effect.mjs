@@ -24,25 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// Construction and replacement require the same proof, including for discarded records.
-// Declare the alias after its use so discovery cannot depend on declaration order.
-function* storageContracts(examples) {
-  for (const example of examples) {
-    yield example
-    const text = example.text.replace(/^\((?:struct|enum) .+$/m, declaration => {
-      const [callback] = declaration.match(/\((->|FnRef) i32\/T :effects \[[^\]]*\]\)/)
-      const alias = '(type/alias (Hook A) ' + callback.replace('i32/T', 'A') + ')'
-      const optional = '(o/T ' + callback + ')'
-      if (declaration.includes(optional)) {
-        return declaration.replace(optional, '(Maybe i32/T)') + '\n' + alias + '\n(type/alias (Maybe A) (o/T (Hook A)))'
-      }
-      return declaration.replace(callback, '(Hook i32/T)') + '\n' + alias
-    })
-    assert.notEqual(text, example.text)
-    yield {...example, text, replay: example.expected ? example.replay : text, sameAsPrevious: true}
-  }
-}
-
 function* resultStorageTypes() {
   for (const tag of ['Ok', 'Err']) for (const native of [false, true]) {
     const id = tag + (native ? 'Native' : 'Closure')
@@ -182,184 +163,6 @@ function* resultStorage(container, writes) {
         // Hold the nominal storage type fixed while varying the forwarding signature.
         const named = text.replace(type('i32/T', ' :effects [store/read]'), `(store/Task${id} i32/T)`)
         yield {...example, text: named, replay: expected ? replay : named, sameAsPrevious: true}
-      }
-    }
-  }
-}
-
-function* fieldBounds() {
-  yield* storageContracts(inlineFieldBounds())
-}
-
-function* inlineFieldBounds() {
-  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    const ref = name => raw ? `(ref/func ${name})` : name
-    for (const copy of [false, true]) for (const indirect of [false, true]) {
-      for (const mode of ['get', 'pattern', 'discard']) for (const name of ['local', 'read', 'tick']) {
-        const value = !indirect ? ref(name) : raw ? `(let g ${ref(name)} g)` : `(lambda [] (${name}))`
-        const make = copy ? `(with (new Hooks ${ref('local')}) {run ${value}})` : `(new Hooks ${value})`
-        const body = mode === 'get' ? '(apply (get h run))'
-          : mode === 'pattern' ? '(let {run f} h (apply f))' : '0'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(struct Hooks [(run (${raw ? 'FnRef' : '->'} i32/T${clause}))])
-(fn root [] i32/T :effects [read tick] (let h ${make} ${body}))`
-        const expected = name !== 'local' && !bound.includes(name)
-        const used = mode !== 'discard'
-        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
-          result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-        yield {text, bound, denied: expected ? [name] : [], expected, runs,
-          replay: expected ? text.replace(clause, '').replace(' :effects [read tick]', '') : text}
-      }
-    }
-  }
-}
-
-// Named optional construction wraps a payload while positional construction and copies take an option.
-function* optionalFields() {
-  yield* storageContracts(inlineOptionalFields())
-}
-
-function* inlineOptionalFields() {
-  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    for (const modifier of ['', ' :optional', ' :default (variant _ None)']) {
-      for (const mode of ['named', 'positional', 'copy']) for (const used of [true, false]) {
-        for (const name of ['local', 'read', 'tick', null]) {
-          const value = raw ? `(ref/func ${name})` : `(lambda [] (${name}))`
-          const option = name ? `(variant _ Some ${value})` : '(variant _ None)'
-          const fields = !name && modifier ? '{}' : `{run ${modifier === ' :optional' ? value : option}}`
-          const make = mode === 'named' ? `(new Hooks ${fields})` : mode === 'positional' ? `(new Hooks ${option})`
-            : `(with (new Hooks (variant _ None)) {run ${option}})`
-          const invoke = '(match (get h run) ((Some f) (apply f)) ((None) 0))'
-          const text = `(import std/option :as o)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(struct Hooks [(run (o/T (${raw ? 'FnRef' : '->'} i32/T${clause}))${modifier})])
-(fn root [] i32/T :effects [read tick] (let h ${make} ${used ? invoke : '0'}))`
-          const expected = name !== null && name !== 'local' && !bound.includes(name)
-          const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
-            result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-          yield {text, bound, denied: expected ? [name] : [], expected, runs,
-            replay: expected ? text.replace(clause, '').replace(' :effects [read tick]', '') : text}
-        }
-      }
-    }
-  }
-}
-
-// Replace a known local callback through one reference and observe the record through another.
-function* fieldWrites() {
-  yield* storageContracts(inlineFieldWrites())
-}
-
-function* inlineFieldWrites() {
-  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    const callback = `(${raw ? 'FnRef' : '->'} i32/T${clause})`
-    for (const optional of [false, true]) for (const alias of [false, true]) {
-      const type = optional ? `(option/T ${callback})` : callback
-      const wrap = value => optional ? `(variant _ Some ${value})` : value
-      const initial = wrap(raw ? '(ref/func local)' : 'local')
-      for (const mode of ['get', 'pattern', 'discard']) for (const name of ['local', 'read', 'tick', null]) {
-        if (!optional && !name) continue
-        const rhs = name ? wrap(raw ? `(ref/func ${name})` : `(lambda [] (${name}))`) : '(variant _ None)'
-        const read = mode === 'get' ? '(get h run)' : 'value'
-        const invoke = optional ? `(match ${read} ((Some f) (apply f)) ((None) 0))` : `(apply ${read})`
-        const used = mode !== 'discard'
-        const body = !used ? '0' : mode === 'get' ? invoke : `(let {run value} h ${invoke})`
-        const write = `(set ${alias ? 'other' : 'h'} run ${rhs})`
-        const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(struct Hooks [(mut run ${type})])
-(fn root [] i32/T :effects [read tick]
-  (let h (new Hooks ${initial}) (do ${alias ? `(let other h ${write})` : write} ${body})))`
-        const expected = name !== null && name !== 'local' && !bound.includes(name)
-        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
-          result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-        yield {text, bound, denied: expected ? [name] : [], expected, runs,
-          replay: expected ? text.replace(clause, '').replace(' :effects [read tick]', '') : text}
-      }
-    }
-  }
-}
-
-// A case can carry its callback in either slot and a discarded constructor still needs a proof.
-function* payloadBounds() {
-  yield* storageContracts(inlinePayloadBounds())
-}
-
-function* inlinePayloadBounds() {
-  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    const callback = `(${raw ? 'FnRef' : '->'} i32/T${clause})`
-    for (const slot of [1, 2]) for (const indirect of [false, true]) {
-      const pair = (value, other) => slot === 1 ? `${value} ${other}` : `${other} ${value}`
-      const construct = indirect ? 'apply (variant/fn Event Run)' : 'variant Event Run'
-      for (const used of [true, false]) for (const optional of [false, true]) {
-        const type = optional ? `(option/T ${callback})` : callback
-        const invoke = optional ? '(match value ((Some f) (apply f)) ((None) 0))' : '(apply value)'
-        for (const name of ['local', 'read', 'tick', null]) {
-          if (!optional && !name) continue
-          const target = raw ? `(ref/func ${name})` : `(lambda [] (${name}))`
-          const value = !name ? '(variant _ None)' : optional ? `(variant _ Some ${target})` : target
-          const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(enum Event (Run ${pair(type, 'i32/T')}) (Idle))
-(fn/private use [(e Event)] i32/T
-  (match e ((Run ${pair('value', '_')}) ${invoke}) ((Idle) 0)))
-(fn root [] i32/T :effects [read tick]
-  (let event (${construct} ${pair(value, '1')}) ${used ? '(use event)' : '0'}))`
-          const expected = name !== null && name !== 'local' && !bound.includes(name)
-          const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
-            result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-          yield {text, slot, bound, denied: expected ? [name] : [], expected, runs,
-            replay: expected ? text.replace(clause, '').replace(' :effects [read tick]', '') : text}
-        }
-      }
-    }
-  }
-}
-
-// The same alias must protect calls before and after a generic specialization.
-function* constructorAliases() {
-  yield* storageContracts(inlineConstructorAliases())
-}
-
-function* inlineConstructorAliases() {
-  for (const owner of ['Event', '(Event i32/T)']) for (const raw of [false, true]) {
-    for (const optional of [false, true]) for (const apply of [false, true]) {
-      const callback = `(${raw ? 'FnRef' : '->'} i32/T :effects [read])`
-      const type = optional ? `(option/T ${callback})` : callback
-      const invoke = optional ? '(match value ((Some f) (apply f)) ((None) 0))' : '(apply value)'
-      const wrap = target => optional ? `(variant option/T Some ${target})` : target
-      for (const used of [true, false]) for (const name of ['local', 'read', 'tick']) {
-        const target = raw ? `(ref/func ${name})` : `(lambda [] (${name}))`
-        const first = owner === 'Event' ? 'true' : '1'
-        const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(enum (Event A) (Run A ${type}) (Idle))
-(fn root [] i32/T :effects [read tick]
-  (let/* [
-    (make (variant/fn ${owner} Run))
-    (alias make)
-    (_ (make ${first} ${wrap(raw ? '(ref/func local)' : 'local')}))
-    (event (${apply ? 'apply ' : ''}alias 2 ${wrap(target)}))]
-    ${used ? `(match event ((Run _ value) ${invoke}) ((Idle) 0))` : '0'}))`
-        const expected = name === 'tick'
-        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && expected),
-          result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-        yield {text, expected, bound: ['read'], denied: ['tick'], runs,
-          replay: expected ? text.replace(' :effects [read]', '').replace(' :effects [read tick]', '') : text}
       }
     }
   }
@@ -603,6 +406,11 @@ function prepareDeliveries(command) {
   }
 }
 
+const fieldBounds = new Delivery('field-bounds', 'verify/storage.dx')
+const optionalFields = new Delivery('optional-fields', 'verify/storage.dx')
+const fieldWrites = new Delivery('field-writes', 'verify/storage.dx')
+const payloadBounds = new Delivery('payload-bounds', 'verify/storage.dx')
+const constructorAliases = new Delivery('constructor-aliases', 'verify/storage.dx')
 const returns = new Delivery('returns', 'verify/factory.dx')
 const factories = new Delivery('factories', 'verify/factory.dx')
 const wrappers = new Delivery('wrappers', 'verify/factory.dx')

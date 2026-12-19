@@ -1369,6 +1369,11 @@ A discarded write must satisfy the same bound while requiring no host permission
 Compare the Wasm bytes for inline and aliased forwarding signatures with the same nominal storage type.
 Replay rejected writes with an unchecked storage declaration and confirm that removing each proof lets a forbidden import run.
 
+The [dX storage models](storage.dx) generate the next five sets of programs in pairs.
+Each pair declares the same callback inline and through a generic alias declared after its use.
+Compare the Wasm bytes of accepted pairs and replay rejected pairs with the same unchecked inline declaration.
+The [model tests](storage.test.dx) count denied callbacks separately from calls that actually execute.
+
 Run `node verify/effect.mjs --model fieldBounds --mutate` for 144 pairs of immutable record programs.
 Supply a closure or native reference at construction or replace it in a copy.
 Read the field directly, destructure the record or discard it.
