@@ -127,11 +127,23 @@ export function compilerSuite(entry) {
   return dirname(entry) === compilerDir && entry.endsWith('.test.dx')
 }
 
+/** Checks whether an ordinary suite can share the larger project checker heap. */
+export function largeTest(entry, info) {
+  if (!info.isFile() || info.size < 64 * 1024 || !entry.endsWith('.test.dx')) return false
+  try {
+    // Only regular files qualify and a linked compiler directory retains its own heap.
+    return lstatSync(entry).isFile() && realpathSync(dirname(entry)) !== compilerDir
+  } catch {
+    // Leave changes during discovery to the normal file diagnostics.
+    return false
+  }
+}
+
 /** Selects the engine configuration shared by a group of test workers. */
-export function testHeap(entry, block, lowMemory) {
+export function testHeap(entry, block, {lowMemory, largeTests}) {
   if (!block && compilerSuite(entry)) return lowMemory ? baseBootstrapHeap : bootstrapHeap
-  // Use this same configuration for the documentation reader and its example blocks.
-  return lowMemory ? workerHeap : projectHeap
+  // Ordinary suites and documentation share one engine even when their source sizes differ.
+  return lowMemory ? workerHeap : largeTests ? largeCheckerHeap : projectHeap
 }
 
 const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
@@ -186,7 +198,7 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
       /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const bootstrapSize = lowMemory ? baseBootstrapHeap : bootstrapHeap
-  const initial = heap ?? (bootstrap ? bootstrapSize : tests ? testHeap(entry, block, lowMemory)
+  const initial = heap ?? (bootstrap ? bootstrapSize : tests ? testHeap(entry, block, options)
     : queryHeap(entry, query, names, options, layout.stdin))
   return ['run', '-W', compilerFeatures, '-O', initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),

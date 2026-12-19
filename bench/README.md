@@ -457,6 +457,8 @@ Either the saved entry or the first request can meet the size threshold.
 This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
 When querying this checkout’s compiler, it starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.
 Evaluation and build sessions start with 32 MiB.
+When a regular `.test.dx` file outside the launcher’s compiler directory is at least 64 KiB, all ordinary test files in that invocation share the 256 MiB project heap.
+A symlink to a file does not trigger the larger heap.
 Documentation examples and the checkout reader that collects them share the ordinary test heap.
 Test listings, execution and the reader use 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
 The bootstrap heap starts at 512 MiB.

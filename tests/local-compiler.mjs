@@ -4,7 +4,7 @@ import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readd
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {bootstrapHeap, compilerArgs, compilerHeaps} from '../tools/standalone.mjs'
+import {bootstrapHeap, compilerArgs, compilerHeaps, largeTest} from '../tools/standalone.mjs'
 import {engineCache} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
@@ -76,6 +76,10 @@ for (const query of ['tests', 'test-list']) {
   checkHeap('app', 'rename.test.dx', query, bootstrapMiB, {heap: bootstrapHeap})
   checkHeap('app', 'rename.test.dx', query, 32, {lowMemory: true})
   checkHeap('compiler', 'rename.test.dx', query, 512, {lowMemory: true})
+  checkHeap('compiler', 'rename.test.dx', query, bootstrapMiB, {largeTests: true})
+  checkHeap('app', 'rename.test.dx', query, 256, {largeTests: true})
+  checkHeap('app', 'rename.test.dx', query, 32, {largeTests: true, lowMemory: true})
+  checkHeap('app', 'rename.test.dx', query, bootstrapMiB, {largeTests: true, heap: bootstrapHeap})
 }
 
 // The launcher's warm path requires physical checkout and workspace names.
@@ -485,7 +489,7 @@ exec "$ENGINE" "$@"`)
     symlinkSync(join(root, 'compiler'), linked, 'dir')
     for (const file of ['a.test.dx', 'b.test.dx']) {
       const path = join(root, 'compiler', file)
-      writeFileSync(path, '(test "compiler" true)', {flag: 'wx'})
+      writeFileSync(path, '(test "compiler" true)'.padEnd(64 * 1024), {flag: 'wx'})
       files.push(join(linked, file))
     }
     // A compiler that supports tests but rejects --help still runs normally.
@@ -508,7 +512,7 @@ exec "$ENGINE" "$@"`)
       assert.match(call, / --help$/)
       assert.doesNotMatch(call, / --dir /)
     }
-    const heap = call => call.match(/gc-heap-initial-size=\d+/)[0]
+    const heap = call => Number(call.match(/gc-heap-initial-size=(\d+)/)[1]) / 2 ** 20
     assert.equal(new Set(probes.map(heap)).size, 2)
     for (const probe of probes) {
       assert.equal(calls.slice(2).filter(call => heap(call) === heap(probe)).length, 2)
@@ -519,6 +523,8 @@ exec "$ENGINE" "$@"`)
     assert.equal(run(), output)
     const edits = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(edits.length, 2)
+    // The linked checkout suites keep their own heap without increasing ordinary worker heaps.
+    assert.ok([32, 128].includes(heap(edits[0])))
     for (const call of edits) assert.match(call, / tests -- --table$/)
 
     // Listing an edit and then executing it share the engine but require different artifacts.
@@ -539,27 +545,39 @@ exec "$ENGINE" "$@"`)
     writeFileSync(dependency, '(fn ready [] bool/T (! false))')
     assert.equal(run({list: true, jobs: 2147483647}), listing)
     const limited = readFileSync(log, 'utf8').trim().split('\n')
-    const small = 'gc-heap-initial-size=' + 32 * 2 ** 20
-    assert.equal(limited.length, heap(edits[0]) === small ? 2 : 3)
-    for (const call of limited) assert.equal(heap(call), small)
+    assert.equal(limited.length, heap(edits[0]) === 32 ? 2 : 3)
+    for (const call of limited) assert.equal(heap(call), 32)
     if (limited.length === 3) assert.match(limited[0], / --help$/)
 
     // A cold documentation test builds the catalog and its example with the same engine configuration.
     copyForEdits(join(repo, 'pkg'), join(root, 'pkg'))
     writeFileSync(join(app, 'notes.md'), '```dx\n(test "example" true)\n```\n', {flag: 'wx'})
-    for (const jobs of [1, 2147483647]) {
+    const suite = join(app, 'wide.test.dx')
+    const title = '(test "wide" true)'
+    writeFileSync(suite, title.padEnd(64 * 1024 - 1), {flag: 'wx'})
+    assert.equal(largeTest(suite, lstatSync(suite)), false)
+    writeFileSync(suite, title.padEnd(64 * 1024))
+    assert.equal(largeTest(suite, lstatSync(suite)), true)
+    const alias = join(app, 'alias.test.dx')
+    symlinkSync(suite, alias)
+    assert.equal(largeTest(alias, lstatSync(suite)), false)
+    for (const [jobs, wide] of [[1, false], [1, true], [2147483647, false], [2147483647, true]]) {
       writeFileSync(log, '')
       const cache = mkdtempSync(join(work, 'example cache '))
       const args = ['test', '--compiler', resolve(seed), '--jobs', String(jobs), '--list', 'notes.md']
+      if (wide) args.push('wide.test.dx')
       assert.equal(execFileSync(dx, args, {
         cwd: app, encoding: 'utf8', env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: log},
-      }), 'notes.md:2:17 example\n')
+      }), 'notes.md:2:17 example\n' + (wide ? 'wide.test.dx:1:14 wide\n' : ''))
       const launches = readFileSync(log, 'utf8').trim().split('\n')
-      assert.equal(launches.length, 2)
-      assert.match(launches[0], / --entry catalog\.dx .*module-inputs$/)
-      assert.match(launches[1], / --test-block test-list$/)
-      assert.equal(heap(launches[0]), heap(launches[1]))
-      if (jobs > 1) assert.equal(heap(launches[1]), small)
+      const requests = launches.filter(call => !call.endsWith(' --help'))
+      assert.equal(requests.length, wide ? 3 : 2)
+      if (!wide || jobs === 1) assert.equal(launches.length, requests.length)
+      assert.match(requests[0], / --entry catalog\.dx .*module-inputs$/)
+      assert.ok(requests.some(call => call.endsWith(' --test-block test-list')))
+      const expected = wide ? 256 : 128
+      for (const call of launches) assert.ok(heap(call) === 32 || jobs === 1 && heap(call) === expected, call)
+      assert.equal(new Set(launches.map(heap)).size, 1)
     }
   }
   // Exercise a linked compiler even when the caller supplied a regular file.

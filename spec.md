@@ -32,6 +32,9 @@ Exercise nullable defaults, reads, writes and copies across local and imported t
 
 ## Bootstrap details
 
+The [test runner](tools/test.mjs) shares a larger Wasmtime heap across ordinary suites when discovery finds a large test file.
+The [launcher checks](tests/local-compiler.mjs) cover mixed suites, documentation examples, file links and memory limits.
+
 The [effect checker](compiler/effect.dx) follows callbacks selected inside exception arguments.
 The [execution models](verify/README.md#host-access-through-callbacks) check for throws while evaluating the condition or an unselected operand.
 
@@ -501,7 +504,7 @@ The launcher supplies display roots independently of the compiler's directory gr
 WasmGC layout lookup groups concrete types by the resolved constructor and the constructors of its immediate arguments.
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
-The launcher starts ordinary one-shot queries, test listings and test execution with a 128 MiB Wasmtime compiler heap.
+The launcher defaults to a 128 MiB Wasmtime compiler heap for one-shot queries, test listings and test execution.
 Evaluation and build sessions start with 32 MiB.
 Small `check --stdio` sessions use 64 MiB by default.
 On Linux hosts eligible for the 1.5 GiB bootstrap heap they use 128 MiB to reuse compiled code across project queries.
@@ -509,6 +512,9 @@ A long session can then retain more memory between edits.
 The checkout builds the documentation reader with the same heap as its examples so Wasmtime can reuse one compilation.
 The [standalone helper](tools/standalone.mjs) uses 256 MiB for one-shot project checks, inspections and builds when the entry spans at least 32 KiB and the host reports at least 1 GiB available.
 A resident checker can also meet the size threshold with its first request.
+When discovery finds a regular `.test.dx` file of at least 64 KiB outside the launcher’s compiler directory, ordinary suites share a 256 MiB heap setting for that invocation.
+Documentation examples and their reader use the same setting.
+A symlink to a test file cannot trigger the larger heap.
 Ordinary test listings, execution and documentation collection fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
 Resident checks of this checkout’s compiler sources use 256 MiB, with the bootstrap heap for compiler test suites and bootstrap entries.
 The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.

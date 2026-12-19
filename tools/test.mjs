@@ -6,7 +6,7 @@ import {catalogReader} from './documentation.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests} from './test-compiler.mjs'
 import {runTests} from './test-runtime.mjs'
-import {testHeap} from './standalone.mjs'
+import {largeTest, testHeap} from './standalone.mjs'
 
 const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
 let list = false
@@ -49,8 +49,11 @@ for (let i = 0; i < args.length; i++) {
 
 const files = new Map()
 function discover(path) {
-  if (!statSync(path).isDirectory()) {
-    files.set(resolve(path), path)
+  const info = statSync(path)
+  if (!info.isDirectory()) {
+    const entry = resolve(path)
+    files.set(entry, path)
+    if (!standalone.lowMemory) standalone.largeTests ||= largeTest(entry, info)
     return
   }
   const entries = readdirSync(path, {withFileTypes: true})
@@ -94,7 +97,7 @@ async function run(file, {module, tests, moduleBytes}, workers) {
 
 function* suites() {
   let reader
-  const documentation = file => reader ??= catalogReader(standalone.compiler, testHeap(file, true, standalone.lowMemory))
+  const documentation = file => reader ??= catalogReader(standalone.compiler, testHeap(file, true, standalone))
   for (const file of files.values()) {
     try {
       if (/\.md$/i.test(file)) {

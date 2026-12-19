@@ -210,7 +210,7 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
         const entry = entryPath(layout)
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash('standalone\0' + key) + '.bin')
-        const heap = testHeap(entry, block, standalone.lowMemory)
+        const heap = testHeap(entry, block, standalone)
         const record = readArtifact(path)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
