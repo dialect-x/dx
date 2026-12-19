@@ -51,6 +51,8 @@ The build checks exports, excludes passes with predicted call targets and retain
 Replacing the independent snapshot clears the summary.
 Plain module builds from related adapter snapshots use the same revision planner with a separate baseline.
 The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.
+A planned edit can reuse standard library bodies reached by that check and type declarations whose import closure is unchanged.
+The [module checks](../../compiler/revision.test.dx) compare fresh bytes and diagnostics after changing callback arguments and standard helpers.
 The [snapshot benchmark](../../bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.
 Each ranged edit currently rebuilds the line index for its input.
 

@@ -112,6 +112,7 @@
 (test "predictions recorded by lazy standard bodies survive repeated module edits"
   (let/* [
     (history (pipeline/history))
+    (modules (build/cache))
     (build (lambda [(value text/T)]
       (let/* [
         (input (match (source/load-entry "app.dx" (lambda [path]
@@ -125,7 +126,10 @@
           (_ (trap))))
         (next (match (pipeline/prepare-edit history input "function" "") ((Ok ready) ready) (_ (trap))))
         (bytes (build/prepared next true))]
-        (and (result/is-ok bytes) (equal/same bytes (build/module (build/cache) input))))))]
+        (and
+          (result/is-ok bytes)
+          (equal/same bytes (build/module modules input))
+          (equal/same bytes (build/module (build/cache) input))))))]
     (and (build "1") (build "2"))))
 
 (test "a private body edit rechecks the import cycle and reuses an independent generic function"
@@ -1801,6 +1805,27 @@
           (match (pipeline/query repaired 4 32 true) ((Ok "std/worker.dx:1:5") true) (_ false))))
       (result/is-ok (pipeline/check (library-edit history "read" :bound "[read]")))
       (rejects "read"))))
+
+(test "plain module edits recheck standard callbacks and emit the current helper"
+  (let/* [
+    (cache (build/cache))
+    (documents (source/cache))
+    (matches (lambda [(callback text/T) (body text/T) (valid bool/T)]
+      (let/* [
+        (helper (text/format "(fn invoke [(f (-> i32/T))] i32/T " body ")"))
+        (input (get (library-edit (pipeline/history) callback :invoke helper :documents documents) graph))
+        (actual (build/module cache input))]
+        (and
+          (equal/same (result/is-ok actual) valid)
+          (equal/same actual (build/module (build/cache) input))))))]
+    (and
+      (matches "pure" "(f)" true)
+      (matches "read" "(f)" false)
+      (matches "(lambda [] 7)" "(f)" true)
+      (matches "read" "1" true)
+      (matches "read" "false" false)
+      (matches "read" "(f)" false)
+      (matches "pure" "(f)" true))))
 
 (test "changing a standard helper, import alias or reexport checks the current declaration"
   (let/* [

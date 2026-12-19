@@ -38,7 +38,8 @@
     (module-of input index items component)))
 
 ; Retain one independent module check separately from the editor's cursor recording.
-(struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))])
+(struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))
+  (dependencies graph/Dependencies)])
 
 ; Keeps a checked baseline for plain module builds in one workspace.
 (struct/opaque Cache [(mut current (option/T ModuleCheck))])
@@ -55,17 +56,19 @@
     (graph (match plan ((Some saved) (get saved input)) (_ expanded)))
     (index (try/result (symbol/collect graph trait/resolve-item (option/map prior (lambda [old] (get old index))))
       :map-error (lambda [error] (pipeline/explain "function" "" error))))
-    (previous (match prior
-      ((Some old) :when (match plan ((Some _) true) (_ false)) (get old functions))
-      (_ (array/literal _))))
-    (items (try/result (graph/check graph index :previous previous) :map-error signature/format-error))
-    (bytes (try/result (module-of graph index items false)))]
+    (baseline (match plan ((Some _) prior) (_ (variant _ None))))
+    (previous (match baseline ((Some old) (get old functions)) (_ (array/literal _))))
+    (dependencies (graph/dependency-cache (option/map baseline (lambda [old] (get old dependencies)))
+      :baseline-index (option/map baseline (lambda [old] (get old index)))))
+    (items (try/result (graph/check graph index :previous previous :dependencies (variant _ Some dependencies))
+      :map-error signature/format-error))
+    (bytes (try/result (module-of graph index items false (variant _ Some dependencies))))]
     (do
       ; A reused body does not record its predictions in the new symbol index.
       ; Never retain a dependent pass or one with call target annotations.
       (match plan
         ((None) (set cache current (if (or (< (array/length (get graph units)) 2) (symbol/has-predictions index))
-          (variant _ None) (variant _ Some (new ModuleCheck graph index (get items functions))))))
+          (variant _ None) (variant _ Some (new ModuleCheck graph index (get items functions) dependencies)))))
         (_ ()))
       (variant _ Ok bytes))))
 

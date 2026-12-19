@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse checked standard library functions and unchanged declarations across edits in a [module snapshot](docs/spec/embedding.md).
-Compare the resulting bytes and diagnostics with fresh checks after changing callback effects or dependencies.
+Display semantic versions and zoned timestamps in [evaluation previews](docs/spec/evaluator.md) using their standard formatters.
+Check nested values, nullable results and the shared length and slot limits.
 
 ## Bootstrap details
+
+The [in-memory compiler](docs/spec/embedding.md) can reuse checked standard library functions across related module edits.
+It checks callback effects against current arguments and emits a fresh module.
 
 The [selector](docs/spec/selector.md) accepts `(exact FORM)` for complete written expressions.
 Shorthand fields occupy one child position and project to the written keyword.
