@@ -25,13 +25,13 @@ function run(status, ...args) {
   return r
 }
 // Compare every frame against a separate compiler invocation, including diagnostic and listing bytes.
-function compareBatch(compiler, files, blocks) {
+function compareBatch(compiler, module, files, blocks) {
   const [first, middle, last] = files
   const names = ['--', '--batch', middle, last]
   const entry = join(cwd, first)
   for (const query of ['tests', 'test-list']) {
-    const compile = i => compileStandalone(compiler, join(cwd, files[i]), query,
-      {block: blocks && {source: blocks[i]}})
+    // Keep a fresh WASI instance for each expected frame and run the batch under Wasmtime.
+    const compile = i => fixtureCommand(module, cwd, join(cwd, files[i]), query, [], {block: blocks?.[i]})
     let diagnostic
     assert.throws(() => compile(1), error => {
       diagnostic = Buffer.from(error.message)
@@ -46,7 +46,7 @@ function compareBatch(compiler, files, blocks) {
     ]))
   }
 }
-function changingImport(compiler) {
+function changingImport(compiler, module) {
   const file = 'changing.test.dx', dependency = 'changing.dx'
   writeFileSync(join(cwd, file), '(import changing) (test "value" (= (changing/value) 1))', {flag: 'wx'})
   const revisions = ['1', '2', 'x', '3'].map(value => `(fn value [] i32/T ${value})`)
@@ -68,16 +68,16 @@ function changingImport(compiler) {
   })
   // Change the import synchronously after each complete frame, before the next suite can open it.
   write(dependency, revisions[0])
-  const module = new WebAssembly.Module(readFileSync(compiler))
   const names = ['--', '--batch', ...revisions.slice(1).map(() => file)]
   let index = 0, end = expected[0].length
-  const output = fixtureCommand(module, cwd, join(cwd, file), 'tests', names, size => {
+  function written(size) {
     if (index + 1 < expected.length && size === end) {
       index++
       write(dependency, revisions[index])
       end += expected[index].length
     }
-  })
+  }
+  const output = fixtureCommand(module, cwd, join(cwd, file), 'tests', names, {written})
   assert.deepEqual(output, Buffer.concat(expected))
 }
 try {
@@ -423,7 +423,8 @@ ${many.join('\n')}`)
     trace.stderr.replace('case 1 of 100', 'case 1 of 1'))
   if (process.env.DX_COMPILER) {
     const compiler = resolve(process.env.DX_COMPILER)
-    changingImport(compiler)
+    const module = new WebAssembly.Module(readFileSync(compiler))
+    changingImport(compiler, module)
     const files = ['first.test.dx', 'second λ.test.dx', 'third suite.test.dx']
     const bodies = [
       '(fn/private local [] bool/T true) (test "first" (local))',
@@ -431,11 +432,11 @@ ${many.join('\n')}`)
       '(fn/private local [] i32/T 3) (test "third" (= (local) 3))',
     ]
     for (const [i, file] of files.entries()) writeFileSync(join(cwd, file), bodies[i], {flag: 'wx'})
-    compareBatch(compiler, files)
+    compareBatch(compiler, module, files)
     // Repeated paths must still use the right revision, coordinates and digest.
     const page = 'one 🪶.md'
     const blocks = bodies.map((body, i) => '\n'.repeat(i * 5 + 2) + '; λ\r\n' + body + '\r\n')
-    compareBatch(compiler, [page, page, page], blocks)
+    compareBatch(compiler, module, [page, page, page], blocks)
     const names = ['--', '--batch', page]
     assert.throws(() => compileStandalone(compiler, join(cwd, page), 'tests',
       {names, block: {source: JSON.stringify(blocks)}}), /expected one documentation block per entry/)

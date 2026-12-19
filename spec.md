@@ -351,10 +351,13 @@ The [host adapter](app/supervise.mjs) arms the timer before the first claim and 
 The [launcher](dx) sends inspections of ordinary local library files and the installed standard library straight to dX.
 [Launcher checks](tests/launcher.mjs) exercise a manifest dependency and the standard namespace with Node blocked.
 
+The [batch tests](tests/dx-test.mjs) reuse one compiled command with fresh WASI instances for the expected frames.
+The full batch still runs under Wasmtime and the changing-import test still compares against separate Wasmtime runs.
+
 ## Next small milestone
 
-Shorten the command test for batches of files and documentation blocks.
-Retain independent expected results for each frame and compare the actual batch on Wasmtime.
+Track callbacks delivered to a tagged handler from the arms of a `match`.
+Account for every possible arm and stay conservative when a scrutinee or guard could throw first.
 
 ## Bootstrap details
 
@@ -498,7 +501,8 @@ The [signature checks](tests/signatures.mjs) compare those names in source order
 
 The [test runner](tools/test-compiler.mjs) batches cold listings and documentation examples under identical directory grants.
 Repeated paths keep separate source text, locations and input hashes.
-The [batch checks](tests/dx-test.mjs) compare each module, listing and diagnostic with a separate compilation.
+The [batch checks](tests/dx-test.mjs) compare Wasmtime output for each module, listing and diagnostic with a fresh WASI instance of the same compiler.
+For documentation the instance reads one block on its own input stream.
 
 The checker reuses completed call signatures by caller namespace and spelling after resolving lexical bindings.
 Body checks own their callback flags and [editor passes](compiler/program.test.dx) retain individual source reports.

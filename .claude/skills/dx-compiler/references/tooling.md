@@ -269,6 +269,10 @@ The [launcher tests](../../../../tests/local-compiler.mjs) check cold and warm p
 Check failing output order with `tests/commands.sh dx-test doc-test`.
 Keep the import digest map local to one synchronous validation batch.
 The [batch tests](../../../../tests/dx-test.mjs) change a shared import between batches and present conflicting digests within one batch.
+Compare each Wasmtime batch with a fresh WASI instance per expected frame, including failing diagnostics and repeated documentation paths.
+Pass a raw documentation block as `{block}` to [fixtureCommand](../../../../tests/fixture.mjs) and keep the changing-import comparison on independent Wasmtime runs.
+When a dX test needs private definitions in a module, include that file explicitly in the relevant command or bootstrap suite and verify its test name.
+[Directory discovery](../../dx/references/commands.md) only visits `*.test.dx` files.
 
 For binary codec changes, compare the emitted bytes with an independent reference such as a published vector or DataView.
 A round trip can hide matching reader and writer mistakes.
