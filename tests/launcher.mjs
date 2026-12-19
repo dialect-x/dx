@@ -2038,6 +2038,25 @@ async function checkCommands() {
     assert.match(invoke(stdin, {input: Buffer.from([255]), status: 1}), /^<stdin>: invalid UTF-8 at byte 0/)
     assert.match(invoke(['build', '--module', '--stdio', '-'], {status: 2}), /cannot share stdin/)
 
+    const command = ['build', '-']
+    const main = '(fn main [] unit/T ())'
+    const bare = execFileSync(dx, command, {cwd: app, env, input: main})
+    assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(bare)), [{name: '_start', kind: 'function'}])
+    // An unused host import must not add a command dependency.
+    assert.deepEqual(execFileSync(dx, [...command, '-o', '-'], {cwd: app, env, input: '(import std/cli) ' + main}), bare)
+    const imported = '(import original) (fn main [] unit/T (if (= (original/answer) 42) () (trap)))'
+    assert.match(invoke(command, {input: imported, status: 1}), /^<stdin>:1:1: original\.dx: not found/)
+    invoke(['build', '--workspace', '.', '-', '-o', 'imported.wasm'], {input: imported})
+    const importedCommand = readFileSync(join(app, 'imported.wasm'))
+    new WebAssembly.Instance(new WebAssembly.Module(importedCommand)).exports._start()
+    assert.match(invoke([...command, '-o', 'imported.wasm'], {input: streamedSource, status: 1}), /unknown function main/)
+    assert.deepEqual(readFileSync(join(app, 'imported.wasm')), importedCommand)
+    assert.match(invoke(command, {input: '', status: 1}), /<stdin>: empty source stream/)
+    assert.match(invoke(command, {input: Buffer.from([255]), status: 1}), /<stdin>: invalid UTF-8 at byte 0/)
+    assert.match(invoke(['build', '--stdio', '-'], {status: 2}), /cannot share stdin/)
+    assert.match(invoke([...command, '--source-map', '-o', 'map.wasm'], {status: 2}), /require a source file/)
+    assert.match(invoke([...command, '--format', 'native'], {status: 2}), /Standard output requires/)
+
     const check = ['check', '-']
     assert.equal(invoke(check, {input: streamedSource}), '')
     assert.match(invoke(check, {input: local, status: 1}), /^<stdin>:1:1: original\.dx: not found/)

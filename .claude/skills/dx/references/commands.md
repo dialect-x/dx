@@ -80,13 +80,14 @@ Count offsets in UTF-16 code units, including comments and line endings.
 Use `--workspace DIR` to grant local imports.
 Pipe the preview from `dx rename - LINE COLUMN NAME` into `dx check -` to check an edit without a temporary file.
 
-Use `dx build --module -` to read a single dX module from stdin.
-Output defaults to stdout, including with `--format wat`.
-Use `-o FILE` to save the result.
+Use `dx build -` to read a command from stdin or `dx build --module -` to read a module.
+Command builds require `main` and omit unreachable helpers and imports.
+Wasm and WAT default to stdout.
+Use `-o FILE` to save the result or to build a native command.
 Standard imports and inline namespaces work directly.
 For a loose local import such as `(import helper)`, use `dx build --workspace DIR --module -` with `DIR/helper.dx`.
 The virtual entry has no adjacent `dx.lib`.
-Use a file entry for manifest dependencies or a resident `--stdio` session.
+Use a file entry for manifest dependencies, source maps or a resident `--stdio` session.
 An empty stream or invalid UTF-8 fails before any module is written.
 The standalone compiler supports `--source-map` for portable builds and script runs.
 It maps instructions directly from the binary and requires no WAT assembler for source maps.

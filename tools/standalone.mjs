@@ -332,7 +332,7 @@ async function mapCommand(compiler, layout, binary, positions, destination, fram
 export async function runStandalone(compiler, destination, workspace, entry, output, format, option, checkout) {
   let layout
   try {
-    // Module builds already have a private empty directory until the compiler returns.
+    // Builds already have a private empty directory until the compiler returns.
     await withSourceLayout(entry, workspace, run, output && dirname(output))
   } catch (error) {
     const message = error.stderr?.toString().trimEnd() || error.message
@@ -361,9 +361,10 @@ export async function runStandalone(compiler, destination, workspace, entry, out
       compileStandalone(compiler, entry, 'check', {layout})
       return
     }
-    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, option === '--module' ? 'module' : 'build', [], {checkout})
+    const query = option === '--module' ? 'module' : 'build'
+    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, query, [], {checkout})
     const record = mapped && JSON.parse(compileStandalone(compiler, entry, 'mapped-build', {layout}))
-    const bytes = layout.stdin ? compileStandalone(compiler, entry, 'module', {layout})
+    const bytes = layout.stdin ? compileStandalone(compiler, entry, query, {layout})
       : mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes
     writeFileSync(output, bytes, {flag: 'wx'})
     const imports = await commandImports(compiler, bytes, output)

@@ -456,6 +456,10 @@ Public dX helpers stay available to other dX modules.
 Use `export` or `export/values` to expose additional Wasm entry points.
 See the [command size measurements](bench/README.md#command-size).
 
+To compile generated command source without saving it first, pipe it to `./dx build -`.
+For example, `./dx build - --format wat < app/hello.dx` prints the command as WebAssembly text.
+Use `-o FILE` to save the result and `--workspace DIR` before `-` to allow local imports.
+
 For a library called by a Wasm host, use `./dx build --module FILE.dx`.
 A module needs no `main` and adds no command wrapper.
 See the [embedded text extension](#embed-a-text-extension) and the [module round trip](#building-a-wasm-module).

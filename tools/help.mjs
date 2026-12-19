@@ -148,8 +148,9 @@ function help() {
     console.log('Use --sexp with --select to query written names, spans, types and function results.\n')
   }
   if (topic === 'build') {
-    console.log('Use --module - to read dX from stdin and write to stdout unless -o FILE is given.')
-    console.log('Standard imports work directly. Use --workspace DIR before --module for local imports.\n')
+    console.log('Use - for command source or --module - for module source on stdin.')
+    console.log('Wasm and WAT go to stdout unless -o FILE is given. Native output needs -o FILE.')
+    console.log('Use --workspace DIR for local imports. Source maps require a source file.\n')
   }
   if (topic === 'run') {
     console.log('Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.')

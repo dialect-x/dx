@@ -25,7 +25,7 @@ usage() {
     inspection_forms "$mode"
     for form in "${forms[@]}"; do line+=" | $form"; done
   done
-  echo "$line"' | dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -) | dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...] | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo "$line"' | dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -) | dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...] | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
   echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
 }
 case ${BASH_SOURCE[0]} in
@@ -838,7 +838,7 @@ else
   entry=$1
   shift
 fi
-if [[ $entry == - ]] && { [[ $mode == check ]] || (( ${#module_flags[@]} )); }; then
+if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
   if (( stdio )); then
     echo 'Source on stdin cannot share stdin with a resident session.' >&2
     exit 2
@@ -1001,6 +1001,10 @@ case $mode in
     fi
     if [[ ( $allow_clock == 1 || $tcp_port != 0 || $listen_port != 0 || ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
       echo 'Configure grants on the Wasm host, or use --format native.' >&2
+      exit 2
+    fi
+    if [[ $entry == - ]] && (( ${#map_flags[@]} )); then
+      echo 'Source maps require a source file.' >&2
       exit 2
     fi
     if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map || $local_seed -ef $output.map || $standalone -ef $output.map ]]; then

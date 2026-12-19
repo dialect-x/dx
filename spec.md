@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Retain independent dependencies when replacing a function declaration in an editor session.
-Recheck changed signatures and their importers before relying on a new header.
+Let the launcher compile one-shot Wasm and WAT streams directly with Wasmtime.
+Keep the existing validation, import grants and diagnostics when a compiler or host tool needs a fallback.
 
 ## Bootstrap details
+
+The [launcher](dx) accepts command source on stdin with `dx build -`.
+[Command tests](tests/launcher.mjs) check the entry point, local import grants, unused host imports and output preservation.
 
 The [dX bound models](verify/bound.dx) follow derived comparisons, hashing and default construction.
 Their [tests](verify/bound.test.dx) distinguish omitted fields from written or optional fields and check all equally short diagnostic paths.
@@ -1927,8 +1930,9 @@ Use [declared arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arra
 Recovery preserves declared array hierarchies, including read-only element narrowing and invariant mutable storage.
 The [module tests](tests/cli-array-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
 
-Use `dx build --module -` to compile a single dX module from stdin.
-The output defaults to stdout.
+Use `dx build -` to compile a command or `dx build --module -` to compile a library from stdin.
+Wasm and WAT default to stdout.
+A native command requires `-o FILE` and a source map requires a file entry.
 For example, `dx build --module counter.dx -o - | dx recover - increment | dx build --module - -o rebuilt.wasm` rebuilds one export.
 The compiler resolves standard imports directly and loose local imports only under an explicit `--workspace DIR`.
 It labels stream diagnostics `<stdin>` and rejects empty input so an upstream failure cannot turn into an empty module.
