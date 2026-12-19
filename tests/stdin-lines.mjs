@@ -37,6 +37,11 @@ export function checkStdinLines(compile) {
         ((Err (InvalidUtf8 at)) (i64/- (i64/from-i32 -100) at))))
     (fn run [] i64/T (status (cli/fold-stdin-lines 0 step)))
     (fn file [] i64/T (status (cli/fold-file-lines "lines" 0 step)))
+    (fn binary [(limit i32/T)] i32/T
+      (match (cli/read-stdin-bytes limit)
+        ((Ok data) (do (cli/write-bytes data) (byte-array/length data)))
+        ((Err (InputLimit)) -1000)
+        ((Err (Io errno)) (- 0 errno))))
     (fn whole [(from-file bool/T)] i64/T
       (match (if from-file (cli/read-file-text "source") (cli/read-stdin-text))
         ((Ok contents) (do (cli/print contents) (i64/from-i32 (text/code-unit-length contents))))
@@ -58,10 +63,12 @@ export function checkStdinLines(compile) {
       assert.equal(handle, fd)
       assert.equal(count, 1)
       assert.ok(input.length, 'unexpected read')
-      const data = input.shift()
-      if (typeof data === 'number') return data
+      const part = input.shift()
+      if (typeof part === 'number') return part
       const memory = new DataView(api.memory.buffer)
-      assert.ok(data.length <= memory.getUint32(iov + 4, true))
+      const capacity = memory.getUint32(iov + 4, true)
+      const data = typeof part === 'function' ? part(capacity) : part
+      assert.ok(data.length <= capacity)
       new Uint8Array(api.memory.buffer, memory.getUint32(iov, true), data.length).set(data)
       memory.setUint32(size, data.length, true)
       return 0
@@ -87,6 +94,34 @@ export function checkStdinLines(compile) {
     assert.equal(Buffer.concat(output.splice(0)).toString('utf8'), lines.map(s => s + '\n').join(''))
   }
   const eof = Buffer.alloc(0)
+  function binary(limit, reads, status, expected = eof) {
+    input.push(...reads)
+    assert.equal(api.binary(limit), status)
+    assert.deepEqual(input, [])
+    assert.deepEqual(Buffer.concat(output.splice(0)), expected)
+  }
+  binary(-1, [], -1000)
+  binary(0, [eof], 0)
+  // Exercise zero and high bytes, full pages returned in short reads and every partial word.
+  const page = 65536 - 16
+  const packed = Buffer.alloc(2 * page + 3)
+  for (let i = 0; i < packed.length; i++) packed[i] = i
+  const pages = [packed.subarray(0, 1), packed.subarray(1, 4096), packed.subarray(4096, page),
+    packed.subarray(page, 2 * page)]
+  for (let n = 0; n <= 3; n++) {
+    const tail = n ? [packed.subarray(2 * page, 2 * page + n)] : []
+    const length = 2 * page + n
+    binary(length, [...pages, ...tail, eof], length, packed.subarray(0, length))
+  }
+  binary(2147483647, [...pages, 29], -29)
+  binary(2 * page, [...pages, capacity => {
+    assert.equal(capacity, 1)
+    return packed.subarray(-1)
+  }], -1000)
+  binary(3, [capacity => {
+    assert.equal(capacity, 4)
+    return packed.subarray(0, 4)
+  }], -1000)
   function stream(create, pull, reads, expected) {
     // An unexpected read (including during construction or after a failure) fails in fd_read.
     const cursor = create()

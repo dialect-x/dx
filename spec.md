@@ -240,10 +240,14 @@ A [loose file check](.claude/skills/dx/references/commands.md) can return direct
 The [launcher](dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 
+The [CLI byte reader](std/cli.dx) combines short reads in a scratch page before copying complete pages into the result.
+A whole-stream read of oversized stdin consumes one byte beyond the limit and leaves all later bytes for the next read.
+The [stream tests](tests/stdin-lines.mjs) cover partial words, page boundaries, exact limits and failures after complete pages.
+
 ## Next small milestone
 
-Reduce allocation and copying when reading a complete byte stream from stdin or a file.
-Check repeated short reads, exact limits and the amount consumed after a limit error.
+Reduce startup time for searches and structural queries on short lists of regular files.
+Preserve the order of repeated paths, earlier output on a later error and the existing directory grants.
 
 ## Bootstrap details
 

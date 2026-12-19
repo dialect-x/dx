@@ -2220,7 +2220,9 @@ The default guest has no directory.
 
 Read a complete binary file with `(cli/read-file-bytes path limit)` or `(cli/read-file-bytes-at directory path limit)`.
 Use `(cli/read-stdin-bytes limit)` for standard input.
-The limit is inclusive and a negative limit fails before opening a file.
+The limit is inclusive and a negative limit fails before opening a file or reading stdin.
+A whole-stream read combines short reads in the existing scratch page.
+If stdin exceeds the limit, the reader consumes one extra byte and leaves the rest of the stream unread.
 These calls return `(result/T byte-array/T cli/ByteReadError)` with `InputLimit` for a size violation or `(Io errno)` for a host failure.
 Set `:follow false` on a file read to reject a final symlink.
 For hashes and packaged assets, test a file larger than 4,096 bytes and compare the final bytes.

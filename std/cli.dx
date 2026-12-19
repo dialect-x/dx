@@ -6,6 +6,7 @@
 (import std/utf8)
 (import std/array)
 (import std/iter)
+(import std/list)
 (import std/option)
 (import std/pair)
 (import std/text)
@@ -118,23 +119,32 @@
   (if (i32/>= at end) (trap)
     (if (= (memory/load-byte scratch at) 0) at (argument-length (+ at 1) end))))
 
+; Split a little-endian load across four packed stores and read any tail one byte at a time.
 (fn/private copy-from-memory [(bytes byte-array/T) (start i32/T) (i i32/T)] unit/T
-  (if (= i (byte-array/length bytes)) ()
-    (do (byte-array/set bytes i (memory/load-byte scratch (+ start i)))
-      (copy-from-memory bytes start (+ i 1)))))
+  (if (< (- (byte-array/length bytes) i) 4)
+    (if (= i (byte-array/length bytes)) ()
+      (do (byte-array/set bytes i (memory/load-byte scratch start))
+        (copy-from-memory bytes (+ start 1) (+ i 1))))
+    (let word (memory/load-i32 scratch start)
+      (do
+        (byte-array/set bytes i word)
+        (byte-array/set bytes (+ i 1) (i32/>>> word 8))
+        (byte-array/set bytes (+ i 2) (i32/>>> word 16))
+        (byte-array/set bytes (+ i 3) (i32/>>> word 24))
+        (copy-from-memory bytes (+ start 4) (+ i 4))))))
 
-(fn/private read-scratch [(fd i32/T)] (result/T i32/T i32/T)
+(fn/private read-scratch [(fd i32/T) (start i32/T) (capacity i32/T)] (result/T i32/T i32/T)
   (do
-    (memory/store-i32 scratch 0 16)
-    (memory/store-i32 scratch 4 4096)
+    (memory/store-i32 scratch 0 start)
+    (memory/store-i32 scratch 4 capacity)
     (let error (fd-read fd 0 1 8)
       (if (!= error 0) (variant result/T Err error)
         (let n (memory/load-i32 scratch 8)
-          (if (i32/greater-unsigned n 4096) (trap) (variant _ Ok n)))))))
+          (if (i32/greater-unsigned n capacity) (trap) (variant _ Ok n)))))))
 
 (fn/private read-descriptor [(fd i32/T)] (result/T byte-array/T i32/T)
   (let/* [
-    (n (try/result (read-scratch fd)))
+    (n (try/result (read-scratch fd 16 4096)))
     (bytes (byte-array/repeat 0 n))]
     (do (copy-from-memory bytes 16 0) (variant _ Ok bytes))))
 
@@ -204,7 +214,7 @@
       (matches-scratch bytes offset (+ i 1) count) false)))
 
 (fn/private matches-file [(fd i32/T) (bytes byte-array/T) (offset i32/T)] (result/T bool/T i32/T)
-  (let n (try/result (read-scratch fd))
+  (let n (try/result (read-scratch fd 16 4096))
     (if (= n 0) (variant _ Ok (= offset (byte-array/length bytes)))
       (if (and (i32/<= n (- (byte-array/length bytes) offset)) (matches-scratch bytes offset 0 n))
         (matches-file fd bytes (+ offset n))
@@ -351,24 +361,44 @@
 ; Distinguishes an input size limit from an operating system error.
 (enum ByteReadError (Io i32/T) (InputLimit))
 
-(fn/private collect-bytes [(fd i32/T) (parts (vector/T byte-array/T)) (room i32/T)] (result/T byte-array/T ByteReadError)
-  (let/* [
-    (chunk (try/result (read-descriptor fd) :map-error (variant/fn ByteReadError Io)))
-    (size (byte-array/length chunk))]
-    (if (> size room) (raise (variant ByteReadError InputLimit))
-      (if (= size 0)
-        (match (byte-array/concat (array/of-vector parts))
-          ((Some input) (variant _ Ok input))
-          ((None) (raise (variant ByteReadError InputLimit))))
+; Restore full pages from newest to oldest into the prefix of the result.
+(fn/private restore-pages [(pages (list/T byte-array/T)) (out byte-array/T) (end i32/T)] unit/T
+  (match pages
+    ((Empty) ())
+    ((Link page rest)
+      (let start (- end (byte-array/length page))
         (do
-          (vector/push parts chunk)
-          (collect-bytes fd parts (- room size)))))))
+          (byte-array/copy out start page 0 (byte-array/length page))
+          (restore-pages rest out start))))))
+
+; Keep short reads together in the first scratch page after its 16-byte header.
+; Ask for at most one byte beyond the remaining limit to distinguish exact EOF from overflow.
+(fn/private collect-bytes [(fd i32/T) (room i32/T) (pages (list/T byte-array/T)) (saved i32/T) (used i32/T)]
+  (result/T byte-array/T ByteReadError)
+  (let/* [
+    (available (- 65520 used))
+    (capacity (if (< room available) (+ room 1) available))
+    (n (try/result (read-scratch fd (+ 16 used) capacity) :map-error (variant/fn ByteReadError Io)))
+    (size (+ used n))]
+    (match n
+      (0 (let out (byte-array/repeat 0 (+ saved used))
+        (do
+          (copy-from-memory out 16 saved)
+          (restore-pages pages out saved)
+          (variant _ Ok out))))
+      (_ :when (> n room) (raise (variant ByteReadError InputLimit)))
+      (_ :when (< n available) (collect-bytes fd (- room n) pages saved size))
+      (_ (let page (byte-array/repeat 0 size)
+        (do
+          (copy-from-memory page 16 0)
+          (collect-bytes fd (- room n) (list/prepend page pages) (+ saved size) 0)))))))
 
 ; Collects binary stdin up to a required byte limit.
 ; Returns InputLimit for negative limits or oversized input without returning a partial buffer.
+; Stops at the first byte beyond the limit and leaves later bytes unread.
 (fn read-stdin-bytes [(limit i32/T)] (result/T byte-array/T ByteReadError)
   (if (< limit 0) (raise (variant ByteReadError InputLimit))
-    (collect-bytes 0 (vector/create) limit)))
+    (collect-bytes 0 limit (list/empty) 0 0)))
 
 ; Reads a whole binary file under the first directory grant and closes it before returning.
 ; Returns `InputLimit` for a negative limit or oversized file without returning a partial buffer.
@@ -384,7 +414,7 @@
   (result/T byte-array/T ByteReadError)
   (if (< limit 0) (raise (variant ByteReadError InputLimit))
     (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
-      (lambda [file] (collect-bytes (get file fd) (vector/create) limit))
+      (lambda [file] (collect-bytes (get file fd) limit (list/empty) 0 0))
       (variant/fn ByteReadError Io))))
 
 ; Diagnoses failures while reading text.
