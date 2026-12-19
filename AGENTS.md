@@ -33,6 +33,7 @@ Update the relevant topic and bootstrap summary alongside language changes.
 Start at the [documentation index](docs/index.md) for a task or the [glossary](docs/glossary.md) for a term.
 When a guide grows into a separate topic, link the new page from its subject index and update links to any moved headings.
 Use `tools/check-docs.sh --links FILE.md` for outgoing links and `tools/check-docs.sh --links` in a complete checkout to find broken incoming links.
+Run `tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify` after adding or moving a topic.
 Use [dx](.claude/skills/dx/SKILL.md) for writing and using dX and [dx-compiler](.claude/skills/dx-compiler/SKILL.md) for compiler development and self-hosting.
 Follow the links relevant to the task.
 

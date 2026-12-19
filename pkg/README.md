@@ -48,12 +48,21 @@ Run the [link checker](check-links.dx) from a complete checkout after moving a p
 ```sh
 tools/check-docs.sh --links
 tools/check-docs.sh --links pkg/README.md .claude/skills/dx
+tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify
+tools/check-docs.sh --links --from docs/spec/index.md --depth 1 docs/spec
 ```
 
 With no paths the command checks all `.md` files under the current directory.
 It skips symlinks, build directories and hidden directories except `.claude` and `.github`.
 With paths it checks outgoing links from just those files and directories.
 Targets outside the selection can still supply headings.
+
+Use `--from INDEX` to require a route from the index to every selected page.
+Add `--depth N` to limit the shortest route to N links.
+The index itself has depth zero.
+A directory leads to its `README.md` when present.
+A route may cross pages outside the selection, but an image embed does not count as a step.
+The checker reports unreachable pages separately from pages that need too many steps.
 
 The checker reports the source file, line and destination for every broken [local link](documentation/README.md#local-links) and exits with status 1.
 A directory fragment names a heading in its `README.md`.

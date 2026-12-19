@@ -2,11 +2,13 @@
 ; Checks local Markdown destinations under the granted repository directory.
 
 (import doc/link)
+(import doc/navigation)
 (import std/array)
 (import std/cli)
 (import std/directory)
 (import std/iter)
 (import std/map)
+(import std/option)
 (import std/path)
 (import std/result)
 (import std/set)
@@ -99,16 +101,55 @@
 (fn/private count [(n i32/T) (noun text/T)] text/T
   (text/format n " " noun (if (= n 1) "" "s")))
 
-; Checks all Markdown pages by default or the supplied files and directories.
-(fn main [] unit/T
+(fn/private page-name [(state State) (target text/T)] (option/T text/T)
+  (let file (if (set/contains (get state directories) target) (path/resolve target "README.md") target)
+    (if (and (text/ends-with file ".md") (set/contains (get state files) file))
+      (variant _ Some file)
+      (variant _ None))))
+
+(fn/private routes [(state State) (start text/T) (limit (option/T i32/T)) (files (array/T text/T))] unit/T
+  (match (page-name state (path/normalize start))
+    ((None) (fail state (text/format start ": expected a Markdown index")))
+    ((Some index)
+      (let depths (navigation/depths index
+        (lambda [name]
+          (match (page state name)
+            ((Ok doc) doc)
+            ((Err message) (do (fail state message) (link/read name "")))))
+        (lambda [name] (page-name state name)))
+        (array/for-each files (lambda [name]
+          (match (map/get depths name)
+            ((None) (fail state (text/format name ": unreachable from " index)))
+            ((Some n)
+              (match limit
+                ((Some max) :when (> n max)
+                  (fail state (text/format name ": " (count n "link") " from " index " (maximum " max ")")))
+                (_ ()))))))))))
+
+(fn/private run [(start (option/T text/T)) (limit (option/T i32/T)) (paths (array/T text/T))] unit/T
   (let/* [
-    (args (cli/parse-as "check-links" "Check local Markdown links and fragments."
-      (cli/rest "path" "Markdown file or directory under the granted root.")))
     (state (new State (set/create) (set/create) (map/create) 0 0 false))
+    (_ (match start
+      ((None) (match limit
+        ((Some _) (do (cli/eprintln "--depth requires --from") (cli/exit 1)))
+        (_ ())))
+      (_ ())))
     (_ (inventory state))
-    (files (select-pages state (array/map args path/normalize)))]
+    (files (select-pages state (array/map paths path/normalize)))]
     (do
       (array/for-each files (lambda [file] (inspect state file)))
+      (match start
+        ((Some index) (routes state index limit files))
+        (_ ()))
       (if (get state failed) (cli/exit 1)
         (cli/println (text/format (count (get state links) "local link") ", " (count (get state fragments) "fragment")
           " in " (count (array/length files) "Markdown file")))))))
+
+; Checks local links and optionally the distance from an index to each selected page.
+(fn main [] unit/T
+  (cli/parse-as "check-links" "Check local Markdown links and fragments."
+    (cli/combine3
+      (cli/option "from" :label "INDEX" :help "Require a path from this index to every selected page.")
+      (cli/integer "depth" :min 0 :help "Limit the number of links from the index supplied with --from.")
+      (cli/rest "path" "Markdown file or directory under the granted root.")
+      run)))

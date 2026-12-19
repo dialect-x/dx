@@ -30,10 +30,12 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check that the [documentation index](docs/index.md) reaches every public skill, specification and verification page within two links.
-Report unreachable pages and excessive depth in dX.
+Reuse the verified [compiler adapter](compiler/adapter.dx) for the full emission suite and [effect mutations](verify/effects.md).
+Keep the standalone command checks and the ability to run either suite independently.
 
 ## Bootstrap details
+
+The [dX link checker](pkg/README.md#checking-markdown-links) verifies that every public skill, specification and verification page is within two links of the [documentation index](docs/index.md).
 
 The [emitter](docs/spec/callbacks.md) can call a known callback directly in any parameter position.
 [Runtime tests](tests/fixtures/closure-capture.dx) check written argument order and fresh captures when a labeled callback comes before other arguments.

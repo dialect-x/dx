@@ -61,6 +61,11 @@ The reader recognizes single-line `[label](path#fragment)` links with bare desti
 It resolves paths relative to the page and leaves the filesystem check to the caller.
 Code spans can appear inside a label.
 Fences, code spans and external URLs contribute no links.
+The `image` field distinguishes image destinations from links that a reader can follow.
+
+Use [`navigation/depths`](navigation.dx) to measure the shortest route from an index to each reachable page.
+Supply a reader that returns a parsed page and a resolver that maps a path to a canonical page name or `None`.
+The [link checker](../check-links.dx) resolves directories through their `README.md` and ignores destinations outside its inventory.
 
 For plain ATX headings the reader lowercases the text, keeps letters, decimal digits, hyphens and underscores and replaces spaces with hyphens.
 Repeated IDs receive the first unused numeric suffix starting at `-1`.

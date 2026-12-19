@@ -5,6 +5,7 @@
 (import std/array)
 (import std/character)
 (import std/iter)
+(import std/list)
 (import std/map)
 (import std/path)
 (import std/set)
@@ -13,14 +14,15 @@
 (import std/vector)
 
 ; Records the one-based line, written destination, resolved path and fragment without its hash.
-(struct T [(line i32/T) (destination text/T) (path text/T) (fragment text/T)])
+; An image embeds its destination instead of offering a link to follow.
+(struct T [(line i32/T) (destination text/T) (path text/T) (fragment text/T) (image bool/T)])
 
 ; Pairs a page's heading fragments with its outgoing links in source order.
 (struct Page [(headings (set/T text/T)) (links (array/T T))])
 
-(struct/private Cursor [(file text/T) (links (vector/T T)) (mut line i32/T) (mut depth i32/T)])
+(struct/private Cursor [(file text/T) (links (vector/T T)) (mut line i32/T) (mut labels (list/T bool/T))])
 
-(fn/private record [(cursor Cursor) (destination text/T)] unit/T
+(fn/private record [(cursor Cursor) (destination text/T) (image bool/T)] unit/T
   (let/* [
     (parts (text/split-once destination "#"))
     (name (match parts ((Some [name _]) name) (_ destination)))]
@@ -29,7 +31,7 @@
         (file (get cursor file))
         (fragment (match parts ((Some [_ fragment]) fragment) (_ "")))
         (target (if (text/= name "") file (path/resolve (path/parent file) name)))]
-        (vector/push (get cursor links) (new T (get cursor line) destination target fragment))))))
+        (vector/push (get cursor links) (new T (get cursor line) destination target fragment image))))))
 
 ; Only a closing parenthesis outside balanced pairs ends a bare destination.
 (fn/private close [(s text/T) (i i32/T) (depth i32/T)] i32/T
@@ -40,33 +42,37 @@
       (41 (if (= depth 0) i (close s (+ i 1) (- depth 1))))
       (_ (close s (+ i 1) depth)))))
 
-(fn/private after-label [(cursor Cursor) (s text/T) (next i32/T)] i32/T
+(fn/private after-label [(cursor Cursor) (s text/T) (next i32/T) (image bool/T)] i32/T
   (if (or (= next (text/code-unit-length s)) (!= (text/code-unit-at s next) 40)) next
     (let/* [
       (start (+ next 1))
       (end (close s start 0))]
       (if (< end 0) next
-        (do (record cursor (text/slice-code-units s start end)) (+ end 1))))))
+        (do (record cursor (text/slice-code-units s start end) image) (+ end 1))))))
 
 ; Code inside a label can contain brackets and line breaks of its own.
 (fn/private scan [(cursor Cursor) (s text/T) (i i32/T) (literal bool/T)] unit/T
   (if (= i (text/code-unit-length s)) ()
     (let/* [
       (next (+ i 1))
-      (depth (get cursor depth))
+      (labels (get cursor labels))
       (after (match (text/code-unit-at s i)
-        (10 (do (set cursor line (+ 1 (get cursor line))) (set cursor depth 0) next))
+        (10 (do (set cursor line (+ 1 (get cursor line))) (set cursor labels (list/empty)) next))
         (_ :when literal next)
         (92 :when (and (< next (text/code-unit-length s)) (!= (text/code-unit-at s next) 10)) (+ next 1))
-        (91 (do (set cursor depth (+ depth 1)) next))
-        (93 :when (> depth 0) (do (set cursor depth (- depth 1)) (after-label cursor s next)))
+        (33 :when (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 91))
+          (do (set cursor labels (list/prepend true labels)) (+ next 1)))
+        (91 (do (set cursor labels (list/prepend false labels)) next))
+        (93 (match labels
+          ((Empty) next)
+          ((Link image rest) (do (set cursor labels rest) (after-label cursor s next image)))))
         (_ next)))]
       (scan cursor s after literal))))
 
 (fn/private collect [(cursor Cursor) (line i32/T) (body (array/T markdown/Inline))] unit/T
   (do
     (set cursor line line)
-    (set cursor depth 0)
+    (set cursor labels (list/empty))
     (array/for-each body (lambda [span]
       (match span
         ((Plain s) (scan cursor s 0 false))
@@ -91,7 +97,7 @@
 ; Fences and inline code hide link syntax while code in a heading contributes to its text.
 (fn read [(file text/T) (source text/T)] Page
   (let/* [
-    (cursor (new Cursor (path/normalize file) (vector/create) 0 0))
+    (cursor (new Cursor (path/normalize file) (vector/create) 0 (list/empty)))
     (headings ((set/create text/T)))
     (suffixes ((map/create text/T i32/T)))]
     (do

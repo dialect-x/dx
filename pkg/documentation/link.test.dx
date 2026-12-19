@@ -27,6 +27,13 @@
       ((:array {line 1 path "a(b).md"}) true)
       (_ false))))
 
+(test "links around images keep their own targets and escaped exclamation marks stay literal"
+  (let page (link/read "x.md" "[![sample](preview.md)](full.md) \\![click](more.md) ![`x`](code.md)")
+    (match (get page links)
+      ((:array {path "preview.md" image true} {path "full.md" image false}
+        {path "more.md" image false} {path "code.md" image true}) true)
+      (_ false))))
+
 (test "a colon in a fragment keeps the destination local"
   (let page (link/read "x.md" "[web](https://example.com/#title:) [here](#title:) [other](a.md#b:c)")
     (match (get page links)

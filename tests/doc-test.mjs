@@ -101,6 +101,26 @@ try {
   assert.equal(focused.status, 0, focused.stderr)
   assert.equal(focused.stdout, '2 local links, 2 fragments in 1 Markdown file\n')
 
+  const readme = join(cwd, 'guide/README.md')
+  writeFileSync(readme, '# Guide\n[notes](notes.md#topic)\n[back](../index.md)\n', {flag: 'wx'})
+  writeFileSync(entry, '# Topic\n[back](../index.md#start)\n')
+  writeFileSync(index, '# Start\n[guide](guide)\n![preview](guide/notes.md)\n')
+  const through = check('--links', '--from', './index.md', '--depth', '2', file)
+  assert.equal(through.status, 0, through.stderr)
+  assert.equal(through.stdout, '1 local link, 1 fragment in 1 Markdown file\n')
+  const orphan = join(cwd, 'guide/alone.md')
+  writeFileSync(orphan, '[self](#alone)\n\n# Alone\n', {flag: 'wx'})
+  const tooFar = check('--links', '--from', 'index.md', '--depth', '1', 'guide')
+  assert.equal(tooFar.status, 1)
+  assert.equal(tooFar.stderr, 'guide/alone.md: unreachable from index.md\n' +
+    'guide/notes.md: 2 links from index.md (maximum 1)\n')
+  const depthOnly = check('--links', '--depth', '1')
+  assert.equal(depthOnly.status, 1)
+  assert.equal(depthOnly.stderr, '--depth requires --from\n')
+  const missing = check('--links', '--from', 'guide/helper.dx', 'index.md')
+  assert.equal(missing.status, 1)
+  assert.equal(missing.stderr, 'guide/helper.dx: expected a Markdown index\n')
+
   writeFileSync(entry, source)
   assert.match(run(1, 'guide').stderr, /No tests found/)
   assert.equal(run(0, '--jobs', '2', '--list', file).stdout,

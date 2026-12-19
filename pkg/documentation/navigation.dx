@@ -1,0 +1,44 @@
+; @module
+; Measures how many links a reader follows from a Markdown index.
+
+(import link)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+(struct/private Walk [
+  (pages (vector/T text/T))
+  (depths (map/T text/T i32/T))
+  (read (-> text/T link/Page))
+  (resolve (-> text/T (option/T text/T)))])
+
+; Pages enter the queue in order of increasing distance.
+(fn/private visit [(walk Walk) (i i32/T)] unit/T
+  (let pages (get walk pages)
+    (if (= i (vector/length pages)) ()
+      (let/* [
+        (file (vector/get pages i))
+        (page (apply (get walk read) file))
+        (depths (get walk depths))
+        (next (+ (map/get-or depths file 0) 1))]
+        (do
+          (array/for-each (get page links) (lambda [item]
+            (if (get item image) ()
+              (match (apply (get walk resolve) (get item path))
+                ((Some name) :when (! (map/contains depths name))
+                  (do (map/put depths name next) (vector/push pages name)))
+                (_ ())))))
+          (visit walk (+ i 1)))))))
+
+; Returns the shortest link count from the index to each reachable page, starting at zero.
+; Reads each page once and skips image embeds.
+; @param resolve Maps a local path to a canonical page name or `None` for a destination outside the collection.
+(fn depths [(index text/T) (read (-> text/T link/Page)) (resolve (-> text/T (option/T text/T)))]
+  (map/T text/T i32/T)
+  (let depths ((map/create text/T i32/T))
+    (do
+      (map/put depths index 0)
+      (visit (new Walk (vector/single index) depths read resolve) 0)
+      depths)))

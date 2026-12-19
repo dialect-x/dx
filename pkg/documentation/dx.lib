@@ -1,2 +1,2 @@
 (library "documentation"
-  (expose check declaration link markdown tag))
+  (expose check declaration link markdown navigation tag))
