@@ -1,0 +1,184 @@
+(import index)
+(import std/array)
+(import std/iter)
+(import std/set)
+(import std/text)
+
+; A rejected program needs a concrete first witness, including when a later callback returns locally.
+(fn/private witness [(c index/Case)] bool/T
+  (match c
+    ({expected false path (None) runs runs}
+      (array/all runs (lambda [run] (= (get run calls) 0))))
+    ({expected true path (Some _) input i runs runs}
+      (and
+        (array/any runs (lambda [run] (and (= (get run input) i) (> (get run calls) 0))))
+        (array/all runs (lambda [run] (or (>= (get run input) i) (= (get run calls) 0))))))
+    (_ false)))
+
+(fn/private witnesses [(cases (array/T index/Case)) (total i32/T) (rejected i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) total)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
+      (array/all cases (lambda [c] (and (set/insert seen (get c text)) (witness c)))))))
+
+(test "a copied dynamic index can reach the second callback only on input one"
+  (let cases (index/index-aliases)
+    (and
+      (witnesses cases 144 102)
+      (array/all cases (lambda [c]
+        (and
+          (text/contains (get c text) "(let copy key (let key copy ")
+          (text/contains (get c text) "(let slot "))))
+      (match (array/get cases 10)
+        ({text source input 1 path (Some (:array "root" "run" "read"))
+          runs (:array {input 0 calls 0 result 42} {input 1 calls 1 result 7})}
+          (text/contains source "(let slot i (run items slot 0))"))
+        (_ false))
+      (match (array/get cases 82)
+        ({text source input 1 path (Some (:array "root" "read"))}
+          (text/contains source "(let slot i (pick slot))"))
+        (_ false)))))
+
+(test "forwarding preserves earlier reads and an eager index gives the shortest path"
+  (let cases (index/helper-indices)
+    (and
+      (witnesses cases 144 102)
+      (match (array/get cases 81)
+        ({text source path (Some (:array "root" "relay" "run" "read"))
+          runs (:array {calls 1 result 42} {calls 1 result 42})}
+          (text/contains source "(do (relay items 1 0) (relay items 0 0))"))
+        (_ false))
+      (match (array/get cases 95)
+        ({text source path (Some (:array "root" "read"))
+          runs (:array {calls 2 result 7} {calls 2 result 7})}
+          (text/contains source "(relay items (do (read) i) 0)"))
+        (_ false)))))
+
+(fn/private same-run [(a index/Run) (b index/Run)] bool/T
+  (and
+    (= (get a input) (get b input))
+    (= (get a calls) (get b calls))
+    (= (get a result) (get b result))))
+
+(test "captured and parameter arrays agree on the callback selected by each index"
+  (let cases (index/lambda-indices)
+    (and
+      (witnesses cases 144 102)
+      (array/all cases (lambda [c] (match (get c path)
+        ((None) true)
+        ((Some (:array "root" "read")) true)
+        (_ false))))
+      (iter/all (iter/range 0 72) (lambda [i]
+        (let/* [
+          (captured (array/get cases i))
+          (parameter (array/get cases (+ 72 i)))]
+          (and
+            (text/contains (get captured text) "(immutable-array/get items key)")
+            (text/contains (get parameter text) "(pick items ")
+            (match (get captured runs)
+              ((:array a b) (match (get parameter runs)
+                ((:array c d) (and (same-run a c) (same-run b d)))
+                (_ false)))
+              (_ false)))))))))
+
+(fn/private setup-read [(plain index/Run) (eager index/Run)] bool/T
+  (and
+    (= (get plain input) (get eager input))
+    (= (+ (get plain calls) 1) (get eager calls))
+    (= (get plain result) (get eager result))))
+
+(test "switching tables can require input one while a read in the condition reaches the host first"
+  (let cases (index/index-choices)
+    (and
+      (witnesses cases 192 168)
+      (match (array/get cases 18)
+        ({text source input 1 runs (:array {calls 0 result 42} {calls 1 result 7})}
+          (and
+            (text/contains source "(xs (immutable-array/literal (-> i32/T) local local))")
+            (text/contains source "(ys (immutable-array/literal (-> i32/T) local read))")
+            (text/contains source "(pick 1)")))
+        (_ false))
+      (iter/all (iter/range 0 96) (lambda [i]
+        (let/* [
+          (offset (+ i (* 3 (i32// i 3))))
+          (plain (array/get cases offset))
+          (eager (array/get cases (+ offset 3)))]
+          (match (get plain runs)
+            ((:array a b) (match eager
+              ({input 0 runs (:array c d)} (and (setup-read a c) (setup-read b d)))
+              (_ false)))
+            (_ false))))))))
+
+(test "a missed lookup can evaluate a host index and cannot hide a later successful lookup"
+  (let cases (index/safe-lookup)
+    (and
+      (witnesses cases 288 153)
+      (match (array/get cases 29)
+        ({text source input -1 runs (:array
+          {input -1 calls 1 result -1} {input 0 calls 1 result 42}
+          {input 1 calls 2 result 7} {input 2 calls 1 result -1})}
+          (text/contains source "(fixed/maybe-get items (do (read) i))"))
+        (_ false))
+      (match (array/get cases 31)
+        ({text source input 1 runs (:array
+          {input -1 calls 0 result -1} {input 0 calls 0 result 42}
+          {input 1 calls 1 result 7} {input 2 calls 0 result -1})}
+          (and
+            (text/contains source "(fixed/maybe-get items 2)")
+            (text/contains source "(fixed/maybe-get items i)")))
+        (_ false))
+      (iter/all (iter/range 0 96) (lambda [i]
+        (let/* [
+          (offset (+ i (* 16 (i32// i 8))))
+          (direct (array/get cases offset))
+          (named (array/get cases (+ offset 8)))
+          (relay (array/get cases (+ offset 16)))]
+          (iter/all (iter/range 0 4) (lambda [slot]
+            (let first (array/get (get direct runs) slot)
+              (and
+                (same-run first (array/get (get named runs) slot))
+                (same-run first (array/get (get relay runs) slot))))))))))))
+
+(test "empty repeats evaluate the initializer once while an unselected repeat evaluates nothing"
+  (let cases (index/repeated-callbacks)
+    (and
+      (witnesses cases 156 120)
+      (match (array/get cases 13)
+        ({text source runs (:array {calls 1 result 42} {calls 1 result 42})}
+          (text/contains source "(immutable-array/repeat (do (read) local) 0)"))
+        (_ false))
+      (match (array/get cases 26)
+        ({text source expected false runs (:array {calls 0 result 42} {calls 0 result 42})}
+          (text/contains source "(immutable-array/repeat read 0)"))
+        (_ false))
+      (match (array/get cases 51)
+        ({text source input 1 path (Some (:array "root" "read"))
+          runs (:array {input 0 calls 0 result 42} {input 1 calls 3 result 7})}
+          (text/contains source "(immutable-array/repeat (do (read) read) (do (read) 3))"))
+        (_ false)))))
+
+(test "an initializer can read in a factory while invoking its stored callback takes a shorter path"
+  (let cases (index/immutable-callbacks)
+    (and
+      (witnesses cases 432 372)
+      (match (array/get cases 98)
+        ({text source path (Some (:array "root" "make" "read"))
+          runs (:array {calls 1 result 42} {calls 1 result 42})}
+          (text/contains source "(immutable-array/get (make) i)"))
+        (_ false))
+      (match (array/get cases 114)
+        ({text source path (Some (:array "root" "read"))
+          runs (:array {calls 1 result 42} {calls 2 result 7})}
+          (text/contains source "(immutable-array/literal (-> i32/T) (do (read) local) read)"))
+        (_ false))
+      (match (array/get cases 19)
+        ({input 1 path (Some (:array "root" "invoke" "read"))
+          runs (:array {calls 0 result 42} {calls 1 result 7})} true)
+        (_ false))
+      (match (array/get cases 140)
+        ({text source runs (:array {calls 3 result 42} {calls 3 result 42})}
+          (and
+            (text/contains source "(do (read) local) (do (read) local)")
+            (text/contains source "(do (read) i)")))
+        (_ false)))))

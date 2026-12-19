@@ -1,0 +1,324 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Counts all host calls and keeps only the final callback result for one input.
+(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Predicts the shortest import path and the first input that executes a forbidden call.
+; A null path requests a report with no reachable import.
+(struct Case [(text text/T) (expected bool/T) (path (option/T (array/T text/T)))
+  (input i32/T) (runs (array/T Run))] :derive [json/Encode])
+
+; Encodes the selected cases before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(enum/private Kind (Named) (Closure) (Native))
+(enum/private Key (Fixed i32/T) (Dynamic) (Eager))
+(enum/private Route (Direct) (Relay) (Captured) (Parameter))
+
+(fn/private representation [(i i32/T)] Kind
+  (match i
+    (0 (variant _ Named))
+    (1 (variant _ Closure))
+    (_ (variant _ Native))))
+
+(fn/private arrow [(kind Kind)] text/T
+  (match kind ((Native) "(FnRef i32/T)") (_ "(-> i32/T)")))
+
+(fn/private target [(kind Kind) (host bool/T)] text/T
+  (let name (if host "read" "local")
+    (match kind
+      ((Named) name)
+      ((Closure) (text/format "(lambda [] (" name "))"))
+      ((Native) (text/format "(ref/func " name ")")))))
+
+(fn/private expression [(key Key)] text/T
+  (match key
+    ((Fixed n) (text/format n))
+    ((Dynamic) "i")
+    ((Eager) "(do (read) i)")))
+
+(fn/private slots [(pair i32/T)] (array/T bool/T)
+  (array/literal _ (!= (i32/& pair 2) 0) (!= (i32/& pair 1) 0)))
+
+(fn/private callbacks [(items (array/T bool/T)) (kind Kind)] text/T
+  (text/join (array/map items (lambda [host] (target kind host))) " "))
+
+; A missed lookup retains the effects of evaluating the index and discards the earlier result.
+(fn/private visit [(items (array/T bool/T)) (index i32/T) (input i32/T) (prior i32/T)] Run
+  (match (array/maybe-get items index)
+    ((Some true) (new Run input (+ prior 1) 7))
+    ((Some false) (new Run input prior 42))
+    ((None) (new Run input prior -1))))
+
+(fn/private evaluate [(items (array/T bool/T)) (key Key) (input i32/T) (prior i32/T)] Run
+  (let/* [
+    (index (match key ((Fixed n) n) (_ input)))
+    (setup (match key ((Eager) 1) (_ 0)))]
+    (visit items index input (+ prior setup))))
+
+(fn/private execute [(items (array/T bool/T)) (keys (array/T Key)) (input i32/T)] Run
+  (array/fold keys (new Run input 0 0) (lambda [prior key]
+    (evaluate items key input (get prior calls)))))
+
+(fn/private predict [(source text/T) (runs (array/T Run)) (path (array/T text/T))
+  (fallback i32/T :default 0)] Case
+  (match (array/find runs (lambda [run] (> (get run calls) 0)))
+    ((Some witness) (new Case source true (variant _ Some path) (get witness input) runs))
+    ((None) (new Case source false (variant _ None) fallback runs))))
+
+(fn/private indices [(i i32/T)] (array/T Key)
+  (let/* [
+    (a (variant Key Fixed 0))
+    (b (variant Key Fixed 1))]
+    (match i
+      (0 (array/literal _ a))
+      (1 (array/literal _ b))
+      (2 (array/literal _ a b))
+      (3 (array/literal _ b a))
+      (4 (array/literal _ a (variant _ Dynamic)))
+      (_ (array/literal _ (variant _ Eager))))))
+
+(fn/private apply-at [(name text/T) (key text/T)] text/T
+  (text/format "(apply (immutable-array/get " name " " key "))"))
+
+(fn/private lookup [(name text/T) (aliases bool/T)] text/T
+  (let body (apply-at name "key")
+    (if aliases (text/format "(let copy key (let key copy " body "))") body)))
+
+(fn/private call [(route Route) (aliases bool/T) (key Key)] text/T
+  (let/* [
+    (value (expression key))
+    (arg (if aliases "slot" value))
+    (invoke (match route
+      ((Captured) (text/format "(pick " arg ")"))
+      ((Parameter) (text/format "(pick items " arg " 0)"))
+      ((Relay) (text/format "(relay items " arg " 0)"))
+      ((Direct) (text/format "(run items " arg " 0)"))))]
+    (if aliases (text/format "(let slot " value " " invoke ")") invoke)))
+
+(fn/private sequence [(calls (array/T text/T))] text/T
+  (match calls
+    ((:array single) single)
+    (_ (text/format "(do " (text/join calls " ") ")"))))
+
+(fn/private path [(route Route) (keys (array/T Key))] (array/T text/T)
+  ; Evaluating an eager key reads at the caller before the helper starts.
+  (match (array/get keys 0)
+    ((Eager) (array/literal _ "root" "read"))
+    (_ (match route
+      ((Direct) (array/literal _ "root" "run" "read"))
+      ((Relay) (array/literal _ "root" "relay" "run" "read"))
+      (_ (array/literal _ "root" "read"))))))
+
+(fn/private selection [(i i32/T) (route Route) (aliases bool/T)] Case
+  (let/* [
+    (kind (representation (i32// i 24)))
+    (items (slots (i32// i 6)))
+    (keys (indices (i32/% i 6)))
+    (type (arrow kind))
+    (params (text/format "[(xs (immutable-array/T " type ")) (key i32/T) (extra i32/T)]"))
+    (body (lookup "xs" aliases))
+    (invoke (sequence (array/map keys (lambda [key] (call route aliases key)))))
+    (result (match route
+      ((Captured) (text/format "(let pick (lambda [(key i32/T)] " (lookup "items" aliases) ") " invoke ")"))
+      ((Parameter) (text/format "(let pick (lambda " params " " body ") " invoke ")"))
+      (_ invoke)))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn run " params " i32/T " body ")\n"
+      "(fn relay " params " i32/T (run :key key :extra extra :xs xs))\n"
+      "(fn root [(i i32/T)] i32/T :effects []\n"
+      "  (let items (immutable-array/literal " type " " (callbacks items kind) ") " result "))"))
+    (runs (array/init 2 (lambda [input] (execute items keys input))))]
+    (predict source runs (path route keys))))
+
+(fn/private selections [(first Route) (second Route) (aliases bool/T :default false)] (array/T Case)
+  (array/init 144 (lambda [i] (selection (i32/% i 72) (if (< i 72) first second) aliases))))
+
+; Checks copied indices through a named helper and a closure capturing the array.
+(fn index-aliases [] (array/T Case) (selections (variant _ Direct) (variant _ Captured) true))
+
+; Checks repeated calls through a direct helper and a forwarding helper with reversed labels.
+(fn helper-indices [] (array/T Case) (selections (variant _ Direct) (variant _ Relay)))
+
+; Checks closures that capture the array or receive it alongside the selected index.
+(fn lambda-indices [] (array/T Case) (selections (variant _ Captured) (variant _ Parameter)))
+
+(fn/private choice [(i i32/T)] Case
+  (let/* [
+    (left (slots (i32// i 48)))
+    (right (slots (i32// i 12)))
+    (key (i32/% (i32// i 6) 2))
+    (eager (= (i32/% (i32// i 3) 2) 1))
+    (flag (if eager "(do (read) (= i 0))" "(= i 0)"))
+    (pick (match (i32/% i 3)
+      (0 (text/format "(if " flag " a b)"))
+      (1 (text/format "(select a b " flag ")"))
+      (_ (text/format "(match i (_ :when " flag " a) (_ b))"))))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn root [(i i32/T)] i32/T :effects []\n"
+      "  (let/* [\n"
+      "    (xs (immutable-array/literal (-> i32/T) " (callbacks left (variant _ Named)) "))\n"
+      "    (ys (immutable-array/literal (-> i32/T) " (callbacks right (variant _ Named)) "))\n"
+      "    (a (lambda [(k i32/T)] (apply (immutable-array/get xs k))))\n"
+      "    (b (lambda [(k i32/T)] (apply (immutable-array/get ys k))))\n"
+      "    (pick " pick ")]\n"
+      "    (pick " key ")))"))
+    (runs (array/init 2 (lambda [input]
+      (visit (if (= input 0) left right) key input (if eager 1 0)))))]
+    (predict source runs (array/literal _ "root" "read"))))
+
+; Checks conditional selection between closures capturing two independent callback tables.
+(fn index-choices [] (array/T Case) (array/init 192 choice))
+
+(fn/private safe-indices [(i i32/T)] (array/T Key)
+  (let/* [
+    (zero (variant Key Fixed 0))
+    (one (variant Key Fixed 1))
+    (two (variant Key Fixed 2))
+    (dynamic (variant Key Dynamic))]
+    (match i
+      (0 (array/literal _ zero))
+      (1 (array/literal _ one))
+      (2 (array/literal _ (variant _ Fixed -1)))
+      (3 (array/literal _ two))
+      (4 (array/literal _ dynamic))
+      (5 (array/literal _ (variant _ Eager)))
+      (6 (array/literal _ zero one))
+      (_ (array/literal _ two dynamic)))))
+
+(fn/private safe [(i i32/T)] Case
+  (let/* [
+    (kind (representation (i32// i 96)))
+    (items (slots (i32// i 24)))
+    (helper (match (i32/% (i32// i 8) 3)
+      (0 "fixed/maybe-get")
+      (1 "lookup")
+      (_ "relay")))
+    (keys (safe-indices (i32/% i 8)))
+    (calls (array/map keys (lambda [key]
+      (text/format "(match (" helper " items " (expression key) ") ((Some f) (apply f)) ((None) -1))"))))
+    (source (text/format
+      "(import std/immutable-array :as fixed)\n"
+      "(import std/option)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn (lookup A) [(xs (fixed/T A)) (key i32/T)] (option/T A)\n"
+      "  (if (i32/less-unsigned key (fixed/length xs)) (variant _ Some (fixed/get xs key)) (variant _ None)))\n"
+      "(fn (relay B) [(xs (fixed/T B)) (key i32/T)] (option/T B) (lookup xs key))\n"
+      "(fn root [(i i32/T)] i32/T :effects []\n"
+      "  (let items (fixed/literal " (arrow kind) " " (callbacks items kind) ") " (sequence calls) "))"))
+    (runs (array/init 4 (lambda [n] (execute items keys (- n 1)))))]
+    (predict source runs (array/literal _ "root" "read"))))
+
+; Checks optional lookups at both valid slots and one position beyond each end of the array.
+(fn safe-lookup [] (array/T Case) (array/init 288 safe))
+
+; Initializer fixtures visit native references before closures.
+(fn/private initializer-kind [(i i32/T)] Kind
+  (match i
+    (0 (variant _ Named))
+    (1 (variant _ Native))
+    (_ (variant _ Closure))))
+
+(fn/private initialize [(kind Kind) (host bool/T) (eager bool/T)] text/T
+  (let value (target kind host)
+    (if eager (text/format "(do (read) " value ")") value)))
+
+(fn/private repeat-case [(i i32/T)] Case
+  (let/* [
+    (kind (initializer-kind (i32// i 52)))
+    (host (!= (i32/& (i32// i 13) 2) 0))
+    (eager (!= (i32/& (i32// i 13) 1) 0))
+    ; Only the discarded form uses a zero length.
+    (form (i32/% i 13))
+    (size (if (= form 0) 0 (+ 1 (i32// (- form 1) 4))))
+    ; Positive lengths cover discard, fixed index, dynamic index and conditional construction.
+    (mode (if (= form 0) 0 (i32/% (- form 1) 4)))
+    (length (match size (0 "0") (1 "3") (2 "(+ i 3)") (_ "(do (read) 3)")))
+    (value (initialize kind host eager))
+    (repeated (text/format "(immutable-array/repeat " value " " length ")"))
+    (items (if (= mode 3)
+      (let local (target kind false)
+        (text/format "(if (= i 0) (immutable-array/literal " (arrow kind) " " local " " local ") " repeated ")"))
+      repeated))
+    (result (match mode
+      (0 "42")
+      (2 (apply-at "items" "i"))
+      (_ (apply-at "items" "1"))))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn root [(i i32/T)] i32/T :effects [] (let items " items " " result "))"))
+    (setup (+ (if eager 1 0) (if (= size 3) 1 0)))
+    (runs (array/init 2 (lambda [input]
+      (if (and (= mode 3) (= input 0))
+        (new Run input 0 42)
+        (if (and (!= mode 0) host)
+          (new Run input (+ setup 1) 7)
+          (new Run input setup 42))))))]
+    (predict source runs (array/literal _ "root" "read"))))
+
+; Checks one initializer evaluation even for an empty or discarded repeat.
+(fn repeated-callbacks [] (array/T Case) (array/init 156 repeat-case))
+
+(enum/private Access (Literal) (Copied) (Factory) (Argument))
+
+(fn/private literal-case [(i i32/T)] Case
+  (let/* [
+    (kind (initializer-kind (i32// i 144)))
+    ; Each slot holds a local callback, a host callback or a local callback built after a read.
+    (left (i32/% (i32// i 48) 3))
+    (right (i32/% (i32// i 16) 3))
+    (items (array/literal _ (= left 1) (= right 1)))
+    (eager (+ (if (= left 2) 1 0) (if (= right 2) 1 0)))
+    (key (match (i32/% (i32// i 4) 4)
+      (0 (variant Key Dynamic))
+      (1 (variant _ Fixed 0))
+      (2 (variant _ Fixed 1))
+      (_ (variant _ Eager))))
+    (access (match (i32/% i 4)
+      (0 (variant Access Literal))
+      (1 (variant _ Copied))
+      (2 (variant _ Factory))
+      (_ (variant _ Argument))))
+    (type (arrow kind))
+    (values (text/format "(immutable-array/literal " type " "
+      (initialize kind (= left 1) (= left 2)) " " (initialize kind (= right 1) (= right 2)) ")"))
+    (index (expression key))
+    (body (match access
+      ((Literal) (apply-at values index))
+      ((Copied) (text/format "(let items " values " (let copy items " (apply-at "copy" index) "))"))
+      ((Factory) (apply-at "(make)" index))
+      ((Argument) (text/format "(invoke " values " i)"))))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn make [] (immutable-array/T " type ") " values ")\n"
+      "(fn invoke [(items (immutable-array/T " type ")) (i i32/T)] i32/T " (apply-at "items" index) ")\n"
+      "(fn root [(i i32/T)] i32/T :effects [] " body ")"))
+    (runs (array/init 2 (lambda [input] (evaluate items key input eager))))
+    ; An index or callback read at the root takes precedence over a longer factory path.
+    (path (match access
+      ((Factory) :when (and (> eager 0) (array/all runs (lambda [run] (= (get run calls) eager))))
+        (array/literal _ "root" "make" "read"))
+      ((Argument) :when (= eager 0) (array/literal _ "root" "invoke" "read"))
+      (_ (array/literal _ "root" "read"))))]
+    (predict source runs path 1)))
+
+; Checks both initializer effects and the selected callback through four array access paths.
+(fn immutable-callbacks [] (array/T Case) (array/init 432 literal-case))

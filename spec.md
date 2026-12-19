@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the immutable array index models in dX.
-Check callback selection and invocation order independently and replay the denied paths through the compiler and adapter.
+Check calls through a granted callback position in dX.
+Compare immediate and deferred diagnostics and verify the selected witness.
 
 ## Bootstrap details
+
+The [dX index models](verify/index.dx) check 1,500 programs that select, forward or initialize callbacks in immutable arrays.
+Their [tests](verify/index.test.dx) distinguish eager reads during initialization and indexing from calls through the selected callback.
 
 The [dX grant models](verify/grant.dx) check 64 combinations of calls and permissions and 144 delegations with reversed argument labels.
 Their [tests](verify/grant.test.dx) distinguish different shortest paths from repeated calls to the same denied import.
