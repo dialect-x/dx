@@ -1,3 +1,4 @@
+(import declaration)
 (import function)
 (import std/reader)
 (import signature)
@@ -10,13 +11,8 @@
 (import std/set)
 (import std/text)
 
-; Inspects a resolved enum constructor.
-; Keeps its declaration order and specialized payload types.
-(struct Case [(definition symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (payload (array/T signature/Type)) (checked (array/T bool/T))])
-
 ; Reports whether a payload slot has its own written bound before generic substitution.
-(fn bounded [(item Case) (slot i32/T)] bool/T
+(fn bounded [(item declaration/Case) (slot i32/T)] bool/T
   (and (> (array/length (get item checked)) 0) (array/get (get item checked) slot)))
 
 ; Distinguishes enum receivers.
@@ -34,7 +30,7 @@
     (_ false)))
 
 (fn/private read-case [(ctx signature/Context) (item symbol/Definition) (seen (set/T text/T))
-  (form reader/Form) (index i32/T) (data-only bool/T)] (result/T Case signature/Error)
+  (form reader/Form) (index i32/T) (data-only bool/T)] (result/T declaration/Case signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) items))
       (if (set/insert seen name)
@@ -46,7 +42,7 @@
           (checked (if (and (symbol/has-checked-storage (signature/index ctx)) (array/any payload signature/bounded))
             (array/map payload signature/bounded)
             (array/literal bool/T)))]
-          (variant _ Ok (new Case item token name index payload checked)))
+          (variant _ Ok (new declaration/Case item token name index payload checked)))
         (raise (signature/problem (get item source) token (text/format "duplicate case '" name "'")))))
     (_ (raise (signature/problem (get item source) form "invalid enum case")))))
 
@@ -56,7 +52,7 @@
 ; @param label Names the constructor as seen by the caller when its type arguments are still being inferred.
 (fn cases [(ctx signature/Context) (type signature/Type) (source source/Source) (use reader/Form) (data-only bool/T :default false)
   (label (option/T text/T) :optional)]
-  (result/T (array/T Case) signature/Error)
+  (result/T (array/T declaration/Case) signature/Error)
   (let base (signature/underlying type)
     (match (get base head)
       ((Named (:as {form {value (Group 40 (:as (:array
@@ -84,8 +80,8 @@
 
 ; Validates a case name.
 ; @returns the matching constructor or an error at the supplied token.
-(fn lookup [(all (array/T Case)) (source source/Source) (token reader/Form) (name text/T) (context text/T)]
-  (result/T Case signature/Error)
+(fn lookup [(all (array/T declaration/Case)) (source source/Source) (token reader/Form) (name text/T) (context text/T)]
+  (result/T declaration/Case signature/Error)
   (match (array/find all (lambda [item] (text/= (get item name) name)))
     ((Some item) (variant _ Ok item))
     ((None)

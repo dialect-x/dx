@@ -1,5 +1,5 @@
+(import declaration)
 (import name)
-(import record)
 (import std/reader)
 (import source)
 (import symbol)
@@ -22,7 +22,7 @@
 (enum Head (Exit Type) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
 ; Tracks a resolved record field or a literal immutable array position.
-(enum Step (Field record/Field reader/Form) (Index i32/T))
+(enum Step (Field declaration/Field reader/Form) (Index i32/T))
 ; Links a callback to its enclosing parameter, reversed projection path and optional case.
 (struct Dependency [(binding RowBinding) (entry reader/Form) (steps (list/T Step))])
 ; Identifies a whole callback parameter or one case of a result parameter.

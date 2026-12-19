@@ -1,3 +1,4 @@
+(import declaration)
 (import array-type)
 (import default)
 (import function)
@@ -266,20 +267,16 @@
 (fn/private ancestors [(ctx signature/Context) (type signature/Type)] (result/T (list/T signature/Type) signature/Error)
   (chain ctx type type (list/empty) 0))
 
-; Identifies a resolved record field.
-; Keeps the declaring record, field index, type, mutability, omission rule and packed width.
-(struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (mutable bool/T) (type signature/Type) (presence default/Presence) (width i32/T) (checked bool/T)])
 ; Tracks a field initializer.
 ; Pairs the destination field with its optional label and written expression.
-(struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
+(struct Input [(field declaration/Field) (label (option/T reader/Form)) (value reader/Form)])
 ; Separates record evaluation from storage order.
 ; Preserves supplied inputs in source order and lists fields left out.
-(struct Plan [(supplied (array/T Input)) (omitted (array/T Field))])
+(struct Plan [(supplied (array/T Input)) (omitted (array/T declaration/Field))])
 
 ; Checks a pattern against the unsigned value read from storage.
 ; @returns the maximum for a packed field or zero for ordinary storage.
-(fn limit [(field Field)] i32/T
+(fn limit [(field declaration/Field)] i32/T
   (match (get field width) (8 255) (16 65535) (_ 0)))
 
 ; Validate the declaration before substitution so an unconstrained parameter cannot become packed.
@@ -311,7 +308,7 @@
           (_ (variant _ Ok 0)))))))
 
 (fn/private field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (set/T text/T))
-  (form reader/Form) (index i32/T) (data-only bool/T)] (result/T Field signature/Error)
+  (form reader/Form) (index i32/T) (data-only bool/T)] (result/T declaration/Field signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array _ _ :rest) parts))
       (let/* [
@@ -334,7 +331,7 @@
                 (mode (try/result (default/presence declaration (get item source) name declared parts
                   (+ at (if (= bits 0) 2 4)) true)))
                 (_ (if checked (try/result (function/callback-presence ctx token type mode)) ()))]
-                (variant _ Ok (new Field item token name index mutable type mode bits checked)))
+                (variant _ Ok (new declaration/Field item token name index mutable type mode bits checked)))
               (raise (signature/problem (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
@@ -441,12 +438,12 @@
     ((Link base _) (check-native-slots ctx type base))))
 
 ; Both views can read a callback, and a mutable field also permits writes through either view.
-(fn/private accepts-field-bound [(required Field) (offered Field)] bool/T
+(fn/private accepts-field-bound [(required declaration/Field) (offered declaration/Field)] bool/T
   (or (! (get required checked)) (signature/accepts-bound (get required type) (get offered type))))
 
 ; Wasm field identity depends on position and storage rather than the source label.
 (fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
-  (slots (array/T Field)) (data-only bool/T) (rest (list/T signature/Type))] (result/T unit/T signature/Error)
+  (slots (array/T declaration/Field)) (data-only bool/T) (rest (list/T signature/Type))] (result/T unit/T signature/Error)
   (let/* [
     (file (get item source))
     (token (get base token))
@@ -482,20 +479,20 @@
 ; @param label Names the constructor as seen by the caller when its type arguments are still being inferred.
 (fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (pattern bool/T :default false) (data-only bool/T :default false)
-  (label (option/T text/T) :optional)] (result/T (array/T Field) signature/Error)
+  (label (option/T text/T) :optional)] (result/T (array/T declaration/Field) signature/Error)
   (if (signature/named-array type)
     (raise (signature/problem source use "expected a record, got a declared array"))
     (checked-fields ctx owner type source use pattern data-only label (try/result (ancestors ctx type)))))
 
 ; Resolves storage slots for records and the single element slot of a declared array.
 (fn layout-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
-  (source source/Source) (use reader/Form)] (result/T (array/T Field) signature/Error)
+  (source source/Source) (use reader/Form)] (result/T (array/T declaration/Field) signature/Error)
   (checked-fields ctx owner type source use false false (variant _ None) (try/result (ancestors ctx type))))
 
 ; An explicit structural cast can expose only immutable numeric slots.
 ; Every parent contributes to the runtime type even when the child has no additional fields.
 (fn/private check-layout [(ctx signature/Context) (item symbol/Definition) (type signature/Type)
-  (slots (array/T Field)) (data-only bool/T) (bases (list/T signature/Type))] (result/T unit/T signature/Error)
+  (slots (array/T declaration/Field)) (data-only bool/T) (bases (list/T signature/Type))] (result/T unit/T signature/Error)
   (let structural (signature/structural-layout type)
     (do
       (if structural
@@ -515,7 +512,7 @@
 
 (fn/private checked-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form) (pattern bool/T) (data-only bool/T)
-  (label (option/T text/T)) (bases (list/T signature/Type))] (result/T (array/T Field) signature/Error)
+  (label (option/T text/T)) (bases (list/T signature/Type))] (result/T (array/T declaration/Field) signature/Error)
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
@@ -528,12 +525,12 @@
             (layout (signature/underlying (try/result (signature/annotation declaration storage))))
             (slot (match layout
               ({head (Builtin) name (:as (:or "array/T" "immutable-array/T") kind) args (:array element)}
-                (new Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) 0 false))
+                (new declaration/Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) 0 false))
               ({head (Builtin) name kind} :when (!= (array-type/packed-limit kind) 0)
-                (new Field item storage "element" 0 (! (array-type/immutable kind))
+                (new declaration/Field item storage "element" 0 (! (array-type/immutable kind))
                   (with layout {name "i32/T"}) (variant _ Required) (if (= (array-type/packed-limit kind) 255) 8 16) false))
               (_ (raise (signature/problem (get item source) storage "expected an unpacked, byte or u16 array type")))))
-            (slots (array/literal Field slot))]
+            (slots (array/literal declaration/Field slot))]
             (do
               (try/result (check-layout ctx item type slots data-only bases))
               (variant _ Ok slots))))
@@ -565,7 +562,7 @@
 ; Validates a field selection.
 ; Finds the accessible field or reports the failure at its use.
 (fn lookup [(ctx signature/Context) (owner text/T) (receiver signature/Type)
-  (source source/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signature/Error)
+  (source source/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T declaration/Field signature/Error)
   (let/* [
     (type (signature/ordinary-reference receiver))
     (all (try/result (fields ctx owner type source use)))]
@@ -578,8 +575,8 @@
     (or (match (get (array/get entries i) value) ((Symbol key) (text/= name key)) (_ false))
       (supplied entries name (+ i 2)))))
 
-(fn/private find [(all (array/T Field)) (record text/T) (source source/Source)
-  (use reader/Form) (name text/T) (entries (array/T reader/Form)) (write bool/T)] (result/T Field signature/Error)
+(fn/private find [(all (array/T declaration/Field)) (record text/T) (source source/Source)
+  (use reader/Form) (name text/T) (entries (array/T reader/Form)) (write bool/T)] (result/T declaration/Field signature/Error)
   (match (array/find all (lambda [f] (text/= (get f name) name)))
     ((Some found) :when (and write (! (get found mutable)))
       (raise (signature/problem source use
@@ -598,14 +595,14 @@
 
 ; Checks an ordered record initializer.
 ; Assigns expressions to consecutive fields and validates omissions.
-(fn positional [(all (array/T Field)) (record text/T) (source source/Source)
+(fn positional [(all (array/T declaration/Field)) (record text/T) (source source/Source)
   (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (count (array/length all))
     (given (- (array/length items) 2))]
     (if (= count given)
       (variant _ Ok (new Plan (array/init count (lambda [i]
-        (new Input (array/get all i) (variant _ None) (array/get items (+ i 2))))) (array/literal Field)))
+        (new Input (array/get all i) (variant _ None) (array/get items (+ i 2))))) (array/literal declaration/Field)))
       (raise (signature/problem source (array/get items 1) (text/format "record '" record "' expects " count
         (if (= count 1) " field, got " " fields, got ") given))))))
 
@@ -615,7 +612,7 @@
 
 ; Resolves field labels in a record expression.
 ; Checks the labels under the selected mode and returns the initialization plan.
-(fn named [(all (array/T Field)) (record text/T) (source source/Source)
+(fn named [(all (array/T declaration/Field)) (record text/T) (source source/Source)
   (group reader/Form) (entries (array/T reader/Form)) (mode Mode)] (result/T Plan signature/Error)
   (let/* [
     (seen ((set/create text/T)))
@@ -637,7 +634,7 @@
           (_ (raise (signature/problem source label "expected a field name")))))))))
     (missing (match mode
       ((Construct) (array/filter all (lambda [f] (! (set/contains seen (get f name))))))
-      (_ (array/literal Field))))]
+      (_ (array/literal declaration/Field))))]
     (match (array/find missing (lambda [f] (match (get f presence) ((Required) true) (_ false))))
       ((Some f) (raise (signature/problem source group (text/format "record '" record "' requires field '" (get f name) "'"))))
       ((None) (variant _ Ok (new Plan inputs missing))))))

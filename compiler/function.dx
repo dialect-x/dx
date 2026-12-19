@@ -1,3 +1,4 @@
+(import declaration)
 (import default)
 (import pattern)
 (import propagation)
@@ -18,18 +19,6 @@
 (import std/text)
 (import std/vector)
 
-; Tracks a function input.
-; Preserves the binder, resolved type, omission rule and any checked destructuring pattern.
-(struct Parameter [(token reader/Form) (type signature/Type) (presence default/Presence) (projection (option/T pattern/Alternative))])
-; Inspects a function before checking its body.
-; Groups the declaration with its bounds, parameters and result.
-; The contracts flag records whether checking the body produced any callback obligations.
-; The helpers flag enables local invocation analysis even in a body without contracts.
-; The generic-targets field summarizes direct generic references and possible method dispatches.
-(struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
-  (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
-  (mut contracts bool/T) (mut helpers bool/T) (mut generic-targets i32/T) (priority (array/T i32/T)) (native (option/T signature/Type))])
-
 ; Marks one possible specialization target by the low bits of its declaration offset.
 ; Collisions keep an extra body in the reference walk.
 (fn target-bit [(item symbol/Definition)] i32/T
@@ -45,18 +34,18 @@
 ; Destructures one required parameter.
 ; Checks its projections against the input type and reserves the names for the whole parameter list.
 (fn destructure [(ctx signature/Context) (seen (set/T text/T)) (token reader/Form) (type signature/Type)]
-  (result/T Parameter signature/Error)
+  (result/T declaration/Parameter signature/Error)
   (let/* [
     (_ (try/result (pattern/validate (signature/source ctx) token)))
     (plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen)))]
-    (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
+    (variant _ Ok (new declaration/Parameter token type (variant _ Required) (variant _ Some plan)))))
 
 ; Recognizes a forwarder that receives a function with checked callback inputs.
 (fn forwarder [(type signature/Type)] bool/T
   (and (signature/receiver type) (array/any (get type args) signature/receiver)))
 
 ; Identifies declarations whose callback requirements must survive at each call site.
-(fn restricted [(sig T)] bool/T
+(fn restricted [(sig declaration/Function)] bool/T
   (array/any (get sig parameters) (lambda [param] (signature/restricted-input (get param type)))))
 
 ; Resolves a host permission in its declaration namespace and records editor references.
@@ -293,7 +282,7 @@
     (_ false)))
 
 ; Resolves an effect reference against the declaration’s parameter binders.
-(fn/private callback-slot [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+(fn/private callback-slot [(index symbol/T) (ctx signature/Context) (params (array/T declaration/Parameter))
   (token reader/Form) (name text/T)] (result/T i32/T signature/Error)
   (let/* [
     (slot (match (array/find-index params (lambda [param]
@@ -349,7 +338,7 @@
     (_ false)))
 
 ; Resolves a named effect row without granting access to a differently named payload.
-(fn named-slots [(ctx signature/Context) (params (array/T Parameter)) (site reader/Form) (name text/T)]
+(fn named-slots [(ctx signature/Context) (params (array/T declaration/Parameter)) (site reader/Form) (name text/T)]
   (result/T (array/T signature/RowBinding) signature/Error)
   (let matches ((vector/create signature/RowBinding))
     (do
@@ -396,7 +385,7 @@
         (_ (raise (signature/error ctx token (text/format name " is not a callback parameter"))))))))
 
 ; Resolves a parameter, immutable field path and optional final array index for replay at each call.
-(fn call-dependency [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+(fn call-dependency [(index symbol/T) (ctx signature/Context) (params (array/T declaration/Parameter))
   (entry reader/Form) (token reader/Form)] (result/T signature/Dependency signature/Error)
   (match (get token value)
     ((Group 40 (:array {value (Symbol "immutable-array/get")} receiver position))
@@ -422,7 +411,7 @@
     (variant _ Ok (new signature/Dependency (new signature/RowBinding slot "") entry
       (list/prepend (variant signature/Step Index i) steps)))))
 
-(fn/private resolve-path [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+(fn/private resolve-path [(index symbol/T) (ctx signature/Context) (params (array/T declaration/Parameter))
   (entry reader/Form) (token reader/Form) (labels (list/T (pair/T reader/Form text/T))) (position (option/T reader/Form))]
   (result/T signature/Dependency signature/Error)
   (match (get token value)
@@ -462,7 +451,7 @@
         (variant _ Ok (new signature/Dependency binding entry steps))))
     (_ (raise (signature/error ctx entry "expected a host function name, (call parameter), (call (get parameter field)) or (call (immutable-array/get parameter index))")))))
 
-(fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T Parameter)) (entry reader/Form)]
+(fn/private result-slots [(index symbol/T) (ctx signature/Context) (params (array/T declaration/Parameter)) (entry reader/Form)]
   (result/T (array/T signature/Dependency) signature/Error)
   (match (get entry value)
     ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} token)))
@@ -473,7 +462,7 @@
       (variant _ Ok (array/literal signature/Dependency (try/result (call-dependency index ctx params entry arg)))))
     (_ (raise (signature/error ctx entry "expected (call parameter) or (row name) in returned callback effects")))))
 
-(fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T Parameter))
+(fn/private result-calls [(index symbol/T) (ctx signature/Context) (params (array/T declaration/Parameter))
   (entries (array/T reader/Form))] (result/T (array/T signature/Dependency) signature/Error)
   (let/* [
     (success ((set/create i32/T)))
@@ -492,7 +481,7 @@
 
 ; Resolves a callback and its host permissions while preserving native result slots.
 (fn/private callback-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
-  (parameters (option/T (array/T Parameter)) :default (variant _ None))
+  (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))
   (resolved (option/T signature/Type) :default (variant _ None))] (result/T signature/Type signature/Error)
   (let end (signature/callback-bound written)
     (if (= end 0) (signature/annotation ctx written)
@@ -523,7 +512,7 @@
 
 ; Resolves a callback bound beneath standard options and an optional nullable reference.
 (fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
-  (parameters (option/T (array/T Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
+  (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (or (and (text/= kind "Nullable") (> (signature/callback-bound child) 0))
@@ -646,7 +635,8 @@
 ; A nullable reference or one result case can hold a direct callback contract.
 ; Only a function return can delegate to parameters in the enclosing signature.
 (fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
-  (parameters (option/T (array/T Parameter))) (wrapper text/T :default "a standard result")] (result/T signature/Type signature/Error)
+  (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result")]
+  (result/T signature/Type signature/Error)
   (let type (if (> (signature/callback-bound site) 0)
     (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
     (try/result (outer-alias ctx site holes)))
@@ -658,7 +648,7 @@
 ; A checked boundary can enforce each result case beneath consecutive standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))
-  (parameters (option/T (array/T Parameter)) :default (variant _ None))
+  (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))
   (mixed bool/T :default false) (receiver bool/T :default false)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
@@ -718,7 +708,7 @@
     (_ (checked-alias ctx written :receiver true))))
 
 ; Checks that omitting a field or argument cannot supply an unverified callback.
-(fn callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode default/Presence)]
+(fn callback-presence [(ctx signature/Context) (site reader/Form) (type signature/Type) (mode declaration/Presence)]
   (result/T unit/T signature/Error)
   (if (! (signature/restricted-input type)) (variant _ Ok ())
     (match mode
@@ -759,7 +749,8 @@
 
 ; Checks a local declaration alias with an explicit callback requirement.
 ; An alias can require more of its callers but must satisfy every requirement of its target.
-(fn alias [(index symbol/T) (ctx signature/Context) (sig T) (written reader/Form)] (result/T (option/T T) signature/Error)
+(fn alias [(index symbol/T) (ctx signature/Context) (sig declaration/Function) (written reader/Form)]
+  (result/T (option/T declaration/Function) signature/Error)
   (let/* [
     (params (get sig parameters))
     ; A named receiver keeps the permissions resolved in its declaration namespace.
@@ -773,7 +764,7 @@
       (raise (signature/error ctx written "bind a generic helper without an alias annotation")) ()))
     (_ (if (!= (array/length types) (+ count 1))
       (raise (signature/error ctx written "alias parameter count differs from the declaration")) ()))
-    (inputs (try/result (array/try-init count (lambda [(i i32/T)] (result/T Parameter signature/Error)
+    (inputs (try/result (array/try-init count (lambda [(i i32/T)] (result/T declaration/Parameter signature/Error)
       (let/* [
         (param (array/get params i))
         (site (match (get written value)
@@ -912,7 +903,7 @@
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.
 (fn parameter [(index symbol/T) (ctx signature/Context) (seen (set/T text/T)) (form reader/Form)
-  (explicit bool/T :default false)] (result/T Parameter signature/Error)
+  (explicit bool/T :default false)] (result/T declaration/Parameter signature/Error)
   (match (get form value)
     ((Group 40 (:array (:as {value (Group _ _)} token) written)) :when (pattern/binding-form token)
       (destructure ctx seen token (try/result (signature/annotation ctx written))))
@@ -923,16 +914,16 @@
           (type (try/result (input-type index ctx written name (= (array/length parts) 2) explicit)))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))
           (_ (try/result (callback-presence ctx token type mode)))]
-          (variant _ Ok (new Parameter token type mode (variant _ None))))))
+          (variant _ Ok (new declaration/Parameter token type mode (variant _ None))))))
     (_ (raise (signature/error ctx form "unsupported parameter declaration")))))
 
 ; Resolves a function header in its own namespace.
 ; Checks its signature without traversing the body.
-(fn check [(index symbol/T) (item symbol/Definition)] (result/T T signature/Error)
+(fn check [(index symbol/T) (item symbol/Definition)] (result/T declaration/Function signature/Error)
   (check-in index item (get item owner)))
 
 ; Prevents external callers from supplying unchecked record fields through a Wasm signature.
-(fn guarded [(sig T)] bool/T
+(fn guarded [(sig declaration/Function)] bool/T
   (let ctx (get sig body-context)
     (or (array/any (get sig parameters) (lambda [param] (reference/guarded ctx (get param type))))
       (reference/guarded ctx (get sig result)))))
@@ -1013,12 +1004,13 @@
     (_ (pair/make value (variant _ None)))))
 
 ; Identifies a named callback whose native entry drops unit or unpacks a pair.
-(fn native-values [(sig T)] bool/T
+(fn native-values [(sig declaration/Function)] bool/T
   (match (get sig native)
     ((Some type) (text/= (get (array/get (get type args) (array/length (get sig parameters))) name) "[values]"))
     (_ false)))
 
-(fn/private bind-native [(ctx signature/Context) (sig T) (written (option/T reader/Form))] (result/T T signature/Error)
+(fn/private bind-native [(ctx signature/Context) (sig declaration/Function) (written (option/T reader/Form))]
+  (result/T declaration/Function signature/Error)
   (match written
     ((None) (variant _ Ok sig))
     ((Some token)
@@ -1062,7 +1054,7 @@
     (_ (variant _ Ok (pair/make value (array/literal _))))))
 
 ; Keep private inference slots in the contract so substitution preserves the written bound.
-(fn/private result-alias [(ctx signature/Context) (written reader/Form) (inputs (array/T Parameter)) (infer bool/T)]
+(fn/private result-alias [(ctx signature/Context) (written reader/Form) (inputs (array/T declaration/Parameter)) (infer bool/T)]
   (result/T signature/Constructor signature/Error)
   (let/* [
     (holes (if infer (variant option/T Some (new signature/Holes "_" (vector/create))) (variant _ None)))
@@ -1078,8 +1070,8 @@
 ; Inspects an imported function.
 ; Resolves its declaration in the defining scope and displays types in the requested scope.
 (fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)
-  (resolve (option/T (-> T signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
-  (result/T T signature/Error)
+  (resolve (option/T (-> declaration/Function signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
+  (result/T declaration/Function signature/Error)
   (let/* [
     (ctx (signature/context index item owner :can-project true))
     ([header native] (native-header (get (get item form) value)))
@@ -1095,13 +1087,13 @@
                 (try/result (import-results (signature/entry ctx) pair)) pair))
             (try/result (host-type ctx result true))))
           (inputs (try/result (array/try-init (- (array/length params) 1)
-            (lambda [(i i32/T)] (result/T Parameter signature/Error)
+            (lambda [(i i32/T)] (result/T declaration/Parameter signature/Error)
               (let/* [
                 (written (array/get params (+ i 1)))
                 (type (try/result (host-type ctx written false)))
                 (token (with written {value (variant _ Symbol "_")}))]
-                (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
-          (let sig (try/result (bind-native ctx (new T (array/literal signature/Bound) item (array/literal reader/Form)
+                (variant _ Ok (new declaration/Parameter token type (variant _ Required) (variant _ None))))))))]
+          (let sig (try/result (bind-native ctx (new declaration/Function (array/literal signature/Bound) item (array/literal reader/Form)
             inputs output (variant _ None) ctx false false 0 priority (variant _ None)) native))
             (match native
               ((Some token) :when (! (bool/= (native-values sig)
@@ -1122,7 +1114,7 @@
           (inputs (try/result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter index ctx seen (array/get params (+ i 1)) explicit)))))
           (_ (try/result (array/try-fold inputs false
-            (lambda [(trailing bool/T) (param Parameter)] (result/T bool/T signature/Error)
+            (lambda [(trailing bool/T) (param declaration/Parameter)] (result/T bool/T signature/Error)
               (match (get param presence)
                 ((Required) :when trailing (raise (signature/error ctx (get param token) "required parameter follows a default")))
                 ((Required) (variant _ Ok false))
@@ -1132,7 +1124,8 @@
               (new signature/Constructor (try/result (contract-type index ctx result :parameters (variant _ Some inputs))) (array/literal reader/Form)))
             (_ (try/result (result-alias ctx result inputs (and (get item private)
               (match resolve ((Some _) true) (_ false))))))))
-          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false 0 priority (variant _ None)))
+          (sig (new declaration/Function (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body)
+            (signature/for-body ctx) false false 0 priority (variant _ None)))
           (resolved (match resolve
             ((Some infer) :when (> (array/length (get plan variables)) 0)
               (with sig {result (try/result (apply infer sig plan))}))
@@ -1142,7 +1135,7 @@
 
 ; Displays a function signature.
 ; Formats the parameter and result types as an arrow.
-(fn render [(signature T)] text/T
+(fn render [(signature declaration/Function)] text/T
   (let out (text/builder)
     (do (text/append out "(-> ")
       (array/for-each (get signature parameters) (lambda [param]

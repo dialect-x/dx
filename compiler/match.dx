@@ -1,3 +1,4 @@
+(import declaration)
 (import coverage)
 (import pattern)
 (import record)
@@ -12,12 +13,12 @@
 (import std/text)
 (import std/vector)
 
-(fn/private names [(cases (array/T variant/Case))] (array/T text/T)
+(fn/private names [(cases (array/T declaration/Case))] (array/T text/T)
   (array/map cases (lambda [item] (get item name))))
 
 ; Bindings follow source order.
 ; Coverage uses declaration order and treats omitted fields as wildcards.
-(fn/private product [(pattern pattern/T) (parts (array/T coverage/Pattern))] coverage/Pattern
+(fn/private product [(pattern declaration/Pattern) (parts (array/T coverage/Pattern))] coverage/Pattern
   (let type (signature/render-type (get pattern type))
     (match (get pattern op)
       ((Narrow child)
@@ -57,16 +58,16 @@
                       (match (array/get fields (get field index)) ((Any) false) (_ true)))))))))))
       (_ (trap)))))
 
-(fn/private children [(op pattern/Op)] (array/T pattern/T)
+(fn/private children [(op declaration/PatternOp)] (array/T declaration/Pattern)
   (match op
-    ((Null) (array/literal pattern/T))
-    ((:or (Present child) (Narrow child)) (array/literal pattern/T child))
+    ((Null) (array/literal declaration/Pattern))
+    ((:or (Present child) (Narrow child)) (array/literal declaration/Pattern child))
     ((:or (Case _ _ _ items) (Array items _)) items)
     ((Record _ members) (array/map members (lambda [member] (get member pattern))))
     (_ (trap))))
 
 ; Translate a resolved pattern into its coverage representation without local names.
-(fn/private shape [(pattern pattern/T)] coverage/Pattern
+(fn/private shape [(pattern declaration/Pattern)] coverage/Pattern
   (match (get pattern op)
     ((:or (Bind) (Wildcard)) (variant _ Any))
     ((Alias child _) (shape child))
@@ -79,7 +80,7 @@
       (product pattern (array/map (children op) shape)))))
 
 ; Only disjunctions require rebuilding enclosing patterns after the initial coverage test.
-(fn/private has-choice [(pattern pattern/T)] bool/T
+(fn/private has-choice [(pattern declaration/Pattern)] bool/T
   (match (get pattern op)
     ((Or _) true)
     ((:or (Alias child _) (Present child) (Narrow child)) (has-choice child))
@@ -89,14 +90,14 @@
 
 ; Replace one choice at a time in its enclosing pattern.
 ; Other fields retain their unions, so a covered combination need not hide a whole choice.
-(fn/private inspect [(source source/Source) (pattern pattern/T) (previous (array/T coverage/Pattern))
+(fn/private inspect [(source source/Source) (pattern declaration/Pattern) (previous (array/T coverage/Pattern))
   (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T unit/T signature/Error)
   (match (get pattern op)
     ((Or choices)
       (let seen ((vector/create coverage/Pattern))
         (do (array/for-each previous (lambda [p] (vector/push seen p)))
           (array/try-for-each choices
-            (lambda [(item pattern/Alternative)] (result/T unit/T signature/Error)
+            (lambda [(item declaration/Alternative)] (result/T unit/T signature/Error)
               (let row (try/result (checked-row source (get item pattern) (array/of-vector seen) rebuild))
                 (do (try/result (pattern/compatible source (array/get choices 0) item))
                   (variant _ Ok (vector/push seen row)))))))))
@@ -106,7 +107,7 @@
         (items (children op))
         (fields (array/map items shape))]
         (do (try/result (array/try-fold items 0
-          (lambda [(i i32/T) (child pattern/T)] (result/T i32/T signature/Error)
+          (lambda [(i i32/T) (child declaration/Pattern)] (result/T i32/T signature/Error)
             (do (try/result (inspect source child previous
               (lambda [replacement]
                 (let parts (array/clone fields)
@@ -118,7 +119,7 @@
 
 ; Report redundant choices at their own sites, even when the whole disjunction is covered.
 ; Keep the tested row for the next choice or arm.
-(fn/private checked-row [(source source/Source) (pattern pattern/T) (previous (array/T coverage/Pattern))
+(fn/private checked-row [(source source/Source) (pattern declaration/Pattern) (previous (array/T coverage/Pattern))
   (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T coverage/Pattern signature/Error)
   (let row (rebuild (shape pattern))
     (do
@@ -130,7 +131,7 @@
       (variant _ Ok row))))
 
 ; Checks reachability and returns the coverage row for the next arm.
-(fn reachable [(source source/Source) (pattern pattern/T) (previous (array/T coverage/Pattern))]
+(fn reachable [(source source/Source) (pattern declaration/Pattern) (previous (array/T coverage/Pattern))]
   (result/T coverage/Pattern signature/Error)
   (checked-row source pattern previous (lambda [p] p)))
 

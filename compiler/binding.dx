@@ -1,7 +1,6 @@
+(import declaration)
 (import body)
 (import demand)
-(import function)
-(import pattern)
 (import source)
 (import std/array)
 (import std/json)
@@ -42,8 +41,8 @@
             (vector/push (get state rows) (text/format " (bind " id " " (json/quote name) " " at " " (get token end) ")"))))))
     (_ ())))
 
-(fn/private project [(state State) (p pattern/T)] unit/T
-  (let visit (lambda [(child pattern/T)] unit/T (project state child))
+(fn/private project [(state State) (p declaration/Pattern)] unit/T
+  (let visit (lambda [(child declaration/Pattern)] unit/T (project state child))
     (match (get p op)
       ((Bind) (declare state (get p form)))
       ((Alias child token) (do (declare state token) (apply visit child)))
@@ -57,7 +56,7 @@
       ((Or items) (apply visit (get (array/get items 0) pattern)))
       (_ ()))))
 
-(fn/private parameters [(state State) (params (array/T function/Parameter))] unit/T
+(fn/private parameters [(state State) (params (array/T declaration/Parameter))] unit/T
   (array/for-each params (lambda [param] (declare state (get param token)))))
 
 (fn/private inspect [(state State) (expr body/Expr)] unit/T

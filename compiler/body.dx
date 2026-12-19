@@ -1,3 +1,4 @@
+(import declaration)
 (import call)
 (import composition)
 (import callback :as lambda-type)
@@ -45,7 +46,7 @@
 
 ; Pairs a checked signature with the body that uses its binders.
 ; Host declarations have no executable body.
-(struct Function [(signature function/T) (body (option/T Expr))])
+(struct Function [(signature declaration/Function) (body (option/T Expr))])
 
 ; Initializes consecutive slots in a table at instantiation.
 (struct Elements [(target Table) (offset memory/Offset) (type signature/Type) (entries (array/T Expr))])
@@ -84,10 +85,10 @@
   (Simd i32/T (array/T i32/T) (array/T Expr))
   (Memory symbol/Definition memory/Access (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T signature/Type) (array/T Expr))
-  (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
-  (Set Expr reader/Form record/Field Expr)
+  (Lambda (array/T declaration/Parameter) Expr) (Get Expr reader/Form declaration/Field)
+  (Set Expr reader/Form declaration/Field Expr)
   (New (array/T Initializer)) (NewDescribed (array/T Initializer) Expr) (With Expr (array/T Initializer))
-  (Variant reader/Form variant/Case (array/T Expr))
+  (Variant reader/Form declaration/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
   (Suspend Tag (array/T Expr)) (ResumeThrow (option/T Tag) (array/T Expr)) (Resume Expr (array/T Clause)) (Switch Tag i32/T (array/T Expr))
   (Try Expr (array/T (Handler Expr))) (Throw Tag (array/T Expr)) (Rethrow Expr)
@@ -105,16 +106,16 @@
 ; Retains callback requirements at the call site because two aliases can impose different bounds.
 ; Omitted arguments carry forms from the declaration, which can be in another file.
 (struct Argument [(slot i32/T) (omitted bool/T) (label (option/T reader/Form)) (value Expr)
-  (contract (option/T function/Parameter))])
+  (contract (option/T declaration/Parameter))])
 ; Distinguishes source branches from calls in a sequence and projections of an ordered match.
 ; A projected arm stores its source index, with one past the end for the shared continuation.
 (enum ArmOrder (Source) (Sequence) (Projected (array/T Arm) i32/T))
 ; Lowers a checked match branch.
 ; Pairs the resolved pattern with its optional guard and typed body.
-(struct Arm [(pattern pattern/T) (guard (option/T Expr)) (body Expr) (order ArmOrder)])
+(struct Arm [(pattern declaration/Pattern) (guard (option/T Expr)) (body Expr) (order ArmOrder)])
 ; Preserves record initialization order.
 ; Associates each expression with its destination field and optional label.
-(struct Initializer [(field record/Field) (label (option/T reader/Form)) (value Expr)])
+(struct Initializer [(field declaration/Field) (label (option/T reader/Form)) (value Expr)])
 ; Introduces a local in a typed tree.
 ; Retains the binder token and its initializer.
 (struct Binding [(token reader/Form) (value Expr)])
@@ -125,7 +126,7 @@
 (enum/private Callback (Lambda lambda-type/T) (Method reader/Form signature/Constructor) (Unbound reader/Form) (Choice reader/Form))
 (struct/private Delayed [(family (option/T Family)) (scope Scope) (input Callback) (annotation (option/T Annotation))
   (problem signature/Error) (mut value (option/T Expr))])
-(enum/private LocalType (Alias function/T) (Known signature/Type) (Await Delayed))
+(enum/private LocalType (Alias declaration/Function) (Known signature/Type) (Await Delayed))
 (struct/private Local [(name text/T) (token reader/Form) (type LocalType)])
 (struct/private Output [(plan signature/Constructor) (written reader/Form)])
 (struct/private Probe [(output (option/T Output)) (guide (option/T signature/Constructor)) (hint (option/T signature/Type))
@@ -158,9 +159,10 @@
 (struct/private Label [(name text/T) (token reader/Form) (body reader/Form) (mut result (option/T signature/Type))
   (mut used bool/T) (pending (vector/T PendingLeave)) (uses (vector/T reader/Form))])
 (enum/private Control (ValueBlock Label) (Loop reader/Form (option/T text/T)))
-(struct/private Helper [(sig function/T) (plan signature/Constructor)])
+(struct/private Helper [(sig declaration/Function) (plan signature/Constructor)])
 (struct/private Request [(mut next (option/T Helper))])
-(struct/private Scope [(caller function/T) (index symbol/T) (owner text/T) (source source/Source) (context signature/Context) (locals (list/T Local))
+(struct/private Scope [(caller declaration/Function) (index symbol/T) (owner text/T)
+  (source source/Source) (context signature/Context) (locals (list/T Local))
   (output (option/T signature/Type)) (in-lambda bool/T) (request (option/T Request)) (probe (option/T Probe)) (labels (list/T Control)) (in-table bool/T)])
 
 (fn/private error [(scope Scope) (token reader/Form) (message text/T)] signature/Error
@@ -564,7 +566,7 @@
         (do (try/result (require-type scope type value ":when guard"))
           (variant _ Ok (variant _ Some value)))))))
 
-(struct/private Draft [(pattern pattern/T) (guard (option/T Expr)) (body Branch)])
+(struct/private Draft [(pattern declaration/Pattern) (guard (option/T Expr)) (body Branch)])
 
 (struct/private Coverage [(mut rows (vector/T coverage/Pattern)) (mut prior (option/T signature/Type))])
 
@@ -656,7 +658,7 @@
           (error scope no "unreachable else branch of 'if/let'") problem)))))
 
 ; A single irrefutable arm evaluates the initializer once before exposing its projections.
-(fn/private projected [(form reader/Form) (value Expr) (binding pattern/Alternative) (result Expr)] Expr
+(fn/private projected [(form reader/Form) (value Expr) (binding declaration/Alternative) (result Expr)] Expr
   (let arm (new Arm (get binding pattern) (variant _ None) result (variant _ Source))
     (new Expr form (get result type) (variant Op Match value (array/literal Arm arm)))))
 
@@ -865,7 +867,7 @@
 
 ; Map parameter names to the target's input types without reordering caller expressions.
 ; The ordinary body checker validates every use of a repeated parameter.
-(fn/private forwarding [(scope Scope) (input lambda-type/T) (name text/T) (sig function/T)
+(fn/private forwarding [(scope Scope) (input lambda-type/T) (name text/T) (sig declaration/Function)
   (report bool/T :default false)] (option/T composition/T)
   (let/* [
     (items (match (get (get input body) value) ((Group _ items) items) (_ (trap))))
@@ -889,7 +891,7 @@
 
 ; Report the declaration at the callee and the local parameter at each use.
 ; Repeated arguments identify target variables only in the displayed local signature.
-(fn/private forwarding-result [(scope Scope) (input lambda-type/T) (sig function/T)
+(fn/private forwarding-result [(scope Scope) (input lambda-type/T) (sig declaration/Function)
   (callee reader/Form) (args (array/T call/Input)) (patterns (array/T signature/Type))
   (type-at (-> i32/T signature/Type))] signature/Type
   (let/* [
@@ -1435,9 +1437,9 @@
   (find-local (get scope locals) name))
 
 ; Calls depend on the callee's signature, never on recursively checking its body.
-(enum/private Target (DelayedLocal reader/Form Delayed) (Bound Expr) (Declared function/T) (Missing))
+(enum/private Target (DelayedLocal reader/Form Delayed) (Bound Expr) (Declared declaration/Function) (Missing))
 
-(fn/private function [(scope Scope) (token reader/Form) (signature function/T)
+(fn/private function [(scope Scope) (token reader/Form) (signature declaration/Function)
   (types (array/T signature/Type)) (instances (array/T signature/Type))] Expr
   (let/* [
     (type (signature/make (get scope source) token "->" (variant _ Builtin) types))
@@ -1450,7 +1452,7 @@
       (new Expr token type (variant Op Function target instances)))))
 
 ; Collects the parameter types followed by the result for a function reference.
-(fn arrow [(signature function/T)] (array/T signature/Type)
+(fn arrow [(signature declaration/Function)] (array/T signature/Type)
   (let/* [
     (params (get signature parameters))
     (count (array/length params))]
@@ -1565,7 +1567,7 @@
     (do (try/result (check-argument scope name i (array/get types (+ offset i)) (array/get args i)))
       (validate scope name types args (+ i 1) :offset offset))))
 
-(fn/private specialize [(scope Scope) (token reader/Form) (name text/T) (signature function/T)
+(fn/private specialize [(scope Scope) (token reader/Form) (name text/T) (signature declaration/Function)
   (types (array/T signature/Type)) (state inference/T)] (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (trait/learn (get scope index) (get scope caller) token signature state (variant _ None))))
@@ -1575,7 +1577,7 @@
     (do (try/result (trait/check (get scope index) (get scope caller) token name signature instances))
       (variant _ Ok (function scope token signature resolved instances)))))
 
-(fn/private native-reference [(value Expr) (values bool/T) (sig function/T)] (result/T Expr signature/Error)
+(fn/private native-reference [(value Expr) (values bool/T) (sig declaration/Function)] (result/T Expr signature/Error)
   (match (get value op)
     ((Function target types)
       (let/* [
@@ -1630,7 +1632,7 @@
     (do (set (get scope caller) helpers true) (forwarder scope expected value))
     (variant _ Ok ())))
 
-(fn/private reference [(scope Scope) (form reader/Form) (name text/T) (sig function/T)
+(fn/private reference [(scope Scope) (form reader/Form) (name text/T) (sig declaration/Function)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)
   (recipient (option/T signature/Type) :default (variant _ None))]
   (result/T Expr signature/Error)
@@ -1659,13 +1661,13 @@
     (if native (native-reference value values sig) (variant _ Ok value))))
 
 (fn/private lambda-param [(scope Scope) (token reader/Form) (seen (set/T text/T))
-  (hint (option/T signature/Type)) (i i32/T)] (result/T function/Parameter signature/Error)
+  (hint (option/T signature/Type)) (i i32/T)] (result/T declaration/Parameter signature/Error)
   (match (get token value)
     ((Symbol name)
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (error scope token (text/format "duplicate binding '" name "'")))
         (match hint
-          ((Some type) (variant _ Ok (new function/Parameter token type (variant _ Required) (variant _ None))))
+          ((Some type) (variant _ Ok (new declaration/Parameter token type (variant _ Required) (variant _ None))))
           ((None) (raise (unresolved scope (variant _ Sibling) token (text/format "cannot infer the type of lambda parameter '"
             name "'. Add an annotation such as '(" name " i32/T)'")))))))
     ((Group _ _) :when (pattern/binding-form token)
@@ -1684,7 +1686,7 @@
     (_ (raise (error scope token "unsupported lambda parameter")))))
 
 (fn/private lambda-result [(scope Scope) (written (option/T reader/Form)) (hint (option/T signature/Type))
-  (guide (option/T signature/Constructor)) (params (array/T function/Parameter)) (body reader/Form) (sibling bool/T)]
+  (guide (option/T signature/Constructor)) (params (array/T declaration/Parameter)) (body reader/Form) (sibling bool/T)]
   (result/T (option/T signature/Type) signature/Error)
   (match written
     ((None) (variant _ Ok (if sibling (variant _ None) hint)))
@@ -1704,11 +1706,11 @@
               (inference/partial state (get plan type)) (new Output plan token)))))))))]
         (variant _ Ok (variant _ Some (try/result (lambda-type/annotation (get scope context) token combined 0))))))))
 
-(fn/private enter [(scope Scope) (params (array/T pattern/Binding))] Scope
+(fn/private enter [(scope Scope) (params (array/T declaration/Binding))] Scope
   (array/fold params scope (lambda [env param] (bind env (get param token) (get param type)))))
 
 ; Keep one local per incoming argument and project its fields before the body runs.
-(fn/private parameter-body [(scope Scope) (params (array/T function/Parameter)) (i i32/T)
+(fn/private parameter-body [(scope Scope) (params (array/T declaration/Parameter)) (i i32/T)
   (body reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (match (array/maybe-get params i)
@@ -1966,7 +1968,7 @@
     (raise (error scope token (text/format "'" name "' expects " wanted
       (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))))
 
-(fn/private optional-input [(params (array/T function/Parameter)) (slot i32/T) (direct bool/T)] bool/T
+(fn/private optional-input [(params (array/T declaration/Parameter)) (slot i32/T) (direct bool/T)] bool/T
   (and direct (match (get (array/get params slot) presence) ((Optional _) true) (_ false))))
 
 (fn/private check-input [(scope Scope) (name text/T) (input call/Input) (type signature/Type) (value Expr)]
@@ -1980,7 +1982,7 @@
 ; Only written values participate in inference.
 ; Append omissions after specialization so an empty default never binds a generic parameter.
 (fn/private complete-call [(scope Scope) (form reader/Form) (callee Expr)
-  (params (array/T function/Parameter)) (plan call/Plan) (written (array/T Expr))
+  (params (array/T declaration/Parameter)) (plan call/Plan) (written (array/T Expr))
   (direct bool/T)] Expr
   (let/* [
     (_ (if (function/helper-candidate (signature/underlying (get callee type))) (set (get scope caller) helpers true) ()))
@@ -2059,7 +2061,7 @@
 (struct/private CheckedInput [(application inference/Application) (value Expr)])
 
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
-  (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
+  (name text/T) (start i32/T) (signature declaration/Function) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (native bool/T :default false) (values bool/T :default false)
   (checked (option/T CheckedInput) :default (variant _ None))] (result/T Expr signature/Error)
   (let/* [
@@ -2165,7 +2167,7 @@
         (new Argument i false (variant _ None) (array/get args i)
           (if (signature/bounded (array/get types i))
             (do (set (get scope caller) contracts true)
-              (variant _ Some (new function/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))
+              (variant _ Some (new declaration/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))
             (variant _ None)))))))))
 
 ; Arguments are checked in the caller before the lambda parameters enter scope.
@@ -3010,7 +3012,7 @@
 
 ; A bare host procedure in an erased segment keeps its zero-result Wasm signature.
 ; An explicitly typed table can request the ordinary dX unit adapter instead.
-(fn/private void-entry [(sig function/T) (table signature/Type)] bool/T
+(fn/private void-entry [(sig declaration/Function) (table signature/Type)] bool/T
   (and (match (get sig body) ((None) true) (_ false))
     (text/= (get (signature/underlying (get sig result)) name) "unit/T")
     (match (reference/heap table)
@@ -3061,7 +3063,8 @@
     (table-entry scope (array/get items (+ i 1)) type))))
 
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
-  (let caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false 0 (array/literal _) (variant _ None))
+  (let caller (new declaration/Function (array/literal _) item (array/literal _) (array/literal _) type
+    (variant _ None) ctx false false 0 (array/literal _) (variant _ None))
     (new Scope caller index (get item owner) (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) true)))
 
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
@@ -3515,7 +3518,8 @@
     (owner (get item owner))
     (ctx (signature/for-body (signature/context index item owner)))
     (type (get target type))
-    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx false false 0 (array/literal _) (variant _ None)))
+    (caller (new declaration/Function (array/literal _) item (array/literal _) (array/literal _) type
+      (variant _ None) ctx false false 0 (array/literal _) (variant _ None)))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) false))
     (form (match (get target origin)
       ((Local init) init)
@@ -4033,7 +4037,7 @@
       (_ ())))]
     (variant _ Ok (strict form type name args))))
 
-(fn/private resolved-field [(state inference/T) (field record/Field)] record/Field
+(fn/private resolved-field [(state inference/T) (field declaration/Field)] declaration/Field
   (with field {type (inference/substitute state (get field type))}))
 
 ; Only named construction accepts an optional field's payload.
@@ -4102,7 +4106,7 @@
         (raise (field-error scope label input (get value form) type
           (signature/render-in (get scope index) (get scope owner) (get value type))))))))
 
-(fn/private default-value [(type signature/Type) (mode default/Presence)] Expr
+(fn/private default-value [(type signature/Type) (mode declaration/Presence)] Expr
   (match mode
     ((CaseDefault form token item)
       (new Expr form type (variant Op Variant token item (array/literal Expr))))
@@ -4112,7 +4116,7 @@
     ((Required) (trap))))
 
 ; Constructs fields in declaration order using written defaults before trait dispatch.
-(fn default-record [(trait symbol/Definition) (receiver signature/Type) (fields (array/T record/Field))] Expr
+(fn default-record [(trait symbol/Definition) (receiver signature/Type) (fields (array/T declaration/Field))] Expr
   (let inputs (array/map fields (lambda [field]
     (let/* [
       (type (get field type))
@@ -4124,7 +4128,7 @@
       (new Initializer field (variant _ None) value))))
     (new Expr (get receiver token) receiver (variant Op New inputs))))
 
-(fn/private omitted [(state inference/T) (raw record/Field)] Initializer
+(fn/private omitted [(state inference/T) (raw declaration/Field)] Initializer
   (let field (resolved-field state raw)
     (new Initializer field (variant _ None) (default-value (get field type) (get field presence)))))
 
@@ -4264,7 +4268,7 @@
     (_ (signature/constructor (get scope context) head))))
 
 (fn/private case-at [(scope Scope) (head reader/Form) (token reader/Form)
-  (name text/T) (pattern signature/Type) (label text/T)] (result/T variant/Case signature/Error)
+  (name text/T) (pattern signature/Type) (label text/T)] (result/T declaration/Case signature/Error)
   (let cases (try/result (variant/cases (get scope context) pattern (get scope source) head :label label))
     (variant/lookup cases (get scope source) token name (text/format "for " label))))
 
@@ -4335,7 +4339,7 @@
 
 (enum/private Construction
   (Record record/Plan text/T (option/T signature/Constructor) (option/T Attachment))
-  (Case (array/T reader/Form) i32/T reader/Form variant/Case))
+  (Case (array/T reader/Form) i32/T reader/Form declaration/Case))
 
 (struct/private ConstructorFrame [(form reader/Form) (head reader/Form) (ctor signature/Constructor)
   (state inference/T) (kind Construction) (operands (array/T Operand))])
@@ -4598,13 +4602,14 @@
 
 ; Local calls check the constructor’s arrow at invocation and forwarding checks the recipient.
 ; The synthetic body only moves those proven arguments into their original slots.
-(fn/private constructor-closure [(scope Scope) (form reader/Form) (token reader/Form) (item variant/Case)
+(fn/private constructor-closure [(scope Scope) (form reader/Form) (token reader/Form) (item declaration/Case)
   (result signature/Type)] Expr
   (let/* [
     (payload (get item payload))
     (count (array/length payload))
     (params (array/map payload (lambda [type]
-      (new function/Parameter (new reader/Form (get token start) (get token end) (get token value)) type (variant _ Required) (variant _ None)))))
+      (new declaration/Parameter (new reader/Form (get token start) (get token end) (get token value))
+        type (variant _ Required) (variant _ None)))))
     (args (array/map params (lambda [param]
       (new Expr token (get param type) (variant Op Local (get param token))))))
     (parts (array/init (+ count 1) (lambda [i] (if (= i count) result (array/get payload i)))))
@@ -4956,10 +4961,10 @@
     (variant _ Ok (strict-operation form result (variant Op Suspend tag args) args))))
 
 ; Keep the original payload slots until the handler result type has been inferred.
-(struct/private (HandlerPlan A) [(value A) (bindings (list/T pattern/Alternative))])
+(struct/private (HandlerPlan A) [(value A) (bindings (list/T declaration/Alternative))])
 
 ; Prepending each binding lets the fold wrap the body in payload order.
-(fn/private project-handler [(bindings (list/T pattern/Alternative)) (body Expr)] Expr
+(fn/private project-handler [(bindings (list/T declaration/Alternative)) (body Expr)] Expr
   (list/fold bindings body (lambda [inner binding]
     (let/* [
       (pattern (get binding pattern))
@@ -5325,7 +5330,7 @@
     (head (array/get items 0))
     (token (with head {end (get head start)}))
     (stop (new Expr token (exit-type scope token) (variant Op Break form)))
-    (wildcard (new pattern/T token (get subject type) (variant _ Wildcard)))
+    (wildcard (new declaration/Pattern token (get subject type) (variant _ Wildcard)))
     (arms (array/literal Arm (new Arm (get arm pattern) guard value (variant _ Source)) (new Arm wildcard (variant _ None) stop (variant _ Source))))
     (step (new Expr token unit (variant Op Match subject arms)))
     (always (literal scope token "bool/T" (variant Op Bool true)))]
@@ -5378,14 +5383,14 @@
 
 ; A required A -> A parameter propagates the same expected type through every application.
 (fn/private declared-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
-  (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (start i32/T) (sig declaration/Function) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
   (native bool/T :default false)]
   (result/T Expr signature/Error)
   (if (identity-shape sig)
     (repeated-generic scope form items name start sig expected guide native (list/empty))
     (named-call scope form items name start sig expected guide native)))
 
-(fn/private identity-shape [(sig function/T)] bool/T
+(fn/private identity-shape [(sig declaration/Function)] bool/T
   (match sig
     ({variables (:array binder) bounds (:array) parameters (:array {presence (Required) type input})
       result output} (match (signature/underlying input)
@@ -5410,7 +5415,7 @@
   (Written reader/Form (array/T reader/Form) inference/Application (option/T signature/Type) (option/T signature/Constructor)))
 
 (fn/private repeated-generic [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
-  (start i32/T) (sig function/T) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
+  (start i32/T) (sig declaration/Function) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))
   (native bool/T) (stack (list/T GenericStep))] (result/T Expr signature/Error)
   (do
     (if (and (= (array/length items) (+ start 1))
@@ -5470,7 +5475,7 @@
     (tokens (array/init (array/length inputs) (lambda [i]
       (new reader/Form (get form start) (get form start) (variant _ Symbol (text/format "[method]" i))))))
     (params (array/init (- (array/length inputs) offset) (lambda [i]
-      (new function/Parameter (array/get tokens (+ i offset)) (array/get inputs (+ i offset)) (variant _ Required) (variant _ None)))))
+      (new declaration/Parameter (array/get tokens (+ i offset)) (array/get inputs (+ i offset)) (variant _ Required) (variant _ None)))))
     (args (array/init (array/length inputs) (lambda [i]
       (let token (array/get tokens i) (new Expr token (array/get inputs i) (variant Op Local token))))))
     (call (new Expr form output (method-op scope decl method receiver instances inputs args)))
@@ -5938,7 +5943,7 @@
           (variant _ Ok (if (signature/exits (get receiver type)) (ascribed receiver (get field type))
             (new Expr (get site form) (get field type) (variant Op Get receiver (get site label) field))))))))))
 
-(struct/private WriteSite [(form reader/Form) (receiver Expr) (label reader/Form) (field record/Field)])
+(struct/private WriteSite [(form reader/Form) (receiver Expr) (label reader/Form) (field declaration/Field)])
 
 ; Check each receiver before the next one and check assigned values from the inside out.
 (fn/private assignment [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
@@ -6082,7 +6087,7 @@
     (_ false)))
 
 ; Keep the resolved arrow for row inference after checking has erased the alias.
-(fn/private report-alias [(ctx signature/Context) (token reader/Form) (sig function/T)] unit/T
+(fn/private report-alias [(ctx signature/Context) (token reader/Form) (sig declaration/Function)] unit/T
   (match (symbol/cursors-at (signature/index ctx) (signature/source ctx) token false)
     ((Some cursors)
       (let type (signature/make (signature/source ctx) token "->" (variant _ Builtin) (arrow sig))
@@ -6292,7 +6297,7 @@
       (_ (variant _ None)))))
 
 (struct/private UnaryStage [(stage reader/Form) (name text/T) (input signature/Type) (callee Expr)
-  (params (option/T (array/T function/Parameter)))])
+  (params (option/T (array/T declaration/Parameter)))])
 
 ; Resolve outside in, as the nested checker does, and retain each stage's own input hint.
 (fn/private fixed-stages [(scope Scope) (items (array/T reader/Form)) (i i32/T) (pending (list/T UnaryStage))]
@@ -6514,7 +6519,7 @@
 
 ; Resolve generated calls in the JSON namespace so a caller cannot shadow the decoder helpers.
 ; The expected field type specializes both decode-field and its decode callback.
-(fn/private decode-member [(scope Scope) (input reader/Form) (field (option/T record/Field))]
+(fn/private decode-member [(scope Scope) (input reader/Form) (field (option/T declaration/Field))]
   (result/T Expr signature/Error)
   (let/* [
     (site (match field ((Some item) (get item token)) (_ input)))
@@ -6534,7 +6539,7 @@
       (variant _ Ok value))))
 
 (fn/private decoder [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
-  (fields (array/T record/Field))] (result/T Expr signature/Error)
+  (fields (array/T declaration/Field))] (result/T Expr signature/Error)
   (let/* [
     (site (get receiver token))
     (source (get receiver source))
@@ -6545,7 +6550,7 @@
     (scope (new Scope sig index "std/json" source ctx
       (list/prepend (new Local "value" site (variant _ Known input)) (list/empty)) (variant _ Some output) false (variant _ None) (variant _ None) (list/empty) false))
     (arg (with site {value (variant _ Symbol "value")}))
-    (inputs (try/result (array/try-map fields (lambda [(field record/Field)] (result/T Initializer signature/Error)
+    (inputs (try/result (array/try-map fields (lambda [(field declaration/Field)] (result/T Initializer signature/Error)
       (let value (try/result (decode-member scope arg (variant _ Some field)))
         (variant _ Ok (new Initializer field (variant _ None) value)))))))
     (record (new Expr site receiver (variant Op New inputs)))
@@ -6559,7 +6564,7 @@
 ; Specializes a derived display or JSON method for a concrete receiver.
 ; Resolves generated calls and patterns in the type's declaring namespace.
 (fn derive-method [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
-  (fields (array/T record/Field)) (cases (array/T variant/Case)) (kind trait/Generated)] (result/T Expr signature/Error)
+  (fields (array/T declaration/Field)) (cases (array/T declaration/Case)) (kind trait/Generated)] (result/T Expr signature/Error)
   (if (and (match kind ((Decode) true) (_ false)) (! (variant/is-enum receiver)))
     (decoder index input receiver output fields)
     (let/* [
@@ -6586,11 +6591,11 @@
       (do (try/result (require-type scope output value "derived method"))
         (variant _ Ok value)))))
 
-(fn/private missing-result-message [(sig function/T)] text/T
+(fn/private missing-result-message [(sig declaration/Function)] text/T
   (let name (match (get (get (get sig definition) token) value) ((Symbol name) name) (_ (trap)))
     (text/format "cannot infer the result type of '" name "'. Replace '_' with an explicit result type")))
 
-(fn/private missing-result [(sig function/T) (hole reader/Form)] signature/Error
+(fn/private missing-result [(sig declaration/Function) (hole reader/Form)] signature/Error
   (signature/error (get sig body-context) hole (missing-result-message sig)))
 
 (fn/private missing-output [(scope Scope) (hole reader/Form) (demand signature/Demand)] signature/Error
@@ -6626,7 +6631,7 @@
 
 ; Probe only open signatures and discard the provisional expressions.
 ; The ordinary body check validates every return against the completed result.
-(fn/private infer-result [(index symbol/T) (request Request) (sig function/T)
+(fn/private infer-result [(index symbol/T) (request Request) (sig declaration/Function)
   (plan signature/Constructor)] (result/T signature/Type signature/Error)
   (let/* [
     (item (get sig definition))
@@ -6643,13 +6648,13 @@
     (lambda-type/resolve ctx plan type "private result" :missing (variant _ Some (missing-result-message sig)))))
 
 ; Retries need the same lexical inputs without generating parameter projections twice.
-(fn/private probe-scope [(scope Scope) (params (array/T function/Parameter))] Scope
+(fn/private probe-scope [(scope Scope) (params (array/T declaration/Parameter))] Scope
   (array/fold params scope (lambda [env param]
     (match (get param projection)
       ((Some binding) (enter env (get binding parameters)))
       (_ (bind env (get param token) (get param type)))))))
 
-(fn/private probe-result [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
+(fn/private probe-result [(scope Scope) (params (array/T declaration/Parameter)) (body reader/Form)
   (guide (option/T signature/Constructor)) (output Output)] (result/T signature/Type signature/Error)
   (let/* [
     (probe (new Probe (variant _ Some output) guide (variant _ None) (vector/create) (vector/create) false))
@@ -6660,7 +6665,7 @@
     (finish-probe local probe body tail)))
 
 ; Reuse the checked body for ordinary lambdas without any provisional exits.
-(fn/private inferred-lambda [(scope Scope) (params (array/T function/Parameter)) (body reader/Form)
+(fn/private inferred-lambda [(scope Scope) (params (array/T declaration/Parameter)) (body reader/Form)
   (guide (option/T signature/Constructor)) (hint (option/T signature/Type))] (result/T Expr signature/Error)
   (let/* [
     (probe (new Probe (variant _ None) guide hint (vector/create) (vector/create) false))
@@ -6759,7 +6764,7 @@
                   (complete-results index parent tail active))))))))))
 
 (fn/private resolve-in [(index symbol/T) (item symbol/Definition) (owner text/T) (request (option/T Request))]
-  (result/T function/T signature/Error)
+  (result/T declaration/Function signature/Error)
   (function/check-in index item owner (variant _ Some
     (lambda [sig plan]
       (match (symbol/inferred-result index item)
@@ -6777,12 +6782,12 @@
 ; Resolves a function before checking its callers.
 ; Infers private result holes in the defining scope and stops at complete signatures.
 (fn resolve [(index symbol/T) (item symbol/Definition)]
-  (result/T function/T signature/Error)
+  (result/T declaration/Function signature/Error)
   (resolve-in index item (get item owner) (variant _ None)))
 
 ; Validates a function against its signature.
 ; Resolves the body in its declaration scope and returns a typed tree or a located error.
-(fn check [(index symbol/T) (signature function/T)] (result/T Expr signature/Error)
+(fn check [(index symbol/T) (signature declaration/Function)] (result/T Expr signature/Error)
   (let/* [
     (item (get signature definition))
     (scope (new Scope signature index (get item owner) (get item source) (get signature body-context) (list/empty)

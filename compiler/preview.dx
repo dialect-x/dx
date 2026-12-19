@@ -1,3 +1,4 @@
+(import declaration)
 (import record)
 (import signature)
 (import symbol)
@@ -288,7 +289,7 @@
     (slots (try/result (record/fields ctx (signature/entry ctx) type (signature/source ctx) (get type token))
       :map-error (lambda [_] unsupported)))
     (arg (text/format "[(a " (signature/render-type type) ")] "))
-    (fields (try/result (array/try-map slots (lambda [(slot record/Field)] (result/T Member text/T)
+    (fields (try/result (array/try-map slots (lambda [(slot declaration/Field)] (result/T Member text/T)
       (let/* [
         (index (get slot index))
         (name (get slot name))
@@ -304,7 +305,7 @@
     (variant _ Ok (variant _ Record id fields))))
 
 ; A negative position discards every payload for the tag query.
-(fn/private pattern [(ctor variant/Case) (position i32/T)] text/T
+(fn/private pattern [(ctor declaration/Case) (position i32/T)] text/T
   (let args (array/init (array/length (get ctor payload)) (lambda [i] (if (= i position) " v" " _")))
     (text/format "(" (get ctor name) (text/join args "") ")")))
 
@@ -319,7 +320,7 @@
         (text/format "(" (pattern ctor -1) " " (get ctor index) ")")))
         (add state (text/format "tag" id) (text/format arg "i32/T (match a " (text/join arms " ") ")"))) ()))
     (fallback (if (= (array/length cases) 1) "" " (_ (trap))"))
-    (choices (try/result (array/try-map cases (lambda [(ctor variant/Case)] (result/T Constructor text/T)
+    (choices (try/result (array/try-map cases (lambda [(ctor declaration/Case)] (result/T Constructor text/T)
       (let items (try/result (array/try-init (array/length (get ctor payload)) (lambda [(i i32/T)] (result/T Shape text/T)
         (let/* [
           (at (+ depth i))

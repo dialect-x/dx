@@ -1,3 +1,4 @@
+(import declaration)
 (import body)
 (import demand)
 (import function)
@@ -17,7 +18,7 @@
         ((Err _) (trap))
         ((Ok index) index)))))
 
-(fn/private signature [(index symbol/T) (name text/T)] function/T
+(fn/private signature [(index symbol/T) (name text/T)] declaration/Function
   (match (symbol/lookup index "" (variant _ Function) name)
     ((Err _) (trap))
     ((Ok item)
@@ -649,7 +650,7 @@
         {op (Int 1)} {op (Bool false)}))}) true)
       (_ false))))
 
-(struct/private Fixture [(index symbol/T) (sig function/T)])
+(struct/private Fixture [(index symbol/T) (sig declaration/Function)])
 
 (fn/private propagation-fixture [(input text/T)] Fixture
   (let/* [

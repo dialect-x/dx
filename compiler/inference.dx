@@ -1,5 +1,5 @@
+(import declaration)
 (import std/reader)
-(import function)
 (import signature)
 (import trait)
 (import std/array)
@@ -18,7 +18,7 @@
 
 ; Begins inference from a function.
 ; Allocates empty slots for its type variables.
-(fn create [(signature function/T)] T
+(fn create [(signature declaration/Function)] T
   (of-binders (get signature variables)))
 
 ; Infers types outside a function call.
@@ -284,7 +284,7 @@
 
 ; Prepares explicit type arguments.
 ; Resolves annotations and opens a fresh slot for each hole.
-(fn explicit [(ctx signature/Context) (signature function/T) (types (array/T signature/Type))
+(fn explicit [(ctx signature/Context) (signature declaration/Function) (types (array/T signature/Type))
   (written (array/T reader/Form))] (result/T Application signature/Error)
   (let/* [
     (slots ((vector/create signature/Type)))

@@ -1,5 +1,5 @@
+(import declaration)
 (import std/reader)
-(import function)
 (import signature)
 (import source)
 (import std/array)
@@ -19,11 +19,11 @@
 ; Lists supplied expressions and omitted slots separately.
 (struct Plan [(supplied (array/T Input)) (omitted (array/T i32/T))])
 
-(fn/private required [(parameter function/Parameter)] bool/T
+(fn/private required [(parameter declaration/Parameter)] bool/T
   (match (get parameter presence) ((Required) true) (_ false)))
 
 (fn/private positional [(source source/Source) (token reader/Form) (name text/T)
-  (params (array/T function/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
+  (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (total (array/length params))
     (given (- (array/length items) 1))]
@@ -72,7 +72,7 @@
           (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
 
 (fn/private labeled [(source source/Source) (token reader/Form) (name text/T)
-  (params (array/T function/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
+  (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (indices (array/init (array/length params) (lambda [i] i)))
     (call (new Call source name items (map/create) (array/repeat false (array/length params)) (vector/create)))
@@ -97,7 +97,7 @@
 ; Validates a positional or labeled call.
 ; Matches written arguments to parameters and identifies omissions.
 (fn plan [(source source/Source) (token reader/Form) (name text/T)
-  (params (array/T function/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
+  (params (array/T declaration/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (if (array/any items keyword)
     (labeled source token name params items)
     (positional source token name params items)))

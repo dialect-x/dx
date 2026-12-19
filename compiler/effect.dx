@@ -1,3 +1,4 @@
+(import declaration)
 (import body)
 (import default)
 (import demand)
@@ -43,7 +44,7 @@
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
-(struct/private ArmResult [(pattern pattern/T) (result Target)])
+(struct/private ArmResult [(pattern declaration/Pattern) (result Target)])
 (struct/private Selection [(input InputPath) (base i32/T) (arms (list/T ArmResult)) (fallback Target)])
 (enum/private Target (CaseInput signature/RowBinding) (RowInput i32/T text/T) (Named symbol/Definition (array/T signature/Type)) (Closure)
   (Predicate bool/T)
@@ -57,15 +58,15 @@
 (type/alias/private Targets (list/T Target))
 (struct/private Callback [(slot i32/T) (value Known)])
 (type/alias/private Callbacks (list/T Callback))
-(struct/private Field [(field record/Field) (value Known)])
-(struct/private Payload [(tag variant/Case) (slots Callbacks)])
+(struct/private Field [(field declaration/Field) (value Known)])
+(struct/private Payload [(tag declaration/Case) (slots Callbacks)])
 (type/alias/private Cases (list/T Payload))
 ; Each run ends at an inclusive index.
 ; The largest signed index also represents all larger unsigned indices for unknown lengths.
 (struct/private Run [(last i32/T) (targets Targets)])
 (enum/private Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Run))
   (Argument InputPath)
-  (Inputs function/T text/T Targets (option/T Known)))
+  (Inputs declaration/Function text/T Targets (option/T Known)))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)
   (partial bool/T) (case-depth i32/T) (case-key i32/T)])
 ; Excluded means the pattern cannot match any known case.
@@ -98,12 +99,12 @@
 (type/alias/private Imports (array/T symbol/Definition))
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (seen Visits)])
-(struct/private Report [(index symbol/T) (owner text/T) (params (array/T function/Parameter))
+(struct/private Report [(index symbol/T) (owner text/T) (params (array/T declaration/Parameter))
   (found (set/T text/T)) (rows (set/T text/T))])
 ; Describes a helper’s host requirements as fixed imports plus the rows of invoked arguments.
 ; Slots are zero-based positions in this signature and have no identity outside it.
 (struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
-(struct/private Inference [(params (array/T function/Parameter)) (imports (vector/T symbol/Definition))
+(struct/private Inference [(params (array/T declaration/Parameter)) (imports (vector/T symbol/Definition))
   (slots (set/T i32/T)) (projections (vector/T signature/RowBinding))
   (fields (option/T (vector/T signature/Dependency))) (compose bool/T) (mut complete bool/T)])
 (enum/private Mode (Enforce Annotation Imports) (Collect Report) (Infer Inference))
@@ -237,7 +238,7 @@
 (fn/private tracked [(expr body/Expr)] bool/T
   (or (callable (get expr type)) (optional-callback (get expr type))))
 
-(fn/private same-case [(a variant/Case) (b variant/Case)] bool/T
+(fn/private same-case [(a declaration/Case) (b declaration/Case)] bool/T
   (and (ref/same (get a definition) (get b definition)) (= (get a index) (get b index))))
 
 ; Recompute patterns for each invocation even if the enclosing contract walk visited this body.
@@ -259,8 +260,8 @@
 
 ; A definite match covers the arm even when an earlier alternative could supply the bindings.
 ; Collect every possible first match up to and including the first definite match.
-(fn/private match-choices [(source Known) (choices (array/T pattern/Alternative)) (i i32/T)
-  (uncertain bool/T) (kept (option/T (vector/T pattern/Alternative)))] (option/T bool/T)
+(fn/private match-choices [(source Known) (choices (array/T declaration/Alternative)) (i i32/T)
+  (uncertain bool/T) (kept (option/T (vector/T declaration/Alternative)))] (option/T bool/T)
   (match (array/maybe-get choices i)
     ((None) (if uncertain (variant _ None) (variant _ Some false)))
     ((Some choice)
@@ -278,12 +279,12 @@
 
 ; Each alternative has its own tokens but the guard and body refer to the first set.
 ; An unknown alternative must not disappear behind an earlier known callback.
-(fn/private project-choices [(scope Scope) (choices (array/T pattern/Alternative)) (source Known)] unit/T
+(fn/private project-choices [(scope Scope) (choices (array/T declaration/Alternative)) (source Known)] unit/T
   (let/* [
     (parameters (get (array/get choices 0) parameters))
     (_ (if (= (array/length parameters) 0) (return ()) ()))
     ; Keep the original binder tokens even when only a later alternative can match.
-    (kept ((vector/create pattern/Alternative)))
+    (kept ((vector/create declaration/Alternative)))
     (_ (match-choices source choices 0 false (variant _ Some kept)))
     (choices (if (= (vector/length kept) 0) choices (array/of-vector kept)))
     (scopes (array/map choices (lambda [choice]
@@ -305,11 +306,11 @@
           ((Some value) (bind-pattern scope (get param token) (with-unknown value partial)))
           (_ ())))))))
 
-(fn/private find-case [(cases Cases) (tag variant/Case)] (option/T Payload)
+(fn/private find-case [(cases Cases) (tag declaration/Case)] (option/T Payload)
   (list/find cases (lambda [entry] (same-case (get entry tag) tag))))
 
 ; Nested records keep their declared guarantees even without a summary of their container.
-(fn/private project-unknown [(scope Scope) (part pattern/T)] unit/T
+(fn/private project-unknown [(scope Scope) (part declaration/Pattern)] unit/T
   (match (get part op)
     ((Bind) ())
     (_ (project scope part (variant _ Direct (single (variant _ Unknown)))))))
@@ -321,7 +322,7 @@
     (_ (trap))))
 
 ; A case declaration supplies the bound even when the enclosing enum came from a parameter.
-(fn/private project-slots [(scope Scope) (item variant/Case) (parts (array/T pattern/T))
+(fn/private project-slots [(scope Scope) (item declaration/Case) (parts (array/T declaration/Pattern))
   (slots Callbacks) (partial bool/T)] unit/T
   (iter/for-each (iter/range 0 (array/length parts)) (lambda [i]
     (let child (array/get parts i)
@@ -333,7 +334,7 @@
 
 ; Follow the checked field identity and payload position, independent of written field order.
 ; Only immutable fields appear in the record summary.
-(fn/private project [(scope Scope) (part pattern/T) (source Known)] unit/T
+(fn/private project [(scope Scope) (part declaration/Pattern) (source Known)] unit/T
   (match (get part op)
     ((Bind) (bind-pattern scope (get part form) source))
     ((Or choices) (project-choices scope choices source))
@@ -448,7 +449,7 @@
       ((:array) (permitted-targets bound))
       (_ (result-targets bound args))))))
 
-(fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T function/Parameter)) (args Callbacks)
+(fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T declaration/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (indices Indices :default (variant _ Empty))] Scope
   (let scope (new Scope ctx (map/create) factory (map/create) (map/create) (variant _ None) project)
@@ -469,11 +470,11 @@
             (_ ())))))
       scope)))
 
-(fn/private substitutions [(sig function/T) (types (array/T signature/Type))] inference/T
+(fn/private substitutions [(sig declaration/Function) (types (array/T signature/Type))] inference/T
   (if (= (array/length types) 0) (inference/create sig)
     (inference/of-arguments (get sig variables) types)))
 
-(struct/private Invocation [(sig function/T) (expr body/Expr) (view View)
+(struct/private Invocation [(sig declaration/Function) (expr body/Expr) (view View)
   (types (array/T signature/Type)) (args (array/T body/Argument))])
 
 ; A checked expression can be visited first as an argument and again as a call.
@@ -794,7 +795,7 @@
       (_ false)))))
 
 ; A complete match supplies the decreasing input even when a fold grows another argument.
-(fn/private search-input [(sig function/T) (expr body/Expr) (args Callbacks)] (option/T Shape)
+(fn/private search-input [(sig declaration/Function) (expr body/Expr) (args Callbacks)] (option/T Shape)
   ; A count guard can stop before the structural match, including on the last call.
   (match (get expr op)
     ((:or (Match {op (Local token)} arms)
@@ -807,7 +808,7 @@
           (_ (variant _ None))))))
     (_ (variant _ None))))
 
-(fn/private enter-summary [(factory Factories) (key Key) (sig function/T) (expr body/Expr) (args Callbacks)] bool/T
+(fn/private enter-summary [(factory Factories) (key Key) (sig declaration/Function) (expr body/Expr) (args Callbacks)] bool/T
   (let/* [
     (active (get factory active))
     (prior (option/value-or (map/get active key) (list/empty)))
@@ -1092,12 +1093,12 @@
   (Exits signature/Type (list/T Exit) (Nullable Parent))
   (Missing signature/Type Known (option/T body/Expr) (Nullable Parent))
   (Failure signature/Type (option/T body/Expr) Known (Nullable Parent))
-  (Mapped Scope signature/Type variant/Case Known (Nullable Parent))
+  (Mapped Scope signature/Type declaration/Case Known (Nullable Parent))
   (Restore inference/T Scope SummaryKey Summary (Nullable Parent))
-  (Read reader/Form record/Field (Nullable Parent))
+  (Read reader/Form declaration/Field (Nullable Parent))
   (Element body/Expr (Nullable Parent))
   (Branches (array/T body/Expr) i32/T (option/T Known) (Nullable Parent))
-  (CaseSlot signature/Type variant/Case (array/T body/Expr) i32/T Callbacks (Nullable Parent))
+  (CaseSlot signature/Type declaration/Case (array/T body/Expr) i32/T Callbacks (Nullable Parent))
   (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field) (Nullable Parent)))
 
 (fn/private merge-result [(prior (option/T Known)) (value (option/T Known))] (option/T Known)
@@ -1108,12 +1109,12 @@
 (fn/private error-case [(cases Cases)] (option/T Payload)
   (list/find cases (lambda [entry] (text/= (get (get entry tag) name) "Err"))))
 
-(fn/private case-named [(scope Scope) (type signature/Type) (name text/T)] (option/T variant/Case)
+(fn/private case-named [(scope Scope) (type signature/Type) (name text/T)] (option/T declaration/Case)
   (match (variant/cases (get scope context) type (get type source) (get type token))
     ((Ok cases) (array/find cases (lambda [item] (text/= (get item name) name))))
     (_ (variant _ None))))
 
-(fn/private merge-exit [(type signature/Type) (normal Known) (tag variant/Case) (args Callbacks)] (option/T Known)
+(fn/private merge-exit [(type signature/Type) (normal Known) (tag declaration/Case) (args Callbacks)] (option/T Known)
   (let/* [
     (slots (list/filter args (lambda [slot] (! (repeats (get slot value) type)))))
     (cases (list/prepend (new Payload tag slots) (list/empty)))]
@@ -1375,7 +1376,7 @@
         (_ entries))
         (fields bindings scope type items (+ i 1) next rest)))))
 
-(fn/private payloads [(bindings inference/T) (scope Scope) (type signature/Type) (item variant/Case)
+(fn/private payloads [(bindings inference/T) (scope Scope) (type signature/Type) (item declaration/Case)
   (args (array/T body/Expr)) (i i32/T) (slots Callbacks) (stack (Nullable Parent))] (option/T Known)
   (if (= i (array/length args))
     (resume-value bindings scope stack (aggregate type (variant _ Choices (list/prepend (new Payload item slots) (list/empty)))))
@@ -1393,7 +1394,7 @@
 (fn/private ordinary-case [(expr body/Expr)] bool/T
   (and (! (optional-callback (get expr type))) (! (propagation/is-result (get expr type)))))
 
-(fn/private stored-payload [(expr body/Expr) (item variant/Case) (i i32/T) (value body/Expr)] bool/T
+(fn/private stored-payload [(expr body/Expr) (item declaration/Case) (i i32/T) (value body/Expr)] bool/T
   (and (ordinary-case expr) (! (variant/bounded item i))
     (match (get value op) ((Lambda _ _) true) (_ false))))
 
@@ -1766,7 +1767,7 @@
               (_ (variant _ None)))))
             (_ ()))))))))))
 
-(fn/private same-field [(a record/Field) (b record/Field)] bool/T
+(fn/private same-field [(a declaration/Field) (b declaration/Field)] bool/T
   (and (ref/same (get a record) (get b record)) (= (get a index) (get b index))))
 
 ; Keep symbolic inputs local to the lambda that binds them.
@@ -2524,7 +2525,7 @@
                       (_ false)))))
               (_ false))))))))
 
-(fn/private specialized-relays [(sig function/T) (types (array/T signature/Type)) (edges (list/T Relay))
+(fn/private specialized-relays [(sig declaration/Function) (types (array/T signature/Type)) (edges (list/T Relay))
   (rest (list/T Relay))] (list/T Relay)
   (let bindings (substitutions sig types)
     (list/fold edges rest (lambda [pending edge]
@@ -2601,18 +2602,18 @@
     (owner (get target owner))
     (ctx (signature/context index target owner))
     (enum? (variant/is-enum receiver))
-    (fields (if enum? (array/literal record/Field)
+    (fields (if enum? (array/literal declaration/Field)
       (try/result (record/fields ctx owner receiver (get target source) (get target token)))))
     (expr (match (get item dispatch)
       ((DefaultRecord) (body/default-record (get item decl) receiver fields))
       ((Generate kind)
         (let cases (if enum? (try/result (variant/cases ctx receiver (get target source) (get target token)))
-          (array/literal variant/Case))
+          (array/literal declaration/Case))
           (try/result (body/derive-method index (array/get (get item inputs) 0) receiver
             (get item output) fields cases kind))))
       (_ (trap))))
     (bindings (inference/of-binders (array/literal reader/Form)))]
-    (variant _ Ok (inspect-body index search work bindings ctx expr (array/literal function/Parameter)))))
+    (variant _ Ok (inspect-body index search work bindings ctx expr (array/literal declaration/Parameter)))))
 
 ; Queue nested derivations so recursive data types use the ordinary specialization guard.
 (fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item Derivation)]
@@ -2630,7 +2631,7 @@
 
 ; A later mismatch can rule out the whole pattern even when an earlier part is unknown.
 ; Missing payload slots never establish a positive match.
-(fn/private nested-parts [(parts (array/T pattern/T)) (slots Callbacks) (i i32/T) (certain bool/T :default true)] (option/T bool/T)
+(fn/private nested-parts [(parts (array/T declaration/Pattern)) (slots Callbacks) (i i32/T) (certain bool/T :default true)] (option/T bool/T)
   (if (= i (array/length parts)) (if certain (variant _ Some true) (variant _ None))
     (let/* [
       (part (array/get parts i))
@@ -2645,7 +2646,7 @@
       (nested-parts parts slots (+ i 1) known))))
 
 ; A mutable field supplies no evidence about its current constructor.
-(fn/private nested-fields [(members (array/T pattern/Projection)) (entries (list/T Field)) (i i32/T)
+(fn/private nested-fields [(members (array/T declaration/Projection)) (entries (list/T Field)) (i i32/T)
   (certain bool/T :default true)] (option/T bool/T)
   (match (array/maybe-get members i)
     ((None) (if certain (variant _ Some true) (variant _ None)))
@@ -2662,7 +2663,7 @@
         (nested-fields members entries (+ i 1) known)))))
 
 ; A definite mismatch skips an arm, while missing evidence keeps the remaining alternatives live.
-(fn/private nested-case [(value Known) (part pattern/T)] (option/T bool/T)
+(fn/private nested-case [(value Known) (part declaration/Pattern)] (option/T bool/T)
   (if (pattern/accepts-all part) (variant _ Some true)
     (match (get part op)
       ((Alias child _) (nested-case value child))
@@ -2836,7 +2837,7 @@
         (variant _ None)))))
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
-  (expr body/Expr) (parameters (array/T function/Parameter)) (producer bool/T :default false)
+  (expr body/Expr) (parameters (array/T declaration/Parameter)) (producer bool/T :default false)
   (helpers (option/T View) :default (variant _ None))
   (returned (option/T body/Expr) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
@@ -2918,7 +2919,7 @@
   (signature/underlying (default/row-leaf type)))
 
 ; Project a single callback only when the opposite payload is data in this specialization.
-(fn/private output-type [(sig function/T) (types (array/T signature/Type))] signature/Type
+(fn/private output-type [(sig declaration/Function) (types (array/T signature/Type))] signature/Type
   (let type (get sig result)
     (match (propagation/parts type)
       ((Some {success success failure failure})
@@ -2933,7 +2934,7 @@
       (_ (callback-type type)))))
 
 ; Abstract result arguments carry the delegated targets of the callback case directly.
-(fn/private row-parameter [(sig function/T) (type signature/Type)] bool/T
+(fn/private row-parameter [(sig declaration/Function) (type signature/Type)] bool/T
   (signature/callable (function/row-input (get sig body-context) type)))
 
 ; Only a declared function type can promise a callback dependency.
@@ -2957,7 +2958,7 @@
       (_ (variant _ None)))))
 
 ; Reports and explicit field grants must agree on which payloads can be invoked.
-(fn/private field-callback [(sig function/T) (type signature/Type) (paths Targets)] (option/T Known)
+(fn/private field-callback [(sig declaration/Function) (type signature/Type) (paths Targets)] (option/T Known)
   (if (callback-parameter type) (variant _ Some (variant _ Direct paths))
     (if (and (propagation/is-result (default/row-leaf type)) (row-parameter sig type))
       (result-field (get sig body-context) type paths)
@@ -2965,7 +2966,7 @@
 
 ; Avoid a distinct recursive visit for an input whose fields cannot supply callbacks.
 ; Nested records, unavailable layouts and unknown field types keep their projections.
-(fn/private projects-input [(sig function/T) (owner text/T) (type signature/Type)] bool/T
+(fn/private projects-input [(sig declaration/Function) (owner text/T) (type signature/Type)] bool/T
   (or (demand/callback-array type)
     (and (record/is-record type)
       (match (record/fields (get sig body-context) owner type (get type source) (get type token) :data-only true)
@@ -2974,8 +2975,8 @@
 
 ; Expand only the selected path, even when a branch also contributes a concrete record.
 ; Re-entering the same selection site at the same type can create unbounded paths.
-(fn/private input-field [(sig function/T) (owner text/T) (roots Targets) (type signature/Type)
-  (key record/Field) (site reader/Form)] (option/T Known)
+(fn/private input-field [(sig declaration/Function) (owner text/T) (roots Targets) (type signature/Type)
+  (key declaration/Field) (site reader/Form)] (option/T Known)
   (let item (get sig definition)
     (match (record/lookup (get sig body-context) owner type (get item source) site (get key name) false)
       ((Ok field) :when (and (! (get field mutable)) (same-field key field))
@@ -2996,7 +2997,7 @@
             (field-callback sig child paths))))
       (_ (variant _ None)))))
 
-(fn/private select-field [(shape Shape) (key record/Field) (site reader/Form) (matches (-> Field bool/T))]
+(fn/private select-field [(shape Shape) (key declaration/Field) (site reader/Form) (matches (-> Field bool/T))]
   (option/T Known)
   (let value (match (get shape content)
     ((Argument input) :when (! (get key mutable))
@@ -3022,7 +3023,7 @@
     (_ (variant _ None)))
     (option/map value (lambda [child] (with-unknown child (get shape partial))))))
 
-(struct/private Grant [(type signature/Type) (field record/Field) (siblings (list/T Field))])
+(struct/private Grant [(type signature/Type) (field declaration/Field) (siblings (list/T Field))])
 
 (fn/private rebuild-grant [(value Known) (parent Grant)] Known
   (let fields (list/prepend (new Field (get parent field) value) (get parent siblings))
@@ -3041,7 +3042,7 @@
     (_ (trap))))
 
 ; An omitted case stays reachable with an unknown target until a complementary grant covers it.
-(fn/private field-grant [(sig function/T) (entry reader/Form) (label reader/Form) (field record/Field) (tag text/T)
+(fn/private field-grant [(sig declaration/Function) (entry reader/Form) (label reader/Form) (field declaration/Field) (tag text/T)
   (binder reader/Form) (path (list/T Step)) (prior (option/T Known))] (result/T Known signature/Error)
   (let/* [
     (ctx (get sig body-context))
@@ -3088,7 +3089,7 @@
       (_ (trap)))))
 
 ; Insert exactly one path into the argument summary, preserving previously authorized siblings.
-(fn/private authorize [(sig function/T) (binder reader/Form) (type signature/Type)
+(fn/private authorize [(sig declaration/Function) (binder reader/Form) (type signature/Type)
   (steps (list/T Step)) (path (list/T Step)) (prior (option/T Known)) (written reader/Form)
   (tag text/T) (stack (list/T Grant))]
   (result/T Known signature/Error)
@@ -3116,7 +3117,7 @@
           (_ (authorize sig binder (get field type) rest next previous written tag pending)))))))
 
 ; Share the same projection proof between immediate and returned permissions.
-(fn/private grant-dependency [(sig function/T) (dep signature/Dependency) (calls Callbacks)] (result/T Callbacks signature/Error)
+(fn/private grant-dependency [(sig declaration/Function) (dep signature/Dependency) (calls Callbacks)] (result/T Callbacks signature/Error)
   (let binding (get dep binding)
     (match (get dep steps)
       ((Empty) (grant-binding sig binding calls (get dep entry)))
@@ -3157,7 +3158,7 @@
         (_ (variant Known Direct (single (variant _ Unknown)))))))))
 
 ; Complementary grants cover the whole slot while overlapping grants are duplicates.
-(fn/private authorize-row [(sig function/T) (site reader/Form) (name text/T) (calls Callbacks)]
+(fn/private authorize-row [(sig declaration/Function) (site reader/Form) (name text/T) (calls Callbacks)]
   (result/T Callbacks signature/Error)
   (let/* [
     (params (get sig parameters))
@@ -3165,7 +3166,7 @@
     (array/try-fold matching calls (lambda [acc binding]
       (grant-binding sig binding acc site)))))
 
-(fn/private grant-binding [(sig function/T) (binding signature/RowBinding) (acc Callbacks)
+(fn/private grant-binding [(sig declaration/Function) (binding signature/RowBinding) (acc Callbacks)
   (site reader/Form)] (result/T Callbacks signature/Error)
   (let/* [
     (file (get (get sig definition) source))
@@ -3194,7 +3195,7 @@
           (_ (raise (duplicate)))))
       (_ (raise (duplicate))))))
 
-(fn/private resolve-bound [(index symbol/T) (sig function/T) (bound Annotation)]
+(fn/private resolve-bound [(index symbol/T) (sig declaration/Function) (bound Annotation)]
   (result/T Allowance signature/Error)
   (let/* [
     (root (get sig definition))
@@ -3344,7 +3345,7 @@
           (with arm {order (variant _ Projected source slot)}))))))
     (join (with step {op (variant _ Match read (array/of-vector continuing))}))
     (next (continue-arm parent i join rest))
-    (fallback (new pattern/T token (get subject type) (variant _ Wildcard)))
+    (fallback (new declaration/Pattern token (get subject type) (variant _ Wildcard)))
     (_ (if (> (vector/length continuing) 0)
       (vector/push early (new body/Arm fallback (variant _ None) next (variant _ Projected source (array/length source)))) ()))
     (choice (with parent {op (variant _ Match read (array/of-vector early))}))]
@@ -3380,7 +3381,7 @@
 
 ; The call planner assigns each slot once, even when labels change evaluation order.
 ; A relay preserves every slot, the final invocation drops the callback and the closure supplies it.
-(fn/private forwards-inputs [(params (array/T function/Parameter)) (args (array/T body/Argument))
+(fn/private forwards-inputs [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
   (offset i32/T)] bool/T
   (and (= (array/length params) (+ (array/length args) offset))
     (array/all args (lambda [arg]
@@ -3463,14 +3464,14 @@
 
 ; A chain of field reads from a capture has no setup calls.
 ; Only callback lookup can tolerate mutation because it discards mutable identities and retains checked bounds.
-(fn/private captured-path [(params (array/T function/Parameter)) (expr body/Expr)
+(fn/private captured-path [(params (array/T declaration/Parameter)) (expr body/Expr)
   (callback bool/T :default false)] bool/T
   (match (get expr op)
     ((Get parent _ field) (and (or callback (! (get field mutable))) (captured-path params parent callback)))
     (_ (captured-local params expr))))
 
 ; Keep effectful receivers and invocation parameters inside the lambda.
-(fn/private forwarding-target [(uses ResultUses) (params (array/T function/Parameter)) (expr body/Expr)]
+(fn/private forwarding-target [(uses ResultUses) (params (array/T declaration/Parameter)) (expr body/Expr)]
   (option/T body/Expr)
   (match (forwarding-op expr)
     ((Call {op (Function item _)} args)
@@ -3648,7 +3649,7 @@
 
 ; A sequence has the union of its invocation effects.
 ; Each synthetic wildcard arm contributes a target without excluding the following calls.
-(fn/private forwarding-body [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
+(fn/private forwarding-body [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter)) (value body/Expr)] body/Expr
   (match (forwarding-target uses params value)
     ((Some target) target)
     (_ :when (signature/row-value (get value type))
@@ -3667,19 +3668,19 @@
         (site (get expr form))
         (unit (signature/make (get (get expr type) source) site "unit/T" (variant _ Builtin) (array/literal signature/Type)))
         (subject (new body/Expr site unit (variant _ Unit)))
-        (wildcard (new pattern/T site unit (variant _ Wildcard)))
+        (wildcard (new declaration/Pattern site unit (variant _ Wildcard)))
         (arms (array/map (array/of-vector targets) (lambda [target]
           (new body/Arm wildcard (variant _ None) target (variant _ Sequence)))))]
         (with expr {op (variant _ Match subject arms)})))
     (_ expr)))
 
 ; An invocation argument can change between calls even when its name matches a capture.
-(fn/private captured-local [(params (array/T function/Parameter)) (value body/Expr)] bool/T
+(fn/private captured-local [(params (array/T declaration/Parameter)) (value body/Expr)] bool/T
   (match (get value op)
     ((Local token) (! (array/any params (lambda [param] (ref/same (get param token) token)))))
     (_ false)))
 
-(fn/private forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter)) (value body/Expr)] body/Expr
+(fn/private forwarding-lambda [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter)) (value body/Expr)] body/Expr
   (deferred-match uses expr params value value (list/empty)))
 
 (fn/private matchable [(type signature/Type)] bool/T
@@ -3687,7 +3688,7 @@
 
 ; Moving an immutable match into the effect view keeps every arm.
 ; Selecting one arm by the outer tag alone still requires by-tag.
-(fn/private deferred-pattern [(part pattern/T)] bool/T
+(fn/private deferred-pattern [(part declaration/Pattern)] bool/T
   (match (get part op)
     ((Alias child _) (deferred-pattern child))
     ((Or choices) (array/all choices (lambda [choice] (deferred-pattern (get choice pattern)))))
@@ -3703,7 +3704,7 @@
 
 ; Only move copies of captured locals across the lambda in the effect view.
 ; Preserve their scope around the match because an arm can read the same bindings.
-(fn/private deferred-match [(uses ResultUses) (expr body/Expr) (params (array/T function/Parameter))
+(fn/private deferred-match [(uses ResultUses) (expr body/Expr) (params (array/T declaration/Parameter))
   (original body/Expr) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get value op)
     ((Let entries rest)
@@ -4139,7 +4140,7 @@
 
 ; Inspect only fields visible from the query site.
 ; An opaque parameter must not expose its representation through a helper.
-(fn/private input-value [(sig function/T) (owner text/T) (param function/Parameter) (slot i32/T) (mode InputMode)]
+(fn/private input-value [(sig declaration/Function) (owner text/T) (param declaration/Parameter) (slot i32/T) (mode InputMode)]
   (option/T Known)
   (let/* [
     (token (get param token))
@@ -4174,7 +4175,7 @@
       (_ (variant _ None)))))
 
 ; Treat each named callback as an input and record it only if a call uses it.
-(fn/private inputs [(sig function/T) (owner text/T) (mode InputMode)] Callbacks
+(fn/private inputs [(sig declaration/Function) (owner text/T) (mode InputMode)] Callbacks
   (let params (get sig parameters)
     (iter/fold (iter/range 0 (array/length params)) ((list/empty Callback)) (lambda [calls slot]
       (let param (array/get params slot)
@@ -4305,7 +4306,7 @@
     (_ (do (set out complete false) (variant _ Ok ())))))
 
 ; A shared result slot must support substitution for both possible callbacks.
-(fn/private wrapped-row-input [(sig function/T) (param function/Parameter) (bindings inference/T)] bool/T
+(fn/private wrapped-row-input [(sig declaration/Function) (param declaration/Parameter) (bindings inference/T)] bool/T
   (match param
     ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
       (let ctx (get sig body-context)
@@ -4349,10 +4350,10 @@
         (variant _ None)))))
 
 ; Resolve data arguments with the visibility of the function being specialized.
-(fn/private row-arguments [(sig function/T) (types (array/T signature/Type))] bool/T
+(fn/private row-arguments [(sig declaration/Function) (types (array/T signature/Type))] bool/T
   (array/all types (lambda [type] (function/row-data (get sig body-context) type))))
 
-(fn/private simple [(sig function/T) (types (array/T signature/Type))] bool/T
+(fn/private simple [(sig declaration/Function) (types (array/T signature/Type))] bool/T
   (if (!= (array/length (get sig variables)) (array/length types)) false
     (let bindings (substitutions sig types)
       (and (row-arguments sig types) (function/row-data (get sig body-context) (specialize bindings (get sig result)))
@@ -4507,12 +4508,12 @@
 
 (struct/private Obligation [(argument body/Expr) (type signature/Type) (label text/T)])
 
-(fn/private argument-proof [(value body/Expr) (param function/Parameter)] Obligation
+(fn/private argument-proof [(value body/Expr) (param declaration/Parameter)] Obligation
   (let name (match (get (get param token) value) ((Symbol name) name) (_ "_"))
     (new Obligation value (get param type) (text/format "callback argument '" name "'"))))
 
 ; Every write must preserve the declared bound regardless of the receiver alias.
-(fn/private field-proof [(pending (vector/T Obligation)) (field record/Field) (value body/Expr)] unit/T
+(fn/private field-proof [(pending (vector/T Obligation)) (field declaration/Field) (value body/Expr)] unit/T
   (if (get field checked)
     (vector/push pending (new Obligation value (get field type)
       (text/format "callback field '" (get field name) "'"))) ()))

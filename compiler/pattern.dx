@@ -1,3 +1,4 @@
+(import declaration)
 (import array-type)
 (import record)
 (import reference)
@@ -13,38 +14,17 @@
 (import std/text)
 (import std/vector)
 
-; Inspects a checked pattern.
-; Associates the source form and subject type with a resolved test.
-(struct T [(form reader/Form) (type signature/Type) (op Op)])
-; Distinguishes pattern operations.
-; Describes the test and the child patterns needed to match a value.
-(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i64/T i64/T bool/T) (Or (array/T Alternative))
-  (Record (array/T record/Field) (array/T Projection))
-  (Array (array/T T) Remainder)
-  (Null) (Present T) (Narrow T)
-  (Case reader/Form variant/Case (array/T variant/Case) (array/T T)))
-; Distinguishes an exact length from a prefix with an ignored or captured suffix.
-(enum Remainder (Exact) (Ignore) (Capture reader/Form))
-; Matches a named record field.
-; Keeps its label, resolved field and nested pattern together.
-(struct Projection [(label reader/Form) (field record/Field) (pattern T)])
-; Introduces a name from a checked pattern.
-; Keeps the binder token and the type of its projected value.
-(struct Binding [(token reader/Form) (type signature/Type)])
-; Inspects one choice of a disjunction.
-; Records the pattern and the parameters it binds.
-(struct Alternative [(pattern T) (parameters (array/T Binding))])
 ; Prepares a branch for expression checking.
 ; Collects the pattern bindings, optional guard and body form.
-(struct Arm [(pattern T) (parameters (array/T Binding))
+(struct Arm [(pattern declaration/Pattern) (parameters (array/T declaration/Binding))
   (guard (option/T reader/Form)) (body reader/Form)])
 
 ; Shares a subject’s resolved constructors across arms without sharing their bindings.
 (struct/opaque Subject [(ctx signature/Context) (source source/Source) (type signature/Type)
-  (mut cases (option/T (array/T variant/Case)))])
+  (mut cases (option/T (array/T declaration/Case)))])
 
 ; Recognizes wildcards, bindings and record patterns that accept every subject, including through aliases.
-(fn accepts-all [(part T)] bool/T
+(fn accepts-all [(part declaration/Pattern)] bool/T
   (match (get part op)
     ((:or (Wildcard) (Bind)) true)
     ((Alias child _) (accepts-all child))
@@ -57,7 +37,7 @@
 
 ; A nested pattern can use the same enum with different type arguments.
 (fn/private constructors [(input Subject) (type signature/Type) (token reader/Form)]
-  (result/T (array/T variant/Case) signature/Error)
+  (result/T (array/T declaration/Case) signature/Error)
   (let root (ref/same type (get input type))
     (match (get input cases)
       ((Some cases) :when root (variant _ Ok cases))
@@ -66,7 +46,7 @@
           (variant _ Ok cases)))))))
 
 (struct/private Scope [(subject Subject)
-  (seen (set/T text/T)) (parameters (vector/T Binding)) (limit i32/T)])
+  (seen (set/T text/T)) (parameters (vector/T declaration/Binding)) (limit i32/T)])
 
 (fn/private error [(scope Scope) (site reader/Form) (message text/T)] signature/Error
   (signature/problem (get (get scope subject) source) site message))
@@ -75,10 +55,10 @@
   (result/T unit/T signature/Error)
   (do
     (try/result (reserve (get (get scope subject) source) (get scope seen) token name))
-    (variant _ Ok (if (text/= name "_") () (vector/push (get scope parameters) (new Binding token type))))))
+    (variant _ Ok (if (text/= name "_") () (vector/push (get scope parameters) (new declaration/Binding token type))))))
 
 (fn/private constructor [(scope Scope) (type signature/Type) (form reader/Form)
-  (parts (array/T reader/Form)) (token reader/Form) (name text/T)] (result/T T signature/Error)
+  (parts (array/T reader/Form)) (token reader/Form) (name text/T)] (result/T declaration/Pattern signature/Error)
   (let/* [
     (cases (try/result (constructors (get scope subject) type token)))
     (item (try/result (variant/lookup cases (get (get scope subject) source) token name
@@ -91,23 +71,23 @@
         (if (= count 1) " argument, got " " arguments, got ") given)))))
     (payload (try/result (array/try-init count
       (lambda [i] (check scope (array/get types i) (array/get parts (+ i 1)) true)))))]
-    (variant _ Ok (new T form type (variant Op Case token item cases payload)))))
+    (variant _ Ok (new declaration/Pattern form type (variant _ Case token item cases payload)))))
 
-(fn/private binding-name [(param Binding)] text/T
+(fn/private binding-name [(param declaration/Binding)] text/T
   (match (get (get param token) value) ((Symbol name) name) (_ (trap))))
 
 (fn/private choice [(scope Scope) (type signature/Type) (form reader/Form) (nested bool/T)]
-  (result/T Alternative signature/Error)
+  (result/T declaration/Alternative signature/Error)
   (let/* [
     (local (with scope {seen (set/create) parameters (vector/create)}))
     (pattern (try/result (check local type form nested)))]
     (match (get pattern op)
       ((Wildcard) :when (! nested) (raise (error scope form "unsupported match pattern")))
-      (_ (variant _ Ok (new Alternative pattern (array/of-vector (get local parameters))))))))
+      (_ (variant _ Ok (new declaration/Alternative pattern (array/of-vector (get local parameters))))))))
 
 ; Flatten only adjacent groups so each payload still selects its own bindings.
 (fn/private collect-choices [(scope Scope) (type signature/Type) (form reader/Form)
-  (parts (array/T reader/Form)) (nested bool/T) (out (vector/T Alternative)) (i i32/T)]
+  (parts (array/T reader/Form)) (nested bool/T) (out (vector/T declaration/Alternative)) (i i32/T)]
   (result/T unit/T signature/Error)
   (if (< (array/length parts) 3) (raise (error scope form "expected at least two alternatives"))
     (if (= i (array/length parts)) (variant _ Ok ())
@@ -122,14 +102,14 @@
 ; Keep each occurrence for lowering.
 ; The guard and body use the first alternative's tokens, even when later cases bind in a different order.
 (fn/private alternatives [(scope Scope) (type signature/Type) (form reader/Form)
-  (parts (array/T reader/Form)) (nested bool/T)] (result/T T signature/Error)
+  (parts (array/T reader/Form)) (nested bool/T)] (result/T declaration/Pattern signature/Error)
   (let/* [
-    (out ((vector/create Alternative)))
+    (out ((vector/create declaration/Alternative)))
     (_ (try/result (collect-choices scope type form parts nested out 1)))
     (choices (array/of-vector out))
     (_ (try/result (array/try-for-each (get (array/get choices 0) parameters)
       (lambda [param] (bind scope (get param token) (binding-name param) (get param type))))))]
-    (variant _ Ok (new T form type (variant Op Or choices)))))
+    (variant _ Ok (new declaration/Pattern form type (variant _ Or choices)))))
 
 (fn/private bound [(scope Scope) (form reader/Form)] (result/T i32/T signature/Error)
   (match (get form value)
@@ -245,7 +225,7 @@
         (_ (raise (error scope token "expected a field name")))))))
 
 (fn/private record [(scope Scope) (type signature/Type) (form reader/Form) (items (array/T reader/Form)) (binding bool/T)]
-  (result/T T signature/Error)
+  (result/T declaration/Pattern signature/Error)
   (let/* [
     (ctx (get (get scope subject) ctx))
     (base (signature/ordinary-reference type))
@@ -255,18 +235,18 @@
     (parts (try/result (entries scope items 1 out)))
     (plan (try/result (record/named fields (signature/render-type type) (get (get scope subject) source) form parts (variant _ Pattern))))
     (members (try/result (array/try-map (get plan supplied)
-      (lambda [(input record/Input)] (result/T Projection signature/Error)
+      (lambda [(input record/Input)] (result/T declaration/Projection signature/Error)
         (let/* [
           (field (get input field))
           (label (match (get input label) ((Some token) token) (_ (trap))))
           (child (try/result (if binding (binder scope (get field type) (get input value))
             (check (with scope {limit (record/limit field)}) (get field type) (get input value) true))))]
-          (variant _ Ok (new Projection label field child)))))))]
-    (variant _ Ok (new T form type (variant Op Record fields members)))))
+          (variant _ Ok (new declaration/Projection label field child)))))))]
+    (variant _ Ok (new declaration/Pattern form type (variant _ Record fields members)))))
 
 ; Project pairs through their declared fields after checking nominal identity.
 (fn/private pair [(scope Scope) (type signature/Type) (form reader/Form) (items (array/T reader/Form))
-  (binding bool/T)] (result/T T signature/Error)
+  (binding bool/T)] (result/T declaration/Pattern signature/Error)
   (match items
     ((:array head left right)
       (match (signature/underlying type)
@@ -279,13 +259,13 @@
       (- (array/length items) 1) ". Use [left right]"))))))
 
 ; A binding must succeed for every value of its type.
-(fn/private binder [(scope Scope) (type signature/Type) (form reader/Form)] (result/T T signature/Error)
+(fn/private binder [(scope Scope) (type signature/Type) (form reader/Form)] (result/T declaration/Pattern signature/Error)
   (match (get form value)
     ((Symbol _) (check scope type form true))
     ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
       (let child (try/result (binder scope type inner))
         (do (try/result (bind scope token name type))
-          (variant _ Ok (new T form type (variant Op Alias child token))))))
+          (variant _ Ok (new declaration/Pattern form type (variant _ Alias child token))))))
     ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
       (record scope type form items true))
     ((Group _ (:as (:array {value (Symbol "list")} :rest) items))
@@ -296,14 +276,14 @@
 ; Resolves projections and rejects duplicate names across bindings that share a scope.
 (fn binding [(ctx signature/Context) (source source/Source) (type signature/Type) (form reader/Form)
   (seen (set/T text/T))]
-  (result/T Alternative signature/Error)
+  (result/T declaration/Alternative signature/Error)
   (let/* [
     (scope (new Scope (subject ctx source type) seen (vector/create) 0))
     (pattern (try/result (binder scope type form)))]
-    (variant _ Ok (new Alternative pattern (array/of-vector (get scope parameters))))))
+    (variant _ Ok (new declaration/Alternative pattern (array/of-vector (get scope parameters))))))
 
 (fn/private sequence [(scope Scope) (kind text/T) (type signature/Type) (form reader/Form) (items (array/T reader/Form))]
-  (result/T T signature/Error)
+  (result/T declaration/Pattern signature/Error)
   (let/* [
     (base (signature/ordinary-reference type))
     (limit (match base ({head (Builtin) name name} (array-type/packed-limit name)) (_ 0)))
@@ -320,7 +300,7 @@
     (bare (match (get end value) ((Keyword "rest") true) (_ false)))
     (count (if named (- last 2) (if bare (- last 1) last)))
     (children (try/result (array/try-init count
-      (lambda [(i i32/T)] (result/T T signature/Error)
+      (lambda [(i i32/T)] (result/T declaration/Pattern signature/Error)
         (let child (array/get items (+ i 1))
           (match (get child value)
             ((Keyword "rest") (raise (error scope child
@@ -331,7 +311,7 @@
             (_ (check local element child true))))))))
     (rest (if named
       (match (get end value)
-        ((Symbol "_") (variant Remainder Ignore))
+        ((Symbol "_") (variant declaration/Remainder Ignore))
         ((Symbol name) :when (array-type/immutable (get base name))
           (raise (error scope end "cannot capture an immutable array suffix")))
         ; The copied suffix occupies an ordinary array local.
@@ -339,14 +319,14 @@
           (let suffix (match (signature/underlying type)
             ({head (Builtin) name ":wasm/exact" args (:array inner)} inner)
             (_ type))
-            (do (try/result (bind scope end name suffix)) (variant Remainder Capture end))))
+            (do (try/result (bind scope end name suffix)) (variant declaration/Remainder Capture end))))
         (_ (raise (error scope end "expected a binding name after :rest"))))
-      (if bare (variant Remainder Ignore) (variant Remainder Exact))))]
-    (variant _ Ok (new T form type (variant Op Array children rest)))))
+      (if bare (variant declaration/Remainder Ignore) (variant declaration/Remainder Exact))))]
+    (variant _ Ok (new declaration/Pattern form type (variant _ Array children rest)))))
 
 ; Check presence before the heap test so the child always sees a non-null reference.
 (fn/private narrow [(scope Scope) (type signature/Type) (form reader/Form) (target signature/Type)
-  (child reader/Form)] (result/T T signature/Error)
+  (child reader/Form)] (result/T declaration/Pattern signature/Error)
   (let/* [
     (base (reference/heap type))
     (_ (match base
@@ -354,22 +334,22 @@
       ({head (Builtin) name "non-null-funcref"} :when (text/= (reference/kind target) "funcref") ())
       (_ (raise (error scope form "checked pattern requires a compatible any/T, eq/T or funcref subject")))))
     (part (try/result (check scope target child true)))
-    (test (new T form base (variant Op Narrow part)))]
-    (variant _ Ok (if (reference/nullable type) (new T form type (variant Op Present test)) test))))
+    (test (new declaration/Pattern form base (variant _ Narrow part)))]
+    (variant _ Ok (if (reference/nullable type) (new declaration/Pattern form type (variant _ Present test)) test))))
 
 ; Check the literal against the current field after validating its spelling.
-(fn/private literal [(scope Scope) (type signature/Type) (form reader/Form) (actual text/T) (op Op)]
-  (result/T T signature/Error)
+(fn/private literal [(scope Scope) (type signature/Type) (form reader/Form) (actual text/T) (op declaration/PatternOp)]
+  (result/T declaration/Pattern signature/Error)
   (match (signature/ordinary-reference type)
     ({head (Builtin) name expected} :when (text/= expected actual)
-      (variant _ Ok (new T form type op)))
+      (variant _ Ok (new declaration/Pattern form type op)))
     (_ (raise (error scope form
       (text/format "literal pattern expects " (signature/render-type type) ", got " actual))))))
 
 (fn/private check [(scope Scope) (type signature/Type) (form reader/Form) (nested bool/T)]
-  (result/T T signature/Error)
+  (result/T declaration/Pattern signature/Error)
   (match (get form value)
-    ((Symbol "_") (variant _ Ok (new T form type (variant Op Wildcard))))
+    ((Symbol "_") (variant _ Ok (new declaration/Pattern form type (variant _ Wildcard))))
     ((Group 40 (:array {value (Keyword "is")} annotation child))
       (let target (try/result (signature/annotation (get (get scope subject) ctx) annotation))
         (if (match (signature/underlying target)
@@ -386,7 +366,7 @@
         (narrow scope type form target child)))
     ((Null)
       (match (signature/underlying type)
-        ({head (Builtin) name (:or "Nullable" "funcref")} (variant _ Ok (new T form type (variant Op Null))))
+        ({head (Builtin) name (:or "Nullable" "funcref")} (variant _ Ok (new declaration/Pattern form type (variant _ Null))))
         (_ (raise (error scope form "null pattern requires a nullable reference")))))
     ; A constructor named non-null belongs to the enum regardless of its arity.
     ((Group 40 (:array {value (Symbol "non-null")} child)) :when (! (variant/is-enum type))
@@ -394,9 +374,9 @@
         ({head (Builtin) name "Nullable"} :when (reference/null-only type)
           (raise (error scope form "unreachable match pattern")))
         ({head (Builtin) name "Nullable" args (:array inner)}
-          (variant _ Ok (new T form type (variant Op Present (try/result (check scope inner child true))))))
+          (variant _ Ok (new declaration/Pattern form type (variant _ Present (try/result (check scope inner child true))))))
         ({head (Builtin) name "funcref"}
-          (variant _ Ok (new T form type (variant Op Present (try/result (check scope (reference/heap type) child true))))))
+          (variant _ Ok (new declaration/Pattern form type (variant _ Present (try/result (check scope (reference/heap type) child true))))))
         ({head (Builtin) name (:or "any/T" "eq/T" "non-null-funcref")} :when (match (get child value) ((Symbol _) true) (_ false))
           (check scope type child true))
         (_ (raise (error scope form "non-null pattern requires a nullable reference")))))
@@ -404,7 +384,7 @@
       (raise (error scope form "non-null expects one pattern")))
     ((Symbol name) :when nested
       (do (try/result (bind scope form name type))
-        (variant _ Ok (new T form type (variant Op Bind)))))
+        (variant _ Ok (new declaration/Pattern form type (variant _ Bind)))))
     ((Text s) (literal scope type form "text/T" (variant _ Text s)))
     ((Boolean b) (literal scope type form "bool/T" (variant _ Bool b)))
     ((Number _ _)
@@ -420,11 +400,11 @@
         (low (try/result (endpoint scope start wide)))
         (high (try/result (endpoint scope end wide)))]
         (if (i64/> low high) (raise (error scope form "range lower bound exceeds upper bound"))
-          (variant _ Ok (new T form type (variant Op Interval low high wide))))))
+          (variant _ Ok (new declaration/Pattern form type (variant _ Interval low high wide))))))
     ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
       (let child (try/result (check scope type inner nested))
         (do (try/result (bind scope token name type))
-          (variant _ Ok (new T form type (variant Op Alias child token))))))
+          (variant _ Ok (new declaration/Pattern form type (variant _ Alias child token))))))
     ((Group _ (:as (:array {value (Symbol "list")} :rest) items))
       (do (try/result (syntax (get (get scope subject) source) form (set/create) true)) (pair scope type form items false)))
     ((Group _ (:as (:array {value (Symbol "map")} :rest) items))
@@ -452,7 +432,7 @@
           (variant _ Ok (new Arm checked (array/of-vector (get scope parameters)) (variant _ Some guard) body))))
       (_ (raise (error scope form "invalid match arm"))))))
 
-(fn/private lookup [(params (array/T Binding)) (name text/T)] (option/T Binding)
+(fn/private lookup [(params (array/T declaration/Binding)) (name text/T)] (option/T declaration/Binding)
   (array/find params (lambda [p] (text/= (binding-name p) name))))
 
 ; The checker validates the same names in every alternative.
@@ -460,7 +440,7 @@
 
 ; Shares bindings across alternatives.
 ; Finds the equivalent binder token by name in a validated choice.
-(fn corresponding [(choice Alternative) (token reader/Form)] reader/Form
+(fn corresponding [(choice declaration/Alternative) (token reader/Form)] reader/Form
   (match (get token value)
     ((Symbol name)
       (match (lookup (get choice parameters) name)
@@ -469,14 +449,14 @@
     (_ (trap))))
 
 ; Checks that an alternative binds the same names and types as the first choice.
-(fn compatible [(source source/Source) (first Alternative) (item Alternative)]
+(fn compatible [(source source/Source) (first declaration/Alternative) (item declaration/Alternative)]
   (result/T unit/T signature/Error)
   (let/* [
     (site (get (get item pattern) form))
     (expected (get first parameters))
     (actual (get item parameters))]
     (do (try/result (array/try-for-each expected
-      (lambda [(param Binding)] (result/T unit/T signature/Error)
+      (lambda [(param declaration/Binding)] (result/T unit/T signature/Error)
         (let name (binding-name param)
           (match (lookup actual name)
             ((None) (raise (signature/problem source site (text/format "alternative does not bind '" name "'"))))

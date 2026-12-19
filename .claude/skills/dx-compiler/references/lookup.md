@@ -901,7 +901,7 @@ It checks both branches, even for constant conditions.
 Calls can be recursive because only the selected function’s body is checked.
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body begin-scope bind collect` to exercise map and set constraints.
-Inspect `function/T` for the resolved bounds and `trait/check` for the check after argument inference.
+Inspect `declaration/Function` for the resolved bounds and `trait/check` for the check after argument inference.
 A type parameter can use the bounds of its own binder.
 A concrete key needs an implementation of each required trait, including parents.
 The checker uses `ref/same` to compare declaration identities.
@@ -1291,7 +1291,7 @@ Use `node tests/signatures.mjs --items` to compare rejected byte patterns and co
 To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body header module-name visit` to check nested record and array patterns in one batch.
-For field identity, inspect the projections in `pattern/Op` before coverage reorders them.
+For field identity, inspect the projections in `declaration/PatternOp` before coverage reorders them.
 Each projection keeps the label occurrence, resolved field and typed subpattern.
 Even shorthand such as `{:ok}` has separate label and binder tokens.
 

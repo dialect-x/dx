@@ -1,5 +1,5 @@
+(import declaration)
 (import array-type)
-(import variant)
 (import reference)
 (import record)
 (import signature)
@@ -9,14 +9,14 @@
 (import std/text)
 
 ; Distinguishes literal tags from constructors whose payloads need explicit patterns.
-(enum Labels (Tags (array/T text/T)) (Constructors (array/T variant/Case)))
+(enum Labels (Tags (array/T text/T)) (Constructors (array/T declaration/Case)))
 
 ; Compares arms independently of binder names.
 ; Describes the values covered by nested pattern tests.
 (enum Pattern
   (Any)
   (Checked signature/Type Pattern)
-  (Record text/T (array/T record/Field) (array/T Pattern) bool/T)
+  (Record text/T (array/T declaration/Field) (array/T Pattern) bool/T)
   (Array text/T (array/T Pattern) bool/T)
   (Text text/T)
   (Interval i64/T i64/T bool/T)
@@ -213,7 +213,7 @@
           (_ (variant _ Some (gap "text/T" "_")))))
         (_ (variant _ None)))))))
 
-(fn/private render-product [(type text/T) (labels (option/T (array/T record/Field))) (count i32/T)
+(fn/private render-product [(type text/T) (labels (option/T (array/T declaration/Field))) (count i32/T)
   (path (list/T text/T))] text/T
   (let values (array/of-list (list/take path count))
     (match labels
@@ -240,7 +240,7 @@
       ((Or choices) (variant _ Or (array/map choices (lambda [part] (domain part limit)))))
       (_ item))))
 
-(fn/private candidate [(type text/T) (labels (option/T (array/T record/Field)))
+(fn/private candidate [(type text/T) (labels (option/T (array/T declaration/Field)))
   (parts (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
   (match labels
     ((Some fields)
@@ -253,7 +253,7 @@
           count rest))))))
 
 (fn/private product [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
-  (type text/T) (labels (option/T (array/T record/Field))) (parts (array/T Pattern)) (count i32/T)]
+  (type text/T) (labels (option/T (array/T declaration/Field))) (parts (array/T Pattern)) (count i32/T)]
   (option/T Missing)
   (let active (list/filter-map rows (lambda [items]
     (match items

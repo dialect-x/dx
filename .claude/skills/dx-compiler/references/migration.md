@@ -19,6 +19,7 @@ Compare the test runners’ group lists before and after the change to catch mis
 | Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source.test.dx` |
 | Names and visibility | `symbol.dx`, `lookup.dx` | `./dx test compiler/symbol.test.dx` |
 | Written types, alias expansion and equality | `signature.dx` | `./dx test compiler/signature.test.dx` |
+| Checked declaration types | `declaration.dx`, `symbol.dx`, `signature.dx` | `./dx test compiler/signature.test.dx compiler/symbol.test.dx` |
 | Function headers, defaults and labeled calls | `function.dx`, `default.dx`, `call.dx`, `body.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
 | Linear memory and host calls | `memory.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --exports` |
 | Continuations and native result vectors | `body.dx`, `layout.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --continuations --quick` |
@@ -673,7 +674,7 @@ Handle both implicit `Present` and `Absent` arguments and explicit `Variant` nod
 Learn the `Some` binder before inspecting a guard or a match used as a callback argument.
 Use `node verify/effect.mjs --model optional --mutate` to exercise both representations and replay a dropped payload.
 
-For a case with bounded callback payloads, keep the written slot flags on `variant/Case` across specialization.
+For a case with bounded callback payloads, keep the written slot flags on `declaration/Case` across specialization.
 Use `effect/project-slots` to recover each declared bound even when the enum has no known constructor.
 Keep excluded cases separate from unknown inputs.
 Use `body/constructor-closure` for both concrete and delayed aliases so their arrows retain the specialized case’s permissions.
@@ -1082,7 +1083,7 @@ Pass the opaque index between independently emitted dX modules and check lookup 
 For shared enum inputs, construct each case from its declaration so a new case cannot silently leave a hand-written Wasm type out of date.
 Run `node tests/frontend.mjs ADAPTER.wasm` to check reader diagnostics and symbol lookup.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
-Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.
+Use `declaration/Binding` for projected names and `declaration/Parameter` for incoming arguments.
 Importing the function checker from the pattern checker would introduce a cycle through destructuring.
 
 For explicit calls, compare the caller’s written type token separately from the callee’s declaration.

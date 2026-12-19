@@ -1,3 +1,4 @@
+(import declaration)
 (import body)
 (import pattern)
 (import signature)
@@ -41,7 +42,7 @@
     (_ (variant _ Unknown))))
 
 ; An unknown pattern leaves the entire test to the runtime.
-(fn/private matches [(value text/T) (item pattern/T)] (option/T bool/T)
+(fn/private matches [(value text/T) (item declaration/Pattern)] (option/T bool/T)
   (match (get item op)
     ((Text literal) (variant _ Some (text/= value literal)))
     ((:or (Wildcard) (Bind)) (variant _ Some true))
@@ -49,7 +50,7 @@
     ((Or choices) (alternatives value choices 0))
     (_ (variant _ None))))
 
-(fn/private alternatives [(value text/T) (choices (array/T pattern/Alternative)) (i i32/T)] (option/T bool/T)
+(fn/private alternatives [(value text/T) (choices (array/T declaration/Alternative)) (i i32/T)] (option/T bool/T)
   (if (= i (array/length choices)) (variant _ Some false)
     (match (matches value (get (array/get choices i) pattern))
       ((Some false) (alternatives value choices (+ i 1)))

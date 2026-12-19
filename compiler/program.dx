@@ -1,3 +1,4 @@
+(import declaration)
 (import body)
 (import demand)
 (import effect)
@@ -77,7 +78,7 @@
 
 ; Local calls and declarations resolve the same signature in either source order.
 ; Each body records its own callback obligations, helper uses and generic targets.
-(fn/private body-signature [(index symbol/T) (item symbol/Definition)] (result/T function/T signature/Error)
+(fn/private body-signature [(index symbol/T) (item symbol/Definition)] (result/T declaration/Function signature/Error)
   (let/* [
     ([owner name] (symbol/result-key item))
     (_ (match (symbol/callee index owner name)
@@ -135,7 +136,7 @@
           (do (map/put (get cache items) key checked) (variant _ Ok checked))))))))
 
 ; Records host declarations in source order across all five index spaces.
-(enum Import (Host function/T) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
+(enum Import (Host declaration/Function) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
 ; Marks a constant initializer whose descriptor operand can trap during instantiation.
 (enum Initializer (Global cell/T) (Table body/Table) (Passive body/Passive))

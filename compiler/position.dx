@@ -1,3 +1,4 @@
+(import declaration)
 (import body)
 (import demand)
 (import effect)
@@ -8,7 +9,6 @@
 (import global :as cell)
 (import default)
 (import memory)
-(import pattern)
 (import program)
 (import propagation)
 (import std/reader)
@@ -53,22 +53,22 @@
 (fn/private local [(q Query) (token reader/Form) (type signature/Type)] unit/T
   (if (hit q token) (do (set q binder (get token start)) (answer q (get q source) token type)) ()))
 
-(fn/private field [(q Query) (token reader/Form) (item record/Field)] unit/T
+(fn/private field [(q Query) (token reader/Form) (item declaration/Field)] unit/T
   (if (hit q token)
     ; Shorthand labels also introduce or reference a local at the same span.
     (if (get q definition)
       (set (get q cursor) answer (source/location (get (get item record) source) (get (get item token) start)))
       (set q answer (render q (get item type)))) ()))
 
-(fn/private constructor [(q Query) (token reader/Form) (item variant/Case) (type signature/Type)] unit/T
+(fn/private constructor [(q Query) (token reader/Form) (item declaration/Case) (type signature/Type)] unit/T
   (if (hit q token)
     (set q answer (if (get q definition)
       (source/location (get (get item definition) source) (get (get item token) start))
       (let args (array/map (get item payload) (lambda [arg] (text/format (render q arg) " ")))
         (text/format "(-> " (text/join args "") (render q type) ")")))) ()))
 
-(fn/private inspect-pattern [(q Query) (p pattern/T)] unit/T
-  (let visit (lambda [(child pattern/T)] unit/T (inspect-pattern q child))
+(fn/private inspect-pattern [(q Query) (p declaration/Pattern)] unit/T
+  (let visit (lambda [(child declaration/Pattern)] unit/T (inspect-pattern q child))
     (match (get p op)
       ((Bind) (local q (get p form) (get p type)))
       ((Alias child token) (do (local q token (get p type)) (apply visit child)))
@@ -83,7 +83,7 @@
       ((Or items) (array/for-each items (lambda [item] (apply visit (get item pattern)))))
       (_ ()))))
 
-(fn/private default-value [(q Query) (presence default/Presence) (type signature/Type)] unit/T
+(fn/private default-value [(q Query) (presence declaration/Presence) (type signature/Type)] unit/T
   (match presence
     ((CaseDefault form token item)
       (do
@@ -94,7 +94,7 @@
         (constructor q token item type)))
     (_ ())))
 
-(fn/private parameters [(q Query) (params (array/T function/Parameter))] unit/T
+(fn/private parameters [(q Query) (params (array/T declaration/Parameter))] unit/T
   (array/for-each params (lambda [param]
     (do (default-value q (get param presence) (get param type))
       (match (get param projection)
@@ -494,7 +494,7 @@
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (GlobalGet _) (DropElements _)
         (Default) (Absent) (Trap)) ()))))
 
-(fn/private function-site [(q Query) (sig function/T)] unit/T
+(fn/private function-site [(q Query) (sig declaration/Function)] unit/T
   (let item (get sig definition)
     (set q answer (if (get q definition) (source/location (get item source) (get (get item token) start))
       (helper q item (array/map (get sig parameters) (lambda [param] (get param type))) (get sig result))))))

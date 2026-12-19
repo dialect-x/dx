@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Separate checked declaration types from the passes that build them.
-Measure how many functions the compiler rechecks after a header edit and compare editor replies with a clean build.
+Stabilize repeated Wasm recovery of floating-point locals and bit casts.
+Check positive and negative zero, NaN payloads, shared locals and the evaluation order of effectful operands.
 
 ## Bootstrap details
+
+The [compiler dependency report](compiler/dependency.dx) groups the [checked declaration types](compiler/declaration.dx) with the symbol index and signature resolver.
+An edit to a record or function checker can reuse this group.
 
 [Unconditional loops](compiler/emit.dx) omit the test for a literal `true` while keeping the break and continue targets.
 The [Wasm interface tests](tests/wasm-sections.mjs) check that the loop frequency survives recovery and that a second recovery produces the same bytes.
@@ -327,6 +330,9 @@ On Linux, `dx fmt FILE.dx` can use the same command to format a single regular f
 The launcher checks the output length and compares the source with the open file before writing through its original descriptor.
 [Launcher tests](tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
 The [editing tests](tests/select.mjs) cover a closed output pipe.
+
+The [checked declaration types](compiler/declaration.dx) describe enum cases, record fields, function headers and parameter patterns.
+The [symbol index](compiler/symbol.dx) and [type resolver](compiler/signature.dx) share them without importing the checkers that build them.
 
 The [symbol index](compiler/symbol.dx) supplies the [associated type resolver](compiler/trait.dx) to each checking pass.
 [Function headers](compiler/function.dx) and method headers enable `type/of` in their own scopes.

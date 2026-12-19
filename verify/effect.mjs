@@ -5113,7 +5113,7 @@ const models = [
   [delegation, 144, '(same-target item target)',
     '(match target ((Delegated _) true) (_ (same-target item target)))'],
   [defaults, 36, '(body/default-record (get item decl) receiver fields)',
-    '(body/default-record (get item decl) receiver (array/literal record/Field))'],
+    '(body/default-record (get item decl) receiver (array/literal declaration/Field))'],
 ]
 
 const requested = new Set(model)

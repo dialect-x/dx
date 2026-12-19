@@ -1,8 +1,8 @@
+(import declaration)
 (import body)
 (import default)
 (import fold)
 (import function)
-(import pattern)
 (import propagation)
 (import signature)
 (import std/reader)
@@ -77,7 +77,7 @@
       (_ (callee live expr)))))
 
 ; Collect captures in first-read order only for small expressions with no inner binders or exits.
-(fn/private simple [(expr body/Expr) (params (array/T function/Parameter)) (captures (vector/T body/Expr))
+(fn/private simple [(expr body/Expr) (params (array/T declaration/Parameter)) (captures (vector/T body/Expr))
   (depth i32/T) (command bool/T)] bool/T
   (and (> depth 0)
     (match (fold/control (get expr op) command)
@@ -413,7 +413,7 @@
 
 ; A use of a matched payload is a use of the saved result it came from.
 ; Schedule these aliases after the guards and bodies so direct calls stay local and storage escapes.
-(fn/private result-pattern [(part pattern/T) (subject body/Expr) (rest Steps)] Steps
+(fn/private result-pattern [(part declaration/Pattern) (subject body/Expr) (rest Steps)] Steps
   (match (get part op)
     ((Wildcard) rest)
     ((Bind) (variant _ Define (new body/Binding (get part form) subject) rest))

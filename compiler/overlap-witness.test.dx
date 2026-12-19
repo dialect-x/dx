@@ -1,3 +1,4 @@
+(import declaration)
 (import function)
 (import inference)
 (import overlap)
@@ -14,15 +15,15 @@
 (import std/vector)
 
 ; The two functions share nominal declarations but bind X and Y independently.
-(fn/private declaration [(index symbol/T) (name text/T)] function/T
+(fn/private declaration [(index symbol/T) (name text/T)] declaration/Function
   (let item (match (symbol/lookup index "" (variant _ Function) name) ((Ok value) value) (_ (trap)))
     (match (function/check index item) ((Ok value) value) (_ (trap)))))
 
-(fn/private parameters [(sig function/T)] (array/T signature/Type)
+(fn/private parameters [(sig declaration/Function)] (array/T signature/Type)
   (array/map (get sig parameters) (lambda [param] (get param type))))
 
 ; Check one-way matching separately and reconstruct the written type from the inferred arguments.
-(fn/private matches [(sig function/T) (shape text/T) (pattern signature/Type) (closed text/T)
+(fn/private matches [(sig declaration/Function) (shape text/T) (pattern signature/Type) (closed text/T)
   (actual signature/Type) (expected bool/T)] bool/T
   (let/* [
     (selected (array/filter (get sig variables) (lambda [token]

@@ -1,3 +1,4 @@
+(import declaration)
 (import std/reader)
 (import signature)
 (import source)
@@ -7,11 +8,6 @@
 (import std/option)
 (import std/result)
 (import std/text)
-
-; Distinguishes required inputs from omittable ones.
-; Describes a default expression, default enum case or optional payload.
-(enum Presence (Required) (Default reader/Form) (Wide reader/Form reader/Wide)
-  (CaseDefault reader/Form reader/Form variant/Case) (Optional reader/Form))
 
 ; Recognizes an optional input.
 ; @returns the type inside a standard option after alias expansion.
@@ -44,7 +40,7 @@
 ; Validates a default at its declaration.
 ; Checks the marker and any literal or case against the declared type.
 (fn presence [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
-  (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T Presence signature/Error)
+  (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T declaration/Presence signature/Error)
   (if (= start (array/length parts)) (variant _ Ok (variant _ Required))
     (let/* [
       (marker (array/get parts start))
@@ -72,7 +68,7 @@
     (_ (array/all (get type args) concrete))))
 
 (fn/private check-case [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
-  (marker reader/Form) (label text/T)] (result/T variant/Case signature/Error)
+  (marker reader/Form) (label text/T)] (result/T declaration/Case signature/Error)
   (if (! (variant/is-enum type))
     (raise (signature/problem source marker (text/format "variant default for '" name "' needs an enum type")))
     (let/* [
@@ -83,16 +79,16 @@
         (raise (signature/problem source marker (text/format "case '" label "' " context " requires a payload")))))))
 
 (fn/private check [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
-  (marker reader/Form) (value reader/Form)] (result/T Presence signature/Error)
+  (marker reader/Form) (value reader/Form)] (result/T declaration/Presence signature/Error)
   (let/* [
     (expected (signature/underlying type))
     (label (text/format "default for '" name "'"))
-    (plain (variant Presence Default value))
+    (plain (variant declaration/Presence Default value))
     (op (match (get value value)
       ((Group 40 (:array {value (Symbol written)} :rest))
         (option/value-or (symbol/scalar (signature/index ctx) (signature/owner ctx) written) ""))
       (_ "")))
-    (accept (lambda [(actual text/T) (mode Presence)] (result/T Presence signature/Error)
+    (accept (lambda [(actual text/T) (mode declaration/Presence)] (result/T declaration/Presence signature/Error)
       (if (text/= (get expected name) actual) (variant _ Ok mode)
         (raise (signature/problem source marker
           (text/format label " expects " (signature/render-type expected) ", got " actual))))))]

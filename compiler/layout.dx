@@ -1,3 +1,4 @@
+(import declaration)
 (import array-type)
 (import binary)
 (import identity)
@@ -16,7 +17,13 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Shape (Continuation signature/Type (option/T signature/Type)) (Native (array/T signature/Type) (option/T signature/Type)) (Closure (array/T signature/Type)) (Array signature/Type) (Fields (array/T record/Field) (option/T signature/Type)) (Cases (array/T variant/Case)))
+(enum/private Shape
+  (Continuation signature/Type (option/T signature/Type))
+  (Native (array/T signature/Type) (option/T signature/Type))
+  (Closure (array/T signature/Type))
+  (Array signature/Type)
+  (Fields (array/T declaration/Field) (option/T signature/Type))
+  (Cases (array/T declaration/Case)))
 (struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T)])
 
@@ -32,7 +39,7 @@
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
-(struct Record [(fields (array/T record/Field)) (index i32/T)])
+(struct Record [(fields (array/T declaration/Field)) (index i32/T)])
 
 ; Explicit recursive groups are indexed by declaration.
 (fn/private key [(type signature/Type)] (pair/T text/T text/T)
@@ -130,7 +137,7 @@
     (if (or (= (array/length args) 0) (match (get type native-id) ((Some _) true) (_ false))) base
       (text/format "(" base " " (text/join (array/map args (lambda [arg] (name state arg))) " ") ")"))))
 
-(fn/private has-payload [(cases (array/T variant/Case))] bool/T
+(fn/private has-payload [(cases (array/T declaration/Case))] bool/T
   (array/any cases (lambda [item] (> (array/length (get item payload)) 0))))
 
 (struct/private NamedNode [(node Node) (name text/T)])
@@ -384,7 +391,7 @@
 
 ; Inspects a specialized enum during method generation.
 ; @returns the same ordered cases used to lay out its payloads.
-(fn enum-cases [(state T) (type signature/Type)] (result/T (array/T variant/Case) signature/Error)
+(fn enum-cases [(state T) (type signature/Type)] (result/T (array/T declaration/Case) signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
       ((Cases cases) (variant _ Ok cases))

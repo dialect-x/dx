@@ -1,3 +1,4 @@
+(import declaration)
 (import function)
 (import inference)
 (import signature)
@@ -8,7 +9,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private check [(input text/T)] (result/T function/T signature/Error)
+(fn/private check [(input text/T)] (result/T declaration/Function signature/Error)
   (match (source/single (source/create "input.dx" input))
     ((Err _) (trap))
     ((Ok program)

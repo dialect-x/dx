@@ -1,3 +1,4 @@
+(import declaration)
 (import derive)
 (import inference)
 (import name)
@@ -18,7 +19,7 @@
 
 ; Resolves a method target in its own namespace, including inferred private results.
 ; Callers supply the body checker so trait lookup can run without importing it.
-(type/alias Resolver (-> symbol/T symbol/Definition (result/T function/T signature/Error)))
+(type/alias Resolver (-> symbol/T symbol/Definition (result/T declaration/Function signature/Error)))
 
 (struct/private Candidate [(impl symbol/Implementation) (args (array/T signature/Type))])
 
@@ -163,7 +164,7 @@
 ; A method can require a stronger bound than its implementation, including inherited bounds.
 ; Map the target’s own method parameters back to declaration binders before comparing constraints.
 (fn/private method-bounds [(index symbol/T) (trait symbol/Definition) (head reader/Form)
-  (sig function/T) (prefix (array/T signature/Type)) (receiver signature/Type)] (result/T unit/T text/T)
+  (sig declaration/Function) (prefix (array/T signature/Type)) (receiver signature/Type)] (result/T unit/T text/T)
   (let/* [
     (offset (array/length prefix))
     (actual (array/length (get sig variables)))
@@ -192,7 +193,7 @@
         "' but the method does not require that bound"))
     ((Extra item) (text/format "implementation requires an additional constraint on associated type '" item "'"))))
 
-(fn/private bound-gap [(sig function/T) (prefix (array/T signature/Type)) (types (array/T signature/Type))
+(fn/private bound-gap [(sig declaration/Function) (prefix (array/T signature/Type)) (types (array/T signature/Type))
   (available (array/T signature/Bound))] (option/T Gap)
   (let/* [
     (offset (array/length prefix))
@@ -397,7 +398,7 @@
         (if (array/get conflicts i) (fresh-name used name) name)))))]
     (lambda [arg] (display-method-type arg variables names))))
 
-(fn/private compare-method [(index symbol/T) (owner text/T) (sig function/T) (args (array/T signature/Type))
+(fn/private compare-method [(index symbol/T) (owner text/T) (sig declaration/Function) (args (array/T signature/Type))
   (method Method) (failure (-> text/T signature/Error)) (fallback bool/T :default false)] (result/T unit/T signature/Error)
   (let/* [
     (bindings (inference/of-arguments (get sig variables) args))
@@ -613,7 +614,7 @@
       (text/format subject " requires " (signature/render-in index (get owner owner) receiver)
         " to implement " (symbol/display-name index (get owner owner) trait)))))
 
-(fn/private associated [(index symbol/T) (caller function/T) (site reader/Form)
+(fn/private associated [(index symbol/T) (caller declaration/Function) (site reader/Form)
   (trait symbol/Definition) (receiver signature/Type)] (result/T (array/T signature/Associated) signature/Error)
   (let/* [
     (self (signature/underlying receiver))
@@ -642,14 +643,14 @@
 
 ; Infers type arguments from associated type constraints.
 ; Collects evidence for implicit arguments and explicitly written holes.
-(fn learn [(index symbol/T) (caller function/T) (site reader/Form) (callee function/T)
+(fn learn [(index symbol/T) (caller declaration/Function) (site reader/Form) (callee declaration/Function)
   (state inference/T) (application (option/T inference/Application))
   (speculative bool/T :default false)] (result/T unit/T signature/Error)
   (learn-bounds index caller site (get callee variables) (get callee bounds) state application speculative))
 
 ; Infers earlier type arguments from function or method bounds.
 ; Visits later receivers first so chains of associated equalities need only one pass.
-(fn learn-bounds [(index symbol/T) (caller function/T) (site reader/Form)
+(fn learn-bounds [(index symbol/T) (caller declaration/Function) (site reader/Form)
   (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
   (state inference/T) (application (option/T inference/Application))
   (speculative bool/T :default false)] (result/T unit/T signature/Error)
@@ -681,7 +682,7 @@
               (variant _ Ok ())
               (raise (item-error index caller site bound name receiver pattern (variant _ Some actual))))))))))))
 
-(fn/private item-error [(index symbol/T) (caller function/T) (site reader/Form) (bound signature/Bound)
+(fn/private item-error [(index symbol/T) (caller declaration/Function) (site reader/Form) (bound signature/Bound)
   (name text/T) (type signature/Type) (expected signature/Type) (actual (option/T signature/Type))] signature/Error
   (let/* [
     (owner (get caller definition))
@@ -692,7 +693,7 @@
           ((Some value) (signature/render-type value))
           (_ (text/format "(type/of " label " " name " " (signature/render-type type) ")")))))))
 
-(fn/private check-items [(index symbol/T) (caller function/T) (site reader/Form) (bound signature/Bound)
+(fn/private check-items [(index symbol/T) (caller declaration/Function) (site reader/Form) (bound signature/Bound)
   (type signature/Type) (bindings inference/T)] (result/T unit/T signature/Error)
   (let/* [
     (trait (get bound trait))
@@ -710,13 +711,13 @@
 
 ; Validates a specialized call against trait constraints.
 ; Checks the required implementations and inherited bounds in the caller’s scope.
-(fn check [(index symbol/T) (caller function/T) (site reader/Form) (name text/T)
-  (callee function/T) (instances (array/T signature/Type))] (result/T unit/T signature/Error)
+(fn check [(index symbol/T) (caller declaration/Function) (site reader/Form) (name text/T)
+  (callee declaration/Function) (instances (array/T signature/Type))] (result/T unit/T signature/Error)
   (check-bounds index caller site name (get callee variables) (get callee bounds) instances))
 
 ; Verifies inferred method arguments in the calling scope.
 ; Checks each required trait and its associated type constraints.
-(fn check-bounds [(index symbol/T) (caller function/T) (site reader/Form) (name text/T)
+(fn check-bounds [(index symbol/T) (caller declaration/Function) (site reader/Form) (name text/T)
   (variables (array/T reader/Form)) (bounds (array/T signature/Bound)) (instances (array/T signature/Type))]
   (result/T unit/T signature/Error)
   (array/try-for-each bounds (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
@@ -793,7 +794,7 @@
 
 ; Finds the source of receiver evidence for a method reference or static call.
 ; Omitting the type hole requests the arity of an instance method before a receiver is available.
-(fn reference-shape [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
+(fn reference-shape [(index symbol/T) (caller declaration/Function) (site reader/Form) (requested symbol/Definition)
   (name text/T) (hole (option/T reader/Form) :default (variant _ None))] (result/T ReferenceShape signature/Error)
   (let/* [
     (source (get (get caller definition) source))
@@ -821,7 +822,7 @@
               (_ (raise (signature/problem source site "expected a Self receiver")))))))
       (_ (raise (signature/problem source site "unknown or unsupported trait method"))))))
 
-(fn/private method-items [(index symbol/T) (caller function/T) (site reader/Form)
+(fn/private method-items [(index symbol/T) (caller declaration/Function) (site reader/Form)
   (trait symbol/Definition) (receiver signature/Type)] (result/T (array/T signature/Associated) signature/Error)
   (let/* [
     (direct (try/result (associated index caller site trait receiver)))
@@ -849,7 +850,7 @@
 
 ; Checks a method on a constrained receiver.
 ; Resolves parameters and the result in the trait namespace.
-(fn method-signature [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
+(fn method-signature [(index symbol/T) (caller declaration/Function) (site reader/Form) (requested symbol/Definition)
   (name text/T) (receiver signature/Type) (use MethodUse)
   (operation text/T :default "")] (result/T Method signature/Error)
   (let/* [
@@ -992,7 +993,7 @@
 ; Distinguishes an explicit function from a generated implementation.
 (enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Ordering) (Values) (DefaultRecord) (Generate Generated))
 
-(fn/private matches [(sig function/T) (args (array/T signature/Type))
+(fn/private matches [(sig declaration/Function) (args (array/T signature/Type))
   (inputs (array/T signature/Type)) (output signature/Type)] bool/T
   (and (! (function/restricted sig)) (= (array/length (get sig variables)) (array/length args))
     (let bindings (inference/of-arguments (get sig variables) args)
@@ -1009,7 +1010,7 @@
 
 ; Even an overridden default must work for every receiver of the declaring trait.
 (fn/private default-function [(index symbol/T) (trait symbol/Definition) (target reader/Form) (head reader/Form)
-  (method text/T) (resolve Resolver)] (result/T function/T signature/Error)
+  (method text/T) (resolve Resolver)] (result/T declaration/Function signature/Error)
   (let/* [
     (owner (get trait owner))
     (name (match (get target value)
