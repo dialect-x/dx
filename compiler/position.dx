@@ -646,8 +646,9 @@
         (variant _ Ok (if (< (get cursor binder) 0) (get hit binder) (get cursor binder))))))))
 
 ; Retains the original inference results alongside the bodies checked with them.
+; The two lazy decisions describe this pass alone and retain no state from later edits.
 (struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))
-  (dependencies (option/T program/Dependencies))])
+  (dependencies (option/T program/Dependencies)) (mut isolated-edits (option/T bool/T)) (mut independent-entry (option/T bool/T))])
 
 ; Keep entry reports outside the complete pass used for builds and subsequent edits.
 (enum/private Inspection (Ordinary) (Verified) (Entry Cache))
@@ -704,7 +705,7 @@
   (let/* [
     (items (get (try/result (program/check input index :previous previous :dependencies dependencies)) functions))
     (tests (try/result (test-case/check input index)))]
-    (variant _ Ok (new Checked index items tests dependencies))))
+    (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None)))))
 
 ; Allows entry recording after an isolated check proved the complete revision.
 ; Requires a plain graph without local effect obligations or generic standard roots.
@@ -727,10 +728,15 @@
 
 ; Every changed body already passed this test in both revisions.
 ; Unchanged bodies resolve the same generic names because every signature and import still matches.
-(fn/private independent [(prior Checked) (owner text/T)] bool/T
-  (array/all (get prior functions) (lambda [item]
-    (or (! (text/= owner (get (get (get item signature) definition) owner)))
-      (match (get item body) ((None) true) (_ (instance/independent item)))))))
+(fn/private independent [(prior Checked)] bool/T
+  (match (get prior independent-entry)
+    ((Some allowed) allowed)
+    (_ (let/* [
+      (owner (symbol/entry (get prior index)))
+      (allowed (array/all (get prior functions) (lambda [item]
+        (or (! (text/= owner (get (get (get item signature) definition) owner)))
+          (match (get item body) ((None) true) (_ (instance/independent item)))))))]
+      (do (set prior independent-entry (variant _ Some allowed)) allowed)))))
 
 ; Resolve current callers against every current declaration.
 ; No local specialization can add further entry reports during the full pass.
@@ -744,7 +750,7 @@
           (_ (set state inspection (variant _ Ordinary)))
           (entry (array/get (get input units) 0))
           (prior (try/option (get state previous)))
-          (_ (if (and (separate input entry) (independent prior (get input entry))) () (return (variant _ None))))
+          (_ (if (and (separate input entry) (independent prior)) () (return (variant _ None))))
           (rows (new RowCache (map/create) (program/inspection-bodies (get prior functions))))
           (local (new Cache (with input {units (array/literal _ entry)}) index (variant _ None)
             (variant _ None) rows (variant _ Ordinary)))

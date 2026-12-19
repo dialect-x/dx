@@ -113,6 +113,8 @@ A plain editor revision can validate the changed functions alone if their writte
 Keep the full pass for effect and callback proofs outside the unchanged standard closure and for generic roots inside it.
 Match both written declaration forms by identity because unrelated files can use the same offsets.
 Discard the isolated pass even after success and run the ordinary checker on any failure.
+Cache only decisions that depend entirely on the independently checked baseline.
+Change the same name from plain to generic to effect-bounded and back, checking that each new baseline recomputes both decisions.
 Compare the first type, call and inferred effect reports after a successful edit with a fresh session.
 Record a verified entry against the full symbol index only when no other unit or specialization can contribute reports for that source.
 Use the complete pass for cycles through the entry, inline siblings, local specialization or WasmGC recursion groups.

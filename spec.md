@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Remember which edits a checked program can verify in isolation.
-Recompute the decision when the checked baseline changes, even for declarations with the same names.
+Generate ordinary and native callback permission cases in dX.
+Check the expected imports, diagnostics and runtime behavior even when a helper ignores the callback.
 
 ## Bootstrap details
+
+The [resident checker](compiler/pipeline.dx) remembers whether a checked baseline permits isolated verification.
+Its [entry check](compiler/position.dx) separately records whether a local specialization could add reports for that source.
 
 The Linux [launcher](dx) reads each cache record in one pass and checks every listed input before using the saved command.
 The [cache tests](tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
@@ -369,6 +372,7 @@ After a function body edit, the [resident checker](compiler/program.dx) reuses v
 The [revision plan](compiler/revision.dx) still invalidates all affected importers.
 When a [resident check](compiler/pipeline.dx) only needs a success response, it can verify changes to monomorphic functions with written result types in isolation.
 Changes involving local specialization or dependent effect proofs still require the full check.
+The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 After an isolated success the [editor](compiler/position.dx) can record the entry against all current declarations when no other unit or specialization can add reports for that source.
 Type, definition, reference, binding and call queries share that recording.
 Inferred callback rows resolve imported bodies on demand and reuse only matching declaration identities.

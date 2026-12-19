@@ -494,7 +494,7 @@
     (checked (try/result (graph/check input index :previous previous :dependencies dependencies) :map-error signature/format-error))
     (_ (try/result (explicit-exports input (symbol/without-cursors index) false)))
     (tests (try/result (test-case/check input index) :map-error signature/format-error))]
-    (variant _ Ok (new position/Checked index (get checked functions) tests dependencies))))
+    (variant _ Ok (new position/Checked index (get checked functions) tests dependencies (variant _ None) (variant _ None)))))
 
 ; A lookup can populate the cache before export validation has run.
 (fn/private validate [(prepared Prepared) (cache position/Cache)] (result/T position/Checked text/T)
@@ -547,6 +547,20 @@
       ((Ok item) (and (! (effect/requires-proof item)) (instance/independent item)))
       (_ false))))
 
+; The prior functions and tests keep the same proof obligations across every planned edit.
+; A generic standard root could observe specializations from a new caller.
+(fn/private permits-isolation [(prior position/Checked)] bool/T
+  (match (get prior isolated-edits)
+    ((Some allowed) allowed)
+    (_ (let/* [
+      (safe (array/all (get prior functions) (lambda [item]
+        (let sig (get item signature)
+          (if (text/starts-with (get (get sig definition) owner) "std/")
+            (= (array/length (get sig variables)) 0)
+            (! (effect/requires-proof item)))))))
+      (allowed (and safe (! (array/any (get prior tests) effect/requires-proof))))]
+      (do (set prior isolated-edits (variant _ Some allowed)) allowed)))))
+
 ; Written headers and resolution are unchanged after a revision plan.
 ; Exclude every proof that could observe another body and validate exports even after a position-only baseline.
 (fn/private valid-changes [(prepared Prepared) (changes Changes)] bool/T
@@ -554,14 +568,7 @@
     (prior (get changes prior))
     (items (get prior functions))
     (index (symbol/for-pass (get prepared index)))]
-    ; A revision plan keeps the whole standard closure, including its effects.
-    ; A generic standard root would still observe specializations from a new caller.
-    (and (array/all items (lambda [item]
-      (let sig (get item signature)
-        (if (text/starts-with (get (get sig definition) owner) "std/")
-          (= (array/length (get sig variables)) 0)
-          (! (effect/requires-proof item))))))
-      (! (array/any (get prior tests) effect/requires-proof))
+    (and (permits-isolation prior)
       (array/all (get changes edits) (lambda [edit] (valid-edit index items edit)))
       (result/is-ok (explicit-exports (get prepared graph) index false)))))
 

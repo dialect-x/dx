@@ -377,6 +377,40 @@
     ((Some state) (match (position/saved state) ((Some _) true) (_ false)))
     (_ (trap))))
 
+(test "a new baseline forgets proof and specialization decisions for the same names"
+  (let/* [
+    (history (pipeline/history))
+    (run (lambda [(header text/T) (isolated bool/T) (local bool/T)]
+      (let/* [
+        (entry (text/format header " (fn run [] i32/T (apply (p/select)))"))
+        (first (callback-edit history entry "pure"))
+        (compare (lambda [(target text/T)]
+          (let/* [
+            (next (callback-edit history entry target))
+            (fresh (callback-edit (pipeline/history) entry target))]
+            (and
+              (result/is-ok (pipeline/verify next))
+              (equal/same (! (complete next)) isolated)
+              (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
+              (equal/same (! (complete next)) local)
+              (equal/same (pipeline/selector-details next "(atom p/select)")
+                (pipeline/selector-details fresh "(atom p/select)"))))))]
+        (and
+          (result/is-ok (pipeline/verify first))
+          (match (saved first) ({isolated-edits (None) independent-entry (None)} true) (_ false))
+          (compare "read")
+          (! (result/is-ok (pipeline/verify (callback-edit history entry "missing"))))
+          (compare "(lambda [] 2)")
+          (equal/same (get (saved first) isolated-edits) (variant (option/T bool/T) Some isolated))
+          (equal/same (get (saved first) independent-entry)
+            (if isolated (variant (option/T bool/T) Some local) (variant _ None)))))))
+    (plain "(fn/private id [(x i32/T)] i32/T x)")]
+    (and
+      (run plain true true)
+      (run "(fn/private (id A) [(x A)] A x)" true false)
+      (run "(fn/private id [(x i32/T)] i32/T :effects [] x)" false false)
+      (run plain true true))))
+
 (test "a verified body edit leaves cursor reports and inferred effects to the next fresh pass"
   (let/* [
     (history (pipeline/history))
@@ -480,6 +514,7 @@
       (cases "" "(dep/value)" "(import app) (fn again [] i32/T (app/run)) " true)
       (cases "(namespace local (fn value [] i32/T 3)) " "(dep/value)" "" true)
       (cases "" "(dep/id (dep/value))" "" true)
+      (cases "" "(let alias dep/id (alias (dep/value)))" "" true)
       (cases "(struct A [] :wasm/descriptor D) (struct D []) (wasm/rec [A D]) " "(dep/value)" "" true))))
 
 (test "a changed callback behind two import aliases invalidates every kind of downstream effect proof"
