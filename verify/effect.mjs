@@ -24,16 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// Build the expected report from the calls that can occur in either execution.
-function resultReport(path, tags, imports) {
-  const steps = path.map(name => JSON.stringify(name)).join(' ')
-  const rows = tags.map(tag => `(callback "task" (case "${tag}") (path ${steps}))`)
-  for (const name of new Set(imports)) {
-    if (name && name !== 'local') rows.push(`(import/fn "env" "${name}" (path ${steps} "${name}"))`)
-  }
-  return rows.length ? `(effects\n  ${rows.sort().join('\n  ')})` : '(effects)'
-}
-
 function wrapResult(head, depth, value) {
   return `(${head} `.repeat(depth) + value + ')'.repeat(depth)
 }
@@ -140,6 +130,11 @@ const optionalResults = new Delivery('optional-results', 'verify/factory-payload
 const savedFallbacks = new Delivery('saved-fallbacks', 'verify/error-exit.dx')
 const optionFallbacks = new Delivery('option-fallbacks', 'verify/error-exit.dx')
 const raisedErrors = new Delivery('raised-errors', 'verify/error-exit.dx')
+const arrayClosures = new Delivery('array-closures', 'verify/callback-combination.dx')
+const resultComposition = new Delivery('result-composition', 'verify/callback-combination.dx')
+const resultSequences = new Delivery('result-sequences', 'verify/callback-combination.dx')
+const resultChoices = new Delivery('result-choices', 'verify/callback-combination.dx')
+const resultIdentity = new Delivery('result-identity', 'verify/callback-combination.dx')
 const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
 const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
@@ -936,228 +931,6 @@ function* caseMappers() {
         yield {text, replay: text.replace(' :effects []', ''), runs, expected, path, input: 1, queries}
       }
     }
-  }
-}
-
-// A factory is pure even when invoking the returned lambda builds an effectful table.
-function* arrayClosures() {
-  const literal = '(immutable-array/literal (-> i32/T) f g)'
-  const get = index => `(apply (immutable-array/get items ${index}))`
-  const cases = [
-    [literal, get(0), 'f', () => 'f'],
-    [literal, get(1), 'g', () => 'g'],
-    [literal, get('i'), 'fg', i => 'fg'[i]],
-    [literal, get('(do (f) i)'), 'fg', i => 'f' + 'fg'[i]],
-    [literal, `(do ${get(0)} ${get(1)})`, 'fg', () => 'fg'],
-    [literal, '(let copy items (apply (immutable-array/get copy 1)))', 'g', () => 'g'],
-    [literal, `(let slot 0 (let copy slot ${get('copy')}))`, 'f', () => 'f'],
-    [literal, `(let slot 0 (let slot 1 ${get('slot')}))`, 'g', () => 'g', true],
-    [literal, `(let slot (do (f) i) ${get('slot')})`, 'fg', i => 'f' + 'fg'[i]],
-    [literal, get('i'), 'fg', i => 'fg'[i], true],
-    [literal, get(0), 'f', () => 'f', true],
-    ['(immutable-array/literal (-> i32/T) f (do (g) g))', get(0), 'fg', () => 'gf'],
-    ['(immutable-array/literal (-> i32/T) (lambda [] (f)) (lambda [] (g)))', get(1), 'g', () => 'g'],
-    ['(immutable-array/repeat f (do (g) 2))', get('i'), 'fg', () => 'gf'],
-    [`(if (= i 0) ${literal} (immutable-array/repeat g 2))`, get(0), 'fg', i => 'fg'[i]],
-  ]
-  for (const [array, body, slots, calls, captured] of cases) {
-    const closure = captured ? `(let items ${array} (lambda [i] ${body}))` : `(lambda [i] (let items ${array} ${body}))`
-    const params = [...'fg'].map((name, i) => slots.includes(name) ? `(-> i32/T :effects [(row ${i})])` : '(-> i32/T)')
-    const rows = [...slots].map(name => `(row ${'fg'.indexOf(name)})`)
-    const helperType = `(-> ${params.join(' ')} (-> i32/T i32/T :effects [${rows.join(' ')}]) :effects [])`
-    for (const f of targets) for (const g of targets) for (const route of ['direct', 'helper', 'ignore']) {
-      const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 42)
-(fn make [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T i32/T) ${closure})
-(fn run [(k (-> i32/T i32/T)) (i i32/T)] i32/T ${route === 'ignore' ? 'i' : '(k i)'})
-(fn root [(i i32/T)] i32/T :effects [] (${route === 'direct' ? 'apply' : 'run'} (make ${f} ${g}) i))`
-      const runs = [0, 1].map(input => {
-        const log = route === 'ignore' ? [] : [...calls(input)].map(name => ({f, g})[name])
-        return {input, calls: log.filter(name => name === 'read').length,
-          result: !log.length ? input : log.at(-1) === 'read' ? 7 : 42}
-      })
-      const witness = runs.find(run => run.calls)
-      const path = route === 'helper' ? ['root', 'run', 'read'] : ['root', 'read']
-      yield {text, runs, helperType, reports: {make: '(effects)'}, expected: !!witness,
-        input: witness?.input, path: witness ? path : null}
-    }
-  }
-}
-
-// Nested calls and scalar branches share a static row but execute different calls.
-function* resultComposition() {
-  for (const left of ['inc', 'read']) for (const right of ['inc', 'read']) {
-    for (const invoke of [false, true]) {
-      for (const [body, evaluate] of [
-        ['(let h f (h (g x)))', (x, f, g) => f(g(x))],
-        ['(let y (g x) (f y))', (x, f, g) => f(g(x))],
-        ['(let unused (f x) (g x))', (x, f, g) => {
-          f(x)
-          return g(x)
-        }],
-        ['(let h (if (= x 0) f g) (h x))', (x, f, g) => (x === 0 ? f : g)(x)],
-        ['(let h (match x (0 f) (_ g)) (h x))', (x, f, g) => (x === 0 ? f : g)(x)],
-        ['(let h (match x (_ :when (= (f x) 7) g) (_ inc)) (h x))',
-          (x, f, g) => f(x) === 7 ? g(x) : x + 1],
-        ['(match (f x) (7 (g x)) (_ x))', (x, f, g) => f(x) === 7 ? g(x) : x],
-        ['(let h (select f g (= x 0)) (h x))', (x, f, g) => (x === 0 ? f : g)(x)],
-        ['(let h (do (g x) f) (h x))', (x, f, g) => {
-          g(x)
-          return f(x)
-        }],
-        ['(let h (let saved f saved) (h (g x)))', (x, f, g) => f(g(x))],
-        [`(let/* [
-          (saved f)
-          (f g)
-          (y (f x))]
-          (saved y))`, (x, f, g) => f(g(x))],
-        ['(f (g x))', (x, f, g) => f(g(x))],
-        ['(+ (f x) (g x))', (x, f, g) => f(x) + g(x)],
-        ['(if (= x 0) (f x) (g x))', (x, f, g) => x === 0 ? f(x) : g(x)],
-        ['(if (= (f x) 7) (g x) x)', (x, f, g) => f(x) === 7 ? g(x) : x],
-      ]) {
-        const text = `(import/fn read "env" "read" [i32/T] i32/T)
-(fn inc [(x i32/T)] i32/T (+ x 1))
-(fn compose [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] (-> i32/T i32/T)
-  (lambda [x] ${body}))
-(fn root [(x i32/T)] i32/T :effects []
-  (let h (compose ${left} ${right}) ${invoke ? '(h x)' : 'x'}))`
-        const runs = [0, 1, 6].map(input => {
-          let calls = 0
-          const target = name => x => {
-            if (name === 'inc') return x + 1
-            calls++
-            return 7
-          }
-          const result = invoke ? evaluate(input, target(left), target(right)) : input
-          return {input, calls, result}
-        })
-        const witness = runs.find(run => run.calls > 0)
-        const type = '(-> (-> i32/T i32/T :effects [(row 0)]) (-> i32/T i32/T :effects [(row 1)]) ' +
-          '(-> i32/T i32/T :effects [(row 0) (row 1)]) :effects [])'
-        yield {text, replay: text.replace(' :effects []', ''), expected: !!witness, input: witness?.input, runs, path: witness ? ['root', 'read'] : null,
-          queries: [['3 5', type]], reports: {compose: '(effects)'}}
-      }
-    }
-  }
-}
-
-// Every callback runs on every invocation, including repeated calls to the same target.
-function* resultSequences() {
-  for (const left of ['local', 'read']) for (const right of ['local', 'read']) {
-    for (const setup of [false, true]) for (const repeat of [false, true]) {
-      const body = `(lambda [] (do (f) ${repeat ? '(f) ' : ''}(g)))`
-      const init = setup ? `(do (tick) ${body})` : body
-      const variants = [init, `(let/* [(saved ${init}) (alias saved)] alias)`]
-      for (const make of variants) for (const [use, times] of [['0', 0], ['(h)', 1], ['(+ (h) (h))', 2], ['(invoke h)', 1]]) {
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn both [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T) ${make})
-(fn invoke [(k (-> i32/T))] i32/T (k))
-(fn root [] i32/T :effects [tick]
-  (let/* [
-    (via both)
-    (_ (via read read))
-    (h (via ${left} ${right}))]
-    ${use}))`
-        const calls = times * ((repeat ? 2 : 1) * Number(left === 'read') + Number(right === 'read'))
-        const type = '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) ' +
-          `(-> i32/T :effects [(row 0) (row 1)]) :effects [${setup ? 'tick' : ''}])`
-        const replay = text.replace(' :effects [tick]', '')
-        yield {text, expected: calls > 0, replay, queries: [['4 5', type]],
-          runs: [{calls, ticks: setup ? 2 : 0, result: times * (right === 'read' ? 7 : 3)}],
-          slot: use === '(invoke h)' ? 'invoke' : 'direct'}
-      }
-    }
-  }
-}
-
-// Constructing a choice runs setup but only invoking its result calls a callback.
-function* resultChoices() {
-  for (const left of ['local', 'read']) for (const right of ['local', 'read']) {
-    for (const invoke of [false, true]) for (const setup of [false, true]) {
-      const flag = setup ? '(do (tick) flag)' : 'flag'
-      const yes = setup ? '(do (tick) (lambda [] (f)))' : '(lambda [] (f))'
-      const no = setup ? '(let _ (tick) (lambda [] (g)))' : '(lambda [] (g))'
-      const bind = name => setup ? `(do (tick) ${name})` : name
-      const guard = setup ? '(= (tick) 11)' : 'true'
-      for (const [strict, choice] of [
-        [false, `(let h (match ${flag}
-          (true :when ${guard} (return (lambda [] (f))))
-          (true local)
-          (false ${bind('g')}))
-          (lambda [] (h)))`],
-        [false, `(let h (match ${flag}
-          (_ :when false (return local))
-          (true ${bind('f')})
-          (false ${bind('g')}))
-          (lambda [] (h)))`],
-        [false, `(do (match ${flag} (true ()) (false (return ${no}))) ${yes})`],
-        [false, `(let h (if ${flag} (return ${yes}) ${bind('g')}) (lambda [] (h)))`],
-        [false, `(let h (if ${flag} ${bind('f')} (return ${no})) (lambda [] (h)))`],
-        [false, `(let/* [
-          (saved f)
-          (h (if ${flag} (return ${yes.replace('(f)', '(saved)')}) g))
-          (f ${bind('h')})]
-          (lambda [] (f)))`],
-        [false, `(let h (if ${flag} ${yes} ${no}) h)`],
-        [true, `(let h (select ${yes} ${no} ${flag}) h)`],
-        [false, `(let h (match ${flag} (true :when ${guard} (lambda [] (f))) (_ ${no})) h)`],
-        [false, `(let h (if ${flag} (return ${yes}) ${no}) h)`],
-        [false, `(let h (match ${flag} (true (return ${yes})) (false ${no})) h)`],
-        [false, `(let/* [
-          (a (lambda [] (f)))
-          (b (lambda [] (g)))
-          (h (if ${flag} ${bind('a')} ${bind('b')}))
-          (alias h)]
-          alias)`],
-        [false, `(let h (do (if ${flag} (return ${yes}) ()) ${no}) h)`],
-        [false, `(let h (let _ (if ${flag} () (return ${no})) ${yes}) h)`],
-        [false, `(do (if ${flag} (return ${yes}) ()) ${no})`],
-        [false, `(do (if ${flag} () (return ${no})) ${yes})`],
-        [false, `(if ${flag} (return ${yes}) (return ${no}))`],
-        [false, `(match ${flag} (true (return ${yes})) (false ${no}))`],
-        [false, `(if ${flag} ${yes} ${no})`],
-        [true, `(select ${yes} ${no} ${flag})`],
-        [false, `(match ${flag} (true ${yes}) (false ${no}))`],
-      ]) {
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn choose [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] (-> i32/T) ${choice})
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (let h (choose flag ${left} ${right}) ${invoke ? '(h)' : '0'}))`
-        const runs = [right, left].map((name, input) => {
-          const calls = Number(invoke && name === 'read')
-          return {input, calls, ticks: setup ? (strict ? 3 : 2) : 0, result: invoke ? 3 + 4 * calls : 0}
-        })
-        const expected = runs.some(run => run.calls > 0)
-        const type = '(-> bool/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) ' +
-          `(-> i32/T :effects [(row 1) (row 2)]) :effects [${setup ? 'tick' : ''}])`
-        yield {text, expected, runs, input: Number(left === 'read'), queries: [['4 5', type]],
-          replay: expected ? text.replace(' :effects [tick]', '') : text}
-      }
-    }
-  }
-}
-
-// Equal permissions do not imply identical results or identical arguments.
-function* resultIdentity() {
-  const prefix = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn safe [] (-> i32/T) local)
-(fn invoke [(g (-> i32/T))] i32/T (g))`
-  for (const alias of [false, true]) for (const result of [true, false]) {
-    const wrap = result
-      ? '(fn/private wrap [(f (-> (-> i32/T)))] (-> (-> i32/T) :effects [(call f)]) (lambda [] read))'
-      : '(fn/private wrap [(f (-> (-> i32/T) i32/T))] (-> (-> i32/T) i32/T :effects [(call f)]) (lambda [g] (f read)))'
-    const make = result ? '(wrap safe)' : '(wrap invoke)'
-    const call = name => result ? `(apply (apply ${name}))` : `(apply ${name} local)`
-    const text = `${prefix}
-${wrap}
-(fn root [] i32/T :effects [] ${alias ? `(let h ${make} ${call('h')})` : call(make)})`
-    yield {text, expected: true, unresolved: true, path: result ? ['root'] : ['root', 'invoke'], calls: 1, result: 7}
   }
 }
 

@@ -806,6 +806,9 @@ Compare an unused dispatcher with a stopped call that returns 5.
 The 128 programs that discard a dynamic call’s result still execute that call, reaching a denied read in 80 programs.
 The mutation ignores invocation arguments when reusing a previous visit and must miss a reachable host call.
 
+The [dX callback models](callback-combination.dx) predict which arguments contribute to a returned function’s type and which host calls each input reaches.
+Their [tests](callback-combination.test.dx) check table indices, guarded calls, repeated invocations, strict selection and changes to a callback’s argument or result.
+
 Run `node verify/effect.mjs --model resultSequences --mutate` for 128 programs returning a closure that calls two callbacks.
 Compare a directly returned sequence with a closure saved and returned through an alias.
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.

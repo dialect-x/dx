@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate checks for composed and selected callbacks in dX.
-Compare predictions for setup, invocation and short-circuiting with the effects of compiled programs.
+Recover private mutable scalar fields in closed Wasm modules.
+Check writes through aliases and keep mutable references and external type boundaries out of the accepted set.
 
 ## Bootstrap details
+
+The [callback models](verify/callback-combination.dx) predict 1,524 executions of 768 programs combining callbacks.
+Their [tests](verify/callback-combination.test.dx) check which rows reach a returned function and which inputs reach the host.
 
 The [error models](verify/error-exit.dx) check 132 programs that return callbacks on missing options.
 Their [tests](verify/error-exit.test.dx) track eager calls, shadowed aliases and construction through early and tail raises.

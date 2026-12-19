@@ -1,0 +1,107 @@
+(import callback-combination :as model)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
+  (and
+    (= (array/length cases) total)
+    (= (array/length (array/filter cases (lambda [item]
+      (match item
+        ((Scalar {input (Some _)}) true)
+        ((Scalar _) false)
+        ((Repeated sample) (get sample expected))
+        ((Selected sample) (get sample expected))
+        ((Wrapped sample) (get sample expected)))))) denied)))
+
+(test "a fixed table slot constrains one row and a dynamic index can first read on input one"
+  (let cases (model/array-closures)
+    (and
+      (matrix cases 180 76)
+      (match (array/get cases 0)
+        ((Scalar {factory (Table query) input (None)})
+          (and (text/contains query "(row 0)") (! (text/contains query "(row 1)"))))
+        (_ false))
+      (match (array/get cases 15)
+        ((Scalar {factory (Table query) input (Some 0)})
+          (and (! (text/contains query "(row 0)")) (text/contains query "(row 1)")))
+        (_ false))
+      (match (array/get cases 28)
+        ((Scalar {path (Some (:array "root" "run" "read")) input (Some 1)
+          runs (:array {calls 0 result 42} {calls 1 result 7})}) true)
+        (_ false))
+      (match (array/get cases 29)
+        ((Scalar {path (None) runs (:array {calls 0 result 0} {calls 0 result 1})}) true)
+        (_ false)))))
+
+(test "a computed index can read twice and a repeated table evaluates its length before the selected callback"
+  (let cases (model/array-closures)
+    (and
+      (match (array/get cases 45) ((Scalar {runs (:array {calls 2 result 7} {calls 2 result 7})}) true) (_ false))
+      (match (array/get cases 90) ((Scalar {input (None) runs (:array {calls 0 result 42} _)}) true) (_ false))
+      (match (array/get cases 159)
+        ((Scalar {input (Some 0) runs (:array {calls 1 result 42} {calls 1 result 42})}) true)
+        (_ false)))))
+
+(test "a local increment reaches the guard value on six without reading on zero or one"
+  (let cases (model/result-composition)
+    (and
+      (matrix cases 120 45)
+      (match (array/get cases 50)
+        ((Scalar {input (Some 6) runs (:array {calls 0 result 1} {calls 0 result 2} {input 6 calls 1 result 7})}) true)
+        (_ false))
+      (match (array/get cases 51)
+        ((Scalar {input (Some 6) runs (:array {calls 0 result 0} {calls 0 result 1} {input 6 calls 1 result 7})}) true)
+        (_ false))
+      (match (array/get cases 107) ((Scalar {runs (:array {calls 2 result 7} _ _)}) true) (_ false))
+      (match (array/get cases 117) ((Scalar {runs (:array {calls 2 result 14} _ _)}) true) (_ false)))))
+
+(test "saving a repeated sequence preserves all six calls while invoking a helper runs it once"
+  (let cases (model/result-sequences)
+    (and
+      (matrix cases 128 72)
+      (match (array/get cases 16)
+        ((Repeated {expected false runs (:array {calls 0 ticks 2 result 0})}) true) (_ false))
+      (array/all (array/literal i32/T 122 126) (lambda [i]
+        (match (array/get cases i)
+          ((Repeated {slot "direct" runs (:array {calls 6 ticks 2 result 14})}) true) (_ false))))
+      (match (array/get cases 127)
+        ((Repeated {slot "invoke" runs (:array {calls 3 ticks 2 result 7})}) true) (_ false)))))
+
+(test "strict selection evaluates both initializers even if the returned callback is discarded"
+  (let cases (model/result-choices)
+    (and
+      (matrix cases 336 126)
+      (match (array/get cases 21)
+        ((Selected {runs (:array {ticks 2 result 0} {ticks 2 result 0})}) true) (_ false))
+      (array/all (array/literal i32/T 28 40) (lambda [i]
+        (match (array/get cases i)
+          ((Selected {expected false text source replay replay runs (:array {ticks 3 result 0} {ticks 3 result 0})})
+            (text/= source replay))
+          (_ false))))
+      (match (array/get cases 238)
+        ((Selected {input 1 expected true replay replay runs (:array {ticks 3 calls 0 result 3} {ticks 3 calls 1 result 7})})
+          (! (text/contains replay " :effects [tick]")))
+        (_ false)))))
+
+(test "direct and saved wrappers retain distinct unresolved argument and result paths"
+  (let cases (model/result-identity)
+    (and
+      (matrix cases 4 4)
+      (match cases
+        ((:array (Wrapped {unresolved true path (:array "root")})
+          (Wrapped {unresolved true path (:array "root" "invoke")})
+          (Wrapped {path (:array "root") calls 1 result 7})
+          (Wrapped {path (:array "root" "invoke") calls 1 result 7})) true)
+        (_ false)))))
+
+(test "a pure scalar case omits its witness while a zero witness remains numeric"
+  (let cases (model/array-closures)
+    (match (model/encode (array/literal _ (array/get cases 0) (array/get cases 6)))
+      ((Array (:array pure reading))
+        (and
+          (match (json/field pure "input") ((None) true) (_ false))
+          (match (json/field pure "path") ((Some (Null)) true) (_ false))
+          (match (json/field reading "input") ((Some (Number "0")) true) (_ false))))
+      (_ false))))
