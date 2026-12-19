@@ -24,120 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// The scalar between two tasks has no callback summary but still occupies a payload position.
-function* nestedEnumArms() {
-  yield* enumArmPrograms('direct')
-}
-
-function* delayedEnumArms() {
-  yield* enumArmPrograms('invoke')
-  yield* enumArmPrograms('discard')
-}
-
-function* dispatchedEnumArms() {
-  yield* enumArmPrograms('dispatch')
-}
-
-// Alias the message, one nested task and the invoked callback without changing the expected calls.
-function* aliasedEnumArms() {
-  for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'alias')
-}
-
-// Both patterns can match the same message while binding different callbacks.
-function* alternativeEnumArms() {
-  for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'alternative')
-}
-
-function* literalGuards() {
-  for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'guard')
-  // A computed guard runs during construction only when its pattern matches.
-  for (const tag of ['Stop', 'Left', 'Right']) for (const callback of ['local', 'read']) {
-    const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(enum Pick (Stop (-> i32/T)) (Left (-> i32/T)) (Right (-> i32/T)))
-(fn helper [(p Pick)] (-> i32/T)
-  (let h (match p
-    ((Stop f) :when (= (tick) 11) (return (lambda [] (f))))
-    ((Stop _) local) ((Left f) f) ((Right f) f))
-    (lambda [] (h))))
-(fn root [] i32/T (apply (helper (variant Pick ${tag} ${callback}))))`
-    const text = replay.replace('root [] i32/T', 'root [] i32/T :effects [read]')
-    const calls = Number(callback === 'read')
-    yield {text, replay, expected: tag === 'Stop', bound: ['read'], via: 'helper -> ', denied: ['tick'],
-      runs: [{calls, ticks: Number(tag === 'Stop'), result: calls ? 7 : 3}]}
-  }
-}
-
-function* recordArms() {
-  for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'record')
-}
-
-function* enumArmPrograms(action, style = 'plain') {
-  const record = style === 'record'
-  const tasks = [null, 'local', 'read']
-  const messages = [null, ...tasks.flatMap(a => tasks.map(b => [a, b]))]
-  for (const kind of ['->', 'FnRef']) for (const rightFirst of [false, true]) {
-    const task = name => {
-      const target = kind === 'FnRef' ? '(ref/func ' + name + ')' : name
-      return name ? '(variant _ Run ' + target + ')' : '(variant _ Stop)'
-    }
-    const makeRecord = (left, right) => '(new Inbox {right ' + task(right) + ' id 9 left ' + task(left) + '})'
-    const patterns = record
-      ? ['{right _ left (Run f)}', '{left _ right (Run f)}']
-      : style === 'alias'
-      ? ['(:as (Mail (Run (:as _ f)) _ _) msg)', '(Mail _ _ (:as (Run f) task))']
-      : ['(Mail (Run f) _ _)', '(Mail _ _ (Run f))']
-    if (rightFirst) patterns.reverse()
-    const arms = record || style === 'alternative'
-      ? ['((:or ' + patterns.join(' ') + ') (apply f))']
-      : patterns.map((pattern, index) => {
-          const guard = style === 'guard' ? ' :when ' + (index === 1) : ''
-          return '(' + pattern + guard + ' (apply f))'
-        })
-    for (const message of messages) for (const setup of [false, true]) {
-      const [left, right] = message ?? [null, null]
-      const chosen = style === 'guard'
-        ? (rightFirst ? left : right)
-        : (rightFirst ? right ?? left : left ?? right)
-      const inbox = record
-        ? message ? makeRecord(left, right) : '(new Inbox (variant _ Stop) 9 (variant _ Stop))'
-        : message ? '(variant _ Mail ' + task(left) + ' 9 ' + task(right) + ')' : '(variant _ Empty)'
-      const arg = setup ? '(do (tick) ' + inbox + ')' : inbox
-      const match = '(match msg ' + arms.join(' ') + ' (_ (tick)))'
-      const call = '(helper ' + arg + ')'
-      const discard = action === 'discard'
-      let helper = '(fn helper [(msg Inbox)] i32/T ' + match + ')'
-      let body = call
-      if (action === 'dispatch') {
-        helper = '(fn helper [] (-> Inbox i32/T) (lambda [(msg Inbox)] ' + match + '))'
-        const safe = record ? makeRecord('local', 'local') : '(variant _ Mail ' + task('local') + ' 1 ' + task('local') + ')'
-        // Surround the tested call with the same safe input in either traversal direction.
-        body = '(let run (helper) (do (run ' + safe + ') (let answer (run ' + arg + ') (do (run ' + safe + ') answer))))'
-      } else if (action !== 'direct') {
-        helper = '(fn helper [(msg Inbox)] (-> i32/T) (lambda [] ' + match + '))'
-        body = discard ? '(let _ ' + call + ' 0)' : '(apply ' + call + ')'
-      }
-      const replay = [
-        '(import/fn read "env" "read" [] i32/T)',
-        '(import/fn tick "env" "tick" [] i32/T)',
-        '(enum Task (Run (' + kind + ' i32/T)) (Stop))',
-        record ? '(struct Inbox [(left Task) (id i32/T) (right Task)])' : '(enum Inbox (Mail Task i32/T Task) (Empty))',
-        '(fn local [] i32/T 3)',
-        helper,
-        '(fn root [] i32/T ' + body + ')',
-      ].join('\n')
-      const calls = Number(!discard && chosen === 'read')
-      const ticks = Number(setup) + Number(!discard && !chosen)
-      const result = discard ? 0 : !chosen ? 11 : calls ? 7 : 3
-      const bound = setup ? ['read'] : []
-      const text = replay.replace('root [] i32/T', 'root [] i32/T :effects [' + bound.join(' ') + ']')
-      yield {text, replay, expected: !!(ticks || calls), bound, via: !setup && action === 'direct' ? 'helper -> ' : '',
-        denied: [ticks ? 'tick' : 'read'], runs: [{calls, ticks, result}]}
-    }
-  }
-}
-
 // Construction and replacement require the same proof, including for discarded records.
 // Declare the alias after its use so discovery cannot depend on declaration order.
 function* storageContracts(examples) {
@@ -895,6 +781,13 @@ const numericRows = new Delivery('numeric-rows', 'verify/callback-helper.dx')
 const arrayRows = new Delivery('array-rows', 'verify/callback-helper.dx')
 const aggregateRows = new Delivery('aggregate-rows', 'verify/callback-helper.dx')
 const eventRows = new Delivery('event-rows', 'verify/callback-helper.dx')
+const nestedEnumArms = new Delivery('nested-enum-arms', 'verify/task-pattern.dx')
+const delayedEnumArms = new Delivery('delayed-enum-arms', 'verify/task-pattern.dx')
+const dispatchedEnumArms = new Delivery('dispatched-enum-arms', 'verify/task-pattern.dx')
+const aliasedEnumArms = new Delivery('aliased-enum-arms', 'verify/task-pattern.dx')
+const alternativeEnumArms = new Delivery('alternative-enum-arms', 'verify/task-pattern.dx')
+const recordArms = new Delivery('record-arms', 'verify/task-pattern.dx')
+const literalGuards = new Delivery('literal-guards', 'verify/task-pattern.dx')
 const nestedCases = new Delivery('nested-cases', 'verify/pattern.dx')
 const partialPatterns = new Delivery('partial-patterns', 'verify/pattern.dx')
 const orderedAlternatives = new Delivery('ordered-alternatives', 'verify/pattern.dx')

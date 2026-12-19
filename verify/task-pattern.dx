@@ -1,0 +1,157 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Predicts host calls during construction and invocation and the final integer result.
+(struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Pairs a bounded root with the same program ready to run without the bound.
+(struct Case [(text text/T) (replay text/T) (expected bool/T) (bound (array/T text/T))
+  (via text/T) (denied (array/T text/T)) (runs (array/T Run))] :derive [json/Encode])
+
+; Encodes a set of predictions once before compiling a mutant.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(enum/private Task (Stop) (Local) (Read))
+(enum/private Pattern (Plain) (Alias) (Alternative) (Guard) (Record))
+(enum/private Action (Direct) (Invoke) (Discard) (Dispatch))
+
+(fn/private count [(active bool/T)] i32/T (if active 1 0))
+
+(fn/private imports [] text/T
+  "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n")
+
+(fn/private sample [(source text/T) (permit bool/T) (via text/T) (run Run)] Case
+  (let/* [
+    (bound (if permit (array/literal text/T "read") (array/literal text/T)))
+    (text (text/replace source "root [] i32/T" (text/format "root [] i32/T :effects [" (text/join bound " ") "]")))
+    (denied (if (or permit (> (get run ticks) 0)) "tick" "read"))
+    (expected (or (> (get run ticks) 0) (and (! permit) (> (get run calls) 0))))]
+    (new Case text source expected bound via (array/literal _ denied) (array/literal _ run))))
+
+; The first task wins unless it stops or the first arm has a false guard.
+(fn/private predict [(style Pattern) (action Action) (setup bool/T) (first Task) (second Task)] Run
+  (let/* [
+    (chosen (match style ((Guard) second) (_ (match first ((Stop) second) (_ first)))))
+    (ticks (count setup))]
+    (match action
+      ((Discard) (new Run 0 ticks 0))
+      (_ (match chosen
+        ((Stop) (new Run 0 (+ ticks 1) 11))
+        ((Local) (new Run 0 ticks 3))
+        ((Read) (new Run 1 ticks 7)))))))
+
+(fn/private task [(i i32/T)] Task
+  (match i (0 (variant _ Stop)) (1 (variant _ Local)) (_ (variant _ Read))))
+
+(fn/private send [(item Task) (native bool/T)] text/T
+  (match item
+    ((Stop) "(variant _ Stop)")
+    (_ (let name (match item ((Local) "local") (_ "read"))
+      (text/format "(variant _ Run " (if native (text/format "(ref/func " name ")") name) ")")))))
+
+; Reverse named initializers to keep field order independent of pattern order.
+(fn/private message [(left text/T) (right text/T) (record bool/T) (safe bool/T :default false)] text/T
+  (if record (text/format "(new Inbox {right " right " id 9 left " left "})")
+    (text/format "(variant _ Mail " left (if safe " 1 " " 9 ") right ")")))
+
+(fn/private arms [(style Pattern) (reverse bool/T)] text/T
+  (let/* [
+    (left (match style
+      ((Record) "{right _ left (Run f)}")
+      ((Alias) "(:as (Mail (Run (:as _ f)) _ _) msg)")
+      (_ "(Mail (Run f) _ _)")))
+    (right (match style
+      ((Record) "{left _ right (Run f)}")
+      ((Alias) "(Mail _ _ (:as (Run f) task))")
+      (_ "(Mail _ _ (Run f))")))
+    (first (if reverse right left))
+    (second (if reverse left right))]
+    (match style
+      ((:or (Record) (Alternative)) (text/format "((:or " first " " second ") (apply f))"))
+      ((Guard) (text/format "(" first " :when false (apply f)) (" second " :when true (apply f))"))
+      (_ (text/format "(" first " (apply f)) (" second " (apply f))")))))
+
+(fn/private program [(i i32/T) (style Pattern)] Case
+  (let/* [
+    (action (match (i32// i 80)
+      (0 (variant Action Direct)) (1 (variant _ Invoke)) (2 (variant _ Discard)) (_ (variant _ Dispatch))))
+    (native (>= (i32/% i 80) 40))
+    (reverse (>= (i32/% i 40) 20))
+    ; An empty message precedes all nine ordered pairs of tasks.
+    (pair (- (i32/% (i32// i 2) 10) 1))
+    (left (if (< pair 0) (variant Task Stop) (task (i32// pair 3))))
+    (right (if (< pair 0) (variant Task Stop) (task (i32/% pair 3))))
+    (setup (= (i32/% i 2) 1))
+    (record (match style ((Record) true) (_ false)))
+    (inbox (if (< pair 0)
+      (if record "(new Inbox (variant _ Stop) 9 (variant _ Stop))" "(variant _ Empty)")
+      (message (send left native) (send right native) record)))
+    (arg (if setup (text/format "(do (tick) " inbox ")") inbox))
+    (choose (text/format "(match msg " (arms style reverse) " (_ (tick)))"))
+    (call (text/format "(helper " arg ")"))
+    (helper (match action
+      ((Direct) (text/format "(fn helper [(msg Inbox)] i32/T " choose ")"))
+      ((Dispatch) (text/format "(fn helper [] (-> Inbox i32/T) (lambda [(msg Inbox)] " choose "))"))
+      (_ (text/format "(fn helper [(msg Inbox)] (-> i32/T) (lambda [] " choose "))"))))
+    (body (match action
+      ((Direct) call)
+      ((Invoke) (text/format "(apply " call ")"))
+      ((Discard) (text/format "(let _ " call " 0)"))
+      ; Reuse the same safe input on both sides so either traversal order tests the cache.
+      ((Dispatch)
+        (let/* [
+          (local (send (variant _ Local) native))
+          (safe (message local local record :safe true))]
+          (text/format "(let run (helper) (do (run " safe ") (let answer (run " arg ") (do (run " safe ") answer))))")))))
+    (source (text/format (imports)
+      "(enum Task (Run (" (if native "FnRef" "->") " i32/T)) (Stop))\n"
+      (if record "(struct Inbox [(left Task) (id i32/T) (right Task)])" "(enum Inbox (Mail Task i32/T Task) (Empty))")
+      "\n(fn local [] i32/T 3)\n" helper "\n(fn root [] i32/T " body ")"))
+    (via (match action ((Direct) :when (! setup) "helper -> ") (_ "")))
+    (run (if reverse (predict style action setup right left) (predict style action setup left right)))]
+    (sample source setup via run)))
+
+; Keeps the scalar payload between two tasks when invoking the chosen callback.
+(fn nested-enum-arms [] (array/T Case)
+  (array/init 80 (lambda [i] (program i (variant _ Plain)))))
+
+; Compares invoking and discarding a closure returned from the helper.
+(fn delayed-enum-arms [] (array/T Case)
+  (array/init 160 (lambda [i] (program (+ i 80) (variant _ Plain)))))
+
+; Reuses a dispatcher for inputs that select different callbacks.
+(fn dispatched-enum-arms [] (array/T Case)
+  (array/init 80 (lambda [i] (program (+ i 240) (variant _ Plain)))))
+
+; Aliases the entire message, a task and the callback in its payload.
+(fn aliased-enum-arms [] (array/T Case)
+  (array/init 320 (lambda [i] (program i (variant _ Alias)))))
+
+; Selects the first successful alternative when both tasks can bind a callback.
+(fn alternative-enum-arms [] (array/T Case)
+  (array/init 320 (lambda [i] (program i (variant _ Alternative)))))
+
+; Matches tasks in immutable record fields by name.
+(fn record-arms [] (array/T Case)
+  (array/init 320 (lambda [i] (program i (variant _ Record)))))
+
+; A computed guard ticks during construction only when its pattern matches.
+(fn/private computed [(i i32/T)] Case
+  (let/* [
+    (tag (match (i32// i 2) (0 "Stop") (1 "Left") (_ "Right")))
+    (read (= (i32/% i 2) 1))
+    (source (text/format (imports) "(fn local [] i32/T 3)\n"
+      "(enum Pick (Stop (-> i32/T)) (Left (-> i32/T)) (Right (-> i32/T)))\n"
+      "(fn helper [(p Pick)] (-> i32/T)\n"
+      "  (let h (match p\n"
+      "    ((Stop f) :when (= (tick) 11) (return (lambda [] (f))))\n"
+      "    ((Stop _) local) ((Left f) f) ((Right f) f))\n"
+      "    (lambda [] (h))))\n"
+      "(fn root [] i32/T (apply (helper (variant Pick " tag " " (if read "read" "local") "))))"))]
+    (sample source true "helper -> " (new Run (count read) (count (< i 2)) (if read 7 3)))))
+
+; Rejects the first arm with a literal guard and contrasts it with a computed guard.
+(fn literal-guards [] (array/T Case)
+  (array/init 326 (lambda [i]
+    (if (< i 320) (program i (variant _ Guard)) (computed (- i 320))))))

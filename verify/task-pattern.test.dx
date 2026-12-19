@@ -1,0 +1,59 @@
+(import task-pattern :as sample)
+(import std/array)
+(import std/text)
+
+; Count reads separately from rejection because a guard may call a permitted callback.
+(fn/private matrix [(cases (array/T sample/Case)) (size i32/T) (rejected i32/T) (reads i32/T) (ticks i32/T)] bool/T
+  (and
+    (= (array/length cases) size)
+    (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
+    (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) calls)))) reads)
+    (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) ticks)))) ticks)
+    (array/all cases (lambda [item]
+      (let annotation (text/format " :effects [" (text/join (get item bound) " ") "]")
+        (text/= (text/replace (get item text) annotation "") (get item replay)))))))
+
+(test "the callback can run immediately or through a returned closure or dispatcher"
+  (let/* [
+    (direct (sample/nested-enum-arms))
+    (later (sample/delayed-enum-arms))
+    (dispatch (sample/dispatched-enum-arms))]
+    (and
+      (matrix direct 80 64 32 56)
+      (matrix later 160 104 32 96)
+      (matrix dispatch 80 64 32 56)
+      (match (array/get direct 16)
+        ({via "helper -> " denied (:array "read") runs (:array {calls 1 ticks 0 result 7})} true)
+        (_ false))
+      (match (array/get later 97)
+        ({bound (:array "read") denied (:array "tick") runs (:array {calls 0 ticks 1 result 0})} true)
+        (_ false))
+      (match (array/get dispatch 56)
+        ({via "" runs (:array {calls 1 ticks 0 result 7})} true)
+        (_ false)))))
+
+(test "pattern order resolves overlapping callbacks through aliases, alternatives and record fields"
+  (array/all (array/literal _ (sample/aliased-enum-arms) (sample/alternative-enum-arms) (sample/record-arms))
+    (lambda [cases]
+      (and
+        (matrix cases 320 232 96 208)
+        (match (array/get cases 16)
+          ({expected true runs (:array {calls 1 result 7})} true)
+          (_ false))
+        (match (array/get cases 36)
+          ({expected false runs (:array {calls 0 result 3})} true)
+          (_ false))))))
+
+(test "a false first guard changes the callback and a computed guard can deny setup alone"
+  (let cases (sample/literal-guards)
+    (and
+      (matrix cases 326 246 75 258)
+      (match (array/get cases 16)
+        ({expected false runs (:array {calls 0 ticks 0 result 3})} true)
+        (_ false))
+      (match (array/get cases 321)
+        ({expected true denied (:array "tick") runs (:array {calls 1 ticks 1 result 7})} true)
+        (_ false))
+      (match (array/get cases 325)
+        ({expected false bound (:array "read") runs (:array {calls 1 ticks 0 result 7})} true)
+        (_ false)))))

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the verification models for nested task patterns from JavaScript to dX.
-Compare every generated program, predicted diagnostic and host call with the existing models.
+Measure whether launcher tests can reuse Wasmtime's default Linux cache in temporary home directories.
+Keep the compiler fixtures private and respect explicit cache settings.
 
 ## Bootstrap details
+
+The [task pattern generator](verify/task-pattern.dx) predicts callback choices, diagnostics and execution for 1,606 programs.
+Its [tests](verify/task-pattern.test.dx) check both task orders and distinguish a discarded callback from a call during setup.
 
 The [record checker](compiler/record.dx) and [Wasm reader](std/wasm.dx) preserve immutable packed array references in structural records.
 The [link tests](tests/gc-recovery.mjs) exchange records with recovered modules and reject a different packed width.

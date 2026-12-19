@@ -419,6 +419,9 @@ The [dX callback helper models](callback-helper.dx) generate `directHelperRows`,
 Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
 The same module generates `packedRows`, `numericRows`, `arrayRows` and `aggregateRows` with a common model of generic transforms.
 These 416 programs compare 384 inferred types and 672 executions and request an effect report even when its expected path is empty.
+The [dX task patterns](task-pattern.dx) generate `nestedEnumArms`, `delayedEnumArms`, `dispatchedEnumArms`, `aliasedEnumArms`, `alternativeEnumArms`, `recordArms` and `literalGuards`.
+Their [tests](task-pattern.test.dx) distinguish setup, fallback and invocation even when a returned closure is discarded.
+Of the 1,606 programs, 1,174 exceed their host bounds.
 The [dX pattern models](pattern.dx) generate `nestedCases`, `partialPatterns` and `orderedAlternatives`.
 These 670 programs distinguish 280 forbidden reads from 188 local calls and 202 discarded callbacks.
 The same module generates `armPrefixes`, `splitArms`, `coveredCases` and `remainingCases` for 1,088 programs where a helper selects the callback.
