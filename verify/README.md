@@ -319,6 +319,11 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
+Run `node verify/effect.mjs --model conditionalThrows --model interruptedThrows --mutate` for 108 programs and 216 executions.
+Vary the selected payload position independently of the other callback and return a function, record or case through either kind of tagged handler.
+Check both outcomes of a normal branch and an earlier throw in a predicate, unused operand or completing branch.
+The mutations drop one possible delivery or trust a predicate that can throw before either branch runs.
+
 Run `node verify/effect.mjs --model tryAggregates --mutate` for 96 programs and 192 executions.
 Select a callback from a record, enum or immutable array supplied by a protected expression or its handler.
 Check saved and immediate results after a normal return, a throw and a rethrow.

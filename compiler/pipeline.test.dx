@@ -608,6 +608,44 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
         (_ false)))))
 
+(test "nested throws combine each callback position before binding the handler"
+  (let/* [
+    (program (lambda [(name text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(struct Job [(work (FnRef i32/T))]) (tag retry [(FnRef i32/T) Job]) "
+      "(fn run [(left bool/T) (right bool/T)] i32/T :effects [] "
+      "  (let job (try (if left (throw retry (ref/func read) (new Job (ref/func local))) "
+      "      (if right (throw retry (ref/func local) (new Job (ref/func " name "))) "
+      "        (throw retry (ref/func read) (new Job (ref/func local))))) "
+      "    (catch/ref retry [_ saved ex] saved)) (apply (get job work))))"))))]
+    (and
+      (match (pipeline/check (program "local")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "read"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false)))))
+
+(test "another imported tag may share the handler at runtime"
+  (let prepared (editor (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(import/tag first \"env\" \"first\" [(FnRef i32/T)]) "
+    "(import/tag second \"env\" \"second\" [(FnRef i32/T)]) "
+    "(fn run [(flag bool/T)] i32/T "
+    "  (try (if flag (throw first (ref/func local)) (throw second (ref/func read))) "
+    "    (catch first [act] (act))))"))
+    (match (pipeline/effects prepared (get (get prepared graph) entry) (array/literal _ "run"))
+      ((Ok report) (text/contains report "(unresolved \"indirect call\" (path \"run\"))"))
+      (_ false))))
+
+(test "an earlier throw from the predicate can replace both callback choices"
+  (match (pipeline/check (editor (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+    "(tag retry [(FnRef i32/T)]) (fn choose [] bool/T (throw retry (ref/func read))) "
+    "(fn run [] i32/T :effects [] "
+    "  (try (if (choose) (throw retry (ref/func local)) (throw retry (ref/func local))) "
+    "    (catch retry [act] (act))))")))
+    ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+    (_ false)))
+
 (test "a callback array returned by a handler can be trusted only when immutable"
   (let/* [
     (program (lambda [(kind text/T)] (editor (text/format

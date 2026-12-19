@@ -313,10 +313,13 @@ On Linux a [plain Wasm build](.claude/skills/dx/references/commands.md) can reus
 The [launcher tests](tests/launcher.mjs) check separate binaries, backdated edits and damaged outputs.
 [Compiler selection tests](tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
 
+The [effect checker](compiler/effect.dx) combines callback targets when an `if` selects between throws to the same handler.
+The [execution checks](verify/README.md#host-access-through-callbacks) cover multiple payload positions, completing branches and a predicate that throws before either branch runs.
+
 ## Next small milestone
 
-Follow callbacks through conditional throws to the same handler.
-Check every possible delivery and keep the call unresolved when a predicate or another operand can throw first.
+Let dX refresh a loose module directly after an edit.
+Check the module output, source digests and fallback for older compilers independently from the command path.
 
 ## Bootstrap details
 
@@ -5797,7 +5800,8 @@ It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
 This also works through enum payloads and immutable record fields constructed from those values.
-If an operand can itself throw, the handler may receive different callbacks.
+When nested `if` expressions select throws of the same tag, the checker combines the possible values at each payload position.
+If a predicate, a completing branch or an operand can itself throw, the handler may receive different callbacks and the target stays unresolved.
 For a callback returned directly or inside a record, enum or immutable array, the checker combines the possible results of the protected expression and its handlers.
 A throw or rethrow produces no normal value.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.

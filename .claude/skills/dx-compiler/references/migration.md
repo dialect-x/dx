@@ -570,6 +570,12 @@ Check every enum payload and record initializer for the same reason, including o
 Bind the known value of the entire operand so handler patterns project immutable fields just like local patterns.
 Run `node verify/effect.mjs --model caughtCallbacks --model caughtRecords --model caughtCases --model caughtOptionFields --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.
 Use a separate ignored operand for the earlier throw so an unknown result from a computed callback cannot mask a broken guard.
+
+For a protected `if`, check every predicate and completing branch before trusting a visible throw.
+Combine possible arguments at each position before binding the handler pattern.
+Distinct imported tags can alias at runtime, so inspect the effect report for unresolved calls even if the bound already fails on a tag import.
+Run `node verify/effect.mjs --model conditionalThrows --model interruptedThrows --mutate` for both delivered and interrupted payloads.
+
 For a callback or aggregate returned by `try`, combine normal completion and all completing handlers.
 Check both direct and saved results with `node verify/effect.mjs --model tryResults --model tryAggregates --mutate`.
 Check that explicit returns, throws and rethrows contribute no fallthrough target.
