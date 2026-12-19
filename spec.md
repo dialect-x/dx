@@ -5560,6 +5560,8 @@ The [position tests](compiler/position.test.dx) check generic and specialized di
 The [helper models](verify/README.md) compare permissions, host calls and Wasm output with inline contracts.
 The [generic transform models](verify/callback-helper.dx) compare eager reads and callback invocations for packed values, signed integers, vectors, arrays, records and enums.
 An inline helper can require a read grant even when it returns the input unchanged.
+For callbacks carried by a result, the [handler tests](verify/row.test.dx) compare the inferred type at the declaration and the call.
+The expected diagnostic includes `invoke` only when a named helper makes the call.
 
 Named rows can include a required callback and a callback inside a standard option.
 The [program tests](compiler/program.test.dx) check cross-library calls, aliases and effects in fallback branches.

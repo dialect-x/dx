@@ -3134,80 +3134,6 @@ ${alias ? `(type/alias Handler ${k})` : ''}
   }
 }
 
-// Compare the selected case at the helper boundary with the independent row on the caller.
-function* mixedHelperRows() {
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const depth of [2, 1, 0]) for (const tag of ['Ok', 'Err']) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
-    const option = (head, value) => wrapResult(head, depth, value)
-    const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const pair = (a, b) => option('option/T', tag === 'Ok' ? `(r/T ${a} ${b})` : `(r/T ${b} ${a})`)
-    const plain = pair(`(${open} i32/T)`, `(${fixed} i32/T)`)
-    const body = `(match t (${option('Some', '(Ok f)')} (apply f)) (${option('Some', '(Err g)')} (apply g))${depth ? ' (_ 0)' : ''})`
-    for (const grant of ['tick', '']) for (const inline of [false, true]) for (const alias of [false, true]) {
-      const task = row => pair(`(${open} i32/T${row ? ` :effects [(row ${row})]` : ''})`, `(${fixed} i32/T :effects [${grant}])`)
-      const effects = row => [grant, `(row ${row})`].filter(Boolean).join(' ')
-      const handler = named => `(-> ${task(named ? 'E' : '')} i32/T :effects [${effects(named ? 'E' : '0 ' + tag)}])`
-      const type = `(-> ${handler(false)} ${task('1 ' + tag)} i32/T :effects [${effects('1 ' + tag)}])`
-      const target = inline ? `(lambda [t] ${body})` : 'invoke'
-      const call = option('variant _ Some', `(if flag (variant _ ${tag} ${ref(open, 'read')}) (variant _ ${other} ${ref(fixed, grant || 'local')}))`)
-      const runs = [{input: 0, calls: 0, ticks: Number(!!grant), result: grant ? 11 : 42}, {input: 1, calls: 1, ticks: 0, result: 7}]
-      for (const expected of [true, false]) for (const named of [true, false]) {
-        const replay = `(import std/result :as r)${depth ? ' (import std/option)' : ''}
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-${alias ? `(type/alias Handler ${handler(named)})` : ''}
-(fn/private invoke [(t ${plain})] i32/T ${body})
-(fn/private use [(k ${alias ? 'Handler' : handler(named)}) (t ${task('X')})] i32/T :effects [${effects('X')}] (k t))
-(fn root [(flag bool/T)] i32/T (use ${target} ${call}))`
-        const bound = [grant, !expected && 'read'].filter(Boolean)
-        const text = replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${bound.join(' ')}]`)
-        yield {text, replay, runs, input: 1, expected, bound, via: inline ? 'use -> ' : 'use -> invoke -> ',
-          queries: [['7 13', type]], sameAsPrevious: !named}
-      }
-    }
-  }
-}
-
-function* caseHelperRows() {
-  const kinds = ['->', 'FnRef']
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const depth of [2, 1, 0]) for (const yes of kinds) for (const no of kinds) for (const ok of [true, false]) {
-    const option = value => wrapResult('option/T', depth, value)
-    const task = option(`(result/T (${yes} i32/T) (${no} i32/T))`)
-    const pair = (a, b) => option(`(result/T (${yes} i32/T :effects [(row ${a})]) (${no} i32/T :effects [(row ${b})]))`)
-    const tag = ok ? 'Ok' : 'Err'
-    const body = `(match t (${wrapResult('Some', depth, `(${tag} f)`)} (apply f)) (_ 0))`
-    const input = Number(ok)
-    const runs = [0, 1].map(flag => ({input: flag, calls: Number(flag === input), result: flag === input ? 7 : 0}))
-    const normalized = `(-> ${task} i32/T :effects [(row 0 ${tag})])`
-    const type = `(-> ${normalized} ${pair('1 Ok', '1 Err')} i32/T :effects [(row 1 ${tag})])`
-    for (let absent = -1; absent < depth; absent++) {
-      const branch = (kind, label) => label !== tag && absent >= 0
-        ? wrapResult('variant _ Some', absent, '(variant _ None)')
-        : wrapResult('variant _ Some', depth, `(variant _ ${label} ${ref(kind, label === tag ? 'read' : 'tick')})`)
-      const call = `(if flag ${branch(yes, 'Ok')} ${branch(no, 'Err')})`
-      for (const inline of [false, true]) for (const alias of [false, true]) for (const allow of [true, false]) {
-        for (const named of [true, false]) {
-          const contract = named ? `(-> ${pair('E', 'F')} i32/T :effects [(row ${ok ? 'E' : 'F'})])` : normalized
-          const target = inline ? `(lambda [t] ${body})` : 'invoke'
-          const argument = named ? pair('X', 'Y') : task
-          const bound = named ? ` :effects [(row ${ok ? 'X' : 'Y'})]` : ''
-          const replay = `(import std/result)${depth ? ' (import std/option)' : ''}
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-${alias ? `(type/alias Handler ${contract})` : ''}
-(fn/private invoke [(t ${task})] i32/T ${body})
-(fn/private use [(k ${alias ? 'Handler' : contract}) (t ${argument})] i32/T${bound} (k t))
-(fn root [(flag bool/T)] i32/T (use ${target} ${call}))`
-          const text = replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${allow ? 'read' : ''}]`)
-          yield {text, replay, runs, input, expected: !allow, queries: [['6 13', type], ['7 33', type]], sameAsPrevious: !named}
-        }
-      }
-    }
-  }
-}
-
 // Keep the model selector used by the verifier and the corresponding dX export together.
 class Delivery {
   constructor(entry, module = 'verify/delivery.dx') {
@@ -3251,6 +3177,8 @@ const openRows = new Delivery('open-rows', 'verify/row.dx')
 const rowChoices = new Delivery('row-choices', 'verify/row.dx')
 const slotRows = new Delivery('slot-rows', 'verify/row.dx')
 const mixedForwardRows = new Delivery('mixed-forward-rows', 'verify/row.dx')
+const mixedHelperRows = new Delivery('mixed-helper-rows', 'verify/row.dx')
+const caseHelperRows = new Delivery('case-helper-rows', 'verify/row.dx')
 const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
 const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
 const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')

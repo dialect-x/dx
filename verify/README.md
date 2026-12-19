@@ -288,11 +288,14 @@ Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 768 programs a
 Pass the mixed result directly and beneath one or two standard options.
 Compare the inferred types and emitted Wasm of equivalent named and positional helper contracts.
 Exercise both callback orders, a pure or host-calling fallback, inline and named implementations and aliased signatures.
+Only a named implementation adds `invoke` between `use` and the denied read in the diagnostic.
 Removing the projected call from the checker must expose an unauthorized read at runtime.
 
 Run `node verify/effect.mjs --model caseHelperRows --mutate` for 768 programs and 1,536 executions.
 Compare named and positional permissions on a helper whose input carries two callbacks.
 Wrap the result in zero, one or two standard options and check a missing payload at every depth.
+When the helper selects `Err`, only the false input reaches the forbidden read.
+Passing `tick` in the unselected case must leave its host count at zero.
 Check that omitting the receiver’s own row annotations still infers the selected case at both the declaration and the call.
 Exercise inline and named helpers, type aliases and all combinations of closures and native references.
 Require identical Wasm for equivalent contracts and count calls to the permitted and unpermitted imports separately.
@@ -341,6 +344,7 @@ The mutations skip checking an enum argument or an optional initializer that can
 The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `recordUpdates`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
+The same module generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
 Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.
 `openRows` and `rowChoices` also supply a type query at the outer function’s declaration and choose an input that executes a denied read on rejection.
 The row models omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.

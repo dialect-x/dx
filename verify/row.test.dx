@@ -222,3 +222,65 @@
               (text/= alias original)
               (text/contains alias "(r/T (-> i32/T :effects [tick]) (FnRef i32/T)) i32/T :effects [tick (row 0 Err)]")))
           (_ false)))))))
+
+(fn/private handlers [(cases (array/T row/Case))] bool/T
+  (and
+    (selection cases 768 384)
+    (iter/all (iter/range 0 768) (lambda [i]
+      (let/* [
+        (item (array/get cases i))
+        (source (get item text))
+        (position (= (i32/% i 2) 1))]
+        (and
+          (bool/= (get item sameAsPrevious) position)
+          (bool/= (text/contains source "(row E)") (! position))
+          (match (get item diagnostic)
+            ((None) true)
+            ((Some message)
+              (text/ends-with message (if (text/contains source "(use invoke ")
+                "root -> use -> invoke -> read -> env.read" "root -> use -> read -> env.read"))))))))))
+
+(test "a mixed handler forwards the open result row and charges the other callback independently"
+  (let cases (row/mixed-helper-rows)
+    (and
+      (handlers cases)
+      (= (reports cases "cannot verify :effects [tick]: root -> use -> invoke -> read -> env.read") 96)
+      (= (reports cases "cannot verify :effects []: root -> use -> read -> env.read") 96)
+      (array/all cases (lambda [item]
+        (match item
+          ({text source input 1 queries (:array (:array "7 13" type))
+            runs (:array {input 0 calls 0 ticks ticks result result} {input 1 calls 1 ticks 0 result 7})}
+            (if (text/contains type "[tick (row")
+              (and (= ticks 1) (= result 11) (text/contains source " tick)"))
+              (and (= ticks 0) (= result 42) (text/contains source " local)"))))
+          (_ false))))
+      (match (array/get cases 221)
+        ({text source diagnostic (Some "cannot verify :effects []: root -> use -> read -> env.read")
+          queries (:array (:array _ type))}
+          (and (text/contains source "(variant _ Err (ref/func read)) (variant _ Ok local)")
+            (text/contains type "(FnRef i32/T :effects [(row 1 Err)])")))
+        (_ false)))))
+
+(test "an ignored result never ticks and a selected Err reads on false through either option"
+  (let cases (row/case-helper-rows)
+    (and
+      (handlers cases)
+      (= (reports cases "cannot verify :effects []: root -> use -> invoke -> read -> env.read") 192)
+      (= (reports cases "cannot verify :effects []: root -> use -> read -> env.read") 192)
+      (array/all cases (lambda [item]
+        (match item
+          ({input flag queries (:array (:array "6 13" definition) (:array "7 33" call))
+            runs (:array {input 0 ticks 0} {input 1 ticks 0})}
+            (and (text/= definition call)
+              (text/ends-with call (if (= flag 1) "[(row 1 Ok)])" "[(row 1 Err)])"))
+              (match (array/get (get item runs) flag) ({calls 1 result 7} true) (_ false))
+              (match (array/get (get item runs) (- 1 flag)) ({calls 0 result 0} true) (_ false))))
+          (_ false))))
+      (match (array/get cases 78)
+        ({text source expected true input 0}
+          (text/contains source "(if flag (variant _ None) (variant _ Some (variant _ Some (variant _ Err read)))"))
+        (_ false))
+      (match (array/get cases 46)
+        ({text source expected true input 1}
+          (text/contains source "(variant _ Some (variant _ Ok read))) (variant _ Some (variant _ None))"))
+        (_ false)))))

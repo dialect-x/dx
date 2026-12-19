@@ -333,3 +333,113 @@
 
 ; Checks open and fixed permissions through forwarding aliases with callbacks in opposite result cases.
 (fn mixed-forward-rows [] (array/T Case) (array/init 256 mixed))
+
+(fn/private nested [(head text/T) (depth i32/T) (value text/T)] text/T
+  (if (= depth 0) value (text/format "(" head " " (nested head (- depth 1) value) ")")))
+
+(fn/private callback-type [(native bool/T) (permission text/T :default "")] text/T
+  (text/format (if native "(FnRef" "(->") " i32/T" permission ")"))
+
+(fn/private position [(slot text/T)] text/T (text/format "(row " slot ")"))
+
+; The selected result case determines which callback can read and which flag reaches it.
+(struct/private Handler [(depth i32/T) (parameter text/T) (body text/T) (contract text/T)
+  (argument text/T) (permission text/T) (call text/T) (mixed bool/T) (tick bool/T :default false)])
+
+; The low four bits choose inline code, a handler alias, the root grant and the row spelling.
+; The two families enumerate the grants in opposite orders.
+(fn/private checked-handler [(handler Handler) (i i32/T) (signature text/T) (input i32/T) (runs (array/T Run))] Case
+  (let/* [
+    ({:depth :parameter :body :contract :argument :permission :call :mixed :tick} handler)
+    (inline (bit i 3))
+    (alias (bit i 2))
+    (expected (if mixed (! (bit i 1)) (bit i 1)))
+    (limit (bound (if tick "tick" "") (if expected "" "read")))
+    (target (if inline (text/format "(lambda [t] " body ")") "invoke"))
+    (replay (text/format
+      (if mixed "(import std/result :as r)" "(import std/result)") (if (= depth 0) "" " (import std/option)") "\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      (if mixed "(fn local [] i32/T 42)\n" "")
+      (if alias (text/format "(type/alias Handler " contract ")") "") "\n"
+      "(fn/private invoke [(t " parameter ")] i32/T " body ")\n"
+      "(fn/private use [(k " (if alias "Handler" contract) ") (t " argument ")] i32/T" permission " (k t))\n"
+      "(fn root [(flag bool/T)] i32/T (use " target " " call "))"))
+    (root "bool/T)] i32/T")
+    (source (text/replace replay root (text/format root limit)))]
+    (new Case {text source :expected :replay :runs :input sameAsPrevious (bit i 0) denied (array/literal _ "read")
+      diagnostic (if expected (variant _ Some (text/format "cannot verify" limit ": root -> use -> "
+        (if inline "" "invoke -> ") "read -> env.read")) (variant _ None))
+      queries (if mixed (array/literal _ (array/literal _ "7 13" signature))
+        (array/literal _ (array/literal _ "6 13" signature) (array/literal _ "7 33" signature)))})))
+
+(fn/private mixed-helper [(i i32/T)] Case
+  (let/* [
+    (depth (- 2 (i32// i 256)))
+    (error (bit i 7))
+    (tag (if error "Err" "Ok"))
+    (open (bit i 6))
+    (fixed (bit i 5))
+    (tick (! (bit i 4)))
+    (named (! (bit i 0)))
+    (grant (if tick "tick" ""))
+    (pair (lambda [(a text/T) (b text/T)] (nested "option/T" depth
+      (text/format "(r/T " (if error b a) " " (if error a b) ")"))))
+    (parameter (pair (callback-type open) (callback-type fixed)))
+    (body (text/format "(match t (" (nested "Some" depth "(Ok f)") " (apply f)) ("
+      (nested "Some" depth "(Err g)") " (apply g))" (if (= depth 0) "" " (_ 0)") ")"))
+    (task (lambda [(row text/T)]
+      (pair (callback-type open (if (text/= row "") "" (bound (position row) "")))
+        (callback-type fixed (bound grant "")))))
+    (effects (lambda [(row text/T)] (bound grant (position row))))
+    (handler (lambda [(explicit bool/T)] (text/format "(-> " (task (if explicit "E" "")) " i32/T"
+      (effects (if explicit "E" (text/format "0 " tag))) ")")))
+    (slot (text/format "1 " tag))
+    (signature (text/format "(-> " (handler false) " " (task slot) " i32/T" (effects slot) ")"))
+    (call (nested "variant _ Some" depth (text/format "(if flag (variant _ " tag " " (reference open "read")
+      ") (variant _ " (if error "Ok" "Err") " " (reference fixed (if tick "tick" "local")) "))")))
+    (sample (new Handler {:depth :parameter :body contract (handler named) argument (task "X")
+      permission (effects "X") :call mixed true :tick}))]
+    (checked-handler sample i signature 1
+      (array/literal _ (if tick (new Run 0 0 1 11) (new Run 0 0 0 42)) (new Run 1 1 0 7)))))
+
+; Compares an open row and a fixed grant on opposite result cases under up to two options.
+(fn mixed-helper-rows [] (array/T Case) (array/init 768 mixed-helper))
+
+; A non-selected result can instead be absent at any enclosing option.
+(fn/private case-helper [(depth i32/T) (i i32/T)] Case
+  (let/* [
+    (choices (+ depth 1))
+    (group (i32// (i32/>>> i 4) choices))
+    (yes (bit group 2))
+    (no (bit group 1))
+    (ok (! (bit group 0)))
+    (absent (- (i32/% (i32/>>> i 4) choices) 1))
+    (named (! (bit i 0)))
+    (tag (if ok "Ok" "Err"))
+    (pair (lambda [(a text/T) (b text/T)] (nested "option/T" depth
+      (text/format "(result/T " (callback-type yes a) " " (callback-type no b) ")"))))
+    (parameter (pair "" ""))
+    (task (lambda [(a text/T) (b text/T)] (pair (bound (position a) "") (bound (position b) ""))))
+    (body (text/format "(match t (" (nested "Some" depth (text/format "(" tag " f)")) " (apply f)) (_ 0))"))
+    (normalized (text/format "(-> " parameter " i32/T :effects [(row 0 " tag ")])"))
+    (signature (text/format "(-> " normalized " " (task "1 Ok" "1 Err") " i32/T :effects [(row 1 " tag ")])"))
+    (branch (lambda [(native bool/T) (label text/T)]
+      (let selected (text/= label tag)
+        (if (and (! selected) (>= absent 0))
+          (nested "variant _ Some" absent "(variant _ None)")
+          (nested "variant _ Some" depth (text/format "(variant _ " label " "
+            (reference native (if selected "read" "tick")) ")"))))))
+    (call (text/format "(if flag " (branch yes "Ok") " " (branch no "Err") ")"))
+    (contract (if named (text/format "(-> " (task "E" "F") " i32/T :effects [(row "
+      (if ok "E" "F") ")])") normalized))
+    (sample (new Handler {:depth :parameter :body :contract argument (if named (task "X" "Y") parameter)
+      permission (if named (bound (position (if ok "X" "Y")) "") "") :call mixed false}))
+    (input (if ok 1 0))]
+    (checked-handler sample i signature input
+      (array/init 2 (lambda [flag] (run (if (= flag input) 1 0) 0 0 flag))))))
+
+; Selects the row of a single result case through either option layer, a handler alias or an inline match.
+(fn case-helper-rows [] (array/T Case)
+  (array/of-iter (iter/flat-map (iter/of-array (array/literal i32/T 2 1 0)) (lambda [depth]
+    (iter/map (iter/range 0 (* 128 (+ depth 1))) (lambda [i] (case-helper depth i)))))))
