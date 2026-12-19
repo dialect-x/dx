@@ -53,6 +53,14 @@ Each response starts with a signed decimal byte count and LF.
 A positive count introduces the original Wasm bytes or a UTF-8 listing or module report with its final LF.
 A negative count introduces a UTF-8 diagnostic of the indicated absolute length.
 A failed entry leaves later entries runnable.
+
+For a tool that chooses its next module from the previous result, use `--entry first.dx module-inputs -- --stream`.
+Send one `entry FILE` per line, including the first module.
+Each requested path must be a valid relative `.dx` file in the same directory as the initial entry.
+The compiler reads a file when selected, checks its imports again and returns the ordinary JSON report on one line.
+A failure returns a JSON diagnostic and leaves the next request available.
+Close stdin to finish.
+The [session loader](../../../../../tools/standalone-session.mjs) starts this compiler only on a cache miss.
 Share parsed documents and their lazy UTF-8 digests through `source/Cache` only after rereading each file and matching its path and complete text.
 Keep namespace resolution and checking local to each entry.
 To exercise changes between suites deterministically, replace an import when the WASI host receives the last byte of a frame.

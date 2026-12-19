@@ -841,6 +841,29 @@
           (_ (trap)))
         (framed-batch entry query names blocks (+ at 1) documents)))))
 
+; Build each selected sibling through the same input report as a one-shot module.
+(fn/private module-report [(entry Input) (first text/T) (documents source/Cache) (line text/T)]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (file (try/result (session-request/try-module-entry first line)))
+    (current (with entry {entry (variant _ Some file)}))
+    (output (try/result (batch current (variant _ None) (variant _ ModuleInputs) (array/literal text/T)
+      :reuse documents)))]
+    (match output
+      ((Lines (:array answer)) (variant _ Ok (encoded answer)))
+      (_ (trap)))))
+
+; A tool can select the next module after reading an earlier result.
+(fn/private stream-modules [(entry Input) (first text/T)] unit/T
+  (let documents (source/cache)
+    (match (cli/fold-stdin-lines () (lambda [_ line] (result/T unit/T text/T)
+      (do
+        (cli/write-bytes (session-answer (module-report entry first documents line)))
+        (cli/print "\n")
+        (variant _ Ok ()))))
+      ((Ok _) ())
+      ((Err _) (do (cli/eprintln "cannot read module requests") (cli/exit 1))))))
+
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
@@ -921,6 +944,11 @@
               ((Ok type) (cli/println type))
               ((Err message) (do (cli/eprintln message) (cli/exit 3))))))
         (_ (cli/exit 2))))
+    ((ModuleInputs) :when (and (match names ((:array "--stream") true) (_ false))
+      (! (get entry block)) (match owner ((None) true) (_ false)))
+      (match (get entry entry)
+        ((Some first) (stream-modules entry first))
+        ((None) (do (cli/eprintln "module-inputs --stream requires --entry") (cli/exit 1)))))
     ((:or (Tests) (TestList) (ModuleInputs)) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
       (or (! (get entry block)) (match query ((ModuleInputs) false) (_ true)))
       (match (get entry entry) ((Some _) true) (_ false))

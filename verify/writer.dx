@@ -1,4 +1,6 @@
+(import model)
 (import std/json)
+(import std/text)
 (import std/transfer)
 
 (export "memory" (memory transfer/page)) ; Shares the transfer page.
@@ -13,3 +15,18 @@
   (match (json/write value)
     ((Ok line) line)
     (_ (trap))))
+
+(struct/private Selection [(table model/Table) (indices (array/T i32/T))] :derive [json/Encode])
+
+; Selects generator indices while keeping every mutation available for validation.
+; A null request means all models and a zero-length argument names an unknown model.
+(fn models [(request (Nullable transfer/TextInput))] text/T
+  (let/* [
+    (table (model/table))
+    ; A process argument cannot contain the NUL separator.
+    (names (match request
+      ((non-null input) (text/split (transfer/seal-text input) "\u0000"))
+      (_ (array/literal text/T))))]
+    (match (model/select table names)
+      ((Ok indices) (write (json/of (new Selection table indices))))
+      ((Err message) (write (json/of message))))))

@@ -1,7 +1,9 @@
+(import module)
 (import std/array)
 (import std/iter)
 (import std/json)
 (import std/option)
+(import std/path)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -73,6 +75,13 @@
     ((:array "effects" "--select" expression) (! (text/= expression "")))
     ((:array "effects" "--select" :rest) false)
     (_ (valid parts))))
+
+; Restricts a streamed tool build to a sibling of its original entry.
+(fn try-module-entry [(first text/T) (line text/T)] (result/T text/T text/T)
+  (let file (if (text/starts-with line "entry ") (text/slice line 6 (text/code-unit-length line)) "")
+    (if (and (text/ends-with file ".dx") (module/valid-path file) (text/= (path/parent file) (path/parent first)))
+      (variant _ Ok file)
+      (raise "expected entry FILE for a sibling .dx module"))))
 
 ; Selects an exact entry name declared when a batch session started.
 ; Other lines still go through the ordinary request validator.

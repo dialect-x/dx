@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move verification model selection, support files and mutation descriptions into dX.
-Keep focused checks independent of unrelated generators and compare every model with the previous runner.
+Check links in local Markdown files with dX.
+Report missing targets, unknown heading fragments and invalid source line references at the linking file and line.
 
 ## Bootstrap details
+
+The [dX model table](verify/model.dx) selects effect generators and declares expected diagnostics, support files and compiler edits.
+The [verifier](verify/effect.mjs) checks every registered edit even when a focused run loads a single generator.
 
 The [Wasm reader](std/wasm.dx) recovers growable vectors of private records in modules with scalar interfaces.
 [Recovery tests](tests/gc-recovery.mjs) decode a directory page and check its cookie, incomplete record and malformed name length.
@@ -362,7 +365,9 @@ The [projection models](verify/projection.dx) check eager reads in both field in
 Each of the 64 inferred and explicitly granted pairs must emit identical Wasm.
 
 The [dX verification models](verify/README.md#host-access-through-callbacks) pass typed JSON values to a shared [writer](verify/writer.dx).
-Each generator still compiles independently and a run without dX models never loads the writer.
+The writer provides the model table before the verifier loads the selected generators, each cached independently.
+A single `module-inputs` stream can compile the writer and then the selected generators under the same directory grants.
+Each request must name a sibling of the initial entry and checks all source digests again.
 
 The [resolver](compiler/symbol.dx) checks the complete suffix after the first slash before resolving an imported member.
 The [tests](compiler/symbol.test.dx) cover slash operators, nested spellings and aliases that name ordinary modules.

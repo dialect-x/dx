@@ -1,6 +1,7 @@
 import {encodeArtifact, readArtifact} from '../tools/artifact.mjs'
 import {compileTests, testCachePath} from '../tools/test-compiler.mjs'
-import {compileStandalone, toolModules, workerHeap} from '../tools/standalone.mjs'
+import {withToolModules} from '../tools/standalone-session.mjs'
+import {compileStandalone, workerHeap} from '../tools/standalone.mjs'
 import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -213,23 +214,44 @@ function compareBatch(compiler, module, files, blocks, queries = ['tests', 'test
     ]))
   }
 }
-function moduleBatch(compiler, module) {
+async function moduleBatch(compiler, module) {
   const files = ['first.dx', 'broken λ.dx', 'third model.dx']
   const paths = files.map(file => join(cwd, file))
   const value = n => `(fn value [] i32/T ${n})`
   for (const [i, file] of paths.entries()) writeFileSync(file, value(i === 1 ? 'false' : i), {flag: 'wx'})
   compareBatch(compiler, module, files, undefined, ['module-inputs'])
-  const build = () => toolModules(compiler, paths, workerHeap)
-  assert.throws(build, /broken λ.dx/)
-  const read = () => {
-    const modules = build()
-    return paths.map(file => new WebAssembly.Instance(modules.get(file)).exports.value())
-  }
+  // A failed request must leave the next sibling available.
+  const sequence = [files[0], '../outside.dx', 'absent.dx', files[1], files[2]]
+  const replies = compileStandalone(compiler, paths[0], 'module-inputs', {
+    names: ['--', '--stream'],
+    source: sequence.map(file => 'entry ' + file + '\n').join(''),
+  }).toString().trimEnd().split('\n')
+  assert.equal(replies.length, sequence.length)
+  assert.equal(replies[0], compileStandalone(compiler, paths[0], 'module-inputs').toString().trimEnd())
+  assert.match(JSON.parse(replies[1]).diagnostic, /sibling/)
+  assert.equal(JSON.parse(replies[2]).diagnostic, 'absent.dx: not found')
+  assert.match(JSON.parse(replies[3]).diagnostic, /broken λ.dx/)
+  assert.equal(replies[4], compileStandalone(compiler, paths[2], 'module-inputs').toString().trimEnd())
+  const read = () => withToolModules(compiler, workerHeap, async load => {
+    const values = []
+    for (const path of paths) values.push(new WebAssembly.Instance(await load(path)).exports.value())
+    return values
+  })
+  await assert.rejects(read, /broken λ.dx/)
   write(files[1], value(1))
-  assert.deepEqual(read(), [0, 1, 2])
-  assert.deepEqual(read(), [0, 1, 2])
+  assert.deepEqual(await read(), [0, 1, 2])
+  assert.deepEqual(await read(), [0, 1, 2])
   write(files[2], value(3))
-  assert.deepEqual(read(), [0, 1, 3])
+  assert.deepEqual(await read(), [0, 1, 3])
+  const helper = join(cwd, 'tool-input.dx')
+  writeFileSync(helper, value(4), {flag: 'wx'})
+  write(files[2], '(import tool-input) (fn value [] i32/T (tool-input/value))')
+  await withToolModules(compiler, workerHeap, async load => {
+    const current = async () => new WebAssembly.Instance(await load(paths[2])).exports.value()
+    assert.equal(await current(), 4)
+    writeFileSync(helper, value(5))
+    assert.equal(await current(), 5)
+  })
 }
 function changingImport(compiler, module) {
   const file = 'changing.test.dx', dependency = 'changing.dx'
@@ -638,7 +660,7 @@ ${many.join('\n')}`)
     const compiler = resolve(process.env.DX_COMPILER)
     const module = new WebAssembly.Module(readFileSync(compiler))
     changingImport(compiler, module)
-    moduleBatch(compiler, module)
+    await moduleBatch(compiler, module)
     const files = ['first.test.dx', 'second λ.test.dx', 'third suite.test.dx']
     const bodies = [
       '(fn/private local [] bool/T true) (test "first" (local))',

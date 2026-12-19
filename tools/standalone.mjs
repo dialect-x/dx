@@ -3,8 +3,7 @@ import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync,
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {hash} from './artifact.mjs'
-import {cachedCompilation, saveProof, withCompiler} from './standalone-cache.mjs'
+import {cachedCompilation, saveProof} from './standalone-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -188,7 +187,8 @@ function queryHeap(entry, query, names, {inputBytes, lowMemory, builder}, stdin)
   return session ? heaps.checker : projectHeap
 }
 
-function checkGrants(root) {
+/** Rejects directory names that could change the WASI mount points. */
+export function checkGrants(root) {
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
 }
 
@@ -273,37 +273,6 @@ export function compilerFrames(bytes, count, kind) {
   })
   if (at !== bytes.length) throw new Error(`Unexpected trailing ${kind} output`)
   return results
-}
-
-/** Loads independent tool modules under one import root and compiles only the misses together. */
-export function toolModules(compiler, entries, heap) {
-  const bytes = readFileSync(compiler)
-  const snapshot = {bytes, digest: hash(bytes)}
-  const modules = new Map()
-  const misses = []
-  let grant
-  for (const entry of entries) {
-    const layout = sourceLayout(entry)
-    checkGrants(layout.root)
-    grant ??= layout
-    if (layout.root !== grant.root || layout.library !== grant.library) {
-      throw new Error('Tool modules must share the same directory grants')
-    }
-    const record = cachedCompilation(compiler, entry, {...layout, standard}, 'module', [],
-      name => definitionPath(name, layout), null, snapshot)
-    if (record.accept) misses.push({entry, layout, accept: record.accept})
-    else modules.set(entry, new WebAssembly.Module(record.bytes))
-  }
-  if (!misses.length) return modules
-  const [{entry, layout}, ...rest] = misses
-  const names = rest.length ? ['--', '--batch', ...rest.map(item => item.layout.file)] : []
-  const reports = withCompiler(compiler, bytes, seed => compileStandalone(seed, entry, 'module-inputs', {layout, names, heap}))
-  for (const [i, report] of compilerFrames(reports, misses.length, 'module').entries()) {
-    if (report.error !== undefined) throw new Error(report.error)
-    const item = misses[i]
-    modules.set(item.entry, new WebAssembly.Module(item.accept(report).bytes))
-  }
-  return modules
 }
 
 /** Validates a private build artifact with the target engine when Node lacks a Wasm proposal. */

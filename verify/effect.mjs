@@ -10,8 +10,8 @@ import {buildMutant, runMutants} from './effect-mutant.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
-import {compilerSession} from '../tools/standalone-session.mjs'
-import {compilerArgs, sourceDiagnostic, sourceLayout, toolModules, workerHeap} from '../tools/standalone.mjs'
+import {compilerSession, withToolModules} from '../tools/standalone-session.mjs'
+import {compilerArgs, sourceDiagnostic, sourceLayout, workerHeap} from '../tools/standalone.mjs'
 import {transfer} from '../tools/transfer.mjs'
 
 const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
@@ -23,26 +23,38 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
   throw new Error('Choose either --adapter SEED.wasm or --compiler COMMAND.wasm')
 }
 
-// Keep the model selector used by the verifier and the corresponding dX export together.
-class Delivery {
-  constructor(entry, module = 'verify/delivery.dx', {fixture, library} = {}) {
-    this.entry = entry
-    this.module = module
-    this.fixture = fixture
-    this.library = library
-    this.name = entry.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
-  }
-}
+const effectFile = 'compiler/effect.dx'
+const originals = new Map([effectFile, 'compiler/demand.dx', 'compiler/body.dx', 'compiler/fold.dx'].map(file => [file, readFileSync(file, 'utf8')]))
+const original = originals.get(effectFile)
+const fixtures = {}
+const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx effects ')))
 
 // Generate the selected cases once so a mutant cannot change its own inputs.
-function prepareDeliveries(command) {
-  const groups = Map.groupBy(inputs.keys(), model => model.module)
-  const modules = toolModules(command, ['verify/writer.dx', ...groups.keys()], workerHeap)
-  const open = file => new WebAssembly.Instance(modules.get(file)).exports
-  const writer = open('verify/writer.dx')
+async function prepareDeliveries(load) {
+  const writer = new WebAssembly.Instance(await load('verify/writer.dx')).exports
   const {inputText, readText} = transfer(writer)
+  const selection = JSON.parse(readText(writer.models(model ? inputText(model.join('\0')) : null)))
+  if (typeof selection === 'string') throw new Error(selection)
+  const {models, reporting, shapeKey, specialization, rows} = selection.table
+  const chosen = selection.indices.map(i => models[i])
+  // A checker refactor can leave a mutation stale even when all programs still pass.
+  const staleSites = []
+  function checkSite(name, {file, before}) {
+    const count = originals.get(file).split(before).length - 1
+    if (count !== 1) staleSites.push(name + ' in ' + file + ' matched ' + count + ' sites for ' + before)
+  }
+  for (const source of models) checkSite(source.name, source.edit)
+  checkSite('reporting', reporting)
+  checkSite('shape key', shapeKey)
+  checkSite('genericResults', specialization)
+  checkSite('row substitution', rows)
+  if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
+  for (const source of chosen) source.path = join(work, source.name + '.dx')
+  const support = new Map(chosen.filter(source => source.support).map(({support}) => [support.file, support.fixture]))
+  for (const [file, fixture] of support) writeFileSync(join(work, file), readFileSync(fixture), {flag: 'wx'})
+  const groups = Map.groupBy(chosen, model => model.module)
   for (const [module, models] of groups) {
-    const api = open(module)
+    const api = new WebAssembly.Instance(await load(module)).exports
     // Several models can import the same fixture supplied by this module.
     for (const library of new Set(models.map(model => model.library).filter(Boolean))) {
       writeFileSync(join(work, library + '.dx'), readText(api[library]()), {flag: 'wx'})
@@ -56,595 +68,13 @@ function prepareDeliveries(command) {
       assert.equal(distinct.size, model.cases.length, 'Duplicate source in ' + model.name)
     }
   }
+  return {chosen, reporting, shapeKey, specialization, rows}
 }
-
-const fieldBounds = new Delivery('field-bounds', 'verify/storage.dx')
-const optionalFields = new Delivery('optional-fields', 'verify/storage.dx')
-const fieldWrites = new Delivery('field-writes', 'verify/storage.dx')
-const payloadBounds = new Delivery('payload-bounds', 'verify/storage.dx')
-const constructorAliases = new Delivery('constructor-aliases', 'verify/storage.dx')
-const resultFields = new Delivery('result-fields', 'verify/result-storage.dx', {library: 'store'})
-const resultWrites = new Delivery('result-writes', 'verify/result-storage.dx', {library: 'store'})
-const resultPayloads = new Delivery('result-payloads', 'verify/result-storage.dx', {library: 'store'})
-const pairedStorage = new Delivery('paired-storage', 'verify/result-storage.dx', {library: 'store'})
-const optionalResultStorage = new Delivery('optional-result-storage', 'verify/result-storage.dx', {library: 'store'})
-const resultBounds = new Delivery('result-bounds', 'verify/imported-bound.dx', {library: 'task'})
-const nestedBounds = new Delivery('nested-bounds', 'verify/imported-bound.dx', {library: 'guard'})
-const nullableBounds = new Delivery('nullable-bounds', 'verify/wrapped-bound.dx')
-const optionalBounds = new Delivery('optional-bounds', 'verify/wrapped-bound.dx')
-const returns = new Delivery('returns', 'verify/factory.dx')
-const factories = new Delivery('factories', 'verify/factory.dx')
-const wrappers = new Delivery('wrappers', 'verify/factory.dx')
-const callbackExits = new Delivery('callback-exits', 'verify/factory.dx')
-const recordExits = new Delivery('record-exits', 'verify/factory.dx')
-const indexAliases = new Delivery('index-aliases', 'verify/index.dx')
-const helperIndices = new Delivery('helper-indices', 'verify/index.dx')
-const lambdaIndices = new Delivery('lambda-indices', 'verify/index.dx')
-const indexChoices = new Delivery('index-choices', 'verify/index.dx')
-const safeLookup = new Delivery('safe-lookup', 'verify/index.dx')
-const repeatedCallbacks = new Delivery('repeated-callbacks', 'verify/index.dx')
-const immutableCallbacks = new Delivery('immutable-callbacks', 'verify/index.dx')
-const allowances = new Delivery('allowances', 'verify/grant.dx')
-const delegation = new Delivery('delegation', 'verify/grant.dx')
-const derived = new Delivery('derived', 'verify/bound.dx')
-const defaults = new Delivery('defaults', 'verify/bound.dx')
-const choices = new Delivery('choices', 'verify/bound.dx')
-const matches = new Delivery('matches', 'verify/bound.dx')
-const callbacks = new Delivery('callbacks', 'verify/recursion.dx')
-const methods = new Delivery('methods', 'verify/recursion.dx')
-const forwarding = new Delivery('forwarding', 'verify/recursion.dx')
-
-// These delivery models also participate in row substitution checks.
-const unusedOptions = new Delivery('unused-options')
-const unusedData = new Delivery('unused-data')
-const namedInputs = new Delivery('named-inputs')
-const ignoredInputs = new Delivery('ignored-inputs')
-const directChoices = new Delivery('direct-choices')
-const helperChoices = new Delivery('helper-choices')
-const localRows = new Delivery('local-rows')
-const relayChoices = new Delivery('relay-choices')
-const inlineRelays = new Delivery('inline-relays')
-const mixedRows = new Delivery('mixed-rows')
-const projectedInputs = new Delivery('projected-inputs')
-const aggregateInputs = new Delivery('aggregate-inputs')
-const recordUpdates = new Delivery('record-updates')
-const inferredFields = new Delivery('inferred-fields', 'verify/field-result.dx')
-const delayedFields = new Delivery('delayed-fields', 'verify/field-result.dx')
-const resultFieldCases = new Delivery('result-field-cases', 'verify/field-result.dx')
-const resultFieldPaths = new Delivery('result-field-paths', 'verify/field-result.dx')
-const producers = new Delivery('producers', 'verify/producer.dx')
-const nativeProducers = new Delivery('native-producers', 'verify/producer.dx')
-const optionalProducers = new Delivery('optional-producers', 'verify/producer.dx')
-const pairedProducers = new Delivery('paired-producers', 'verify/result-producer.dx')
-const optionalCaseProducers = new Delivery('optional-case-producers', 'verify/result-producer.dx')
-const resultProducers = new Delivery('result-producers', 'verify/result-producer.dx')
-const payloadResults = new Delivery('payload-results', 'verify/factory-payload.dx')
-const optionalResults = new Delivery('optional-results', 'verify/factory-payload.dx')
-const savedFallbacks = new Delivery('saved-fallbacks', 'verify/error-exit.dx')
-const optionFallbacks = new Delivery('option-fallbacks', 'verify/error-exit.dx')
-const raisedErrors = new Delivery('raised-errors', 'verify/error-exit.dx')
-const arrayClosures = new Delivery('array-closures', 'verify/callback-combination.dx')
-const resultComposition = new Delivery('result-composition', 'verify/callback-combination.dx')
-const resultSequences = new Delivery('result-sequences', 'verify/callback-combination.dx')
-const resultChoices = new Delivery('result-choices', 'verify/callback-combination.dx')
-const resultIdentity = new Delivery('result-identity', 'verify/callback-combination.dx')
-const records = new Delivery('records', 'verify/record-call.dx')
-const nested = new Delivery('nested', 'verify/record-call.dx')
-const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
-const pipelines = new Delivery('pipelines', 'verify/pipeline.dx')
-const pipelineApply = new Delivery('pipeline-apply', 'verify/pipeline.dx')
-const pipelineExits = new Delivery('pipeline-exits', 'verify/pipeline.dx')
-const mutable = new Delivery('mutable', 'verify/record-call.dx')
-const payloads = new Delivery('payloads', 'verify/record-call.dx', {fixture: 'tests/fixtures/case-collision.dx'})
-const patterns = new Delivery('patterns', 'verify/record-call.dx')
-const alternatives = new Delivery('alternatives', 'verify/record-call.dx', {fixture: 'tests/fixtures/alternative-target.dx'})
-const partial = new Delivery('partial', 'verify/record-call.dx', {fixture: 'tests/fixtures/partial-collision.dx'})
-const eager = new Delivery('eager')
-const selection = new Delivery('selection')
-const fields = new Delivery('fields', 'verify/projection.dx')
-const indexedInputs = new Delivery('indexed-inputs', 'verify/projection.dx')
-const projections = new Delivery('projections', 'verify/projection.dx')
-const paths = new Delivery('paths', 'verify/projection.dx')
-const indexedGrants = new Delivery('indexed-grants', 'verify/contract.dx')
-const contracts = new Delivery('contracts', 'verify/contract.dx')
-const aliases = new Delivery('aliases', 'verify/contract.dx')
-const higher = new Delivery('higher', 'verify/contract.dx')
-const permissions = new Delivery('permissions', 'verify/row.dx')
-const native = new Delivery('native', 'verify/row.dx')
-const optionalRows = new Delivery('optional-rows', 'verify/option-callback.dx')
-const nullableRows = new Delivery('nullable-rows', 'verify/option-callback.dx')
-const optional = new Delivery('optional', 'verify/option-callback.dx')
-const nestedOptions = new Delivery('nested-options', 'verify/row.dx', {library: 'nested-hook'})
-const omittedResultRows = new Delivery('omitted-result-rows', 'verify/row.dx')
-const delayedResultRows = new Delivery('delayed-result-rows', 'verify/row.dx')
-const nestedFallbackRows = new Delivery('nested-fallback-rows', 'verify/row.dx')
-const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
-const helperRows = new Delivery('helper-rows', 'verify/row.dx')
-const openRows = new Delivery('open-rows', 'verify/row.dx')
-const rowChoices = new Delivery('row-choices', 'verify/row.dx')
-const slotRows = new Delivery('slot-rows', 'verify/row.dx')
-const mixedForwardRows = new Delivery('mixed-forward-rows', 'verify/row.dx')
-const mixedHelperRows = new Delivery('mixed-helper-rows', 'verify/row.dx')
-const caseHelperRows = new Delivery('case-helper-rows', 'verify/row.dx')
-const namedRows = new Delivery('named-rows', 'verify/row.dx')
-const namedResultRows = new Delivery('named-result-rows', 'verify/row.dx')
-const genericRows = new Delivery('generic-rows', 'verify/row.dx')
-const substitutions = new Delivery('substitutions', 'verify/row.dx')
-const distinctRows = new Delivery('distinct-rows', 'verify/row.dx')
-const returnedCases = new Delivery('returned-cases', 'verify/row.dx')
-const caseCalls = new Delivery('case-calls', 'verify/row.dx')
-const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
-const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
-const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
-const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
-const genericHelperRows = new Delivery('generic-helper-rows', 'verify/receiver.dx')
-const resultRows = new Delivery('result-rows', 'verify/receiver.dx')
-const pairedRows = new Delivery('paired-rows', 'verify/result-delegation.dx')
-const fixedHelperRows = new Delivery('fixed-helper-rows', 'verify/result-delegation.dx')
-const mixedResultInputs = new Delivery('mixed-result-inputs', 'verify/result-delegation.dx')
-const independentResults = new Delivery('independent-results', 'verify/result-delegation.dx')
-const optionalDelegation = new Delivery('optional-delegation', 'verify/result-delegation.dx')
-const delegatedResults = new Delivery('delegated-results', 'verify/result-delegation.dx')
-const nestedResults = new Delivery('nested-results', 'verify/callback-result.dx')
-const recordResults = new Delivery('record-results', 'verify/callback-result.dx')
-const caseResults = new Delivery('case-results', 'verify/callback-result.dx')
-const inlineFactories = new Delivery('inline-factories', 'verify/callback-result.dx')
-const factoryInputs = new Delivery('factory-inputs', 'verify/callback-result.dx')
-const helperResults = new Delivery('helper-results', 'verify/callback-result.dx')
-const matchedInputs = new Delivery('matched-inputs', 'verify/callback-result.dx')
-const branches = new Delivery('branches', 'verify/callback-result.dx')
-const arms = new Delivery('arms', 'verify/callback-result.dx')
-const tags = new Delivery('tags', 'verify/callback-result.dx')
-const whole = new Delivery('whole', 'verify/callback-result.dx')
-const enumResults = new Delivery('enum-results', 'verify/enum-callback.dx')
-const capturedEnums = new Delivery('captured-enums', 'verify/enum-callback.dx')
-const enumParameters = new Delivery('enum-parameters', 'verify/enum-callback.dx')
-const deferredHelpers = new Delivery('deferred-helpers', 'verify/enum-callback.dx')
-const capturedResults = new Delivery('captured-results', 'verify/enum-callback.dx')
-const directHelperRows = new Delivery('direct-helper-rows', 'verify/callback-helper.dx')
-const optionalHelperRows = new Delivery('optional-helper-rows', 'verify/callback-helper.dx')
-const resultHelperRows = new Delivery('result-helper-rows', 'verify/callback-helper.dx')
-const packedRows = new Delivery('packed-rows', 'verify/callback-helper.dx')
-const numericRows = new Delivery('numeric-rows', 'verify/callback-helper.dx')
-const arrayRows = new Delivery('array-rows', 'verify/callback-helper.dx')
-const aggregateRows = new Delivery('aggregate-rows', 'verify/callback-helper.dx')
-const nullableDataRows = new Delivery('nullable-data-rows', 'verify/callback-helper.dx')
-const declaredArrayRows = new Delivery('declared-array-rows', 'verify/callback-helper.dx')
-const recursiveArrayRows = new Delivery('recursive-array-rows', 'verify/callback-helper.dx')
-const eventRows = new Delivery('event-rows', 'verify/callback-helper.dx')
-const nestedEnumArms = new Delivery('nested-enum-arms', 'verify/task-pattern.dx')
-const delayedEnumArms = new Delivery('delayed-enum-arms', 'verify/task-pattern.dx')
-const dispatchedEnumArms = new Delivery('dispatched-enum-arms', 'verify/task-pattern.dx')
-const aliasedEnumArms = new Delivery('aliased-enum-arms', 'verify/task-pattern.dx')
-const alternativeEnumArms = new Delivery('alternative-enum-arms', 'verify/task-pattern.dx')
-const recordArms = new Delivery('record-arms', 'verify/task-pattern.dx')
-const literalGuards = new Delivery('literal-guards', 'verify/task-pattern.dx')
-const nestedCases = new Delivery('nested-cases', 'verify/pattern.dx')
-const partialPatterns = new Delivery('partial-patterns', 'verify/pattern.dx')
-const orderedAlternatives = new Delivery('ordered-alternatives', 'verify/pattern.dx')
-const armPrefixes = new Delivery('arm-prefixes', 'verify/pattern.dx')
-const splitArms = new Delivery('split-arms', 'verify/pattern.dx')
-const coveredCases = new Delivery('covered-cases', 'verify/pattern.dx')
-const remainingCases = new Delivery('remaining-cases', 'verify/pattern.dx')
-const unknownGuards = new Delivery('unknown-guards', 'verify/pattern.dx')
-const negatedGuards = new Delivery('negated-guards', 'verify/pattern.dx')
-const logicalGuards = new Delivery('logical-guards', 'verify/pattern.dx')
-const operandGuards = new Delivery('operand-guards', 'verify/pattern.dx')
-const loopConditions = new Delivery('loop-conditions', 'verify/pattern.dx')
-const conditionalCalls = new Delivery('conditional-calls', 'verify/pattern.dx')
-const conditionalTargets = new Delivery('conditional-targets', 'verify/pattern.dx')
-const storageSetup = new Delivery('storage-setup', 'verify/pattern.dx')
-const setupGuards = new Delivery('setup-guards', 'verify/pattern.dx')
-const rejectedGuards = new Delivery('rejected-guards', 'verify/pattern.dx')
-const catchAllGuards = new Delivery('catch-all-guards', 'verify/pattern.dx')
-const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
-const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
-const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
-const savedMappers = new Delivery('saved-mappers', 'verify/error-mapper.dx')
-const savedPropagation = new Delivery('saved-propagation', 'verify/error-mapper.dx')
-const delayedPayloads = new Delivery('delayed-payloads', 'verify/list-callback.dx')
-const listTails = new Delivery('list-tails', 'verify/list-callback.dx')
-const listReverse = new Delivery('list-reverse', 'verify/list-callback.dx')
-const listSlices = new Delivery('list-slices', 'verify/list-callback.dx')
-const listConcat = new Delivery('list-concat', 'verify/list-callback.dx')
-const listFilter = new Delivery('list-filter', 'verify/list-callback.dx')
-const listPredicates = new Delivery('list-predicates', 'verify/list-callback.dx')
-const listSearch = new Delivery('list-search', 'verify/list-callback.dx')
-const listFolds = new Delivery('list-folds', 'verify/list-callback.dx')
-const lazyPulls = new Delivery('lazy-pulls', 'verify/iterator-pull.dx')
-const nestedPulls = new Delivery('nested-pulls', 'verify/iterator-pull.dx')
-const savedPulls = new Delivery('saved-pulls', 'verify/iterator-pull.dx')
-const propagatedResults = new Delivery('propagated-results', 'verify/result-mapper.dx')
-const chainedResults = new Delivery('chained-results', 'verify/result-mapper.dx')
-const mappedResults = new Delivery('mapped-results', 'verify/result-mapper.dx')
-const caseMappers = new Delivery('case-mappers', 'verify/result-mapper.dx')
-const splitResults = new Delivery('split-results', 'verify/result-split.dx')
-const splitPropagation = new Delivery('split-propagation', 'verify/result-split.dx')
-const optionalSplit = new Delivery('optional-split', 'verify/result-split.dx')
-const nativeSplit = new Delivery('native-split', 'verify/result-split.dx')
-const intermediateResults = new Delivery('intermediate-results', 'verify/result-split.dx')
-const savedSplit = new Delivery('saved-split', 'verify/result-split.dx')
-const forwardedOptions = new Delivery('forwarded-options', 'verify/result-split.dx')
-const nestedPropagation = new Delivery('nested-propagation', 'verify/result-split.dx')
-const dataFailures = new Delivery('data-failures', 'verify/result-failure.dx')
-const partialFailures = new Delivery('partial-failures', 'verify/result-failure.dx')
-const dataFallbacks = new Delivery('data-fallbacks', 'verify/result-failure.dx')
-const nestedDataFallbacks = new Delivery('nested-data-fallbacks', 'verify/result-failure.dx')
-const failureResults = new Delivery('failure-results', 'verify/result-failure.dx')
-const genericResults = new Delivery('generic-results', 'verify/result-failure.dx')
-
-const invokeResult = '(invoke search work (result-input-targets shape tag) (list/empty))'
-const resultDependency = '(result-input-targets shape (get (get dep binding) tag))'
-
-// Treating a reachable case as absent must expose a forbidden import.
-function excludePayload(name) {
-  const project = '(project-slots scope expected parts (get entry slots) partial)'
-  return [`((Some entry) ${project})`,
-    `((Some entry) (if (text/= (get expected name) "${name}") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) ${project}))`]
-}
-
-const specialization = '(signature/same-types (get view types) types)'
-const forwardFailure = '(set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))'
-const models = [
-  [pipelineExits, 64, '(need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest))',
-    '(need operand rest)', 'compiler/demand.dx'],
-  [pipelineApply, 48, '(_ (need (get arg value) stack))', '(_ stack)', 'compiler/demand.dx'],
-  [pipelines, 512, '(_ (need (get arg value) stack))', '(_ stack)', 'compiler/demand.dx'],
-  [nestedPulls, 240, '(stores-input factory view types slot (list/empty))',
-    '(match (input-use view slot) ((CapturedBy _ _) false) (_ (stores-input factory view types slot (list/empty))))'],
-  [savedPulls, 160, '(stored-value scope bindings (get arg value) value)', 'value'],
-  [delayedPayloads, 176, '(resume-value bindings scope next (stored-target scope bindings value))',
-    '(resume-value bindings scope next (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
-  [listFilter, 87, '((Predicate value) (variant _ Some value))',
-    '((Predicate _) (variant _ Some false))'],
-  [listPredicates, 24, '(same-case tag item)', '(! (same-case tag item))'],
-  [listSearch, 32, '(branches bindings scope (array/literal _ yes no) stack)',
-    '(branches bindings scope (array/literal _ yes) stack)'],
-  [listFolds, 48, '(same-case tag item)', '(! (same-case tag item))'],
-  [listSlices, 142, '(lambda [n] (< n limit))', '(lambda [n] (<= n limit))'],
-  [listConcat, 78, '(= (get arg slot) (get slot value))', '(= (get arg slot) (get slot slot))'],
-  [listReverse, 72, '(variant _ Direct (mapped-targets items actual))', '(variant _ Direct (list/empty))'],
-  [listTails, 68, '(same-case tag item)', '(! (same-case tag item))'],
-  [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
-  [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],
-  [matchedInputs, 160, '(same-case tag (get entry tag))', 'true'],
-  [projectedInputs, 48, '(select-field shape key site (lambda [item] (same-field (get item field) key)))',
-    '(select-field shape key site (lambda [item] (= (get (get item field) index) 0)))'],
-  [aggregateInputs, 128, '(list/find actual (lambda [arg] (= (get arg slot) (get input slot))))',
-    '(list/find actual (lambda [arg] (= (get arg slot) 0)))'],
-  [nestedResults, 98, '(ref/same (get entry source) shape)',
-    '(signature/same (get (get entry source) type) (get shape type))'],
-  [recordUpdates, 32, '(if (get (get item field) mutable)', '(if false'],
-  [recordResults, 256, '(new Field (get (array/get items i) field) child)',
-    '(new Field (get (array/get items (- 1 i)) field) child)'],
-  [caseResults, 48, '(new Callback i child)', '(new Callback (- 1 i) child)'],
-  [chainedResults, 256, '(mapped-targets items actual)', '(list/empty)'],
-  [savedPropagation, 96, '(instantiate-result result slots)', '(variant _ Some (variant _ Direct (list/empty)))'],
-  [savedMappers, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
-  [libraryMappers, 48, '((Empty) (targets bindings scope (get arg value)))', '((Empty) (list/empty))'],
-  [forwardedErrors, 48, '(variant _ Propagate operand target mapper)', '(variant _ Propagate operand target (variant _ None))'],
-  [inlineMappers, 48, '(capture search work (variant _ Captured target bindings scope) target bindings scope args producer)', '()'],
-  [mappedResults, 48, '(list/prepend (variant _ Propagate operand target mapper) (get view propagated))',
-    '(list/prepend (variant _ Propagate operand target (variant _ None)) (get view propagated))'],
-  [intermediateResults, 384, '(variant _ Direct (success-targets value))', '(variant _ Direct (list/empty))'],
-  [splitPropagation, 192, '(ref/nullable (variant Parent Exits (specialize inner (get sig result)) (get (get call view) propagated) next))', 'next'],
-  [splitResults, 320, ...excludePayload('Err')],
-  [optionalSplit, 640, ...excludePayload('Some')],
-  [savedSplit, 384, ...excludePayload('Ok')],
-  [forwardedOptions, 480, '(set view propagated (list/prepend (variant _ Absence operand (variant _ None)) (get view propagated)))', '()'],
-  [nativeSplit, 1344, '((:or (Function item types) (Native item types))',
-    '((Native _ _) (list/empty)) ((Function item types)'],
-  [nestedPropagation, 256, '(get (get call view) propagated) next', '(list/take (get (get call view) propagated) 1) next'],
-  [dataFailures, 45, '(set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated)))', '()'],
-  [partialFailures, 15, '(Some {value (Aggregate {partial false content (Choices (Link {tag tag} (Empty)))})})',
-    '(Some {value (Aggregate {content (Choices (Link {tag tag} (Empty)))})})'],
-  [nestedDataFallbacks, 48, '(unwrap-data bindings scope value operand "Ok" stack)', '(unwrap-data bindings scope value operand "Err" stack)'],
-  [dataFallbacks, 32, '(set view propagated (list/prepend (variant _ Absence operand reason) (get view propagated)))', '()'],
-  [failureResults, 24, forwardFailure, '()'],
-  [genericResults, 60, forwardFailure, '()'],
-  [enumResults, 256, '(variant _ Direct (success-targets value))',
-    '(variant _ Direct (list/empty))'],
-  [propagatedResults, 256, '(variant _ Direct (success-targets value))',
-    '(variant _ Direct (list/empty))'],
-  [enumParameters, 512, '(same-callbacks (get entry args) actual)', 'true'],
-  [capturedEnums, 512, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
-  [deferredHelpers, 1536, '(variant _ Some argument)', '(variant _ Some (with argument {op (variant _ Trap)}))'],
-  [capturedResults, 288, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
-  [savedFallbacks, 24, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
-  [raisedErrors, 72, '(array/of-vector early)', '(array/literal body/Arm (new body/Arm fallback (variant _ None) next (variant _ Source)))'],
-  [optionFallbacks, 36, '(descend bindings scope reason', '(descend bindings scope (with reason {op (variant _ Trap)})'],
-  [payloadResults, 288, '(project scope child (with-unknown (get slot value) partial))',
-    '(project scope child (variant _ Direct (list/empty)))'],
-  [optionalResults, 480, '(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))',
-    '(optional-callback (get expr type)) (list/empty)'],
-  [arrayClosures, 180, '(list/append (list/of-array items) pending)', '(list/prepend (array/get items 0) pending)'],
-  [resultComposition, 120, '(row-targets aliases (list/prepend yes (list/prepend no rest)) out)',
-    '(row-targets aliases (list/prepend yes rest) out)'],
-  [resultSequences, 128, '(new body/Arm wildcard (variant _ None) target (variant _ Sequence))',
-    '(new body/Arm wildcard (variant _ None) target (variant _ Source))'],
-  [resultChoices, 336, '(array/of-vector continuing)',
-    '(array/literal body/Arm (array/get (array/of-vector continuing) 0))'],
-  [resultRows, 640, '(union items (list/map actual dependency))', 'items'],
-  [resultIdentity, 4, '(list/map actual dependency)', 'actual'],
-  [inlineFactories, 72, '(same-targets items other)', 'true'],
-  [factoryInputs, 48, '(variant Parent Producers rest args prior stack)', '(variant Parent Producers (list/empty) args prior stack)'],
-  [helperResults, 70, '(invoke search work calls actual indices)', '()'],
-  [genericHelperRows, 60, '(invoke search work choices (list/empty))', '()'],
-  [genericRows, 256, '(signature/same-types (get saved types) types)', 'true'],
-  [rowChoices, 192, '(join out part)', '()'],
-  [relayChoices, 96, '(collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))',
-    '(collect-targets bindings scope yes pending)'],
-  [inlineRelays, 60, '(ref/same saved expr)', 'false'],
-  [relayRows, 96, '(invoke search work items actual (index-arguments scope args actual items))',
-    '(match (get target op) ((Local _) ()) (_ (invoke search work items actual (index-arguments scope args actual items))))'],
-  [mixedForwardRows, 256, invokeResult, '()'],
-  [forwardRows, 72, '(invoke search work choices (list/empty))', '()'],
-  [receiverRows, 96, '(list/find actual (lambda [arg] (= slot (get arg slot))))',
-    '(list/find actual (lambda [arg] (= (- 1 slot) (get arg slot))))'],
-  [aliasRows, 32, '(add-callback out (get arg slot) (variant _ Some (permitted-targets bound)))',
-    '(add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))'],
-  [slotRows, 160, '(variant Target RowInput slot (signature/row-case bound slot))', '(variant Target RowInput 0 (signature/row-case bound slot))'],
-  [mixedRows, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
-  [directHelperRows, 128, '(invoke search work choices (list/empty))', '()'],
-  [fixedHelperRows, 192, '(new Callback slot (permitted-targets fixed))', '(new Callback slot (variant _ Direct (single (variant _ Closure))))'],
-  [mixedHelperRows, 768, invokeResult, '()'],
-  [caseHelperRows, 768, invokeResult, '()'],
-  [resultHelperRows, 768, invokeResult, `(if (propagation/error-callback (get shape type)) () ${invokeResult})`],
-  [optionalHelperRows, 384, '(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))',
-    '(optional-callback (get expr type)) (list/empty)'],
-  [aggregateRows, 96, '(join out extra)', '()'],
-  [nullableDataRows, 144, '(join out extra)', '()'],
-  [declaredArrayRows, 144, '(join out extra)', '()'],
-  [recursiveArrayRows, 192, '(join out extra)', '()'],
-  [arrayRows, 96, '(join out extra)', '()'],
-  [numericRows, 64, '(join out extra)', '()'],
-  [packedRows, 160, '(join out extra)', '()'],
-  [new Delivery('caught-callbacks'), 48, '(direct-payloads (list/of-array args))', 'true'],
-  [new Delivery('caught-records'), 160, '(direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work))))',
-    '(direct-payloads rest)'],
-  [new Delivery('caught-cases'), 64, '(direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work))))',
-    '(direct-payloads rest)'],
-  [new Delivery('caught-option-fields'), 32, '(direct-payloads (list/prepend value rest))', '(direct-payloads rest)'],
-  [new Delivery('scalar-throws'), 256, '(direct-payloads (array/fold operands rest (lambda [work operand] (list/prepend operand work))))',
-    '(direct-payloads rest)'],
-  [new Delivery('choice-throws'), 128, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
-    '(direct-payloads (list/prepend yes (list/prepend no rest)))'],
-  [new Delivery('left-throws'), 64, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
-    '(direct-payloads (list/prepend test (list/prepend no rest)))'],
-  [new Delivery('right-throws'), 64, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
-    '(direct-payloads (list/prepend test (list/prepend yes rest)))'],
-  [new Delivery('conditional-throws'), 96, '(deliveries bindings scope (list/prepend no (list/prepend yes rest)) sent)',
-    '(deliveries bindings scope (list/prepend yes rest) sent)'],
-  [new Delivery('interrupted-throws'), 12, '(direct-payloads (list/prepend test (list/empty)))', 'true'],
-  [new Delivery('matched-throws'), 64, '(deliveries bindings scope (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work))) sent)',
-    '(deliveries bindings scope (list/prepend (get (array/get arms 0) body) rest) sent)'],
-  [new Delivery('throwing-subjects'), 4, '(direct-payloads (list/prepend subject (list/empty)))', 'true'],
-  [new Delivery('throwing-guards'), 4, '(direct-payloads (list/prepend guard (list/empty)))', 'true'],
-  [new Delivery('binding-throws'), 48, '(array/fold entries (list/prepend result rest) (lambda [work entry] (list/prepend (get entry value) work)))',
-    '(list/prepend result rest)'],
-  [new Delivery('sequence-throws'), 48, '(delivery-steps steps 0 rest)',
-    '(list/prepend (array/get steps (- (array/length steps) 1)) rest)'],
-  [new Delivery('tagged-throws'), 128, '(vector/get sent (- count (+ j 1)))', '(vector/get sent 0)'],
-  [new Delivery('projected-throws'), 64, '((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))',
-    '((Get receiver _ _) (direct-payloads rest))'],
-  [new Delivery('indexed-throws'), 80, '(direct-payloads (list/prepend receiver (list/prepend index rest)))',
-    '(direct-payloads (list/prepend receiver rest))'],
-  [new Delivery('initialized-throws'), 48, '(direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work))))',
-    '(direct-payloads rest)'],
-  [new Delivery('try-aggregates'), 96, '(array/init (+ 1 (array/length handlers)) (lambda [i]', '(array/init 1 (lambda [i]'],
-  [new Delivery('try-results'), 140, '(union items (targets bindings scope (get handler body)))', 'items'],
-  [new Delivery('nullable-calls'), 104, '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))\n      (return (collect-targets bindings scope value pending))',
-    '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value)) (list/empty)'],
-  [unusedOptions, 96, '(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))',
-    '(optional-callback (get expr type)) (list/empty)'],
-  [unusedData, 128, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
-  [namedInputs, 160, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
-  [new Delivery('capture-collisions'), 108, '(same-callbacks (get entry args) actual)', 'true'],
-  [ignoredInputs, 96, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
-  [directChoices, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
-  [helperChoices, 72, '(invoke search work choices (list/empty))', '()'],
-  [localRows, 96, '(list/any items delayed-helper)',
-    '(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)'],
-  [lambdaRows, 72, '(same-callbacks (get entry args) actual)', 'true'],
-  [helperRows, 198, '(targets bindings scope value))\n        (try/result (proof-inputs',
-    '(if (> (array/length slots) 0) (list/empty) (targets bindings scope value)))\n        (try/result (proof-inputs'],
-  [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
-    '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
-  [substitutions, 64, '(join out extra)', '()'],
-  [optionalCaseProducers, 360, '(function/callback-arms inner)',
-    '(propagation/callback-result inner)'],
-  [pairedProducers, 192, '(new Contract "Ok" ok) (new Contract "Err" err)', '(new Contract "Ok" ok)'],
-  [resultProducers, 128, '(errors (if (text/= tag "Err")', '(errors (if false'],
-  [optionalProducers, 432, '(apply verify value (variant _ None))',
-    '(variant (result/T unit/T signature/Error) Ok ())'],
-  [nativeProducers, 288, '(apply verify value (variant _ None))',
-    '(variant (result/T unit/T signature/Error) Ok ())'],
-  [producers, 288, '(apply verify value (variant _ None))',
-    '(variant (result/T unit/T signature/Error) Ok ())'],
-  [constructorAliases, 192, '(vector/push pending (argument-proof (get arg value) param))',
-    '(match (get (get param token) value) ((Symbol "alias") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
-  [resultPayloads, 192, '(if (variant/bounded item i)\n                    (vector/push pending',
-    '(if false\n                    (vector/push pending'],
-  [payloadBounds, 448, '(if (variant/bounded item i)\n                    (vector/push pending',
-    '(if false\n                    (vector/push pending'],
-  [pairedStorage, 80, '(field-proof pending field value)', '()'],
-  [optionalResultStorage, 80, '(optional-result-targets shape name)', '(list/empty)'],
-  [resultWrites, 144, '(field-proof pending field value)', '()'],
-  [fieldWrites, 336, '(field-proof pending field value)', '()'],
-  [optionalFields, 576, '(field-proof pending (get input field) (get input value))', '()'],
-  [storageSetup, 210, '(variant _ Visit (get arm body) ordinary\n          (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))',
-    '(variant _ Visit (get arm body) ordinary stack)', 'compiler/demand.dx'],
-  [resultFields, 288, '(field-proof pending (get input field) (get input value))', '()'],
-  [fieldBounds, 288, '(field-proof pending (get input field) (get input value))', '()'],
-  [resultBounds, 144, '(vector/push pending (argument-proof (get arg value) param))', '()'],
-  [nestedBounds, 120, '(vector/push pending (argument-proof (get arg value) param))', '()'],
-  [nullableBounds, 192, '(vector/push pending (argument-proof (get arg value) param))', '()'],
-  [optionalBounds, 576, '(vector/push pending (argument-proof (get arg value) param))',
-    '(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
-  [native, 144, '((:or (Function item types) (Native item types))',
-    '((Native _ _) (single (variant _ Closure)))\n    ((Function item types)'],
-  [permissions, 108, '(if (permits imports item) (variant _ Ok ())',
-    '(if (or (> (array/length imports) 0) (permits imports item)) (variant _ Ok ())'],
-  [eager, 144, '(collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))',
-    '(collect-targets bindings scope yes pending)'],
-  [selection, 144, '(collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))',
-    '(collect-targets bindings scope yes pending)'],
-  [higher, 48, '(vector/push pending (argument-proof (get arg value) param))',
-    '(match (get (get param token) value) ((Symbol "k") ()) (_ (vector/push pending (argument-proof (get arg value) param))))'],
-  [aliases, 64, '((Some param) (vector/push pending (argument-proof',
-    '((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof'],
-  [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
-  [recordExits, 180, '(variant body/Op If condition yes (continue-arm parent i no rest))',
-    '(variant body/Op If condition rest (continue-arm parent i no rest))'],
-  [callbackExits, 192, '(guarded-result parent (- i 1) i step)', '(guarded-result parent (- i 1) i tail)'],
-  [returns, 49, '((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
-    '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (TryResult _ _ _) (TryOption _ _ _))'],
-  [inferredFields, 256, '(same-field (get item field) field)', 'true'],
-  [delayedFields, 64, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
-  [resultFieldCases, 960, '(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))', '()'],
-  [resultFieldPaths, 240, '(list/append shared extras)', 'shared'],
-  [paths, 128, '(same-field (get x field) (get y field))',
-    '(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))'],
-  [projections, 256, '(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))',
-    '(same-field (get x field) (get y field))'],
-  [partial, 17, '(bool/= (get left partial) (get right partial))', 'true'],
-  [whole, 128, '(merge-known prior value seen)',
-    '(match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen)))'],
-  [tags, 192, '(list/append shared extras)', 'shared'],
-  [arms, 256, '(array/map selected (lambda [arm] (get arm body)))', '(array/literal _ (get (array/get selected 0) body))'],
-  [branches, 256, '(union first second)', 'first'],
-  [payloads, 130, '(same-case item other)', 'true'],
-  [alternatives, 129, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
-  [patterns, 128, '(same-field (get entry field) (get member field))',
-    '(! (same-field (get entry field) (get member field)))'],
-  [wrappers, 72, '(same-callbacks (get entry args) args)', 'true'],
-  [factories, 48, '(! (array/get early 0))', 'true'],
-  [indexedGrants, 48, '(new Run (- i 1) unknown)', '(new Run (- i 1) (single target))'],
-  [indexedInputs, 128, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
-  [indexAliases, 144, '(bind-index scope token i)', '(bind-index scope token 0)'],
-  [helperIndices, 144, '(same-indices (get known indices) indices)', 'true'],
-  [indexChoices, 192, '(collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))',
-    '(collect-targets bindings scope yes pending)'],
-  [lambdaIndices, 144, '(same-indices indices (get entry indices))', 'true'],
-  [safeLookup, 288, '(same-indices (get entry indices) indices)', 'true'],
-  [repeatedCallbacks, 156, '(new Run last (element-targets bindings scope item))', '(new Run last (list/empty))'],
-  [immutableCallbacks, 432, '(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))', '(get (array/get items 0) targets)'],
-  [fields, 144, '(same-field (get item field) field)', 'true'],
-  [computedReceivers, 72, '(do (vector/push out field) (row-targets aliases rest out))', '(row-targets aliases rest out)'],
-  [mutable, 80, '(if (get (get item field) mutable)', '(if false'],
-  [nested, 128, '(ref/same left right)', 'true'],
-  [records, 128, '(same-field (get x field) (get y field))', 'true'],
-  [eventRows, 360, '(join out extra)', '()'],
-  [alternativeEnumArms, 320, '(vector/push out choice)', '(vector/push out (array/get choices 0))'],
-  [armPrefixes, 240, '(_ (apply visit i arm)))', '(_ (return (apply visit i arm))))'],
-  [splitArms, 144, '(array/set live i true)', '(if (ends-branch (get arm body)) () (array/set live i true))'],
-  [coveredCases, 384, '(list/fold (list/reverse cases) empty', '(list/fold (list/tail (list/reverse cases)) empty'],
-  [remainingCases, 320, '(variant _ Choices subset)', '(variant _ Choices (list/take subset 1))'],
-  [catchAllGuards, 256, '(array/set live resume true)', '()'],
-  [rejectedGuards, 320, '((Some {op (Bool false)}) (variant _ Some false))',
-    '((Some condition) :when (! (option/value-or (constant-boolean condition) true)) (variant _ Some false))'],
-  [setupGuards, 352, '(option/value-or (constant-boolean condition) false)',
-    '(option/value-or (constant-boolean condition) true)'],
-  [conditionalTargets, 1280, '(collect-targets bindings scope (if flag yes no) pending)',
-    '(collect-targets bindings scope (if flag no yes) pending)'],
-  [conditionalCalls, 320, '(need test (variant _ Visit (if flag yes no) ordinary rest))',
-    '(need test (variant _ Visit (if flag no yes) ordinary rest))', 'compiler/demand.dx'],
-  [loopConditions, 160, '(fold/never-enters test)', 'true', 'compiler/demand.dx'],
-  [operandGuards, 320, '((Dynamic) (and command', '((Dynamic) (or (! command)', 'compiler/fold.dx'],
-  [logicalGuards, 256, '(bool/!= flag both)\n          (boolean-value flag inverted prior)',
-    '(bool/!= flag both)\n          (boolean-value both inverted prior)', 'compiler/body.dx'],
-  [negatedGuards, 256, '((AfterSetup value) :when (no-early-exit body) (variant _ Some value))',
-    '((AfterSetup value) :when (no-early-exit body) (variant _ Some (! value)))'],
-  [unknownGuards, 96, '((Some {op (Bool false)}) (variant _ Some false))', '((Some _) (variant _ Some false))'],
-  [literalGuards, 326, '((Some {op (Bool false)}) (variant _ Some false))', '((Some {op (Bool false)}) (variant _ Some true))'],
-  [recordArms, 320, '(match (nested-case (get field value) part)', '(match (variant (option/T bool/T) Some true)'],
-  [aliasedEnumArms, 320, '((Alias child _) (nested-case value child))', '((Alias _ _) (variant _ Some true))'],
-  [dispatchedEnumArms, 80, '(same-callbacks (get entry args) actual)', 'true'],
-  [delayedEnumArms, 160, '(forwarding-body uses closure params body)', '(with closure {op (variant _ Trap)})'],
-  [orderedAlternatives, 270, '(match-choices source choices (+ i 1) true kept)', '(variant _ Some true)'],
-  [partialPatterns, 144, '((None) (if certain (variant _ Some true) (variant _ None)))', '((None) (variant _ Some true))'],
-  [nestedCases, 256, '((Some true) (match cases ((Link _ (Empty)) (variant _ Some true)) (_ (variant _ None))))',
-    '((Some true) (variant _ Some true))'],
-  [nestedEnumArms, 80, '(match (nested-case (get entry value) part)', '(match (variant (option/T bool/T) Some true)'],
-  [nestedFallbackRows, 160, '((Some false) ())\n          ((Some true) (return (apply visit i arm)))',
-    '((Some _) (return (apply visit i arm)))'],
-  [delayedResultRows, 320, '(optional-result-targets shape tag)', '(list/empty)'],
-  [omittedResultRows, 160, '(supplied-option bindings scope value "Some" (array/literal _ child) stack)',
-    '(supplied-option bindings scope value "None" (array/literal _) stack)'],
-  [nestedOptions, 72, '(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))',
-    '(optional-callback (get expr type)) (list/empty)'],
-  [nullableRows, 84, '(Present inner) :when (optional-callback (get part type)) (project scope inner source)',
-    '(Present inner) :when (optional-callback (get part type)) (project scope inner (variant _ Direct (list/empty)))'],
-  [optionalRows, 252, '(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))',
-    '(optional-callback (get expr type)) (list/empty)'],
-  [optional, 144, '(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))',
-    '(optional-callback (get expr type)) (list/empty)'],
-  [forwarding, 2048, '(and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))',
-    '(same-known (get x value) (get y value) seen)'],
-  [callbacks, 784, '(same-callbacks (get known callbacks) args)', 'true'],
-  [methods, 786, '(signature/same-types (get (get known origin) types) (get origin types))', 'true'],
-  [derived, 112, '(same-method (get known derived) derived)', 'true'],
-  [choices, 324, '(collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))',
-    '(collect-targets bindings scope yes pending)'],
-  [matches, 108, '(union items (targets bindings scope (get arm body)))',
-    '(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))'],
-  [allowances, 64, '(permits (get prior imports) item)', 'true'],
-  [mixedResultInputs, 960, '(vector/push pending (argument-proof (get arg value) param))', '()'],
-  [independentResults, 160, '(result-targets grant args)',
-    '(if (text/= name "Err") (variant Known Direct (list/empty)) (result-targets grant args))'],
-  [optionalDelegation, 320, '(result-targets grant args)',
-    '(if (function/option-result type) (variant Known Direct (list/empty)) (result-targets grant args))'],
-  [delegatedResults, 80, '(result-targets grant args)', '(variant Known Direct (list/empty))'],
-  [caseCalls, 672, '(text/= name tag) allowed', 'true allowed'],
-  [returnedCases, 56, resultDependency, '(list/empty)'],
-  [distinctRows, 56, '(text/= name tag) allowed', 'true allowed'],
-  [pairedRows, 576, '(union (case-targets value "Ok") (case-targets value "Err"))', '(case-targets value "Err")'],
-  [namedResultRows, 384, resultDependency, `(if (propagation/error-callback (get shape type)) (list/empty) ${resultDependency})`],
-  [namedRows, 72, '(same-target item target)',
-    '(match target ((Delegated _) true) (_ (same-target item target)))'],
-  [delegation, 144, '(same-target item target)',
-    '(match target ((Delegated _) true) (_ (same-target item target)))'],
-  [defaults, 36, '(body/default-record (get item decl) receiver fields)',
-    '(body/default-record (get item decl) receiver (array/literal declaration/Field))'],
-]
-
-const requested = new Set(model)
-const chosen = models.filter(([source]) => !requested.size || requested.has(source.name))
-if (requested.size && chosen.length !== requested.size) {
-  const unknown = [...requested].filter(name => !chosen.some(([source]) => source.name === name))
-  throw new Error('Unknown effect model ' + unknown.join(', ') + '. Expected --model ' + models.map(([source]) => source.name).join('|'))
-}
-
-// A checker refactor can leave a mutation stale even when all programs still pass.
-const effectFile = 'compiler/effect.dx'
-const originals = new Map([effectFile, 'compiler/demand.dx', 'compiler/body.dx', 'compiler/fold.dx'].map(file => [file, readFileSync(file, 'utf8')]))
-const original = originals.get(effectFile)
-const reporting = '(record-finding report work kind (array/literal _ module field))'
-const shapeKey = '(i32/^ mixed (i32/>>> mixed 16))'
-const collisionModels = new Set([partial, payloads])
-const staleSites = []
-function checkSite(name, file, before) {
-  const count = originals.get(file).split(before).length - 1
-  if (count !== 1) staleSites.push(`${name} in ${file} matched ${count} sites for ${before}`)
-}
-for (const [source, , before, , file = effectFile] of models) checkSite(source.name, file, before)
-checkSite('reporting', effectFile, reporting)
-checkSite('shape key', effectFile, shapeKey)
-checkSite('genericResults', effectFile, specialization)
-if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
-
-const fixtures = {}
-const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx effects ')))
-// Each model keeps one virtual entry path across checks, replays and mutation comparisons.
-const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
-
-// Each worker can start isolated sessions for the declared entries in this directory.
-const batch = ['--', '--batch', ...Array.from(inputs.values(), file => basename(file))]
 
 async function withSession(command, file, worker, run) {
   const layout = sourceLayout(file)
   if (worker.session) assert.deepEqual(await worker.session.request('entry ' + layout.file), {ok: true}, file)
-  else worker.session = compilerSession(compilerArgs(command, layout, 'session', batch))
+  else worker.session = compilerSession(compilerArgs(command, layout, 'session', worker.batch))
   return run(async ({program, queries}) => {
     const line = 'inspect-source ' + JSON.stringify(program) + '\t' + queries.map(query => query.line).join('\t')
     const replies = (await worker.session.exchange(line)).split('\t')
@@ -719,8 +149,8 @@ function executeProgram(reply, sample, runtime) {
   runtime.modules++
 }
 
-async function verify(command, source, count, {mutation, evidence, worker, execute} = {}) {
-  const file = inputs.get(source)
+async function verify(command, source, {mutation, evidence, worker, execute} = {}) {
+  const {path: file, count} = source
   const runtime = execute && {modules: 0, executions: 0, evidence}
   let accepted = 0, denied = 0
   // Baseline and row comparisons use the command, while individual mutations get fresh in-memory sessions.
@@ -816,20 +246,18 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         }
         accepted++
       } else {
-        const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields ||
-          source === resultWrites || (source === nullableBounds && slot === 'run')
+        const field = source.rule === 'Field' || (source.rule === 'Nullable' && slot === 'run')
         if (sample.diagnostics !== undefined) {
           const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
           assert.ok(sample.diagnostics.includes(body), text + '\n' + diagnostic)
-        } else if (source === pairedStorage || source === optionalResultStorage) {
+        } else if (source.rule === 'Storage') {
           const [name] = forbidden
           const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
           assert.ok(diagnostic.endsWith(prefix + `store/${name} -> env.${name}`), text + '\n' + diagnostic)
-        } else if (field || source === constructorAliases || source === payloadBounds || source === resultPayloads ||
-          source === optionalBounds || source === nullableBounds || source === nestedBounds || source === resultBounds) {
+        } else if (field || ['Alias', 'Payload', 'Argument', 'Nullable'].includes(source.rule)) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
-          const label = source === constructorAliases ? "callback argument 'alias'"
-            : source === payloadBounds || source === resultPayloads ? `callback payload 'Run[${slot}]'`
+          const label = source.rule === 'Alias' ? "callback argument 'alias'"
+            : source.rule === 'Payload' ? `callback payload 'Run[${slot}]'`
             : field ? "callback field 'run'" : "callback argument 'f'"
           const prefix = `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
@@ -837,10 +265,10 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
             text + '\n' + diagnostic)
-        } else if (source === resultSequences || source === optionalResults || source === optionFallbacks || source === raisedErrors || source === payloadResults || source === propagatedResults) {
+        } else if (source.rule === 'Sequence') {
           const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
-        } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === optionalSplit || source === nativeSplit || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
+        } else if (source.rule === 'Direct') {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (bound) {
           const via = route ?? 'helper -> '
@@ -867,20 +295,20 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
 
 async function checkModels(models, run) {
   // Start larger models first and keep each model's request sequence intact.
-  const queue = models.slice().sort((a, b) => a[1] - b[1])
+  const batch = ['--', '--batch', ...models.map(source => basename(source.path))]
+  const queue = models.slice().sort((a, b) => a.count - b.count)
   // Let the first real request populate Wasmtime's code cache before starting sibling sessions.
   const workerCount = Math.min(concurrency, models.length)
   const ready = workerCount > 1 ? Promise.withResolvers() : null
   async function worker(index) {
-    const active = {}
+    const active = {batch}
     if (ready) {
       if (index) await ready.promise
       else active.firstReply = ready.resolve
     }
     try {
       while (queue.length) {
-        const [source, count] = queue.pop()
-        await run(source, count, active)
+        await run(queue.pop(), active)
       }
     } catch (error) {
       queue.length = 0
@@ -925,7 +353,7 @@ function snapshotBuilder(path) {
       const limit = jobs === undefined ? bootstrapJobs(undefined, concurrency) : concurrency
       return runMutants(baseline, {seed, standard, sources}, edits, limit, async (module, members) => {
         const create = isolated(module)
-        for (const [source, count] of members) await verify(create, source, count, {mutation: 'bound'})
+        for (const source of members) await verify(create, source, {mutation: 'bound'})
       })
     },
   }
@@ -940,13 +368,6 @@ function mutationBuilder(command) {
 }
 
 try {
-  if (inputs.has(resultProducers)) {
-    writeFileSync(join(work, 'factory.dx'), readFileSync('tests/fixtures/result-factory.dx'), {flag: 'wx'})
-  }
-  const transforms = [packedRows, numericRows, arrayRows, aggregateRows, nullableDataRows, declaredArrayRows, recursiveArrayRows, unusedData]
-  if (transforms.some(model => inputs.has(model))) {
-    writeFileSync(join(work, 'data.dx'), readFileSync('tests/fixtures/transform-data.dx'), {flag: 'wx'})
-  }
   const build = adapter && snapshotBuilder(adapter)
   const configured = process.env.DX_COMPILER
   if (!build && compiler === undefined && configured && !isAbsolute(configured)) {
@@ -956,40 +377,39 @@ try {
   if (build) build.command(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
-  prepareDeliveries(command)
+  const {chosen, reporting, shapeKey, specialization, rows} = await withToolModules(command, workerHeap, prepareDeliveries)
   // Only the fixed model libraries, never another model's current entry, are visible to a mutant.
   if (mutate) {
     for (const [file, text] of Object.entries(moduleSnapshot(work))) fixtures[basename(file)] = text
   }
-  const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, negatedGuards, logicalGuards, operandGuards, loopConditions, conditionalCalls, conditionalTargets, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, nullableDataRows, declaredArrayRows, recursiveArrayRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  // Recursive checks can run forever and these models only supply static predictions.
-  const checkOnly = new Set([callbacks, methods, forwarding, derived, defaults, choices, matches, allowances, delegation])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
-  await checkModels(chosen, async (source, count, active) => {
-    const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
+  await checkModels(chosen, async (source, active) => {
+    const evidence = mutate && source.mode === 'Rows' ? {modules: [], replies: []} : undefined
     if (evidence) substituted.set(source, evidence)
-    const execute = !checkOnly.has(source)
-    const runs = await verify(command, source, count, {evidence, worker: active, execute})
-    programs += count
+    const execute = source.mode !== 'Check'
+    const runs = await verify(command, source, {evidence, worker: active, execute})
+    programs += source.count
     if (execute) {
       executions += runs
-      modules += count
+      modules += source.count
     }
   })
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
     const compile = build || mutationBuilder(command)
-    if (chosen.some(([source]) => source === callbacks)) {
+    const callbacks = chosen.find(source => source.probe === 'Report')
+    const genericResults = chosen.find(source => source.probe === 'Cache')
+    if (callbacks) {
       // A report can lose an import even if the checker still enforces the bound.
-      const missing = original.replace(reporting, '()')
+      const missing = original.replace(reporting.before, reporting.after)
       assert.notEqual(missing, original)
-      await verify(compile.checker(missing), callbacks, 784, {mutation: 'report'})
+      await verify(compile.checker(missing), callbacks, {mutation: 'report'})
     }
-    if (inputs.has(genericResults)) {
+    if (genericResults) {
       // Sharing one view across type arguments can now reject safe code even when propagation retains the error.
-      const stale = compile.checker(original.replace(specialization, 'true'))()
-      const file = sourceLayout(inputs.get(genericResults)).file
+      const stale = compile.checker(original.replace(specialization.before, specialization.after))()
+      const file = sourceLayout(genericResults.path).file
       const probe = genericResults.cases.find(item => item.cacheProbe)
       assert.ok(!probe.expected && probe.runs.every(run => run.calls === 0))
       const answer = stale.check({...fixtures, [file]: probe.text}, file)
@@ -998,34 +418,32 @@ try {
       console.log('Mutation rejected a safe discarded callback after changing the error type')
     }
     if (substituted.size) {
-      const site = '(discharged index cache search work resolve)'
-      assert.equal(original.split(site).length, 2)
       const concrete = join(work, 'concrete.wasm')
-      compile.command(original.replace(site, 'false'), concrete)
-      await checkModels(chosen.filter(([source]) => substituted.has(source)), async (source, count, active) => {
+      compile.command(original.replace(rows.before, rows.after), concrete)
+      await checkModels(chosen.filter(source => substituted.has(source)), async (source, active) => {
         const baseline = substituted.get(source)
         const evidence = {modules: [], replies: []}
-        await verify(concrete, source, count, {evidence, worker: active, execute: true})
+        await verify(concrete, source, {evidence, worker: active, execute: true})
         assert.deepEqual(evidence.replies, baseline.replies)
         assert.deepEqual(evidence.modules, baseline.modules)
-        console.log(`Matched ${baseline.replies.length} checker replies and ${count} Wasm modules with row substitution disabled`)
+        console.log(`Matched ${baseline.replies.length} checker replies and ${source.count} Wasm modules with row substitution disabled`)
       })
     }
     // Check the same answers with constant shape keys before testing the exact comparisons.
-    const collisions = original.replace(shapeKey, '0')
-    const probes = chosen.filter(([source]) => collisionModels.has(source))
+    const collisions = original.replace(shapeKey.before, shapeKey.after)
+    const probes = chosen.filter(source => source.mode === 'Collision')
     if (probes.length) {
       const checker = compile.checker(collisions)
-      for (const [source, count] of probes) await verify(checker, source, count)
+      for (const source of probes) await verify(checker, source)
     }
     // Compile identical edits only once but still check and execute a witness for every model.
     const edits = []
-    for (const [file, models] of Map.groupBy(chosen, ([, , , , file = effectFile]) => file)) {
+    for (const [file, models] of Map.groupBy(chosen, source => source.edit.file)) {
       const content = originals.get(file)
-      const groups = Map.groupBy(models, ([source, , before, after]) =>
-        (collisionModels.has(source) ? collisions : content).replace(before, after))
+      const groups = Map.groupBy(models, ({mode, edit}) =>
+        (mode === 'Collision' ? collisions : content).replace(edit.before, edit.after))
       for (const [mutant, members] of groups) {
-        assert.notEqual(mutant, content, 'Unchanged mutation for ' + members.map(([source]) => source.name).join(', '))
+        assert.notEqual(mutant, content, 'Unchanged mutation for ' + members.map(source => source.name).join(', '))
         edits.push({file, text: mutant, members})
       }
     }

@@ -80,6 +80,17 @@
       "type --sexp --sexp --select (atom a)" "type --sexp --select" "definition --sexp --select (atom a)")
       (lambda [line] (match (session-request/try-checker line) ((Err _) true) (_ false))))))
 
+(test "streamed tools can load only a sibling of the initial module"
+  (and
+    (match (session-request/try-module-entry "first.dx" "entry second λ.dx")
+      ((Ok "second λ.dx") true) (_ false))
+    (match (session-request/try-module-entry "std/first.dx" "entry std/second.dx")
+      ((Ok "std/second.dx") true) (_ false))
+    (array/all (array/literal _ "" "entry" "entry " "entry raw.txt" "second.dx" "entry std/second.dx" "entry ./x.dx"
+      "entry ../x.dx" "entry /x.dx" "entry ..\\x.dx" "entry x:y.dx" "entry x\u0000.dx")
+      (lambda [line] (match (session-request/try-module-entry "first.dx" line) ((Err _) true) (_ false))))
+    (match (session-request/try-module-entry "std/first.dx" "entry second.dx") ((Err _) true) (_ false))))
+
 (test "only declared batch entries can replace the current session"
   (let files (array/literal _ "main.dx" "two words.dx")
     (and

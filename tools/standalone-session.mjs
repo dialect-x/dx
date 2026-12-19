@@ -1,7 +1,9 @@
 import {spawn} from 'node:child_process'
-import {statSync} from 'node:fs'
+import {readFileSync, statSync} from 'node:fs'
+import {hash} from './artifact.mjs'
+import {cachedCompilation, stageCompiler} from './standalone-cache.mjs'
 import {dirname, resolve} from 'node:path'
-import {compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
+import {checkGrants, compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
 
 /** Reads UTF-8 requests and replies separated only by LF, CRLF or CR. */
 export async function* protocolLines(input) {
@@ -58,6 +60,39 @@ export function compilerSession(args) {
       observe?.(value)
       return JSON.parse(value)
     },
+  }
+}
+
+/** Lets a tool select later modules, sharing a compiler only when its cache misses. */
+export async function withToolModules(compiler, heap, run) {
+  const bytes = readFileSync(compiler)
+  const snapshot = {bytes, digest: hash(bytes)}
+  let grant, stage, session
+  async function load(entry) {
+    const layout = sourceLayout(entry)
+    checkGrants(layout.root)
+    grant ??= layout
+    if (layout.root !== grant.root || layout.library !== grant.library) {
+      throw new Error('Tool modules must share the same directory grants')
+    }
+    const record = cachedCompilation(compiler, entry, {...layout, standard}, 'module', [],
+      name => definitionPath(name, layout), null, snapshot)
+    if (!record.accept) return new WebAssembly.Module(record.bytes)
+    if (!session) {
+      stage = stageCompiler(compiler, bytes)
+      session = compilerSession(compilerArgs(stage.seed, layout, 'module-inputs', ['--', '--stream'], {heap}))
+    }
+    const report = await session.exchange('entry ' + layout.file).catch(stage.fail)
+    return new WebAssembly.Module(record.accept(report).bytes)
+  }
+  try {
+    return await run(load)
+  } finally {
+    try {
+      await session?.finish().catch(stage.fail)
+    } finally {
+      stage?.close()
+    }
   }
 }
 

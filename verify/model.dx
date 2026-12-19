@@ -1,0 +1,588 @@
+(import std/array)
+(import std/ascii)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Selects a checker-only program, an ordinary replay or an additional comparison.
+(enum Mode (Check) (Run) (Rows) (Collision) :derive [json/Encode])
+
+; Chooses the expected diagnostic for a rejected program.
+(enum Rule (Normal) (Field) (Nullable) (Storage) (Alias) (Argument) (Payload) (Sequence) (Direct) :derive [json/Encode])
+
+; Identifies models with a separate report or specialization witness.
+(enum Probe (None) (Report) (Cache) :derive [json/Encode])
+
+; Describes a replacement that must match exactly once in the unmodified compiler.
+(struct Edit [(file text/T) (before text/T) (after text/T)] :derive [json/Encode])
+
+; Copies a fixed input alongside generated sources under its import name.
+(struct Support [(file text/T) (fixture text/T)] :derive [json/Encode])
+
+; Registers a generator, its case count and the checker edit it must detect.
+(struct T [(entry text/T) (name text/T) (module text/T) (count i32/T) (mode Mode) (rule Rule) (probe Probe)
+  (edit Edit) (library text/T) (fixture text/T) (support (option/T Support))] :derive [json/Encode])
+
+; Groups the ordered models with independent edits for the cross-checks.
+(struct Table [(models (array/T T)) (reporting Edit) (shapeKey Edit) (specialization Edit) (rows Edit)] :derive [json/Encode])
+
+(fn/private selector [(entry text/T)] text/T
+  (let parts (text/split entry "-")
+    (text/join (array/init (array/length parts) (lambda [i]
+      (let part (array/get parts i)
+        (if (= i 0) part (text/format (ascii/uppercase (text/slice part 0 1))
+          (text/slice part 1 (text/code-unit-length part))))))) "")))
+
+(fn/private change [(before text/T) (after text/T) (file text/T :default "effect")] Edit
+  (new Edit (text/format "compiler/" file ".dx") before after))
+
+; Treating a reachable case as absent must expose a forbidden import.
+(fn/private exclude-payload [(name text/T)] Edit
+  (let project "(project-slots scope expected parts (get entry slots) partial)"
+    (change (text/format "((Some entry) " project ")")
+      (text/format "((Some entry) (if (text/= (get expected name) \"" name
+        "\") (array/for-each parts (lambda [child] (project scope child (variant _ Excluded)))) " project "))"))))
+
+(fn/private register [(module text/T) (entry text/T) (count i32/T) (mode Mode) (edit Edit)
+  (rule Rule :default (variant _ Normal)) (probe Probe :default (variant _ None))
+  (library text/T :default "") (fixture text/T :default "") (support (option/T Support) :default (variant _ None))] T
+  (new T entry (selector entry) (text/format "verify/" module ".dx") count mode rule probe edit library fixture support))
+
+(fn/private all [] (array/T T)
+  (let/* [
+    (run (variant Mode Run))
+    (check (variant Mode Check))
+    (rows (variant Mode Rows))
+    (collision (variant Mode Collision))
+    (data (variant (option/T Support) Some (new Support "data.dx" "tests/fixtures/transform-data.dx")))
+    (factory (variant (option/T Support) Some (new Support "factory.dx" "tests/fixtures/result-factory.dx")))
+    (ignore-arguments (change "(_ (need (get arg value) stack))" "(_ stack)" :file "demand"))
+    (invert-case (change "(same-case tag item)" "(! (same-case tag item))"))
+    (ignore-mutable (change "(if (get (get item field) mutable)" "(if false"))
+    (forget-captures (change "(variant _ Captured value bindings scope)" "(variant _ Closure)"))
+    (drop-success-targets
+      (change "(variant _ Direct (success-targets value))" "(variant _ Direct (list/empty))"))
+    (lose-propagation
+      (change "(set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))"
+        "()"))
+    (merge-callbacks (change "(same-callbacks (get entry args) actual)" "true"))
+    (trap-forwarding
+      (change "(forwarding-body uses closure params body)" "(with closure {op (variant _ Trap)})"))
+    (trap-reason
+      (change "(descend bindings scope reason" "(descend bindings scope (with reason {op (variant _ Trap)})"))
+    (drop-option-targets
+      (change "(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))"
+        "(optional-callback (get expr type)) (list/empty)"))
+    (skip-invocation (change "(invoke search work choices (list/empty))" "()"))
+    (skip-alternative
+      (change "(collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))"
+        "(collect-targets bindings scope yes pending)"))
+    (skip-result-input (change "(invoke search work (result-input-targets shape tag) (list/empty))" "()"))
+    (drop-extra-rows (change "(join out extra)" "()"))
+    (skip-payloads
+      (change "(direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work))))"
+        "(direct-payloads rest)"))
+    (allow-delay (change ":delay (variant _ Some delay)" ":delay (variant _ Some (lambda [_ _] true))"))
+    (skip-verification
+      (change "(apply verify value (variant _ None))" "(variant (result/T unit/T signature/Error) Ok ())"))
+    (skip-payload-proof
+      (change "(if (variant/bounded item i)\n                    (vector/push pending"
+        "(if false\n                    (vector/push pending"))
+    (skip-field-proof (change "(field-proof pending field value)" "()"))
+    (skip-input-proof (change "(field-proof pending (get input field) (get input value))" "()"))
+    (skip-argument-proof (change "(vector/push pending (argument-proof (get arg value) param))" "()"))
+    (merge-fields (change "(same-field (get item field) field)" "true"))
+    (omit-case-grant
+      (change "(return (case-grant ctx type tag (variant _ Direct (single (variant _ Projected binder path tag)))))"
+        "()"))
+    (drop-field-paths (change "(list/append shared extras)" "shared"))
+    (ignore-tag (change "(text/= name tag) allowed" "true allowed"))
+    (merge-delegates
+      (change "(same-target item target)"
+        "(match target ((Delegated _) true) (_ (same-target item target)))"))]
+    (array/literal T
+      (register "pipeline" "pipeline-exits" 64 run
+        (change "(need operand (need (match fallback ((Some project) (apply project reason)) (_ reason)) rest))"
+          "(need operand rest)" :file "demand"))
+      (register "pipeline" "pipeline-apply" 48 run ignore-arguments)
+      (register "pipeline" "pipelines" 512 run ignore-arguments)
+      (register "iterator-pull" "nested-pulls" 240 rows
+        (change "(stores-input factory view types slot (list/empty))"
+          "(match (input-use view slot) ((CapturedBy _ _) false) (_ (stores-input factory view types slot (list/empty))))"))
+      (register "iterator-pull" "saved-pulls" 160 rows
+        (change "(stored-value scope bindings (get arg value) value)" "value"))
+      (register "list-callback" "delayed-payloads" 176 rows
+        (change "(resume-value bindings scope next (stored-target scope bindings value))"
+          "(resume-value bindings scope next (variant _ Some (variant _ Direct (single (variant _ Closure)))))"))
+      (register "list-callback" "list-filter" 87 rows
+        (change "((Predicate value) (variant _ Some value))" "((Predicate _) (variant _ Some false))"))
+      (register "list-callback" "list-predicates" 24 rows invert-case)
+      (register "list-callback" "list-search" 32 rows
+        (change "(branches bindings scope (array/literal _ yes no) stack)"
+          "(branches bindings scope (array/literal _ yes) stack)"))
+      (register "list-callback" "list-folds" 48 rows invert-case)
+      (register "list-callback" "list-slices" 142 rows
+        (change "(lambda [n] (< n limit))" "(lambda [n] (<= n limit))"))
+      (register "list-callback" "list-concat" 78 rows
+        (change "(= (get arg slot) (get slot value))" "(= (get arg slot) (get slot slot))"))
+      (register "list-callback" "list-reverse" 72 rows
+        (change "(variant _ Direct (mapped-targets items actual))" "(variant _ Direct (list/empty))"))
+      (register "list-callback" "list-tails" 68 rows invert-case)
+      (register "iterator-pull" "lazy-pulls" 80 rows
+        (change "(stored-target scope bindings (get item value))"
+          "(variant _ Some (variant _ Direct (single (variant _ Closure))))"))
+      (register "result-mapper" "case-mappers" 216 rows invert-case)
+      (register "callback-result" "matched-inputs" 160 rows (change "(same-case tag (get entry tag))" "true"))
+      (register "delivery" "projected-inputs" 48 rows
+        (change "(select-field shape key site (lambda [item] (same-field (get item field) key)))"
+          "(select-field shape key site (lambda [item] (= (get (get item field) index) 0)))"))
+      (register "delivery" "aggregate-inputs" 128 rows
+        (change "(list/find actual (lambda [arg] (= (get arg slot) (get input slot))))"
+          "(list/find actual (lambda [arg] (= (get arg slot) 0)))"))
+      (register "callback-result" "nested-results" 98 rows
+        (change "(ref/same (get entry source) shape)"
+          "(signature/same (get (get entry source) type) (get shape type))"))
+      (register "delivery" "record-updates" 32 rows ignore-mutable)
+      (register "callback-result" "record-results" 256 rows
+        (change "(new Field (get (array/get items i) field) child)"
+          "(new Field (get (array/get items (- 1 i)) field) child)"))
+      (register "callback-result" "case-results" 48 rows
+        (change "(new Callback i child)" "(new Callback (- 1 i) child)"))
+      (register "result-mapper" "chained-results" 256 rows
+        (change "(mapped-targets items actual)" "(list/empty)"))
+      (register "error-mapper" "saved-propagation" 96 rows
+        (change "(instantiate-result result slots)" "(variant _ Some (variant _ Direct (list/empty)))"))
+      (register "error-mapper" "saved-mappers" 96 rows forget-captures)
+      (register "error-mapper" "library-mappers" 48 rows
+        (change "((Empty) (targets bindings scope (get arg value)))" "((Empty) (list/empty))"))
+      (register "error-mapper" "forwarded-errors" 48 rows
+        (change "(variant _ Propagate operand target mapper)"
+          "(variant _ Propagate operand target (variant _ None))"))
+      (register "error-mapper" "inline-mappers" 48 rows
+        (change "(capture search work (variant _ Captured target bindings scope) target bindings scope args producer)"
+          "()"))
+      (register "result-mapper" "mapped-results" 48 rows
+        (change "(list/prepend (variant _ Propagate operand target mapper) (get view propagated))"
+          "(list/prepend (variant _ Propagate operand target (variant _ None)) (get view propagated))"))
+      (register "result-split" "intermediate-results" 384 rows drop-success-targets)
+      (register "result-split" "split-propagation" 192 rows
+        (change "(ref/nullable (variant Parent Exits (specialize inner (get sig result)) (get (get call view) propagated) next))"
+          "next") :rule (variant _ Direct))
+      (register "result-split" "split-results" 320 rows (exclude-payload "Err") :rule (variant _ Direct))
+      (register "result-split" "optional-split" 640 rows (exclude-payload "Some") :rule (variant _ Direct))
+      (register "result-split" "saved-split" 384 rows (exclude-payload "Ok"))
+      (register "result-split" "forwarded-options" 480 rows
+        (change "(set view propagated (list/prepend (variant _ Absence operand (variant _ None)) (get view propagated)))"
+          "()"))
+      (register "result-split" "native-split" 1344 rows
+        (change "((:or (Function item types) (Native item types))"
+          "((Native _ _) (list/empty)) ((Function item types)") :rule (variant _ Direct))
+      (register "result-split" "nested-propagation" 256 rows
+        (change "(get (get call view) propagated) next"
+          "(list/take (get (get call view) propagated) 1) next") :rule (variant _ Direct))
+      (register "result-failure" "data-failures" 45 rows
+        (change "(set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated)))"
+          "()"))
+      (register "result-failure" "partial-failures" 15 rows
+        (change "(Some {value (Aggregate {partial false content (Choices (Link {tag tag} (Empty)))})})"
+          "(Some {value (Aggregate {content (Choices (Link {tag tag} (Empty)))})})"))
+      (register "result-failure" "nested-data-fallbacks" 48 rows
+        (change "(unwrap-data bindings scope value operand \"Ok\" stack)"
+          "(unwrap-data bindings scope value operand \"Err\" stack)"))
+      (register "result-failure" "data-fallbacks" 32 rows
+        (change "(set view propagated (list/prepend (variant _ Absence operand reason) (get view propagated)))"
+          "()"))
+      (register "result-failure" "failure-results" 24 rows lose-propagation)
+      (register "result-failure" "generic-results" 60 rows lose-propagation :probe (variant _ Cache))
+      (register "enum-callback" "enum-results" 256 rows drop-success-targets :rule (variant _ Direct))
+      (register "result-mapper" "propagated-results" 256 rows drop-success-targets :rule (variant _ Sequence))
+      (register "enum-callback" "enum-parameters" 512 rows merge-callbacks :rule (variant _ Direct))
+      (register "enum-callback" "captured-enums" 512 rows trap-forwarding :rule (variant _ Direct))
+      (register "enum-callback" "deferred-helpers" 1536 rows
+        (change "(variant _ Some argument)" "(variant _ Some (with argument {op (variant _ Trap)}))")
+        :rule (variant _ Direct))
+      (register "enum-callback" "captured-results" 288 rows trap-forwarding :rule (variant _ Direct))
+      (register "error-exit" "saved-fallbacks" 24 rows trap-reason)
+      (register "error-exit" "raised-errors" 72 rows
+        (change "(array/of-vector early)"
+          "(array/literal body/Arm (new body/Arm fallback (variant _ None) next (variant _ Source)))")
+        :rule (variant _ Sequence))
+      (register "error-exit" "option-fallbacks" 36 rows trap-reason :rule (variant _ Sequence))
+      (register "factory-payload" "payload-results" 288 rows
+        (change "(project scope child (with-unknown (get slot value) partial))"
+          "(project scope child (variant _ Direct (list/empty)))") :rule (variant _ Sequence))
+      (register "factory-payload" "optional-results" 480 rows drop-option-targets :rule (variant _ Sequence))
+      (register "callback-combination" "array-closures" 180 rows
+        (change "(list/append (list/of-array items) pending)" "(list/prepend (array/get items 0) pending)"))
+      (register "callback-combination" "result-composition" 120 rows
+        (change "(row-targets aliases (list/prepend yes (list/prepend no rest)) out)"
+          "(row-targets aliases (list/prepend yes rest) out)"))
+      (register "callback-combination" "result-sequences" 128 rows
+        (change "(new body/Arm wildcard (variant _ None) target (variant _ Sequence))"
+          "(new body/Arm wildcard (variant _ None) target (variant _ Source))") :rule (variant _ Sequence))
+      (register "callback-combination" "result-choices" 336 rows
+        (change "(array/of-vector continuing)"
+          "(array/literal body/Arm (array/get (array/of-vector continuing) 0))") :rule (variant _ Direct))
+      (register "receiver" "result-rows" 640 rows (change "(union items (list/map actual dependency))" "items"))
+      (register "callback-combination" "result-identity" 4 rows
+        (change "(list/map actual dependency)" "actual"))
+      (register "callback-result" "inline-factories" 72 rows (change "(same-targets items other)" "true"))
+      (register "callback-result" "factory-inputs" 48 rows
+        (change "(variant Parent Producers rest args prior stack)"
+          "(variant Parent Producers (list/empty) args prior stack)"))
+      (register "callback-result" "helper-results" 70 rows
+        (change "(invoke search work calls actual indices)" "()"))
+      (register "receiver" "generic-helper-rows" 60 rows skip-invocation)
+      (register "row" "generic-rows" 256 rows (change "(signature/same-types (get saved types) types)" "true"))
+      (register "row" "row-choices" 192 rows (change "(join out part)" "()"))
+      (register "delivery" "relay-choices" 96 rows skip-alternative)
+      (register "delivery" "inline-relays" 60 rows (change "(ref/same saved expr)" "false"))
+      (register "receiver" "relay-rows" 96 rows
+        (change "(invoke search work items actual (index-arguments scope args actual items))"
+          "(match (get target op) ((Local _) ()) (_ (invoke search work items actual (index-arguments scope args actual items))))"))
+      (register "row" "mixed-forward-rows" 256 rows skip-result-input)
+      (register "receiver" "forward-rows" 72 rows skip-invocation)
+      (register "receiver" "receiver-rows" 96 rows
+        (change "(list/find actual (lambda [arg] (= slot (get arg slot))))"
+          "(list/find actual (lambda [arg] (= (- 1 slot) (get arg slot))))"))
+      (register "receiver" "alias-rows" 32 rows
+        (change "(add-callback out (get arg slot) (variant _ Some (permitted-targets bound)))"
+          "(add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))"))
+      (register "row" "slot-rows" 160 rows
+        (change "(variant Target RowInput slot (signature/row-case bound slot))"
+          "(variant Target RowInput 0 (signature/row-case bound slot))"))
+      (register "delivery" "mixed-rows" 96 rows forget-captures)
+      (register "callback-helper" "direct-helper-rows" 128 rows skip-invocation)
+      (register "result-delegation" "fixed-helper-rows" 192 rows
+        (change "(new Callback slot (permitted-targets fixed))"
+          "(new Callback slot (variant _ Direct (single (variant _ Closure))))"))
+      (register "row" "mixed-helper-rows" 768 rows skip-result-input)
+      (register "row" "case-helper-rows" 768 rows skip-result-input)
+      (register "callback-helper" "result-helper-rows" 768 rows
+        (change "(invoke search work (result-input-targets shape tag) (list/empty))"
+          "(if (propagation/error-callback (get shape type)) () (invoke search work (result-input-targets shape tag) (list/empty)))"))
+      (register "callback-helper" "optional-helper-rows" 384 rows drop-option-targets)
+      (register "callback-helper" "aggregate-rows" 96 rows drop-extra-rows :support data)
+      (register "callback-helper" "nullable-data-rows" 144 rows drop-extra-rows :support data)
+      (register "callback-helper" "declared-array-rows" 144 rows drop-extra-rows :support data)
+      (register "callback-helper" "recursive-array-rows" 192 rows drop-extra-rows :support data)
+      (register "callback-helper" "array-rows" 96 rows drop-extra-rows :support data)
+      (register "callback-helper" "numeric-rows" 64 rows drop-extra-rows :support data)
+      (register "callback-helper" "packed-rows" 160 rows drop-extra-rows :support data)
+      (register "delivery" "caught-callbacks" 48 run (change "(direct-payloads (list/of-array args))" "true"))
+      (register "delivery" "caught-records" 160 run
+        (change "(direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work))))"
+          "(direct-payloads rest)"))
+      (register "delivery" "caught-cases" 64 run skip-payloads)
+      (register "delivery" "caught-option-fields" 32 run
+        (change "(direct-payloads (list/prepend value rest))" "(direct-payloads rest)"))
+      (register "delivery" "scalar-throws" 256 run
+        (change "(direct-payloads (array/fold operands rest (lambda [work operand] (list/prepend operand work))))"
+          "(direct-payloads rest)"))
+      (register "delivery" "choice-throws" 128 run
+        (change "(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))"
+          "(direct-payloads (list/prepend yes (list/prepend no rest)))"))
+      (register "delivery" "left-throws" 64 run
+        (change "(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))"
+          "(direct-payloads (list/prepend test (list/prepend no rest)))"))
+      (register "delivery" "right-throws" 64 run
+        (change "(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))"
+          "(direct-payloads (list/prepend test (list/prepend yes rest)))"))
+      (register "delivery" "conditional-throws" 96 run
+        (change "(deliveries bindings scope (list/prepend no (list/prepend yes rest)) sent)"
+          "(deliveries bindings scope (list/prepend yes rest) sent)"))
+      (register "delivery" "interrupted-throws" 12 run
+        (change "(direct-payloads (list/prepend test (list/empty)))" "true"))
+      (register "delivery" "matched-throws" 64 run
+        (change "(deliveries bindings scope (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work))) sent)"
+          "(deliveries bindings scope (list/prepend (get (array/get arms 0) body) rest) sent)"))
+      (register "delivery" "throwing-subjects" 4 run
+        (change "(direct-payloads (list/prepend subject (list/empty)))" "true"))
+      (register "delivery" "throwing-guards" 4 run
+        (change "(direct-payloads (list/prepend guard (list/empty)))" "true"))
+      (register "delivery" "binding-throws" 48 run
+        (change "(array/fold entries (list/prepend result rest) (lambda [work entry] (list/prepend (get entry value) work)))"
+          "(list/prepend result rest)"))
+      (register "delivery" "sequence-throws" 48 run
+        (change "(delivery-steps steps 0 rest)"
+          "(list/prepend (array/get steps (- (array/length steps) 1)) rest)"))
+      (register "delivery" "tagged-throws" 128 run
+        (change "(vector/get sent (- count (+ j 1)))" "(vector/get sent 0)"))
+      (register "delivery" "projected-throws" 64 run
+        (change "((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))"
+          "((Get receiver _ _) (direct-payloads rest))"))
+      (register "delivery" "indexed-throws" 80 run
+        (change "(direct-payloads (list/prepend receiver (list/prepend index rest)))"
+          "(direct-payloads (list/prepend receiver rest))"))
+      (register "delivery" "initialized-throws" 48 run skip-payloads)
+      (register "delivery" "try-aggregates" 96 run
+        (change "(array/init (+ 1 (array/length handlers)) (lambda [i]" "(array/init 1 (lambda [i]"))
+      (register "delivery" "try-results" 140 run
+        (change "(union items (targets bindings scope (get handler body)))" "items"))
+      (register "delivery" "nullable-calls" 104 run
+        (change "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))\n      (return (collect-targets bindings scope value pending))"
+          "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value)) (list/empty)"))
+      (register "delivery" "unused-options" 96 rows drop-option-targets)
+      (register "delivery" "unused-data" 128 rows allow-delay :support data)
+      (register "delivery" "named-inputs" 160 rows allow-delay)
+      (register "delivery" "capture-collisions" 108 run merge-callbacks)
+      (register "delivery" "ignored-inputs" 96 rows allow-delay)
+      (register "delivery" "direct-choices" 96 rows forget-captures)
+      (register "delivery" "helper-choices" 72 rows skip-invocation)
+      (register "delivery" "local-rows" 96 rows
+        (change "(list/any items delayed-helper)"
+          "(if (list/any items delayed-helper) (return (add-callback out (get arg slot) (variant _ Some (variant _ Direct (single (variant _ Closure)))))) false)"))
+      (register "row" "lambda-rows" 72 rows merge-callbacks)
+      (register "row" "helper-rows" 198 rows
+        (change "(targets bindings scope value))\n        (try/result (proof-inputs"
+          "(if (> (array/length slots) 0) (list/empty) (targets bindings scope value)))\n        (try/result (proof-inputs"))
+      (register "row" "open-rows" 256 rows
+        (change "(array/all (get result imports) (lambda [decl] (permits allowed decl)))"
+          "(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))"))
+      (register "row" "substitutions" 64 rows drop-extra-rows)
+      (register "result-producer" "optional-case-producers" 360 run
+        (change "(function/callback-arms inner)" "(propagation/callback-result inner)"))
+      (register "result-producer" "paired-producers" 192 run
+        (change "(new Contract \"Ok\" ok) (new Contract \"Err\" err)" "(new Contract \"Ok\" ok)"))
+      (register "result-producer" "result-producers" 128 run
+        (change "(errors (if (text/= tag \"Err\")" "(errors (if false") :support factory)
+      (register "producer" "optional-producers" 432 run skip-verification)
+      (register "producer" "native-producers" 288 run skip-verification)
+      (register "producer" "producers" 288 run skip-verification)
+      (register "storage" "constructor-aliases" 192 run
+        (change "(vector/push pending (argument-proof (get arg value) param))"
+          "(match (get (get param token) value) ((Symbol \"alias\") ()) (_ (vector/push pending (argument-proof (get arg value) param))))")
+        :rule (variant _ Alias))
+      (register "result-storage" "result-payloads" 192 run skip-payload-proof :rule (variant _ Payload)
+        :library "store")
+      (register "storage" "payload-bounds" 448 run skip-payload-proof :rule (variant _ Payload))
+      (register "result-storage" "paired-storage" 80 run skip-field-proof :rule (variant _ Storage)
+        :library "store")
+      (register "result-storage" "optional-result-storage" 80 run
+        (change "(optional-result-targets shape name)" "(list/empty)") :rule (variant _ Storage)
+        :library "store")
+      (register "result-storage" "result-writes" 144 run skip-field-proof :rule (variant _ Field)
+        :library "store")
+      (register "storage" "field-writes" 336 run skip-field-proof :rule (variant _ Field))
+      (register "storage" "optional-fields" 576 run skip-input-proof :rule (variant _ Field))
+      (register "pattern" "storage-setup" 210 run
+        (change "(variant _ Visit (get arm body) ordinary\n          (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))"
+          "(variant _ Visit (get arm body) ordinary stack)" :file "demand"))
+      (register "result-storage" "result-fields" 288 run skip-input-proof :rule (variant _ Field)
+        :library "store")
+      (register "storage" "field-bounds" 288 run skip-input-proof :rule (variant _ Field))
+      (register "imported-bound" "result-bounds" 144 run skip-argument-proof :rule (variant _ Argument)
+        :library "task")
+      (register "imported-bound" "nested-bounds" 120 run skip-argument-proof :rule (variant _ Argument)
+        :library "guard")
+      (register "wrapped-bound" "nullable-bounds" 192 run skip-argument-proof :rule (variant _ Nullable))
+      (register "wrapped-bound" "optional-bounds" 576 run
+        (change "(vector/push pending (argument-proof (get arg value) param))"
+          "(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))")
+        :rule (variant _ Argument))
+      (register "row" "native" 144 run
+        (change "((:or (Function item types) (Native item types))"
+          "((Native _ _) (single (variant _ Closure)))\n    ((Function item types)"))
+      (register "row" "permissions" 108 run
+        (change "(if (permits imports item) (variant _ Ok ())"
+          "(if (or (> (array/length imports) 0) (permits imports item)) (variant _ Ok ())"))
+      (register "delivery" "eager" 144 run skip-alternative)
+      (register "delivery" "selection" 144 run skip-alternative)
+      (register "contract" "higher" 48 run
+        (change "(vector/push pending (argument-proof (get arg value) param))"
+          "(match (get (get param token) value) ((Symbol \"k\") ()) (_ (vector/push pending (argument-proof (get arg value) param))))"))
+      (register "contract" "aliases" 64 run
+        (change "((Some param) (vector/push pending (argument-proof"
+          "((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof"))
+      (register "contract" "contracts" 48 run skip-argument-proof)
+      (register "factory" "record-exits" 180 run
+        (change "(variant body/Op If condition yes (continue-arm parent i no rest))"
+          "(variant body/Op If condition rest (continue-arm parent i no rest))"))
+      (register "factory" "callback-exits" 192 run
+        (change "(guarded-result parent (- i 1) i step)" "(guarded-result parent (- i 1) i tail)"))
+      (register "factory" "returns" 49 run
+        (change "((:or (Get _ _ _) (Primitive \"array/get\" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))"
+          "((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive \"array/get\" (:array _ _)) (TryResult _ _ _) (TryOption _ _ _))"))
+      (register "field-result" "inferred-fields" 256 rows merge-fields)
+      (register "field-result" "delayed-fields" 64 run omit-case-grant)
+      (register "field-result" "result-field-cases" 960 run omit-case-grant)
+      (register "field-result" "result-field-paths" 240 run drop-field-paths)
+      (register "projection" "paths" 128 run
+        (change "(same-field (get x field) (get y field))"
+          "(match (get x value) ((Aggregate _) true) (_ (same-field (get x field) (get y field))))"))
+      (register "projection" "projections" 256 run
+        (change "(and (same-field (get x field) (get y field))\n          (same-known (get x value) (get y value) seen))"
+          "(same-field (get x field) (get y field))"))
+      (register "record-call" "partial" 17 collision
+        (change "(bool/= (get left partial) (get right partial))" "true")
+        :fixture "tests/fixtures/partial-collision.dx")
+      (register "callback-result" "whole" 128 run
+        (change "(merge-known prior value seen)"
+          "(match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen)))"))
+      (register "callback-result" "tags" 192 run drop-field-paths)
+      (register "callback-result" "arms" 256 run
+        (change "(array/map selected (lambda [arm] (get arm body)))"
+          "(array/literal _ (get (array/get selected 0) body))"))
+      (register "callback-result" "branches" 256 run (change "(union first second)" "first"))
+      (register "record-call" "payloads" 130 collision (change "(same-case item other)" "true")
+        :fixture "tests/fixtures/case-collision.dx")
+      (register "record-call" "alternatives" 129 run
+        (change "(iter/range 0 (array/length choices))" "(iter/range 0 1)")
+        :fixture "tests/fixtures/alternative-target.dx")
+      (register "record-call" "patterns" 128 run
+        (change "(same-field (get entry field) (get member field))"
+          "(! (same-field (get entry field) (get member field)))"))
+      (register "factory" "wrappers" 72 run (change "(same-callbacks (get entry args) args)" "true"))
+      (register "factory" "factories" 48 run (change "(! (array/get early 0))" "true"))
+      (register "contract" "indexed-grants" 48 run
+        (change "(new Run (- i 1) unknown)" "(new Run (- i 1) (single target))"))
+      (register "projection" "indexed-inputs" 128 run
+        (change "(array/lower-bound-by items (if (< i 0) 2147483647 i)"
+          "(array/lower-bound-by items (+ i 1)"))
+      (register "index" "index-aliases" 144 run
+        (change "(bind-index scope token i)" "(bind-index scope token 0)"))
+      (register "index" "helper-indices" 144 run (change "(same-indices (get known indices) indices)" "true"))
+      (register "index" "index-choices" 192 run skip-alternative)
+      (register "index" "lambda-indices" 144 run (change "(same-indices indices (get entry indices))" "true"))
+      (register "index" "safe-lookup" 288 run (change "(same-indices (get entry indices) indices)" "true"))
+      (register "index" "repeated-callbacks" 156 run
+        (change "(new Run last (element-targets bindings scope item))" "(new Run last (list/empty))"))
+      (register "index" "immutable-callbacks" 432 run
+        (change "(array/fold items ((list/empty Target)) (lambda [all run] (union all (get run targets))))"
+          "(get (array/get items 0) targets)"))
+      (register "projection" "fields" 144 run merge-fields)
+      (register "record-call" "computed-receivers" 72 run
+        (change "(do (vector/push out field) (row-targets aliases rest out))"
+          "(row-targets aliases rest out)"))
+      (register "record-call" "mutable" 80 run ignore-mutable)
+      (register "record-call" "nested" 128 run (change "(ref/same left right)" "true"))
+      (register "record-call" "records" 128 run (change "(same-field (get x field) (get y field))" "true"))
+      (register "callback-helper" "event-rows" 360 rows drop-extra-rows)
+      (register "task-pattern" "alternative-enum-arms" 320 rows
+        (change "(vector/push out choice)" "(vector/push out (array/get choices 0))"))
+      (register "pattern" "arm-prefixes" 240 rows
+        (change "(_ (apply visit i arm)))" "(_ (return (apply visit i arm))))"))
+      (register "pattern" "split-arms" 144 rows
+        (change "(array/set live i true)" "(if (ends-branch (get arm body)) () (array/set live i true))"))
+      (register "pattern" "covered-cases" 384 rows
+        (change "(list/fold (list/reverse cases) empty" "(list/fold (list/tail (list/reverse cases)) empty"))
+      (register "pattern" "remaining-cases" 320 rows
+        (change "(variant _ Choices subset)" "(variant _ Choices (list/take subset 1))"))
+      (register "pattern" "catch-all-guards" 256 rows (change "(array/set live resume true)" "()"))
+      (register "pattern" "rejected-guards" 320 rows
+        (change "((Some {op (Bool false)}) (variant _ Some false))"
+          "((Some condition) :when (! (option/value-or (constant-boolean condition) true)) (variant _ Some false))"))
+      (register "pattern" "setup-guards" 352 rows
+        (change "(option/value-or (constant-boolean condition) false)"
+          "(option/value-or (constant-boolean condition) true)"))
+      (register "pattern" "conditional-targets" 1280 rows
+        (change "(collect-targets bindings scope (if flag yes no) pending)"
+          "(collect-targets bindings scope (if flag no yes) pending)"))
+      (register "pattern" "conditional-calls" 320 rows
+        (change "(need test (variant _ Visit (if flag yes no) ordinary rest))"
+          "(need test (variant _ Visit (if flag no yes) ordinary rest))" :file "demand"))
+      (register "pattern" "loop-conditions" 160 rows (change "(fold/never-enters test)" "true" :file "demand"))
+      (register "pattern" "operand-guards" 320 rows
+        (change "((Dynamic) (and command" "((Dynamic) (or (! command)" :file "fold"))
+      (register "pattern" "logical-guards" 256 rows
+        (change "(bool/!= flag both)\n          (boolean-value flag inverted prior)"
+          "(bool/!= flag both)\n          (boolean-value both inverted prior)" :file "body"))
+      (register "pattern" "negated-guards" 256 rows
+        (change "((AfterSetup value) :when (no-early-exit body) (variant _ Some value))"
+          "((AfterSetup value) :when (no-early-exit body) (variant _ Some (! value)))"))
+      (register "pattern" "unknown-guards" 96 rows
+        (change "((Some {op (Bool false)}) (variant _ Some false))" "((Some _) (variant _ Some false))"))
+      (register "task-pattern" "literal-guards" 326 rows
+        (change "((Some {op (Bool false)}) (variant _ Some false))"
+          "((Some {op (Bool false)}) (variant _ Some true))"))
+      (register "task-pattern" "record-arms" 320 rows
+        (change "(match (nested-case (get field value) part)" "(match (variant (option/T bool/T) Some true)"))
+      (register "task-pattern" "aliased-enum-arms" 320 rows
+        (change "((Alias child _) (nested-case value child))" "((Alias _ _) (variant _ Some true))"))
+      (register "task-pattern" "dispatched-enum-arms" 80 rows merge-callbacks)
+      (register "task-pattern" "delayed-enum-arms" 160 rows trap-forwarding)
+      (register "pattern" "ordered-alternatives" 270 rows
+        (change "(match-choices source choices (+ i 1) true kept)" "(variant _ Some true)"))
+      (register "pattern" "partial-patterns" 144 rows
+        (change "((None) (if certain (variant _ Some true) (variant _ None)))"
+          "((None) (variant _ Some true))"))
+      (register "pattern" "nested-cases" 256 rows
+        (change "((Some true) (match cases ((Link _ (Empty)) (variant _ Some true)) (_ (variant _ None))))"
+          "((Some true) (variant _ Some true))"))
+      (register "task-pattern" "nested-enum-arms" 80 rows
+        (change "(match (nested-case (get entry value) part)" "(match (variant (option/T bool/T) Some true)"))
+      (register "row" "nested-fallback-rows" 160 rows
+        (change "((Some false) ())\n          ((Some true) (return (apply visit i arm)))"
+          "((Some _) (return (apply visit i arm)))"))
+      (register "row" "delayed-result-rows" 320 rows
+        (change "(optional-result-targets shape tag)" "(list/empty)"))
+      (register "row" "omitted-result-rows" 160 rows
+        (change "(supplied-option bindings scope value \"Some\" (array/literal _ child) stack)"
+          "(supplied-option bindings scope value \"None\" (array/literal _) stack)"))
+      (register "row" "nested-options" 72 rows drop-option-targets :library "nested-hook")
+      (register "option-callback" "nullable-rows" 84 rows
+        (change "(Present inner) :when (optional-callback (get part type)) (project scope inner source)"
+          "(Present inner) :when (optional-callback (get part type)) (project scope inner (variant _ Direct (list/empty)))"))
+      (register "option-callback" "optional-rows" 252 rows drop-option-targets)
+      (register "option-callback" "optional" 144 rows drop-option-targets)
+      (register "recursion" "forwarding" 2048 check
+        (change "(and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))"
+          "(same-known (get x value) (get y value) seen)"))
+      (register "recursion" "callbacks" 784 check (change "(same-callbacks (get known callbacks) args)" "true")
+        :probe (variant _ Report))
+      (register "recursion" "methods" 786 check
+        (change "(signature/same-types (get (get known origin) types) (get origin types))" "true"))
+      (register "bound" "derived" 112 check (change "(same-method (get known derived) derived)" "true"))
+      (register "bound" "choices" 324 check skip-alternative)
+      (register "bound" "matches" 108 check
+        (change "(union items (targets bindings scope (get arm body)))"
+          "(match (get arm guard) ((Some _) items) (_ (union items (targets bindings scope (get arm body)))))"))
+      (register "grant" "allowances" 64 check (change "(permits (get prior imports) item)" "true"))
+      (register "result-delegation" "mixed-result-inputs" 960 rows skip-argument-proof)
+      (register "result-delegation" "independent-results" 160 rows
+        (change "(result-targets grant args)"
+          "(if (text/= name \"Err\") (variant Known Direct (list/empty)) (result-targets grant args))"))
+      (register "result-delegation" "optional-delegation" 320 rows
+        (change "(result-targets grant args)"
+          "(if (function/option-result type) (variant Known Direct (list/empty)) (result-targets grant args))"))
+      (register "result-delegation" "delegated-results" 80 rows
+        (change "(result-targets grant args)" "(variant Known Direct (list/empty))"))
+      (register "row" "case-calls" 672 rows ignore-tag)
+      (register "row" "returned-cases" 56 rows
+        (change "(result-input-targets shape (get (get dep binding) tag))" "(list/empty)"))
+      (register "row" "distinct-rows" 56 rows ignore-tag)
+      (register "result-delegation" "paired-rows" 576 rows
+        (change "(union (case-targets value \"Ok\") (case-targets value \"Err\"))"
+          "(case-targets value \"Err\")"))
+      (register "row" "named-result-rows" 384 rows
+        (change "(result-input-targets shape (get (get dep binding) tag))"
+          "(if (propagation/error-callback (get shape type)) (list/empty) (result-input-targets shape (get (get dep binding) tag)))"))
+      (register "row" "named-rows" 72 rows merge-delegates)
+      (register "grant" "delegation" 144 check merge-delegates)
+      (register "bound" "defaults" 36 check
+        (change "(body/default-record (get item decl) receiver fields)"
+          "(body/default-record (get item decl) receiver (array/literal declaration/Field))")))))
+
+; Returns the canonical selection order and every mutation site, including on focused runs.
+(fn table [] Table
+  (new Table (all)
+    (change "(record-finding report work kind (array/literal _ module field))" "()")
+    (change "(i32/^ mixed (i32/>>> mixed 16))" "0")
+    (change "(signature/same-types (get view types) types)" "true")
+    (change "(discharged index cache search work resolve)" "false")))
+
+; Resolves selectors once in table order and reports unknown names in argument order.
+(fn select [(table Table) (names (array/T text/T))] (result/T (array/T i32/T) text/T)
+  (let/* [
+    (models (get table models))
+    (indices (array/init (array/length models) (lambda [i] i)))
+    (_ (if (= (array/length names) 0) (return (variant _ Ok indices)) ()))
+    (remaining ((set/create text/T)))
+    (_ (array/for-each names (lambda [name] (do (set/insert remaining name) ()))))
+    (chosen (array/filter indices (lambda [i] (set/remove remaining (get (array/get models i) name)))))]
+    (if (= (set/size remaining) 0) (variant _ Ok chosen)
+      (let unknown (array/filter names (lambda [name] (set/remove remaining name)))
+        (variant _ Err (text/format "Unknown effect model " (text/join unknown ", ") ". Expected --model "
+          (text/join (array/map models (lambda [item] (get item name))) "|")))))))

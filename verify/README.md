@@ -85,7 +85,7 @@ The [library tests](../compiler/library.test.dx) also compare dependency reports
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
 The selected command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
-Rebuilding several generators in one run also requires batch support for `module-inputs`.
+Loading a missing writer or generator also requires streaming support for `module-inputs`.
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../README.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
 With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
@@ -94,10 +94,15 @@ It checks and replays the original programs through a standalone command.
 Choose one of `--adapter` and `--compiler` per run.
 
 Every effect model generates its programs and predictions in dX.
+The [model table](model.dx) registers each generator with its predicted case count, execution mode, diagnostic rule and compiler edit.
+The selector follows the generator's exported name, so `generic-results` becomes `genericResults`.
 The host loads the selected generators before checking any program and reuses their output for mutations.
 
 Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
-Each selected model runs once and unknown names fail before compilation.
+The verifier loads the table from the [writer](writer.dx) and rejects unknown names before loading any generator.
+Repeated selectors run once in table order.
+The verifier reports unknown names once in the order they appeared on the command line.
+Even focused runs check that every registered mutation still matches one site in the compiler.
 Independent models run concurrently with up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
 Parallel workers can print mutation witnesses in a different order.
@@ -131,7 +136,9 @@ Each model has an independent compiler instance and supplies only the current en
 A second instance emits the first incorrectly accepted program and the verifier executes the resulting Wasm to confirm the forbidden call.
 
 The summary counts checked programs, compiled modules and executions separately.
-Register models without runtime predictions in `checkOnly`.
+Use `check` for models without runtime predictions and `run` for ordinary replay.
+Use `rows` to compare replay with row substitution disabled and `collision` to force equal shape keys.
+Run `./dx test verify/model.test.dx` to check selector uniqueness, edit targets and additional mutation probes.
 The verifier checks this selection against the presence of an expected call count or explicit runs in every program.
 Each replay model must run every generated program on at least one input.
 
@@ -460,8 +467,10 @@ Compare each model’s ordered sources, predictions and mutation witnesses again
 If a mutation can both accept a forbidden call and reject a safe one, order the missed call first.
 Check that the mutated program executes the forbidden import.
 The verifier loads only the selected generators and shares the same cases across the original and mutated compilers.
-The [tool loader](../tools/standalone.mjs) checks the writer and each selected generator against the current compiler and source files.
-It compiles the missing or changed modules together in one Wasmtime process and caches their outputs independently.
+The [tool loader](../tools/standalone-session.mjs) checks the writer and each selected generator against the current compiler and source files.
+The first miss starts one Wasmtime process for the remaining misses, so the writer can select generators without starting another compiler.
+Each output has an independent cache entry.
+An unselected generator can contain a syntax error without affecting the run.
 Each dX generator passes a `json/T` value to a single [writer](writer.dx) through a typed WasmGC reference.
 The writer serializes the cases once before the verifier starts any compiler session.
 For a selected model that uses a fixture, the verifier reads the file once and passes its sealed text through the same writer to the generator.

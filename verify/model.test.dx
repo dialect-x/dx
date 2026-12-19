@@ -1,0 +1,69 @@
+(import model)
+(import std/array)
+(import std/set)
+(import std/text)
+
+(test "selectors and generator exports identify one nonempty model"
+  (let/* [
+    (names ((set/create text/T)))
+    (entries ((set/create text/T)))]
+    (array/all (get (model/table) models) (lambda [item]
+      (and
+        (> (get item count) 0)
+        (! (text/= (get item name) ""))
+        (! (text/contains (get item name) "-"))
+        (set/insert names (get item name))
+        (set/insert entries (text/format (get item module) "/" (get item entry))))))))
+
+(test "model selection keeps declaration order and ignores repeated selectors"
+  (let/* [
+    (table (model/table))
+    (items (get table models))
+    (first (get (array/get items 0) name))
+    (last-index (- (array/length items) 1))
+    (last (get (array/get items last-index) name))]
+    (and
+      (match (model/select table (array/literal text/T))
+        ((Ok all) (= (array/length all) (array/length items)))
+        (_ false))
+      (match (model/select table (array/literal _ last first first last))
+        ((Ok (:array 0 i)) (= i last-index))
+        (_ false)))))
+
+(test "a focused check reports unknown model names once in argument order"
+  (let/* [
+    (table (model/table))
+    (first (get (array/get (get table models) 0) name))
+    (small (with table {models (array/literal _ (array/get (get table models) 0))}))]
+    (match (model/select small (array/literal _ "z?" first "" "a?" "z?"))
+      ((Err message) (text/= message (text/format "Unknown effect model z?, , a?. Expected --model " first)))
+      (_ false))))
+
+(fn/private changes [(edit model/Edit)] bool/T
+  (and
+    (! (text/= (get edit before) ""))
+    (! (text/= (get edit before) (get edit after)))))
+
+(test "every edit changes its target and collision probes share the effect checker"
+  (let table (model/table)
+    (and
+      (array/all (array/literal model/Edit
+        (get table reporting) (get table shapeKey) (get table specialization) (get table rows)) (lambda [edit]
+          (and (changes edit) (text/= (get edit file) "compiler/effect.dx"))))
+      (array/all (get table models) (lambda [item]
+        (and (changes (get item edit))
+          (match (get item mode)
+            ((Collision) (text/= (get (get item edit) file) (get (get table shapeKey) file)))
+            (_ true))))))))
+
+(test "report and cache mutations have distinct witnesses with the expected replay modes"
+  (let probes (array/filter (get (model/table) models) (lambda [item]
+    (match (get item probe) ((None) false) (_ true))))
+    (and
+      (= (array/length probes) 2)
+      (array/any probes (lambda [item]
+        (and (text/= (get item name) "callbacks")
+          (match item ({probe (Report) mode (Check)} true) (_ false)))))
+      (array/any probes (lambda [item]
+        (and (text/= (get item name) "genericResults")
+          (match item ({probe (Cache) mode (Rows)} true) (_ false))))))))

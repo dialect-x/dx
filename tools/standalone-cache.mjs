@@ -66,28 +66,39 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   function accept(report) {
     // An older seed can check the file without supplying a reusable snapshot.
     if (query === 'check' && report === undefined) return
-    const {inputs, wasm} = JSON.parse(report)
+    const {inputs, wasm, diagnostic} = JSON.parse(report)
+    if (diagnostic !== undefined) throw new Error(diagnostic)
     const bytes = query === 'check' ? Buffer.alloc(0) : Buffer.from(wasm, 'base64')
     publish(base + slots[0], encodeArtifact({key, inputs}, bytes))
     return {bytes, inputs, compilerHash}
   }
   if (!compile) return {accept}
-  return withCompiler(compiler, binary, seed => accept(compile(seed)))
+  const {seed, close, fail} = stageCompiler(compiler, binary)
+  try {
+    return accept(compile(seed))
+  } catch (error) {
+    fail(error)
+  } finally {
+    close()
+  }
 }
 
 /** Stages the exact compiler bytes used to identify one or more cache misses. */
-export function withCompiler(compiler, binary, run) {
+export function stageCompiler(compiler, binary) {
   const work = mkdtempSync(join(tmpdir(), 'dx seed-'))
   const seed = join(work, 'compiler.wasm')
-  try {
-    writeFileSync(seed, binary, {flag: 'wx'})
-    return run(seed)
-  } catch (error) {
+  const close = () => rmSync(work, {recursive: true, force: true})
+  function fail(error) {
     // Wasmtime can name the staged file when the selected compiler itself is invalid.
     if (error.message?.includes(seed)) error.message = error.message.replaceAll(seed, () => resolve(compiler))
     throw error
-  } finally {
-    rmSync(work, {recursive: true, force: true})
+  }
+  try {
+    writeFileSync(seed, binary, {flag: 'wx'})
+    return {seed, close, fail}
+  } catch (error) {
+    close()
+    fail(error)
   }
 }
 
