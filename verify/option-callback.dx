@@ -1,0 +1,142 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+; Predicts the result and import counts for one input.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Describes the effects of selecting and consuming an optional callback.
+(struct Reports [(consume text/T) (choose text/T)] :derive [json/Encode])
+
+; Pairs a caller bound with a runnable program and the expected observations.
+; A missing report skips the root query and an empty report requires a pure root.
+(struct Case [(text text/T) (expected bool/T) (replay text/T) (unbounded text/T)
+  (runs (array/T Run)) (input i32/T :default 0) (diagnostics (array/T text/T))
+  (queries (array/T (array/T text/T)) :default (array/literal _))
+  (sameAsPrevious bool/T :default false) (report (option/T text/T) :default (variant _ None))
+  (reports (option/T Reports) :default (variant _ None))] :derive [json/Encode])
+
+; Encodes the selected cases before checking any compiler mutation.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(fn/private target [(i i32/T) (native bool/T)] text/T
+  (let name (if (= i 2) "read" "local")
+    (if native (text/format "(ref/func " name ")") name)))
+
+(fn/private argument [(nullable bool/T) (kind text/T) (mode i32/T) (hook i32/T)] text/T
+  (if (= hook 0)
+    (if (!= mode 0) ""
+      (if nullable (text/format " :hook (ref/null (" kind " i32/T))") " :hook (variant o/T None)"))
+    (let value (target hook (text/= kind "FnRef"))
+      (text/format " :hook " (if nullable (text/format "(ref/nullable " value ")")
+        (if (= mode 1) value (text/format "(variant o/T Some " value ")")))))))
+
+(fn/private result [(input i32/T) (calls i32/T) (ticks i32/T :default 0)] Run
+  (new Run input calls ticks (+ (* calls 7) (* ticks 11))))
+
+(fn/private denied [(rejected bool/T) (bound text/T) (route text/T)] (array/T text/T)
+  (if rejected (array/literal _ (text/format "cannot verify" bound ": root -> " route "read -> env.read"))
+    (array/literal _)))
+
+; Each group has three equivalent direct calls, two invocations and two discarded closures.
+(fn/private wrapped [(i i32/T) (nullable bool/T)] Case
+  (let/* [
+    (group (i32// i 7))
+    (phase (i32/% i 7))
+    (hook (i32/% group 3))
+    (first (if (= (i32/% (i32// group 3) 2) 1) 2 1))
+    (mode (if nullable 0 (i32/% (i32// group 6) 3)))
+    (kind (if (>= group (if nullable 6 18)) "FnRef" "->"))
+    (wrapper (if nullable "Nullable" "o/T"))
+    (immediate (< phase 3))
+    (discard (>= phase 5))
+    (inferred (= phase 2))
+    (named (or (= phase 1) (= phase 4) (= phase 6)))
+    (row (if named " :effects [(row E)]" ""))
+    (permissions (if named "(row E)" "(call first) (call hook)"))
+    (output (if immediate
+      (if inferred "i32/T" (text/format "i32/T :effects [tick " permissions "]"))
+      (text/format "(-> i32/T :effects [" permissions "]) :effects []")))
+    (body (text/format "(+ (first) (match hook (" (if nullable "(non-null g)" "(Some g)")
+      " (apply g)) (" (if nullable "null" "(None)") " " (if immediate "(tick)" "0") ")))"))
+    (marker (match mode (0 "") (1 " :optional") (_ " :default (variant _ None)")))
+    (call (text/format "(helper " (target first false) (argument nullable kind mode hook) ")"))
+    (entry (if immediate call (if discard (text/format "(do " call " 0)") (text/format "(apply " call ")"))))
+    (replay (text/format "(import std/option :as o)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [] i32/T 0)\n(fn helper [(first (-> i32/T" row ")) (hook (" wrapper " (" kind " i32/T" row
+      "))" marker ")] " output "\n  " (if immediate body (text/format "(lambda [] " body ")")) ")\n"
+      "(fn root [] i32/T " entry ")"))
+    (bound (if immediate " :effects [tick]" " :effects []"))
+    (source (text/replace replay "root [] i32/T" (text/format "root [] i32/T" bound)))
+    (calls (if discard 0 (+ (if (= first 2) 1 0) (if (= hook 2) 1 0))))
+    (expected (> calls 0))
+    (ticks (if (and immediate (= hook 0)) 1 0))
+    (queries (if inferred
+      (array/literal _ (array/literal _ "5 5" (text/format "(-> (-> i32/T :effects [(row 0)]) ("
+        wrapper " (" kind " i32/T :effects [(row 1)])) i32/T :effects [tick (row 0) (row 1)])")))
+      (array/literal (array/T text/T))))
+    (report (if immediate (variant (option/T text/T) None)
+      (variant _ Some (if expected "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))" "(effects)"))))]
+    (new Case {text source :expected :replay unbounded replay :queries :report
+      sameAsPrevious (or named inferred) runs (array/literal _ (result 0 calls ticks))
+      diagnostics (denied expected bound (if immediate "helper -> " ""))})))
+
+; Compares explicit, optional and defaulted option arguments under the same callback row.
+(fn optional-rows [] (array/T Case)
+  (array/init 252 (lambda [i] (wrapped i false))))
+
+; Compares nullable native references and closures under shared and independent rows.
+(fn nullable-rows [] (array/T Case)
+  (array/init 84 (lambda [i] (wrapped i true))))
+
+(fn/private supplied [(name text/T) (i i32/T) (native bool/T) (explicit bool/T)] text/T
+  (let value (target i native)
+    (if explicit (text/format " :" name " (variant Hook " (if (= i 0) "None" (text/format "Some " value)) ")")
+      (if (= i 0) "" (text/format " :" name " " value)))))
+
+(fn/private choose [(i i32/T)] Case
+  (let/* [
+    (declared (< i 72))
+    (native (>= (i32/% i 72) 36))
+    (left (i32/% (i32// i 12) 3))
+    (right (i32/% (i32// i 4) 3))
+    (explicit (>= (i32/% i 4) 2))
+    (invoke (= (i32/% i 2) 1))
+    (kind (if native "FnRef" "->"))
+    (presence (if explicit "" " :optional"))
+    (source (text/format "(import std/option)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias Hook (option/T (" kind " i32/T)))\n(fn local [] i32/T 0)\n"
+      "(fn consume [(hook Hook)] i32/T" (if declared " :effects [(call hook)]" "") "\n"
+      "  (match hook ((Some f) " (if invoke (if native "(apply f)" "(f)") "0") ") ((None) 0)))\n"
+      "(fn choose [(n i32/T) (a Hook" presence ") (b Hook" presence ")] i32/T"
+      (if declared " :effects [(call a) (call b)]" "") "\n"
+      "  (let selected (if (= n 0) a b) (consume selected)))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n  (choose n" (supplied "b" right native explicit)
+      (supplied "a" left native explicit) "))"))
+    (replay (text/replace source " :effects []" ""))
+    (input (if (= left 2) 0 (if (= right 2) 1 -1)))
+    (expected (and invoke (>= input 0)))
+    (run (lambda [(flag i32/T) (selected i32/T)]
+      (result flag (if (and invoke (= selected 2)) 1 0))))
+    (report (if expected
+      "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"choose\" \"consume\" \"read\")))" "(effects)"))
+    (reports (if invoke
+      (new Reports "(effects\n  (callback \"hook\" (path \"consume\")))"
+        (text/format "(effects\n  (callback \"a\" (path \"choose\" \"consume\"))"
+          "\n  (callback \"b\" (path \"choose\" \"consume\")))"))
+      (new Reports "(effects)" "(effects)")))
+    (marked (lambda [(slot i32/T)] (text/format "(option/T (" kind " i32/T :effects [(row " slot ")]))")))
+    (queries (if (and (! declared) invoke)
+      (array/literal _ (array/literal _ "5 5" (text/format "(-> " (marked 0) " i32/T :effects [(row 0)])"))
+        (array/literal _ "7 5" (text/format "(-> i32/T " (marked 1) " " (marked 2)
+          " i32/T :effects [(row 1) (row 2)])")))
+      (array/literal (array/T text/T))))]
+    (new Case {text source :expected :input :replay unbounded replay :queries
+      report (variant _ Some report) reports (variant _ Some reports)
+      runs (array/literal _ (run 0 left) (run 1 right))
+      diagnostics (denied expected " :effects []" "choose -> consume -> ")})))
+
+; Selects one of two optional arguments supplied in reverse order and checks both branches.
+(fn optional [] (array/T Case) (array/init 144 choose))

@@ -424,7 +424,7 @@ These 670 programs distinguish 280 forbidden reads from 188 local calls and 202 
 The same module generates `armPrefixes`, `splitArms`, `coveredCases` and `remainingCases` for 1,088 programs where a helper selects the callback.
 Only the 256 programs that call it immediately inside `pick` include the helper in the expected diagnostic path.
 The verifier checks that every dX selector emits distinct source texts before it asks the compiler to check any program.
-Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx verify/pattern.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/option-callback.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx verify/pattern.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 Before replacing a shared generator, find every model that calls it, including models defined later in the file.
 Compare each model’s ordered sources, predictions and mutation witnesses against the original with `--jobs 1`.
 The verifier loads only the selected generators and shares the same cases across the original and mutated compilers.
@@ -966,13 +966,13 @@ Count setup calls separately when the argument itself calls the host.
 The mutation chooses a mismatching arm and must expose a forbidden fallback call.
 
 Run `node verify/effect.mjs --model nullableRows --mutate` for 84 programs.
-Pair a required closure with a nullable closure or native callback.
+The [callback generator](option-callback.dx) pairs a required closure with a nullable closure or native callback.
 Compare shared rows, explicit dependencies and inferred rows with and without substitution.
 Check immediate calls, returned callbacks and discarded closures.
 The mutation drops a non-null pattern binding and must let an undeclared read execute.
 
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
-Compare a shared row with two explicit callback permissions in 108 pairs.
+The [callback generator](option-callback.dx) compares a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.
 Pair a required closure with an ordinary or native callback inside a standard option.
 Vary explicit options, omitted arguments and absent defaults.
@@ -980,7 +980,7 @@ Count reads and fallback calls when invoking immediately, invoking a returned cl
 Check that both contracts emit identical Wasm.
 
 Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
-Each case uses both ordinary functions and native function references, with and without explicit callback declarations on both helpers.
+The [generator](option-callback.dx) covers ordinary functions and native function references, with and without explicit callback declarations on both helpers.
 The verifier checks the exact reports for each helper as well as the root.
 An unused callback allowance must leave the report empty.
 Each slot holds no callback, a local function or the host import.

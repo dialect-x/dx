@@ -1,0 +1,67 @@
+(import option-callback :as sample)
+(import std/array)
+(import std/bool)
+(import std/set)
+(import std/text)
+
+(fn/private coverage [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (pairs i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
+      (= (array/length (array/filter cases (lambda [c] (get c sameAsPrevious)))) pairs)
+      (array/all cases (lambda [c]
+        (and
+          (set/insert seen (get c text))
+          (text/= (get c replay) (get c unbounded))
+          (bool/= (get c expected) (= (array/length (get c diagnostics)) 1))
+          (bool/= (get c expected) (array/any (get c runs) (lambda [r] (> (get r calls) 0))))
+          (or (! (get c expected))
+            (array/any (get c runs) (lambda [r] (and (= (get r input) (get c input)) (> (get r calls) 0)))))))))))
+
+(test "optional hooks compare three spellings and separate a permitted tick from a denied read"
+  (let cases (sample/optional-rows)
+    (and
+      (coverage cases 252 120 144)
+      (match (array/get cases 0)
+        ({expected false report (None) runs (:array {calls 0 ticks 1 result 11})} true)
+        (_ false))
+      (match (array/get cases 37)
+        ({queries (:array (:array "5 5" type)) runs (:array {calls 2 ticks 0 result 14})
+          diagnostics (:array "cannot verify :effects [tick]: root -> helper -> read -> env.read")}
+          (text/ends-with type "i32/T :effects [tick (row 0) (row 1)])"))
+        (_ false))
+      (text/ends-with (get (array/get cases 42) replay) "(helper local))")
+      (match (array/get cases 251)
+        ({report (Some "(effects)") runs (:array {calls 0 ticks 0 result 0})} true)
+        (_ false)))))
+
+(test "a nullable hook can be null or invoke a second native reference through a returned closure"
+  (let cases (sample/nullable-rows)
+    (and
+      (coverage cases 84 40 48)
+      (text/contains (get (array/get cases 0) text) "(ref/null (-> i32/T))")
+      (text/contains (get (array/get cases 42) text) "(ref/null (FnRef i32/T))")
+      (match (array/get cases 81)
+        ({text code diagnostics (:array "cannot verify :effects []: root -> read -> env.read")
+          runs (:array {calls 2 result 14})}
+          (text/contains code "(ref/nullable (ref/func read))"))
+        (_ false)))))
+
+(test "reversed optional labels choose the witness by slot and report both helper dependencies"
+  (let cases (sample/optional)
+    (and
+      (coverage cases 144 40 0)
+      (match (array/get cases 8)
+        ({expected false reports (Some {consume "(effects)" choose "(effects)"})} true)
+        (_ false))
+      (match (array/get cases 11)
+        ({text code input 1 runs (:array {calls 0} {calls 1})}
+          (text/contains code ":b (variant Hook Some read) :a (variant Hook None)"))
+        (_ false))
+      (match (array/get cases 25) ({input 0 runs (:array {calls 1} {calls 0})} true) (_ false))
+      (match (array/get cases 143)
+        ({input 0 queries (:array (:array "5 5" _) (:array "7 5" signature))
+          runs (:array {result 7} {result 7})}
+          (text/ends-with signature "i32/T :effects [(row 1) (row 2)])"))
+        (_ false)))))

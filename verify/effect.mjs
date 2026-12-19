@@ -215,113 +215,6 @@ function* enumArmPrograms(action, style = 'plain') {
   }
 }
 
-function* optionalRows() {
-  yield* wrappedRows('o/T', ['', ' :optional', ' :default (variant _ None)'])
-}
-
-function* nullableRows() {
-  yield* wrappedRows('Nullable', [''])
-}
-
-// Compare one shared row with two callback dependencies, including a deferred invocation.
-function* wrappedRows(wrapper, modes) {
-  const nullable = wrapper === 'Nullable'
-  const pattern = nullable ? '(non-null g)' : '(Some g)'
-  const fallback = nullable ? 'null' : '(None)'
-  for (const kind of ['->', 'FnRef']) for (const mode of modes) {
-    for (const first of targets) for (const hook of [null, ...targets]) {
-      const value = kind === 'FnRef' ? `(ref/func ${hook})` : hook
-      const present = nullable ? `(ref/nullable ${value})` : `(variant o/T Some ${value})`
-      const absent = nullable ? `(ref/null (${kind} i32/T))` : '(variant o/T None)'
-      const arg = mode && !hook ? '' : ` :hook ${!hook ? absent : mode === ' :optional' ? value : present}`
-      const call = `(helper ${first}${arg})`
-      for (const action of ['run', 'invoke', 'discard']) for (const named of [false, true]) {
-        const deferred = action !== 'run'
-        const row = named ? ' :effects [(row E)]' : ''
-        const permissions = named ? '(row E)' : '(call first) (call hook)'
-        const result = deferred ? `(-> i32/T :effects [${permissions}]) :effects []`
-          : `i32/T :effects [tick ${permissions}]`
-        const body = `(+ (first) (match hook (${pattern} (apply g)) (${fallback} ${deferred ? '0' : '(tick)'})))`
-        const bound = deferred ? [] : ['tick']
-        const entry = action === 'run' ? call : action === 'invoke' ? `(apply ${call})` : `(do ${call} 0)`
-        const replay = `(import std/option :as o)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn helper [(first (-> i32/T${row})) (hook (${wrapper} (${kind} i32/T${row}))${mode})] ${result}
-  ${deferred ? `(lambda [] ${body})` : body})
-(fn root [] i32/T ${entry})`
-        const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
-        const calls = action === 'discard' ? 0 : Number(first === 'read') + Number(hook === 'read')
-        const ticks = Number(!deferred && !hook)
-        const path = deferred ? (calls ? ['root', 'read'] : null) : undefined
-        const runs = [{calls, ticks, result: calls * 7 + ticks * 11}]
-        yield {text, replay, unbounded: replay, bound, path, expected: calls > 0, runs, sameAsPrevious: named}
-        if (named && !deferred) {
-          const infer = code => code.replaceAll(row, '').replace(result, 'i32/T')
-          const marked = `(${wrapper} (${kind} i32/T :effects [(row 1)]))`
-          const queries = [['5 5', `(-> (-> i32/T :effects [(row 0)]) ${marked} i32/T :effects [tick (row 0) (row 1)])`]]
-          yield {text: infer(text), replay: infer(replay), bound, expected: calls > 0, runs, queries, sameAsPrevious: true}
-        }
-      }
-    }
-  }
-}
-
-// Each invocation chooses one of two optional values, then forwards it to a consumer.
-function* optional() {
-  for (const declared of [true, false]) {
-    yield* optionalCases(false, declared)
-    yield* optionalCases(true, declared)
-  }
-}
-
-function* optionalCases(native, declared) {
-  const consumeBound = declared ? ' :effects [(call hook)]' : ''
-  const chooseBound = declared ? ' :effects [(call a) (call b)]' : ''
-  const call = native ? '(apply f)' : '(f)'
-  const values = [null, ...targets]
-  for (const left of values) for (const right of values) {
-    for (const explicit of [false, true]) for (const invoke of [false, true]) {
-      const argument = (label, target) => {
-        const value = native && target ? `(ref/func ${target})` : target
-        if (explicit) return ` :${label} (variant Hook ${value ? 'Some ' + value : 'None'})`
-        return value ? ` :${label} ${value}` : ''
-      }
-      const presence = explicit ? '' : ' :optional'
-      const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(type/alias Hook (option/T (${native ? 'FnRef' : '->'} i32/T)))
-(fn local [] i32/T 0)
-(fn consume [(hook Hook)] i32/T${consumeBound}
-  (match hook ((Some f) ${invoke ? call : '0'}) ((None) 0)))
-(fn choose [(n i32/T) (a Hook${presence}) (b Hook${presence})] i32/T${chooseBound}
-  (let selected (if (= n 0) a b) (consume selected)))
-(fn root [(n i32/T)] i32/T :effects []
-  (choose n${argument('b', right)}${argument('a', left)}))`
-      const input = [left, right].indexOf('read')
-      const expected = invoke && input !== -1
-      const reports = {
-        consume: invoke ? '(effects\n  (callback "hook" (path "consume")))' : '(effects)',
-        choose: invoke
-          ? '(effects\n  (callback "a" (path "choose" "consume"))\n  (callback "b" (path "choose" "consume")))'
-          : '(effects)',
-      }
-      const runs = [left, right].map((name, input) => {
-        const calls = Number(invoke && name === 'read')
-        return {input, calls, result: calls * 7}
-      })
-      const marked = slot => `(option/T (${native ? 'FnRef' : '->'} i32/T :effects [(row ${slot})]))`
-      const queries = !declared && invoke ? [
-        ['5 5', `(-> ${marked(0)} i32/T :effects [(row 0)])`],
-        ['7 5', `(-> i32/T ${marked(1)} ${marked(2)} i32/T :effects [(row 1) (row 2)])`],
-      ] : undefined
-      yield {text, expected, input, reports, path: expected ? ['root', 'choose', 'consume', 'read'] : null,
-        runs, queries, replay: text.replace(' :effects []', '')}
-    }
-  }
-}
-
 // Construction and replacement require the same proof, including for discarded records.
 // Declare the alias after its use so discovery cannot depend on declaration order.
 function* storageContracts(examples) {
@@ -1021,6 +914,9 @@ const aliases = new Delivery('aliases', 'verify/contract.dx')
 const higher = new Delivery('higher', 'verify/contract.dx')
 const permissions = new Delivery('permissions', 'verify/row.dx')
 const native = new Delivery('native', 'verify/row.dx')
+const optionalRows = new Delivery('optional-rows', 'verify/option-callback.dx')
+const nullableRows = new Delivery('nullable-rows', 'verify/option-callback.dx')
+const optional = new Delivery('optional', 'verify/option-callback.dx')
 const nestedOptions = new Delivery('nested-options', 'verify/row.dx', {library: 'nested-hook'})
 const omittedResultRows = new Delivery('omitted-result-rows', 'verify/row.dx')
 const delayedResultRows = new Delivery('delayed-result-rows', 'verify/row.dx')
