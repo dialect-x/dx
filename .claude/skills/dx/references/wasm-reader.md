@@ -841,9 +841,15 @@ An earlier record can belong to the same recursion group.
 For example, the tail of a list link points back to the preceding list root.
 A field cannot refer to its own type or to a later type.
 
-Eligible arrays use packed bytes, packed 16-bit units or one of the four scalar numeric types.
+Numeric arrays use packed bytes, packed 16-bit units or one of the four scalar numeric types.
 Preserve the array's own mutability because the original module controls every access.
 For example, a bitset can update its i32 words through an immutable field.
+
+Arrays of references also qualify in two cases.
+Besides the byte arrays above, a standalone final array can hold non-null mutable slots of an earlier final record with no parent.
+For example, `wasm/code-bodies` fills such an array with the offset and length of each body.
+The record group still needs compact markers and must pass the same field checks.
+A field that holds this array must be immutable even though callers can update its slots.
 
 The reader puts the canonical records in a `recovered-layout` namespace and gives their private aliases the names used by the function bodies.
 Equivalent groups share declarations, equal-looking siblings stay distinct and parent links retain their direction.

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private WasmGC arrays of non-null final records.
-Check recovered code offsets and malformed bodies against the original module.
+Avoid copying the prefix of an edited file when checking whether a reader snapshot can reuse its suffix.
+Keep every source offset and diagnostic identical to a fresh parse.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers arrays of private records such as the ranges returned by `wasm/code-bodies`.
+[Recovery tests](tests/gc-recovery.mjs) check both code offsets and the error positions for short and oversized bodies.
 
 The [emitter](compiler/emit.dx) calls a known named callback directly when a helper takes it as its last written argument.
 The [closure checks](tests/closure.mjs) preserve fresh closure identity and exercise loops that replace the callback.
@@ -3911,6 +3914,8 @@ It can also hold a standalone final array of mutable bytes, as in the pending by
 A gzip decoder can replace the array that holds those byte arrays while accumulating members.
 This outer array must be standalone and final with mutable non-null references to an earlier standalone final array of mutable bytes.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
+A standalone final array can also have mutable, non-null slots of an earlier final record with no parent.
+Only immutable fields can hold that array.
 Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
 For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.
 Every marker and case count contributes to the group's identity and must remain unused as a callback.

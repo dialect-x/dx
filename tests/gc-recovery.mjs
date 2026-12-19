@@ -3954,6 +3954,23 @@ function checkListCasts(compile, recover, recoverAll) {
     assert.equal(api.probe(-1), -15)
   }
 
+  // Code ranges occupy mutable array elements with a private record type.
+  const bodies = compile(`(import std/wasm)
+    (fn probe [(n i32/T)] i32/T
+      (let bytes (byte-array/literal 0 97 115 109 1 0 0 0 10 7 2 2 0 11 n 0 11)
+        (match (wasm/code-bodies bytes)
+          ((Ok (:array {offset first} {offset second length size})) (+ first (+ second size)))
+          ((Err (Read (PayloadOutOfBounds at))) (- 0 at))
+          ((Err (TrailingBytes at)) at)
+          (_ -7))))`)
+  const ranges = compile(recover(bodies, 'probe'))
+  for (const bytes of [bodies, ranges, compile(recoverAll(ranges))]) {
+    const api = load(bytes)
+    assert.equal(api.probe(2), 29)
+    assert.equal(api.probe(1), 16)
+    assert.equal(api.probe(3), -15)
+  }
+
   // An independent group can reuse the same parent and change just the marker.
   const group = (name, digit) => `(rec
     (type $key${name} (struct (field i32)))
