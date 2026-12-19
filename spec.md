@@ -32,6 +32,9 @@ Start with ordinary references and check identity, nullability and calls across 
 
 ## Bootstrap details
 
+[Build sessions](tools/build-session.mjs) reuse the initial Wasmtime heap setting of ordinary project builds when at least 1 GiB is available.
+The [launcher tests](tests/local-compiler.mjs) exercise the memory threshold and check that batch workers keep their smaller heap.
+
 The [body checker](compiler/body.dx) dispatches calls by their symbolic head before checking each special form’s arguments.
 The [regression tests](compiler/body.test.dx) cover local `get` and `set` calls and malformed special forms.
 
@@ -522,7 +525,9 @@ WasmGC layout lookup groups concrete types by the resolved constructor and the c
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
 The launcher defaults to a 128 MiB Wasmtime compiler heap for one-shot queries, test listings and test execution.
-Evaluation and build sessions start with 32 MiB.
+Evaluation sessions and ordinary batch workers start with 32 MiB.
+For a project entry, `build --stdio` starts with 128 MiB or 256 MiB when the saved entry is at least 32 KiB.
+It falls back to 32 MiB if less than 1 GiB of memory is available.
 Small `check --stdio` sessions use 64 MiB by default.
 On Linux hosts eligible for the 1.5 GiB bootstrap heap they use 128 MiB to reuse compiled code across project queries.
 A long session can then retain more memory between edits.

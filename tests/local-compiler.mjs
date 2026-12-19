@@ -44,6 +44,12 @@ checkHeap('compiler', 'program.test.dx', 'session', 32)
 checkHeap('app/compiler', 'body.dx', 'session', sessionMiB, {lowMemory: false}, ['check'])
 checkHeap('app/compiler', 'program.test.dx', 'session', sessionMiB, {lowMemory: false}, ['check'])
 checkHeap('compiler', 'body.dx', 'session', 32)
+const builder = {builder: true, lowMemory: false}
+checkHeap('app', 'lookup.dx', 'session', 128, builder)
+checkHeap('compiler', 'lookup.dx', 'session', bootstrapMiB, builder)
+checkHeap('app', 'lookup.dx', 'session', 32, {...builder, lowMemory: true})
+checkHeap('app', 'lookup.dx', 'session', 32, {lowMemory: false}, ['--', '--batch', 'other.dx'])
+checkHeap('app', 'lookup.dx', 'session', bootstrapMiB, {...builder, heap: bootstrapHeap})
 for (const query of ['check', 'check-inputs', 'check-source', 'inspect', 'type-at', 'definition-at',
   'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects']) {
   checkHeap('compiler', 'pipeline.dx', query, bootstrapMiB, {lowMemory: false})
@@ -141,6 +147,8 @@ try {
   }
   checkHeap(work, 'project.dx', 'session', 256, {lowMemory: false}, ['check'])
   checkHeap(work, 'project.dx', 'session', 32)
+  checkHeap(work, 'project.dx', 'session', 256, builder)
+  checkHeap(work, 'project.dx', 'session', 32, {...builder, lowMemory: true})
   checkHeap(work, 'project.dx', 'tests', 128, {lowMemory: false})
   checkHeap(work, 'project.dx', 'test-list', 128, {lowMemory: false})
   checkHeap(work, 'project.dx', '--help', 128, {lowMemory: false})
@@ -184,6 +192,15 @@ if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "
   exit 1
 fi
 exec "$ENGINE" "$@"`)
+  // The public builder selects a project heap only when the worker has at least one GiB.
+  for (const [available, mib] of [[2 ** 30 - 1, 32], [2 ** 30, 128]]) {
+    const budget = 'data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + available)
+    const result = execFileSync(dx, ['build', '--compiler', resolve(seed), '--stdio', 'app.dx'], {
+      cwd: app, input: 'build\n', encoding: 'utf8',
+      env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
+    })
+    assert.deepEqual(JSON.parse(result), {ok: true})
+  }
   // Exercise the direct launcher with an isolated view of Linux memory and cgroup files.
   if (process.platform === 'linux') {
     const probe = join(root, 'probe')

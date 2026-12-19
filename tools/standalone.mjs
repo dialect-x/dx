@@ -167,11 +167,15 @@ function largeInput(entry, stdin, inputBytes = 0) {
 }
 
 // Match compiler test workers for checkout inspections and share a code cache across project checks and builds.
-function queryHeap(entry, query, names, {inputBytes, lowMemory}, stdin) {
+function queryHeap(entry, query, names, {inputBytes, lowMemory, builder}, stdin) {
   const checkout = dirname(entry) === compilerDir
   const session = query === 'session'
   if (session) {
-    if (names[0] !== 'check') return workerHeap
+    if (names[0] !== 'check') {
+      // A public build session can share the project's engine without increasing the heap of each batch worker.
+      if (!builder || (lowMemory ?? process.availableMemory() < 2 ** 30)) return workerHeap
+      return largeInput(entry, stdin) ? largeCheckerHeap : projectHeap
+    }
     if (checkout) return compilerSuite(entry) ? bootstrapHeap : largeCheckerHeap
   } else if (!inspections.has(query) && (checkout || !builds.has(query))) return projectHeap
   if (lowMemory ?? process.availableMemory() < 2 ** 30) return session ? checkerHeap : projectHeap

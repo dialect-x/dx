@@ -71,7 +71,7 @@ export function displaySessionReply(line, reply, layout) {
 }
 
 /** Keeps a compiler alive while the entry and its WASI directory grants stay the same. */
-export function standaloneSession(compiler, entry, workspace, {checker = false} = {}) {
+export function standaloneSession(compiler, entry, workspace, {checker = false, builder = false} = {}) {
   let worker
   function close() {
     worker?.close()
@@ -98,7 +98,8 @@ export function standaloneSession(compiler, entry, workspace, {checker = false} 
       if (worker?.key !== key) {
         close()
         const names = checker ? ['check', layout.root, dirname(standard)] : []
-        const args = compilerArgs(compiler, layout, 'session', names, checker ? {inputBytes: Buffer.byteLength(line)} : {})
+        const options = checker ? {inputBytes: Buffer.byteLength(line)} : {builder}
+        const args = compilerArgs(compiler, layout, 'session', names, options)
         worker = {key, ...compilerSession(args)}
       }
       const value = await worker.exchange(line)

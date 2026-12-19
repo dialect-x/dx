@@ -16,7 +16,7 @@ if (seed) {
     process.exit(2)
   }
 }
-const session = standaloneSession(standalone, entry, workspace)
+const session = standaloneSession(standalone, entry, workspace, {builder: true})
 const plain = mode === '--module'
 
 function sameFile(previous, path) {
