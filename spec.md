@@ -264,10 +264,14 @@ A [mixed Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#funct
 A [local tag](tests/cli-recovery.mjs) can use a stable signature even when a sibling requires a package identity.
 Imports and exports of the tag still check the whole group.
 
+The [CLI byte writer](std/cli.dx) fills the first scratch page before writing the next slice.
+It retries only the unwritten suffix and reports a host error on invalid progress.
+The [file tests](tests/scoped-file.mjs) exercise short writes, partial failures and path restoration during replacement.
+
 ## Next small milestone
 
-Reduce host calls and copying for binary writes.
-Verify partial progress, error propagation and file replacement across the scratch page boundary.
+Track callbacks in immutable record fields through direct throws and handler patterns.
+Keep computed operands and mutable fields conservative when a handler could receive a different callback.
 
 ## Bootstrap details
 

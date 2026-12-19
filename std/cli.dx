@@ -1,5 +1,4 @@
 (import std/argument)
-(import std/byte-array)
 (import std/directory)
 (import std/duration)
 (import std/vector)
@@ -65,30 +64,45 @@
 (export "memory" (memory scratch))
 
 ; Synchronous reads and writes use an iovec at 0, the result count at 8 and bytes at 16.
-(fn/private copy [(bytes byte-array/T) (start i32/T) (i i32/T) (length i32/T)] unit/T
-  (if (= i length) ()
-    (do (memory/store-byte scratch (+ 16 i) (byte-array/get bytes (+ start i)))
-      (copy bytes start (+ i 1) length))))
-
-(fn/private flush [(fd i32/T) (at i32/T) (length i32/T)] (result/T unit/T i32/T)
-  (if (= length 0) (variant result/T Ok ())
+(fn/private copy [(bytes byte-array/T) (at i32/T) (dest i32/T) (length i32/T)] unit/T
+  (if (< length 4)
+    (if (= length 0) ()
+      (do (memory/store-byte scratch dest (byte-array/get bytes at))
+        (copy bytes (+ at 1) (+ dest 1) (- length 1))))
     (do
-      (memory/store-i32 scratch 0 at)
-      (memory/store-i32 scratch 4 length)
-      (let error (fd-write fd 0 1 8)
-        (if (!= error 0) (variant result/T Err error)
-          (let n (memory/load-i32 scratch 8)
-            (if (or (= n 0) (i32/greater-unsigned n length)) (variant result/T Err 29)
+      (memory/store-byte scratch dest (byte-array/get bytes at))
+      (memory/store-byte scratch (+ dest 1) (byte-array/get bytes (+ at 1)))
+      (memory/store-byte scratch (+ dest 2) (byte-array/get bytes (+ at 2)))
+      (memory/store-byte scratch (+ dest 3) (byte-array/get bytes (+ at 3)))
+      (copy bytes (+ at 4) (+ dest 4) (- length 4)))))
+
+; Returns the WASI status for a nonempty slice and treats invalid progress as EIO.
+(fn/private flush [(fd i32/T) (at i32/T) (length i32/T)] i32/T
+  (do
+    (memory/store-i32 scratch 0 at)
+    (memory/store-i32 scratch 4 length)
+    (let error (fd-write fd 0 1 8)
+      (if (!= error 0) error
+        (let n (memory/load-i32 scratch 8)
+          (if (= n length) 0
+            (if (or (= n 0) (i32/greater-unsigned n length)) 29
               (flush fd (+ at n) (- length n)))))))))
 
-(fn/private chunks [(fd i32/T) (bytes byte-array/T) (at i32/T)] (result/T unit/T i32/T)
+; Each slice fits in the initial page after the 16-byte header.
+(fn/private chunks [(fd i32/T) (bytes byte-array/T) (at i32/T)] i32/T
   (let remaining (- (byte-array/length bytes) at)
-    (if (= remaining 0) (variant result/T Ok ())
-      (let n (if (< remaining 4096) remaining 4096)
-        (do (copy bytes at 0 n) (try/result (flush fd 16 n)) (chunks fd bytes (+ at n)))))))
+    (if (= remaining 0) 0
+      (let n (if (< remaining 65520) remaining 65520)
+        (do (copy bytes at 16 n)
+          (let error (flush fd 16 n)
+            (if (= error 0) (chunks fd bytes (+ at n)) error)))))))
+
+(fn/private write-descriptor [(fd i32/T) (bytes byte-array/T)] (result/T unit/T i32/T)
+  (let error (chunks fd bytes 0)
+    (if (= error 0) (variant _ Ok ()) (variant _ Err error))))
 
 (fn/private write-stream [(fd i32/T) (bytes byte-array/T)] unit/T
-  (match (chunks fd bytes 0) ((Ok _) ()) ((Err _) (exit 1))))
+  (if (= (chunks fd bytes 0) 0) () (exit 1)))
 
 (fn/private write [(fd i32/T) (s text/T)] unit/T
   (match (utf8/encode s)
@@ -170,7 +184,7 @@
     ((Ok bytes)
       (let n (byte-array/length bytes)
         (if (! (reserve (+ 16 n))) (variant result/T Err 48)
-          (do (copy bytes 0 0 n)
+          (do (copy bytes 0 16 n)
             (let error (path-open directory lookup 16 n flags (i64/from-i32 rights) (i64/from-i32 0) 0 8)
               (if (!= error 0) (variant result/T Err error)
                 (variant result/T Ok (new File (memory/load-i32 scratch 8)))))))))))
@@ -274,7 +288,7 @@
 ; A prefix may already have been written when an error is returned.
 (fn write-chunk [(writer Writer) (bytes byte-array/T)] (result/T unit/T i32/T)
   (let fd (get (get writer file) fd)
-    (if (= fd -1) (variant result/T Err 8) (chunks fd bytes 0))))
+    (if (= fd -1) (variant result/T Err 8) (write-descriptor fd bytes))))
 
 (fn/private (with-writer Item) [(path text/T) (flags i32/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
   (scoped-file (open-file path flags 64)
@@ -325,12 +339,12 @@
     (n (byte-array/length name))
     (target (- n (text/code-unit-length suffix)))
     (file (try/result (open-file stage 5 64 :lookup 0) :map-error (variant/fn ReplaceError Create)))
-    (saved (chunks (get file fd) bytes 0))
+    (saved (write-descriptor (get file fd) bytes))
     (closed (close-file file))]
     ; Restore the path after writes reused scratch memory.
     ; The target is the byte prefix before the ASCII suffix.
     (do
-      (copy name 0 0 n)
+      (copy name 0 16 n)
       (match saved
         ((Err e) (discard-stage n (variant _ Save e)))
         ((Ok _)

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 
 export function checkScopedFile(compile) {
+  // Each write can use one scratch page after the WASI header.
+  const page = 65520
+  const total = page + 7
   const source = `
 (import std/cli)
 (import std/result)
@@ -31,10 +34,14 @@ export function checkScopedFile(compile) {
 (fn fold [] i64/T
   (match (cli/fold-file "file" (i64/from-i32 1) step)
     ((Ok n) n) ((Err e) (i64/from-i32 (- 0 e)))))
+(fn/private fill [(bytes byte-array/T) (i i32/T)] byte-array/T
+  (if (= i (byte-array/length bytes)) bytes
+    (do (byte-array/set bytes i i) (fill bytes (+ i 1)))))
+(fn/private payload [] byte-array/T (fill (byte-array/repeat 0 ${total}) 0))
 (fn write [] i32/T
-  (match (cli/write-file "file" (byte-array/repeat 122 5000)) ((Ok _) 0) ((Err e) e)))
+  (match (cli/write-file "file" (payload)) ((Ok _) 0) ((Err e) e)))
 (fn replace [] i32/T
-  (match (cli/replace-file "sub/δ" (byte-array/repeat 122 5000))
+  (match (cli/replace-file "sub/δ" (payload))
     ((Ok _) 0)
     ((Err (Create e)) (+ 100 e))
     ((Err (Save e)) (+ 200 e))
@@ -43,7 +50,7 @@ export function checkScopedFile(compile) {
     (_ (trap))))
 (fn stdout [] cli/Writer (cli/stdout))
 (fn send [(w cli/Writer)] i32/T
-  (match (cli/write-chunk w (byte-array/repeat 122 5000)) ((Ok _) 0) ((Err e) e)))
+  (match (cli/write-chunk w (payload)) ((Ok _) 0) ((Err e) e)))
 (fn writer-alias [] cli/Writer
   (match (cli/with-open-write "file" (lambda [(w cli/Writer)] (result/T cli/Writer i32/T)
     (variant result/T Ok w))) ((Ok w) w) ((Err _) (trap))))
@@ -120,13 +127,14 @@ export function checkScopedFile(compile) {
         view.setUint32(out, size, true)
         return 0
       }
-      assert.equal(start, 16 + written % 4096)
-      assert.equal(size, Math.min(4096 - written % 4096, 5000 - written))
+      assert.equal(start, 16 + written % page)
+      assert.equal(size, Math.min(page - written % page, total - written))
       assert.ok(writes.length)
       const n = writes.shift()
       if (n < 0) return -n
       if (n <= size) {
-        assert.ok(new Uint8Array(api.memory.buffer, start, n).every(byte => byte === 122))
+        const bytes = new Uint8Array(api.memory.buffer, start, n)
+        assert.ok(bytes.every((byte, i) => byte === ((written + i) & 255)))
         written += n
       }
       view.setUint32(out, n, true)
@@ -211,7 +219,9 @@ export function checkScopedFile(compile) {
   assert.equal(api['empty-write'](stdout), 0)
   occurred()
   for (const [counts, expected] of [
-    [[42, -51], 51], [[0], 29], [[4097], 29], [[100, 3996, 904], 0],
+    [[42, -51], 51], [[0], 29], [[page + 1], 29], [[0xffffffff], 29],
+    [[page - 1, 2], 29], [[page, 3, 0], 29], [[page, 3, -51], 51],
+    [[100, page - 100, 1, 6], 0],
   ]) {
     written = 0
     writes.push(...counts)
@@ -220,8 +230,8 @@ export function checkScopedFile(compile) {
   }
   mode = 'write'
   for (const [counts, close, expected] of [
-    [[100, 3996, 904], 0, 0], [[4096, 904], 5, 5], [[42, -51], 5, 51],
-    [[0], 0, 29], [[4097], 0, 29],
+    [[100, page - 100, 7], 0, 0], [[page, 7], 5, 5], [[page, 2, -51], 5, 51],
+    [[0], 0, 29], [[page, 8], 0, 29],
   ]) {
     written = 0
     closeError = close
@@ -235,11 +245,11 @@ export function checkScopedFile(compile) {
   occurred('open')
   openError = 0
   for (const [counts, close, rename, cleanup, expected, after] of [
-    [[4096, 904], 0, 0, 0, 0, ['rename']],
-    [[42, -51], 5, 0, 0, 251, ['unlink']],
-    [[4096, 904], 5, 0, 0, 205, ['unlink']],
-    [[4096, 904], 0, 44, 0, 344, ['rename', 'unlink']],
-    [[4096, 904], 0, 44, 29, 4429, ['rename', 'unlink']],
+    [[page, 7], 0, 0, 0, 0, ['rename']],
+    [[page, 1, -51], 5, 0, 0, 251, ['unlink']],
+    [[page, 7], 5, 0, 0, 205, ['unlink']],
+    [[page, 7], 0, 44, 0, 344, ['rename', 'unlink']],
+    [[page, 7], 0, 44, 29, 4429, ['rename', 'unlink']],
   ]) {
     written = 0
     closeError = close
