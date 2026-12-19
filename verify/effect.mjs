@@ -3391,72 +3391,6 @@ function* slotRows() {
   }
 }
 
-// Evaluating a choice and invoking its result are separate sources of host access.
-function* relayChoices() {
-  const run = '(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)'
-  for (const kind of ['if', 'select', 'match']) for (const bind of [false, true]) {
-    for (const invoke of [true, false]) for (const source of ['body', 'condition', 'initializer', 'none']) {
-      const yes = '(lambda [r] (r (lambda [x] (x))))'
-      const body = '(s (lambda [y] (y)))'
-      const lambda = `(lambda [s] ${source === 'body' ? `(+ (read) ${body})` : body})`
-      const no = source === 'initializer' ? `(do (read) ${lambda})` : lambda
-      const test = source === 'condition' ? '(do (read) (= n 1))' : '(= n 1)'
-      const choice = kind === 'if' ? `(if ${test} ${yes} ${no})`
-        : kind === 'select' ? `(select ${yes} ${no} ${test})` : `(match n (_ :when ${test} ${yes}) (_ ${no}))`
-      const expr = bind ? `(let chosen ${choice} (relay chosen))` : `(relay ${choice})`
-      const path = source === 'initializer' || source === 'condition' ? ['root', 'read']
-        : invoke && source === 'body' ? ['root', 'relay', 'read'] : null
-      for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local))
-(fn/private relay [(f (-> ${run} i32/T))] i32/T ${invoke ? '(f use)' : '0'})
-(fn root [(n i32/T)] i32/T${bound} ${expr})`
-        const runs = [0, 1].map(input => {
-          const invoked = invoke && !input && source === 'body'
-          const eager = source === 'condition' || (source === 'initializer' && (!input || kind === 'select'))
-          return {input, calls: Number(invoked || eager), result: invoke ? (invoked ? 10 : 3) : 0}
-        })
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        yield {text, expected, path, unbounded, replay: expected ? unbounded : text, runs}
-      }
-    }
-  }
-}
-
-// One forwarding closure receives a new callback environment on each invocation.
-function* inlineRelays() {
-  const run = '(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)'
-  const sequences = [['offline', 'online'], ['online', 'offline'], ['offline', 'offline'], ['online', 'online'], []]
-  for (const order of sequences) for (const captured of ['local', 'read']) {
-    for (const kind of ['inline', 'local', 'named']) for (const allow of [false, true]) {
-      const invoke = name => `(f ${name})`
-      const body = order.length ? `(+ ${invoke(order[0])} ${invoke(order[1])})` : '0'
-      const term = name => `(+ (${name}) (r (lambda [x] (x))))`
-      const lambda = `(lambda [r] ${term('g')})`
-      const entry = kind === 'named' ? '(relay pass)' : kind === 'inline' ? `(relay ${lambda})`
-        : `(let h ${lambda} (let alias h (relay alias)))`
-      const bound = allow ? ' :effects [read]' : ' :effects []'
-      const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private offline [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local))
-(fn/private online [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k read))
-(fn/private pass [(r ${run})] i32/T ${term(captured)})
-(fn/private relay [(f (-> ${run} i32/T))] i32/T ${body})
-(fn root [] i32/T${bound} (let g ${captured} ${entry}))`
-      const calls = order.filter(name => name === 'online').length + (captured === 'read' ? order.length : 0)
-      const path = calls ? ['root', 'relay', ...(kind === 'named' ? ['pass'] : []),
-        ...(captured === 'read' ? [] : ['online']), 'read'] : null
-      const expected = !!calls && !allow
-      const unbounded = text.replace(bound, '')
-      yield {text, expected, path, unbounded, replay: expected ? unbounded : text,
-        calls, result: 7 * calls + 3 * (2 * order.length - calls)}
-    }
-  }
-}
-
 // Each input arrow reverses which side must accept the other side's fixed permission.
 function* mixedForwardRows() {
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
@@ -3498,30 +3432,6 @@ ${named ? `(type/alias Handler ${handler(last)})
           via: 'pass -> use -> ', sameAsPrevious: named,
           queries: [['10 9', inferred(mismatch || middle)], ['11 5', inferred(mismatch || original)]],
           runs: [{input: 1, calls: 1, ticks: 0, result: 7}, {input: 0, calls: 0, ticks: Number(last), result: last ? 11 : 3}]}
-      }
-    }
-  }
-}
-
-// A direct call uses the lambda body, while an abstract receiver budgets for its whole row.
-function* mixedRows() {
-  for (const direct of [false, true]) for (const receiver of [false, true]) {
-    for (const uses of [1, 2, 0]) for (const alias of [false, true]) {
-      const term = ['0', '(f)', '(+ (f) (f))'][uses]
-      const call = `(${alias ? 'g' : 'h'} ${direct ? 'read' : 'local'})`
-      const path = direct && uses ? ['root', 'read'] : receiver ? ['root', 'use', 'read'] : null
-      for (const sum of [`(+ ${call} (use h))`, `(+ (use h) ${call})`]) for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${receiver ? 'read' : 'local'}))
-(fn root [] i32/T${bound}
-  (let h (lambda [(f (-> i32/T))] ${term}) ${alias ? `(let g h ${sum})` : sum}))`
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        const calls = uses * (Number(direct) + Number(receiver))
-        yield {text, expected, path, unbounded, replay: expected ? unbounded : text,
-          calls, result: 7 * calls + 3 * (2 * uses - calls)}
       }
     }
   }
@@ -3844,6 +3754,9 @@ const ignoredInputs = new Delivery('ignored-inputs')
 const directChoices = new Delivery('direct-choices')
 const helperChoices = new Delivery('helper-choices')
 const localRows = new Delivery('local-rows')
+const relayChoices = new Delivery('relay-choices')
+const inlineRelays = new Delivery('inline-relays')
+const mixedRows = new Delivery('mixed-rows')
 const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 const openRows = new Delivery('open-rows', 'verify/row.dx')

@@ -213,11 +213,13 @@ Swapping the two positions during invocation must expose a forbidden read.
 Run `node verify/effect.mjs --model relayChoices --mutate` for 96 programs that choose a forwarding lambda with `if`, `select` or `match`.
 Vary where the host read occurs and whether the relay invokes the chosen function.
 Run both inputs of each module to distinguish eager operand evaluation from invocation.
+In four programs `select` evaluates a reading initializer on both inputs even though the relay ignores its argument.
 Dropping the second alternative must allow a forbidden host call.
 
 Run `node verify/effect.mjs --model inlineRelays --mutate` to compare 60 named, inline and locally bound forwarders.
 Vary the captured callback independently of the two receivers and include a relay that ignores its argument.
 Check the shortest diagnostic path as well as the result and exact host call count.
+A captured read takes precedence over a longer path through the online receiver even when both contribute to the result.
 Replacing a captured forwarding lambda with an empty target must let a forbidden read execute.
 
 Run `node verify/effect.mjs --model relayRows --mutate` for 96 programs passing a named forwarder through another function.
@@ -247,6 +249,7 @@ Run `node verify/effect.mjs --model mixedRows --mutate` for 96 programs mixing a
 Vary each callback independently, call through an alias and exchange the order of the calls.
 The direct call only incurs the callback’s imports if the lambda invokes it.
 The receiver must account for its declared row even when the supplied lambda ignores its argument.
+Eight rejected programs report `root → use → read` while executing zero reads and returning zero.
 When both calls can read, the report and diagnostic must choose the direct path in either order.
 Replacing the captured helper with an empty target must allow an executable forbidden read.
 
@@ -324,7 +327,7 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
-The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `localRows`.
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `mixedRows`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows` and `rowChoices` with separate counts for `read` and `tick`.
 The two forwarding models also predict the outer function’s type and choose an input that executes a denied read on rejection.

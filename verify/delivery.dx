@@ -692,15 +692,19 @@
   (if setup (text/format "(do (read) " value ")") value))
 
 ; The effect query always drops the bound while runtime checks retain every accepted bound.
-(fn/private bounded [(source text/T) (allow bool/T) (reached bool/T) (runs (array/T Run))
-  (through bool/T :default false) (receiver text/T :default "use") (input i32/T :default 1)] Case
+(fn/private reported [(source text/T) (allow bool/T) (path (option/T (array/T text/T)))
+  (runs (array/T Run)) (input i32/T)] Case
   (let/* [
-    (path (if (! reached) (variant (option/T (array/T text/T)) None)
-      (variant _ Some (if through (array/literal _ "root" receiver "read") (array/literal _ "root" "read")))))
-    (expected (and reached (! allow)))
+    (expected (match path ((Some _) (! allow)) (_ false)))
     (unbounded (text/replace source (permission allow) ""))]
     (new Case source expected false path input runs
       (variant _ Some unbounded) (variant _ Some (if expected unbounded source)))))
+
+(fn/private bounded [(source text/T) (allow bool/T) (reached bool/T) (runs (array/T Run))
+  (through bool/T :default false) (receiver text/T :default "use") (input i32/T :default 1)] Case
+  (let path (if (! reached) (variant (option/T (array/T text/T)) None)
+    (variant _ Some (if through (array/literal _ "root" receiver "read") (array/literal _ "root" "read"))))
+    (reported source allow path runs input)))
 
 (enum/private Site (Require) (Branch) (Factory) (Field) (Ignore))
 
@@ -889,18 +893,25 @@
 
 (enum/private Selection (Lazy) (Eager) (Guarded))
 
-(fn/private pick [(kind Selection) (test text/T) (yes text/T) (no text/T)] text/T
+(fn/private pick [(kind Selection) (test text/T) (yes text/T) (no text/T) (subject text/T :default "flag")] text/T
   (match kind
-    ((Guarded) (text/format "(match flag (_ :when " test " " yes ") (_ " no "))"))
+    ((Guarded) (text/format "(match " subject " (_ :when " test " " yes ") (_ " no "))"))
     ((Eager) (choice true test yes no))
     ((Lazy) (choice false test yes no))))
 
-(fn/private receiver [(host bool/T) (allow bool/T) (body text/T)] text/T
-  (text/format
-    "(import/fn read \"env\" \"read\" [] i32/T)\n"
-    "(fn local [] i32/T 3)\n"
-    "(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k " (target host) "))\n"
-    "(fn root [(flag bool/T)] i32/T" (permission allow) "\n  " body ")"))
+(fn/private callback-prelude [] text/T
+  (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n" "(fn local [] i32/T 3)\n"))
+
+(fn/private use [(name text/T) (host bool/T)] text/T
+  (text/format "(fn/private " name " [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k "
+    (target host) "))\n"))
+
+(fn/private receiver [(host bool/T) (allow bool/T) (body text/T) (params text/T :default "(flag bool/T)")] text/T
+  (text/format (callback-prelude) (use "use" host)
+    "(fn root [" params "] i32/T" (permission allow) "\n  " body ")"))
+
+(fn/private callback-sum [(input i32/T) (uses i32/T) (calls i32/T)] Run
+  (new Run input calls (+ (* 7 calls) (* 3 (- uses calls)))))
 
 ; The receiver's declared row can include a read even when the helper ignores its callback.
 (fn/private direct-case [(kind Selection) (n i32/T)] Case
@@ -915,10 +926,7 @@
     (source (receiver host allow (text/format
       "(let h (lambda [(f (-> i32/T))] " (if (= uses 0) "0" "(+ (f) (f))") ") " sum ")")))
     (runs (array/init 2 (lambda [i]
-      (let/* [
-        (calls (* uses (reads host (and direct (= i 1)))))
-        (locals (- (* uses (+ 1 i)) calls))]
-        (new Run i calls (+ (* 7 calls) (* 3 locals)))))))
+      (callback-sum i (* uses (+ 1 i)) (* uses (reads host (and direct (= i 1))))))))
     (immediate (and direct (> uses 0)))]
     (bounded source allow (or immediate host) runs :through (! immediate))))
 
@@ -926,6 +934,10 @@
 (fn direct-choices [] (array/T Case)
   (let kinds (array/literal Selection (variant _ Lazy) (variant _ Guarded) (variant _ Eager))
     (array/init 96 (lambda [i] (direct-case (array/get kinds (i32/>>> i 5)) i)))))
+
+; A read in the condition always runs while a read in the false arm also runs for a true select.
+(fn/private prepared [(kind Selection) (condition bool/T) (arm bool/T) (input i32/T)] bool/T
+  (or condition (and arm (or (= input 0) (match kind ((Eager) true) (_ false))))))
 
 (fn/private helper-case [(kind Selection) (n i32/T)] Case
   (let/* [
@@ -939,10 +951,9 @@
     (source (receiver host allow (text/format "(let twice (lambda [(f (-> i32/T))] (+ (f) (f))) " body ")")))
     (runs (array/init 2 (lambda [i]
       (let/* [
-        (eager (match kind ((Eager) true) (_ false)))
-        (prepared (or (= setup 1) (and (= setup 2) (or (= i 0) eager))))
+        (setup-read (prepared kind (= setup 1) (= setup 2) i))
         (uses (+ i 1))
-        (calls (+ (if prepared 1 0) (if host uses 0)))]
+        (calls (+ (if setup-read 1 0) (if host uses 0)))]
         (new Run i calls (* uses (if host 7 3)))))))]
     (bounded source allow (or (!= setup 0) host) runs :through (= setup 0) :input 0)))
 
@@ -980,3 +991,95 @@
 
 ; Compares two independent applications with a shared helper, an alias and a shadowed binding.
 (fn local-rows [] (array/T Case) (array/init 96 local-row))
+
+(fn/private receiver-type [] text/T
+  "(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)")
+
+(fn/private relay [(body text/T)] text/T
+  (text/format "(fn/private relay [(f (-> " (receiver-type) " i32/T))] i32/T " body ")\n"))
+
+(fn/private relay-choice [(kind Selection) (i i32/T)] Case
+  (let/* [
+    (bind (bit i 4))
+    (invoke (! (bit i 3)))
+    (site (i32/& (i32/>>> i 1) 3))
+    (condition (= site 1))
+    (arm (= site 2))
+    (allow (bit i 0))
+    (body "(s (lambda [y] (y)))")
+    (other (text/format "(lambda [s] " (if (= site 0) (text/format "(+ (read) " body ")") body) ")"))
+    (chosen (pick kind (argument condition "(= n 1)") "(lambda [r] (r (lambda [x] (x))))"
+      (argument arm other) :subject "n"))
+    (call (if bind (text/format "(let chosen " chosen " (relay chosen))") (text/format "(relay " chosen ")")))
+    (source (text/format (callback-prelude) (use "use" false) (relay (if invoke "(f use)" "0"))
+      "(fn root [(n i32/T)] i32/T" (permission allow) " " call ")"))
+    (indirect (and invoke (= site 0)))
+    (runs (array/init 2 (lambda [input]
+      (let called (and indirect (= input 0))
+        (new Run input (reads called (prepared kind condition arm input)) (if invoke (if called 10 3) 0))))))]
+    (bounded source allow (or indirect condition arm) runs :through indirect :receiver "relay" :input 0)))
+
+; Distinguishes selection and initialization reads from calls through the chosen forwarder.
+(fn relay-choices [] (array/T Case)
+  (let kinds (array/literal Selection (variant _ Lazy) (variant _ Eager) (variant _ Guarded))
+    (array/init 96 (lambda [i] (relay-choice (array/get kinds (i32/>>> i 5)) i)))))
+
+; A captured read has a shorter path than a read reached through the online receiver.
+(fn/private relay-path [(calls i32/T) (named bool/T) (captured bool/T)] (option/T (array/T text/T))
+  (if (= calls 0) (variant _ None)
+    (variant _ Some
+      (if named
+        (if captured (array/literal _ "root" "relay" "pass" "read")
+          (array/literal _ "root" "relay" "pass" "online" "read"))
+        (if captured (array/literal _ "root" "relay" "read")
+          (array/literal _ "root" "relay" "online" "read"))))))
+
+(fn/private inline-relay [(order (array/T bool/T)) (kind Forward) (captured bool/T) (allow bool/T)] Case
+  (let/* [
+    (size (array/length order))
+    (name (target captured))
+    (term (lambda [(f text/T)] (text/format "(+ (" f ") (r (lambda [x] (x))))")))
+    (literal (text/format "(lambda [r] " (term "g") ")"))
+    (entry (match kind
+      ((Named) "(relay pass)")
+      ((Local) (text/format "(let h " literal " (let alias h (relay alias)))"))
+      (_ (text/format "(relay " literal ")"))))
+    (calls (array/fold order 0 (lambda [total online] (+ total (reads captured online)))))
+    (invocations (array/map order (lambda [online] (if online "(f online)" "(f offline)"))))
+    (body (if (= size 0) "0" (text/format "(+ " (text/join invocations " ") ")")))
+    (source (text/format (callback-prelude) (use "offline" false) (use "online" true)
+      "(fn/private pass [(r " (receiver-type) ")] i32/T " (term name) ")\n" (relay body)
+      "(fn root [] i32/T" (permission allow) " (let g " name " " entry "))"))
+    (path (relay-path calls (match kind ((Named) true) (_ false)) captured))]
+    (reported source allow path (array/literal _ (callback-sum 0 (* 2 size) calls)) 0)))
+
+; Compares a named forwarder and a captured lambda across two receivers in either order.
+(fn inline-relays [] (array/T Case)
+  (let/* [
+    (orders (array/literal (array/T bool/T)
+      (array/literal _ false true) (array/literal _ true false)
+      (array/literal _ false false) (array/literal _ true true) (array/literal _)))
+    (kinds (array/literal Forward (variant _ Inline) (variant _ Local) (variant _ Named)))]
+    (array/init 60 (lambda [i]
+      (inline-relay (array/get orders (i32// i 12)) (array/get kinds (i32/% (i32/>>> i 1) 3))
+        (bit (i32// i 6) 0) (bit i 0))))))
+
+(fn/private mixed-row [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 24))
+    (direct (bit group 1))
+    (host (bit group 0))
+    (uses (i32/% (+ 1 (i32// i 8)) 3))
+    (alias (bit i 2))
+    (allow (bit i 0))
+    (term (match uses (1 "(f)") (2 "(+ (f) (f))") (_ "0")))
+    (call (text/format "(" (if alias "g" "h") " " (target direct) ")"))
+    (sum (if (bit i 1) (text/format "(+ (use h) " call ")") (text/format "(+ " call " (use h))")))
+    (body (if alias (text/format "(let g h " sum ")") sum))
+    (source (receiver host allow (text/format "(let h (lambda [(f (-> i32/T))] " term ") " body ")") :params ""))
+    (immediate (and direct (> uses 0)))
+    (runs (array/literal _ (callback-sum 0 (* 2 uses) (* uses (reads direct host)))))]
+    (bounded source allow (or immediate host) runs :through (! immediate) :input 0)))
+
+; Compares the precise effect of a direct call with the row promised by a checked receiver.
+(fn mixed-rows [] (array/T Case) (array/init 96 mixed-row))

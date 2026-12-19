@@ -190,6 +190,7 @@
 
 (fn/private silent-rejection [(item delivery/Case)] bool/T
   (match item
+    ({expected true runs (:array {calls 0})} true)
     ({expected true runs (:array {calls 0} {calls 0})} true)
     (_ false)))
 
@@ -256,3 +257,78 @@
 
 (test "a shared initializer reads once and takes precedence over both receiver paths"
   (grants (delivery/local-rows) 96 40 local-application))
+
+(fn/private relay [(item delivery/Case)] bool/T
+  (match item
+    ({text source input 0 runs (:array {input 0 calls first result left} {input 1 calls second result right})}
+      (let/* [
+        (invoke (text/contains source "(f use)"))
+        (body (and invoke (text/contains source "(+ (read) (s ")))
+        (condition (text/contains source "(do (read) (= n 1))"))
+        (arm (text/contains source "(do (read) (lambda"))
+        (eager (text/contains source "(select "))]
+        (and
+          (= first (if (or condition arm body) 1 0))
+          (= second (if (or condition (and arm eager)) 1 0))
+          (= left (if body 10 (if invoke 3 0)))
+          (= right (if invoke 3 0))
+          (match (get item path)
+            ((None) (= first 0))
+            ((Some (:array "root" "read")) (or condition arm))
+            ((Some (:array "root" "relay" "read")) body)
+            (_ false)))))
+    (_ false)))
+
+(test "select reads an unchosen initializer even when the relay ignores its argument"
+  (let cases (delivery/relay-choices)
+    (and
+      (grants cases 96 30 relay)
+      (= (array/length (array/filter cases (lambda [item]
+        (match item
+          ({text source runs (:array {calls 1 result 0} {calls 1 result 0})}
+            (text/contains source "(do (read) (lambda"))
+          (_ false))))) 4))))
+
+(fn/private captured [(item delivery/Case)] bool/T
+  (match item
+    ({text source input 0 runs (:array {input 0 calls calls result result})}
+      (let/* [
+        (used (text/contains source "(+ (f "))
+        (online (if (text/contains source "(f online) (f online)") 2
+          (if (text/contains source "(f online)") 1 0)))
+        (named (text/contains source "(relay pass)"))
+        (reads (and used (text/contains source "(let g read ")))]
+        (and
+          (= calls (+ online (if reads 2 0)))
+          (= result (if used (+ 12 (* 4 calls)) 0))
+          (match (get item path)
+            ((None) (= calls 0))
+            ((Some (:array "root" "relay" "read")) (and (! named) reads))
+            ((Some (:array "root" "relay" "pass" "read")) (and named reads))
+            ((Some (:array "root" "relay" "online" "read")) (and (! named) (! reads) (> online 0)))
+            ((Some (:array "root" "relay" "pass" "online" "read")) (and named (! reads) (> online 0)))
+            (_ false)))))
+    (_ false)))
+
+(test "a forwarder counts both receivers but reports the shorter captured path"
+  (grants (delivery/inline-relays) 60 21 captured))
+
+(fn/private mixed [(item delivery/Case)] bool/T
+  (match item
+    ({text source input 0 runs (:array {input 0 calls calls result result})}
+      (let/* [
+        (host (text/contains source "(k read)"))
+        (direct (or (text/contains source "(h read)") (text/contains source "(g read)")))
+        (uses (if (text/contains source "(-> i32/T))] 0)") 0
+          (if (text/contains source "(+ (f) (f))") 2 1)))]
+        (and
+          (route item (and direct (> uses 0)) host)
+          (= calls (+ (if direct uses 0) (if host uses 0)))
+          (= result (+ (* 6 uses) (* 4 calls))))))
+    (_ false)))
+
+(test "an unused direct call is pure but a reading receiver still needs permission"
+  (let cases (delivery/mixed-rows)
+    (and
+      (grants cases 96 32 mixed)
+      (= (array/length (array/filter cases silent-rejection)) 8))))
