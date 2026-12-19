@@ -151,7 +151,7 @@ It supports filename filters, JSON output and `--source`.
 The [launcher](dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
 The same command can [search a directory](.claude/skills/dx/references/commands.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](tools/select.mjs) after the last published file.
-The full command handles explicit compiler selection, multiple inputs, JSON views, file writes, directory patch previews and type checks.
+The full command handles explicit compiler selection, longer or mixed lists, JSON input, file writes, directory patch previews and type checks.
 Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 
@@ -179,9 +179,9 @@ The [search command](tools/search.dx) reads one regular file or stdin directly w
 It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.
 Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
 The same command walks a requested directory or the current tree followed by `.claude/skills` for a default repository search.
-Each search prepares one pattern and reads successive regular files into the same linear memory.
+Each directory search prepares one pattern and reads successive regular files into the same linear memory.
 After a failed read, the [host](tools/repository.dx) resumes after the last printed file to keep the native diagnostic.
-The [host module](tools/search.mjs) shares the SIMD scanner and case folding for multiple paths, explicit compilers and profiled searches.
+The [host module](tools/search.mjs) shares the SIMD scanner and case folding for longer or mixed lists, explicit compilers and profiled searches.
 
 The [launcher](dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](tools/type.mjs).
 The [request validator](compiler/session-request.dx) rejects invalid queries before reading piped source.
@@ -244,10 +244,14 @@ The [CLI byte reader](std/cli.dx) combines short reads in a scratch page before 
 A whole-stream read of oversized stdin consumes one byte beyond the limit and leaves all later bytes for the next read.
 The [stream tests](tests/stdin-lines.mjs) cover partial words, page boundaries, exact limits and failures after complete pages.
 
+For two to four regular files the [launcher](dx) can run the dX search or selection command on each file in argument order without a directory grant.
+An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.
+The [launcher tests](tests/launcher.mjs) cover repeated files and an error after an earlier match.
+
 ## Next small milestone
 
-Reduce startup time for searches and structural queries on short lists of regular files.
-Preserve the order of repeated paths, earlier output on a later error and the existing directory grants.
+Track the target of a callback passed directly from a tagged throw to its matching handler.
+Keep the effect check conservative when computing a payload could itself throw.
 
 ## Bootstrap details
 

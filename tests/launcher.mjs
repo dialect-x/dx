@@ -1519,6 +1519,10 @@ function checkDirectoryListings() {
     const forms = ['select', '--forms', '(form f)', scope]
     const expected = '(f a)\n(f b)\n(f c)\n(f lib)\n'
     assert.equal(invoke(forms, auto), expected)
+    // File lists use the caller's order, spelling and repeated inputs.
+    assert.equal(invoke(['select', '--forms', '(form f)', second, first, second], auto), '(f b)\n(f a)\n(f b)\n')
+    assert.equal(invoke(['select', '--spans', '(atom a)', './' + first, third], auto), '(span "./tree/a.dx" 4 5)\n')
+    assert.equal(invoke(['select', '(atom absent)', second, third], {...auto, status: 1}), '')
     const names = [first, second, third, 'tree/data.json', 'tree/dx.lib', 'tree/otherdx.lib']
     assert.equal(invoke(['select', '--json', '(file)', scope], auto),
       names.map(path => JSON.stringify({path}) + '\n').join(''))
@@ -1530,6 +1534,11 @@ function checkDirectoryListings() {
     assert.equal(partial.status, 2, partial.stderr)
     assert.equal(partial.stdout, expected)
     assert.match(partial.stderr, /^tree\/z\.dx:1:1: unclosed delimiter/)
+    const files = spawnSync(dx, ['select', '--forms', '(form f)', second, 'tree/z.dx', third],
+      {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+    assert.equal(files.status, 2)
+    assert.equal(files.stdout, '(f b)\n')
+    assert.equal(files.stderr, partial.stderr)
     assert.equal(invoke(['select', '(inside (file "dx.lib") (form f))', scope], auto), 'tree/dx.lib:1:1: (f lib)\n')
   } finally {
     rmSync(tree, {recursive: true, force: true})
@@ -1553,6 +1562,10 @@ function checkDirectorySearch() {
     const query = ['search', '-i', '-l', 'STRASSE']
     const visible = names.join('\n') + '\n'
     assert.equal(invoke(query, auto), visible + skill + '\n')
+    const paths = ['lookup/binary', names[1], './' + names[0], names[1]]
+    assert.equal(invoke([...query, ...paths], auto), paths.slice(1).join('\n') + '\n')
+    assert.equal(invoke(['search', 'Straße', skill, 'lookup/binary'], auto), skill + ':2:Straße\n')
+    assert.equal(invoke(['search', 'absent', ...names], {...auto, status: 1}), '')
     assert.equal(invoke([...query, '.'], auto), visible)
     assert.equal(invoke(['search', '-i', 'STRASSE', './lookup//.'], auto),
       names.map(name => name + ':2:Straße\n').join(''))

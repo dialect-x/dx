@@ -455,6 +455,8 @@ prepare_stream_tool() {
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
   if cached_inputs 2>/dev/null; then return 0; fi
+  # A cold list query can build its shared matcher and report compiler errors in one host.
+  if [[ ${2-} == --cached ]]; then return 1; fi
   # Verify fresh builds too and keep stdin untouched for a possible fallback.
   node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 &&
     cached_inputs 2>/dev/null
@@ -462,6 +464,44 @@ prepare_stream_tool() {
 # Exclude ambiguous preopen arguments, parent components and links at the root.
 stream_directory() {
   [[ $1 != - && $1 != *::* && /$1/ != */../* && -d $1 && ! -L $1 && -r $1 && -x $1 ]]
+}
+# A short list can reuse one verified command with no directory grants.
+# Longer lists amortize the session host's startup across a single matcher.
+stream_files() {
+  local view=$1 query=$2 path status found=1 work= run_module
+  shift 2
+  (( $# >= 2 && $# <= 4 )) && stream_arguments "$query" "$@" || return 0
+  for path in "$@"; do
+    [[ $path != - && -f $path && ! -L $path && -r $path && ( $mode == search || $path != *.json ) ]] || return 0
+  done
+  if type -P wasmtime >/dev/null && prepare_stream_tool "$mode" --cached; then
+    local prefix=$((${#request[@]} - $#))
+    while (( $# )); do
+      status=0
+      if [[ ! -f $1 || -L $1 ]] || ! { exec 3< "$1"; } 2>/dev/null; then
+        # A later path may have changed while the previous file was printed.
+        node "$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}" "$@" || status=$?
+        if [[ $status == 1 ]]; then exit "$found"; fi
+        exit "$status"
+      fi
+      "${plain_compiler[@]}" "$run_module" "$view" "$query" "$1" <&3 3<&- || status=$?
+      exec 3<&-
+      case $status in
+        0) found=0 ;;
+        1) ;;
+        *) exit "$status" ;;
+      esac
+      shift
+    done
+    exit "$found"
+  fi
+  release_stream_tool
+}
+release_stream_tool() {
+  if [[ -n $work ]]; then
+    rm -rf -- "$work"
+    trap - EXIT
+  fi
 }
 # Grant only a requested directory and keep single streams on stdin.
 stream_tool() {
@@ -487,11 +527,10 @@ stream_tool() {
       exit "$status"
     fi
   fi
-  if [[ -n $work ]]; then
-    rm -rf -- "$work"
-    trap - EXIT
-  fi
+  release_stream_tool
 }
+# A file that changes under a running query may need the original host flags.
+if [[ $mode == search || $mode == select ]]; then request=("$@"); fi
 if [[ $mode == search ]]; then
   # Resolve flags locally so a fallback can still receive the original arguments.
   search_stream() {
@@ -505,8 +544,12 @@ if [[ $mode == search ]]; then
       esac
       shift
     done
-    [[ ( $# == 1 || $# == 2 ) && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] &&
-      stream_arguments "$1" "${2-}" || return 0
+    [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || return 0
+    if (( $# > 2 )); then
+      stream_files "$fold$list" "$@"
+      return
+    fi
+    stream_arguments "$1" "${2-}" || return 0
     if [[ $# == 1 ]]; then
       # The implicit skills tree must stay inside the same directory grant.
       stream_directory . && [[ ! -L .claude && ! -L .claude/skills ]] || return 0
@@ -526,21 +569,24 @@ if [[ $mode == search ]]; then
   exec node "$repo/tools/search.mjs" "$after" "$@"
 fi
 if [[ $mode == select ]]; then
-  after= source=
-  if [[ $# == 2 && $1 != --* ]]; then
-    view=list query=$1 source=$2
-  elif [[ $# == 3 && ( $1 == --forms || $1 == --spans || $1 == --json || $1 == --source ) && $2 != --* ]]; then
-    view=${1#--} query=$2 source=$3
-  fi
-  if [[ $source == - || ( $source != *.json && -f $source && ! -L $source && -r $source ) ]]; then
-    stream_tool select "$source" "$view" "$query" "$source"
-  elif [[ -n $source && $view != source ]] && stream_directory "$source"; then
-    # Avoid a second startup for common directory patches and JSON views.
-    case $query in
-      '(replace '*|'(remove '*|'(patch '*|'(inside (file "'*'.json")'*) ;;
-      *) stream_tool select "$source" "$view" "$query" "$source" directory ;;
-    esac
-  fi
+  select_stream() {
+    local view=list
+    case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
+    [[ $# -ge 2 && $1 != --* ]] || return 0
+    if (( $# > 2 )); then
+      if [[ $view != source ]]; then stream_files "$view" "$@"; fi
+    elif [[ $2 == - || ( $2 != *.json && -f $2 && ! -L $2 && -r $2 ) ]]; then
+      stream_tool select "$2" "$view" "$1" "$2"
+    elif [[ $view != source ]] && stream_directory "$2"; then
+      # Avoid a second startup for common directory patches and JSON views.
+      case $1 in
+        '(replace '*|'(remove '*|'(patch '*|'(inside (file "'*'.json")'*) ;;
+        *) stream_tool select "$2" "$view" "$1" "$2" directory ;;
+      esac
+    fi
+  }
+  after=
+  select_stream "$@"
   exec node "$repo/tools/select.mjs" "$after" "$@"
 fi
 if [[ $mode == fix || $mode == fmt ]]; then

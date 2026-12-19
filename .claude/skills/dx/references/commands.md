@@ -2430,10 +2430,13 @@ Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--sou
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
-It can also [search one directory](#directory-and-data-queries) directly for files and source forms.
+For short lists of regular source files the launcher can run the same dX command on each file in argument order.
+`--source` still requires one input.
+The launcher can also [search one directory](#directory-and-data-queries) directly for files and source forms.
 A downstream reader can stop a listing early.
 If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
+For a file list the checkout reuses a command prepared by a previous single-input query and otherwise starts the live reader.
 Specifying a compiler selects the live reader.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 JSON views use the same compiler to build their converter.
@@ -2923,12 +2926,13 @@ Explicit files bypass traversal filters.
 The command reads one file at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 
-An installation can search a regular file, stdin, one directory or the default repository directly in dX.
+An installation can search a short list of regular files, stdin, one directory or the default repository directly in dX.
 The launcher supplies just the requested stream or grants the requested directory.
 A default search can reach the skills tree through the same grant.
 A later read error leaves matches from earlier files on stdout.
 Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
-The host runs the same matcher for multiple paths and explicit compilers.
+The host shares one matcher across longer lists, mixed inputs and queries with an explicit compiler.
+It also handles file lists in a checkout until a single-input search has prepared the dX command.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
 The host supplies search input separately, including stdin for `-`.
