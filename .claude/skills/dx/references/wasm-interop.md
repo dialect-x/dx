@@ -594,6 +594,14 @@ The provider must match the complete group in binary order.
 Use `import/fn` with `unit/T` for an empty native result list and `import/values` with a pair for multiple results.
 The annotation preserves the host effect and the ordinary identity checks on each imported parameter and result.
 
+Append `:wasm/exact` to `import/fn` or `import/values` to require the provider’s exact dynamic function type.
+Place it after `:wasm/type Name` when specifying a named callback.
+For example, `(import/fn step "host" "step" [i32/T] i32/T :wasm/type Step :wasm/exact)` rejects a subtype of `Step` even if the parameters and result match.
+An ordinary import of `Step` accepts that subtype.
+This marker affects linking and leaves the dX type of a reference to the import unchanged.
+Execution requires an engine with Wasm custom descriptors.
+The launcher can validate such builds with `wasm-tools` when Wasmtime lacks the proposal.
+
 Declare a host predicate as `(import/fn requested "search" "requested" [text/T] bool/T)`.
 Use the result directly in a condition or pass the predicate to a higher-order function, as in [search](../../../../tools/search.dx).
 A boolean occupies one Wasm i32.

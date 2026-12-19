@@ -219,12 +219,14 @@ export function validateWithWasmtime(path, bytes) {
       ...(process.platform === 'darwin' && process.arch === 'arm64' ? [] : ['-W', 'stack-switching=y']),
       '-o', path + '.cwasm', path], {stdio: 'pipe'})
   } catch (error) {
-    // Wasmtime can validate recursive continuation layouts that it cannot execute yet.
+    // Keep validating modules with proposals that the installed engine cannot execute.
     const reason = error.stderr?.toString() ?? ''
     if (!reason.includes('Stack switching feature not compatible with GC') &&
-        !reason.includes('stack switching is disabled')) throw error
+        !reason.includes('stack switching is disabled') &&
+        !reason.includes('custom-descriptors proposal not implemented')) throw error
     try {
-      execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', '-'], {input: bytes, stdio: 'pipe'})
+      const features = 'stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic'
+      execFileSync('wasm-tools', ['validate', '--features', features, '-'], {input: bytes, stdio: 'pipe'})
     } catch (validation) {
       if (validation.code === 'ENOENT') throw error
       throw validation

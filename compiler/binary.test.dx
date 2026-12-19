@@ -103,6 +103,18 @@
         ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 3))
         (_ false)))))
 
+(test "ordinary and exact imports can share a type index without sharing a descriptor"
+  (let/* [
+    (heap (binary/heap))
+    (params (array/literal binary/Value (variant _ I32)))
+    (results (array/literal binary/Value))
+    (_ (binary/import-function heap "host" "f" params results))
+    (_ (binary/import-function heap "host" "f" params results :exact true))
+    (bytes (binary/module (array/literal _) (array/literal _) heap))]
+    (match (wasm/imports bytes)
+      ((Ok (Link {descriptor (Function a)} (Link {descriptor (ExactFunction b)} (Empty)))) (= a b))
+      (_ false))))
+
 (test "a closure code global declares its own function after imported slots"
   (let/* [
     (heap (binary/heap))

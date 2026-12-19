@@ -2117,6 +2117,23 @@
       (! (accept "(fn/type F (FnRef unit/T)) (import/fn f \"env\" \"f\" [] unit/T :wasm/type F)"))
       (! (accept "(struct R []) (fn/type F (FnRef R)) (import/fn f \"env\" \"f\" [] R :wasm/type F)")))))
 
+(test "exact host imports preserve native signature and effect checks"
+  (let/* [
+    (read "(fn/type Read (FnRef i32/T) :wasm/open) ")
+    (host (text/format read "(import/fn read \"env\" \"read\" [] i32/T :wasm/type Read :wasm/exact) "))
+    (accept (lambda [source] (result/is-ok (check source ""))))]
+    (and
+      (accept "(import/fn notify \"env\" \"notify\" [] unit/T :wasm/exact)")
+      (accept (text/format host "(fn run [] i32/T :effects [read] (read))"))
+      (accept (text/format host "(fn saved [] Read (ref/func read))"))
+      (accept (text/format "(import std/pair) (fn/type Both (FnRef [i32/T i64/T])) "
+        "(import/values fetch \"env\" \"fetch\" [] (pair/T i32/T i64/T) :wasm/type Both :wasm/exact)"))
+      (! (accept (text/format host "(fn run [] i32/T :effects [] (read))")))
+      (! (accept (text/format read "(import/fn read \"env\" \"read\" [] bool/T :wasm/type Read :wasm/exact)")))
+      (! (accept (text/format read "(import/fn read \"env\" \"read\" [] i32/T :wasm/exact :wasm/type Read)")))
+      (! (accept "(import/fn read \"env\" \"read\" [] i32/T :wasm/exact :wasm/exact)"))
+      (! (accept "(fn read [] i32/T :wasm/exact 42)")))))
+
 (test "named native functions check their declaration and preserve reference identity"
   (let accept (lambda [input]
     (result/is-ok (check (text/format "(fn/type Read (FnRef i32/T)) (struct Node [(read Read)]) "

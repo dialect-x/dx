@@ -206,10 +206,14 @@ The [dependency command](compiler/dependency.dx) uses [`reader/read-roots`](std/
 Editing and navigation still use full documents.
 [Reader tests](tests/reader.test.dx) check multiple roots, shorthand fields and diagnostics after the first form.
 
+[Function imports](.claude/skills/dx/references/wasm-interop.md#host-function-imports) can end with `:wasm/exact` to require an exact dynamic type at link time.
+The [reader](std/wasm.dx) preserves this requirement through calls and re-exports.
+[Linking tests](tests/callback-recovery.mjs) distinguish a function from a subtype with identical parameters and results.
+
 ## Next small milestone
 
-Preserve exact Wasm function imports when reading and rebuilding modules.
-Exercise a re-exported function and check the link behavior for a subtype with the same parameters and results.
+Check a single `dx eval --type` request directly in the standalone compiler.
+Preserve the session diagnostics, standard library grants and behavior after a compiler edit.
 
 ## Bootstrap details
 
@@ -6750,8 +6754,10 @@ Pair patterns also work in `match`, including inside enum payloads.
 Nested bindings may discard values with `_` and use record field shorthand.
 Square brackets require the standard pair type, including through a namespace alias.
 
-Only reachable `import/fn` and `import/values` declarations introduce host function imports.
-The writer shares imports with the same module name, field and Wasm signature.
+Commands retain reachable `import/fn` and `import/values` declarations.
+Plain modules retain all declared imports in order.
+References to one declaration share a slot and separate declarations keep distinct slots even when the host name and Wasm signature match.
+The optional final `:wasm/exact` marker selects the exact function import descriptor from the Wasm custom descriptors proposal.
 Host functions returning `unit/T` have no Wasm result and their dX callers receive zero.
 The adapter converts any nonzero host boolean result to one.
 For multiple results the standalone compiler packs the normalized slots into a dX pair for ordinary calls.

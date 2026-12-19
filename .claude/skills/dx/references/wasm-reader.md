@@ -1248,7 +1248,9 @@ Compile each returned source as its own module.
 A function re-export retains its original host module and field and uses the imported function index directly.
 Imports can have zero, one or multiple results, including mixed scalar widths.
 Signature recovery for a re-export is independent of the instruction support for calls inside a recovered body.
-An exact import or a function type with a parent, a non-final declaration, or a multi-type recursive group cannot be re-exported faithfully by this path and gives an error.
+An [exact function import](wasm-interop.md#host-function-imports) retains `:wasm/exact` after any `:wasm/type` annotation.
+The named type preserves open declarations, parents and supported recursion groups.
+An exact reference type in a global or a cast still requires separate support.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 

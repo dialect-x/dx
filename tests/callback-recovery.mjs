@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
+  checkExactImports(compile, assemble, recover, recoverAll)
   checkErasedCasts(compile, assemble, recoverAll)
   checkCastBranches(compile, assemble, recoverAll)
   checkSubtypeBoundaries(compile, assemble, recover, recoverAll)
@@ -171,6 +172,63 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
     (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
   assert.ok(WebAssembly.validate(mixed))
   assert.equal(recover(mixed, 'run'), 'signature')
+}
+
+function checkExactImports(compile, assemble, recover, recoverAll) {
+  const step = '(type $step (sub (func (param i32) (result i32))))'
+  const original = assemble(`(module ${step}
+    (import "host" "strict" (func $strict (exact (type $step))))
+    (import "host" "loose" (func $loose (type $step)))
+    (import "host" "split" (func $split (exact (param i32) (result i32 i64))))
+    (export "saved" (func $strict))
+    (export "split" (func $split))
+    (func (export "target") (result (ref $step)) ref.func $strict)
+    (func (export "run") (param i32) (result i32) local.get 0 call $strict call $loose))`)
+  const selected = recover(original, 'run')
+  assert.match(selected, /"strict" .* :wasm\/type \S+ :wasm\/exact\)/)
+  assert.doesNotMatch(selected, /"split"|"loose".*:wasm\/exact/)
+  const all = recoverAll(original)
+  assert.match(all, /\(import\/values .*"split" .* :wasm\/exact\)/)
+  const rebuilt = compile(all)
+  const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
+  for (const [index, input] of clients.entries()) {
+    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+    const wat = execFileSync('wasm-tools', ['print', '--skeleton'], {input, encoding: 'utf8'})
+    assert.match(wat, /"strict" \(func .*\(exact \(type /)
+    assert.doesNotMatch(wat, /"loose" \(func .*\(exact /)
+    assert.equal(wat.match(/\(exact \(type /g).length, index === clients.length - 1 ? 1 : 2)
+  }
+
+  // A strict import checks the dynamic type even if all parameter and result slots match.
+  const provider = assemble(`(module ${step}
+    (type $child (sub $step (func (param i32) (result i32))))
+    (func (export "parent") (type $step) local.get 0 i32.const 1 i32.add)
+    (func (export "child") (type $child) local.get 0 i32.const 2 i32.add)
+    (func (export "split") (param i32) (result i32 i64) local.get 0 i64.const 9007199254740993))`)
+  const flags = WebAssembly.validate(original) ? [] : ['--experimental-wasm-custom-descriptors']
+  if (flags.length && !execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'}).includes(flags[0])) {
+    console.warn('Validated exact function imports without execution (V8 lacks custom descriptors)')
+    return
+  }
+  execFileSync(process.execPath, [...flags, '-e', `
+    const assert = require('node:assert/strict')
+    const [provider, ...clients] = JSON.parse(require('node:fs').readFileSync(0))
+      .map(data => new WebAssembly.Module(Buffer.from(data, 'base64')))
+    const {parent, child, split} = new WebAssembly.Instance(provider).exports
+    for (const [index, client] of clients.entries()) {
+      const link = strict => new WebAssembly.Instance(client, {host: {strict, loose: child, split}}).exports
+      assert.throws(() => link(child), WebAssembly.LinkError)
+      const api = link(parent)
+      assert.equal(api.run(39), 42)
+      if (index === clients.length - 1) assert.deepEqual(Object.keys(api), ['run'])
+      else {
+        assert.equal(api.saved, parent)
+        assert.equal(api.target(), parent)
+        assert.equal(api.split, split)
+        assert.deepEqual(api.split(7), [7, 9007199254740993n])
+      }
+    }
+  `], {input: JSON.stringify([provider, ...clients].map(bytes => Buffer.from(bytes).toString('base64')))})
 }
 
 function checkErasedCasts(compile, assemble, recoverAll) {

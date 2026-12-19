@@ -193,6 +193,10 @@ Verify the earlier value survives and that a trap in the later initializer still
 
 ## Imports and recovery
 
+For a new Wasm proposal, test `./dx build --module` and `./dx build --module --stdio` alongside direct compiler output.
+Both commands [validate the binary](../../../../tools/standalone.mjs) before publishing it.
+If the target engine lacks the proposal, verify the output with the corresponding `wasm-tools validate --features` setting and run it on a supporting engine.
+
 When changing Wasm import or export types, link each rebuilt module with its original counterpart.
 Rebuilding both ends together can hide a shared signature error.
 For tests asserting source positions in call diagnostics, use `marked` in [the diagnostic suite](../../../../compiler/diagnostic.test.dx) to identify the offending token.

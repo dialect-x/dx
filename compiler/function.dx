@@ -982,12 +982,22 @@
       (variant _ Ok (array/literal _ (try/result (priority-number ctx first)) (try/result (priority-number ctx second)))))
     (_ (raise (signature/error ctx form "expected :priority [compilation] or :priority [compilation optimization]")))))
 
+; Recognizes the final exactness marker on a host function import with an optional named type.
+(fn exact-import [(items (array/T reader/Form))] bool/T
+  (match items
+    ((:array _ _ _ _ _ _ {value (Keyword "wasm/exact")}) true)
+    ((:array _ _ _ _ _ _ {value (Keyword "wasm/type")} _ {value (Keyword "wasm/exact")}) true)
+    (_ false)))
+
 ; Keep the original definition for source locations and effect checks.
 (fn/private native-header [(value reader/Value)] (pair/T reader/Value (option/T reader/Form))
   (match value
-    ((Group 40 (:as (:array {value (Symbol (:or "import/fn" "import/values"))} _ _ _ _ _
-      {value (Keyword "wasm/type")} token) items))
-      (pair/make (variant _ Group 40 (array/init 6 (lambda [i] (array/get items i)))) (variant _ Some token)))
+    ((Group 40 (:as (:array {value (Symbol (:or "import/fn" "import/values"))} _ _ _ _ _ _ :rest) items))
+      :when (or (exact-import items)
+        (match items
+          ((:array _ _ _ _ _ _ {value (Keyword "wasm/type")} _) true)
+          (_ false)))
+      (pair/make (variant _ Group 40 (array/init 6 (lambda [i] (array/get items i)))) (array/maybe-get items 7)))
     ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ :rest) items))
       (let at (match items
         ((:array _ _ _ _ {value (Keyword "effects")} _ :rest) 6)

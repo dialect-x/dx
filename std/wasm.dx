@@ -5067,7 +5067,7 @@
       (native (try/result (native-annotation bindings (get item type-index) sig)))
       (_ (if (stable-group bindings (get item type-index)) () (raise (variant ExpressionError UnsupportedSignature))))
       (pair-result (> (get (get shape result) count) 1))]
-      (do (match (get entry descriptor) ((Function _) ()) (_ (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
+      (do
         (if (and (text/= native "") (! (final-root-type types (get item type-index)))) (return (variant result/T Err (variant ExpressionError UnsupportedSignature))) ())
         (if (> (map/size (get bindings predictions)) 0) (map/put (get bindings retained) index shape) ())
         (if pair-result (require-pair bindings) ())
@@ -5079,6 +5079,7 @@
         (text/append out "] ")
         (write-result-type out (get shape result))
         (text/append out native)
+        (match (get entry descriptor) ((ExactFunction _) (text/append out " :wasm/exact")) (_ ()))
         (text/append out ")\n") (variant result/T Ok ())))))
 
 (fn/private write-global-head [(out text/Builder) (form text/T) (label text/T) (mutable bool/T)] unit/T
@@ -5153,9 +5154,7 @@
           (imported (vector/maybe-get (get interface imports) index))
           (position (- index (vector/length (get interface imports))))
           (type-index (match imported
-            ((Some item) (match (get (get item entry) descriptor)
-              ((Function i) i)
-              (_ (return (variant result/T Err (variant ExpressionError UnsupportedCall index))))))
+            ((Some item) (get item type-index))
             ((None) (if (i32/less-unsigned position (array/length (get interface local-types)))
               (array/get (get interface local-types) position)
               (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))))
@@ -8390,8 +8389,7 @@
   (list/fold entries ((vector/create FunctionImport)) (lambda [indices entry]
     (do
       (match (get entry descriptor)
-        ((Function i) (vector/push indices (new FunctionImport entry i)))
-        ((ExactFunction i) (vector/push indices (new FunctionImport entry i)))
+        ((:or (Function i) (ExactFunction i)) (vector/push indices (new FunctionImport entry i)))
         (_ ()))
       indices))))
 

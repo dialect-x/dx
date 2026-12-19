@@ -160,3 +160,14 @@ DX
 check_exit_42 "$repo/dx" run transfer.dx
 "$repo/dx" build transfer.dx -o transfer.wasm
 check_exit_42 wasmtime run -W stack-switching=y transfer.wasm
+cat > exact-import.dx <<'DX'
+(fn/type Step (FnRef i32/T i32/T) :wasm/open)
+(import/fn step "host" "step" [i32/T] i32/T :wasm/type Step :wasm/exact)
+(memory tiny 1 1 :page-size 1)
+(fn run [] i32/T :effects [step] (step (memory/load-byte tiny 0)))
+DX
+"$repo/dx" build --module exact-import.dx -o exact-import.wasm
+printf 'build\n' | "$repo/dx" build --module --stdio exact-import.dx -o exact-session.wasm | grep -Fxq '{"ok":true}'
+cmp exact-import.wasm exact-session.wasm
+wasm-tools validate --features custom-descriptors,custom-page-sizes exact-import.wasm
+wasm-tools print exact-import.wasm | grep -Fq '(exact (type '
