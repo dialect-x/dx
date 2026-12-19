@@ -451,7 +451,7 @@
       ((:or (TryOption _ value handler) (TryResult _ value handler))
         (do (visit q value) (match handler ((Some other) (visit q other)) (_ ()))))
       ((Leave _ operand) (visit q (body/leave-value operand)))
-      ((:or (TestEqual value _) (Cast _ _ _ value) (Present value) (Rethrow value) (Block _ value)
+      ((:or (TestEqual value _) (Cast _ _ _ value) (Descriptor _ value) (Present value) (Rethrow value) (Block _ value)
         (Return value) (GlobalSet _ value)) (visit q value))
       ((Method item name _ _ inputs args)
         (do

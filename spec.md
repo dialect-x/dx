@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Read a custom descriptor with `(ref/descriptor Record value)`.
-Preserve exactness for the selected type, trap on null and include descriptor fields when checking callback contracts.
+Recover `ref.get_desc` as `ref/descriptor` with its selected record type.
+Keep exact results, parent views and null traps when a caller drops the result.
 
 ## Bootstrap details
+
+The [descriptor read](.claude/skills/dx/references/types.md#custom-descriptors) returns the original descriptor object and traps on a null operand.
+[Callback storage checks](compiler/reference.dx) follow descriptor chains before permitting imports, exports and casts.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) checks open and inherited descriptors before merging equivalent recursion groups.
 The [link tests](tests/callback-recovery.mjs) pass child records through their open parents and reject mismatched links.
@@ -1644,6 +1647,12 @@ A parent and child must agree on each role and their corresponding members must 
 Parent pairs can appear in the same recursion group as their children or in an earlier group.
 Records that require a descriptor can cross a module boundary, but ordinary `new` and `with` cannot allocate them.
 Use `:wasm/structural` throughout the group when linking against a client without dX package markers.
+
+The expression `(ref/descriptor Base value)` reads the descriptor of a record or its subtype.
+The result is non-null and has the descriptor type declared by `Base`.
+An exact `Base` operand or a reference with heap type `none/T` gives the exact descriptor type.
+An exact child read through `Base` gives the ordinary parent descriptor type.
+Null traps even when the result is discarded.
 
 Recovery checks the reciprocal links of every descriptor group, including groups omitted by export selection.
 A selected member retains the complete ordered group, descriptor links and parent groups.

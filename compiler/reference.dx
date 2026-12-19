@@ -93,10 +93,14 @@
                   (or (> (array/length (get entry checked)) 0)
                     (array/any (get entry payload) (lambda [arg] (contains-checked index arg seen)))))))
                 (_ true))
-              (match (record/layout-fields ctx owner type file token)
-                ((Ok fields) (array/any fields (lambda [field]
-                  (or (get field checked) (contains-checked index (get field type) seen)))))
-                (_ true)))))
+              (or (match (record/descriptor index type)
+                ((Ok (Some info)) (contains-checked index info seen))
+                ((Ok (None)) false)
+                (_ true))
+                (match (record/layout-fields ctx owner type file token)
+                  ((Ok fields) (array/any fields (lambda [field]
+                    (or (get field checked) (contains-checked index (get field type) seen)))))
+                  (_ true))))))
         (_ false)))))
 
 ; Detects types whose callback guarantees require checked dX construction.

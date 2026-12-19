@@ -2219,6 +2219,77 @@
       (! (accept (text/format pair "(type/alias Alias A) (fn bad [] Alias (new Alias 4))")))
       (! (accept (text/format pair "(fn bad [(x A)] A (with x {n 4}))"))))))
 
+(test "descriptor reads preserve exactness only at the selected record type"
+  (let/* [
+    (dependency (text/format
+      "(struct A [] :wasm/open :wasm/descriptor D) (struct D [] :wasm/open) (wasm/rec [A D]) "
+      "(struct B [] :wasm/parent A :wasm/descriptor E) (struct E [] :wasm/parent D) (wasm/rec [B E]) "))
+    (valid (lambda [(input text/T) (output text/T)]
+      (result/is-ok (check (text/format "(import dep) (fn read [(x " input ")] " output
+        " (ref/descriptor dep/A x))") dependency))))]
+    (and
+      (valid "dep/A" "dep/D")
+      (valid "(Nullable dep/B)" "dep/D")
+      (valid "(:wasm/exact dep/B)" "dep/D")
+      (valid "(:wasm/exact dep/A)" "(:wasm/exact dep/D)")
+      (valid "(Nullable (:wasm/exact dep/A))" "(:wasm/exact dep/D)")
+      (valid "(Nullable none/T)" "(:wasm/exact dep/D)")
+      (! (valid "dep/A" "(:wasm/exact dep/D)"))
+      (! (valid "(Nullable dep/A)" "(:wasm/exact dep/D)"))
+      (! (valid "(:wasm/exact dep/B)" "(:wasm/exact dep/D)"))
+      (! (valid "(:wasm/exact dep/B)" "dep/E"))
+      (! (valid "dep/D" "dep/D"))
+      (! (valid "any/T" "dep/D"))
+      (! (valid "(Nullable nofunc/T)" "dep/D"))
+      (! (valid "i32/T" "dep/D")))))
+
+(test "descriptor reads require a described record and a matching reference"
+  (let/* [
+    (group (text/format "(struct A [] :wasm/descriptor D) (struct D [] :wasm/descriptor E) "
+      "(struct E []) (wasm/rec [A D E]) (type/alias Alias A) "))
+    (valid (lambda [(body text/T)] (result/is-ok (check (text/format group body) ""))))]
+    (and
+      (valid "(fn read [(x Alias)] E (ref/descriptor D (ref/descriptor Alias x)))")
+      (valid "(fn read [] (:wasm/exact D) (ref/descriptor A (ref/null none/T)))")
+      (valid "(fn read [] (:wasm/exact D) (ref/descriptor A (ref/null (:wasm/exact A))))")
+      (valid "(fn read [] (:wasm/exact D) (ref/descriptor A (trap)))")
+      (! (valid "(fn read [] (:wasm/exact D) (ref/descriptor A (ref/null A)))"))
+      (! (valid "(fn read [(x E)] D (ref/descriptor E x))"))
+      (! (valid "(fn read [(x D)] D (ref/descriptor A x))"))
+      (! (valid "(fn read [(x A)] D (ref/descriptor (Nullable A) x))"))
+      (! (valid "(fn read [(x A)] D (ref/descriptor (:wasm/exact A) x))"))
+      (! (valid "(fn read [(x A)] D (ref/descriptor A))"))
+      (! (valid "(fn read [(x A)] D (ref/descriptor A x x))"))
+      (! (valid "(fn read [] D (ref/descriptor i32/T (trap)))")))))
+
+(test "descriptor operands preserve host effects even on a discarded read"
+  (let run (lambda [(effects text/T)]
+    (check (text/format
+      "(struct A [] :wasm/descriptor D) (struct D []) (wasm/rec [A D]) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [(a A)] i32/T :effects [" effects "] "
+      "(do (ref/descriptor A (do (read) a)) 0))") ""))
+    (and (result/is-ok (run "read"))
+      (match (run "")
+        ((Err {message reason}) (text/contains reason "root -> read -> env.read"))
+        (_ false)))))
+
+(test "descriptor chains carry checked callback fields through casts and host boundaries"
+  (let/* [
+    (run (lambda [(slot text/T) (body text/T)] (result/is-ok (check (text/format "(import dep) " body)
+      (text/format "(struct A [] :wasm/descriptor D) (struct D [] :wasm/descriptor E) "
+        "(struct E [(back (Nullable A)) (call " slot ")]) (wasm/rec [A D E])")))))
+    (guarded "(-> i32/T :effects [])")
+    (ordinary "(-> i32/T)")
+    (cast "(fn down [(x any/T)] dep/A (ref/cast dep/A x))")
+    (host "(import/fn make \"env\" \"make\" [] dep/A)")
+    (global "(import/global value \"env\" \"value\" dep/A)")]
+    (and
+      (run ordinary cast) (run ordinary host) (run ordinary global)
+      (! (run guarded cast)) (! (run guarded host)) (! (run guarded global))
+      (run guarded (text/format "(fn/private safe [(x dep/A)] i32/T :effects [] "
+        "(apply (get (ref/descriptor dep/D (ref/descriptor dep/A x)) call)))")))))
+
 (test "a descriptor pair can extend another pair in either legal group order"
   (let/* [
     (base "(struct A [] :wasm/open :wasm/descriptor D) (struct D [] :wasm/open) ")

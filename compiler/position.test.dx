@@ -24,6 +24,12 @@
   (let code "(struct A [] :wasm/descriptor D)\n(struct D [])\n(wasm/rec [A D])"
     (and (at code 1 31 "sample.dx:2:9") (at code 3 14 "sample.dx:2:9"))))
 
+(test "descriptor reads locate both the selected type and the operand"
+  (let code (text/format
+    "(struct A [] :wasm/descriptor D)\n(struct D [])\n(wasm/rec [A D])\n"
+    "(fn load [(x A)] D\n  (ref/descriptor A x))")
+    (and (at code 5 19 "sample.dx:1:9") (at code 5 21 "sample.dx:4:12"))))
+
 (test "a subtype links its parent and descriptor to different declarations"
   (let code (text/format
     "(struct A [] :wasm/open :wasm/descriptor D)\n(struct D [] :wasm/open)\n"

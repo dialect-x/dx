@@ -128,7 +128,7 @@
       "byte-array/repeat" "byte-array/set" "call/frequency" "cont/bind" "cont/new" "cont/resume"
       "cont/resume-throw" "cont/resume-throw-ref" "cont/suspend" "cont/switch" "data/drop" "elements/drop"
       "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any" "global/get" "global/set"
-      "i31/from-i32" "ref/cast" "ref/func" "ref/is-null" "ref/null" "ref/null-func" "ref/nullable"
+      "i31/from-i32" "ref/cast" "ref/descriptor" "ref/func" "ref/is-null" "ref/null" "ref/null-func" "ref/nullable"
       "ref/require-non-null" "ref/same" "ref/test" "ref/values" "select" "table/call" "table/call-values"
       "table/copy" "table/fill" "table/get" "table/grow" "table/init" "table/set" "table/size"
       "text/code-unit-at" "text/code-unit-length" "text/from-code-units" "text/slice" "trap"

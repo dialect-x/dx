@@ -72,6 +72,7 @@
   (TestEqual Expr (option/T symbol/Definition))
   (Project i32/T (array/T Expr))
   (Cast bool/T bool/T signature/Type Expr)
+  (Descriptor signature/Type Expr)
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (TableInit Table Passive (array/T Expr)) (DropElements Passive)
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table signature/Type (array/T Expr))
@@ -2815,6 +2816,32 @@
       (try/result (signature/nullable (get scope source) form target)) target))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
       (new Expr form type (variant Op Primitive name (array/literal Expr arg)))))))
+
+(fn/private descriptor [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (check-count scope items 1 "ref/descriptor" 2)))
+    (token (array/get items 1))
+    (ctx (get scope context))
+    (target (signature/underlying (try/result (signature/annotation ctx token))))
+    (invalid (error scope token "ref/descriptor expects a record with a custom descriptor"))
+    (_ (if (record/is-record target) () (raise invalid)))
+    (info (match (try/result (record/descriptor (signature/index ctx) target))
+      ((Some type) type)
+      ((None) (raise invalid))))
+    (site (array/get items 2))
+    (arg (try/result (infer scope site)))
+    (_ (if (signature/exits (get arg type)) (return (variant _ Ok arg)) ()))
+    (heap (reference/heap (get arg type)))
+    (bottom (match heap ({head (Builtin) name "none/T"} true) (_ false)))
+    (_ (if (or bottom (try/result (record/widens ctx target heap))) ()
+      (raise (error scope site (text/format "ref/descriptor expects a reference to " (signature/render-type target)
+        ", got " (signature/render-type (get arg type)))))))
+    (exact (or bottom (match heap
+      ({head (Builtin) name ":wasm/exact" args (:array inner)} (signature/same target inner))
+      (_ false))))]
+    (variant _ Ok (new Expr form (if exact (signature/exact-reference info) info)
+      (variant Op Descriptor target arg)))))
 
 (fn/private cast [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -5709,6 +5736,7 @@
         (nullable-operation scope form items name expected guide))
       ((:or "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any")
         (convert-reference scope form items name))
+      ("ref/descriptor" (descriptor scope form items))
       ((:or "ref/cast" "ref/test") (cast scope form items name))
       ("ref/same" (same-reference scope form items))
       ((:or "i64/literal" "f32/literal" "f64/literal" "v128/literal") (wide-literal scope form items name))

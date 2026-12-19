@@ -97,6 +97,26 @@ The pairs can also share a single group such as `(wasm/rec [Base Child Meta Tag]
 Each parent must come before its child and each record must come before its descriptor.
 A child cannot introduce or drop either role.
 
+Use `(ref/descriptor Base value)` to read the descriptor of a `Base` or one of its children.
+The result is the original descriptor object, viewed as the descriptor type declared by `Base`.
+The operand can be nullable.
+Reading a null reference traps even if you discard the result.
+
+```dx
+; Reads the metadata of a child through the parent declaration.
+(fn metadata-of [(value Child)] Meta
+  (ref/descriptor Base value))
+
+; Preserves the exact child descriptor.
+(fn child-info [(value (Nullable (:wasm/exact Child)))] (:wasm/exact Tag)
+  (ref/descriptor Child value))
+```
+
+Only an exact reference to the selected record or the bottom heap type `none/T` yields an exact descriptor.
+Reading an exact child through `Base` yields an ordinary `Meta`.
+Use the ordinary record type as the first argument even if the operand is nullable or exact.
+The [callback effect restrictions](language.md#host-access-bounds) also apply to fields reached through a descriptor chain.
+
 ### Named native callbacks
 
 Use `fn/type` or `fn/type/private` when a native callback needs a specific position in a recursion group.

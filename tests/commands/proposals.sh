@@ -256,6 +256,18 @@ cat > descriptor.dx <<'DX'
 (fn child-tag [(id i32/T)] (:wasm/exact Tag)
   (as (:wasm/exact Tag) (new Tag id)))
 
+; Reads the actual descriptor through a parent reference.
+(fn inspect [(x Base)] Meta (ref/descriptor Base x))
+; Retains exactness at the selected type.
+(fn inspect-child [(x (Nullable (:wasm/exact Child)))] (:wasm/exact Tag)
+  (ref/descriptor Child x))
+; Keeps a trapping read even when its result is discarded.
+(fn discard [(x (Nullable Child))] i32/T
+  (do (ref/descriptor Base x) 42))
+; Traps before the exact bottom reference can produce a descriptor.
+(fn absent [] (:wasm/exact Tag)
+  (ref/descriptor Child (ref/null none/T)))
+
 ; Reads an instance supplied by another module.
 (fn read [(row Row)] i32/T (get row n))
 ; Constructs the descriptor itself.
@@ -280,8 +292,19 @@ wasm-tools parse - -o descriptor-client.wasm <<'WAT'
     (type $tag (sub final $meta (describes $child) (struct (field i32)))))
   (import "dx" "number" (func $number (param (ref $base)) (result i32)))
   (import "dx" "child-tag" (func $child-tag (param i32) (result (ref (exact $tag)))))
+  (import "dx" "inspect" (func $inspect (param (ref $base)) (result (ref $meta))))
+  (import "dx" "inspect-child" (func $inspect-child
+    (param (ref null (exact $child))) (result (ref (exact $tag)))))
   (import "dx" "read" (func $read (param (ref $row)) (result i32)))
   (import "dx" "make" (func $make (param i32) (result (ref $info))))
+  (func (export "identity") (result i32)
+    (local $info (ref (exact $tag)))
+    (local $value (ref (exact $child)))
+    (local.set $info (call $child-tag (i32.const 17)))
+    (local.set $value (struct.new_desc $child (i32.const 1) (i32.const 2) (local.get $info)))
+    (i32.and
+      (ref.eq (local.get $info) (call $inspect (local.get $value)))
+      (ref.eq (local.get $info) (call $inspect-child (local.get $value)))))
   (func (export "inherited") (result i32)
     (call $number (struct.new_desc $child (i32.const 53) (i32.const 11) (call $child-tag (i32.const 8)))))
   (func (export "read") (result i32)
@@ -311,6 +334,9 @@ const client = new WebAssembly.Instance(load('descriptor-client.wasm'), {dx}).ex
 assert.equal(client.read(), 42)
 assert.equal(client.tag(), 17)
 assert.equal(client.inherited(), 53)
+assert.equal(client.identity(), 1)
+assert.throws(() => dx.discard(null), WebAssembly.RuntimeError)
+assert.throws(() => dx.absent(), WebAssembly.RuntimeError)
 assert.equal(dx.empty(), null)
 assert.throws(() => new WebAssembly.Instance(load('plain-client.wasm'), {dx}), WebAssembly.LinkError)
 JS

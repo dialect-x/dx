@@ -122,6 +122,21 @@
     ((:or {head (Named item)} {native-id (Some item)}) item)
     (_ (trap))))
 
+(fn/private resolve-descriptor [(index symbol/T) (item symbol/Definition) (token reader/Form)]
+  (result/T signature/Type signature/Error)
+  (let/* [
+    (ctx (signature/context index item (get item owner)))
+    (declaration (try/result (signature/declaration-context ctx item (get item token) (! (get item private)))))]
+    (signature/annotation declaration token)))
+
+; Resolves the descriptor in the namespace of its described record.
+(fn descriptor [(index symbol/T) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
+  (match (descriptor-token type)
+    ((Some token)
+      (let item (heap-declaration (signature/ordinary-reference type))
+        (variant _ Ok (variant _ Some (try/result (resolve-descriptor index item token))))))
+    ((None) (variant _ Ok (variant _ None)))))
+
 ; Registers a group of concrete declarations in their written order.
 (fn register-group [(groups Groups) (index symbol/T) (owner text/T) (file source/Source)
   (form reader/Form) (items (array/T reader/Form))] (result/T unit/T signature/Error)
@@ -177,8 +192,7 @@
       ((Some x) :when (and (ref/same (get x members) (get member members))
         (< (get member slot) (get x slot))) x)
       (_ (raise missing))))
-    (ctx (try/result (signature/declaration-context (signature/context index item owner) item (get item token) (! (get item private)))))
-    (actual (try/result (signature/annotation ctx token)))
+    (actual (try/result (resolve-descriptor index item token)))
     (descriptor (array/get (get other members) (get other slot)))
     (_ (if (and (is-record descriptor) (signature/same actual descriptor)) ()
       (raise (signature/problem file token "expected a record as the custom descriptor"))))
