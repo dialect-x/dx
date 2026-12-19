@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {bootstrapHeap, compilerArgs, compilerHeap} from '../tools/standalone.mjs'
+import {engineCache} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
 const [, , flag, seed] = process.argv
@@ -81,7 +82,7 @@ const bin = join(work, 'bin')
 const app = join(work, 'app')
 const local = join(root, 'lib/dx.wasm')
 const dx = join(root, 'dx')
-const env = {HOME: work, PATH: bin + ':' + process.env.PATH,
+const env = {HOME: work, PATH: bin + ':' + process.env.PATH, ...engineCache(),
   ENGINE: execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
 function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
   const result = spawnSync(dx, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})

@@ -1,8 +1,21 @@
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {closeSync, mkdirSync, openSync, readFileSync} from 'node:fs'
+import {accessSync, closeSync, constants, mkdirSync, openSync, readFileSync, statSync} from 'node:fs'
 import {availableParallelism} from 'node:os'
 import {join, resolve} from 'node:path'
+
+/** Shares an existing Linux Wasmtime cache with synthetic homes while keeping dX caches separate. */
+export function engineCache({XDG_CACHE_HOME: cache} = process.env) {
+  if (process.platform !== 'linux' || !cache?.startsWith('/')) return {}
+  const directory = join(cache, 'wasmtime')
+  try {
+    if (!statSync(directory).isDirectory()) return {}
+    accessSync(directory, constants.W_OK | constants.X_OK)
+    return {XDG_CACHE_HOME: cache}
+  } catch {
+    return {}
+  }
+}
 
 /** Budgets one GiB of available memory per worker for concurrent compiler and native builds. */
 export function bootstrapJobs(requested, cpus = availableParallelism(), bytes = process.availableMemory()) {

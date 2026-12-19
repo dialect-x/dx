@@ -233,7 +233,11 @@ async function verify() {
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
     if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler, '--jobs', String(jobs))
-    if (!nativeWasm) run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs), ...groups)
+    if (!nativeWasm) {
+      // Nested homes can reuse this bootstrap's private cache after the adapter or native checks.
+      if (process.platform === 'linux') env.XDG_CACHE_HOME = join(work, '.cache')
+      run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs), ...groups)
+    }
   }
 }
 

@@ -13,6 +13,7 @@ import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {Worker, workerData} from 'node:worker_threads'
+import {engineCache} from './bootstrap-worker.mjs'
 
 const [, , flag, seed, focus] = process.argv
 if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews'].includes(focus) || process.argv.length > 5) {
@@ -27,7 +28,7 @@ const app = join(work, 'app')
 const write = (file, text) => writeFileSync(join(app, file), text, {flag: 'wx'})
 const bin = join(work, 'bin')
 const compiler = join(work, 'trusted compiler.wasm')
-const env = {PATH: bin, DX_COMPILER: compiler, HOME: home, GIT_CONFIG_NOSYSTEM: '1'}
+const env = {PATH: bin, DX_COMPILER: compiler, HOME: home, GIT_CONFIG_NOSYSTEM: '1', ...engineCache()}
 
 function invoke(args, {status = 0, input, selected = compiler, timeout, cold = false} = {}) {
   const child = {...env, DX_COMPILER: selected}

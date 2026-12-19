@@ -1,9 +1,28 @@
 import assert from 'node:assert/strict'
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join, resolve} from 'node:path'
+import {join, relative, resolve} from 'node:path'
 import {test} from 'node:test'
-import {bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
+import {bootstrapJobs, engineCache, runChecks, runPool} from './bootstrap-worker.mjs'
+
+test('synthetic homes share only an existing absolute Linux engine cache', () => {
+  const work = mkdtempSync(resolve(tmpdir(), 'dx test home '))
+  try {
+    const env = {HOME: work, DX_CACHE_DIR: join(work, 'records')}
+    assert.deepEqual(engineCache(env), {})
+    const cache = {XDG_CACHE_HOME: work}
+    assert.deepEqual(engineCache({...env, ...cache}), {})
+    const directory = join(work, 'wasmtime')
+    writeFileSync(directory, 'blocked', {flag: 'wx'})
+    assert.deepEqual(engineCache({...env, ...cache}), {})
+    rmSync(directory)
+    mkdirSync(directory)
+    assert.deepEqual(engineCache({...env, ...cache}), process.platform === 'linux' ? cache : {})
+    assert.deepEqual(engineCache({XDG_CACHE_HOME: relative('.', work)}), {})
+  } finally {
+    rmSync(work, {recursive: true})
+  }
+})
 
 test('bootstrap concurrency respects CPU and memory limits unless explicitly chosen', () => {
   const gib = 2 ** 30

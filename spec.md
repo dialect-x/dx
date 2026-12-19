@@ -363,10 +363,13 @@ The [column filter](app/csv-columns.dx) and [tape reader](pkg/technical-analysis
 The [effect checker](compiler/effect.dx) follows callbacks through protected `let` bindings and `do` sequences.
 [Generated checks](verify/README.md#host-access-through-callbacks) exercise a competing throw in an earlier step and a throw after an unconditional exit.
 
+The [Linux bootstrap](tests/bootstrap.mjs) lets launcher and compiler checks reuse Wasmtime code in the job’s own cache.
+[Isolation checks](tests/bootstrap-worker.test.mjs) cover unusable cache paths and the tests still use separate homes and dX caches.
+
 ## Next small milestone
 
-Reuse compiled Wasmtime code across the isolated launcher and compiler tests on Linux.
-Keep dX caches separate and compare the time and results of the full bootstrap checks.
+Keep an exact Wasm function reference through a parameter, local or result after a successful cast.
+Check that an ordinary reference cannot satisfy the stronger type and round trip linked modules through the reader.
 
 ## Bootstrap details
 
