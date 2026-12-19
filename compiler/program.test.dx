@@ -4824,7 +4824,8 @@
       (match (check (text/format helpers "(invoke (if flag read inc) 1))") "")
         ((Err {message "cannot verify :effects []: edit -> invoke -> read -> env.read"}) true)
         (_ false))
-      (match (check (text/format helpers "(invoke (if true inc read) 1))") "")
+      (result/is-ok (check (text/format helpers "(invoke (if true inc read) 1))") ""))
+      (match (check (text/format helpers "(invoke (if flag inc read) 1))") "")
         ((Err {message "cannot verify :effects []: edit -> invoke -> read -> env.read"}) true)
         (_ false))
       (match (check (text/format helpers "(invoke (if flag inc other) 1))") "")
@@ -5787,8 +5788,11 @@
         "  ((Some f) :when (= (read) 0) (f)) (_ 0)))") "")
         ((Err {message "cannot verify :effects []: bad -> read -> env.read"}) true)
         (_ false))
+      (result/is-ok (check (text/format helpers
+        "(fn safe [(o Hook)] i32/T :effects [] (match (if true (variant Hook None) o) "
+        "  ((Some f) (f)) (_ 0)))") ""))
       (match (check (text/format helpers
-        "(fn bad [(o Hook)] i32/T :effects [] (match (if true (variant Hook None) o) "
+        "(fn bad [(o Hook) (flag bool/T)] i32/T :effects [] (match (if flag (variant Hook None) o) "
         "  ((Some f) (f)) (_ 0)))") "")
         ((Err {message "cannot verify :effects []: bad -> indirect call"}) true)
         (_ false)))))
@@ -7340,8 +7344,9 @@
     "(fn local [] i32/T 42) "
     "(fn wrap [(g (-> i32/T))] (-> i32/T) (lambda [] (g))) "
     "(fn use [(f (-> i32/T :effects []))] i32/T :effects [] (f)) "
-    "(fn root [] i32/T (use (if true (wrap local) (wrap read))))")
+    "(fn root [(flag bool/T)] i32/T (use (if flag (wrap local) (wrap read))))")
     (and
+      (result/is-ok (check (text/replace helpers "(if flag" "(if true") ""))
       (match (check helpers "")
         ((Err {message message}) (text/contains message "root -> read -> env.read"))
         (_ false))
@@ -11181,7 +11186,18 @@
       (deny "(if (do (if flag (return (read)) ()) false) 1 2)")
       (deny "(if (and (do (tick) flag) true) (read) 1)")
       (deny "(select (read) 1 false)")
-      (deny "(let f (if true local read) (f))")
+      (result/is-ok (run "(let f (if true local read) (f))"))
+      (result/is-ok (run "(let f (if (and flag false) read local) (f))"))
+      (result/is-ok (run "(apply (if (do (tick) false) read local))"))
+      (result/is-ok (run "(apply (select local read true))"))
+      (result/is-ok (run "(expect (if true local read))"))
+      (result/is-ok (run "(apply (if (do (if flag (return 0) ()) false) read local))"))
+      (deny "(apply (if (do (if flag (return (read)) ()) false) read local))")
+      (deny "(let f (if flag local read) (f))")
+      (deny "(let f (if false local read) (f))")
+      (deny "(apply (if (do (read) false) read local))")
+      (deny "(apply (select local (do (read) local) true))")
+      (deny "(apply (select local read false))")
       (match (run "(if true 1 false)")
         ((Err {message "argument 3 of 'if' expects i32/T, got bool/T"}) true)
         (_ false))
@@ -11462,9 +11478,11 @@
     "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
     "(fn save [(task (result/T (-> i32/T) i32/T))] (-> i32/T) "
     "  (lambda [] (match task ((Ok f) (f)) ((Err code) code)))) "
-    "(fn run [(xs (array/T (-> i32/T)))] i32/T "
-    "  (apply (save (variant _ Ok (if true read (array/get xs 0))))))")
+    "(fn run [(xs (array/T (-> i32/T))) (flag bool/T)] i32/T "
+    "  (apply (save (variant _ Ok (if flag read (array/get xs 0))))))")
     (and
+      (text/= (report-effects (text/replace input "(if flag" "(if true") "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))")
       (text/= (report-effects input "run") (text/format
         "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
         "\n  (unresolved \"indirect call\" (path \"run\")))"))
@@ -12176,13 +12194,15 @@
       "(fn later [(task (option/T (result/T i32/T (-> i32/T :effects [(row E)]))))] "
       "  (-> i32/T :effects [(row E)]) :effects [] "
       "  (lambda [] (match task ((Some (Err f)) (f)) (_ 0)))) "
-      "(fn root [(xs (array/T (-> i32/T)))] i32/T :effects [read] "
-      "  (apply (later (variant _ Some (variant _ Err (if true read (array/get xs 0)))))))"))
+      "(fn root [(xs (array/T (-> i32/T))) (flag bool/T)] i32/T :effects [read] "
+      "  (apply (later (variant _ Some (variant _ Err (if flag read (array/get xs 0)))))))"))
     (inferred (text/replace (text/replace input " :effects [(row E)]" "") " :effects []" ""))]
     (array/all (array/literal _ input inferred) (lambda [code]
-      (match (check code "")
-        ((Err {message message}) (text/contains message "root -> indirect call"))
-        (_ false))))))
+      (and
+        (result/is-ok (check (text/replace code "(if flag" "(if true") ""))
+        (match (check code "")
+          ((Err {message message}) (text/contains message "root -> indirect call"))
+          (_ false)))))))
 
 (test "optional result rows skip only unreachable fallback imports across a library boundary"
   (let/* [

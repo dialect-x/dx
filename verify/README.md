@@ -955,6 +955,12 @@ Run `node verify/effect.mjs --model conditionalCalls --mutate` for 320 programs 
 Compare a plain `if`, a return from either arm and an eager `select` under the same conditions as the loop model.
 Swapping the two branches in the effect walk must expose a forbidden call.
 
+Run `node verify/effect.mjs --model conditionalTargets --mutate` for 640 programs and 1,280 executions.
+Select a closure or native reference directly, through a binding, in a record or in an enum payload.
+One setup tick identifies the first operand and two ticks identify the second.
+An eager `select` runs both prefixes and invokes one callback.
+Reversing a known target must let a forbidden call execute.
+
 Run `node verify/effect.mjs --model loopConditions --mutate` for 160 programs and 320 executions.
 A loop can call the host while evaluating the condition even when the body never runs.
 Every entered body calls its target once before a return or a break.
@@ -1203,7 +1209,8 @@ The true input never reads from the host.
 Run `node verify/effect.mjs --model contracts --mutate` for 48 programs that pass callbacks to a helper with a host-independent parameter.
 Use a local function or host import directly, through an identity or alias, in a lambda or factory or as an alternative in a conditional.
 Call the helper with a label or with `apply` and vary whether the helper uses the parameter.
-Of the 24 rejected programs, 12 ignore the callback and two use a literal false condition that always selects the local function.
+Of the 20 rejected programs, ten pass the host callback to a helper that ignores it.
+All four choices between the host and the local function under a literal false condition pass only the local function.
 Remove the parameter guarantee for runtime comparisons so rejected cases can execute.
 Check both the returned value and the number of host calls.
 

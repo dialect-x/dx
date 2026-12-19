@@ -50,9 +50,10 @@
       "(fn wrap [(g (-> i32/T))] (-> i32/T) (lambda [] (g)))\n"
       "(fn/private use [(f (-> i32/T :effects []))] i32/T " (if used "(f)" "0") ")\n"
       "(fn root [] i32/T " call ")"))
-    ; The false condition always selects local, but the argument still carries both targets.
-    (reads (and used host (!= form 5)))]
-    (predict source (if host "f" "") (if reads 1 0) (if used (value reads) 0) :erase true)))
+    ; The false condition passes a local callback even when the alternative is an import.
+    (forbidden (and host (!= form 5)))
+    (reads (and used forbidden))]
+    (predict source (if forbidden "f" "") (if reads 1 0) (if used (value reads) 0) :erase true)))
 
 ; Checks every target of a host-independent parameter and always replays its unrestricted helper.
 (fn contracts [] (array/T Case) (array/init 48 direct))

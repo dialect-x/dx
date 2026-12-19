@@ -238,8 +238,11 @@ Here `array/map` can call either `clean` or `keep` because the checker can verif
     (array/map items transform)))
 ```
 
-Replacing either branch with a file-reading callback fails the check, even with a constant condition.
-The checker follows both possible targets of an invoked callback.
+Replacing either branch with a file-reading callback fails the check because `flag` can take either value.
+When the condition has a known final boolean, only the selected callback contributes its invocation effects.
+For example, `(let f (if true local read) (f))` requires only the effects of `local`.
+The same rule applies when passing the selected callback to a parameter with an effect bound.
+Passing `read` directly to a host-independent parameter still fails, even if its body ignores the argument.
 
 For direct calls inside an `if`, the effect checker can exclude an arm when the condition has a known final boolean.
 For example, `(if (do (tick) false) (read) 3)` needs permission for `tick` alone.
@@ -253,6 +256,7 @@ It checks the input, guards and earlier expressions for host calls even if the s
 Use `(select left right flag)` when both expressions should run before testing the flag.
 For example, `(apply (select (make-left) (make-right) flag))` calls both constructors in order and then invokes one callback.
 Discarding the selection still calls both constructors.
+For `(apply (select local read true))`, evaluation obtains both function values and invokes only `local`.
 Use `(apply (if flag (make-left) (make-right)))` to run only the selected constructor.
 Both forms check the possible host access of either callback when invoked.
 

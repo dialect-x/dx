@@ -46,6 +46,9 @@ Keep the checker’s sets of possible targets separate from the emitter’s sing
 When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
 Follow the set only when called and compare it independently of branch order in each argument slot.
 Collect callback targets from the results of `if`, `match`, `select`, `let` and `do` in `effect/targets`.
+Use `effect/completed-condition` for both direct targets and aggregate choices that reach the end of their test.
+An early return bypasses the choice, so keep the separate early-exit check in `effect/constant-boolean` when summarizing a whole predicate.
+Exercise both inputs with `node verify/effect.mjs --model conditionalTargets --mutate` to check selected calls and eager evaluation separately.
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
 Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
 Both `effect/check` and `effect/reports` use `effect/walk`.

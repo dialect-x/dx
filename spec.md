@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track the callback selected by an `if` with a known condition when the result is invoked.
-Keep the effects of evaluating the condition and verify unknown choices, eager operands and callback contracts.
+Remove unnecessary callback imports from commands that use `select` with a known result.
+Keep setup calls, traps and exits in operand order and measure the emitted Wasm.
 
 ## Bootstrap details
+
+The [effect checker](compiler/effect.dx) follows the callback selected by a known boolean, including through immutable records and enum payloads.
+[Execution checks](verify/pattern.dx) distinguish invoking a selected callback from evaluating both operands of `select`.
 
 The [storage verifier](verify/storage.dx) generates 920 pairs of inline and aliased callback contracts in dX.
 Its [tests](verify/storage.test.dx) distinguish rejected storage from a host call that actually executes.
@@ -4476,7 +4479,8 @@ The checker follows arm results through local bindings and the final expression 
 It checks the match input, guards and intermediate expressions independently.
 For `(select a b flag)`, evaluation proceeds through `a`, `b` and `flag` in order even when the result is discarded.
 Only `a` and `b` supply possible callbacks.
-A later invocation depends on both possible targets while executing only the chosen one.
+A later invocation depends on both targets when the condition is unknown.
+When the condition has a known final boolean, the checker follows only the selected callback while retaining the effects of evaluating all three operands.
 A direct `Some` pattern on `option/T` carries known callback targets through aliases and forwarding calls.
 Omission and explicit `None` contribute no target, while an unknown payload leaves an unresolved call.
 For a locally constructed record the checker follows immutable callback fields through direct reads, local aliases and named helper arguments.
@@ -4578,7 +4582,9 @@ Propagation evaluates the operand and any applicable error mapper or fallback be
 The checker conservatively skips target recovery for remaining early exits such as returns inside call arguments or an unsupported final expression.
 When a known boolean selects an `if` arm, only that arm contributes its direct calls to the effect bound.
 Calls in the condition still count, including setup before a known final value.
-A callback chosen by an `if` still requires permission for both possible targets when invoked, even with a constant condition.
+A known final boolean also selects the callback value delivered by `if` or `select`, including callbacks carried in records and enum payloads.
+The checker still verifies the types and callback contracts inside both arms.
+For example, `(use (if true local read))` can supply `local` to a host-independent parameter, but `(if true 0 (use read))` still violates the parameter contract.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
 It carries concrete type arguments through recursive calls and named callbacks, so a bounded caller can use integer comparisons in `array/upper-bound`.
@@ -6354,7 +6360,7 @@ Checked arguments now preserve helper requirements through conditional and patte
 The [selection model](verify/README.md#host-access-through-callbacks) compares both outcomes with executable Wasm.
 The editor invalidates a choice when an imported arm changes the slot it restricts.
 
-Eager `select` now tracks both callback targets through helpers, factories and immutable fields.
+Eager `select` tracks possible callback targets through helpers, factories and immutable fields.
 The [eager model](verify/README.md#host-access-through-callbacks) counts host calls and the [runtime trace](tests/script.mjs) checks operand order with both flag values.
 
 A checked helper can now pass through the final expression of `do`, `let` or `let/*`.

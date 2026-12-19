@@ -12,16 +12,18 @@
         (and (set/insert seen (get c text))
           (= (array/length (get c diagnostics)) (if (get c expected) 1 0))))))))
 
-(test "a rejected callback can be ignored or hidden behind a false condition"
+(test "a callback that is passed but ignored still needs proof while an unselected one does not"
   (let/* [
     (cases (contract/contracts))
     (silent (array/filter cases (lambda [c] (and (get c expected) (= (get c calls) 0)))))
-    (local (array/filter silent (lambda [c] (= (get c result) 42))))]
+    (local (array/filter cases (lambda [c] (text/contains (get c text) "(if false read local)"))))]
     (and
-      (selection cases 48 24)
-      (= (array/length silent) 14)
-      (= (array/length local) 2)
-      (array/all local (lambda [c] (text/contains (get c text) "(if false read local)")))
+      (selection cases 48 20)
+      (= (array/length silent) 10)
+      (array/all silent (lambda [c] (= (get c result) 0)))
+      (= (array/length local) 4)
+      (array/all local (lambda [c] (and (! (get c expected)) (= (get c calls) 0))))
+      (= (array/length (array/filter local (lambda [c] (= (get c result) 42)))) 2)
       (array/all cases (lambda [c]
         (and (! (text/contains (get c replay) ":effects"))
           (or (! (get c expected))

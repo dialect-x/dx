@@ -480,6 +480,46 @@
 ; Compares selected calls in `if` with eager values in `select` under the same condition.
 (fn conditional-calls [] (array/T Case) (array/init 320 conditional))
 
+(fn/private conditional-target [(i i32/T)] Case
+  (let/* [
+    (guard (condition (i32// i 64)))
+    (left (bit i 5))
+    (right (! (bit i 4)))
+    (native (bit i 3))
+    (eager (bit i 2))
+    (mode (i32/% i 4))
+    (type (if native "(FnRef i32/T)" "(-> i32/T)"))
+    (declaration (match mode
+      (2 (text/format "(struct Box [(run " type ")])\n"))
+      (3 (text/format "(enum Task (Run " type ") (Stop))\n"))
+      (_ "")))
+    (value (lambda [(host bool/T)]
+      (let callback (if native (text/format "(ref/func " (target host) ")") (target host))
+        (match mode
+          (2 (text/format "(new Box " callback ")"))
+          (3 (text/format "(variant Task Run " callback ")"))
+          (_ callback)))))
+    ; The two prefixes distinguish evaluation of both operands from invocation of one callback.
+    (yes (text/format "(do (tick) " (value left) ")"))
+    (no (text/format "(do (tick) (tick) " (value right) ")"))
+    (choice (if eager (text/format "(select " yes " " no " " (get guard code) ")")
+      (text/format "(if " (get guard code) " " yes " " no ")")))
+    (body (match mode
+      (0 (text/format "(apply " choice ")"))
+      (1 (text/format "(let f " choice " (apply f))"))
+      (2 (text/format "(apply (get " choice " run))"))
+      (_ (text/format "(match " choice " ((Run f) (apply f)) ((Stop) 0))"))))
+    (source (text/format (prelude) declaration "(fn root [(flag bool/T)] i32/T :effects [tick] " body ")"))
+    (runs (array/init 2 (lambda [input]
+      (let/* [
+        (run (evaluate-guard guard false (variant _ Invoke) input left right))
+        (prefix (if eager 3 (if (passes (get guard state) input) 1 2)))]
+        (with run {ticks (+ prefix (get run ticks))})))))]
+    (reported source runs)))
+
+; Compares callback invocations through a direct choice, a binding, a record and an enum payload.
+(fn conditional-targets [] (array/T Case) (array/init 640 conditional-target))
+
 ; The first arm bypasses the guard and every later return.
 (fn/private wildcard [(i i32/T) (guard Guard)] Case
   (let/* [

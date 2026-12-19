@@ -1468,6 +1468,13 @@
     ((AfterSetup value) :when (no-early-exit body) (variant _ Some value))
     (_ (variant _ None))))
 
+; Only a completed condition can deliver one of the two callback values.
+; Earlier exits bypass the choice and the ordinary walk checks their effects separately.
+(fn/private completed-condition [(test body/Expr)] (option/T bool/T)
+  (match (body/boolean-tail test)
+    ((:or (Immediate flag) (AfterSetup flag)) (variant _ Some flag))
+    ((Dynamic) (variant _ None))))
+
 ; Only the return value controls the branch.
 ; The ordinary call walk still inspects the predicate and its arguments.
 (fn/private predicate-result [(scope Scope) (items Targets)] (option/T bool/T)
@@ -1600,13 +1607,13 @@
       (descend bindings scope receiver (ref/nullable (variant Parent Read label field stack))))
     ; A successfully constructed record carries precisely the descriptor passed to it.
     ((Descriptor _ {op (NewDescribed _ descriptor)}) (descend bindings scope descriptor stack))
-    ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
+    ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (aggregate-result bindings value)
       (let choice (match (get value op)
         ((If {op (Primitive (:or "<" "i32/<") (:array count {op (Int limit)}))} _ _)
           (option/map (known-index scope count) (lambda [n] (< n limit))))
         ((If {op (Call target _)} _ _)
           (predicate-result scope (targets bindings scope target)))
-        (_ (variant _ None)))
+        (_ (completed-condition test)))
         (match choice
           ((Some take) (descend bindings scope (if take yes no) stack))
           (_ (branches bindings scope (array/literal _ yes no) stack)))))
@@ -1958,9 +1965,11 @@
         ((Some (Excluded)) (list/empty))
         ((Some (Direct items)) items)
         (_ (single (variant _ Unknown)))))
-    ; Eager evaluation visits all three operands but only the first two supply targets.
-    ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-      (return (collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))))
+    ; Eager selection evaluates both values even when only one can supply the target.
+    ((:or (If test yes no) (Primitive "select" (:array yes no test)))
+      (match (completed-condition test)
+        ((Some flag) (return (collect-targets bindings scope (if flag yes no) pending)))
+        (_ (return (collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))))))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
     ((Match _ arms) :when (> (array/length arms) 0)
       (let selected (match (get (reachable-match bindings scope expr) op)
