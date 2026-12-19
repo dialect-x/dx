@@ -2,16 +2,35 @@
 
 ## Current bootstrap
 
+dX is a statically typed language that compiles S-expressions to WasmGC.
+The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone command and an [in-memory compiler](README.md#compile-dx-in-memory).
+The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
+
+On a [fresh checkout](README.md#quick-start) without `lib/dx.wasm`, run `node tools/seed.mjs` from the repository root.
+With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
+Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
+
+The [type system](.claude/skills/dx/references/types.md) supports generic functions, traits, typed callbacks and pattern matching.
+The [effect checker](#typed-effects) follows host calls through known callbacks and checks explicit bounds.
+General row unification and quantification remain planned.
+[Host grants](.claude/skills/dx/references/commands.md#restricted-wasm-commands) control access at runtime.
+
+The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
+Use [structural editing](.claude/skills/dx/references/commands.md#structural-editing) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands.md#recovering-dx-from-wasm) to inspect a compiled module.
+The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
+
 The [pinned seed](tools/seed.mjs) is [dX v0.2.0](https://github.com/dialect-x/dx/releases/tag/v0.2.0).
 The public compiler rebuilds itself byte for byte at `709e789b`.
 The [release run](https://github.com/dialect-x/dx/actions/runs/50065282510) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 
-The [self-hosted compiler](#self-hosting) lives in `compiler/`.
-With a trusted `lib/dx.wasm`, leave `DX_COMPILER` unset to try an edit through `./dx`.
-The [bootstrap checks](tests/bootstrap.mjs) rebuild the command and its in-memory adapter and compare the resulting Wasm bytes.
-See the [implementation notes](#implementation-notes), [design goals](#design-goals) and [milestones](#milestones) for the wider plan.
+## Next small milestone
+
+Preserve exact record and array references in WasmGC signatures and casts.
+Check canonical identity, widening and type inspection against independent modules.
+
+## Bootstrap details
 
 The [effect checker](compiler/effect.dx) groups visits and completed factory calls by the cases and fields of their arguments.
 An active call still guards against recursion by declaration.
@@ -383,13 +402,6 @@ The [JSON Lines examples](.claude/skills/dx/references/standard-library.md#typed
 
 The [effect checker](compiler/effect.dx) tracks callbacks delivered to each local exception tag, including equally named tags from different modules.
 [Execution checks](tests/exception.mjs) exercise two imported tags with distinct and shared identities.
-
-## Next small milestone
-
-Preserve exact record and array references in WasmGC signatures and casts.
-Check canonical identity, widening and type inspection against independent modules.
-
-## Bootstrap details
 
 The single-source commands `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` accept `-` for stdin.
 Diagnostics and local definitions retain `<stdin>`.

@@ -6,6 +6,7 @@ description: Develop and test the self-hosted dX compiler, WasmGC backend, compi
 # Developing the dX compiler
 
 Read the [current bootstrap](../../../spec.md#current-bootstrap) and [next milestone](../../../spec.md#next-small-milestone).
+Keep setup and current capabilities at the top of `spec.md` and put detailed implementation updates under [bootstrap details](../../../spec.md#bootstrap-details).
 Use [dx](../dx/SKILL.md) for source syntax and library APIs.
 Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 
