@@ -2434,6 +2434,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPrivateCasts(compile, recover, recoverAll)
   checkPrivateChunks(compile, recover, recoverAll)
   checkPrivateTags(compile, recover, recoverAll)
+  checkPrivateStores(compile, recover, recoverAll)
   checkListCasts(compile, recover, recoverAll)
   checkPrivateNumericArrays(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
@@ -3558,6 +3559,55 @@ function checkCompactMarkers(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(both))
     assert.equal(recover(both, 'both'), error)
   }
+}
+
+function checkPrivateStores(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const stream = compile(`(import std/byte-array)
+    (import std/text)
+    (import std/utf16)
+    (fn probe [(n i32/T)] i32/T
+      (let/* [
+        (d (utf16/decoder (variant utf16/Order Little)))
+        (alias d)
+        (chunk (byte-array/literal 61 216 0))
+        (tail (byte-array/literal (if (< n 0) 0 222)))]
+        (match (utf16/decode-chunk d chunk)
+          ((Ok first)
+            (match (utf16/decode-chunk alias tail)
+              ((Ok rest) (+ (text/code-unit-length first) (text/code-unit-length rest)))
+              ((Err e) (- 0 (+ 1 (i64/low-bits (get e offset)))))))
+          (_ -7))))`)
+  const decoded = compile(recover(stream, 'probe'))
+  for (const bytes of [stream, decoded, compile(recoverAll(decoded))]) {
+    const api = load(bytes)
+    assert.equal(api.probe(1), 2)
+    assert.equal(api.probe(-1), -1)
+  }
+
+  // Write through a child alias from an equivalent group and read through the original parent.
+  const group = name => `(rec (type $root${name} (sub (struct (field (mut i32)))))
+    (type $row${name} (sub final $root${name} (struct (field (mut i32)) (field i32))))
+    (type (func (param f64 i64))))`
+  const module = (extra = '') => assemble(`(module ${group('A')} ${group('B')} ${extra}
+    (func $make (param i32) (result (ref $rootA))
+      local.get 0 i32.const 42 struct.new $rowA)
+    (func $set (param (ref $rootB) i32)
+      local.get 0 local.get 1 struct.set $rootB 0)
+    (func (export "probe") (param i32) (result i32)
+      (local (ref $rootA) (ref $rowB))
+      local.get 0 call $make local.tee 1 ref.cast (ref $rowB) local.set 2
+      local.get 2 local.get 0 i32.const 1 i32.add call $set
+      local.get 1 struct.get $rootA 0))`)
+  const raw = module()
+  for (const bytes of [raw, compile(recover(raw, 'probe')), compile(recoverAll(raw))]) {
+    const api = load(bytes)
+    assert.equal(api.probe(41), 42)
+    assert.equal(api.probe(2147483647), -2147483648)
+  }
+  const hidden = module('(export "write" (func $set))')
+  assert.ok(WebAssembly.validate(hidden))
+  assert.equal(recover(hidden, 'probe'), 'invalid')
 }
 
 function checkPrivateTags(compile, recover, recoverAll) {

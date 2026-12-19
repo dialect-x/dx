@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private mutable scalar fields in closed Wasm modules.
-Check writes through aliases and keep mutable references and external type boundaries out of the accepted set.
+Generate delayed payload checks in dX.
+Trace the order of callback setup and invocation when storing functions in lists and pairs.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers writable scalar fields in private records of closed modules.
+[Alias checks](tests/gc-recovery.mjs) cover inherited fields and a UTF-16 decoder that holds a partial surrogate between reads.
 
 The [callback models](verify/callback-combination.dx) predict 1,524 executions of 768 programs combining callbacks.
 Their [tests](verify/callback-combination.test.dx) check which rows reach a returned function and which inputs reach the host.
@@ -3824,6 +3827,7 @@ Writable fields and mutable packed arrays remain excluded from the structural la
 
 A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a standalone packed or numeric array.
 The earlier record can be a sibling in the same group, as in the tail field of a list link.
+Private records can also have writable i32, i64, f32 and f64 fields, including fields inherited from an open parent.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
 Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
 For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.

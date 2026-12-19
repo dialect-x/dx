@@ -7202,12 +7202,12 @@
               :when (local-marker-digits rest 0)
               (local-marker-start entries first i true))
             ; A tag-only enum stores its case count as base-four results before the first marker.
-            ; The ordinary record check still excludes writable fields and descriptor links.
+            ; The ordinary record check still excludes descriptor links.
             ({parameters (Empty) results digits}
               :when (and has-marker (= i (+ first 1)) (local-marker-digits digits 0)
                 (match (array/get entries first)
                   ({final false supertype (None)
-                    composite (Struct (Link {storage (Value (Numeric (I32)))} (Empty)))} true)
+                    composite (Struct (Link {mutable false storage (Value (Numeric (I32)))} (Empty)))} true)
                   (_ false)))
               i)
             (_ end)))
@@ -7234,10 +7234,11 @@
             (match (array/get entries i)
               ({descriptor (None) describes (None) composite (Struct fields)}
                 (list/all fields (lambda [field]
-                  (and (! (get field mutable))
-                    (match (get field storage)
-                      ((Value v) (raw-data-slot types i v))
-                      (_ true))))))
+                  (match field
+                    ({storage (Value (Numeric _))} true)
+                    ({mutable true} false)
+                    ({storage (Value v)} (raw-data-slot types i v))
+                    (_ true)))))
               (_ false)))))))))
 
 ; Match the complete boundary even when recovering a single selected export.

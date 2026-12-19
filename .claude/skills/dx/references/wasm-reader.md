@@ -828,7 +828,9 @@ A parameterless function encodes the positive case count as base-four digits in 
 A retained use of the count or any marker as a callback blocks this path, including uses through an equivalent group.
 Regular functions have singleton types.
 
-Immutable record fields can hold numbers and vectors.
+Private records can have writable i32, i64, f32 and f64 fields.
+A child keeps the type and mutability of each inherited writable field so a write through one alias remains visible through another.
+Packed fields, vectors and references must be immutable.
 An immutable field can also hold an ordinary reference to an earlier record or a standalone final array.
 An earlier record can belong to the same recursion group.
 For example, the tail of a list link points back to the preceding list root.
