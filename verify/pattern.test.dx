@@ -334,8 +334,8 @@
 (test "known conditions select one callback while eager construction keeps both prefixes"
   (let cases (pattern/conditional-targets)
     (and
-      (= (array/length cases) 640)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 384)
+      (= (array/length cases) 960)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 576)
       (match (array/get cases 0)
         ({input 0 runs (:array {calls 1 ticks 2 result 7} {calls 0 ticks 1 result 3})} true)
         (_ false))
@@ -353,6 +353,15 @@
         (_ false))
       (match (array/get cases 327)
         ({expected false runs (:array {ticks 4 result 3} {ticks 3 result 3})} true)
+        (_ false))
+      (match (array/get cases 646)
+        ({expected true runs (:array {calls 1 ticks 3 result 7} {calls 0 ticks 3 result 4})} true)
+        (_ false))
+      (match (array/get cases 703)
+        ({expected false runs (:array {calls 0 ticks 3 result 3} {calls 0 ticks 3 result 4})} true)
+        (_ false))
+      (match (array/get cases 902)
+        ({expected false runs (:array {calls 0 ticks 3 result 3} {calls 0 ticks 3 result 4})} true)
         (_ false)))))
 
 (test "storing a callback separates setup reads from later ticks"

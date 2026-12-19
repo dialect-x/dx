@@ -958,8 +958,9 @@ Run `node verify/effect.mjs --model conditionalCalls --mutate` for 320 programs 
 Compare a plain `if`, a return from either arm and an eager `select` under the same conditions as the loop model.
 Swapping the two branches in the effect walk must expose a forbidden call.
 
-Run `node verify/effect.mjs --model conditionalTargets --mutate` for 640 programs and 1,280 executions.
+Run `node verify/effect.mjs --model conditionalTargets --mutate` for 960 programs and 1,920 executions.
 Select a closure or native reference directly, through a binding, in a record or in an enum payload.
+Inline closures also exercise a captured input that changes the result of the selected call.
 One setup tick identifies the first operand and two ticks identify the second.
 An eager `select` runs both prefixes and invokes one callback.
 Reversing a known target must let a forbidden call execute.

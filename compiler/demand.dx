@@ -691,7 +691,7 @@
         (_ false)))
     (_ false)))
 
-; A false visit flag in invocation analysis marks a value proved at a checked storage boundary.
+; A false visit flag defers the body of a stored or discarded callback during invocation analysis.
 (fn/private field-step [(checked bool/T) (value body/Expr) (rest Steps)] Steps
   (variant _ Visit value (! checked) rest))
 
@@ -773,6 +773,13 @@
                 (match (body/boolean-tail test)
                   ((:or (Immediate flag) (AfterSetup flag))
                     (need test (variant _ Visit (if flag yes no) ordinary rest)))
+                  ((Dynamic) (value-steps live expr ordinary rest))))
+              ; Both operands run but only the selected value can expose a closure to its caller.
+              ((Primitive "select" (:array yes no test)) :when defer-fields
+                (match (body/boolean-tail test)
+                  ((:or (Immediate flag) (AfterSetup flag))
+                    (need test (variant _ Visit no (and ordinary (! flag))
+                      (variant _ Visit yes (and ordinary flag) rest))))
                   ((Dynamic) (value-steps live expr ordinary rest))))
               ((While test _) :when (and defer-fields (fold/never-enters test)) (need test rest))
               ; Only invocation analysis can skip later operands after checking their types and callback contracts.

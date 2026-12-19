@@ -186,6 +186,10 @@ export async function checkKnownBranches(build) {
 (fn second [(flag bool/T)] i32/T :effects [mark]
   (apply (select (do (mark 1) (ref/func missing)) (do (mark 2) (ref/func local))
     (and flag (do (mark 3) false)))))
+(fn captured [(n i32/T)] i32/T :effects [mark]
+  (let f (select (do (mark 1) (lambda [] (+ (mark 4) n))) (do (mark 2) (lambda [] (+ n (missing))))
+    (do (mark 3) true))
+    (+ (f) (f))))
 (fn trap-before [(n i32/T)] i32/T
   (apply (select (do (i32// 42 n) missing) (do (mark 2) local) false)))
 (fn trap-after [(n i32/T)] i32/T
@@ -203,6 +207,7 @@ export async function checkKnownBranches(build) {
 (fn main [] unit/T ())
 (export "first" first)
 (export "second" second)
+(export "captured" captured)
 (export "before" trap-before)
 (export "after" trap-after)
 (export "discard" discard)
@@ -218,6 +223,8 @@ export async function checkKnownBranches(build) {
     assert.deepEqual(calls.splice(0), flag ? [1, 2, 3] : [1, 2, 3, 4])
     assert.equal(api.second(flag), 4)
     assert.deepEqual(calls.splice(0), flag ? [1, 2, 3, 4] : [1, 2, 4])
+    assert.equal(api.captured(flag), 2 * (4 + flag))
+    assert.deepEqual(calls.splice(0), [1, 2, 3, 4, 4])
     assert.throws(() => api.before(0), WebAssembly.RuntimeError)
     assert.throws(() => api.after(0), WebAssembly.RuntimeError)
     assert.deepEqual(calls.splice(0), [1])

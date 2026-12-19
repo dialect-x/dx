@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Infer effects precisely when a known `select` chooses between two inline closures.
-Check both bodies against their own contracts and keep any calls that evaluate the operands or condition.
+Recover internal record casts in scalar Wasm modules that store strings in mutable packed arrays.
+Check the complete module boundary and preserve distinct record identities even when layouts look the same.
 
 ## Bootstrap details
+
+The [effect checker](compiler/demand.dx) counts eager setup on both sides of `select` and skips the body of a closure that cannot be chosen.
+[Editor tests](tests/check-session.mjs) still reject type and contract errors in that closure.
 
 The [result storage verifier](verify/result-storage.dx) generates a shared library for 312 pairs of forwarding signatures and 160 programs with separate bounds on success and failure.
 Its [tests](verify/result-storage.test.dx) count setup calls even when the program discards the result.

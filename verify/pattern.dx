@@ -482,19 +482,26 @@
 
 (fn/private conditional-target [(i i32/T)] Case
   (let/* [
-    (guard (condition (i32// i 64)))
-    (left (bit i 5))
-    (right (! (bit i 4)))
-    (native (bit i 3))
-    (eager (bit i 2))
-    (mode (i32/% i 4))
+    ; The inline cases use the two invocation modes and vary capture in place of representation.
+    (inline (>= i 640))
+    (index (if inline (* 2 (- i 640)) i))
+    (guard (condition (i32// index 64)))
+    (left (bit index 5))
+    (right (! (bit index 4)))
+    (native (and (! inline) (bit index 3)))
+    (captured (and inline (bit index 3)))
+    (eager (bit index 2))
+    (mode (i32/% i (if inline 2 4)))
     (type (if native "(FnRef i32/T)" "(-> i32/T)"))
     (declaration (match mode
       (2 (text/format "(struct Box [(run " type ")])\n"))
       (3 (text/format "(enum Task (Run " type ") (Stop))\n"))
       (_ "")))
     (value (lambda [(host bool/T)]
-      (let callback (if native (text/format "(ref/func " (target host) ")") (target host))
+      (let callback (if inline
+        (if captured (text/format "(lambda [] (+ (if flag 1 0) (" (target host) ")))")
+          (text/format "(lambda [] (" (target host) "))"))
+        (if native (text/format "(ref/func " (target host) ")") (target host)))
         (match mode
           (2 (text/format "(new Box " callback ")"))
           (3 (text/format "(variant Task Run " callback ")"))
@@ -514,11 +521,11 @@
       (let/* [
         (run (evaluate-guard guard false (variant _ Invoke) input left right))
         (prefix (if eager 3 (if (passes (get guard state) input) 1 2)))]
-        (with run {ticks (+ prefix (get run ticks))})))))]
+        (with run {ticks (+ prefix (get run ticks)) result (+ (get run result) (if captured input 0))})))))]
     (reported source runs)))
 
 ; Compares callback invocations through a direct choice, a binding, a record and an enum payload.
-(fn conditional-targets [] (array/T Case) (array/init 640 conditional-target))
+(fn conditional-targets [] (array/T Case) (array/init 960 conditional-target))
 
 ; The first arm bypasses the guard and every later return.
 (fn/private wildcard [(i i32/T) (guard Guard)] Case
