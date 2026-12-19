@@ -136,6 +136,7 @@ function compareRpcPatches(rpc) {
     ['(atom missing)', 'abc', 'x y'],
     ['(atom x)', 'x', '['],
     ['(atom missing)', 'abc', 'x'],
+    ['(atom x)', 'x', '(:use 1)'],
   ]
   const requests = [...cases,
     ['(atom x)', 'x x', 'y'.repeat(32768)],
@@ -179,6 +180,10 @@ function compareRpcBatches(rpc) {
     ['(patch (remove (form old)) (replace (atom x) (old)))', '🙂 (old)x(old) ; keep\r\n'],
     ['(patch (remove (atom x)))', 'x'],
     ['(patch (replace (atom a) b :expect 2) (remove (atom b) :expect 0))', 'a a'],
+    ['(patch (replace (atom absent) keep) (rewrite (form h) (item (:use))) (remove (atom skip)) ' +
+      '(rewrite (form g) (box (:use -1))) (rewrite (form never) (unused (:use))) (replace (atom x) y))',
+    '🙂 (g a) x (g b) skip (h C) (g d) (h E) x'],
+    ['(patch (rewrite (form g) [(:use 1)] :expect 2))', '(g "a\\u0062") (g (f ; b\r\n 🙂))'],
   ]
   const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
   const sized = n => '(patch (replace (atom ' + 'x'.repeat(n - 7) + ') y))'
@@ -195,6 +200,10 @@ function compareRpcBatches(rpc) {
     ['(patch (replace (atom x) a) (replace (atom missing) a b))', 'x'],
     ['(patch (remove (atom x)) (replace (form f) b))', '(f x)'],
     ['(patch (remove (form f)))', 'x(f)y'],
+    ['(patch (rewrite (form g) (:use 2)))', '(g a)'],
+    ['(patch (rewrite (atom x) (box (:use))))', 'x'.padEnd(65536)],
+    ['(patch (rewrite (form g) (a(:use 1))))', '(g b)'],
+    ['(patch (rewrite (form g) (no capture)))', ''],
   ]
   const replies = messages(rpc, 'dx/patch', [...cases, ...invalid,
     [swap.padEnd(4096), 'x'.padEnd(65536)], [repeated(32), ''], [sized(1024), '']])
@@ -213,6 +222,10 @@ function compareRpcBatches(rpc) {
   assert.deepEqual(replies[2].result.replacements, ['never', '[x  y]'])
   assert.deepEqual(replies[4].result.replacements, ['', '(old)'])
   assert.deepEqual(replies[5].result, {replacements: [''], edits: [[0, 1, 0]]})
+  assert.deepEqual(replies[7].result, {
+    replacements: ['keep', '(item (h C))', '', '(box a)', '', 'y', '(box b)', '(box d)', '(item (h E))'],
+    edits: [[3, 8, 3], [9, 10, 5], [11, 16, 6], [17, 21, 2], [22, 27, 1], [28, 33, 7], [34, 39, 8], [40, 41, 5]],
+  })
   for (const reply of replies.slice(cases.length, -3)) assert.equal(reply.error.code, -32602)
   assert.equal(replies[cases.length + invalid.indexOf(excessMatches)].error.message, 'Too many matches')
   assert.deepEqual(replies.at(-3).result.edits, [[0, 1, 1]])
@@ -233,6 +246,13 @@ function checkTypedPatch() {
   const replaceCall = select('--source', '(replace (exact (dep/value)) 42 :expect 1)')
   assert.equal(replaceCall.status, 0, replaceCall.stderr)
   assert.equal(replaceCall.stdout, original.replace('(dep/value)', '42'))
+  const wrap = select('--source', '(rewrite (form dep/value) (+ 1 (:use)) :expect 1)')
+  assert.equal(wrap.status, 0, wrap.stderr)
+  assert.equal(wrap.stdout, original.replace('(dep/value)', '(+ 1 (dep/value))'))
+  const untyped = select('--write', '(rewrite (form dep/value) (= 42 (:use)))')
+  assert.equal(untyped.status, 2)
+  assert.match(untyped.stderr, /function result expects i32\/T, got bool\/T/)
+  assert.equal(readFileSync(file, 'utf8'), original)
   // The first edit alone would pass the type checker.
   const partial = '(patch (replace (atom answer) renamed :expect 1) (remove (atom stale) :expect 1))'
   for (const edit of [partial, '(remove (atom stale) :expect 1)']) {
@@ -328,6 +348,18 @@ function checkSourceOutput() {
     assert.equal(invalid.stdout, '')
   }
   assert.equal(readFileSync(file, 'utf8'), input)
+}
+
+function checkReplacementTransfer() {
+  const label = 'transfer.dx'
+  const source = '(f x x y z x)'
+  const input = {label, source, roots: session.document(label, source)}
+  // Split a surrogate pair across transfer pages and interleave edits without host-side replacement metadata.
+  const wide = '"'.padEnd(32767, 'a') + '🙂"'
+  const {plan} = session.compileRequest('(patch (replace (atom x) ' + wide + ') (remove (atom y)) (replace (atom z) x))')
+  const {nodes, updated} = session.matches({plan}, input, true, 'details')
+  assert.deepEqual(nodes.map(hit => hit.replacement), [wide, wide, '', 'x', wide])
+  assert.equal(updated, '(f ' + wide + ' ' + wide + '  x ' + wide + ')')
 }
 
 async function checkProjections() {
@@ -517,6 +549,9 @@ async function checkSession() {
     assert.equal((await compare('(remove (atom missing) :expect 1)')).ok, false)
     assert.equal((await compare('(replace (atom read) next :expect 1)')).matches.length, 1)
     assert.equal((await compare('(remove (form read))')).matches[0].replacement, '')
+    const rewrite = '(rewrite (form read) (load (:use 1)))'
+    assert.equal((await compare(rewrite)).matches[0].replacement, '(load 1)')
+    assert.equal((await compare('(rewrite (form read) (:use 2))')).ok, false)
     const batch = await compare('(patch (replace (atom read) next) (replace (atom a) b))')
     assert.deepEqual(batch.matches.map(hit => [hit.text, hit.replacement]), [['a', 'b'], ['read', 'next']])
     assert.equal((await compare('(patch (replace (atom a) b) (replace (form fn) x))')).ok, false)
@@ -525,6 +560,7 @@ async function checkSession() {
     assert.equal(read(), '(fn a [] i32/T (read 1))')
     writeFileSync(path, '(fn b [] i32/T (read 2))')
     assert.equal((await compare(query)).matches[0].name, 'b')
+    assert.equal((await compare(rewrite)).matches[0].replacement, '(load 2)')
     assert.equal((await compare('(at 4)')).matches[0].text, 'b')
     writeFileSync(path, '(fn b [] i32/T (reed 2))')
     assert.equal((await compare(query)).matches.length, 0)
@@ -575,6 +611,7 @@ try {
   checkCache({maxFiles: 2})
   checkCache({maxUnits: 6})
   await checkSession()
+  checkReplacementTransfer()
   await checkProjections()
   {
     writeFileSync(path, `(import std/selector)

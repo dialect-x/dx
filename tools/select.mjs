@@ -189,16 +189,16 @@ export function run(args, session, print, after) {
 }
 
 function execute(session, request, paths, {json, forms, spans, batch, revised, write, check, workspace, cached, after}, emit, flush) {
-  const {replacement, file, metadata, required} = request
+  const {patch, file, metadata, required} = request
   const mode = revised ? 'source' : forms ? 'forms' : json || cached ? 'details' : 'preview'
-  if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
-  if (forms && replacement !== undefined) throw new Error('--forms requires a read-only query')
-  if (check && replacement === undefined) throw new Error('--check requires a patch')
-  if (revised && replacement === undefined) throw new Error('--source requires a patch')
+  if (spans && (metadata || patch)) throw new Error('--spans requires a read-only query over source forms')
+  if (forms && patch) throw new Error('--forms requires a read-only query')
+  if (check && !patch) throw new Error('--check requires a patch')
+  if (revised && !patch) throw new Error('--source requires a patch')
   if ((check || revised) && paths[0] !== '-' && !lstatSync(paths[0]).isFile()) {
     throw new Error('Expected one regular file or -')
   }
-  if (write && replacement === undefined) throw new Error('--write requires a patch')
+  if (write && !patch) throw new Error('--write requires a patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
   for (const path of files(paths, file, metadata, after)) {
@@ -214,7 +214,7 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
       return 1
     }
     const adapted = path.endsWith('.json')
-    if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
+    if (adapted && patch) throw new Error('JSON views are read-only')
     const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), true)
     const {source} = input
     if (skipped(source, required)) {

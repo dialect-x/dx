@@ -23,6 +23,7 @@
 - [Structural editing](commands/select.md)
 - [Structural queries and selector sessions](commands/selectors.md)
 - [Applying patches and repairing missing closers](commands/patch.md)
+- [Wrapping matches and reusing children in a rewrite](commands/rewrite.md)
 - [Typed tables, data queries and literal search](commands/search.md)
 
 ## Test and package

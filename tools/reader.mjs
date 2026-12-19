@@ -21,7 +21,9 @@ export function writePreview(source) {
 export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path)
-  let hits, file, replacements
+  // Repeated literal edits can share one transfer without retaining completed requests.
+  const decoded = new WeakMap()
+  let hits, file
   const api = new WebAssembly.Instance(module, {
     reader: {
       ranges(count) {
@@ -29,14 +31,14 @@ export function standaloneReader(compiler) {
           hits.push([page.getInt32(i, true), page.getInt32(i + 4, true)])
         }
       },
-      hit(start, end, h, he, n, ne, rule, line, column) {
+      hit(start, end, h, he, n, ne, replacement, line, column) {
         const {label: path, source} = file
         const node = {path, line, column, start, end, text: source.slice(start, end)}
         if (he) {
           node.head = source.slice(h, he)
           node.name = ne ? source.slice(n, ne) : undefined
         }
-        if (rule >= 0) node.replacement = replacements[rule]
+        if (replacement !== null) node.replacement = decoded.getOrInsertComputed(replacement, decode)
         hits.push(node)
       },
     },
@@ -98,10 +100,9 @@ export function standaloneReader(compiler) {
       const view = api.spans(plan, roots)
       return rows(first => api.rows(view, first, batch), emit)
     },
-    matches({plan, replacement}, input, write, mode, batch) {
+    matches({plan}, input, write, mode, batch) {
       hits = []
       file = input
-      replacements = replacement
       try {
         const [count, text, view] = api['find-matches'](plan, input.roots,
           mode === 'details', mode === 'forms', mode === 'preview' && batch)
@@ -114,7 +115,7 @@ export function standaloneReader(compiler) {
         }
         return {nodes: hits, count, updated}
       } finally {
-        hits = file = replacements = undefined
+        hits = file = undefined
       }
     },
   }

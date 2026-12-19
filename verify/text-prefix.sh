@@ -54,6 +54,5 @@ check_prefix low sat '1 2 2 0' \
 check_prefix read sat trap \
   '(replace (inside (form fn prefix-code-units) (exact (<= limit 0))) (< limit 0) :expect 1)'
 check_prefix slice sat trap \
-  '(replace (inside (form fn prefix-code-units) (exact (slice-code-units source 0 end)))
-    (let unused (slice-code-units source 0 (+ (text/code-unit-length source) 1))
-      (slice-code-units source 0 end)) :expect 1)'
+  '(rewrite (inside (form fn prefix-code-units) (exact (slice-code-units source 0 end)))
+    (let unused (slice-code-units source 0 (+ (text/code-unit-length source) 1)) (:use)) :expect 1)'

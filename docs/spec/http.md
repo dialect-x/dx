@@ -37,11 +37,14 @@ The self-host suite checks that the inferred host effect set of `route` is empty
 The [JSON-RPC handler](../../app/shared/rpc.dx) can reuse one document index across an array of selectors.
 It bounds query count, total selector length and total matches before returning results in request order.
 
-The [patch preview](../../app/shared/rpc.dx) accepts `dx/replace` with a selector, source and replacement form.
+The [patch preview](../../app/shared/rpc.dx) accepts `dx/replace` with a selector, source and literal replacement form.
 It returns original UTF-16 spans and one replacement string after checking the edited syntax and output length.
 For simultaneous changes, `dx/patch` accepts a patch expression and the original document.
-It returns an array of replacement strings in rule order and a source-ordered array of `[start, end, rule]` triples.
-The replacement string for a removal is empty.
+It returns a `replacements` array and source-ordered `[start, end, index]` triples in `edits`.
+Each index selects a replacement string for that original half-open UTF-16 range.
+The first slots follow rule order and retain literal replacements even for unmatched rules.
+Removals and unmatched rewrites use empty strings.
+A rewrite places its first rendered form in its rule’s slot and appends each additional result in source order.
 The handler bounds rule count, selector length, expression size, total matches and edited length before returning a preview.
 [CLI comparisons](../../tests/select.mjs) apply the spans backwards and check the result against `dx select --write`.
 

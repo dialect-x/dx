@@ -53,6 +53,7 @@ See [structural editing](.claude/skills/dx/references/commands/select.md) for pa
 Use `./dx select '(patch (replace (atom old-a) new-a) (replace (atom old-b) new-b))' FILE` to preview simultaneous edits.
 Use `(remove SELECTOR)` alone or as a patch clause to delete matched forms while preserving surrounding comments and whitespace.
 Every selector sees the original file and overlapping matches reject the whole patch.
+Use `./dx select '(rewrite (form old) (new (:use 1)))' FILE` to [reuse the written first argument](.claude/skills/dx/references/commands/rewrite.md) of each call.
 Use `./dx select --check --write QUERY FILE` to type-check a single-file source patch before applying it.
 Use `./dx select --source QUERY FILE | ./dx fmt -` to inspect formatted revisions without writing scratch files.
 If a missing closer blocks formatting, inspect `./dx fix FILE` before applying repairs.

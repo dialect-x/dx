@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a [structural edit](.claude/skills/dx/references/commands/patch.md) wrap a matched expression or reuse a child with its original spelling.
-Keep literal replacements unchanged and reject missing children, overlapping edits and token merges before writing.
+Keep installation, the first program and its tests together in the [README](README.md).
+Move longer walkthroughs into short guides linked from the [documentation index](docs/index.md) and preserve their commands, tests and incoming links.
 
 ## Bootstrap details
+
+[Structural rewrites](.claude/skills/dx/references/commands/rewrite.md) insert each original match or one of its children into a checked patch.
+The CLI, resident checker and JSON-RPC editor preserve the spelling of captured forms.
 
 The [test runner](docs/spec/tests.md) uses the dX compiler's listing format for suites of every size.
 It keeps source ranges in the cache and reads failed expressions from the revision the compiler checked.
 
 The [UTF-16 prefix proof](verify/text-prefix.md) checks the text library's source for safe reads and slices, complete pairs and the longest prefix within each signed budget.
 The proof driver replays five deliberately broken versions in Wasm.
-
-[Structural searches](docs/spec/selector.md) and patch previews check syntax without retaining trees for files missing required tokens.
-A later query builds the tree on demand and a same-length edit invalidates the cached source.
 
 [Evaluator previews](.claude/skills/dx/references/commands/previews.md) display semantic versions and zoned timestamps.
 Nested text keeps isolated UTF-16 units and ends before a surrogate pair that would cross the limit.

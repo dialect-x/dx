@@ -47,7 +47,8 @@ Only slash and dot disappear in that position.
 Run `bash verify/path-law.sh` for the generated suite and a [mutation check](path-law.sh) using the same standalone compiler.
 Set `DX_COMPILER` to an absolute Wasm path to select a specific build.
 The [replay program](path-law.dx) first checks `../a` against an unchanged temporary copy of the library.
-Removing `list/reverse` in that copy produces `a/..` on the first pass and `.` on the second.
+A [rewrite](../.claude/skills/dx/references/commands/rewrite.md) unwraps exactly one `list/reverse` call and checks the modified module.
+The changed copy produces `a/..` on the first pass and `.` on the second.
 The check requires this counterexample and exit status 1.
 Run `tests/commands.sh --compiler FILE.wasm paths` to check argument transport and printed results.
 

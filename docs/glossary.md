@@ -287,6 +287,11 @@ A [recursion group](../.claude/skills/dx/references/types/recursion.md#explicit-
 A [revision](../compiler/revision.dx) describes a version of source used by a compiler session.
 Queries that refer to the same offsets need the same revision.
 
+### Rewrite
+
+A [rewrite](../.claude/skills/dx/references/commands/rewrite.md) is an edit that copies part of each original match into a replacement form.
+For example, `(rewrite (form old) (new (:use 1)))` reuses the first argument of each matching call.
+
 ### S-expression
 
 An S-expression is an atom or a delimited group of expressions.

@@ -14,8 +14,9 @@
 ; Consumes a page of little-endian start and end offsets before the next transfer.
 (import/fn report "reader" "ranges" [i32/T] unit/T)
 
-; Reports the matched range, optional head and name ranges, rule index and one-based source position.
-(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
+; Reports the matched range, optional head and name ranges, replacement and one-based source position.
+; A null replacement selects the form and empty text removes it.
+(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T (Nullable text/T) i32/T i32/T] unit/T)
 
 (export "memory" (memory transfer/page)) ; Shares one fixed transfer page with the host.
 (export "text-buffer" transfer/text-buffer) ; Allocates a complete text input.
@@ -132,7 +133,7 @@
 (fn/private required [(tokens (array/T text/T))] text/T
   (text/format "[" (text/join (array/map tokens json/quote) ",") "]"))
 
-; Describes file filtering and the original replacement text for host previews.
+; Describes file filtering and the requested operation for host previews.
 ; The host can check each group against the source before retaining its tree.
 (fn query-info [(value (result/T selector/Request text/T))] text/T
   (match value
@@ -145,9 +146,7 @@
         (match (get request action)
           ((Files) ",\"metadata\":true")
           ((Select _) "")
-          ((Replace rules)
-            (text/format ",\"replacement\":["
-              (text/join (array/map rules (lambda [rule] (json/quote (option/value-or (get rule replacement) "")))) ",") "]")))
+          ((Replace _) ",\"patch\":true"))
         "}"))
     (_ (trap))))
 
@@ -230,7 +229,7 @@
 (export/values "rows" rows)
 
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
-(fn/private describe [(doc Document) (form reader/Form) (rule i32/T)] unit/T
+(fn/private describe [(doc Document) (form reader/Form) (replacement (Nullable text/T))] unit/T
   (let/* [
     (start (get form start))
     (end (get form end))
@@ -240,9 +239,9 @@
     (match (selector/maybe-head form)
       ((Some head)
         (match (selector/maybe-name form)
-          ((Some name) (hit start end (get head start) (get head end) (get name start) (get name end) rule line column))
-          (_ (hit start end (get head start) (get head end) 0 0 rule line column))))
-      (_ (hit start end 0 0 0 0 rule line column)))))
+          ((Some name) (hit start end (get head start) (get head end) (get name start) (get name end) replacement line column))
+          (_ (hit start end (get head start) (get head end) 0 0 replacement line column))))
+      (_ (hit start end 0 0 0 0 replacement line column)))))
 
 (enum/private Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
 
@@ -279,12 +278,14 @@
         (let updated (match hits
           ((Selected forms)
             (do
-              (if details (array/for-each forms (lambda [form] (describe doc form -1))) ())
+              (if details (array/for-each forms (lambda [form] (describe doc form (ref/null text/T)))) ())
               (if ranges (report-ranges forms 0 0) ())
               ""))
           ((Replaced patch)
             (do
-              (if details (array/for-each (get patch edits) (lambda [edit] (describe doc (get edit form) (get edit rule)))) ())
+              (if details
+                (array/for-each (get patch edits) (lambda [edit]
+                  (describe doc (get edit form) (ref/nullable (get edit replacement))))) ())
               (get patch source))))
           (pair/make count (pair/make updated value)))))))
 

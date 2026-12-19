@@ -2,6 +2,7 @@
 (import std/gen)
 (import std/iter)
 (import std/reader)
+(import std/result)
 (import std/selector)
 (import std/text)
 
@@ -387,7 +388,7 @@
         ((Ok {source edited}) (text/= edited value))
         (_ false))
       (match (selector/try-parse-patch patch)
-        ((Ok (:array {replacement (Some actual)})) (text/= actual value))
+        ((Ok (:array {replacement (Literal actual)})) (text/= actual value))
         (_ false)))))
 
 (test "invalid selectors report original mixed string spellings"
@@ -614,7 +615,7 @@
               (_ false))))))))
 
 (fn/private rule [(query text/T) (value text/T)] selector/Rule
-  (new selector/Rule {query (parse query) replacement (variant _ Some value)}))
+  (new selector/Rule {query (parse query) replacement (variant _ Literal value)}))
 
 (test "batch replacement matches the original once and returns edits in source order"
   (let/* [
@@ -729,7 +730,7 @@
             (_ false)))
         (_ false))
       (match (selector/try-parse-request "(replace (atom x) y)")
-        ((Ok {file (None) action (Replace (:array {replacement (Some "y")}))}) true)
+        ((Ok {file (None) action (Replace (:array {replacement (Literal "y")}))}) true)
         (_ false))
       (match (selector/try-parse-patch expr) ((Err _) true) (_ false)))))
 
@@ -743,6 +744,89 @@
       "(replace (file) y)" "(patch)" "(patch (atom x))" "(patch (replace (atom x)))"
       "(patch (replace (inside (file \"\") (atom x)) a) (replace (atom y) b))")
       (lambda [text] (match (selector/try-parse-request text) ((Err _) true) (_ false))))))
+
+(fn/private patch [(clauses text/T) (source text/T) (limit i32/T :default 2147483647)]
+  (result/T selector/Batch text/T)
+  (let rules (try/result (selector/try-parse-patch (text/format "(patch " clauses ")")))
+    (selector/try-replace-many rules (read source) :limit limit)))
+
+(test "a rewrite preserves the exact spelling of each captured child"
+  (match (patch "(rewrite (form old) (! (new (:use 1))) :expect 2)"
+    "(old (f ; keep\r\n   🙂)) (old \"\\u0061\")")
+    ((Ok {source "(! (new (f ; keep\r\n   🙂))) (! (new \"\\u0061\"))"
+      edits (:array {rule 0 replacement "(! (new (f ; keep\r\n   🙂)))"}
+        {rule 0 replacement "(! (new \"\\u0061\"))"})}) true)
+    (_ false)))
+
+(test "whole matches survive templates containing comments, strings and keyword fields"
+  (match (patch "(rewrite (atom x) [\"(:use)\" ; (:use)\n {:use} (:use)]) (replace (atom y) (:use 1))"
+    "x y")
+    ((Ok {source "[\"(:use)\" ; (:use)\n {:use} x] (:use 1)"}) true)
+    (_ false)))
+
+(test "rewrite paths use written positions from either end and can unwrap a form"
+  (and
+    (match (patch "(rewrite (form old) (:use -1 0 -1))" "(old skip [(f a b)])")
+      ((Ok {source "b"}) true) (_ false))
+    (match (patch "(rewrite (form new) (item (:use 2 0)))" "(new Point {:x y 2})")
+      ((Ok {source "(item :x)"}) true) (_ false))
+    (match (patch "(rewrite (form new) (:use 2 -2))" "(new Point {:x y 2})")
+      ((Ok {source "y"}) true) (_ false))))
+
+(test "wrapping and unwrapping preserves every unit across mixed forms" [seed]
+  (let/* [
+    (item (gen/choose (array/literal _ "(f a)" "(f ; note\r\n  [a  b])" "(f \"\\u0061\" 🙂)"
+      "(f {:x})" "g" "x" "; note\n" "\"(f x)\"" "(g f)" "(f)")))
+    (input (text/join (gen/sample (gen/array item 32) seed) " "))]
+    (match (patch "(rewrite (form f) (wrapped (:use)))" input)
+      ((Ok {:source})
+        (match (patch "(rewrite (form wrapped) (:use -1))" source)
+          ((Ok restored) (text/= input (get restored source)))
+          (_ false)))
+      (_ false))))
+
+(test "rewrites validate the template even without matches"
+  (array/all (array/literal text/T "value" "\"(:use)\"" "(pair (:use) (:use))" "(:use (:use 0))"
+    "(:use -)" "(:use 2147483648)" "(:use [1])" "(:use 0.5)")
+    (lambda [form]
+      (let clause (text/format "(rewrite (form absent) " form ")")
+        (and
+          (match (selector/try-parse-request clause) ((Err _) true) (_ false))
+          (match (patch clause "ok") ((Err _) true) (_ false)))))))
+
+(test "counts, missing children and overlapping targets reject the whole rewrite"
+  (and
+    (match (patch "(rewrite (form old) (:use 2) :expect 1)" "(old a) (old b)")
+      ((Err "sample.dx: edit 1 expected 1 match, found 2") true) (_ false))
+    (match (patch "(rewrite (form old) (:use 1))" "(old a) (old)")
+      ((Err "sample.dx: missing child in rewrite at 8") true) (_ false))
+    (match (patch "(rewrite (atom x) (:use 0))" "x")
+      ((Err "sample.dx: missing child in rewrite at 0") true) (_ false))
+    (match (patch "(rewrite (form old) (:use 1)) (remove (atom x))" "(old x)")
+      ((Err "Overlapping matches in sample.dx") true) (_ false))))
+
+(test "both the inserted child and the rewritten form must remain complete"
+  (and
+    (match (patch "(rewrite (form f) (g(:use 1)))" "(f x)")
+      ((Err "Replacement would merge with adjacent syntax") true) (_ false))
+    (match (patch "(rewrite (form f) ((:use 1)g))" "(f x)")
+      ((Err "Replacement would merge with adjacent syntax") true) (_ false))
+    (match (patch "(rewrite (form f) (:use 1))" "x(f y)")
+      ((Err "Replacement would merge with adjacent syntax") true) (_ false))
+    (match (patch "(rewrite (form f) (g(:use 1)))" "(f (h))")
+      ((Ok {source "(g(h))"}) true) (_ false))))
+
+(test "rewrite bounds include all template sides, original gaps and captured UTF-16 units"
+  (let edit "(rewrite (form f) [(:use 1)])"
+    (and
+      (match (patch edit "(f 🙂) (f a)" :limit 8)
+        ((Ok {source "[🙂] [a]"}) true) (_ false))
+      (match (patch edit "(f 🙂) (f a)" :limit 7)
+        ((Err "Replacement result too large") true) (_ false))
+      (match (patch edit "(f 🙂)" :limit 3)
+        ((Err "Replacement result too large") true) (_ false))
+      (match (patch edit "(f x)" :limit 0)
+        ((Err "Replacement result too large") true) (_ false)))))
 
 (test "patch syntax compiles enclosing and token selectors against original spans"
   (let expr "(patch (replace (enclosing (form g) (atom x)) ; before\n [x  y]) (replace (atom z) x))"
@@ -811,7 +895,7 @@
   (let/* [
     (doc (read "; 🙂 keep\r\n(f [drop] ; drop\n \"drop\" drop)"))
     (rules (array/literal selector/Rule
-      (new selector/Rule {query (parse "(atom drop)") replacement (variant _ None)})))]
+      (new selector/Rule {query (parse "(atom drop)") replacement (variant _ Remove)})))]
     (and
       (match (selector/try-replace-many rules doc)
         ((Ok {source "; 🙂 keep\r\n(f [] ; drop\n \"drop\" )" edits (:array
@@ -823,7 +907,7 @@
         ((Err "Expected one replacement form") true) (_ false)))))
 
 (test "adjacent removals cannot fuse surviving tokens or expose a script header"
-  (let rules (array/literal selector/Rule (new selector/Rule {query (parse "(form x)") replacement (variant _ None)}))
+  (let rules (array/literal selector/Rule (new selector/Rule {query (parse "(form x)") replacement (variant _ Remove)}))
     (and
       (array/all (array/literal _ "a(x)b" "0(x)(x)1" "🙂(x)(x)z" "#(x)!hidden" "(x)#!hidden\n(ok)")
         (lambda [input]
@@ -837,7 +921,7 @@
 (test "adjacent token pairs survive removal exactly when the reader still sees two forms"
   (let/* [
     (tokens (array/literal _ "a" "0" ":x" "true" "🙂" "#" "!header" "\"🙂\"" "()" "[]" "{}"))
-    (rules (array/literal selector/Rule (new selector/Rule {query (parse "(form drop)") replacement (variant _ None)})))]
+    (rules (array/literal selector/Rule (new selector/Rule {query (parse "(form drop)") replacement (variant _ Remove)})))]
     (array/all tokens (lambda [left]
       (array/all tokens (lambda [right]
         (let/* [
@@ -855,7 +939,7 @@
     " (replace (inside (file \"x.dx\") (atom x)) (old)))")
     (and
       (match (selector/try-parse-request "(remove (atom x))")
-        ((Ok {file (None) action (Replace (:array {replacement (None)}))}) true) (_ false))
+        ((Ok {file (None) action (Replace (:array {replacement (Remove)}))}) true) (_ false))
       (match (selector/try-parse-request expr)
         ((Ok {file (Some "x.dx") action (Replace rules)})
           (match (selector/try-replace-many rules (read "(old)x(old)"))

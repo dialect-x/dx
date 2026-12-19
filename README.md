@@ -741,7 +741,7 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":[["(atom x)","(ato
 # {"jsonrpc":"2.0","id":3,"result":[[[5,6],[7,8]],[]]}
 ```
 
-Use `dx/replace` with a third string containing one replacement form to preview a patch.
+Use `dx/replace` with a third string containing one literal replacement form to preview a patch.
 The service checks that the edits do not overlap or merge with neighboring tokens.
 It returns the replacement once and leaves the document untouched.
 
@@ -763,7 +763,17 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (replace (
 # {"jsonrpc":"2.0","id":4,"result":{"replacements":["x","y"],"edits":[[3,4,1],[5,6,0]]}}
 ```
 
-The patch expression can contain up to 32 structural replacements and 4,096 UTF-16 units including trivia.
+A `rewrite` clause can use the matched form with `(:use)` or select a child with a signed index such as `(:use -1)` for the last child.
+The first match uses the clause’s original slot in `replacements`.
+Each later match appends its own string in source order.
+An unmatched rewrite leaves its slot empty.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (rewrite (form neg) (- 0 (:use -1))) (replace (atom y) z))","(neg x) y (neg 4)"],"id":5}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":5,"result":{"replacements":["(- 0 x)","z","(- 0 4)"],"edits":[[0,7,0],[8,9,1],[10,17,2]]}}
+```
+
+The patch expression can contain up to 32 clauses and 4,096 UTF-16 units including trivia.
 The example limits selectors to 1,024 UTF-16 units.
 An array can contain up to 32 selectors totaling at most 4,096 units and returning at most 65,536 matches.
 The source, replacement and resulting document may each contain up to 65,536 UTF-16 units.

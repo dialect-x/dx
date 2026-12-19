@@ -7,7 +7,7 @@ The outer `name` selector accepts queries that return groups, including enclosin
 It shares name extraction with named form matches and the CLI’s structural metadata.
 [Unsaved checker queries](../../tests/check-session.mjs) preserve the original atom offsets and checked patches change only the selected tokens.
 
-Resident sessions accept `patch` with one or more `(replace QUERY FORM)` or `(remove QUERY)` clauses on disk or after `check-source JSON`.
+Resident sessions accept `patch` with one or more `replace`, `rewrite` or `remove` clauses on disk or after `check-source JSON`.
 Each preview reuses the indexed entry for selection and checks all edits together with the original library resolver.
 A preview shares validated source text and parsed imports and uses a separate incremental checking pass.
 Only successful replies whose reads all belong to the original snapshot enter the session cache.
@@ -42,7 +42,9 @@ The CLI uses `selector/try-parse-request` to allow a shared file filter and JSON
 Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.
 
 [Structural patches](../../.claude/skills/dx/references/commands/patch.md) apply several edits to one original document.
+A [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) inserts the original match or one child selected by a signed index path.
 The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
+Both the captured child and the replacement must survive as distinct written forms unless the template returns the child alone.
 `dx select` and its resident session preview the same edits in source order.
 
 [`selector/path`](../../.claude/skills/dx/references/commands/selectors.md) and `(path N)` return written forms from the root through the innermost form covering offset N.

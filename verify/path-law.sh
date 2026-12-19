@@ -15,13 +15,8 @@ cat std/path.dx > "$work/candidate.dx"
   verify/path-law.dx > "$work/probe.dx"
 baseline=$(./dx run "$work/probe.dx" ../a)
 [[ $baseline == ../a ]] || { printf 'Unexpected unmodified result %s\n' "$baseline" >&2; exit 1; }
-call='(child (form array/of-list) (form list/reverse))'
-stack=$(./dx select --forms "(name $call)" "$work/candidate.dx")
-if [[ -z $stack || $stack == *$'\n'* ]]; then
-  echo 'Expected one stack reversal in std/path.dx' >&2
-  exit 1
-fi
-./dx select --write "(replace $call $stack)" "$work/candidate.dx" > /dev/null
+./dx select --check --write '(rewrite (child (form array/of-list) (form list/reverse)) (:use 1) :expect 1)' \
+  "$work/candidate.dx" > /dev/null
 status=0
 diagnostic=$(./dx run "$work/probe.dx" ../a 2>&1) || status=$?
 if [[ $status != 1 || $diagnostic != 'path/normalize changed on replay ../a -> a/.. -> .' ]]; then

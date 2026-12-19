@@ -8,6 +8,7 @@
 
 `(replace SELECTOR FORM)` previews a literal substitution for every match.
 FORM can be a single atom, string or group.
+Use a [rewrite](rewrite.md) to insert the full match or one of its children into a template.
 `(remove SELECTOR)` deletes the exact span of every match.
 A removal leaves surrounding whitespace and comments intact and fails if it would join two tokens or expose a new `#!` header.
 
@@ -34,7 +35,7 @@ No matches still exit with status 1 without checking the file.
 Omit `--check` for data or incomplete programs.
 Run `./dx fmt --check FILE` separately to verify formatting.
 
-Group one or more `replace` or `remove` clauses under `patch` to match every rule against the original document.
+Group one or more `replace`, `rewrite` or `remove` clauses under `patch` to match every rule against the original document.
 This lets you swap tokens without an intermediate name.
 
 ```sh
@@ -43,7 +44,7 @@ printf '%s\n' '(pair left right)' | ./dx select --json '(patch (replace (atom le
 
 Matches appear in source order with original UTF-16 offsets and the replacement for that occurrence.
 By default each clause may match any number of forms, including zero.
-Add `:expect N` to a `replace` or `remove` clause to require exactly `N` distinct matches in the original document.
+Add `:expect N` to any edit clause to require exactly `N` distinct matches in the original document.
 For example, rename two uses only when the new spelling is absent.
 
 ```sh
@@ -90,7 +91,8 @@ Read the edited text into a new document if a later rule should match the result
 This edit matches token spelling and does not resolve shadowed bindings.
 
 For simultaneous edits, pass an array of `selector/Rule` values to `selector/try-replace-many`.
-Use `Some` with the written replacement form or `None` to remove matches.
+Use a `Literal` with the written replacement form or `Remove` to delete matches.
+Parse a [rewrite](rewrite.md) with `selector/try-parse-patch` to obtain a `Rewrite` with its compiled template.
 The optional `expect` field on a rule takes the required count in named construction.
 The result contains the final `source` and an array of `edits` with the original form, trimmed replacement and zero-based rule index.
 The optional `:limit` applies to the combined result.
@@ -106,8 +108,8 @@ The optional `:limit` applies to the combined result.
     (right (try/result (selector/try-parse "(atom right)")))]
     (selector/try-replace-many
       (array/literal selector/Rule
-        (new selector/Rule {query left replacement (variant _ Some "right") expect 1})
-        (new selector/Rule {query right replacement (variant _ Some "left") expect 1}))
+        (new selector/Rule {query left replacement (variant _ Literal "right") expect 1})
+        (new selector/Rule {query right replacement (variant _ Literal "left") expect 1}))
       doc)))
 
 (test "swap two original tokens in one patch"
@@ -127,10 +129,11 @@ Apply those spans in reverse order to the same buffer version.
 The service checks syntax without running the supplied code or writing to disk.
 
 Call `dx/patch` with `[expression, source]` to preview a simultaneous patch.
-The result contains `replacements` in rule order and `edits` in source order.
-Each edit is `[start, end, rule]` with an exclusive end and a zero-based replacement index.
-A removal contributes an empty replacement string.
-Rules without matches keep their position in the replacement array.
+The result contains a table of `replacements` and the `edits` in source order.
+Each edit is `[start, end, index]` with an exclusive end and a zero-based replacement index.
+The first slot for each rule follows rule order even when the rule has no matches.
+A removal or unmatched rewrite contributes an empty string.
+Each additional match of a rewrite appends its expanded replacement in source order.
 Apply edits right to left and discard a response if the document version changed.
 The service accepts up to 32 rules, 1,024 UTF-16 units per selector, 4,096 units for the entire expression and 65,536 total matches.
 Both the original and edited documents must fit in 65,536 units.
@@ -167,7 +170,7 @@ All clauses in a patch must agree on the file filter.
 
 (test "prepare a rename for matching source files"
   (match (selector/try-parse-request "(replace (inside (file \"item.dx\") (atom old)) fresh)")
-    ((Ok {file (Some "item.dx") action (Replace (:array {replacement (Some "fresh")}))}) true)
+    ((Ok {file (Some "item.dx") action (Replace (:array {replacement (Literal "fresh")}))}) true)
     (_ false)))
 ```
 

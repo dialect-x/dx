@@ -204,6 +204,9 @@
     (if groups (variant _ Ok query)
       (raise (text/format "Expected a selector returning groups for " op)))))
 
+(fn/private child-index [(source text/T) (form reader/Form)] (result/T i32/T text/T)
+  (result/of-option (text/parse-i32 (token source form)) "Expected a decimal i32 child index"))
+
 (fn/private compile-query [(source text/T) (expr reader/Form)] (result/T T text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol "name")} inner))
@@ -214,8 +217,7 @@
       (let/* [
         (query (try/result (group-query source inner "nth")))
         (indices (try/result (array/try-init (- (array/length items) 2) (lambda [i]
-          (result/of-option (text/parse-i32 (token source (array/get items (+ i 2))))
-            "Expected a decimal i32 child index")))))]
+          (child-index source (array/get items (+ i 2)))))))]
         (variant _ Ok (with query {projection (variant _ Nth indices)}))))
     ((Group 40 (:array {value (Symbol "nth")} :rest)) (raise "Expected (nth SELECTOR INDEX ...)"))
     (_ (compile-inner source expr))))
@@ -844,9 +846,15 @@
         (variant _ Ok (spelling replacement form)))
       (_ (raise "Expected one replacement form")))))
 
-; Pairs a compiled selector with one replacement form or `None` to remove each match.
+; Keeps the written forms around one occurrence of `(:use INDEX ...)` in a rewrite.
+(struct/opaque Template [(before text/T) (indices (array/T i32/T)) (after text/T)])
+
+; Removes a match, supplies a literal form or inserts an original form into a template.
+(enum Replacement (Remove) (Literal text/T) (Rewrite Template))
+
+; Pairs a compiled selector with one edit operation on its original matches.
 ; An optional `expect` requires exactly that many matches in the original document.
-(struct Rule [(query T) (replacement (option/T text/T)) (expect (option/T i32/T) :optional)])
+(struct Rule [(query T) (replacement Replacement) (expect (option/T i32/T) :optional)])
 
 ; Lists tokens whose absence lets a reader safely skip a rule after validating its input.
 ; A positive count must still reject a document with no matches.
@@ -855,7 +863,7 @@
     ((Some n) :when (!= n 0) (array/literal text/T))
     (_ (required-tokens (get rule query)))))
 
-(struct/private PatchClause [(query reader/Form) (replacement (option/T text/T)) (expect (option/T i32/T))])
+(struct/private PatchClause [(query reader/Form) (replacement Replacement) (expect (option/T i32/T))])
 
 (fn/private expected-count [(source text/T) (form reader/Form)] (result/T (option/T i32/T) text/T)
   (let digits (token source form)
@@ -863,18 +871,35 @@
       ((Some n) :when (! (text/starts-with digits "-")) (variant _ Ok (variant _ Some n)))
       (_ (raise "Expected a nonnegative decimal i32 after :expect")))))
 
+(fn/private replacement [(source text/T) (op text/T) (form reader/Form)] (result/T Replacement text/T)
+  (if (text/= op "replace") (variant _ Ok (variant Replacement Literal (spelling source form)))
+    (let/* [
+      (raw (spelling source form))
+      (doc (try/result (parse "<rewrite>" raw)))
+      (holes (array/filter (get doc written) (lambda [item]
+        (match (get item value)
+          ((Group 40 (:array {value (Keyword "use")} :rest)) true)
+          (_ false)))))]
+      (match holes
+        ((:array (:as {value (Group 40 (:array _ :rest steps))} hole))
+          (let indices (try/result (array/try-map steps (lambda [step] (child-index raw step))))
+            (variant _ Ok (variant Replacement Rewrite (new Template
+              (text/slice-code-units raw 0 (get hole start)) indices
+              (text/slice-code-units raw (get hole end) (text/code-unit-length raw)))))))
+        (_ (raise "Expected exactly one (:use INDEX ...) in a rewrite"))))))
+
 (fn/private patch-clause [(source text/T) (expr reader/Form)] (result/T PatchClause text/T)
   (match (get expr value)
-    ((Group 40 (:array {value (Symbol "replace")} query value))
-      (variant _ Ok (new PatchClause query (variant _ Some (spelling source value)) (variant _ None))))
-    ((Group 40 (:array {value (Symbol "replace")} query value {value (Keyword "expect")} n))
-      (variant _ Ok (new PatchClause query (variant _ Some (spelling source value))
+    ((Group 40 (:array {value (Symbol (:as (:or "replace" "rewrite") op))} query value))
+      (variant _ Ok (new PatchClause query (try/result (replacement source op value)) (variant _ None))))
+    ((Group 40 (:array {value (Symbol (:as (:or "replace" "rewrite") op))} query value {value (Keyword "expect")} n))
+      (variant _ Ok (new PatchClause query (try/result (replacement source op value))
         (try/result (expected-count source n)))))
     ((Group 40 (:array {value (Symbol "remove")} query))
-      (variant _ Ok (new PatchClause query (variant _ None) (variant _ None))))
+      (variant _ Ok (new PatchClause query (variant _ Remove) (variant _ None))))
     ((Group 40 (:array {value (Symbol "remove")} query {value (Keyword "expect")} n))
-      (variant _ Ok (new PatchClause query (variant _ None) (try/result (expected-count source n)))))
-    (_ (raise "Expected (replace SELECTOR FORM) or (remove SELECTOR) with optional :expect N"))))
+      (variant _ Ok (new PatchClause query (variant _ Remove) (try/result (expected-count source n)))))
+    (_ (raise "Expected (replace SELECTOR FORM), (rewrite SELECTOR FORM) or (remove SELECTOR) with optional :expect N"))))
 
 (fn/private compile-rule [(source text/T) (expr reader/Form) (max-selector i32/T)] (result/T Rule text/T)
   (let/* [
@@ -883,7 +908,7 @@
     (if (> (- (get query end) (get query start)) max-selector) (raise "Selector too long")
       (variant _ Ok (new Rule (try/result (compile-query source query)) (get item replacement) (get item expect))))))
 
-; Compiles a nonempty patch of `replace` and `remove` clauses for use with `try-replace-many`.
+; Compiles a nonempty patch of `replace`, `rewrite` and `remove` clauses for use with `try-replace-many`.
 ; Requires structural selectors over one document and preserves each replacement’s internal spelling.
 ; @param max-rules Maximum number of edit clauses.
 ; @param max-selector Maximum UTF-16 length of each selector, excluding surrounding trivia.
@@ -895,7 +920,7 @@
         (let count (- (array/length items) 1)
           (if (> count max-rules) (raise "Too many selectors")
             (array/try-init count (lambda [i] (compile-rule source (array/get items (+ i 1)) max-selector))))))
-      (_ (raise "Expected (patch EDIT ...) with at least one replace or remove clause")))))
+      (_ (raise "Expected (patch EDIT ...) with at least one replace, rewrite or remove clause")))))
 
 ; Distinguishes a file listing, a source query and a simultaneous patch.
 (enum Action (Files) (Select T) (Replace (array/T Rule)))
@@ -939,7 +964,7 @@
 ; Validate every scope before compiling any of the source patterns.
 (fn/private patch-request [(source text/T) (clauses (array/T reader/Form))] (result/T Request text/T)
   (if (= (array/length clauses) 0)
-    (raise "Expected (patch EDIT ...) with at least one replace or remove clause")
+    (raise "Expected (patch EDIT ...) with at least one replace, rewrite or remove clause")
     (let/* [
       (changes (try/result (array/try-map clauses (lambda [expr]
         (let item (try/result (patch-clause source expr))
@@ -965,7 +990,7 @@
             (variant _ Ok (new Request (try/result (file-name items)) (variant _ Files))))
           ((Group 40 (:as (:array {value (Symbol "patch")} :rest) items))
             (patch-request source (array/filter-indexed items (lambda [i _] (> i 0)))))
-          ((Group 40 (:array {value (Symbol (:or "replace" "remove"))} :rest))
+          ((Group 40 (:array {value (Symbol (:or "replace" "rewrite" "remove"))} :rest))
             (patch-request source (array/literal _ expr)))
           (_ (let/* [
             (item (try/result (target expr)))
@@ -980,28 +1005,54 @@
 ; Holds the validated result and its edits in original source order.
 (struct Batch [(source text/T) (edits (array/T Edit))])
 
-(struct/private Cursor [(before i32/T) (after i32/T)])
+(struct/private Cursor [(before i32/T) (after i32/T) (index i32/T)])
 
-(fn/private splice [(doc Document) (edits (array/T Edit)) (spans (vector/T Span)) (limit i32/T)]
+; Check the full width before copying the capture or expanding any template text.
+(fn/private expand [(doc Document) (form reader/Form) (value Template)
+  (spans (vector/T Span)) (start i32/T) (room i32/T)] (result/T text/T text/T)
+  (let/* [
+    (source (get doc source))
+    ({:before :indices :after} value)
+    (item (try/result (result/of-option (nth form indices 0 source (variant _ Some doc))
+      (text/format (get doc label) ": missing child in rewrite at " (get form start)))))
+    (width (- (get item end) (get item start)))
+    (left (text/code-unit-length before))
+    (fixed (+ left (text/code-unit-length after)))]
+    (if (> width (- room fixed)) (raise "Replacement result too large")
+      (if (= fixed 0) (variant _ Ok (spelling source item))
+        (do
+          ; The captured form must survive parsing as a distinct child of the template.
+          (vector/push spans (new Span (+ start left) (+ (+ start left) width)))
+          (variant _ Ok (text/format before (spelling source item) after)))))))
+
+(fn/private splice [(doc Document) (edits (array/T Edit)) (spans (vector/T Span)) (limit i32/T)
+  (rules (array/T Rule))]
   (result/T text/T text/T)
   (let/* [
     (source (get doc source))
     (pieces ((vector/create text/T)))
-    (cursor (try/result (array/try-fold edits (new Cursor 0 0) (lambda [pos edit]
+    (cursor (try/result (array/try-fold edits (new Cursor 0 0 0) (lambda [pos edit]
       (let/* [
         (form (get edit form))
         (gap (- (get form start) (get pos before)))
-        (width (text/code-unit-length (get edit replacement)))]
-        (if (< gap 0) (raise (text/format "Overlapping matches in " (get doc label)))
-          (if (> gap (- (- limit (get pos after)) width)) (raise "Replacement result too large")
-            (let/* [
-              (start (+ (get pos after) gap))
-              (end (+ start width))]
-              (do
-                (vector/push pieces (text/slice-code-units source (get pos before) (get form start)))
-                (vector/push pieces (get edit replacement))
-                (vector/push spans (new Span start end))
-                (variant _ Ok (new Cursor (get form end) end)))))))))))
+        (_ (if (< gap 0) (raise (text/format "Overlapping matches in " (get doc label))) ()))
+        (_ (if (> gap (- limit (get pos after))) (raise "Replacement result too large") ()))
+        (start (+ (get pos after) gap))
+        (room (- limit start))
+        (value (if (= (array/length rules) 0) (get edit replacement)
+          (match (get (array/get rules (get edit rule)) replacement)
+            ((Rewrite template)
+              (let rendered (try/result (expand doc form template spans start room))
+                (do (array/set edits (get pos index) (with edit {replacement rendered})) rendered)))
+            (_ (get edit replacement)))))
+        (width (text/code-unit-length value))
+        (_ (if (> width room) (raise "Replacement result too large") ()))
+        (end (+ start width))]
+        (do
+          (vector/push pieces (text/slice-code-units source (get pos before) (get form start)))
+          (vector/push pieces value)
+          (vector/push spans (new Span start end))
+          (variant _ Ok (new Cursor (get form end) end (+ (get pos index) 1)))))))))
     (end (text/code-unit-length source))]
     (if (> (- end (get cursor before)) (- limit (get cursor after)))
       (raise "Replacement result too large")
@@ -1026,14 +1077,15 @@
               (and (= (get form end) (get span end)) (= (get form start) (get span start))
                 (intact source written spans (+ i 1) (+ j 1))))))))))
 
-(fn/private apply-edits [(doc Document) (edits (array/T Edit)) (limit i32/T)] (result/T text/T text/T)
+(fn/private apply-edits [(doc Document) (edits (array/T Edit)) (limit i32/T)
+  (rules (array/T Rule))] (result/T text/T text/T)
   (if (< limit 0) (raise "Replacement result too large")
     (if (= (array/length edits) 0)
       (if (> (text/code-unit-length (get doc source)) limit) (raise "Replacement result too large")
         (variant _ Ok (get doc source)))
       (let/* [
         (spans ((vector/create Span)))
-        (updated (try/result (splice doc edits spans limit)))
+        (updated (try/result (splice doc edits spans limit rules)))
         (parsed (try/result (parse (get doc label) updated)))]
         (if (intact updated (get parsed written) (array/of-vector spans) 0 0)
           (variant _ Ok updated)
@@ -1042,7 +1094,8 @@
 ; Applies all rules simultaneously and rejects overlapping matches, including duplicate targets.
 ; Each rule sees only the original document.
 ; A failed count rejects the whole batch before edits are applied.
-; A present replacement must supply one form even when it matches nothing.
+; Each literal must supply one form even when it matches nothing.
+; A rewrite requires its captured child to exist at every match.
 ; @param limit Maximum UTF-16 length of the final document.
 ; @param max-matches Maximum number of original occurrences across all rules.
 ; @returns The edited source and original matches in source order or a diagnostic.
@@ -1054,8 +1107,8 @@
     (_ (try/result (array/try-fold rules 0 (lambda [index rule]
       (let/* [
         (value (match (get rule replacement)
-          ((None) "")
-          ((Some raw) (try/result (replacement-form raw)))))
+          ((Literal raw) (try/result (replacement-form raw)))
+          (_ "")))
         (forms (try/result (try-select-forms (get rule query) doc)))
         (count (array/length forms))]
         (match (get rule expect)
@@ -1071,7 +1124,7 @@
       (if (> (array/length rules) 1)
         (array/sort-with edits (lambda [a b] (order/compare (get (get a form) start) (get (get b form) start))))
         ())
-      (variant _ Ok (new Batch (try/result (apply-edits doc edits limit)) edits)))))
+      (variant _ Ok (new Batch (try/result (apply-edits doc edits limit rules)) edits)))))
 
 ; Replaces every match with one written form and checks the resulting syntax.
 ; Ignores trivia around the replacement and preserves all input outside matched ranges.
@@ -1083,5 +1136,5 @@
     (value (try/result (replacement-form replacement)))
     (forms (try/result (try-select-forms query doc)))
     (edits (array/map forms (lambda [form] (new Edit form value 0))))
-    (updated (try/result (apply-edits doc edits limit)))]
+    (updated (try/result (apply-edits doc edits limit (array/literal Rule))))]
     (variant _ Ok (new Patch updated forms value))))
