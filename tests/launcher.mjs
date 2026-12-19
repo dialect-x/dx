@@ -1056,6 +1056,40 @@ function checkWarmInputs(mode) {
   })
 }
 
+function checkWarmBuild() {
+  withScriptCache((blockNode, cache) => {
+    const output = join(app, 'repeated.wasm')
+    const command = ['build', 'main.dx', '-o', output]
+    const module = ['build', '--module', 'main.dx', '-o', output]
+    invoke(command)
+    const program = readFileSync(output)
+    invoke(module)
+    const library = readFileSync(output)
+    assert.notDeepEqual(program, library)
+    blockNode()
+    for (const [args, bytes] of [[command, program], [module, library]]) {
+      assert.equal(invoke(args), '')
+      assert.deepEqual(readFileSync(output), bytes)
+    }
+    assert.equal(invoke(['run', 'main.dx']), '42\n')
+    const input = join(app, 'answer.dx')
+    const saved = readFileSync(input)
+    writeFileSync(input, saved.toString().replace('42', '43'))
+    utimesSync(input, 1, 1)
+    for (const args of [command, module]) assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+    writeFileSync(input, saved)
+    utimesSync(input, 1, 1)
+    // Damaged module bytes cannot replace the destination or affect the command.
+    const dir = join(cache, 'dx-module-v1')
+    const path = join(dir, readdirSync(dir).find(file => file.endsWith('.wasm')))
+    writeFileSync(path, 'damaged')
+    assert.equal(invoke(module, {status: 91}), 'node fallback\n')
+    assert.deepEqual(readFileSync(output), library)
+    assert.equal(invoke(command), '')
+    assert.deepEqual(readFileSync(output), program)
+  })
+}
+
 function checkWarmRecovery(expected) {
   withScriptCache(blockNode => {
     const input = readFileSync(join(app, 'answer.wasm'))
@@ -1738,6 +1772,7 @@ async function checkCommands() {
   checkCommandCache()
   checkWarmInputs('run')
   checkWarmInputs('check')
+  checkWarmBuild()
   await checkTransitiveCache()
   if (focus === '--cache') {
     console.log('Standalone launcher cache checks passed')

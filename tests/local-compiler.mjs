@@ -147,6 +147,12 @@ if [[ -n $MOVE_WORKSPACE && $* == *' inspect -- '* ]]; then
   mv "$MOVE_WORKSPACE" "$MOVE_WORKSPACE.old" || exit 1
 fi
 if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
+if [[ -n $TEXT_BUILD && $* == *' build-inputs -- --proof '* ]]; then
+  read -r sum _ < <(printf '(module)' | sha256sum)
+  echo "dx-run-v1 $sum" >&2
+  printf '(module)'
+  exit
+fi
 if [[ -n $EDIT_CHECKED && $* == *'-inputs -- --proof '* ]]; then
   "$ENGINE" "$@" || exit 1
   printf '%s' '(fn unused [] i32/T 4x)' > "$EDIT_CHECKED"
@@ -242,12 +248,21 @@ exec "$ENGINE" "$@"`)
     const log = join(work, 'checks')
     const options = {DX_COMPILER: resolve(seed), SESSION_LOG: log}
     const verify = (status = 0, pattern = /^$/) => check(status, pattern, options, [], 'checked/main.dx')
-    function verifyMissingStandard() {
+    function verifyMissingStandard(...builds) {
+      const build = flags => spawnSync(dx, ['build', ...flags, 'checked/main.dx', '-o', '-'],
+        {cwd: app, env: {...env, ...options}})
+      for (const flags of builds) assert.equal(build(flags).status, 0)
       const standard = join(root, 'std')
       const away = join(work, 'unavailable')
       renameSync(standard, away)
       try {
         verify(1, /std|No such file|ENOENT/)
+        for (const flags of builds) {
+          const result = build(flags)
+          assert.equal(result.status, 1)
+          assert.equal(result.stdout.length, 0)
+          assert.match(result.stderr.toString(), /std|No such file|ENOENT/)
+        }
       } finally {
         renameSync(away, standard)
       }
@@ -325,6 +340,12 @@ exec "$ENGINE" "$@"`)
           else assert.equal(result.stderr, '')
         }
         run(options, '44')
+        // A text module with a matching digest must fall back to a real binary build.
+        revise('43')
+        const rebuilt = execFileSync(dx, ['build', 'checked/run.dx', '-o', '-'],
+          {cwd: app, env: {...env, ...options, TEXT_BUILD: '1'}})
+        assert.ok(WebAssembly.validate(rebuilt))
+        run(direct, '43')
         revise('45')
         // The guest must get the compiled revision even if the dependency immediately changes.
         run({...direct, EDIT_CHECKED: file}, '45')
@@ -368,7 +389,7 @@ exec "$ENGINE" "$@"`)
     }
     // The standard directory is required even for a loose entry without standard imports.
     verifyMovedInstallation()
-    verifyMissingStandard()
+    verifyMissingStandard([], ['--module'])
     writeFileSync(file, valid.replace('42', '4x'))
     utimesSync(file, timestamp, timestamp)
     verify(1, /unused\.dx:1:21: unbound name '4x'/)

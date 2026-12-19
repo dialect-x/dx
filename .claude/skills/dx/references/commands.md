@@ -104,6 +104,7 @@ The compiler adds no `_start` wrapper.
 Use `-o OUTPUT` to choose a destination or `--format wat` to inspect the module.
 Native builds and source maps require command mode.
 The standalone launcher keeps plain modules in `_build/dx-modules-v2/` separately from commands.
+For repeated loose-file Wasm builds on Linux, it can verify a module in `_build/dx-module-v1/` or share the command in `_build/dx-run-v1/` with `dx run`.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use an explicit `(module/name "daily counts")` to retain the module name with either compiler.

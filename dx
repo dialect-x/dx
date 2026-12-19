@@ -305,6 +305,12 @@ inspect_source() {
   node "$repo/tools/standalone.mjs" --source-error "$dir" "${entry##*/}" "Standalone compiler exited with $status" <<< "$message"
   exit 1
 }
+# wasm-tools also validates text and components, so check the core binary prefix first.
+core_binary() {
+  local LC_ALL=C prefix
+  IFS= read -r -n 1 -d '' prefix && [[ -z $prefix ]] &&
+    IFS= read -r -n 5 -d '' prefix && [[ $prefix == $'asm\1' ]]
+}
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
   local proof=$1 actual
@@ -330,10 +336,9 @@ cached_inputs() {
     base+=.local
   fi
   [[ -f $base.inputs && ! -L $base.inputs && ( -z $reject_newer || ! $entry -nt $base.inputs ) ]] || return 1
-  if [[ $mode == check ]]; then
-    # A saved check still needs the standard preopen, even without standard imports.
-    [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
-  else
+  # A cache hit still needs the standard preopen, even without standard imports.
+  [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
+  if [[ $mode != check ]]; then
     [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
   fi
   {
@@ -355,7 +360,7 @@ cached_inputs() {
     verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
-    cp -- "$base.wasm" "$run_module" || return 1
+    cp -- "$base.wasm" "$run_module" && core_binary < "$run_module" || return 1
     if [[ ${2-} == --capture ]]; then
       local actual
       snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
@@ -825,7 +830,7 @@ refresh_file() (
     if [[ $mode == run ]]; then
       # A command requiring a custom host has no run proof.
       [[ $message == 'dx-run-v1 '* ]] &&
-        cp -- "$work/$result" "$run_module" 2>/dev/null &&
+        cp -- "$work/$result" "$run_module" 2>/dev/null && core_binary < "$run_module" &&
         wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$run_module" </dev/null >/dev/null 2>&1 &&
         key=$(sha256sum < "$run_module") && [[ ${message%%$'\n'*} == "dx-run-v1 ${key%% *}" ]] || exit 2
       printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
@@ -959,13 +964,31 @@ set_host_flags() {
 }
 run_module=$work/command.wasm
 runner+=("$output")
-# Only the Wasm command can be reused here.
+compiler_format=$format
+if [[ $mode == build && $OSTYPE == linux* && $format == wasm && -z $workspace && $entry != - &&
+      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
+  compiler_format=run
+  if (( ${#module_flags[@]} )); then compiler_format=module; fi
+fi
+reuse_wasm() {
+  local mode=$compiler_format cache=${DX_CACHE_DIR:-$repo/_build}/dx-compiler-v1 destination=$output alias
+  if [[ -n $local_seed && -n $destination ]]; then
+    # Leave possible aliases of a checkout compiler to the normal output check.
+    if [[ $destination != /* ]]; then destination=$PWD/$destination; fi
+    [[ ! -L $destination && ! ${destination%/*} -ef $cache ]] || return 1
+    if [[ -e $destination ]]; then
+      alias=$(find -L "$cache" -maxdepth 1 -samefile "$destination" -print -quit 2>/dev/null) && [[ -z $alias ]] || return 1
+    fi
+  fi
+  if [[ $mode == module ]]; then cached_inputs --check-times 2>/dev/null; else reuse_file; fi
+}
+# Plain builds can reuse the same validated command as a run.
 # The embedded runner applies the current directory grant after validation.
-if [[ $format == run ]] && reuse_file; then
+if [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports='false false false'
 else
-  if [[ $format == run && -e $run_module ]]; then rm -f -- "$run_module"; fi
-  imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
+  if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi
+  imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$compiler_format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
 fi
 read -r clock process tcp <<< "$imports"
 set_host_flags "$clock" "$process" "$tcp"

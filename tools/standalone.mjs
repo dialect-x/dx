@@ -351,7 +351,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
     const flags = [needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'),
       imports.some(i => i.module === 'dx_tcp_v1')]
-    if (format === 'run' && snapshot && !flags.some(Boolean)) save(snapshot)
+    if (snapshot && (format === 'module' || (format === 'run' && !flags.some(Boolean)))) save(snapshot)
     console.log(...flags)
   }
 }

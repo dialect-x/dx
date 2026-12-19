@@ -309,10 +309,14 @@ The [Wasm reader](std/wasm.dx) preserves both `describes` and `descriptor` type 
 [Binary tests](tests/standalone/wasm.test.dx) check prefix order and absolute error offsets.
 [Interface and source recovery](.claude/skills/dx/references/wasm-reader.md) still reject these clauses because the recovered declarations would lose their runtime requirements.
 
+On Linux a [plain Wasm build](.claude/skills/dx/references/commands.md) can reuse a verified loose command or module without starting Node.
+The [launcher tests](tests/launcher.mjs) check separate binaries, backdated edits and damaged outputs.
+[Compiler selection tests](tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
+
 ## Next small milestone
 
-Avoid repeated compilation and launcher work when writing the same plain Wasm command or module.
-Keep validation, destination checks and invalidation after edits on the ordinary build path.
+Follow callbacks through conditional throws to the same handler.
+Check every possible delivery and keep the call unresolved when a predicate or another operand can throw first.
 
 ## Bootstrap details
 
@@ -2159,6 +2163,9 @@ A hit still verifies the compiler and every input against the recorded hashes.
 Compilers without `check-inputs` always perform a fresh check.
 
 For a loose script that needs only WASI Preview 1 functions, the Linux launcher can store a validated command in `_build/dx-run-v1/`.
+A plain Wasm build can reuse the same validated command as a run.
+Loose module builds use a separate `_build/dx-module-v1/` record.
+Each build verifies a private copy before writing the requested output.
 The index binds the Wasm bytes to the ordered paths and SHA-256 digests of the compiler, entry and imported sources.
 With a checkout build the index covers the seed and the compiler’s source graph as well.
 Each run verifies a private copy against the index and applies the current environment and directory grants.

@@ -81,7 +81,7 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   }
 }
 
-/** Publishes the ordered SHA-256 checks for a successful loose check or plain command on Linux. */
+/** Publishes the ordered SHA-256 checks for a successful loose check, command or module on Linux. */
 export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs}, checkout, locate) {
   if (layout.library || layout.file.includes('/') || inputs[0]?.[0] !== layout.file) return
   if (inputs.some(([name]) => name.includes('/') && !name.startsWith('std/'))) return
@@ -106,6 +106,6 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
     sums += digest + '  ' + locate(name) + '\n'
   }
   const index = [hash(sums), ...Array.from(paths.keys()).slice(1)].join('\n') + '\n'
-  if (mode === 'run') publish(base + '.wasm', bytes)
+  if (mode !== 'check') publish(base + '.wasm', bytes)
   publish(base + '.inputs', index)
 }
