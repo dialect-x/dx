@@ -1301,6 +1301,28 @@
         (match (saved prepared) ((None) true) (_ false)))))
     (and (run true) (run false))))
 
+(test "a failed recording preserves different type and definition diagnostics on the same token"
+  (let run (lambda [(check-first bool/T)]
+    (let/* [
+      (prepared (editor (text/format
+        "(fn f [(cb (-> i32/T :effects [host]))] i32/T missing)\n"
+        "(import/fn host \"env\" \"host\" [] Unknown)")))
+      (unknown "sample.dx:2:33: unknown type 'Unknown'")
+      (missing "sample.dx:1:47: unbound name 'missing'")
+      (check (lambda [] (match (pipeline/check prepared)
+        ((Err issue) (text/= issue unknown)) (_ false))))
+      (query (lambda [(column i32/T) (definition bool/T) (expected text/T)]
+        (match (pipeline/query prepared 1 column definition)
+          ((Err issue) (text/= issue expected)) (_ false))))]
+      (and
+        (if check-first (check) (query 5 false missing))
+        (query 32 true missing)
+        (query 32 false unknown)
+        (check)
+        (query 5 false missing)
+        (match (saved prepared) ((None) true) (_ false)))))
+    (and (run true) (run false))))
+
 (test "a position pass satisfies a later check only after export validation"
   (let prepared (editor "(fn f [] i32/T 42) (export \"copy\" f)")
     (and

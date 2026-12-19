@@ -37,6 +37,7 @@ Preserve the evaluation order, trapping projections and treatment of host boolea
 A failed [declaration check](compiler/position.dx) can supply the same diagnostic to a later request on the same editor snapshot.
 The [pipeline tests](compiler/pipeline.test.dx) cover both request orders and preserve separate export and test diagnostics.
 A position request still checks its own cursors with fresh symbols.
+A type request and a definition request at the same token can encounter different errors.
 
 The [test runner](tools/test-compiler.mjs) prepares cached modules in parallel up to the job limit.
 Its [command checks](tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
