@@ -1834,6 +1834,28 @@ The last binding in `catch/ref` receives the original exception and must be a na
 All names in a handler must be distinct, including nested fields and the trailing reference.
 The names are local to that handler.
 
+The checker also follows callbacks in immutable fields of a record passed to a direct `throw`.
+The record can be a local variable or a constructor whose fields contain simple values or other such records.
+A call in any initializer can throw first, including an initializer for a field the handler ignores.
+A mutable callback field can change before the handler reads it.
+
+```dx
+; Pairs a callback with the decision to run it.
+(struct Step [(apply-step (-> i32/T i32/T)) (enabled bool/T)])
+
+; Carries a step to the nearest retry handler.
+(tag retry [Step])
+
+(fn/private advance [(offset i32/T)] i32/T :effects []
+  (try
+    (throw retry (new Step (lambda [(n i32/T)] i32/T (+ n offset)) true))
+    (catch/ref retry [{:apply-step :enabled} _]
+      (if enabled (apply-step 41) 0))))
+
+(test "a caught record preserves a closure and its captured offset"
+  (= (advance 1) 42))
+```
+
 ### Rethrowing exceptions
 
 ```dx

@@ -268,10 +268,14 @@ The [CLI byte writer](std/cli.dx) fills the first scratch page before writing th
 It retries only the unwritten suffix and reports a host error on invalid progress.
 The [file tests](tests/scoped-file.mjs) exercise short writes, partial failures and path restoration during replacement.
 
+The [effect checker](compiler/effect.dx) follows callbacks in immutable record fields through a direct `throw` and [handler patterns](.claude/skills/dx/references/wasm-interop.md#handler-patterns).
+It checks all field initializers before using the record because an earlier throw can supply different values.
+The [record model](verify/README.md#host-access-through-callbacks) compares saved, fresh and forwarded records with actual host calls.
+
 ## Next small milestone
 
-Track callbacks in immutable record fields through direct throws and handler patterns.
-Keep computed operands and mutable fields conservative when a handler could receive a different callback.
+Keep nested record constructors inside `ref/nullable` on the existing constructor stacks in the checker and emitter.
+Check deeply nested values, diagnostics and evaluation order through both compiler entry points.
 
 ## Bootstrap details
 

@@ -533,6 +533,50 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
         (_ false)))))
 
+(test "a handler keeps the projected callback row of a saved record"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Job [(work (FnRef i32/T))]) (tag retry [Job]) "
+      "(fn route [(job Job)] i32/T "
+      "  (let f (try (throw retry job) (catch/ref retry [{work act} e] act)) (f))) "
+      "(fn local [] i32/T 42) "
+      "(fn pure [] i32/T :effects [] (route (new Job (ref/func local)))) "
+      "(fn external [] i32/T :effects [read] (route (new Job (ref/func read))))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "route"))
+        ((Ok "(effects\n  (callback \"job\" \"work\" (path \"route\")))") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "pure"))
+        ((Ok "(effects)") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "external"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"external\" \"route\" \"read\")))") true)
+        (_ false)))))
+
+(test "discarding a field in a handler cannot hide a throw in its initializer"
+  (let/* [
+    (program (lambda [(attempt text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Job [(work (FnRef i32/T)) (mut attempt i32/T)]) (tag retry [Job]) "
+      "(fn local [] i32/T 42) (fn other [] i32/T (throw retry (new Job (ref/func read) 1))) "
+      "(fn run [] i32/T :effects [] (try (throw retry (new Job (ref/func local) " attempt ")) "
+      "  (catch retry [{:work}] (work))))"))))]
+    (and
+      (match (pipeline/check (program "0")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "(other)"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false)))))
+
+(test "a mutable callback can change before a saved record reaches a handler"
+  (match (pipeline/check (editor (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(struct Job [(mut work (FnRef i32/T))]) (tag retry [Job]) (fn local [] i32/T 42) "
+    "(fn run [] i32/T :effects [] (let job (new Job (ref/func local)) "
+    "  (do (set job work (ref/func read)) (try (throw retry job) (catch retry [{:work}] (work))))))")))
+    ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+    (_ false)))
+
 (test "try results include both the normal callback and a callback from the handler"
   (let/* [
     (program (lambda [(bound text/T)] (editor (text/format

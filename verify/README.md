@@ -310,6 +310,11 @@ Compare both callback positions in a tagged throw with a literal or a second thr
 Exercise ordinary and nullable native references, helper parameters and both kinds of tagged handler.
 The mutation assumes that the outer throw always supplies the callbacks and must disagree with an execution where the middle operand throws first.
 
+Run `node verify/effect.mjs --model caughtRecords --mutate` for 160 programs and 160 executions.
+Check both callback fields through named binders and nested patterns in `catch` and `catch/ref`.
+Pass fresh records, saved records and helper parameters with ordinary or nullable references.
+The mutation skips the initializer check and must miss an earlier throw from a discarded mutable field.
+
 Run `node verify/effect.mjs --model tryResults --mutate` for 140 programs and 268 executions.
 Invoke a callback returned by a `try` expression directly and through a local variable.
 Compare normal completion, tagged handlers, catch-all handlers, rethrows and a throw while evaluating a payload.

@@ -1624,26 +1624,31 @@
   (descend bindings scope value (ref/null Parent)))
 
 ; A computed operand could throw the same tag with different arguments before the outer throw runs.
-(fn/private direct-payload [(arg body/Expr)] bool/T
-  (match (get arg op)
-    ((:or (Local _) (Native _ _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Text _)
-      (Primitive "ref/null" (:array))) true)
-    ((Primitive "ref/nullable" (:array value)) (direct-payload value))
-    (_ false)))
+(fn/private direct-payloads [(pending (list/T body/Expr))] bool/T
+  (match pending
+    ((Empty) true)
+    ((Link arg rest)
+      (match (get arg op)
+        ((:or (Local _) (Native _ _) (Function _ _) (Lambda _ _) (Unit) (Bool _)
+          (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Text _)
+          (Primitive "ref/null" (:array))) (direct-payloads rest))
+        ((Primitive "ref/nullable" (:array value)) (direct-payloads (list/prepend value rest)))
+        ; Even a discarded or mutable field can throw before construction finishes.
+        ((New items) (direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work)))))
+        (_ false)))))
 
 ; Only payload binders correspond to operands, even when catch/ref also binds the exception.
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
   (match (get value op)
-    ((Throw tag args) :when (array/all args direct-payload)
+    ((Throw tag args) :when (direct-payloads (list/of-array args))
       (array/for-each handlers (lambda [arm]
         (match (get arm tag)
           ((Some caught) :when (ref/same (get caught item) (get tag item))
             (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
-              (let arg (array/get args i)
-                (if (tracked arg)
-                  (bind-pattern scope (array/get (get arm binders) i) (variant _ Direct (targets bindings scope arg)))
-                  ())))))
+              (match (known-value bindings scope (array/get args i))
+                ((Some source) (bind-pattern scope (array/get (get arm binders) i) source))
+                (_ ())))))
           (_ ())))))
     (_ ())))
 

@@ -3997,6 +3997,44 @@ ${route}(fn root [] i32/T :effects [] ${helper ? `(helper ${left} ${right})` : b
   }
 }
 
+// An initializer in a different field can replace the entire record received by the handler.
+function* caughtRecords() {
+  for (const capture of [false, true]) for (const nullable of [false, true]) {
+    const type = nullable ? '(Nullable (FnRef i32/T))' : '(FnRef i32/T)'
+    const ref = name => nullable ? `(ref/nullable (ref/func ${name}))` : `(ref/func ${name})`
+    const handler = capture ? 'catch/ref' : 'catch'
+    for (const mode of ['fresh', 'saved', 'helper']) for (const slot of ['first', 'second']) {
+      for (const pattern of [false, true]) for (const target of ['local', 'read', 'mutable', 'interrupt']) {
+        if (target === 'interrupt' && mode !== 'fresh') continue
+        const mutable = target === 'mutable'
+        const unresolved = mutable || target === 'interrupt'
+        const field = name => `(${mutable && name === slot ? 'mut ' : ''}${name} ${type})`
+        const selected = target === 'read' || mutable ? 'read' : 'local'
+        const other = selected === 'read' ? 'local' : 'read'
+        const value = name => ref(name === slot ? selected : other)
+        const payload = `(new Envelope (new Pair ${value('first')} ${value('second')}) ${target === 'interrupt' ? '(interrupt)' : '0'})`
+        const binding = pattern ? `{pair {${slot} act}}` : 'box'
+        const get = pattern ? 'act' : `(get (get box pair) ${slot})`
+        const invoke = `(apply ${nullable ? `(ref/require-non-null ${get})` : get})`
+        const body = `(try (throw retry ${mode === 'fresh' ? payload : 'saved'})
+  (${handler} retry [${binding}${capture ? ' caught' : ''}] ${invoke}))`
+        const helper = mode === 'helper' ? `(fn/private helper [(saved Envelope)] i32/T ${body})\n` : ''
+        const root = helper ? `(helper ${payload})` : mode === 'saved' ? `(let saved ${payload} ${body})` : body
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Pair [${field('first')} ${field('second')}])
+(struct Envelope [(pair Pair) (mut count i32/T)])
+(tag retry [Envelope])
+(fn/private local [] i32/T 3)
+(fn/private interrupt [] i32/T (throw retry (new Envelope (new Pair ${ref('read')} ${ref('read')}) 1)))
+${helper}(fn root [] i32/T :effects [] ${root})`
+        const expected = target !== 'local'
+        const path = expected ? ['root', ...(helper ? ['helper'] : []), ...(unresolved ? [] : ['read'])] : null
+        yield {text, expected, unresolved, path, calls: Number(expected), result: expected ? 7 : 3}
+      }
+    }
+  }
+}
+
 // Compare the normal and exceptional values of a callback expression before invoking its result.
 function* tryResults() {
   const base = `(import/fn read "env" "read" [] i32/T)
@@ -6957,7 +6995,9 @@ const models = [
   [arrayRows, 96, '(join out extra)', '()'],
   [numericRows, 64, '(join out extra)', '()'],
   [packedRows, 160, '(join out extra)', '()'],
-  [caughtCallbacks, 48, '(array/all args direct-payload)', 'true'],
+  [caughtCallbacks, 48, '(direct-payloads (list/of-array args))', 'true'],
+  [caughtRecords, 160, '(direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work))))',
+    '(direct-payloads rest)'],
   [tryResults, 140, '(union items (targets bindings scope (get handler body)))', 'items'],
   [nullableCalls, 104, '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))\n      (targets bindings scope value)',
     '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value)) (list/empty)'],
@@ -7469,7 +7509,7 @@ try {
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, caughtCallbacks, tryResults, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, caughtCallbacks, caughtRecords, tryResults, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()
