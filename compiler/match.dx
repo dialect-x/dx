@@ -1,0 +1,163 @@
+(import coverage)
+(import pattern)
+(import record)
+(import reference)
+(import signature)
+(import source)
+(import variant)
+(import std/array)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(fn/private names [(cases (array/T variant/Case))] (array/T text/T)
+  (array/map cases (lambda [item] (get item name))))
+
+; Bindings follow source order.
+; Coverage uses declaration order and treats omitted fields as wildcards.
+(fn/private product [(pattern pattern/T) (parts (array/T coverage/Pattern))] coverage/Pattern
+  (let type (signature/render-type (get pattern type))
+    (match (get pattern op)
+      ((Narrow child)
+        (let/* [
+          (target (get child type))
+          (kind (reference/kind target))
+          (inner (array/get parts 0))
+          (wide (text/= (reference/kind (get pattern type)) "any/T"))
+          (part (match (signature/underlying target)
+            ({head (Builtin) name (:or "structref" "arrayref" "i31/T")} (variant coverage/Pattern Any))
+            (_ (variant _ Checked target inner))))
+          (equality (match kind
+            ("funcref" (return part))
+            ("eq/T" inner)
+            (_ (variant coverage/Pattern Case (if wide "eq/T" type) (variant _ Tags (array/literal text/T "struct" "array" "i31"))
+              (match kind ("structref" 0) ("arrayref" 1) (_ 2)) (array/literal coverage/Pattern part)))))]
+          ; The three equality classes still leave other internal references uncovered.
+          (if wide (variant _ Case type (variant _ Tags (array/literal text/T "eq" "_")) 0 (array/literal coverage/Pattern equality))
+            equality)))
+      ((Null) :when (reference/null-only (get pattern type)) (variant _ Any))
+      ((:or (Null) (Present _))
+        (variant _ Case type (variant _ Tags (array/literal text/T "null" "non-null")) (array/length parts) parts))
+      ((Case _ item labels _) (variant _ Case type (variant _ Constructors labels) (get item index) parts))
+      ((Array _ rest)
+        (let prefix (match rest ((Exact) false) (_ true))
+          (if (and prefix (= (array/length parts) 0)) (variant _ Any)
+            (variant _ Array (signature/render-type (signature/ordinary-reference (get pattern type))) parts prefix))))
+      ((Record labels members)
+        (let fields (array/repeat (variant coverage/Pattern Any) (array/length labels))
+          (do (array/fold members 0 (lambda [i member]
+            (do (array/set fields (get (get member field) index) (array/get parts i)) (+ i 1))))
+            (if (array/all parts (lambda [p] (match p ((Any) true) (_ false))))
+              (variant _ Any) (variant _ Record type labels fields
+                (array/any members (lambda [member]
+                  (let field (get member field)
+                    (and (get field mutable)
+                      (match (array/get fields (get field index)) ((Any) false) (_ true)))))))))))
+      (_ (trap)))))
+
+(fn/private children [(op pattern/Op)] (array/T pattern/T)
+  (match op
+    ((Null) (array/literal pattern/T))
+    ((:or (Present child) (Narrow child)) (array/literal pattern/T child))
+    ((:or (Case _ _ _ items) (Array items _)) items)
+    ((Record _ members) (array/map members (lambda [member] (get member pattern))))
+    (_ (trap))))
+
+; Translate a resolved pattern into its coverage representation without local names.
+(fn/private shape [(pattern pattern/T)] coverage/Pattern
+  (match (get pattern op)
+    ((:or (Bind) (Wildcard)) (variant _ Any))
+    ((Alias child _) (shape child))
+    ((Or choices) (variant _ Or (array/map choices (lambda [item] (shape (get item pattern))))))
+    ((Text s) (variant _ Text s))
+    ((Interval low high wide) (variant _ Interval low high wide))
+    ((Bool b) (variant _ Case "bool/T" (variant _ Tags (array/literal text/T "false" "true"))
+      (if b 1 0) (array/literal coverage/Pattern)))
+    ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+      (product pattern (array/map (children op) shape)))))
+
+; Only disjunctions require rebuilding enclosing patterns after the initial coverage test.
+(fn/private has-choice [(pattern pattern/T)] bool/T
+  (match (get pattern op)
+    ((Or _) true)
+    ((:or (Alias child _) (Present child) (Narrow child)) (has-choice child))
+    ((:or (Case _ _ _ items) (Array items _)) (array/any items has-choice))
+    ((Record _ fields) (array/any fields (lambda [field] (has-choice (get field pattern)))))
+    ((:or (Wildcard) (Bind) (Bool _) (Text _) (Interval _ _ _) (Null)) false)))
+
+; Replace one choice at a time in its enclosing pattern.
+; Other fields retain their unions, so a covered combination need not hide a whole choice.
+(fn/private inspect [(source source/Source) (pattern pattern/T) (previous (array/T coverage/Pattern))
+  (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T unit/T signature/Error)
+  (match (get pattern op)
+    ((Or choices)
+      (let seen ((vector/create coverage/Pattern))
+        (do (array/for-each previous (lambda [p] (vector/push seen p)))
+          (array/try-for-each choices
+            (lambda [(item pattern/Alternative)] (result/T unit/T signature/Error)
+              (let row (try/result (checked-row source (get item pattern) (array/of-vector seen) rebuild))
+                (do (try/result (pattern/compatible source (array/get choices 0) item))
+                  (variant _ Ok (vector/push seen row)))))))))
+    ((Alias child _) (inspect source child previous rebuild))
+    ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+      (let/* [
+        (items (children op))
+        (fields (array/map items shape))]
+        (do (try/result (array/try-fold items 0
+          (lambda [(i i32/T) (child pattern/T)] (result/T i32/T signature/Error)
+            (do (try/result (inspect source child previous
+              (lambda [replacement]
+                (let parts (array/clone fields)
+                  (do (array/set parts i replacement)
+                    (rebuild (product pattern parts)))))))
+              (variant _ Ok (+ i 1))))))
+          (variant _ Ok ()))))
+    (_ (variant _ Ok ()))))
+
+; Report redundant choices at their own sites, even when the whole disjunction is covered.
+; Keep the tested row for the next choice or arm.
+(fn/private checked-row [(source source/Source) (pattern pattern/T) (previous (array/T coverage/Pattern))
+  (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T coverage/Pattern signature/Error)
+  (let row (rebuild (shape pattern))
+    (do
+      (match (get pattern op)
+        ((Or _) ())
+        (_ (if (coverage/useful previous row) ()
+          (raise (signature/problem source (get pattern form) "unreachable match pattern")))))
+      (if (has-choice pattern) (try/result (inspect source pattern previous rebuild)) ())
+      (variant _ Ok row))))
+
+; Checks reachability and returns the coverage row for the next arm.
+(fn reachable [(source source/Source) (pattern pattern/T) (previous (array/T coverage/Pattern))]
+  (result/T coverage/Pattern signature/Error)
+  (checked-row source pattern previous (lambda [p] p)))
+
+; Verifies that every subject value has a branch.
+; Reports any uncovered case at the supplied match site.
+(fn exhaustive [(ctx signature/Context) (source source/Source) (type signature/Type)
+  (token reader/Form) (previous (array/T coverage/Pattern))] (result/T unit/T signature/Error)
+  ; A plain wildcard can consume an opaque value without inspecting its cases.
+  (if (array/any previous (lambda [p] (match p ((Any) true) (_ false)))) (variant _ Ok ())
+    (let/* [
+      (label (signature/render-type type))
+      (labels (match previous
+        ((:array (Case _ (Tags labels) _ _) :rest) labels)
+        ((:array (Case _ (Constructors cases) _ _) :rest) (names cases))
+        (_ :when (text/= (get (signature/underlying type) name) "any/T") (array/literal text/T "eq" "_"))
+        (_ :when (text/= (get (signature/underlying type) name) "eq/T") (array/literal text/T "struct" "array" "i31"))
+        (_ :when (reference/nullable type) (array/literal text/T "null" "non-null"))
+        (_ :when (variant/opaque ctx type) (array/literal text/T "_"))
+        (_ (if (variant/is-enum type) (names (try/result (variant/cases ctx type source token)))
+          (if (text/= label "bool/T") (array/literal text/T "false" "true") (array/literal text/T "_"))))))]
+      (match (coverage/missing previous label labels)
+        ((None) (variant _ Ok ()))
+        ; A missing field combination needs the presence pattern to match the original subject.
+        ((Some gap) :when (and (reference/nullable type) (record/is-record (signature/ordinary-reference (reference/heap type)))
+          (! (text/= (get gap type) label)))
+          (raise (signature/problem source token
+            (text/format "match on " label " is missing case (non-null " (get gap name) ")"))))
+        ((Some gap)
+          (raise (signature/problem source token
+            (text/format "match on " (get gap type) " is missing case " (get gap name)))))))))

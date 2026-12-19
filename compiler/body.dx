@@ -6,6 +6,7 @@
 (import coverage)
 (import inference)
 (import derive-form)
+(import match)
 (import overlap)
 (import pattern)
 (import propagation)
@@ -574,7 +575,7 @@
   (let/* [
     (arm (try/result (pattern/arm subject form)))
     (pattern (get arm pattern))
-    (shape (try/result (pattern/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
+    (shape (try/result (match/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
     (local (enter scope (get arm parameters)))
     (guard (try/result (check-guard local (get arm guard))))
     (value (try/result (next-arm local (get arm body) expected guide (get covered prior) false recipient)))
@@ -594,7 +595,7 @@
     (covered (new Coverage (vector/create) (variant _ None)))
     (drafts (try/result (array/try-init (- (array/length items) 2)
       (lambda [i] (check-arm scope input (array/get items (+ i 2)) expected covered guide recipient)))))
-    (_ (try/result (pattern/exhaustive (get scope context) (get scope source) subject
+    (_ (try/result (match/exhaustive (get scope context) (get scope source) subject
       (array/get items 0) (array/of-vector (get covered rows)))))
     (hint (try/result (sibling-hint (array/map drafts (lambda [arm] (get arm body)))
       :site (if (signature/exits subject) (variant _ None) (variant _ Some form)))))]
@@ -5314,7 +5315,7 @@
     (written (try/result (conditional-arm scope items "while/let" start 0)))
     (subject (try/result (infer scope (array/get items (+ start 1)))))
     (arm (try/result (pattern/arm (pattern/subject (get scope context) (get scope source) (get subject type)) written)))
-    (_ (try/result (pattern/reachable (get scope source) (get arm pattern) (array/literal coverage/Pattern))))
+    (_ (try/result (match/reachable (get scope source) (get arm pattern) (array/literal coverage/Pattern))))
     (inner (with scope {labels (list/prepend (variant _ Loop form label) (get scope labels))}))
     (local (enter inner (get arm parameters)))
     (guard (try/result (check-guard local (get arm guard))))

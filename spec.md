@@ -209,7 +209,7 @@ A [continuation](.claude/skills/dx/references/wasm-reader.md#recursive-functions
 The reader counts each unreferenced continuation against the signature expansion limit and checks each shared layout once.
 The [execution tests](tests/continuation-recovery.mjs) recover a four-member group twice and exercise both transfers.
 
-The [pattern checker](compiler/pattern.dx) returns the coverage row it tested so later arms can reuse it.
+The [match checker](compiler/match.dx) returns the coverage row it tested so later arms can reuse it.
 [Coverage](compiler/coverage.dx) skips matrix construction when every previous alternative tests a different constructor tag.
 [Diagnostic tests](compiler/diagnostic.test.dx) check error order and [array patterns](tests/array-patterns.test.dx) exercise failed guards that change the subject.
 
@@ -7018,7 +7018,8 @@ Only the first matching choice supplies bindings and a false guard advances to t
 Each alternative keeps its own binding tokens.
 The guard and body refer to the first alternative’s tokens after the checker verifies matching names and types.
 The checker resolves `text/Display` for formatted values, including receivers with a generic bound.
-The [coverage checker](compiler/coverage.dx) tests whether each arm can match a value left by earlier unguarded arms and reports missing cases.
+The [match checker](compiler/match.dx) translates typed patterns into [coverage rows](compiler/coverage.dx) and reports redundant choices and missing cases.
+The [function checker](compiler/function.dx) can resolve destructured parameters without depending on match coverage.
 The dX checker now checks `list/head`, `list/fold`, `option/value-or`, `option/filter`, `result/map` and its own `coverage/specialize` and `coverage/useful` functions.
 
 Text patterns compare decoded contents.

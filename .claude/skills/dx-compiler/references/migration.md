@@ -29,7 +29,7 @@ Compare the test runners’ group lists before and after the change to catch mis
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
 | Associated type constraints and dispatch | `signature.dx`, `trait.dx`, `inference.dx`, `body.dx`, `emit.dx` | `node tests/signatures.mjs --associated --quick` |
 | Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body.test.dx compiler/suggestion.test.dx` |
-| Match bindings and exhaustiveness | `pattern.dx`, `coverage.dx` | `./dx test compiler/coverage.test.dx compiler/body.test.dx` |
+| Match bindings and exhaustiveness | `pattern.dx`, `match.dx`, `coverage.dx` | `./dx test compiler/coverage.test.dx compiler/diagnostic.test.dx compiler/body.test.dx` |
 | Early exits and propagation | `propagation.dx`, `body.dx`, `emit.dx` | `./dx test --filter propagation compiler/body.test.dx` |
 | Lambda inputs and delayed bindings | `callback.dx`, `body.dx` | `node tests/signatures.mjs --items` |
 | Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body.test.dx` |

@@ -621,6 +621,13 @@
       (marked "(enum N (A i32/T) (B bool/T)) " "(fn f [(v N)] i32/T (match v ((:or (A x) (B (:as _ |x))) 1)))"
         "pattern binding 'x' has type bool/T, expected i32/T from the first alternative"))))
 
+(test "a redundant alternative is reported before its mismatched bindings"
+  (let prefix "(enum E (A i32/T) (B bool/T)) (fn f [(e E)] i32/T (match e "
+    (and
+      (marked prefix "((B _) 0) ((:or (A x) |(B x)) 1)))" "unreachable match pattern")
+      (marked prefix "((B _) 0) ((:or (A x) |(B _)) 1)))" "unreachable match pattern")
+      (marked prefix "((B true) 0) ((:or (A x) |(B _)) 1)))" "alternative does not bind 'x'"))))
+
 (test "nested alternatives preserve error locations and pattern validation order"
   (let prefix "(enum E (A i32/T) (B bool/T) (C i32/T)) (fn f [(e E)] i32/T (match e "
     (and

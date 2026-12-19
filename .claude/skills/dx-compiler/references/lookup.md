@@ -1278,7 +1278,7 @@ An omitted packed field still constrains the domain of a wildcard during exhaust
 Keep the full declaration in the coverage matrix so `coverage/candidate` can recover each field’s limit.
 Check `checkPackedFields` in `tests/signatures.mjs` for Wasm storage widths and diagnostics.
 
-For array patterns, trace `pattern.dx` for element types, `coverage/after-guard` for mutation through aliases and `emit.dx` for length checks before projection.
+For array patterns, trace `pattern.dx` for element types, `match/reachable` for typed coverage rows, `coverage/after-guard` for mutation through aliases and `emit.dx` for length checks before projection.
 Treat ignored and named suffixes alike for coverage.
 Only `Capture` needs a copy before the guard, with an empty branch that never reads a seed element.
 Run `tests/run-wasm.sh --compiler FILE.wasm arrays bytes` to exercise both storage layouts and check the Wasm for bare `:rest`.
