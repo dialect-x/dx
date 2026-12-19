@@ -64,7 +64,10 @@ export function* files(paths, file, metadata, after) {
       yield path
     }
   }
-  for (const root of paths) yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false, after)
+  for (const root of paths) {
+    yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false, after)
+    after = undefined
+  }
 }
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'

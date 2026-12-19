@@ -1677,6 +1677,11 @@ function checkDirectoryListings() {
     const forms = ['select', '--forms', '(form f)', scope]
     const expected = '(f a)\n(f b)\n(f c)\n(f lib)\n'
     assert.equal(invoke(forms, auto), expected)
+    // Each directory has its own grant and a repeated root repeats its matches.
+    assert.equal(invoke([...forms, 'tree/b', scope], auto), expected + '(f b)\n(f c)\n' + expected)
+    assert.equal(invoke(['select', '--spans', '(atom a)', 'tree/b', scope, 'tree/b'], auto),
+      '(span "tree/a.dx" 4 5)\n')
+    assert.equal(invoke(['select', '(atom absent)', scope, 'tree/b'], {...auto, status: 1}), '')
     // File lists use the caller's order, spelling and repeated inputs.
     assert.equal(invoke(['select', '--forms', '(form f)', second, first, second], auto), '(f b)\n(f a)\n(f b)\n')
     assert.equal(invoke(['select', '--spans', '(atom a)', './' + first, third], auto), '(span "./tree/a.dx" 4 5)\n')
@@ -1691,6 +1696,7 @@ function checkDirectoryListings() {
     const patch = ['select', '(patch (remove (atom b)) (replace (atom a) fresh))', scope]
     const changes = first + ':1:5: a => fresh\n' + second + ':1:4: b => <removed>\n'
     assert.equal(invoke(patch, auto), changes)
+    assert.equal(invoke([...patch, 'tree/b'], auto), changes + second + ':1:4: b => <removed>\n')
     assert.equal(invoke(['select', '--json', '(remove (atom b))', scope], auto),
       JSON.stringify({path: second, line: 1, column: 4, start: 3, end: 4, text: 'b', replacement: ''}) + '\n')
     assert.equal(invoke(['select', '(remove (atom absent))', scope], {...auto, status: 1}), '')
@@ -1742,6 +1748,10 @@ function checkDirectorySearch() {
     assert.equal(invoke(['search', 'Straße', skill, 'lookup/binary'], auto), skill + ':2:Straße\n')
     assert.equal(invoke(['search', 'absent', ...names], {...auto, status: 1}), '')
     assert.equal(invoke([...query, '.'], auto), visible)
+    const roots = ['lookup/a', '.claude/skills', 'lookup', 'lookup/a']
+    const nested = names.slice(0, 2).join('\n') + '\n'
+    assert.equal(invoke([...query, ...roots], auto), nested + skill + '\n' + visible + nested)
+    assert.equal(invoke(['search', 'absent', ...roots], {...auto, status: 1}), '')
     assert.equal(invoke(['search', '-i', 'STRASSE', './lookup//.'], auto),
       names.map(name => name + ':2:Straße\n').join(''))
     assert.equal(invoke(['search', 'absent'], {...auto, status: 1}), '')
@@ -1793,6 +1803,16 @@ function checkSearchResume() {
     const expected = first + ':1:match earlier\n'
     assert.equal(invoke(listing, {selected: '', input: 'absent'}), expected)
     assert.equal(invoke(listing, {selected: '', input: 'match stdin'}), expected + '-:1:match stdin\n')
+    const folder = join(app, 'again')
+    mkdirSync(folder)
+    try {
+      write('again/a', 'match later')
+      const later = 'again/a:1:match later\n'
+      assert.equal(invoke([...listing, 'again', '.', 'again'], {selected: '', input: 'match stdin'}),
+        later + expected + '-:1:match stdin\n' + later + later)
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
   } finally {
     for (const name of [first, '-']) rmSync(join(app, name))
   }
@@ -1837,6 +1857,16 @@ function checkDirectoryResume() {
     assert.equal(resumed.status, 2)
     assert.equal(resumed.stdout, original.stdout)
     assert.equal(resumed.stderr, original.stderr)
+    // A cursor in the second root must skip the first even when its paths repeat.
+    for (const [tool, ...options] of [['select', '--forms', '(form f)'], ['search', '-l', '(f ']]) {
+      const attempt = (...flags) => spawnSync(dx, [tool, ...flags, ...options, 'resume/a', 'resume', 'resume/a'],
+        {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+      const replay = attempt()
+      const control = attempt('--compiler', compiler)
+      assert.equal(replay.status, 2)
+      assert.equal(replay.stdout, control.stdout)
+      assert.equal(replay.stderr, control.stderr)
+    }
   } finally {
     rmSync(bad, {force: true})
     rmSync(tree, {recursive: true, force: true})

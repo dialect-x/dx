@@ -27,10 +27,28 @@
                 (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
             (_ false))))))))
 
-; Asks the launcher to resume a directory listing in the host.
-; Status 3 carries the last published relative path as a JSON string on stderr when present.
-(fn resume [(last text/T)] text/T
+; Remembers the last published file across all directory grants.
+(struct/opaque Progress [(mut directory i32/T) (mut path text/T)])
+
+(fn/private next [(labels (array/T text/T)) (walk (-> i32/T text/T Progress unit/T))
+  (progress Progress) (i i32/T)] bool/T
+  (if (= i (array/length labels)) (! (text/= (get progress path) ""))
+    (do (walk (+ i 3) (array/get labels i) progress)
+      (next labels walk progress (+ i 1)))))
+
+; Traverses the launcher's directory grants in argument order.
+; Each label names a separate preopen starting at descriptor 3.
+(fn directories [(labels (array/T text/T)) (walk (-> i32/T text/T Progress unit/T))] bool/T
+  (next labels walk (new Progress 3 "") 0))
+
+; Records the complete output for one file before visiting the next.
+(fn published [(progress Progress) (directory i32/T) (path text/T)] unit/T
+  (do (set progress directory directory) (set progress path path)))
+
+; Asks the host to resume after the last published file.
+; Status 3 carries its zero-based root index and quoted relative path when present.
+(fn resume [(progress Progress)] unit/T
   (do
-    (if (text/= last "") () (cli/eprintln (json/quote last)))
-    (cli/exit 3)
-    last))
+    (if (text/= (get progress path) "") ()
+      (cli/eprintln (text/format (- (get progress directory) 3) " " (json/quote (get progress path)))))
+    (cli/exit 3)))

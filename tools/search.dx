@@ -326,14 +326,14 @@
 
 ; Read directly into the same matcher buffer as stdin.
 ; Open with FD_READ only and leave the final symlink lookup flag clear.
-(fn/private read-path [(path text/T) (start i32/T)] (result/T i32/T cli/ByteReadError)
+(fn/private read-path [(directory i32/T) (path text/T) (start i32/T)] (result/T i32/T cli/ByteReadError)
   (let/* [
     (name (bytes path))
     (size (byte-array/length name))]
     (if (> size (- start 16)) (variant _ Err (variant _ InputLimit))
       (do
         (copy name 16 0)
-        (let error (cli/path-open 3 0 16 size 0 (i64/from-i32 2) (i64/from-i32 0) 0 8)
+        (let error (cli/path-open directory 0 16 size 0 (i64/from-i32 2) (i64/from-i32 0) 0 8)
           (if (!= error 0) (variant _ Err (variant _ Io error))
             (let/* [
               (fd (memory/load-i32 cli/scratch 8))
@@ -342,26 +342,28 @@
               (if (= closed 0) result (variant _ Err (variant _ Io closed))))))))))
 
 (fn/private visit-file [(p Pattern) (list bool/T) (fold bool/T) (root text/T)
-  (last text/T) (step directory/Step)] text/T
+  (directory i32/T) (progress repository/Progress) (step directory/Step)] unit/T
   (match step
-    ((Err _) (repository/resume last))
+    ((Err _) (repository/resume progress))
     ((Ok {:path})
       (let label (if (text/= root ".") path (path/join root path))
         ; The host treats a bare dash as stdin even when it comes from a directory.
-        (if (text/= label "-") (repository/resume last)
-          (match (read-path path (get p start))
-            ((Err _) (repository/resume last))
-            ((Ok end) (if (scan-input p list fold label end) path last))))))))
+        (if (text/= label "-") (repository/resume progress)
+          (match (read-path directory path (get p start))
+            ((Err _) (repository/resume progress))
+            ((Ok end) (if (scan-input p list fold label end) (repository/published progress directory path) ()))))))))
 
-(fn/private tree [(p Pattern) (list bool/T) (fold bool/T) (label text/T) (skills bool/T)] bool/T
-  (let/* [
-    (root (path/normalize label))
-    (entries (repository/files "." cli/read-directory))
-    (all (if skills (iter/chain entries (repository/files ".claude/skills" cli/read-directory)) entries))
-    (last (iter/fold all "" (lambda [last step] (visit-file p list fold root last step))))]
-    (bool/! (text/= last ""))))
+(fn/private tree [(p Pattern) (list bool/T) (fold bool/T) (labels (array/T text/T)) (skills bool/T)] bool/T
+  (repository/directories labels (lambda [directory label progress]
+    (let/* [
+      (root (path/normalize label))
+      (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+        (cli/read-directory-at directory path)))
+      (entries (repository/files "." read))
+      (all (if skills (iter/chain entries (repository/files ".claude/skills" read)) entries))]
+      (iter/for-each all (lambda [step] (visit-file p list fold root directory progress step)))))))
 
-(fn/private search [(flags text/T) (term text/T) (label text/T) (count i32/T)] unit/T
+(fn/private search [(flags text/T) (term text/T) (label text/T) (roots (array/T text/T))] unit/T
   (let/* [
     (start (* 65536 (memory/size cli/scratch)))
     (fold (text/contains flags "i"))
@@ -370,7 +372,7 @@
       (let raw (bytes term)
         (do (copy raw 0 0) (unpack 0 (units/repeat 0 (byte-array/length raw)) false 0)))))
     (p (prepared start word))
-    (found (if (= count 3)
+    (found (if (= (array/length roots) 0)
       (match (input-end 0 start)
         ((Ok end) (scan-input p list fold label end))
         ((Err cause)
@@ -380,13 +382,12 @@
               ((Io _) "Cannot read ")) label))
             (cli/exit 2)
             false)))
-      (tree p list fold label (= count 5))))]
+      (tree p list fold roots (text/= label "skills"))))]
     (if found () (cli/exit 1))))
 
-; Searches one input stream or directory after the launcher has resolved its flags and label.
+; Searches an input stream or one or more granted directories in argument order.
 (fn main [] unit/T
   (match (cli/args)
-    ((:as (:or (:array flags term label) (:array flags term label "directory")
-      (:array flags term label "directory" "skills")) args) :when (bool/! (text/= term ""))
-      (search flags term label (array/length args)))
+    ((:array flags term label :rest roots) :when (bool/! (text/= term ""))
+      (search flags term label roots))
     (_ (cli/exit 2))))

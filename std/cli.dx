@@ -284,7 +284,12 @@
 ; Lists one directory under the granted root.
 ; Reads all pages and returns validated entries without following the final symlink.
 (fn read-directory [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
-  (scoped-file (open-file path 2 16384 :lookup 0)
+  (read-directory-at 3 path))
+
+; Lists a directory relative to the supplied WASI directory descriptor.
+; Reads all pages without following the final symlink.
+(fn read-directory-at [(directory i32/T) (path text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (scoped-file (open-file path 2 16384 :lookup 0 :directory directory)
     (lambda [(file File)] (result/T (array/T directory/Entry) directory/Error)
       (read-pages (get file fd) 4096 (i64/from-i32 0) (vector/create)))
     (variant/fn directory/Error Io)))

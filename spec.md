@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share one dX matcher across explicit directory arguments to search and structural selection.
-Preserve repeated paths, separate grants and progress across host retries.
+Choose a concrete input for every denied callback in the conditional and guarded match models.
+Verify that a mutation missing either conditional branch can reach the forbidden host call.
 
 ## Bootstrap details
+
+The [launcher](dx) can search or select across several directories in one dX process with a separate grant for each path.
+The [directory traversal](tools/repository.dx) keeps repeated paths and remembers the last published file for a host retry.
 
 The [command library](std/cli.dx) widens complete ASCII blocks directly when reading a whole file or standard input.
 The [input tests](tests/stdin-lines.mjs) cover partial UTF-8 sequences, absolute byte offsets and host read errors after skipped blocks.
@@ -469,9 +472,9 @@ The [writer tests](tests/scoped-file.mjs) exercise partial writes, invalid count
 The [dX selector](tools/select.dx) lists matches and previews simultaneous edits in a source stream or directory.
 It supports filename filters, JSON output and `--source`.
 The [launcher](dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
-The same command can [search a directory](.claude/skills/dx/references/commands.md#directory-and-data-queries) for files and forms.
+The same command can [search directories](.claude/skills/dx/references/commands.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](tools/select.mjs) after the last published file.
-The full command handles explicit compiler selection, longer lists, file writes and type checks.
+The full command handles explicit compiler selection, mixed inputs, longer file lists, file writes and type checks.
 Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 
@@ -498,10 +501,10 @@ A sparse table can display fewer entries than fit and still reports the exact om
 The [search command](tools/search.dx) reads one regular file or stdin directly without a directory grant.
 It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.
 Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
-The same command walks a requested directory or the current tree followed by `.claude/skills` for a default repository search.
-Each directory search prepares one pattern and reads successive regular files into the same linear memory.
-After a failed read, the [host](tools/repository.dx) resumes after the last printed file to keep the native diagnostic.
-The [host module](tools/search.mjs) shares the SIMD scanner and case folding for longer or mixed lists, explicit compilers and profiled searches.
+The same command walks the requested directories in order or the current tree followed by `.claude/skills` for a default repository search.
+A directory list shares one pattern and reads successive regular files into the same linear memory.
+After a failed read, the [launcher](dx) uses the [last published root and file](tools/repository.dx) to resume with the native diagnostic.
+The [host module](tools/search.mjs) shares the SIMD scanner and case folding for longer file lists, mixed inputs, explicit compilers and profiled searches.
 
 The [launcher](dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](tools/type.mjs).
 The [request validator](compiler/session-request.dx) rejects invalid queries before reading piped source.

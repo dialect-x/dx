@@ -539,28 +539,47 @@ release_stream_tool() {
     trap - EXIT
   fi
 }
-# Grant only a requested directory and keep single streams on stdin.
+# Stream individual files without granting access to their parent directories.
 stream_tool() {
-  local tool=$1 input=$2 status=0 work= run_module message
+  local tool=$1 input=$2 status=0 work= run_module
   shift 2
   if prepare_stream_tool "$tool"; then
-    if [[ ${4-} == directory ]]; then
-      # Publish rows directly and reserve stderr for a diagnostic or a resume path.
-      if { message=$("${plain_compiler[@]}" --dir="$input::." "$run_module" "$@" </dev/null 2>&1 >&3 3>&-); } 3>&1; then
-        exit 0
-      else status=$?
-      fi
-      if [[ $status != 3 ]]; then
-        if [[ -n $message ]]; then printf '%s\n' "$message" >&2; fi
-        exit "$status"
-      fi
-      after=$message
-    else
-      if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
-      if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
-      else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
-      fi
+    if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
+    if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
+    else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
+    fi
+    exit "$status"
+  fi
+  release_stream_tool
+}
+# Bind one preopen per requested directory in argument order, including repeated roots.
+stream_directories() {
+  local flags=$1 query=$2 kind=$3 path work= run_module message status skip prefix
+  local -a grants=()
+  shift 3
+  stream_arguments "$flags" "$query" "$@" || return 0
+  for path in "$@"; do
+    stream_directory "$path" || return 0
+    grants+=("--dir=$path::${#grants[@]}")
+  done
+  if type -P wasmtime >/dev/null && prepare_stream_tool "$mode"; then
+    # Publish rows directly and reserve stderr for a diagnostic or a resume position.
+    if { message=$("${plain_compiler[@]}" "${grants[@]}" "$run_module" "$flags" "$query" "$kind" "$@" </dev/null 2>&1 >&3 3>&-); } 3>&1; then
+      exit 0
+    else status=$?
+    fi
+    if [[ $status != 3 ]]; then
+      if [[ -n $message ]]; then printf '%s\n' "$message" >&2; fi
       exit "$status"
+    fi
+    if [[ -n $message ]]; then
+      skip=${message%% *}
+      after=${message#* }
+      [[ $skip =~ ^(0|[1-9][0-9]*)$ ]] && (( skip < $# )) || exit 2
+      if (( skip )); then
+        prefix=$((${#request[@]} - $#))
+        request=("${request[@]:0:prefix}" "${@:skip+1}")
+      fi
     fi
   fi
   release_stream_tool
@@ -583,6 +602,7 @@ if [[ $mode == search ]]; then
     [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || return 0
     if (( $# > 2 )); then
       stream_files "$fold$list" "$@"
+      stream_directories "$fold$list" "$1" directory "${@:2}"
       return
     fi
     stream_arguments "$1" "${2-}" || return 0
@@ -590,36 +610,35 @@ if [[ $mode == search ]]; then
       # The implicit skills tree must stay inside the same directory grant.
       stream_directory . && [[ ! -L .claude && ! -L .claude/skills ]] || return 0
       if [[ ! -e .claude/skills ]]; then
-        stream_tool search . "$fold$list" "$1" . directory
+        stream_directories "$fold$list" "$1" directory .
       elif stream_directory .claude/skills; then
-        stream_tool search . "$fold$list" "$1" . directory skills
+        stream_directories "$fold$list" "$1" skills .
       fi
     elif [[ ( $2 == - && ! -d /dev/stdin ) || ( $2 != - && -f $2 && ! -L $2 && -r $2 ) ]]; then
       stream_tool search "$2" "$fold$list" "$1" "$2"
-    elif stream_directory "$2"; then
-      stream_tool search "$2" "$fold$list" "$1" "$2" directory
+    else
+      stream_directories "$fold$list" "$1" directory "$2"
     fi
   }
   after=
   if [[ $1 != --compiler && ${DX_SEARCH_PROFILE-} != 1 ]]; then search_stream "$@"; fi
-  exec node "$repo/tools/search.mjs" "$after" "$@"
+  exec node "$repo/tools/search.mjs" "$after" "${request[@]}"
 fi
 if [[ $mode == select ]]; then
   select_stream() {
     local view=list
     case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
     [[ $# -ge 2 && $1 != --* ]] || return 0
-    if (( $# > 2 )); then
-      if [[ $view != source ]]; then stream_files "$view" "$@"; fi
-    elif [[ $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ]]; then
+    if [[ $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]]; then
       stream_tool select "$2" "$view" "$1" "$2"
-    elif [[ $view != source ]] && stream_directory "$2"; then
-      stream_tool select "$2" "$view" "$1" "$2" directory
+    elif [[ $view != source ]]; then
+      if (( $# > 2 )); then stream_files "$view" "$@"; fi
+      stream_directories "$view" "$1" directory "${@:2}"
     fi
   }
   after=
   select_stream "$@"
-  exec node "$repo/tools/select.mjs" "$after" "$@"
+  exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
 fi
 # Recheck the snapshot and the revision length before truncating the original inode.
 stage_format() {

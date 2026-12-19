@@ -2341,6 +2341,7 @@ At EOF, `(utf8/finish decoder)` returns `(result/T unit/T i64/T)` and reports th
 
 `(cli/read-directory path)` returns `(result/T (array/T directory/Entry) directory/Error)`.
 Use `"."` for the granted root.
+Use `(cli/read-directory-at descriptor path)` to list entries relative to another granted WASI directory.
 Each entry has a UTF-8 `name` and a `kind` of `Directory`, `File`, `Symlink` or `(Other code)`.
 The array preserves host order and includes hidden entries except `.` and `..`.
 The open requests a directory without following its final symlink.
@@ -2458,7 +2459,8 @@ The installed launcher can list matches and preview patches directly from a sing
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
 For short lists of regular source files the launcher can run the same dX command on each file in argument order.
 `--source` still requires one input.
-The launcher can also [search one directory](#directory-and-data-queries) directly for files, source forms and patch previews.
+The launcher can also [search directories](#directory-and-data-queries) directly for files, source forms and patch previews.
+It visits each requested directory in argument order, including repeated directories.
 A downstream reader can stop a listing early.
 If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
@@ -2906,7 +2908,7 @@ It skips hidden entries, `node_modules`, `_build` and links encountered while wa
 `(file "NAME")` filters by exact basename.
 Place that filter first in `inside` to restrict which files are opened.
 Source selectors on directories read `.dx`, `.sexp` and `dx.lib` by default.
-The launcher grants the selector only the requested directory and opens files for reading.
+The launcher grants each requested directory separately and opens files for reading.
 A single-file query still receives only that file's contents.
 An error stops the search and keeps the results from earlier files.
 Use `-` to read dX or S-expression text from stdin.
@@ -2964,12 +2966,13 @@ Explicit files bypass traversal filters.
 The command reads one file at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 
-An installation can search a short list of regular files, stdin, one directory or the default repository directly in dX.
-The launcher supplies just the requested stream or grants the requested directory.
+An installation can search a short list of regular files, stdin, several directories or the default repository directly in dX.
+A directory list shares one matcher and grants each root separately in argument order.
+Repeated directories repeat their matches.
 A default search can reach the skills tree through the same grant.
 A later read error leaves matches from earlier files on stdout.
 Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
-The host shares one matcher across longer lists, mixed inputs and queries with an explicit compiler.
+The host shares one matcher across longer file lists, mixed inputs and queries with an explicit compiler.
 It also handles file lists in a checkout until a single-input search has prepared the dX command.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
