@@ -60,6 +60,21 @@
           (match (suite/position second) ({line 3 column 3} true) (_ false))))
       (_ false))))
 
+(test "only comparisons that decide a conjunction add failure readers"
+  (let prepared (editor (text/format
+    "(test \"checks\" (let n 7 (and (= n 7)"
+    " (or (text/= \"x\" \"y\") true)"
+    " (! (f32/= (f32/literal \"1\") (f32/literal \"2\")))"
+    " (do () (and true (i64/= (i64/literal \"3\") (i64/literal \"4\")))))))"))
+    (match (suite/compile (get prepared graph) (get prepared index))
+      ((Ok bytes)
+        (match (wasm/exports bytes)
+          ((Ok exports)
+            (equal/same (array/map (array/of-list exports) (lambda [item] (get item name)))
+              (array/literal text/T "dx.test:checks" "dx.failure:i32" "dx.failure:i64")))
+          (_ false)))
+      (_ false))))
+
 (test "the runner table follows active tables without changing standalone test exports"
   (let/* [
     (rows (array/init 32 (lambda [i] (text/format "(test \"case " i "\" (table/call slots 0 [] bool/T))"))))

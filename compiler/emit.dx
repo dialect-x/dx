@@ -2594,7 +2594,7 @@
       (vector/push out 11)
       (variant _ Ok false))))
 
-; Capture only a test's final comparison, through setup forms that forward its value.
+; Observe a comparison only where its failure decides the result of the entire test.
 (fn/private observe [(index symbol/T) (caller declaration/Function) (expr body/Expr)] body/Expr
   (match (get expr op)
     ((Let bindings value) (with expr {op (variant _ Let bindings (observe index caller value))}))
@@ -2604,6 +2604,9 @@
         (last (- (array/length copy) 1))]
         (do (array/set copy last (observe index caller (array/get copy last)))
           (with expr {op (variant _ Do copy)}))))
+    ; A false conjunct skips every later operand, so only one comparison can record a failure.
+    ((Primitive "and" args)
+      (with expr {op (variant _ Primitive "and" (array/map args (lambda [arg] (observe index caller arg))))}))
     ((Primitive (:or "=" "i32/=" "i64/=" "f32/=" "f64/=" "text/=") (:array _ _))
       (with expr {op (variant _ TestEqual expr (variant _ None))}))
     ((Call {op (Function {owner "std/equal" token {value (Symbol "same")}} (:as (:array type) types))} (:array _ _))
