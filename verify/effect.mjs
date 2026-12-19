@@ -1799,56 +1799,6 @@ function* defaults() {
   }
 }
 
-// Either slot can choose the host on either branch, but only invoked slots matter.
-function* choices() {
-  const names = ['one', 'two', 'read']
-  for (const a of names) for (const b of names) {
-    for (const c of names) for (const d of names) {
-      for (const used of [0, 1, 2, 3]) {
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn one [] i32/T 1)
-(fn two [] i32/T 2)
-(fn invoke [(f (-> i32/T)) (g (-> i32/T))] i32/T
-  (+ ${used & 1 ? '(f)' : '0'} ${used & 2 ? '(g)' : '0'}))
-(fn root [(flag bool/T)] i32/T :effects []
-  (let/* [
-    (left (if flag ${a} ${b}))
-    (right (if flag ${c} ${d}))]
-    (invoke :g right :f left)))`
-        const expected = [[a, c], [b, d]].some(pair =>
-          pair.some((name, slot) => (used & (1 << slot)) && name === 'read'))
-        yield {text, expected}
-      }
-    }
-  }
-}
-
-// The guard, its fallback and the other case have distinct executable witnesses.
-function* matches() {
-  const names = ['one', 'two', 'read']
-  for (const a of names) for (const b of names) for (const c of names) {
-    for (const guard of [false, true]) for (const invoke of [false, true]) {
-      const text = `(import/fn read "env" "read" [] i32/T)
-(enum Choice (Pick bool/T) (Other))
-(fn one [] i32/T 1)
-(fn two [] i32/T 2)
-(fn enabled [(flag bool/T)] bool/T ${guard ? '(do (read) flag)' : 'flag'})
-(fn invoke [(f (-> i32/T))] i32/T ${invoke ? '(f)' : '0'})
-(fn root [(n i32/T)] i32/T :effects []
-  (let/* [
-    (choice (if (= n 2) (variant Choice Other) (variant Choice Pick (= n 0))))
-    (selected (match choice
-      ((Pick flag) :when (enabled flag) (let alias ${a} alias))
-      ((Pick _) (do () ${b}))
-      ((Other) ${c})))]
-    (invoke selected)))`
-      const input = [a, b, c].findIndex((target, n) =>
-        (n !== 2 && guard) || (invoke && target === 'read'))
-      yield {text, expected: input !== -1, input}
-    }
-  }
-}
-
 // Construction and replacement require the same proof, including for discarded records.
 // Declare the alias after its use so discovery cannot depend on declaration order.
 function* storageContracts(examples) {
@@ -2508,6 +2458,8 @@ function prepareDeliveries(command) {
   }
 }
 
+const choices = new Delivery('choices', 'verify/bound.dx')
+const matches = new Delivery('matches', 'verify/bound.dx')
 const callbacks = new Delivery('callbacks', 'verify/recursion.dx')
 const methods = new Delivery('methods', 'verify/recursion.dx')
 const forwarding = new Delivery('forwarding', 'verify/recursion.dx')

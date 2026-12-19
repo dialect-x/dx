@@ -1,0 +1,68 @@
+(import bound)
+(import std/array)
+(import std/bool)
+(import std/set)
+(import std/text)
+
+(fn/private reports [(c bound/Case) (invoke bool/T) (guard bool/T)] bool/T
+  (let messages (get c diagnostics)
+    (and
+      (bool/= (get c expected) (or invoke guard))
+      (= (array/length messages) (+ (if invoke 1 0) (if guard 1 0)))
+      (bool/= invoke (array/any messages (lambda [m]
+        (text/= m "cannot verify :effects []: root -> invoke -> read -> env.read"))))
+      (bool/= guard (array/any messages (lambda [m]
+        (text/= m "cannot verify :effects []: root -> enabled -> read -> env.read")))))))
+
+; Check the declared slot rather than the written label order at the call.
+(fn/private reads [(lines (array/T text/T)) (pattern text/T)] bool/T
+  (let body (array/get lines 4)
+    (or
+      (and (text/contains body "(f)") (text/contains (array/get lines 7) pattern))
+      (and (text/contains body "(g)") (text/contains (array/get lines 8) pattern)))))
+
+(test "the selected input reaches a read even when only the true arm of one callback can read"
+  (let/* [
+    (cases (bound/choices))
+    (seen ((set/create text/T)))
+    (rejected (array/filter cases (lambda [c] (get c expected))))]
+    (and
+      (= (array/length cases) 324)
+      (= (array/length rejected) 155)
+      (= (array/length (array/filter rejected (lambda [c] (= (get c input) 1)))) 56)
+      (array/all cases (lambda [c]
+        (let/* [
+          (lines (text/split (get c text) "\n"))
+          (zero (reads lines " read))"))
+          (one (reads lines "(if flag read "))]
+          (and
+            (set/insert seen (get c text))
+            (reports c (or zero one) false)
+            (= (get c input) (if zero 0 (if one 1 0))))))))))
+
+(test "a guarded match keeps both shortest paths and the first input that reaches either call"
+  (let/* [
+    (cases (bound/matches))
+    (seen ((set/create text/T)))
+    (rejected (array/filter cases (lambda [c] (get c expected))))]
+    (and
+      (= (array/length cases) 108)
+      (= (array/length rejected) 73)
+      (= (array/length (array/filter rejected (lambda [c] (= (array/length (get c diagnostics)) 2)))) 19)
+      (array/all cases (lambda [c]
+        (let/* [
+          (source (get c text))
+          (guard (text/contains source "(do (read) flag)"))
+          (call (text/contains source "i32/T (f))"))
+          (first (and call (text/contains source "(let alias read alias)")))
+          (second (and call (text/contains source "(do () read)")))
+          (third (and call (text/contains source "((Other) read)")))]
+          (and
+            (set/insert seen source)
+            (reports c (or first second third) guard)
+            (match (get c input)
+              (-1 (! (get c expected)))
+              (0 (or guard first))
+              (1 (and (! (or guard first)) second))
+              (2 (and (! (or guard first second)) third))
+              (_ false)))))))))

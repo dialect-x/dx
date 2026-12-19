@@ -151,6 +151,16 @@ Consequently four steps suffice to detect every reachable host call in this mode
 Two callback programs and two static method programs need all four steps.
 The comparison covers nonterminating programs and assumes ordinary execution without resource exhaustion.
 
+Run `node verify/effect.mjs --model choices --model matches --mutate` for 432 [callback bound checks](bound.dx).
+The `choices` model passes two conditional callbacks in reverse label order and varies which parameters are invoked.
+Of the 155 rejected programs, 56 can read only when the flag is true.
+Each witness uses zero if the false branch reads and one otherwise.
+
+The `matches` model chooses among a guarded arm, its fallback and a distinct enum case.
+A guard can read even when the helper ignores its callback.
+Of the 73 rejected programs, 19 have equally short paths through `enabled` and `invoke`.
+The model accepts either diagnostic path and selects the first input that reaches a forbidden read.
+
 Run `node verify/effect.mjs --model pipelines --model pipelineApply --model pipelineExits --mutate` to compare first-argument pipelines with nested calls.
 All three models check the full unbounded effect report and the verdict under each of `:effects []` and `:effects [read]`.
 For a denied program the runtime check removes only the root bound.

@@ -1,0 +1,89 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Predicts the root bound and selects a concrete input that reaches a denied host call.
+; Lists the complete diagnostic bodies for all shortest paths.
+(struct Case [(text text/T) (expected bool/T) (input i32/T) (diagnostics (array/T text/T))]
+  :derive [json/Encode])
+
+; Encodes the selected cases before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(fn/private target [(i i32/T)] text/T
+  (match (i32/% i 3) (0 "one") (1 "two") (_ "read")))
+
+(fn/private reads [(used bool/T) (name text/T)] bool/T
+  (and used (text/= name "read")))
+
+(fn/private predict [(source text/T) (input i32/T) (invoke bool/T) (guard bool/T)] Case
+  (let/* [
+    (call "cannot verify :effects []: root -> invoke -> read -> env.read")
+    (test "cannot verify :effects []: root -> enabled -> read -> env.read")
+    (diagnostics (if invoke
+      (if guard (array/literal _ call test) (array/literal _ call))
+      (if guard (array/literal _ test) (array/literal _))))]
+    (new Case source (or invoke guard) input diagnostics)))
+
+(fn/private choice [(i i32/T)] Case
+  (let/* [
+    (values (i32// i 4))
+    (a (target (i32// values 27)))
+    (b (target (i32// values 9)))
+    (c (target (i32// values 3)))
+    (d (target values))
+    (f (!= (i32/& i 1) 0))
+    (g (!= (i32/& i 2) 0))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn one [] i32/T 1)\n(fn two [] i32/T 2)\n"
+      "(fn invoke [(f (-> i32/T)) (g (-> i32/T))] i32/T\n"
+      "  (+ " (if f "(f)" "0") " " (if g "(g)" "0") "))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n  (let/* [\n"
+      "    (left (if flag " a " " b "))\n"
+      "    (right (if flag " c " " d "))]\n"
+      "    (invoke :g right :f left)))"))
+    (yes (or (reads f a) (reads g c)))
+    (no (or (reads f b) (reads g d)))]
+    (predict source (if (and yes (! no)) 1 0) (or yes no) false)))
+
+; Checks two conditional callbacks passed in reverse label order and chooses the first input that reads.
+(fn choices [] (array/T Case) (array/init 324 choice))
+
+(fn/private guarded [(i i32/T)] Case
+  (let/* [
+    (values (i32// i 4))
+    (a (target (i32// values 9)))
+    (b (target (i32// values 3)))
+    (c (target values))
+    (guard (!= (i32/& i 2) 0))
+    (invoke (!= (i32/& i 1) 0))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(enum Choice (Pick bool/T) (Other))\n"
+      "(fn one [] i32/T 1)\n(fn two [] i32/T 2)\n"
+      "(fn enabled [(flag bool/T)] bool/T " (if guard "(do (read) flag)" "flag") ")\n"
+      "(fn invoke [(f (-> i32/T))] i32/T " (if invoke "(f)" "0") ")\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n  (let/* [\n"
+      "    (choice (if (= n 2) (variant Choice Other) (variant Choice Pick (= n 0))))\n"
+      "    (selected (match choice\n"
+      "      ((Pick flag) :when (enabled flag) (let alias " a " alias))\n"
+      "      ((Pick _) (do () " b "))\n"
+      "      ((Other) " c ")))]\n"
+      "    (invoke selected)))"))
+    (first (reads invoke a))
+    (second (reads invoke b))
+    (third (reads invoke c))
+    (input (if (or guard first) 0 (if second 1 (if third 2 -1))))]
+    (predict source input (or first second third) guard)))
+
+; Checks a match whose guard can read independently of the selected callback.
+(fn matches [] (array/T Case) (array/init 108 guarded))

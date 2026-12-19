@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Choose a concrete input for every denied callback in the conditional and guarded match models.
-Verify that a mutation missing either conditional branch can reach the forbidden host call.
+Check the effects of derived trait operations and default factories with dX models.
+Distinguish supplied and optional fields from those that run a default factory.
 
 ## Bootstrap details
+
+The [dX bound models](verify/bound.dx) choose an input that reaches a forbidden host call in each rejected conditional or guarded match.
+The [tests](verify/bound.test.dx) include 56 cases that require a true flag and 19 matches with equally short diagnostic paths.
 
 The [launcher](dx) can search or select across several directories in one dX process with a separate grant for each path.
 The [directory traversal](tools/repository.dx) keeps repeated paths and remembers the last published file for a host retry.
