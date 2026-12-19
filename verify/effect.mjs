@@ -1635,155 +1635,6 @@ function* alternativeEnumArms() {
   for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'alternative')
 }
 
-// A later certain arm can rule out a suffix without ruling out the earlier arm.
-function* armPrefixes() {
-  yield* prefixCases(['call', 'return', 'invoke', 'discard', 'early'])
-}
-
-// The middle arm returns while an earlier arm can still bind the callback.
-function* splitArms() {
-  yield* prefixCases(['late', 'capture', 'ignore'])
-}
-
-function* prefixCases(modes) {
-  for (const first of ['pattern', 'guard', 'both']) for (const second of ['always', 'true', 'guard', 'miss']) {
-    const initial = first === 'guard' ? '(variant State On)' : 'x'
-    const known = second === 'miss' ? '(variant State Off)' : '(variant State On)'
-    const left = first === 'pattern' ? '' : ' :when (do (tick) (= (i32/& n 2) 2))'
-    const right = second === 'guard' ? ' :when (do (tick) (>= n 4))' : second === 'true' ? ' :when true' : ''
-    for (const denied of [-1, 0, 1, 2]) for (const mode of modes) {
-      const delayed = !['call', 'return'].includes(mode)
-      const split = ['late', 'capture', 'ignore'].includes(mode)
-      const discard = mode === 'discard' || mode === 'ignore'
-      const use = i => {
-        const name = i === denied ? 'read' : 'local'
-        const value = delayed ? name : '(' + name + ')'
-        const exits = split ? i === 1 : i === 0 && (mode === 'return' || mode === 'early')
-        return exits ? '(return ' + value + ')' : value
-      }
-      const match = `(match (do (tick) (variant Pair Both ${initial} ${known}))
-    ((Both (On) _)${left} ${use(0)})
-    ((Both _ (On))${right} ${use(1)})
-    (_ (do (tick) ${use(2)})))`
-      const alias = mode === 'capture' ? '(lambda [] (alias))' : 'alias'
-      const rest = '(let alias f ' + alias + ')'
-      const result = delayed ? '(let f ' + match + ' ' + (split ? '(do (tick) ' + rest + ')' : rest) + ')' : match
-      const call = delayed ? '(let saved (pick n) ' + (discard ? '0' : '(saved)') + ')' : '(pick n)'
-      const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(enum State (On) (Off))
-(enum Pair (Both State State))
-(fn pick [(n i32/T)] ${delayed ? '(-> i32/T)' : 'i32/T'}
-  (let x (if (= (i32/& n 1) 1) (variant State On) (variant State Off)) ${result}))
-(fn root [(n i32/T)] i32/T ${call})`
-      const text = replay.replace('(fn root [(n i32/T)] i32/T ', '$&:effects [tick] ')
-      const runs = Array.from({length: 8}, (_, input) => {
-        const matches = first === 'guard' || (input & 1) !== 0
-        const yes = matches && (first === 'pattern' || (input & 2) !== 0)
-        const middle = second !== 'miss' && (second !== 'guard' || input >= 4)
-        const selected = yes ? 0 : middle ? 1 : 2
-        const calls = Number(!discard && selected === denied)
-        const ticks = 1 + Number(matches && first !== 'pattern') + Number(!yes && second === 'guard') +
-          Number(selected === 2) + Number(split && selected !== 1)
-        return {input, calls, ticks, result: discard ? 0 : 3 + 4 * calls}
-      })
-      const witness = runs.find(run => run.calls)
-      yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: delayed ? '' : 'pick -> ', replay}
-    }
-  }
-}
-
-// Separate arms can cover every possible constructor of the subject.
-function* coveredCases() {
-  for (const shape of ['both', 'miss', 'nested', 'third']) for (const guard of ['none', 'true', 'maybe']) {
-    const state = shape === 'miss' ? '(variant State Off)' : shape === 'nested' ? 'state' : '(variant State On)'
-    const when = guard === 'maybe' ? ' :when (do (tick) (= (i32/& n 2) 2))' : guard === 'true' ? ' :when true' : ''
-    for (const reversed of [false, true]) for (const denied of [-1, 0, 1, 2]) {
-      const name = i => denied === i ? 'read' : 'local'
-      const pair = `(if (= (i32/& n 1) 1) (variant Event Left ${state} ${name(0)}) (variant Event Right ${name(1)}))`
-      const source = shape === 'third' ? `(if (>= n 8) (variant Event Other) ${pair})` : pair
-      for (const mode of ['direct', 'invoke', 'exit', 'discard']) {
-        const use = value => mode === 'direct' ? '(' + value + ')' : value
-        const left = '((Left (On) f)' + when + ' ' + use('f') + ')'
-        const right = '((Right g) ' + (mode === 'exit' ? '(return g)' : use('g')) + ')'
-        const arms = reversed ? [right, left] : [left, right]
-        const match = `(match item ${arms.join(' ')} (_ (do (tick) ${use(name(2))})))`
-        const result = mode === 'exit' ? '(let h ' + match + ' (lambda [] (h)))' : match
-        const call = mode === 'direct' ? '(pick n)' : '(let h (pick n) ' + (mode === 'discard' ? '0' : '(h)') + ')'
-        const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(enum State (On) (Off))
-(enum Event (Left State (-> i32/T)) (Right (-> i32/T)) (Other))
-(fn pick [(n i32/T)] ${mode === 'direct' ? 'i32/T' : '(-> i32/T)'}
-  (let/* [
-    (state (if (>= n 4) (variant State On) (variant State Off)))
-    (item (do (tick) ${source}))]
-    ${result}))
-(fn root [(n i32/T)] i32/T ${call})`
-        const text = replay.replace('(fn root [(n i32/T)] i32/T ', '$&:effects [tick] ')
-        const runs = Array.from({length: shape === 'third' ? 16 : 8}, (_, input) => {
-          const other = shape === 'third' && input >= 8
-          const right = !other && (input & 1) === 0
-          const matches = !other && !right && shape !== 'miss' && (shape !== 'nested' || input >= 4)
-          const selected = right ? 1 : matches && (guard !== 'maybe' || (input & 2) !== 0) ? 0 : 2
-          const calls = Number(mode !== 'discard' && selected === denied)
-          const ticks = 1 + Number(matches && guard === 'maybe') + Number(selected === 2)
-          return {input, calls, ticks, result: mode === 'discard' ? 0 : 3 + 4 * calls}
-        })
-        const witness = runs.find(run => run.calls)
-        yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: mode === 'direct' ? 'pick -> ' : '', replay}
-      }
-    }
-  }
-}
-
-// Earlier arms can narrow both alternatives and aliases of the remaining subject.
-function* remainingCases() {
-  const extract = '(match rest ((Left _ f) f) ((Right g) g) (_ read))'
-  const patterns = [
-    ['(:or (Left _ f) (Right f))', 'f'],
-    ['(:or (Right f) (Left _ f))', 'f'],
-    ['(:as _ rest)', extract],
-    ['(:as (:or (Left _ _) (Right _)) rest)', extract],
-  ]
-  for (const [pattern, selected] of patterns) for (const guard of ['', 'true', 'false', 'maybe']) {
-    const when = guard === 'maybe' ? ' :when (do (tick) (>= n 2))' : guard ? ' :when ' + guard : ''
-    for (const denied of [-1, 0, 1, 2]) for (const mode of ['direct', 'invoke', 'early', 'late', 'discard']) {
-      const name = i => i === denied ? 'read' : 'local'
-      const use = (i, value) => mode === 'direct' ? '(apply ' + value + ')' :
-        (i === 0 ? mode === 'early' : mode === 'late') ? '(return ' + value + ')' : value
-      const fallback = pattern === '(:as _ rest)' ? '' : mode === 'direct' ? ' (_ (read))' : ' (_ read)'
-      const other = mode === 'direct' ? '(local)' : 'local'
-      const match = `(match item ((Other) :when true ${other})
-      ((Left (On) _)${when} ${use(0, name(0))}) (${pattern} ${use(1, selected)})${fallback})`
-      const result = mode === 'direct' ? match : '(let h ' + match + ' (lambda [] (h)))'
-      const call = mode === 'direct' ? '(pick n)' : '(let h (pick n) ' + (mode === 'discard' ? '0' : '(h)') + ')'
-      const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(enum State (On) (Off))
-(enum Event (Left State (-> i32/T)) (Right (-> i32/T)) (Other))
-(fn pick [(n i32/T)] ${mode === 'direct' ? 'i32/T' : '(-> i32/T)'}
-  (let item (do (tick) (if (>= n 4) (variant Event Other) (if (= (i32/& n 1) 1)
-    (variant Event Left (variant _ On) ${name(1)}) (variant Event Right ${name(2)}))))
-    ${result}))
-(fn root [(n i32/T)] i32/T ${call})`
-      const text = replay.replace('(fn root [(n i32/T)] i32/T ', '$&:effects [tick] ')
-      const runs = Array.from({length: 5}, (_, input) => {
-        const left = (input & 1) !== 0
-        const first = left && guard !== 'false' && (guard !== 'maybe' || input >= 2)
-        const calls = Number(input < 4 && mode !== 'discard' && (first ? 0 : left ? 1 : 2) === denied)
-        const ticks = 1 + Number(left && guard === 'maybe')
-        return {input, calls, ticks, result: mode === 'discard' ? 0 : 3 + 4 * calls}
-      })
-      const witness = runs.find(run => run.calls)
-      yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: mode === 'direct' ? 'pick -> ' : '', replay}
-    }
-  }
-}
-
 function* catchAllGuards(guard = 'true', guardTicks = 0, passes = true) {
   for (const left of ['read', 'local']) for (const right of ['local', 'read']) {
     for (const fallback of ['local', 'read']) for (let mask = 0; mask < 8; mask++) {
@@ -3603,6 +3454,10 @@ const resultHelperRows = new Delivery('result-helper-rows', 'verify/callback-hel
 const nestedCases = new Delivery('nested-cases', 'verify/pattern.dx')
 const partialPatterns = new Delivery('partial-patterns', 'verify/pattern.dx')
 const orderedAlternatives = new Delivery('ordered-alternatives', 'verify/pattern.dx')
+const armPrefixes = new Delivery('arm-prefixes', 'verify/pattern.dx')
+const splitArms = new Delivery('split-arms', 'verify/pattern.dx')
+const coveredCases = new Delivery('covered-cases', 'verify/pattern.dx')
+const remainingCases = new Delivery('remaining-cases', 'verify/pattern.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')

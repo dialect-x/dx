@@ -1,5 +1,6 @@
 (import pattern)
 (import std/array)
+(import std/iter)
 (import std/set)
 (import std/text)
 
@@ -13,14 +14,15 @@
     (first (array/find-index runs (lambda [run] (> (get run calls) 0))))]
     (and
       (match item
-        ({bound (:array "tick") via ""} true)
+        ({bound (:array "tick")} true)
         (_ false))
       (text/= (text/replace (get item text) " :effects [tick]" "") (get item replay))
-      (match runs
-        ((:array {input 0} {input 1}) true)
-        ((:array {input 0} {input 1} {input 2}) true)
-        ((:array {input 0} {input 1} {input 2} {input 3}) true)
+      (text/= (get item via) (if (text/ends-with (get item text) " (pick n))") "pick -> " ""))
+      (match (array/length runs)
+        ((:or 2 3 4) (! (text/contains (get item text) "(fn pick ")))
+        ((:or 5 8 16) (text/contains (get item text) "(fn pick "))
         (_ false))
+      (iter/all (iter/range 0 (array/length runs)) (lambda [i] (= (get (array/get runs i) input) i)))
       (match first
         ((Some index) (and (get item expected) (= (get item input) index)))
         ((None) (and (! (get item expected)) (= (get item input) 0))))
@@ -30,9 +32,11 @@
           ({calls 1 result 7} (! drop))
           (_ false)))))))
 
-(fn/private matrix [(cases (array/T pattern/Case)) (count i32/T) (denied i32/T) (ignored i32/T)] bool/T
+(fn/private matrix [(cases (array/T pattern/Case)) (count i32/T) (denied i32/T) (ignored i32/T)
+  (executions i32/T)] bool/T
   (let sources ((set/create text/T))
     (and (= (array/length cases) count)
+      (= (array/fold cases 0 (lambda [sum item] (+ sum (array/length (get item runs))))) executions)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
       (= (array/length (array/filter cases discarded)) ignored)
       (array/all cases (lambda [item]
@@ -40,9 +44,9 @@
 
 (test "a first read, a local call and an ignored callback have different predictions"
   (and
-    (matrix (pattern/nested-cases) 256 150 64)
-    (matrix (pattern/partial-patterns) 144 60 48)
-    (matrix (pattern/ordered-alternatives) 270 70 90)))
+    (matrix (pattern/nested-cases) 256 150 64 576)
+    (matrix (pattern/partial-patterns) 144 60 48 288)
+    (matrix (pattern/ordered-alternatives) 270 70 90 720)))
 
 (test "reversing the two factory shapes moves the guard and the selected read independently"
   (let/* [
@@ -101,4 +105,64 @@
         (_ false))
       (match (array/get cases 107)
         ({expected false runs (:array {ticks 1 result 0} {ticks 2 result 0} {ticks 1 result 0} {ticks 2 result 0})} true)
+        (_ false)))))
+
+(test "only immediate calls include pick in the diagnostic path"
+  (and
+    (matrix (pattern/arm-prefixes) 240 108 48 1920)
+    (matrix (pattern/split-arms) 144 54 48 1152)
+    (matrix (pattern/covered-cases) 384 186 96 3840)
+    (matrix (pattern/remaining-cases) 320 144 64 1600)))
+
+(fn/private same-call [(run pattern/Run) (actual pattern/Run) (ticks i32/T)] bool/T
+  (and (= (get actual calls) (get run calls))
+    (= (get actual ticks) ticks)
+    (= (get actual result) (get run result))))
+
+; Put the only host read on the middle arm of each group of four.
+; It tells us whether the split match exited before the continuation.
+(test "a middle return skips the continuation even when the selected callback is discarded"
+  (let/* [
+    (ordinary (pattern/arm-prefixes))
+    (split (pattern/split-arms))]
+    (iter/all (iter/range 0 12) (lambda [group]
+      (let/* [
+        (middle (+ (* 4 group) 2))
+        (plain (get (array/get ordinary (+ (* 5 middle) 2)) runs))
+        (start (* 3 middle))
+        (alias (get (array/get split start) runs))
+        (closure (get (array/get split (+ start 1)) runs))
+        (ignored (get (array/get split (+ start 2)) runs))]
+        (iter/all (iter/range 0 8) (lambda [input]
+          (let/* [
+            (run (array/get plain input))
+            (ticks (+ (get run ticks) (if (= (get run calls) 1) 0 1)))]
+            (and
+              (same-call run (array/get alias input) ticks)
+              (same-call run (array/get closure input) ticks)
+              (match (array/get ignored input)
+                ({calls 0 result 0 ticks count} (= count ticks))
+                (_ false)))))))))))
+
+(test "a third constructor reaches the uncovered fallback in either arm order"
+  (let cases (array/filter (pattern/covered-cases) (lambda [item] (= (get item input) 8)))
+    (and (= (array/length cases) 12)
+      (array/all cases (lambda [item]
+        (and (text/contains (get item text) "(if (>= n 8) (variant Event Other)")
+          (= (array/length (get item runs)) 16)
+          (array/all (get item runs) (lambda [run]
+            (if (< (get run input) 8)
+              (and (= (get run calls) 0) (= (get run ticks) 1))
+              (and (= (get run calls) 1) (= (get run ticks) 2)))))))))))
+
+(test "the remaining alias receives only the payload left after the guarded arm"
+  (let cases (pattern/remaining-cases)
+    (and
+      (match (array/get cases 312)
+        ({input 1 text code runs (:array {ticks 1 result 3} {ticks 2 result 7} {ticks 1 result 3}
+          {ticks 2 result 3} {ticks 1 result 3})}
+          (text/contains code "(:as (:or (Left _ _) (Right _)) rest)"))
+        (_ false))
+      (match (array/get cases 314)
+        ({expected false runs (:array {ticks 1} {ticks 2} {ticks 1} {ticks 2} {calls 0 ticks 1 result 0})} true)
         (_ false)))))

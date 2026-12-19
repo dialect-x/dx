@@ -21,12 +21,12 @@
     ((Ok line) line)
     (_ (trap))))
 
-(fn/private predict [(source text/T) (runs (array/T Run))] Case
+(fn/private predict [(source text/T) (runs (array/T Run)) (via text/T :default "")] Case
   (let witness (array/find runs (lambda [run] (> (get run calls) 0)))
     (new Case source runs
       (match witness ((Some _) true) (_ false))
       (match witness ((Some run) (get run input)) (_ 0))
-      (array/literal _ "tick") "" (text/replace source " :effects [tick]" ""))))
+      (array/literal _ "tick") via (text/replace source " :effects [tick]" ""))))
 
 (fn/private prelude [] text/T
   (text/format
@@ -211,3 +211,163 @@
 
 ; Checks the first matching alternative and the fallback selected by a guard.
 (fn ordered-alternatives [] (array/T Case) (array/init 270 ordered))
+
+; Call and Return invoke the callback inside pick, while Keep and Drop save or discard it.
+; First and Second return a callback early from the corresponding arm.
+; Capture and Ignore also return from the second arm and vary the shared continuation.
+(enum/private Flow (Call) (Return) (Keep) (Drop) (First) (Second) (Capture) (Ignore))
+
+(fn/private action [(flow Flow)] Mode
+  (match flow
+    ((:or (Call) (Return)) (variant _ Direct))
+    ((:or (Drop) (Ignore)) (variant _ Discard))
+    (_ (variant _ Invoke))))
+
+(fn/private arm [(flow Flow) (index i32/T) (name text/T) (apply bool/T :default false)] text/T
+  (let/* [
+    (value (match (action flow)
+      ((Direct) (text/format (if apply "(apply " "(") name ")"))
+      (_ name)))
+    (exit (match flow
+      ((:or (Return) (First)) (= index 0))
+      ((:or (Second) (Capture) (Ignore)) (= index 1))
+      (_ false)))]
+    (if exit (text/format "(return " value ")") value)))
+
+(fn/private pick [(mode Mode) (event bool/T) (body text/T) (runs (array/T Run))] Case
+  (let/* [
+    (direct (match mode ((Direct) true) (_ false)))
+    (type (if event "(enum Event (Left State (-> i32/T)) (Right (-> i32/T)) (Other))" "(enum Pair (Both State State))"))
+    (name (if event "h" "saved"))
+    (use (match mode ((Discard) "0") (_ (text/format "(" name ")"))))
+    (call (if direct "(pick n)" (text/format "(let " name " (pick n) " use ")")))
+    (source (text/format (prelude) "(enum State (On) (Off))\n" type "\n"
+      "(fn pick [(n i32/T)] " (if direct "i32/T" "(-> i32/T)") "\n  " body ")\n"
+      "(fn root [(n i32/T)] i32/T :effects [tick] " call ")"))]
+    (predict source runs (if direct "pick -> " ""))))
+
+(fn/private tick [(enabled bool/T)] i32/T
+  (if enabled 1 0))
+
+(fn/private prefix-flow [(i i32/T) (split bool/T)] Flow
+  (if split
+    (match (i32/% i 3) (0 (variant _ Second)) (1 (variant _ Capture)) (_ (variant _ Ignore)))
+    (match (i32/% i 5)
+      (0 (variant _ Call)) (1 (variant _ Return)) (2 (variant _ Keep)) (3 (variant _ Drop)) (_ (variant _ First)))))
+
+(fn/private prefix [(i i32/T) (split bool/T)] Case
+  (let/* [
+    (flow (prefix-flow i split))
+    (mode (action flow))
+    (group (i32// i (if split 3 5)))
+    (host (- (i32/% group 4) 1))
+    (first (i32// group 16))
+    (second (i32/% (i32// group 4) 4))
+    (known (= first 1))
+    (guard (!= first 0))
+    (miss (= second 3))
+    (later (= second 2))
+    (left (if guard " :when (do (tick) (= (i32/& n 2) 2))" ""))
+    (right (match second (1 " :when true") (2 " :when (do (tick) (>= n 4))") (_ "")))
+    (select (text/format "(match (do (tick) (variant Pair Both " (if known "(variant State On)" "x")
+      (if miss " (variant State Off)" " (variant State On)") "))\n"
+      "    ((Both (On) _)" left " " (arm flow 0 (target (= host 0))) ")\n"
+      "    ((Both _ (On))" right " " (arm flow 1 (target (= host 1))) ")\n"
+      "    (_ (do (tick) " (arm flow 2 (target (= host 2))) ")))"))
+    (alias (match flow ((Capture) "(lambda [] (alias))") (_ "alias")))
+    (rest (text/format "(let alias f " alias ")"))
+    (value (match mode
+      ((Direct) select)
+      (_ (text/format "(let f " select " " (if split (text/format "(do (tick) " rest ")") rest) ")"))))
+    (body (text/format "(let x (if (= (i32/& n 1) 1) (variant State On) (variant State Off)) " value ")"))
+    (runs (array/init 8 (lambda [input]
+      (let/* [
+        (matches (or known (bit input 0)))
+        (yes (and matches (or (! guard) (bit input 1))))
+        (middle (and (! miss) (or (! later) (>= input 4))))
+        (slot (if yes 0 (if middle 1 2)))
+        (guards (+ (tick (and matches guard)) (tick (and (! yes) later))))
+        ; In split matches the middle arm returns before the shared continuation.
+        (after (+ (tick (= slot 2)) (tick (and split (!= slot 1)))))]
+        (execution input mode (= host slot) (+ 1 (+ guards after)))))))]
+    (pick mode false body runs)))
+
+; Checks a possible earlier arm before a certain match or fallback.
+(fn arm-prefixes [] (array/T Case) (array/init 240 (lambda [i] (prefix i false))))
+
+; Checks a returning middle arm and the continuation taken by its neighbors.
+(fn split-arms [] (array/T Case) (array/init 144 (lambda [i] (prefix i true))))
+
+(fn/private covered [(i i32/T)] Case
+  (let/* [
+    (flow (match (i32/% i 4)
+      (0 (variant Flow Call)) (1 (variant _ Keep)) (2 (variant _ Second)) (_ (variant _ Drop))))
+    (mode (action flow))
+    (kind (i32// i 96))
+    (guard (i32/% (i32// i 32) 3))
+    (host (- (i32/% (i32// i 4) 4) 1))
+    (third (= kind 3))
+    (state (match kind (1 "(variant State Off)") (2 "state") (_ "(variant State On)")))
+    (pair (text/format "(if (= (i32/& n 1) 1) (variant Event Left " state " " (target (= host 0))
+      ") (variant Event Right " (target (= host 1)) "))"))
+    (value (if third (text/format "(if (>= n 8) (variant Event Other) " pair ")") pair))
+    (condition (match guard (0 "") (1 " :when true") (_ " :when (do (tick) (= (i32/& n 2) 2))")))
+    (left (text/format "((Left (On) f)" condition " " (arm flow 0 "f") ")"))
+    (right (text/format "((Right g) " (arm flow 1 "g") ")"))
+    (arms (if (bit i 4) (text/format right " " left) (text/format left " " right)))
+    (select (text/format "(match item " arms " (_ (do (tick) " (arm flow 2 (target (= host 2))) ")))"))
+    (result (match flow ((Second) (text/format "(let h " select " (lambda [] (h)))")) (_ select)))
+    (body (text/format "(let/* [\n"
+      "    (state (if (>= n 4) (variant State On) (variant State Off)))\n"
+      "    (item (do (tick) " value "))]\n    " result ")"))
+    (runs (array/init (if third 16 8) (lambda [input]
+      (let/* [
+        (other (and third (>= input 8)))
+        (right (and (! other) (! (bit input 0))))
+        (matches (and (! other) (! right) (!= kind 1) (or (!= kind 2) (>= input 4))))
+        (left (and matches (or (!= guard 2) (bit input 1))))
+        (slot (if right 1 (if left 0 2)))
+        (ticks (+ 1 (+ (tick (and matches (= guard 2))) (tick (= slot 2)))))]
+        (execution input mode (= host slot) ticks)))))]
+    (pick mode true body runs)))
+
+; Checks how payloads, guards and an extra constructor affect the coverage of two arms.
+(fn covered-cases [] (array/T Case) (array/init 384 covered))
+
+(fn/private remaining [(i i32/T)] Case
+  (let/* [
+    (flow (match (i32/% i 5)
+      (0 (variant Flow Call)) (1 (variant _ Keep)) (2 (variant _ First)) (3 (variant _ Second)) (_ (variant _ Drop))))
+    (mode (action flow))
+    (direct (match flow ((Call) true) (_ false)))
+    (kind (i32// i 80))
+    (guard (i32/% (i32// i 20) 4))
+    (host (- (i32/% (i32// i 5) 4) 1))
+    (pattern (match kind
+      (0 "(:or (Left _ f) (Right f))")
+      (1 "(:or (Right f) (Left _ f))")
+      (2 "(:as _ rest)")
+      (_ "(:as (:or (Left _ _) (Right _)) rest)")))
+    (selected (if (< kind 2) "f" "(match rest ((Left _ f) f) ((Right g) g) (_ read))"))
+    (condition (match guard
+      (0 "") (1 " :when true") (2 " :when false") (_ " :when (do (tick) (>= n 2))")))
+    (fallback (if (= kind 2) "" (if direct " (_ (read))" " (_ read)")))
+    (select (text/format "(match item ((Other) :when true " (invoke mode "local") ")\n"
+      "      ((Left (On) _)" condition " " (arm flow 0 (target (= host 0)) true) ") ("
+      pattern " " (arm flow 1 selected true) ")" fallback ")"))
+    (result (if direct select (text/format "(let h " select " (lambda [] (h)))")))
+    (body (text/format "(let item (do (tick) (if (>= n 4) (variant Event Other) (if (= (i32/& n 1) 1)\n"
+      "    (variant Event Left (variant _ On) " (target (= host 1)) ") (variant Event Right " (target (= host 2)) "))))\n"
+      "    " result ")"))
+    ; Input four selects Other before any guard, alias or callback in the remaining arms.
+    (runs (array/init 5 (lambda [input]
+      (let/* [
+        (left (bit input 0))
+        (first (and left (!= guard 2) (or (!= guard 3) (>= input 2))))
+        (slot (if first 0 (if left 1 2)))
+        (ticks (+ 1 (tick (and left (= guard 3)))))]
+        (execution input mode (and (< input 4) (= host slot)) ticks)))))]
+    (pick mode true body runs)))
+
+; Checks aliases and alternatives against the constructors left after an earlier arm.
+(fn remaining-cases [] (array/T Case) (array/init 320 remaining))
