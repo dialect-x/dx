@@ -1906,6 +1906,10 @@ A nullable local starts at `(ref/null-func)`.
 A non-null local requires definite initialization.
 A branch that needs a mutable cell stores it in a `funcref` cell.
 
+For an imported function with zero or multiple Wasm results, a recovered `ref.func` uses `ref/values`.
+This keeps the function's identity and native signature in a typed table or after erasure.
+A dX `ref/func` reference to a plain zero-result import uses an adapter with one `unit/T` slot.
+
 An erased value supports `ref.is_null`, `ref.as_non_null` and null branches.
 A non-null check retains the erased type.
 Reject `call_ref` on such a value even if the last write stored a known function.

@@ -4154,9 +4154,8 @@
       (_ (array/get (get interface local-types) (- index (vector/length imports))))))
     (types (get interface types))]
     (if (or (singleton-group types type-index) (grouped-callback types type-index))
-      (variant result/T Ok (match imported
-        ((Some _) :when (final-root-type types type-index) false)
-        (_ (!= (get (get sig result) count) 1))))
+      ; A unit adapter returns i32 and a multi-result import needs its typed native entry.
+      (variant result/T Ok (!= (get (get sig result) count) 1))
       (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
 
 (fn/private table-function-name [(bindings DeclarationBindings) (index i32/T) (element bool/T)] (result/T text/T ExpressionError)

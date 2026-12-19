@@ -327,10 +327,13 @@ The [reader](std/reader.dx) scans past an already checked initial character whil
 The [analysis library](pkg/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.
 The [call tests](pkg/analysis/call.test.dx) distinguish a return inside a nested lambda from one in the helper and cover a bare propagation stage in a pipeline.
 
+The [Wasm reader](std/wasm.dx) uses `ref/values` for imported functions with zero or multiple Wasm results.
+[Callback tests](tests/callback-recovery.mjs) check native signatures and identity after erasure and storage in a typed table.
+
 ## Next small milestone
 
-Preserve the identity and native signature of an imported function when recovering a Wasm reference with zero or multiple results.
-Test erased locals, typed tables and calls through the stored reference.
+Support exact dynamic tests and casts on concrete Wasm reference targets.
+Keep proper subtypes distinct from their parents and preserve null behavior when recovering cast branches.
 
 ## Bootstrap details
 

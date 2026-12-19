@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process'
 /** Exercises nested function references against an independent provider. */
 export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) {
   checkExactImports(compile, assemble, recover, recoverAll)
+  checkImportedEntries(compile, assemble, recover, recoverAll)
   checkErasedCasts(compile, assemble, recoverAll)
   checkCastBranches(compile, assemble, recoverAll)
   checkSubtypeBoundaries(compile, assemble, recover, recoverAll)
@@ -301,6 +302,59 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       }
     }
   `], {input: JSON.stringify([provider, ...clients, ...globals].map(bytes => Buffer.from(bytes).toString('base64')))})
+}
+
+function checkImportedEntries(compile, assemble, recover, recoverAll) {
+  const original = assemble(`(module
+    (type $proc (func))
+    (import "host" "mark" (func $mark (type $proc)))
+    (global (export "seed") funcref ref.func $mark)
+    (table 1 funcref)
+    (elem (i32.const 0) func $mark)
+    (func (export "test") (result i32) (local funcref)
+      ref.func $mark local.set 0 local.get 0 ref.test (ref $proc))
+    (func (export "direct") call $mark)
+    (func (export "stored") i32.const 0 table.get ref.cast (ref $proc) call_ref $proc))`)
+  let calls = 0
+  const provider = assemble('(module (import "host" "tick" (func $tick)) (func (export "mark") call $tick))')
+  const {mark} = new WebAssembly.Instance(new WebAssembly.Module(provider), {host: {tick() { calls++ }}}).exports
+  const link = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {mark}}).exports
+  const rebuilt = compile(recoverAll(original))
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = link(bytes)
+    assert.equal(api.seed.value, mark)
+    assert.equal(api.test(), 1)
+    calls = 0
+    assert.equal(api.direct(), undefined)
+    assert.equal(api.stored(), undefined)
+    assert.equal(calls, 2)
+  }
+  assert.equal(link(compile(recover(original, 'test'))).test(), 1)
+  // A bare multi-result import erases the type needed by a typed table.
+  const pair = assemble(`(module
+    (type $split (func (result i32 i64)))
+    (import "host" "split" (func $split (type $split)))
+    (table (export "slots") 1 (ref null $split))
+    (elem (i32.const 0) (ref $split) (ref.func $split))
+    (func (export "read") (result i32 i64) i32.const 0 table.get call_ref $split))`)
+  const foreign = assemble('(module (func (export "split") (result i32 i64) i32.const 7 i64.const 42))')
+  const host = new WebAssembly.Instance(new WebAssembly.Module(foreign)).exports
+  for (const bytes of [pair, compile(recoverAll(pair)), compile(recover(pair, 'read'))]) {
+    const result = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
+    if (result.slots) assert.equal(result.slots.get(0), host.split)
+    assert.deepEqual(result.read(), [7, 42n])
+  }
+
+  // A dX unit callback still returns one i32 slot and its native entry returns none.
+  const api = link(compile(`
+(import/fn mark "host" "mark" [] unit/T)
+(fn callback [] (FnRef unit/T) (ref/func mark))
+(fn procedure [] (FnRef []) (ref/values mark))`))
+  calls = 0
+  assert.equal(api.procedure(), mark)
+  assert.equal(api.procedure()(), undefined)
+  assert.equal(api.callback()(), 0)
+  assert.equal(calls, 2)
 }
 
 function checkErasedCasts(compile, assemble, recoverAll) {
