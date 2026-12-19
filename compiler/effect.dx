@@ -1649,22 +1649,32 @@
 
 (struct/private Delivery [(tag body/Tag) (args (array/T body/Expr))])
 
-; A predicate or a completing branch can throw before any visible delivery.
+; A scrutinee, guard or completing branch can throw before any visible delivery.
 ; Distinct imported tags may refer to the same runtime tag.
-(fn/private deliveries [(pending (list/T body/Expr)) (sent (list/T Delivery))] (list/T Delivery)
+(fn/private deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent (list/T Delivery))]
+  (list/T Delivery)
   (match pending
     ((Empty) sent)
     ((Link value rest)
       (match (get value op)
         ((If test yes no) :when (direct-payloads (list/prepend test (list/empty)))
-          (deliveries (list/prepend no (list/prepend yes rest)) sent))
+          (deliveries bindings scope (list/prepend no (list/prepend yes rest)) sent))
+        ((Match subject arms) :when (and (direct-payloads (list/prepend subject (list/empty)))
+          (array/all arms (lambda [arm]
+            (match (get arm guard)
+              ((Some guard) (direct-payloads (list/prepend guard (list/empty))))
+              (_ true)))))
+          ; A throw can carry a callback bound by its own arm.
+          (do
+            (unpack bindings scope subject arms)
+            (deliveries bindings scope (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work))) sent)))
         ((Throw tag args) :when (and (direct-payloads (list/of-array args))
           (match sent
             ((Link first _) (ref/same (get (get first tag) item) (get tag item)))
             (_ true)))
-          (deliveries rest (list/prepend (new Delivery tag args) sent)))
-        ((Trap) (deliveries rest sent))
-        (_ :when (direct-payloads (list/prepend value (list/empty))) (deliveries rest sent))
+          (deliveries bindings scope rest (list/prepend (new Delivery tag args) sent)))
+        ((Trap) (deliveries bindings scope rest sent))
+        (_ :when (direct-payloads (list/prepend value (list/empty))) (deliveries bindings scope rest sent))
         (_ (list/empty))))))
 
 ; Merge matching positions before binding a pattern and leave the captured exception alone.
@@ -1682,8 +1692,8 @@
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
   (match (get value op)
-    ((:or (Throw _ _) (If _ _ _))
-      (match (deliveries (list/prepend value (list/empty)) (list/empty))
+    ((:or (Throw _ _) (If _ _ _) (Match _ _))
+      (match (deliveries bindings scope (list/prepend value (list/empty)) (list/empty))
         ((Link first rest)
           (array/for-each handlers (lambda [arm]
             (match (get arm tag)

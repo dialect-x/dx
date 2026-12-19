@@ -324,6 +324,11 @@ Vary the selected payload position independently of the other callback and retur
 Check both outcomes of a normal branch and an earlier throw in a predicate, unused operand or completing branch.
 The mutations drop one possible delivery or trust a predicate that can throw before either branch runs.
 
+Run `node verify/effect.mjs --model matchedThrows --model throwingSubjects --model throwingGuards --mutate` for 72 programs and 208 executions.
+In a guarded `match`, vary the callback at each payload position across the first arm, the second arm and a fallback that can return normally.
+Check a throw from the scrutinee or guard before any arm supplies its callback.
+The mutations keep only the first arm or trust an expression that delivers an earlier host callback.
+
 Run `node verify/effect.mjs --model tryAggregates --mutate` for 96 programs and 192 executions.
 Select a callback from a record, enum or immutable array supplied by a protected expression or its handler.
 Check saved and immediate results after a normal return, a throw and a rethrow.

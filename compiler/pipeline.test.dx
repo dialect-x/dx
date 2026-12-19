@@ -624,6 +624,35 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
         (_ false)))))
 
+(test "a guarded match can deliver the callback bound by its own arm"
+  (let/* [
+    (program (lambda [(name text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(enum Task (Run (FnRef i32/T)) (Skip)) (tag retry [(FnRef i32/T)]) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (try (match (variant Task Run (ref/func " name ")) "
+      "    ((Run action) :when flag (throw retry action)) "
+      "    ((Run action) (throw retry (ref/func local))) ((Skip) (trap))) "
+      "    (catch/ref retry [act caught] (act))))"))))]
+    (and
+      (match (pipeline/check (program "local")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "read"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false)))))
+
+(test "a throwing match input or guard can replace every visible delivery"
+  (let/* [
+    (reject (lambda [(subject text/T) (guard text/T)]
+      (match (pipeline/check (editor (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(tag retry [(FnRef i32/T)]) (fn unsafe [] bool/T (throw retry (ref/func read))) "
+        "(fn run [(flag bool/T)] i32/T :effects [] "
+        "  (try (match " subject " (_ :when " guard " (throw retry (ref/func local))) "
+        "    (_ (throw retry (ref/func local)))) (catch retry [act] (act))))")))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false))))]
+    (and (apply reject "(unsafe)" "flag") (apply reject "flag" "(unsafe)"))))
+
 (test "another imported tag may share the handler at runtime"
   (let prepared (editor (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "

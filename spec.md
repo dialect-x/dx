@@ -354,10 +354,13 @@ The [launcher](dx) sends inspections of ordinary local library files and the ins
 The [batch tests](tests/dx-test.mjs) reuse one compiled command with fresh WASI instances for the expected frames.
 The full batch still runs under Wasmtime and the changing-import test still compares against separate Wasmtime runs.
 
+The [effect checker](compiler/effect.dx) follows callbacks thrown by the arms of a `match`, including callbacks bound by a pattern.
+[Generated checks](verify/README.md#host-access-through-callbacks) compare each arm with executed Wasm and cover a throw from the match input or a guard.
+
 ## Next small milestone
 
-Track callbacks delivered to a tagged handler from the arms of a `match`.
-Account for every possible arm and stay conservative when a scrutinee or guard could throw first.
+Report a CSV input or syntax error with its logical record and field in addition to the raw offset.
+Keep the original input error and check quoted newlines and failures split across chunks.
 
 ## Bootstrap details
 
@@ -5849,8 +5852,9 @@ It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
 This also works through enum payloads and immutable record fields constructed from those values.
-When nested `if` expressions select throws of the same tag, the checker combines the possible values at each payload position.
-If a predicate, a completing branch or an operand can itself throw, the handler may receive different callbacks and the target stays unresolved.
+When nested `if` or `match` expressions select throws of the same tag, the checker combines the possible values at each payload position.
+An arm can pass a callback from its pattern to the handler.
+If a predicate, scrutinee, guard, completing branch or operand can itself throw, the handler may receive different callbacks and the target stays unresolved.
 For a callback returned directly or inside a record, enum or immutable array, the checker combines the possible results of the protected expression and its handlers.
 A throw or rethrow produces no normal value.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.

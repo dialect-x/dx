@@ -575,6 +575,9 @@ For a protected `if`, check every predicate and completing branch before trustin
 Combine possible arguments at each position before binding the handler pattern.
 Distinct imported tags can alias at runtime, so inspect the effect report for unresolved calls even if the bound already fails on a tag import.
 Run `node verify/effect.mjs --model conditionalThrows --model interruptedThrows --mutate` for both delivered and interrupted payloads.
+For a protected `match`, check its input and every guard before collecting deliveries.
+Bind the pattern variables before resolving a payload from an arm.
+Run `node verify/effect.mjs --model matchedThrows --model throwingSubjects --model throwingGuards --mutate` and check the guarded match tests in `compiler/pipeline.test.dx`.
 
 For a callback or aggregate returned by `try`, combine normal completion and all completing handlers.
 Check both direct and saved results with `node verify/effect.mjs --model tryResults --model tryAggregates --mutate`.
