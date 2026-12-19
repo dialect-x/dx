@@ -33,8 +33,10 @@
 
 (fn/private predict [(source text/T) (queries (array/T (array/T text/T))) (runs (array/T Run))
   (input i32/T) (copied bool/T :default false)] Case
-  (new Case source (text/replace source " :effects [tick]" "") queries runs
-    (array/any runs (lambda [run] (> (get run calls) 0))) input copied))
+  ; A deferred helper can carry its own tick bound, which must survive replay.
+  (let root "(fn root [(flag bool/T)] i32/T"
+    (new Case source (text/replace source (text/format root " :effects [tick]") root) queries runs
+      (array/any runs (lambda [run] (> (get run calls) 0))) input copied)))
 
 (struct/private Failure [(mapped bool/T) (declaration text/T) (extract text/T) (convert text/T)])
 
@@ -163,3 +165,132 @@
 
 ; Checks a dispatcher whose enum argument shadows the captured factory parameter.
 (fn enum-parameters [] (array/T Case) (array/init 512 (lambda [i] (task i true))))
+
+(enum/private Choice (Active) (Inactive) (Conditional) (Reversed))
+
+; With a fixed inactive payload the chosen callback would be absent from the source.
+; Use one of the two orders to exercise a host call only on input zero.
+(fn/private choice [(slot i32/T) (host bool/T)] Choice
+  (match slot
+    (0 (variant _ Active))
+    (1 (if host (variant _ Reversed) (variant _ Inactive)))
+    (_ (variant _ Conditional))))
+
+(fn/private argument [(mode Choice) (yes text/T) (no text/T)] text/T
+  (match mode
+    ((Active) yes)
+    ((Inactive) no)
+    ((Conditional) (text/format "(if flag " yes " " no ")"))
+    ((Reversed) (text/format "(if flag " no " " yes ")"))))
+
+(fn/private calls [(count i32/T) (data bool/T)] text/T
+  (let run (if data "(run 8 5)" "(run)")
+    (match count (0 "0") (1 run) (_ (text/format "(+ " run " " run ")")))))
+
+(fn/private closure-case [(source text/T) (queries (array/T (array/T text/T))) (mode Choice)
+  (host bool/T) (setup bool/T) (count i32/T) (equivalent bool/T :default false)] Case
+  (let/* [
+    (runs (array/init 2 (lambda [input]
+      (let/* [
+        (active (match mode
+          ((Active) true) ((Inactive) false) ((Conditional) (= input 1)) ((Reversed) (= input 0))))
+        (reads (if (and active host) count 0))
+        (result (if active (if host 7 3) 5))]
+        (new Run input reads (if setup 1 0) (* count result))))))
+    (input (match mode ((Reversed) 0) (_ 1)))]
+    (predict source queries runs input equivalent)))
+
+(fn/private captured-result [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 9))
+    (optional (bit group 4))
+    (native (bit group 3))
+    (setup (bit group 2))
+    (saved (bit group 1))
+    (host (bit group 0))
+    (mode (choice (i32/% (i32// i 3) 3) host))
+    (count (i32/% i 3))
+    (wrapper (if optional "option" "result"))
+    (kind (if native "FnRef" "->"))
+    (tag (if optional "Some" "Ok"))
+    (wrap (lambda [(row text/T)] (text/format "(" wrapper "/T (" kind " i32/T" row ")" (if optional ")" " i32/T)"))))
+    (fallback (if optional "((None) 5)" "((Err code) code)"))
+    (call (if saved "(let task f (apply task))" "(apply f)"))
+    (task (text/format "(lambda [] (match task ((" tag " f) " call ") " fallback "))"))
+    (value (if saved (text/format "(let kept " task " kept)") task))
+    (yes (text/format "(variant _ " tag " " (callback native host) ")"))
+    (no (if optional "(variant _ None)" "(variant _ Err 5)"))
+    (source (text/format "(import std/" wrapper ")\n" (imports)
+      "(fn local [] i32/T 3)\n"
+      "(fn save [(task " (wrap "") ")] (-> i32/T) " (if setup (text/format "(do (tick) " value ")") value) ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [tick]\n"
+      "  (let run (save " (argument mode yes no) ") " (calls count false) "))"))
+    (type (text/format "(-> " (wrap " :effects [(row 0)]") " (-> i32/T :effects [(row 0)]) :effects ["
+      (if setup "tick" "") "])"))]
+    (closure-case source (array/literal _ (array/literal _ "5 5" type)) mode host setup count)))
+
+; Checks deferred calls through captured option and result payloads with direct and shadowed names.
+(fn captured-results [] (array/T Case) (array/init 288 captured-result))
+
+(struct/private Forward [(invoke text/T) (relay text/T) (call text/T)])
+
+(fn/private forwarding [(data bool/T) (relay bool/T) (copies bool/T)] Forward
+  (if copies
+    (if data
+      (new Forward "(let/* [(run f) (a x) (b y)] (apply run a b))"
+        "(let saved f (forward :y y :f saved :x x))" "(let saved f (relay saved x y))")
+      (new Forward "(let run f (apply run))" "(let saved f (forward saved))" "(let saved f (relay saved))"))
+    (if data
+      (new Forward "(apply f x y)" "(forward :x x :y y :f f)"
+        (if relay "(relay :y y :f f :x x)" "(forward f x y)"))
+      (new Forward "(apply f)" "(forward f)" (if relay "(relay f)" "(forward f)")))))
+
+(fn/private deferred-helper [(i i32/T)] Case
+  (let/* [
+    ; Four batches vary the argument list and the relay, then two repeat the relay through copies.
+    (copies (>= i 1152))
+    (index (if copies (- i 1152) i))
+    (group (i32// index (if copies 12 18)))
+    (data (bit group (if copies 4 5)))
+    (relay (or copies (bit group 4)))
+    (native (bit group 3))
+    (error (bit group 2))
+    (setup (bit group 1))
+    (host (bit group 0))
+    (mode (if copies (variant Choice Conditional) (choice (i32/% (i32// index 6) 3) host)))
+    (count (i32/% (i32// index (if copies 4 2)) 3))
+    (copied (and copies (bit index 1)))
+    (named (bit index 0))
+    (types (if data "i32/T i32/T i32/T" "i32/T"))
+    (params (if data "(x i32/T) (y i32/T)" ""))
+    (kind (if native "FnRef" "->"))
+    (inputs (text/format "[(f (" kind " " types "))" (if data " " "") params "]"))
+    (forward (forwarding data relay copies))
+    (active (if error "Err" "Ok"))
+    (inactive (if error "Ok" "Err"))
+    (body (text/format "(match task ((" active " f) " (get forward call) ") ((" inactive " _) 5))"))
+    (capture (if copied (text/format "(let saved task (let task saved " body "))") body))
+    (closure (text/format "(lambda [" (if data "x y" "") "] " capture ")"))
+    (yes (text/format "(variant _ " active " " (callback native host) ")"))
+    (no (text/format "(variant _ " inactive " " (callback native true) ")"))
+    (pair (lambda [(ok text/T) (err text/T)]
+      (text/format "(result/T (" kind " " types ok ") (" kind " " types err "))")))
+    (task (if named (pair " :effects [(row E)]" " :effects [(row F)]") (pair "" "")))
+    (effects (if setup "tick" ""))
+    (source (text/format "(import std/result)\n"
+      "(import/fn read \"env\" \"read\" [" (if data "i32/T i32/T" "") "] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [" params "] i32/T " (if data "(- x y)" "3") ")\n"
+      "(fn forward " inputs " i32/T " (get forward invoke) ")"
+      (if relay (text/format "\n(fn relay " inputs " i32/T " (get forward relay) ")") "") "\n"
+      "(fn save [(task " task ")]\n"
+      "  (-> " types ") :effects [" effects "] " (if setup (text/format "(do (tick) " closure ")") closure) ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [tick] (let run (save " (argument mode yes no) ") " (calls count data) "))"))
+    (type (text/format "(-> " (pair " :effects [(row 0 Ok)]" " :effects [(row 0 Err)]")
+      " (-> " types " :effects [(row 0 " active ")]) :effects [" effects "])"))
+    (queries (array/literal _ (array/literal _ (if relay "7 5" "6 5") type)
+      (array/literal _ (if relay "9 42" "8 42") type)))]
+    (closure-case source queries mode host setup count (or named copied))))
+
+; Tracks each callback case through direct and relayed helpers with optional integer arguments.
+(fn deferred-helpers [] (array/T Case) (array/init 1536 deferred-helper))

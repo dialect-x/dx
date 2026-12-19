@@ -343,7 +343,7 @@ It also generates 160 distinct `matchedInputs` programs that select callbacks fr
 The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forwardedErrors`, `libraryMappers`, `savedMappers` and `savedPropagation`.
 Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
 An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
-The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums` and `enumParameters`.
+The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
 The verifier checks that every dX selector emits distinct source texts before it asks the compiler to check any program.
 Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
@@ -676,12 +676,16 @@ The second helper uses labeled arguments in a different source order for the two
 In 192 pairs a runtime flag chooses the case and local copies carry the callback through the closure and both helpers.
 Half of these pairs also copy the captured result before matching it and must emit the same bytes as their direct counterparts.
 Compare setup calls with zero, one and two invocations and use subtraction to expose swapped arguments.
+In 96 pairs input zero selects the active host callback and input one selects the fallback.
+The 64 pairs that invoke this closure use input zero as the witness.
+Replay removes the root’s tick bound and preserves the helper’s declaration.
 The mutation hides the forwarded target so a pure caller can reach the host.
 
 Run `node verify/effect.mjs --model capturedResults --mutate` for 288 programs and 576 executions.
 Compare closures that match a captured result or option containing a closure or native function reference.
 Check direct and saved closures with an alias shadowing the subject in the successful arm.
 Vary the selected case and invoke the returned closure zero, one or two times.
+Of the 48 programs with a host callback on the false branch alone, 32 invoke it at least once.
 Setup must run once when present and the mutation must expose a forbidden call through the selected payload.
 
 Run `node verify/effect.mjs --model capturedEnums --mutate` for 512 programs and 1,024 executions.

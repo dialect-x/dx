@@ -84,3 +84,80 @@
             ((:array {calls no ticks a result 0} {calls yes ticks b result 0})
               (and (= no (if right 1 0)) (= yes (if left 1 0)) (= a setup) (= b setup)))
             (_ false))))))))
+
+(fn/private reverses [(source text/T)] bool/T
+  (if (text/contains source "(fn forward ")
+    (if (text/contains source "(match task ((Ok f)")
+      (text/contains source "(save (if flag (variant _ Err ")
+      (text/contains source "(save (if flag (variant _ Ok "))
+    (or (text/contains source "(save (if flag (variant _ None)")
+      (text/contains source "(save (if flag (variant _ Err 5)"))))
+
+(fn/private opposite [(item sample/Case)] bool/T
+  (let/* [
+    (code (get item text))
+    (count (if (text/ends-with code " 0))") 0 (if (text/contains code "(+ (run") 2 1)))
+    (setup (if (text/contains code "(do (tick)") 1 0))]
+    (match item
+      ({input 0 runs (:array {input 0 calls calls ticks a result x} {input 1 calls 0 ticks b result y})}
+        (and (= a setup) (= b setup) (= calls count) (= x (* 7 count)) (= y (* 5 count))))
+      (_ false))))
+
+(fn/private closures [(cases (array/T sample/Case)) (count i32/T) (denied i32/T) (reversed i32/T)] bool/T
+  (let root "(fn root [(flag bool/T)] i32/T"
+    (and
+      (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+      (= (array/length (array/filter cases (lambda [item] (= (get item input) 0)))) reversed)
+      (array/all cases (lambda [item]
+        (and
+          (text/= (text/replace (get item replay) root (text/format root " :effects [tick]")) (get item text))
+          (if (reverses (get item text)) (opposite item) (= (get item input) 1))
+          (if (get item expected)
+            (> (get (array/get (get item runs) (get item input)) calls) 0)
+            (array/all (get item runs) (lambda [run] (= (get run calls) 0))))))))))
+
+(test "a captured result or option can reach the host only on the false branch"
+  (closures (sample/captured-results) 288 96 48))
+
+(test "a forwarded error or success keeps the selected callback through repeated calls"
+  (closures (sample/deferred-helpers) 1536 512 192))
+
+(test "only the root loses its tick bound when replaying paired helper declarations"
+  (let cases (sample/deferred-helpers)
+    (iter/all (iter/range 0 768) (lambda [i]
+      (let/* [
+        (plain (array/get cases (* i 2)))
+        (named (array/get cases (+ (* i 2) 1)))
+        (code (get named replay))
+        (copied (text/contains code "(let saved task (let task saved"))
+        (setup (text/contains code "(do (tick)"))
+        (relay (text/contains code "(fn relay "))]
+        (and
+          (if copied (get plain sameAsPrevious) (! (get plain sameAsPrevious)))
+          (get named sameAsPrevious)
+          (text/= (get plain replay)
+            (text/replace (text/replace code " :effects [(row E)]" "") " :effects [(row F)]" ""))
+          (if setup (text/contains code ":effects [tick] (do (tick)") (! (text/contains code ":effects [tick]")))
+          (match (get named queries)
+            ((:array (:array declaration a) (:array call b))
+              (and (text/= declaration (if relay "7 5" "6 5"))
+                (text/= call (if relay "9 42" "8 42"))
+                (text/= a b)))
+            (_ false))))))))
+
+(test "deferred helpers preserve both argument slots through reordered labels and copies"
+  (let data (array/filter (sample/deferred-helpers) (lambda [item]
+    (text/contains (get item text) "(fn local [(x i32/T) (y i32/T)]")))
+    (and (= (array/length data) 768)
+      (array/all data (lambda [item]
+        (let code (get item text)
+          (and
+            (or (text/ends-with code " 0))") (text/contains code "(run 8 5)"))
+            (if (text/contains code "(let saved f ")
+              (and (text/contains code "(forward :y y :f saved :x x)")
+                (text/contains code "(relay saved x y)") (text/contains code "(a x) (b y)] (apply run a b)"))
+              (and (text/contains code "(apply f x y)")
+                (if (text/contains code "(fn relay ")
+                  (and (text/contains code "(forward :x x :y y :f f)") (text/contains code "(relay :y y :f f :x x)"))
+                  (text/contains code "(forward f x y)")))))))))))

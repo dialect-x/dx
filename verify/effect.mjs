@@ -3782,6 +3782,8 @@ const matchedInputs = new Delivery('matched-inputs', 'verify/callback-result.dx'
 const enumResults = new Delivery('enum-results', 'verify/enum-callback.dx')
 const capturedEnums = new Delivery('captured-enums', 'verify/enum-callback.dx')
 const enumParameters = new Delivery('enum-parameters', 'verify/enum-callback.dx')
+const deferredHelpers = new Delivery('deferred-helpers', 'verify/enum-callback.dx')
+const capturedResults = new Delivery('captured-results', 'verify/enum-callback.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
@@ -5027,111 +5029,6 @@ function* caseMappers() {
         const via = style === 'twice' ? ['relay', 'wrap', name] : wrapped ? ['wrap', name] : [name]
         const path = setup !== 'none' ? ['root', 'read'] : expected ? ['root', ...via, 'read'] : null
         yield {text, replay: text.replace(' :effects []', ''), runs, expected, path, input: 1, queries}
-      }
-    }
-  }
-}
-
-// Vary both the callback representation and the data forwarded unchanged through a helper.
-function* deferredHelpers() {
-  for (const data of [false, true]) for (const relay of [false, true]) yield* forwardedPayloads(data, relay)
-  for (const data of [false, true]) yield* forwardedPayloads(data, true, true)
-}
-
-function* forwardedPayloads(data, relay, copies = false) {
-  const types = data ? 'i32/T i32/T i32/T' : 'i32/T'
-  const params = data ? '(x i32/T) (y i32/T)' : ''
-  const args = data ? ' x y' : ''
-  const run = data ? '(run 8 5)' : '(run)'
-  const invoke = copies
-    ? data ? '(let/* [(run f) (a x) (b y)] (apply run a b))' : '(let run f (apply run))'
-    : `(apply f${args})`
-  const call = copies ? `(let saved f (relay saved${args}))`
-    : relay && data ? '(relay :y y :f f :x x)' : `(${relay ? 'relay' : 'forward'} f${args})`
-  const forward = copies ? `(let saved f (forward ${data ? ':y y :f saved :x x' : 'saved'}))`
-    : `(forward ${data ? ':x x :y y :f f' : 'f'})`
-  for (const kind of ['->', 'FnRef']) for (const active of ['Ok', 'Err']) for (const setup of [false, true]) {
-    const inactive = active === 'Ok' ? 'Err' : 'Ok'
-    const callback = name => kind === '->' ? name : `(ref/func ${name})`
-    const pair = `(result/T (${kind} ${types} :effects [(row 0 Ok)]) (${kind} ${types} :effects [(row 0 Err)]))`
-    const inputs = `[(f (${kind} ${types}))${data ? ' ' + params : ''}]`
-    const helper = relay ? `\n(fn relay ${inputs} i32/T ${forward})` : ''
-    const type = `(-> ${pair} (-> ${types} :effects [(row 0 ${active})]) :effects [${setup ? 'tick' : ''}])`
-    const queries = [[relay ? '7 5' : '6 5', type], [relay ? '9 42' : '8 42', type]]
-    const match = `(match task ((${active} f) ${call}) ((${inactive} _) 5))`
-    const body = copied => {
-      const choice = copied ? `(let saved task (let task saved ${match}))` : match
-      const closure = `(lambda [${data ? 'x y' : ''}] ${choice})`
-      return setup ? `(do (tick) ${closure})` : closure
-    }
-    for (const name of ['local', 'read']) for (const mode of ['active', 'inactive', 'choice']) {
-      if (copies && mode !== 'choice') continue
-      const yes = `(variant _ ${active} ${callback(name)})`
-      const no = `(variant _ ${inactive} ${callback('read')})`
-      const arg = mode === 'active' ? yes : mode === 'inactive' ? no : `(if flag ${yes} ${no})`
-      for (const count of [0, 1, 2]) {
-        const use = ['0', run, `(+ ${run} ${run})`][count]
-        const program = (task, copied) => `(import std/result)
-(import/fn read "env" "read" [${data ? "i32/T i32/T" : ""}] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [${params}] i32/T ${data ? '(- x y)' : '3'})
-(fn forward ${inputs} i32/T ${invoke})${helper}
-(fn save [(task ${task})]
-  (-> ${types}) :effects [${setup ? 'tick' : ''}] ${body(copied)})
-(fn root [(flag bool/T)] i32/T (let run (save ${arg}) ${use}))`
-        const runs = [0, 1].map(input => {
-          const selected = mode === 'active' || (mode === 'choice' && input === 1)
-          const calls = selected && name === 'read' ? count : 0
-          return {input, calls, ticks: Number(setup), result: count * (selected ? 3 : 5) + 4 * calls}
-        })
-        for (const copied of copies ? [false, true] : [false]) for (const named of [false, true]) {
-          const callbackType = row => `(${kind} ${types}${named ? ` :effects [(row ${row})]` : ''})`
-          const replay = program(`(result/T ${callbackType('E')} ${callbackType('F')})`, copied)
-          const text = replay.replace('(fn root [(flag bool/T)] i32/T', '$& :effects [tick]')
-          yield {text, replay, queries, runs, input: 1, expected: runs.some(run => run.calls > 0), sameAsPrevious: named || copied}
-        }
-      }
-    }
-  }
-}
-
-// A deferred match keeps the selected payload bound until the closure is called.
-function* capturedResults() {
-  for (const wrapper of ['result', 'option']) yield* capturedCases(wrapper)
-}
-
-function* capturedCases(wrapper) {
-  const optional = wrapper === 'option'
-  const wrap = type => optional ? `(option/T ${type})` : `(result/T ${type} i32/T)`
-  const tag = optional ? 'Some' : 'Ok'
-  const fallback = optional ? '((None) 5)' : '((Err code) code)'
-  for (const kind of ['->', 'FnRef']) for (const setup of [false, true]) for (const saved of [false, true]) {
-    const marked = wrap(`(${kind} i32/T :effects [(row 0)])`)
-    const queries = [['5 5', `(-> ${marked} (-> i32/T :effects [(row 0)]) :effects [${setup ? 'tick' : ''}])`]]
-    const call = saved ? '(let task f (apply task))' : '(apply f)'
-    const task = `(lambda [] (match task ((${tag} f) ${call}) ${fallback}))`
-    const value = saved ? `(let kept ${task} kept)` : task
-    const body = setup ? `(do (tick) ${value})` : value
-    for (const name of ['local', 'read']) for (const mode of ['ok', 'err', 'choice']) {
-      const ok = `(variant _ ${tag} ${kind === '->' ? name : `(ref/func ${name})`})`
-      const err = optional ? '(variant _ None)' : '(variant _ Err 5)'
-      const arg = mode === 'ok' ? ok : mode === 'err' ? err : `(if flag ${ok} ${err})`
-      for (const count of [0, 1, 2]) {
-        const use = ['0', '(run)', '(+ (run) (run))'][count]
-        const text = `(import std/${wrapper})
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn save [(task ${wrap(`(${kind} i32/T)`)})] (-> i32/T) ${body})
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (let run (save ${arg}) ${use}))`
-        const runs = [0, 1].map(input => {
-          const success = mode === 'ok' || (mode === 'choice' && input === 1)
-          const calls = success && name === 'read' ? count : 0
-          return {input, calls, ticks: Number(setup), result: count * (success ? 3 : 5) + 4 * calls}
-        })
-        yield {text, replay: text.replace(' :effects [tick]', ''), queries, runs, input: 1,
-          expected: runs.some(run => run.calls > 0)}
       }
     }
   }
