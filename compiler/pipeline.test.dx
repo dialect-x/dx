@@ -1803,6 +1803,20 @@
             (_ false))))
       (_ false))))
 
+(test "nested scalar operands keep calls and division before the final zero test"
+  (let bytes (output (editor (text/format
+    "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+    "(fn zero [(x i32/T)] bool/T\n"
+    "  (= (- (i32// (mark 1) (mark x)) (+ (mark 2) (mark 3))) 0))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array zero))
+        (match (instructions bytes zero)
+          ((:array (I32Const 1) (Call _ 0) (LocalGet 0) (Call _ 0) (I32DivS)
+            (I32Const 2) (Call _ 0) (I32Const 3) (Call _ 0) (I32Add)
+            (I32Sub) (I32Eqz) (End)) true)
+          (_ false)))
+      (_ false))))
+
 (test "nested scalar imports call directly and only the final call transfers control"
   (let bytes (output (editor (text/format
     "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"

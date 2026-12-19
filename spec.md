@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations when emitting nested scalar expressions.
-Check operand order, traps, source locations and the cost of rebuilding the compiler.
+Check the callback laws of `std/result` against the actual generic definitions.
+Exercise both variants, callback arguments and the identity of a result returned by a callback.
 
 ## Bootstrap details
+
+The [scalar emitter](compiler/emit.dx) descends into the left operand while saving the right operand and the instruction to emit.
+A [compiler test](compiler/pipeline.test.dx) checks calls, a division that can trap and a final zero comparison in evaluation order.
 
 The [projection models](verify/projection.dx) check eager reads in both field initializers and delayed calls through immutable array slots.
 Each of the 64 inferred and explicitly granted pairs must emit identical Wasm.

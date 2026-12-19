@@ -2691,32 +2691,38 @@
       (do (mark state out form) (vector/push out code) (restore state))
       (vector/push out code))))
 
-(enum/private ScalarStep (Read body/Expr) (Write reader/Form i32/T))
+(enum/private ScalarStep
+  (Done)
+  (Right body/Expr reader/Form i32/T ScalarStep)
+  (Write reader/Form i32/T ScalarStep))
 
+; Schedule only the right operand and the operation while descending through left operands.
 ; The Wasm zero tests immediately precede their corresponding integer equality opcodes.
-(fn/private scalar-pair [(form reader/Form) (code i32/T) (left body/Expr) (right body/Expr)
-  (rest (list/T ScalarStep))] (list/T ScalarStep)
-  (let tail (match code
+(fn/private scalar-pair [(state State) (form reader/Form) (code i32/T) (left body/Expr) (right body/Expr)
+  (rest ScalarStep)] (result/T bool/T signature/Error)
+  (let next (match code
     ((:or 70 81) :when (match (get right op) ((:or (Int 0) (Int64 (i64/literal "0"))) true) (_ false))
-      (list/prepend (variant _ Write form (- code 1)) rest))
-    (_ (list/prepend (variant _ Read right) (list/prepend (variant _ Write form code) rest))))
-    (list/prepend (variant _ Read left) tail)))
+      (variant ScalarStep Write form (- code 1) rest))
+    (_ (variant _ Right right form code rest)))
+    (scalar-input state left next)))
+
+(fn/private scalar-input [(state State) (expr body/Expr) (next ScalarStep)] (result/T bool/T signature/Error)
+  (do
+    (match (get expr op)
+      ((Primitive name (:array left right))
+        (match (scalar-op/opcode name)
+          ((Some code) (return (scalar-pair state (get expr form) code left right next)))
+          (_ ())))
+      (_ ()))
+    (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state next))))
 
 ; Postorder traversal preserves eager evaluation and the source of each trapping instruction.
-(fn/private scalar-steps [(state State) (steps (list/T ScalarStep))] (result/T bool/T signature/Error)
+(fn/private scalar-steps [(state State) (steps ScalarStep)] (result/T bool/T signature/Error)
   (match steps
-    ((Empty) (variant _ Ok false))
-    ((Link (Write form code) rest)
-      (do (scalar-code state form code) (scalar-steps state rest)))
-    ((Link (Read expr) rest)
-      (do (match (get expr op)
-        ((Primitive name (:array left right))
-          (match (scalar-op/opcode name)
-            ((Some code)
-              (return (scalar-steps state (scalar-pair (get expr form) code left right rest))))
-            (_ ())))
-        (_ ()))
-        (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state rest))))))
+    ((Done) (variant _ Ok false))
+    ((Right expr form code rest) (scalar-input state expr (variant _ Write form code rest)))
+    ((Write form code rest)
+      (do (scalar-code state form code) (scalar-steps state rest)))))
 
 ; A repeated local lambda receives captures before its declared arguments.
 ; No environment or indirect call is needed for these immutable bindings.
@@ -3482,8 +3488,8 @@
         (let op (scalar-op/opcode name)
           (do (match op
             ((Some code) :when (= (array/length args) 2)
-              (return (scalar-steps state (scalar-pair (get expr form) code
-                (array/get args 0) (array/get args 1) (list/empty)))))
+              (return (scalar-pair state (get expr form) code
+                (array/get args 0) (array/get args 1) (variant _ Done))))
             (_ ()))
             (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (match op
