@@ -127,17 +127,10 @@
 (fn/private source-name [(name text/T)] bool/T
   (or (text/= name "dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
 
-; Resume in the host after the last published file so a failed read keeps its native diagnostic.
-(fn/private resume [(last text/T)] text/T
-  (do
-    (if (text/= last "") () (cli/eprintln (json/quote last)))
-    (cli/exit 3)
-    last))
-
 (fn/private visit [(mode text/T) (root text/T) (request selector/Request) (words (array/T text/T))
   (last text/T) (step directory/Step)] text/T
   (match step
-    ((Err _) (resume last))
+    ((Err _) (repository/resume last))
     ((Ok {:name}) :when (bool/! (included name (get request file))) last)
     ((Ok {:path :name})
       (let label (if (text/= root ".") path (path/join root path))
@@ -146,7 +139,7 @@
           ((Select query) :when (source-name name)
             (match (cli/read-file-text path :follow false)
               ((Err (InvalidUtf8 _)) (do (fail "The encoded data was not valid for encoding utf-8") last))
-              ((Err _) (resume last))
+              ((Err _) (repository/resume last))
               ((Ok source) :when (array/any words (lambda [word] (bool/! (text/contains source word))))
                 (match (reader/try-validate source)
                   ((Err error) (do (fail (reader/format-error label source error)) last))

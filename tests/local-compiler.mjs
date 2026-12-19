@@ -490,7 +490,7 @@ exec "$ENGINE" "$@"`)
   assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
     ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
-    ['search', 'main', '.']]) {
+    ['search', 'main', 'app.dx', 'app.dx']]) {
     writeFileSync(launches, '')
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
@@ -639,6 +639,10 @@ exec "$ENGINE" "$@"`)
     rejectedQueries.forEach((query, i) => compare(query, rejectedReplies[i]))
     const warm = run()
     assert.equal(search(), match)
+    for (const paths of [[], ['.']]) {
+      assert.equal(execFileSync(dx, ['search', '-l', 'fn app', ...paths],
+        {cwd: directory, env, encoding: 'utf8'}), 'example.dx\n')
+    }
     checkListing()
     assert.equal(execFileSync(dx, ['select', '--forms', '(form fn app)', directory],
       {cwd: app, env, encoding: 'utf8'}), input + '\n')

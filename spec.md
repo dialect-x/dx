@@ -178,7 +178,10 @@ A sparse table can display fewer entries than fit and still reports the exact om
 The [search command](tools/search.dx) reads one regular file or stdin directly without a directory grant.
 It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.
 Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
-The [host module](tools/search.mjs) uses the same SIMD scanner and case folding for directories, multiple paths, explicit compilers and profiled searches.
+The same command walks a requested directory or the current tree followed by `.claude/skills` for a default repository search.
+Each search prepares one pattern and reads successive regular files into the same linear memory.
+After a failed read, the [host](tools/repository.dx) resumes after the last printed file to keep the native diagnostic.
+The [host module](tools/search.mjs) shares the SIMD scanner and case folding for multiple paths, explicit compilers and profiled searches.
 
 The [launcher](dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](tools/type.mjs).
 The [request validator](compiler/session-request.dx) rejects invalid queries before reading piped source.
@@ -198,9 +201,8 @@ A nested value uses one display slot and an absent nullable value stays `null`.
 
 ## Next small milestone
 
-Run directory and default repository searches through the dX search command.
-Preserve match order, exclusions, error locations and early pipe closure.
-Compare checkout and packaged startup, memory use and output with the shared host path.
+Reduce the work needed to list source dependencies.
+Keep the complete document available to editing tools and compare import reports and diagnostics across the two reader paths.
 
 ## Bootstrap details
 

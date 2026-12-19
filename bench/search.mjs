@@ -45,9 +45,9 @@ function stages(args, expected) {
   const samples = {launcher: [], serial: []}
   for (let i = 0; i < 6; i++) {
     for (const key of i % 2 ? ['serial', 'launcher'] : ['launcher', 'serial']) {
-      const command = key === 'launcher' ? ['./dx', 'search'] : [process.execPath, 'tools/search.mjs']
+      const [command, ...prefix] = key === 'launcher' ? ['./dx', 'search'] : [process.execPath, 'tools/search.mjs', '']
       const start = performance.now()
-      const run = spawnSync(command[0], [command[1], ...flags, ...args], {
+      const run = spawnSync(command, [...prefix, ...flags, ...args], {
         cwd, maxBuffer, encoding: 'utf8', env: {...process.env, DX_SEARCH_PROFILE: '1'},
       })
       const total = performance.now() - start

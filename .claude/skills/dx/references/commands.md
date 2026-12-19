@@ -2910,17 +2910,20 @@ This mode replaces each maximal subpart of malformed UTF-8 with U+FFFD and leave
 Literal search compares the original bytes, so searching for U+FFFD without `-i` finds only the encoded character.
 Exit codes are 0 for matches, 1 for none and 2 for errors.
 
-With no paths the command searches the current directory and its `.claude/skills` if present.
+With no paths the command searches the current directory and then its `.claude/skills` if present.
+Pass `.` explicitly to search just the visible tree.
 Search and the file finder share `tools/repository.dx`.
 The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules` and symlinks.
 Explicit files bypass traversal filters.
 The command reads one file at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 
-An installation can search one regular file or stdin directly in dX.
-The launcher supplies only the requested stream.
+An installation can search a regular file, stdin, one directory or the default repository directly in dX.
+The launcher supplies just the requested stream or grants the requested directory.
+A default search can reach the skills tree through the same grant.
+A later read error leaves matches from earlier files on stdout.
 Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
-The host supplies directory listings and runs the same matcher for multiple paths and explicit compilers.
+The host runs the same matcher for multiple paths and explicit compilers.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
 The host supplies search input separately, including stdin for `-`.

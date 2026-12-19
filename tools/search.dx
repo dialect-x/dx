@@ -3,6 +3,7 @@
 (import std/cli)
 (import std/directory)
 (import std/iter)
+(import std/path)
 (import std/result)
 (import std/text)
 (import std/u16-array :as units)
@@ -249,20 +250,20 @@
     (and (> end 0) (or (<= extra 0) (!= (memory/grow cli/scratch extra) -1)))))
 
 ; Read directly into the next free range with an iovec and count in the first twelve bytes.
-(fn/private input-end [(label text/T) (at i32/T)] i32/T
+(fn/private input-end [(fd i32/T) (at i32/T)] (result/T i32/T cli/ByteReadError)
   (let/* [
     (room (- 2147483647 at))
     (size (if (< room 65536) room 65536))]
     (if (or (= size 0) (bool/! (reserve (+ at size))))
-      (do (cli/eprintln (text/format "Search input too large: " label)) (cli/exit 2) 0)
+      (variant _ Err (variant _ InputLimit))
       (do
         (memory/store-i32 cli/scratch 0 at)
         (memory/store-i32 cli/scratch 4 size)
-        (if (!= (cli/fd-read 0 0 1 8) 0)
-          (do (cli/eprintln (text/format "Cannot read " label)) (cli/exit 2) 0)
-          (let n (memory/load-i32 cli/scratch 8)
-            (if (i32/greater-unsigned n size) (trap)
-              (if (= n 0) at (input-end label (+ at n))))))))))
+        (let error (cli/fd-read fd 0 1 8)
+          (if (!= error 0) (variant _ Err (variant _ Io error))
+            (let n (memory/load-i32 cli/scratch 8)
+              (if (i32/greater-unsigned n size) (trap)
+                (if (= n 0) (variant _ Ok at) (input-end fd (+ at n)))))))))))
 
 ; Reject binary input even when a matching line precedes the first NUL.
 (fn/private binary [(at i32/T) (end i32/T)] bool/T
@@ -317,24 +318,75 @@
             (write-rows out start end)
             (write out (bytes "\n"))))))))
 
-(fn/private stream [(flags text/T) (term text/T) (label text/T)] unit/T
+(fn/private scan-input [(p Pattern) (list bool/T) (fold bool/T) (label text/T) (end i32/T)] bool/T
+  (let start (get p start)
+    (and (bool/! (binary start end))
+      (let width (if list 0 (prefix label end))
+        (!= 0 (run p (- end start) list width (writer label list) (if fold folded-lines lines)))))))
+
+; Read directly into the same matcher buffer as stdin.
+; Open with FD_READ only and leave the final symlink lookup flag clear.
+(fn/private read-path [(path text/T) (start i32/T)] (result/T i32/T cli/ByteReadError)
+  (let/* [
+    (name (bytes path))
+    (size (byte-array/length name))]
+    (if (> size (- start 16)) (variant _ Err (variant _ InputLimit))
+      (do
+        (copy name 16 0)
+        (let error (cli/path-open 3 0 16 size 0 (i64/from-i32 2) (i64/from-i32 0) 0 8)
+          (if (!= error 0) (variant _ Err (variant _ Io error))
+            (let/* [
+              (fd (memory/load-i32 cli/scratch 8))
+              (result (input-end fd start))
+              (closed (cli/fd-close fd))]
+              (if (= closed 0) result (variant _ Err (variant _ Io closed))))))))))
+
+(fn/private visit-file [(p Pattern) (list bool/T) (fold bool/T) (root text/T)
+  (last text/T) (step directory/Step)] text/T
+  (match step
+    ((Err _) (repository/resume last))
+    ((Ok {:path})
+      (let label (if (text/= root ".") path (path/join root path))
+        ; The host treats a bare dash as stdin even when it comes from a directory.
+        (if (text/= label "-") (repository/resume last)
+          (match (read-path path (get p start))
+            ((Err _) (repository/resume last))
+            ((Ok end) (if (scan-input p list fold label end) path last))))))))
+
+(fn/private tree [(p Pattern) (list bool/T) (fold bool/T) (label text/T) (skills bool/T)] bool/T
+  (let/* [
+    (root (path/normalize label))
+    (entries (repository/files "." cli/read-directory))
+    (all (if skills (iter/chain entries (repository/files ".claude/skills" cli/read-directory)) entries))
+    (last (iter/fold all "" (lambda [last step] (visit-file p list fold root last step))))]
+    (bool/! (text/= last ""))))
+
+(fn/private search [(flags text/T) (term text/T) (label text/T) (count i32/T)] unit/T
   (let/* [
     (start (* 65536 (memory/size cli/scratch)))
-    (end (input-end label start))]
-    (if (binary start end) (cli/exit 1)
-      (let/* [
-        (fold (text/contains flags "i"))
-        (list (text/contains flags "l"))
-        (word (if fold (unicode/fold-case term)
-          (let raw (bytes term)
-            (do (copy raw 0 0) (unpack 0 (units/repeat 0 (byte-array/length raw)) false 0)))))
-        (p (prepared start word))
-        (width (if list 0 (prefix label end)))
-        (count (run p (- end start) list width (writer label list) (if fold folded-lines lines)))]
-        (if (= count 0) (cli/exit 1) ())))))
+    (fold (text/contains flags "i"))
+    (list (text/contains flags "l"))
+    (word (if fold (unicode/fold-case term)
+      (let raw (bytes term)
+        (do (copy raw 0 0) (unpack 0 (units/repeat 0 (byte-array/length raw)) false 0)))))
+    (p (prepared start word))
+    (found (if (= count 3)
+      (match (input-end 0 start)
+        ((Ok end) (scan-input p list fold label end))
+        ((Err cause)
+          (do
+            (cli/eprintln (text/format (match cause
+              ((InputLimit) "Search input too large: ")
+              ((Io _) "Cannot read ")) label))
+            (cli/exit 2)
+            false)))
+      (tree p list fold label (= count 5))))]
+    (if found () (cli/exit 1))))
 
-; Searches one input stream after the launcher has resolved its flags and label.
+; Searches one input stream or directory after the launcher has resolved its flags and label.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array flags term label) :when (bool/! (text/= term "")) (stream flags term label))
+    ((:as (:or (:array flags term label) (:array flags term label "directory")
+      (:array flags term label "directory" "skills")) args) :when (bool/! (text/= term ""))
+      (search flags term label (array/length args)))
     (_ (cli/exit 2))))

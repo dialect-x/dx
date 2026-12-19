@@ -1,5 +1,7 @@
+(import std/cli)
 (import std/directory)
 (import std/iter)
+(import std/json)
 (import std/text)
 
 (fn/private visible [(item directory/Visit)] bool/T
@@ -24,3 +26,11 @@
               (and (visible item)
                 (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
             (_ false))))))))
+
+; Asks the launcher to resume a directory listing in the host.
+; Status 3 carries the last published relative path as a JSON string on stderr when present.
+(fn resume [(last text/T)] text/T
+  (do
+    (if (text/= last "") () (cli/eprintln (json/quote last)))
+    (cli/exit 3)
+    last))

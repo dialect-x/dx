@@ -1424,7 +1424,7 @@ async function checkSourcePreviews() {
   assert.equal(invoke(list, auto), rows)
   assert.equal(invoke(['select', '--forms', '(text "🙂 (file demo)")', '-'], {...auto, input: row}),
     '"🙂 (file demo)"\n')
-  for (const [args, expected] of [[list, 0], [['search', '42', name], 0],
+  for (const [args, expected] of [[list, 0], [['search', '42', name], 0], [['search', '42', '.'], 0],
     [['select', '--source', '(replace (atom 42) 43)', name], 1]]) {
     const child = spawn(dx, args, {cwd: app, env: {...env, DX_COMPILER: ''}})
     child.stdout.destroy()
@@ -1477,6 +1477,47 @@ function checkDirectoryListings() {
   }
 }
 
+// The implicit skill files come after the ordinary tree and an explicit dot skips them.
+function checkDirectorySearch() {
+  const auto = {selected: ''}
+  const skill = '.claude/skills/note'
+  const names = ['lookup/a/🙂', 'lookup/a/\ue000', 'lookup/a.txt']
+  mkdirSync(join(app, 'lookup'))
+  mkdirSync(join(app, '.claude'))
+  try {
+    for (const name of ['lookup/a', 'lookup/_build', 'lookup/node_modules', '.claude/skills']) mkdirSync(join(app, name))
+    for (const name of [...names, skill, 'lookup/.hidden', 'lookup/node_modules/a', 'lookup/_build/a']) {
+      write(name, 'other\r\nStraße')
+    }
+    symlinkSync('a.txt', join(app, 'lookup/link'))
+    write('lookup/binary', 'Straße\n\0')
+    const query = ['search', '-i', '-l', 'STRASSE']
+    const visible = names.join('\n') + '\n'
+    assert.equal(invoke(query, auto), visible + skill + '\n')
+    assert.equal(invoke([...query, '.'], auto), visible)
+    assert.equal(invoke(['search', '-i', 'STRASSE', './lookup//.'], auto),
+      names.map(name => name + ':2:Straße\n').join(''))
+    assert.equal(invoke(['search', 'absent'], {...auto, status: 1}), '')
+  } finally {
+    for (const name of ['lookup', '.claude']) rmSync(join(app, name), {recursive: true, force: true})
+  }
+}
+
+// A root entry named "-" has always selected stdin after path normalization.
+function checkSearchResume() {
+  const first = '!earlier'
+  write(first, 'match earlier')
+  write('-', 'match in a file')
+  try {
+    const listing = ['search', 'match']
+    const expected = first + ':1:match earlier\n'
+    assert.equal(invoke(listing, {selected: '', input: 'absent'}), expected)
+    assert.equal(invoke(listing, {selected: '', input: 'match stdin'}), expected + '-:1:match stdin\n')
+  } finally {
+    for (const name of [first, '-']) rmSync(join(app, name))
+  }
+}
+
 // An invalid directory entry requires the host reader after a nested file has already printed.
 function checkDirectoryResume() {
   if (process.platform !== 'linux') return
@@ -1502,6 +1543,13 @@ function checkDirectoryResume() {
     assert.equal(nested.status, 2)
     assert.equal(nested.stdout, '(f earlier)\n(f last)\n')
     assert.equal(nested.stderr, live.stderr)
+    const search = (...args) => spawnSync(dx, ['search', ...args, '(f ', 'resume'],
+      {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+    const resumed = search()
+    const original = search('--compiler', compiler)
+    assert.equal(resumed.status, 2)
+    assert.equal(resumed.stdout, original.stdout)
+    assert.equal(resumed.stderr, original.stderr)
   } finally {
     rmSync(bad, {force: true})
     rmSync(tree, {recursive: true, force: true})
@@ -1549,7 +1597,9 @@ async function checkLauncher() {
   }
   await checkSourcePreviews()
   checkDirectoryListings()
+  checkDirectorySearch()
   symlinkSync(process.execPath, join(bin, 'node'))
+  checkSearchResume()
   checkDirectoryResume()
   if (focus === '--previews') {
     await checkPreviews()

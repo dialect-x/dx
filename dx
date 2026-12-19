@@ -377,6 +377,10 @@ prepare_stream_tool() {
   node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 &&
     cached_inputs 2>/dev/null
 }
+# Exclude ambiguous preopen arguments, parent components and links at the root.
+stream_directory() {
+  [[ $1 != - && $1 != *::* && /$1/ != */../* && -d $1 && ! -L $1 && -r $1 && -x $1 ]]
+}
 # Grant only a requested directory and keep single streams on stdin.
 stream_tool() {
   local tool=$1 input=$2 status=0 work= run_module message
@@ -426,13 +430,25 @@ if [[ $mode == search ]]; then
       esac
       shift
     done
-    if [[ $# == 2 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* &&
-          ( ( $2 == - && ! -d /dev/stdin ) || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && search_arguments "$1" "$2"; then
+    [[ ( $# == 1 || $# == 2 ) && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] &&
+      search_arguments "$1" "${2-}" || return 0
+    if [[ $# == 1 ]]; then
+      # The implicit skills tree must stay inside the same directory grant.
+      stream_directory . && [[ ! -L .claude && ! -L .claude/skills ]] || return 0
+      if [[ ! -e .claude/skills ]]; then
+        stream_tool search . "$fold$list" "$1" . directory
+      elif stream_directory .claude/skills; then
+        stream_tool search . "$fold$list" "$1" . directory skills
+      fi
+    elif [[ ( $2 == - && ! -d /dev/stdin ) || ( $2 != - && -f $2 && ! -L $2 && -r $2 ) ]]; then
       stream_tool search "$2" "$fold$list" "$1" "$2"
+    elif stream_directory "$2"; then
+      stream_tool search "$2" "$fold$list" "$1" "$2" directory
     fi
   }
+  after=
   if [[ $1 != --compiler && ${DX_SEARCH_PROFILE-} != 1 ]]; then search_stream "$@"; fi
-  exec node "$repo/tools/search.mjs" "$@"
+  exec node "$repo/tools/search.mjs" "$after" "$@"
 fi
 if [[ $mode == select ]]; then
   after= source=
@@ -443,8 +459,7 @@ if [[ $mode == select ]]; then
   fi
   if [[ $source == - || ( $source != *.json && -f $source && ! -L $source && -r $source ) ]]; then
     stream_tool select "$source" "$view" "$query" "$source"
-  elif [[ -n $source && $view != source && $source != *::* && /$source/ != */../* &&
-          -d $source && ! -L $source && -r $source && -x $source ]]; then
+  elif [[ -n $source && $view != source ]] && stream_directory "$source"; then
     # Avoid a second startup for common directory patches and JSON views.
     case $query in
       '(replace '*|'(remove '*|'(patch '*|'(inside (file "'*'.json")'*) ;;

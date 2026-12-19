@@ -6,9 +6,10 @@ import {takeCompiler, toolModule} from './standalone.mjs'
 
 /**
  * Finds a literal term across repository files.
+ * @param resume Supplies the sorted walker and the last relative path printed by the command.
  * @returns The number of matching lines or paths with `-l`.
  */
-export function search(args, print) {
+export function search(args, print, resume) {
   const compiler = takeCompiler(args) ?? localCompiler()
   let list = false, fold = false
   while (['-l', '-i', '--ignore-case'].includes(args[0])) {
@@ -19,7 +20,8 @@ export function search(args, print) {
   const [term, ...paths] = args
   if (!term || /[\r\n]/.test(term)) throw new Error('Usage: dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]')
   if (fold && !term.isWellFormed()) throw new Error('Unpaired UTF-16 surrogate in search term')
-  if (!paths.length) {
+  const implicit = !paths.length
+  if (implicit) {
     paths.push('.')
     if (existsSync('.claude/skills')) paths.push('.claude/skills')
   }
@@ -86,7 +88,13 @@ export function search(args, print) {
     count += scanLines(pattern, bytes.length, list, width)
   }
   for (root of paths) {
-    if (root !== '-' && lstatSync(root).isDirectory()) api.walk(toPath(root))
+    if (resume) {
+      const skills = implicit && resume.path.startsWith('.claude/skills/')
+      if (skills && root === '.') continue
+      const last = skills ? resume.path.slice('.claude/skills/'.length) : resume.path
+      for (const path of resume.files([root], undefined, true, last.split('/'))) scan(path)
+      resume = undefined
+    } else if (root !== '-' && lstatSync(root).isDirectory()) api.walk(toPath(root))
     else scan(root)
   }
   if (profile) console.error(JSON.stringify({
@@ -98,7 +106,9 @@ export function search(args, print) {
 
 if (import.meta.main) {
   try {
-    if (!search(process.argv.slice(2))) process.exitCode = 1
+    const [progress, ...args] = process.argv.slice(2)
+    const resume = progress && {path: JSON.parse(progress), files: (await import('./select.mjs')).files}
+    if (!search(args, undefined, resume) && !resume) process.exitCode = 1
   } catch (error) {
     console.error(error.message)
     process.exitCode = error.exitCode ?? 2
