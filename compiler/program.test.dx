@@ -1277,6 +1277,31 @@
           (_ false)))))]
     (and (verify true) (verify false))))
 
+(test "helper checks distinguish callback parameters from callback results"
+  (let code (text/format
+    "(import std/option) (type/alias Task (-> i32/T)) "
+    "(fn value [] i32/T 7) (fn give [(n i32/T)] Task value) "
+    "(fn get-task [] Task (give 1)) "
+    "(fn last [(x i32/T) (y i32/T) (f Task)] i32/T (+ x (+ y (f)))) "
+    "(fn invoke [] i32/T (last 1 2 value)) "
+    "(fn skip [(t (option/T (Nullable Task)) :optional)] i32/T 0) "
+    "(fn optional [] i32/T (skip)) "
+    "(fn array-of [(t (immutable-array/T Task))] i32/T 0) "
+    "(fn packed [] i32/T (array-of (immutable-array/literal Task value))) ")
+    (match (check code "")
+      ((Ok (:array _ _ {signature {helpers false}} _ {signature {helpers true}} _
+        {signature {helpers true}} _ {signature {helpers true}})) true)
+      (_ false))))
+
+(test "a later callback call still needs its own effect proof"
+  (let code (text/format
+    "(fn invoke [(n i32/T) (f (-> i32/T))] i32/T (+ n (f))) "
+    "(fn local [] i32/T 0) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn root [] i32/T :effects [] (do (invoke 0 local) (invoke 1 read)))")
+    (match (check code "")
+      ((Err {message "cannot verify :effects []: root -> invoke -> read -> env.read"}) true)
+      (_ false))))
+
 (test "recording an imported callee preserves every call site"
   (let/* [
     (prefix "(import dep :as d) (fn f [] i32/T (")

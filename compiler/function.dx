@@ -195,13 +195,16 @@
         (_ false)))
     (_ false)))
 
+; The last component of an arrow is its result, even when it returns a callback.
+(fn/private callback-parameter [(args (array/T signature/Type)) (slot i32/T)] bool/T
+  (and (< slot (- (array/length args) 1))
+    (let arg (array/get args slot)
+      (or (closure-input arg) (array-input arg) (callback-parameter args (+ slot 1))))))
+
 ; Flags possible helper calls without expanding aggregate types during body checking.
 (fn helper-candidate [(type signature/Type)] bool/T
   (match type
-    ({head (Builtin) name "->" :args}
-      (match (array/find-index args (lambda [arg] (or (closure-input arg) (array-input arg))))
-        ((Some slot) (< slot (- (array/length args) 1)))
-        (_ false)))
+    ({head (Builtin) name "->" :args} (callback-parameter args 0))
     (_ false)))
 
 ; Checks a candidate against the data visible where the helper is used.

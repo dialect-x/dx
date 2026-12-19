@@ -30,10 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Inspect only input slots when finding a helper’s callback parameters.
-Keep the effect checker sensitive to aliases and optional, nullable or array inputs.
+Recover growable vectors whose backing array holds private records.
+Check directory pages with complete, incomplete and malformed entries.
 
 ## Bootstrap details
+
+The [function checker](compiler/function.dx) examines only the input types of an arrow when looking for callback helpers.
+[Program tests](compiler/program.test.dx) distinguish callable results from optional callbacks and arrays of callbacks.
+A later call must still satisfy its own effect bound.
 
 The [documentation index](docs/index.md) links to short language and compiler guides.
 The [glossary](docs/glossary.md) connects terms to examples and implementation files.
