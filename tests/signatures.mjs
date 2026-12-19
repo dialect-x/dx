@@ -2291,9 +2291,17 @@ function checkJumpTables() {
     results: indices.map(i => i >= 0 && i <= 256 && i % 2 === 0 ? 42 : 15),
   })
   const directWat = listing(direct)
-  assert.match(directWat, /i32\.const 0\s+local\.get 0\s+br_table\b/)
+  assert.match(directWat, /local\.get 0\s+br_table\b/)
+  assert.doesNotMatch(directWat, /i32\.const 0\b|\bblock \(result|\bdrop\b/)
   assert.equal(directWat.match(/\bblock\b/g)?.length, 2)
   assert.doesNotMatch(directWat, /\bi32\.eq\b|\bif\b/)
+  // Exit tables targeting live i32 blocks still pass a zero below the selector.
+  const valued = compareEmission(`
+(fn f [(n i32/T)] i32/T
+  (block :outer i32/T
+    (+ 42 (block :inner i32/T
+      (match n (0 (leave :inner 0)) (_ (leave :outer 0)))))))`, [[0], [1], [-1]], {results: [42, 0, 0]})
+  assert.match(listing(valued), /i32\.const 0\s+local\.get 0\s+br_table\b/)
   compareEmission(`
 (fn f [(n i32/T)] i32/T
   (block :out i32/T

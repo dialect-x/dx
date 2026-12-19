@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
 
 /** Checks ordered catches, payload binding and the identity of rethrown exceptions. */
 export function checkExceptions(compile) {
   checkHandlerPatterns(compile)
+  checkForwardedCatches(compile)
   for (const expr of [
     '(try 0)',
     '(try 0 (catch/all 1) (catch stop [] 2))',
@@ -189,6 +191,76 @@ ${tags.map(tag => `(tag ${tag} [])`).join('\n')}
   assert.equal(local['leave-arm'](), 42)
   assert.equal(local['exit-loop'](), 42)
   assert.equal(local['from-body'](), 42)
+}
+
+function checkForwardedCatches(compile) {
+  const bytes = compile(`
+(import std/pair)
+(import/tag first "host" "first" [i32/T])
+(import/tag second "host" "second" [i32/T])
+(tag pair [i32/T i32/T])
+(tag stop [])
+(fn ordered [] i32/T
+  (block :outer i32/T
+    (+ 1 (block :inner i32/T
+      (try (throw second 41)
+        (catch first [n] (leave :outer n))
+        (catch second [n] (leave :inner n)))))))
+(fn direct [] i32/T
+  (let [a b] (block :done (pair/T i32/T i32/T)
+    (try (throw pair 20 22)
+      (catch pair [a b] (leave :done (new pair/T a b)))))
+    (- b a)))
+(fn swapped [] i32/T
+  (let [a b] (block :done (pair/T i32/T i32/T)
+    (try (throw pair 20 22)
+      (catch pair [a b] (leave :done (new pair/T b a)))))
+    (- b a)))
+(fn captured [(n i32/T)] i32/T
+  (block :done i32/T
+    (try (throw first 13)
+      (catch first [unused] (leave :done n)))))
+(fn empty [] i32/T
+  (do
+    (block :done unit/T
+      (do (try (throw stop) (catch stop [] (leave :done ()))) (trap)))
+    42))
+(fn mixed [(n i32/T)] i32/T
+  (block :answer i32/T
+    (do
+      (block :skip unit/T
+        (match n
+          (0 (leave :answer 0))
+          (_ (leave :skip ()))))
+      42)))
+(struct Box [(code i32/T)])
+(tag boxed [Box])
+(fn box [] Box (new Box 42))
+(fn exact [(x Box)] Box
+  (block :done Box
+    (try (throw boxed x) (catch boxed [v] (leave :done v)))))
+(fn wider [(x Box)] (Nullable Box)
+  (block :done (Nullable Box)
+    (try (throw boxed x) (catch boxed [v] (leave :done (ref/nullable v))))))`)
+  const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
+  // The swapped fields, captured argument and wider reference still have handler bodies.
+  assert.equal(wat.match(/try_table \(result /g)?.length, 4)
+  assert.equal(wat.match(/try_table \(catch /g)?.length, 3)
+  const module = new WebAssembly.Module(bytes)
+  const first = new WebAssembly.Tag({parameters: ['i32']})
+  for (const second of [first, new WebAssembly.Tag({parameters: ['i32']})]) {
+    const api = new WebAssembly.Instance(module, {host: {first, second}}).exports
+    assert.equal(api.ordered(), first === second ? 41 : 42)
+    assert.equal(api.direct(), 2)
+    assert.equal(api.swapped(), -2)
+    assert.equal(api.captured(7), 7)
+    assert.equal(api.empty(), 42)
+    assert.equal(api.mixed(0), 0)
+    assert.equal(api.mixed(1), 42)
+    const box = api.box()
+    assert.equal(api.exact(box), box)
+    assert.equal(api.wider(box), box)
+  }
 }
 
 function checkHandlerPatterns(compile) {

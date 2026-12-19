@@ -108,6 +108,22 @@ export function checkBindingDepth(build) {
   assert.equal(run(0), handlers + 7)
   assert.equal(run(1), 42)
 
+  // Both labels shadow the previous token on every step.
+  let exits = '(throw escape 42)'
+  let discarded = '()'
+  for (let i = 0; i < 640; i++) {
+    exits = `(block :done i32/T (try ${exits} (catch escape [x] (leave :done x))))`
+    discarded = `(block :skip unit/T (if (= n ${i}) (leave :skip ()) ${discarded}))`
+  }
+  const transfers = build(`(module/exports explicit)
+(tag escape [i32/T])
+(fn run [(n i32/T)] i32/T (do ${discarded} ${exits}))
+(export "run" run)
+(fn main [] unit/T ())`)
+  const compiled = new WebAssembly.Instance(new WebAssembly.Module(transfers)).exports
+  assert.equal(compiled.run(0), 42)
+  assert.equal(compiled.run(-1), 42)
+
   // Alternate direct and explicit application through a single unannotated callback.
   const chain = '(f (apply f '.repeat(2000) + 'x' + '))'.repeat(2000)
   const nested = build(`(module/exports explicit)

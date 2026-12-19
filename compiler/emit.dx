@@ -555,6 +555,10 @@
     (variant _ Ok true)
     (local-steps state results rest)))
 
+(fn/private discard-value [(state State) (results Results) (value body/Expr)] (result/T bool/T signature/Error)
+  (local-steps state results
+    (list/prepend (variant _ Evaluate value false) (list/prepend (variant _ Drop) (list/empty)))))
+
 ; Store a local only after its initializer completes.
 ; Only a binding body or the final step of a sequence inherits tail position.
 (fn/private local-steps [(state State) (results Results) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
@@ -563,7 +567,7 @@
     ((Link (Evaluate {op (:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
       (Vector128 _) (Local _) (GlobalGet _) (Lambda _ _) (Native _ _) (Function _ _))} _) (Link (Drop) rest))
       (local-steps state results rest))
-    ((Link (Evaluate (:as {op (If _ _ _)} expr) _) (Link (Drop) rest))
+    ((Link (Evaluate (:as (:or {op (If _ _ _)} {type {head (Builtin) name "unit/T"} op (Block _ _)}) expr) _) (Link (Drop) rest))
       (if (try/result (branch-steps (get state out) false (ordinary) true
         (list/prepend (variant _ Arm state expr) (list/empty))))
         (variant _ Ok true)
@@ -1481,7 +1485,7 @@
     (_ (variant _ None))))
 
 ; A constant exit value can stay below the selector on the Wasm stack.
-; Both unit and i32 use one i32 slot.
+; Branches to discarded unit blocks need no stack operand.
 (fn/private leave-word [(operand body/ExitValue)] (option/T i32/T)
   (match (get (body/leave-value operand) op)
     ((Unit) (variant _ Some 0))
@@ -1502,6 +1506,7 @@
           ((Some word) (pair/make word (label-depth labels label 0)))
           (_ (return skip))))
       (_ (return skip))))
+    (arity (array/length (get (get (label-at labels fallback) results) slots)))
     (targets (array/repeat 0 last))
     (eligible (iter/all (iter/range 0 last) (lambda [i]
       (match (array/get arms i)
@@ -1509,12 +1514,14 @@
           :when (and (= (i64/low-bits low) i) (i64/= low high))
           (match (leave-word operand)
             ((Some word) :when (= value word)
-              (do (array/set targets i (label-depth labels label 0)) true))
+              (let depth (label-depth labels label 0)
+                (do (array/set targets i depth)
+                  (= arity (array/length (get (get (label-at labels depth) results) slots))))))
             (_ false)))
         (_ false)))))
     (out (get state out))]
     (if (! eligible) skip
-      (do (constant out value)
+      (do (if (= arity 0) () (constant out value))
         (try/result (expression state subject false))
         (emit-table out targets fallback)
         (variant _ Ok true)))))
@@ -2429,14 +2436,86 @@
       (if (= i (array/length params)) (variant _ Ok (variant binary/Value Ref -23))
         (layout state (array/get params i)))))))
 
-; Open the first handler's block last so its target depth is zero.
-; Only the protected body runs inside try_table.
+(fn/private catch-clauses [(state State) (arms (array/T (body/Handler body/Expr)))
+  (targets (array/T i32/T) :default (array/literal _))] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (count (array/length arms))]
+    (do (binary/unsigned out count)
+      (iter/try-for-each (iter/range 0 count) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+        (let/* [
+          (arm (array/get arms i))
+          (capture (if (get arm capture) 1 0))]
+          (do (match (get arm tag)
+            ((Some tag) (do (vector/push out capture) (binary/unsigned out (try/result (tag-slot state tag 0)))))
+            ((None) (vector/push out (+ 2 capture))))
+            (variant _ Ok (binary/unsigned out (if (= (array/length targets) 0) i (array/get targets i)))))))))))
+
+; A destructured pair can pass two native slots without constructing a record.
+; Check binder identity as well as field order so an outer local or a swap still runs the handler.
+(fn/private forwards-payload [(names (array/T reader/Form)) (operand body/ExitValue)] bool/T
+  (let value (body/leave-value operand)
+    (match names
+      ((:array) (match (get value op) ((Unit) true) (_ false)))
+      ((:array first) (match (get value op)
+        ((Local a) (ref/same first a))
+        (_ false)))
+      ((:array first second)
+        (match value
+          ({type {head (Named {owner "std/pair" token {value (Symbol "T")}})}
+            op (New (:array {field {index 0} value {op (Local a)}} {field {index 1} value {op (Local b)}}))}
+            (and (ref/same first a) (ref/same second b)))
+          (_ false)))
+      (_ false))))
+
+; A handler that only forwards its payload can let try_table branch straight to the enclosing block.
+; Every arm must target a label with exactly the same native slots.
+(fn/private catch-targets [(state State) (arms (array/T (body/Handler body/Expr)))
+  (values (array/T (array/T binary/Value)))] (option/T (array/T i32/T))
+  (let/* [
+    (labels (get state labels))
+    (count (array/length arms))
+    (targets (array/repeat 0 count))
+    (eligible (iter/all (iter/range 0 count) (lambda [i]
+      (match (array/get arms i)
+        ({binders names body {op (Leave label operand)}} :when (forwards-payload names operand)
+          (let/* [
+            (depth (label-depth labels label 0))
+            (slots (get (get (label-at labels depth) results) slots))
+            (args (array/get values i))]
+            (do (array/set targets i depth)
+              (and (= (array/length slots) (array/length args))
+                (iter/all (iter/range 0 (array/length slots))
+                  (lambda [n] (equal/same (array/get slots n) (array/get args n))))))))
+        (_ false)))))]
+    (if eligible (variant _ Some targets) (variant _ None))))
+
+; Select all catch destinations before emitting the protected body.
 (fn/private catch-arms [(state State) (type signature/Type) (body body/Expr)
   (arms (array/T (body/Handler body/Expr))) (tail bool/T)] (result/T bool/T signature/Error)
+  (let values (try/result (array/try-map arms (lambda [arm] (catch-values state arm))))
+    (match (catch-targets state arms values)
+      ((Some targets) (direct-catches state type body arms targets))
+      (_ (catch-blocks state type body arms values tail)))))
+
+(fn/private direct-catches [(state State) (type signature/Type) (body body/Expr)
+  (arms (array/T (body/Handler body/Expr))) (targets (array/T i32/T))] (result/T bool/T signature/Error)
+  (let out (get state out)
+    (do (vector/push out 31)
+      (binary/value out (try/result (layout state type)))
+      (try/result (catch-clauses state arms :targets targets))
+      (try/result (expression (with (nested state) {protected true}) body false))
+      (vector/push out 11)
+      (variant _ Ok false))))
+
+; Open the first handler's block last so its target depth is zero.
+; Only the protected body runs inside try_table.
+(fn/private catch-blocks [(state State) (type signature/Type) (body body/Expr)
+  (arms (array/T (body/Handler body/Expr))) (values (array/T (array/T binary/Value))) (tail bool/T)]
+  (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (count (array/length arms))
-    (values (try/result (array/try-map arms (lambda [arm] (catch-values state arm)))))
     (done (nested state))
     (scopes (array/repeat done count))
     (_ (vector/push out 2))
@@ -2449,15 +2528,7 @@
           (nested outer))))))]
     (do
       (vector/push out 31) (vector/push out 64)
-      (binary/unsigned out count)
-      (try/result (iter/try-for-each (iter/range 0 count) (lambda [(i i32/T)] (result/T unit/T signature/Error)
-        (let/* [
-          (arm (array/get arms i))
-          (capture (if (get arm capture) 1 0))]
-          (do (match (get arm tag)
-            ((Some tag) (do (vector/push out capture) (binary/unsigned out (try/result (tag-slot state tag 0)))))
-            ((None) (vector/push out (+ 2 capture))))
-            (variant _ Ok (binary/unsigned out i)))))))
+      (try/result (catch-clauses state arms))
       (try/result (expression (with (nested inner) {protected true}) body false))
       (vector/push out 12) (binary/unsigned out (+ count 1))
       (vector/push out 11) (vector/push out 0)
@@ -2931,6 +3002,13 @@
         (branch-steps out tail results discard rest)))
     ((Link (Arm state expr) rest)
       (match (fold/control (get expr op) (get (get state plan) command))
+        ; A discarded unit block and each leave targeting it pass no values.
+        ; Schedule its end with the surrounding branches instead of recursing through the emitter.
+        ((Block label value) :when (and discard (match (get expr type) ({head (Builtin) name "unit/T"} true) (_ false)))
+          (do (vector/push out 2) (vector/push out 64)
+            (branch-steps out tail results discard
+              (list/prepend (variant _ Arm (labeled state label false (ordinary)) value)
+                (list/prepend (variant _ End false) rest)))))
         ((If {op (Bool flag)} yes no)
           (branch-steps out tail results discard (list/prepend (variant _ Arm state (if flag yes no)) rest)))
         ((If test yes no) :when (and discard (demand/harmless yes total) (demand/harmless no total))
@@ -2951,8 +3029,7 @@
                 (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results discard rest)))
                 (open-branch state expr yes no tail results discard rest))))))
         (_ :when discard
-          (let stopped (try/result (local-steps state results
-            (list/prepend (variant _ Evaluate expr false) (list/prepend (variant _ Drop) (list/empty)))))
+          (let stopped (try/result (discard-value state results expr))
             (match rest
               ((Empty) (variant _ Ok stopped))
               (_ (branch-steps out tail results discard rest)))))
@@ -3059,12 +3136,15 @@
             (array/set temps slot (try/result (store state (get (array/get (get entry fields) slot) type))))))
           (field-args state entry inputs temps (+ i 1) descriptor rest))))))
 
+; Record the single native slot so a discarded unit block can use an empty result layout.
 (fn/private named-block [(state State) (type signature/Type) (label reader/Form) (value body/Expr) (tail bool/T)]
   (result/T bool/T signature/Error)
-  (let out (get state out)
+  (let/* [
+    (out (get state out))
+    (slot (try/result (layout state type)))]
     (do (vector/push out 2)
-      (binary/value out (try/result (layout state type)))
-      (try/result (expression (labeled state label tail (ordinary)) value tail))
+      (binary/value out slot)
+      (try/result (expression (labeled state label tail (ordinary (array/literal _ slot))) value tail))
       (vector/push out 11)
       (variant _ Ok false))))
 
@@ -3109,7 +3189,9 @@
           (depth (label-depth (get state labels) label 0))
           (target (label-at (get state labels) depth))
           (forward (and (get target tail) (! (get state protected))))]
-          (do (try/result (emit-results state (body/leave-value operand) (get target results) :tail forward))
+          (do (if (= (array/length (get (get target results) slots)) 0)
+            (do (try/result (discard-value state (get target results) (body/leave-value operand))) ())
+            (try/result (emit-results state (body/leave-value operand) (get target results) :tail forward)))
             (vector/push out 12)
             (variant _ Ok (binary/unsigned out depth)))))
       ((Return arg)

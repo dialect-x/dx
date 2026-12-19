@@ -101,6 +101,12 @@ Compare the original and rebuilt modules with the [recovery checks](../../../../
 Run `node tests/command-exports.mjs --compiler dx.wasm fresh-results` to check scalar exits and native result vectors through direct, table and reference calls.
 Use `tests/commands.sh --compiler dx.wasm command-exports` for the broader standalone group.
 
+For a direct `try_table` transfer, check that every handler passes its own binders in order to a block with matching native slots.
+Test a swapped pair, a captured local and a wider reference label as controls.
+A discarded named unit block needs no result slots.
+Check the effect of a computed `leave` operand and keep a mixed unit and i32 branch table in the runtime tests.
+Run `tests/commands.sh --compiler dx.wasm patterns-emission` to check branch tables with empty and live result slots.
+
 When adding an instruction, check whether it embeds expressions outside `CheckedExpr.operands`, as suspension handlers do.
 When rebuilding a body, test two distinct handlers and a normal result so a traversal order error cannot silently swap them.
 Test a use reachable only through that edge and a dead sibling.

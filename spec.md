@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Forward exception payloads directly to an enclosing block when every catch arm branches with the original values in order.
-Preserve handler priority, branch depth and the behavior of discarded unit blocks.
+Generate the independent, optional and delegated result checks in dX.
+Check returned callback effects, actual host reads and the paths through absent option layers.
 
 ## Bootstrap details
+
+The [emitter](compiler/emit.dx) forwards exception payloads straight to matching block labels when every arm passes its binders in order.
+The [handler tests](tests/exception.mjs) check aliased tags, ordered pairs, outer values and labels with different result counts.
 
 [Named host calls](compiler/emit.dx) supply a dX unit after a zero-result import only when the caller uses that value.
 [Command tests](tests/command-reachability.mjs) keep a typed `ref/func` adapter and a native `ref/values` entry for the same import.

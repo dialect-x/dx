@@ -1,3 +1,4 @@
+(import std/pair)
 (import std/result)
 
 ; Carries the failure code and retry decision across handlers.
@@ -83,3 +84,42 @@
 
 (test "a nullable exception reference can reach a tagged handler"
   (= (recover) 42))
+
+(tag signal [i32/T])
+(tag fields [i32/T i32/T])
+
+(fn/private send [(n i32/T)] i32/T
+  (if (= n 0) 7 (throw signal n)))
+
+(fn/private dispatch [(n i32/T)] i32/T
+  (block :done i32/T
+    (if (< n 0) (leave :done 9)
+      (+ 1 (block :done i32/T
+        (+ 2 (try (send n) (catch signal [value] (leave :done value)))))))))
+
+(test "a forwarded catch targets the inner label and bypasses the pending addition"
+  (and (= (dispatch -1) 9) (= (dispatch 0) 10) (= (dispatch 41) 42)))
+
+(fn/private unpack [(swap bool/T)] i32/T
+  (let [x y] (block :done (pair/T i32/T i32/T)
+    (if swap
+      (try (throw fields 20 22) (catch fields [a b] (leave :done (new pair/T b a))))
+      (try (throw fields 20 22) (catch fields [a b] (leave :done (new pair/T a b))))))
+    (- y x)))
+
+(test "a two-slot handler preserves the written order of its fields"
+  (and (= (unpack false) 2) (= (unpack true) -2)))
+
+(global (mut visits) i32/T 0)
+
+(fn/private count [(mode i32/T)] i32/T
+  (do
+    (global/set visits 0)
+    (block :finish unit/T
+      (do
+        (try (if (= mode 0) (throw stop) ()) (catch stop [] (leave :finish ())))
+        (if (= mode 1) (leave :finish (global/set visits (+ (global/get visits) 1))) (global/set visits 2))))
+    (global/get visits)))
+
+(test "an unused unit block still evaluates a leave operand once"
+  (and (= (count 0) 0) (= (count 1) 1) (= (count 2) 2)))
