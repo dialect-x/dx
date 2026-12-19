@@ -1356,8 +1356,11 @@ The reader resolves duplicate layouts to the same canonical slot and preserves n
 The reader also preserves exact slots inside supported callback signatures and native result vectors.
 An exact child reference can widen to its ordinary parent but cannot stand in for an exact parent.
 The reader annotates a direct `struct.new`, `struct.new_default` or array construction with `as` when the function result, current control result or immediately assigned local calls for the same exact heap.
-A later field initializer or a computed fill count can separate the allocation from its use.
-When an aggregate initializer or a reachable field, array or table write needs the exact type, the reader renders the decoded body again with that constructor annotated.
+A later argument, another field initializer or a computed fill count can separate the allocation from its use.
+If a reachable call argument or aggregate initializer requires the exact type, the reader renders the decoded body again with that constructor annotated.
+The same rule applies to field, array and table writes.
+Direct, indirect and reference calls use the parameter type at the call site, including in tail position.
+The reader checks the call site signature even when the callee is known to accept a wider parameter.
 Constant initializers keep the annotated constructor inline.
 The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.

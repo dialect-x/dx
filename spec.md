@@ -32,6 +32,9 @@ Check the reciprocal links and module identity and reject ordinary construction 
 
 ## Bootstrap details
 
+The [reader](.claude/skills/dx/references/wasm-reader.md) retains exact types on fresh allocations supplied to direct, indirect and reference calls.
+The [callback tests](tests/callback-recovery.mjs) check delayed arguments, trap order and the loss of exactness through ordinary locals.
+
 The [checker](compiler/body.dx) stores checked arguments directly and retries unresolved callback references in written order.
 The [argument tests](compiler/body.test.dx) verify which diagnostic wins when several references are deferred.
 

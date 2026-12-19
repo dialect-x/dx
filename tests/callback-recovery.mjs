@@ -337,6 +337,52 @@ function checkExactGlobals(compile, assemble, recover, recoverAll, step) {
   return clients
 }
 
+function checkExactArguments(compile, assemble, recover, recoverAll) {
+  const types = `
+    (type $row (sub (struct (field i32))))
+    (type $child (sub final $row (struct (field i32))))
+    (type $read (sub (func (param (ref (exact $row)) i32) (result i32))))
+    (type $wide (sub final $read (func (param (ref $row) i32) (result i32))))
+    (type $bytes (array (mut i8)))
+    (type $size (func (param (ref (exact $bytes))) (result i32)))
+    (func $read (export "read") (type $read) local.get 0 struct.get $row 0 local.get 1 i32.add)
+    (func $wide (type $wide) local.get 0 struct.get $row 0 local.get 1 i32.add)
+    (elem declare func $wide)`
+  const original = assemble(`(module ${types}
+    (table 1 funcref)
+    (elem (i32.const 0) $size)
+    (global $count (mut i32) i32.const 0)
+    (func $next (result i32) global.get $count i32.const 1 i32.add global.set $count global.get $count)
+    (func $size (type $size) local.get 0 array.len)
+    (func (export "direct") (result i32) i32.const 41 struct.new $row call $next call $read)
+    (func (export "dynamic") (param (ref $read)) (result i32)
+      i32.const 40 struct.new $row call $next local.get 0 return_call_ref $read)
+    (func (export "known") (result i32)
+      i32.const 40 struct.new $row i32.const 2 ref.func $wide call_ref $read)
+    (func (export "trap") (result i32)
+      i32.const 40 struct.new $row call $next ref.null $read call_ref $read)
+    (func (export "indirect") (result i32)
+      i32.const 42 array.new_default $bytes i32.const 0 return_call_indirect (type $size)))`)
+  const all = recoverAll(original)
+  assert.match(all, /\(as \(:wasm\/exact \S+\) \(new \S+ 41\)\)/)
+  assert.doesNotMatch(all, /\(ref\/cast /)
+  const rebuilt = compile(all)
+  const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'direct'))]
+  for (const input of clients) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  // A known child accepts ordinary rows but the call site still requires its parent's exact slot.
+  for (const body of [
+    '(param (ref $row)) local.get 0 i32.const 2 call $read',
+    'i32.const 40 struct.new $child i32.const 2 ref.func $wide call_ref $read',
+    '(local (ref $row)) i32.const 40 struct.new $row local.tee 0 i32.const 2 call $read',
+    '(block (result (ref $row)) i32.const 40 struct.new $row) i32.const 2 ref.null $read call_ref $read',
+    '(local (ref $bytes)) i32.const 42 array.new_default $bytes local.tee 0 i32.const 0 call_indirect (type $size)'
+  ]) {
+    const bad = assemble(`(module ${types} (table 1 funcref) (func (export "bad") ${body} drop))`)
+    assert.equal(recover(bad, 'bad'), 'invalid', body)
+  }
+  return clients
+}
+
 function checkExactFields(compile, assemble, recover, recoverAll) {
   const types = `
     (type $row (sub (struct (field i32))))
@@ -488,6 +534,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     assert.equal(wat.match(/\(exact \(type /g).length, index === clients.length - 1 ? 1 : 2)
   }
 
+  const calls = checkExactArguments(compile, assemble, recover, recoverAll)
   const fields = checkExactFields(compile, assemble, recover, recoverAll)
   const tables = checkExactTables(compile, assemble, recover, recoverAll)
   const globals = checkExactGlobals(compile, assemble, recover, recoverAll, step)
@@ -525,15 +572,15 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     (func (export "empty"))
     (func (export "split") (param i32) (result i32 i64) local.get 0 i64.const 9007199254740993))`)
   const flags = WebAssembly.validate(original) && WebAssembly.validate(globals[0]) && WebAssembly.validate(targets[0])
-    && WebAssembly.validate(tables[0]) && WebAssembly.validate(fields[0])
+    && WebAssembly.validate(tables[0]) && WebAssembly.validate(fields[0]) && WebAssembly.validate(calls[0])
     ? [] : ['--experimental-wasm-custom-descriptors']
   if (flags.length && !execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'}).includes(flags[0])) {
-    console.warn('Validated exact function imports, globals, fields, tables and casts without execution (V8 lacks custom descriptors)')
+    console.warn('Validated exact function imports, globals, fields, tables, casts and call arguments without execution (V8 lacks custom descriptors)')
     return
   }
   execFileSync(process.execPath, [...flags, '-e', `
     const assert = require('node:assert/strict')
-    const [[provider, contract, alias], clients, globals, targets, tables, fields] = JSON.parse(require('node:fs').readFileSync(0))
+    const [[provider, contract, alias], clients, globals, targets, tables, fields, calls] = JSON.parse(require('node:fs').readFileSync(0))
       .map(group => group.map(data => new WebAssembly.Module(Buffer.from(data, 'base64'))))
     const {parent, child, split, base, unmarked, derived, empty, row, plain, item} = new WebAssembly.Instance(provider).exports
     const {ordinaryRows, childRows, requiredRows} = new WebAssembly.Instance(provider).exports
@@ -573,6 +620,16 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
         assert.throws(() => link(base, plain), WebAssembly.LinkError)
         assert.throws(() => link(base, item), WebAssembly.LinkError)
       }
+    }
+    for (const [index, client] of calls.entries()) {
+      const api = new WebAssembly.Instance(client).exports
+      assert.equal(api.direct(), 42)
+      if (index === calls.length - 1) continue
+      assert.throws(api.trap, WebAssembly.RuntimeError)
+      // The failed call must evaluate its second argument before trapping.
+      assert.equal(api.dynamic(api.read), 43)
+      assert.equal(api.known(), 42)
+      assert.equal(api.indirect(), 42)
     }
     for (const [index, client] of fields.entries()) {
       const api = new WebAssembly.Instance(client).exports
@@ -659,7 +716,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(client.run(parent), 42)
       assert.throws(() => client.run(child), WebAssembly.RuntimeError)
     }
-  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields].map(group =>
+  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
 }
 

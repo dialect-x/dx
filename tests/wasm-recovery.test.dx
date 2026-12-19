@@ -98,6 +98,19 @@
         ((Err (Expression (UnsupportedSignature))) true)
         (_ false)))))
 
+(test "a fresh record supplies an exact call argument before another argument"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    1 15 3 95 0 96 2 100 98 0 127 1 127 96 0 1 127
+    3 3 2 1 2
+    7 7 1 3 114 117 110 0 1
+    10 16 2 4 0 32 1 11 9 0 251 0 0 65 42 16 0 11)
+    (match (wasm/declaration bytes "run")
+      ((Ok source)
+        (and
+          (text/contains source "(as (:wasm/exact R0000000000) (new R0000000000))")
+          (! (text/contains source "(ref/cast "))))
+      (_ false))))
+
 (test "an array constructor supplies an exact result until an ordinary local widens it"
   (let/* [
     (direct (byte-array/literal 0 97 115 109 1 0 0 0

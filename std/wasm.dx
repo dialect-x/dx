@@ -5511,9 +5511,9 @@
         (_ (variant _ Ok false))))
       (_ (variant _ Ok false)))))
 
-; Only a fresh allocation still on the operand stack can satisfy an exact storage slot this way.
+; Only an allocation still on the stack can supply an exact argument or storage slot this way.
 ; Constant expressions keep the constructor inline while a body can capture it before later operands.
-(fn/private storage-operand [(ctx Reconstructor) (slot SlotType) (value Expression) (position i32/T)]
+(fn/private allocation-operand [(ctx Reconstructor) (slot SlotType) (value Expression) (position i32/T)]
   (result/T Expression ExpressionError)
   (match value
     ((Reference (Dynamic (:as {heap (TypeIndex i)} ref) (Fresh number input))) :when (exact-aggregate slot i)
@@ -5604,12 +5604,12 @@
   (let/* [
     (params (get shape parameters))
     (_ (if tail (do (try/result (tail-result ctx (get shape result) failure position)) ()) ()))
-    (_ (try/result (take-arguments ctx position args (get params count) (variant _ Some params) (list/empty))))]
+    (_ (try/result (take-arguments ctx position args (get params count) (variant _ Some params) (list/empty) :allow-fresh true)))]
     (finish-expression ctx failure args)))
 
 (fn/private take-arguments [(ctx Reconstructor) (position i32/T) (stack (list/T Expression)) (count i32/T)
   (params (option/T ParameterLayout)) (args (list/T Expression))
-  (callee (option/T CallSignature) :default (variant _ None)) (storage bool/T :default false)]
+  (callee (option/T CallSignature) :default (variant _ None)) (allow-fresh bool/T :default false)]
   (result/T (pair/T (list/T Expression) (list/T Expression)) ExpressionError)
   (if (= count 0) (variant result/T Ok (pair/make stack args))
     (match stack
@@ -5617,14 +5617,14 @@
         (let/* [
           (ty (match params ((Some layout) (parameter-type layout (- count 1))) (_ (variant SlotType Word))))
           ; Check the call site's contract before adapting the argument to a known child.
-          (checked (try/result (if storage (storage-operand ctx ty arg position) (slot-operand ctx ty arg position))))
+          (checked (try/result (if allow-fresh (allocation-operand ctx ty arg position) (slot-operand ctx ty arg position))))
           (operand (match callee
             ((Some signature)
               (let dest (parameter-type (get signature parameters) (- count 1))
                 (if (same-slot ty dest) checked
                   (try/result (slot-operand ctx dest (slot-value ty checked) position)))))
             (_ checked)))]
-          (take-arguments ctx position remaining (- count 1) params (list/prepend operand args) :callee callee :storage storage)))
+          (take-arguments ctx position remaining (- count 1) params (list/prepend operand args) :callee callee :allow-fresh allow-fresh)))
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
 
 (fn/private capture-results [(ctx Reconstructor) (position i32/T) (raw Expression)
@@ -5731,7 +5731,8 @@
   (let/* [
     (params (get shape parameters))
     (results (get shape result))
-    ([remaining args] (try/result (take-arguments ctx position stack (get params count) (variant _ Some params) (list/empty) :callee callee)))
+    ([remaining args] (try/result (take-arguments ctx position stack (get params count) (variant _ Some params) (list/empty)
+      :callee callee :allow-fresh true)))
     (actual (option/map callee (lambda [signature] (get signature result))))
     (opening (match (call-opening ctx offset target params results)
       ((Some head) (variant (option/T text/T) Some head))
@@ -7151,7 +7152,7 @@
           (ty (array/get params (if (= (array/length params) 1) 0 (- count 1))))
           (value (try/result (match ty
             ((Gc ref label) :when (array-receiver op (- count 1)) (aggregate-operand ctx ref label arg position))
-            (_ (storage-operand ctx ty arg position)))))]
+            (_ (allocation-operand ctx ty arg position)))))]
           (array-arguments ctx op position params (- count 1) more (list/prepend value args)))))))
 
 (fn/private transfer-fits [(ctx Reconstructor) (target SlotType) (source SlotType) (fail ExpressionError)]
@@ -7868,7 +7869,7 @@
               ((Link count (Link value tail))
                 (let/* [
                   (length (try/result (integer-operand address count position)))
-                  (init (try/result (storage-operand ctx entry value position)))]
+                  (init (try/result (allocation-operand ctx entry value position)))]
                   (match op
                     ((TableGrow _)
                       (let growth (variant Expression Binary (variant Operator GrowTable name) init length)
@@ -7897,7 +7898,7 @@
             ((Link ref (Link slot remaining))
               (let/* [
                 (offset (try/result (integer-operand address slot position)))
-                (value (try/result (storage-operand ctx entry ref position)))]
+                (value (try/result (allocation-operand ctx entry ref position)))]
                 (do (capture ctx position (variant Expression Binary (variant Operator WriteTable name) offset value))
                   (reconstruct rest ctx (+ position 1) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
@@ -7990,7 +7991,7 @@
             (count (get layout count))
             ([remaining args] (if default
               (pair/make stack (try/result (record-defaults layout count (list/empty) position)))
-              (try/result (take-arguments ctx position stack count (variant option/T Some layout) (list/empty) :storage true))))
+              (try/result (take-arguments ctx position stack count (variant option/T Some layout) (list/empty) :allow-fresh true))))
             (value (allocation ctx position rest record (variant Expression Construct (get record label) args)))]
             (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))
         ((:or (StructGet index field) (StructGetS index field) (StructGetU index field) (StructSet index field))
@@ -8012,7 +8013,7 @@
             ([operands update] (if store
               (match stack
                 ((Empty) (return (variant _ Err (variant _ MissingOperand position))))
-                ((Link value more) (pair/make more (variant option/T Some (try/result (storage-operand ctx ty value position))))))
+                ((Link value more) (pair/make more (variant option/T Some (try/result (allocation-operand ctx ty value position))))))
               (pair/make stack (variant option/T None))))]
             (match operands
               ((Empty) (variant _ Err (variant _ MissingOperand position)))
@@ -8509,7 +8510,7 @@
       :map-error (lambda [e] (variant ExpressionError Instructions e))))]
     (render-body bytes locals ops result-type layout bindings (set/create))))
 
-; Only reachable exact writes can require another pass over the decoded body.
+; Only a reachable exact argument or write can require another pass over the decoded body.
 ; The second pass restores those constructor annotations and checks the ordinary operands again.
 (fn/private render-body [(bytes byte-array/T) (locals Locals) (ops (list/T Instruction)) (result-type ResultLayout)
   (layout ParameterLayout) (bindings (option/T DeclarationBindings)) (required (set/T i32/T))]
