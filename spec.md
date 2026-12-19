@@ -202,10 +202,14 @@ A nested value uses one display slot and an absent nullable value stays `null`.
 For loose scripts with directory grants the [launcher](dx) checks the saved guest against its compiler and source files.
 The [native runner](tools/native-command.c) receives the current permissions on every invocation.
 
+The [dependency command](compiler/dependency.dx) uses [`reader/read-roots`](std/reader.dx) to keep nested forms and source spans without building a second list of written occurrences.
+Editing and navigation still use full documents.
+[Reader tests](tests/reader.test.dx) check multiple roots, shorthand fields and diagnostics after the first form.
+
 ## Next small milestone
 
-Reduce the work needed to list source dependencies.
-Keep the complete document available to editing tools and compare import reports and diagnostics across the two reader paths.
+Preserve exact Wasm function imports when reading and rebuilding modules.
+Exercise a re-exported function and check the link behavior for a subtype with the same parameters and results.
 
 ## Bootstrap details
 

@@ -129,14 +129,14 @@
           (_ (vector/push (get scope declarations) form)))
         (visit state scope forms (+ at 1) root)))))
 
-; Organizes a parsed document.
+; Organizes the top-level forms of a parsed document.
 ; Separates imports, declarations and nested namespaces under the supplied owner.
-(fn collect [(owner text/T) (doc reader/Document) (resolve (option/T Resolver) :default (variant _ None))] (result/T File Error)
+(fn collect [(owner text/T) (roots (array/T reader/Form)) (resolve (option/T Resolver) :default (variant _ None))] (result/T File Error)
   (let/* [
     (state (new State owner resolve (set/create) (vector/create)))
     (entry (begin-scope))]
     (do (set/insert (get state names) owner)
-      (try/result (visit state entry (get doc roots) 0 true))
+      (try/result (visit state entry roots 0 true))
       (variant _ Ok (new File (finish owner entry) (array/of-vector (get state namespaces)))))))
 
 ; Explains a namespace error.

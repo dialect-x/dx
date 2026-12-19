@@ -19,10 +19,10 @@
   (let/* [
     (source (try/result (cli/read-file-text file)
       :map-error (lambda [_] (text/format "cannot read " file))))
-    (doc (try/result (reader/read source)
+    (roots (try/result (reader/read-roots source)
       :map-error (lambda [error] (reader/format-error file source error))))
     (owner (path/join prefix (text/slice file 0 (- (text/code-unit-length file) 3))))
-    (unit (try/result (module/collect owner doc)
+    (unit (try/result (module/collect owner roots)
       :map-error (lambda [error] (module/format-error file source error))))]
     (do (connect g (get unit entry))
       (array/for-each (get unit namespaces) (lambda [body] (connect g body)))

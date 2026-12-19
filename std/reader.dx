@@ -288,19 +288,19 @@
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
 ; A filtered read can drop completed roots that contain no selected forms.
-(enum/private Mode (All) (Single) (Filter (-> Form bool/T)))
+(enum/private Mode (All) (Single) (Filter (-> Form bool/T)) (Roots))
 
 (fn/private finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
   (match mode
     ((All) (vector/push out item))
-    ((Single) ())
     ((Filter keep)
       (do
         ; Field shorthands inspect the first root and distinguish zero, one, two or more preceding roots.
         (match frame
           ((Root) :when (> (get items size) 3) (set items size 3))
           (_ ()))
-        (if (keep item) (vector/push out item) ())))))
+        (if (keep item) (vector/push out item) ())))
+    (_ ())))
 
 (fn/private scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (mode Mode)]
   (result/T Document Error)
@@ -358,6 +358,11 @@
 ; @returns a document with occurrence spans or the first reader error.
 (fn read [(source text/T)] (result/T Document Error)
   (parse source (variant _ All)))
+
+; Reads all top-level forms without indexing every occurrence.
+; Preserves the nested forms, spans and first error of `read`.
+(fn read-roots [(source text/T)] (result/T (array/T Form) Error)
+  (variant _ Ok (get (try/result (parse source (variant _ Roots))) roots)))
 
 ; Keeps selected written forms in closing order without retaining every root.
 ; The predicate sees each completed form, including those before a later reader error.

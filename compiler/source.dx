@@ -100,7 +100,7 @@
 (fn/private collect [(resolver (option/T Resolver)) (owner text/T) (source Source) (doc reader/Document)]
   (result/T Registered Error)
   (let/* [
-    (file (try/result (module/collect owner doc (option/map resolver (lambda [r] (get r target))))
+    (file (try/result (module/collect owner (get doc roots) (option/map resolver (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
     (unit (lambda [(body module/T)] (new Unit source body (get doc roots))))]
     (variant _ Ok (new Registered (unit (get file entry)) doc (array/map (get file namespaces) unit)

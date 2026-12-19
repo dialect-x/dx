@@ -56,6 +56,16 @@
     ((Ok {written (:array {start 1 end 2} {start 4 end 5} {start 3 end 6} {start 12 end 16} {start 0 end 17})}) true)
     (_ false)))
 
+(test "root reads preserve multiple forms, shorthand spans and errors in later forms"
+  (and
+    (match (reader/read-roots "a [b] (new C {:x})")
+      ((Ok (:array {value (Symbol "a")} {start 2 end 5 value (Group 91 (:array _ _))}
+        {start 6 end 18 value (Group 40 (:array _ _
+          {value (Group 123 (:array {value (Keyword "fields")}
+            {start 14 end 16 value (Symbol "x")} {start 14 end 16 value (Symbol "x")}))}))})) true)
+      (_ false))
+    (match (reader/read-roots "a b (]") ((Err (UnexpectedClose 5 93)) true) (_ false))))
+
 (test "filtered reads keep written identity and closing order across roots"
   (match (reader/read-filtered "a b c (f x) [x] x" (lambda [form]
     (match (get form value) ((:or (Symbol "x") (Group 40 _)) true) (_ false))))
