@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let the dX selector read JSON views directly from a file or a filtered directory.
-Keep the view read-only and preserve source labels, size limits and diagnostics.
+Reuse an isolated edit check when an editor asks for a position report before asking for diagnostics.
+Preserve position queries on bodies that are valid despite invalid exports.
 
 ## Bootstrap details
+
+The [dX selector](tools/select.dx) reads a JSON file or an exact basename in a directory as a read-only S-expression.
+Both the launcher and the [live reader](compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-json-view`](std/selector.dx).
 
 The [reader](std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group has immutable numeric storage.
 [Link tests](tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](tests/cli-recovery.mjs) distinguish equal-looking siblings.
@@ -446,7 +449,7 @@ It supports filename filters, JSON output and `--source`.
 The [launcher](dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
 The same command can [search a directory](.claude/skills/dx/references/commands.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](tools/select.mjs) after the last published file.
-The full command handles explicit compiler selection, longer or mixed lists, JSON input, file writes and type checks.
+The full command handles explicit compiler selection, longer lists, file writes and type checks.
 Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 

@@ -2465,7 +2465,8 @@ Linux checkouts with `sha256sum` can reuse this command after verifying the curr
 For a file list the checkout reuses a command prepared by a previous single-input query and otherwise starts the live reader.
 Specifying a compiler selects the live reader.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
-JSON views use the same compiler to build their converter.
+The bundled selector can also read a JSON file directly.
+An explicit compiler builds the live reader with the same JSON conversion.
 Use `./dx fix --compiler dx.wasm FILE` for a repair preview.
 Queries are data.
 Names match source spellings, including import aliases and modifiers.
@@ -2602,6 +2603,9 @@ Simple atom and form queries can discard unrelated roots while reading.
 A syntax error anywhere in the source still returns a diagnostic.
 
 For multiple queries, parse the input with `selector/try-read` and reuse the document until the source changes.
+For JSON input, first call `(selector/try-json-view label source)` and query the returned S-expression.
+Its optional `:limit` counts UTF-8 bytes including the final newline of the standalone JSON adapter.
+The returned text excludes that newline.
 Queries using only `(atom WORD)` and `(form HEAD ...)` patterns can share a token index, including combinations with `any`, `inside`, `child` and `enclosing`.
 The first such query scans the document and the second builds the index.
 For a cursor position, `(selector/maybe-at doc offset)` returns the innermost written form or `None`.
@@ -2911,6 +2915,7 @@ For example, `./dx select '(replace (atom old-name) new-name)' app` shows each p
 Writes require one explicit regular source file.
 
 Directly naming a `.json` file or using its exact basename in a directory query creates a JSON view in the dX reader.
+A directory query applies the selector to the converted text, so `(form number)` can match even when the input contains only digits.
 This view is read-only.
 A path ending in `#sexp` identifies positions in the generated S-expression.
 `(form field "name")` matches a quoted string as the second item.

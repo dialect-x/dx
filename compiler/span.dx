@@ -7,11 +7,9 @@
 (import std/pair)
 (import std/result)
 (import std/selector)
-(import std/sexp)
 (import std/text)
 (import std/transfer)
 (import std/utf16)
-(import std/utf8)
 
 ; Consumes a page of little-endian start and end offsets before the next transfer.
 (import/fn report "reader" "ranges" [i32/T] unit/T)
@@ -99,22 +97,11 @@
     ((Some tree) (selector/try-select-forms plan tree))
     (_ (selector/try-select-source plan (get doc label) (get doc source)))))
 
-; Reserve one byte for the final newline printed by the JSON command.
-; Each UTF-16 unit costs one to three UTF-8 bytes, so most views need no sizing pass.
-(fn/private fits [(view text/T) (limit i32/T)] bool/T
-  (let units (text/code-unit-length view)
-    (and (< units limit)
-      (or (<= units (i32// (- limit 1) 3))
-        (match (utf8/encoded-length view)
-          ((Ok bytes) (i64/< bytes (i64/from-i32 limit)))
-          (_ false))))))
-
 ; Converts JSON to a read-only selector document within the UTF-8 output budget.
 (fn json-document [(data transfer/TextInput) (name transfer/TextInput) (limit i32/T)] (result/T Document text/T)
   (let/* [
     ({:label :source} (try/result (file data name :json true)))
-    (view (try/result (sexp/json-view source) :map-error (lambda [message] (text/format label ": " message))))
-    (_ (if (fits view limit) () (raise (text/format label ": JSON view exceeds output limit"))))]
+    (view (try/result (selector/try-json-view label source :limit limit)))]
     (parse label view :json true)))
 
 ; Shares the exact text used to compute match offsets.

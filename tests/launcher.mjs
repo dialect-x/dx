@@ -1618,6 +1618,42 @@ async function checkSourcePreviews() {
   rmSync(join(app, name))
 }
 
+// JSON views report positions in the generated document and never accept edits.
+function checkJsonViews() {
+  const auto = {selected: ''}
+  const error = {...auto, status: 2}
+  writeFileSync(join(app, 'prices.json'), '{"p":1.00,"p":9007199254740993}', {flag: 'wx'})
+  assert.equal(invoke(['select', '--forms', '(form number)', 'prices.json'], auto),
+    '(number "1.00")\n(number "9007199254740993")\n')
+  writeFileSync(join(app, 'prices.json'), '["🙂",]')
+  assert.equal(invoke(['select', '(form)', 'prices.json'], {...auto, status: 2}),
+    'prices.json: invalid JSON at UTF-16 offset 6\n')
+  assert.equal(invoke(['select', '(remove (form))', 'prices.json'], error), 'JSON views are read-only\n')
+  rmSync(join(app, 'prices.json'))
+  const name = 'data/value.json'
+  const scope = '(inside (file "value.json") (form number))'
+  mkdirSync(join(app, 'data'))
+  try {
+    write(name, '{"x":9007199254740993}')
+    write('data/other.json', Buffer.from([0xff]))
+    write('data/code.dx', '(number "local")')
+    assert.equal(invoke(['select', scope, 'data'], auto), name + ':1:20: (number "9007199254740993")\n')
+    assert.equal(invoke(['select', '--spans', scope, 'data'], auto), '(span "data/value.json#sexp" 19 46)\n')
+    assert.equal(JSON.parse(invoke(['select', '--json', scope, 'data'], auto)).path, name + '#sexp')
+    assert.equal(invoke(['select', '--forms', '(form number)', 'data'], auto), '(number "local")\n')
+    assert.equal(invoke(['select', '--forms', '(form number)', name, 'data/code.dx'], auto),
+      '(number "9007199254740993")\n(number "local")\n')
+    assert.equal(invoke(['select', '(replace ' + scope + ' x)', 'data'], error), 'JSON views are read-only\n')
+    assert.equal(invoke(['select', '(replace (inside (file "absent.json") (atom x)) y)', 'data'],
+      {...auto, status: 1}), '')
+    assert.equal(readFileSync(join(app, name), 'utf8'), '{"x":9007199254740993}')
+    assert.equal(invoke(['select', '(inside (file "other.json") (form))', 'data'], error),
+      'The encoded data was not valid for encoding utf-8\n')
+  } finally {
+    rmSync(join(app, 'data'), {recursive: true, force: true})
+  }
+}
+
 // Directory listings must work without Node and publish earlier files before a later error.
 function checkDirectoryListings() {
   const auto = {selected: ''}
@@ -1847,6 +1883,7 @@ async function checkLauncher() {
     symlinkSync(resolve(path), join(bin, tool))
   }
   await checkSourcePreviews()
+  checkJsonViews()
   checkDirectoryListings()
   checkDirectTypes()
   checkDirectorySearch()
@@ -2142,12 +2179,6 @@ async function checkCommands() {
   const scope = '(inside (file "answer.dx") (atom 42))'
   assert.equal(invoke(['select', '--source', '(replace ' + scope + ' (+ 1  41))', 'answer.dx'], auto),
     '(fn get [] i32/T (+ 1  41))\n')
-  writeFileSync(join(app, 'prices.json'), '{"p":1.00,"p":9007199254740993}', {flag: 'wx'})
-  assert.equal(invoke(['select', '--forms', '(form number)', 'prices.json'], auto),
-    '(number "1.00")\n(number "9007199254740993")\n')
-  writeFileSync(join(app, 'prices.json'), '["🙂",]')
-  assert.equal(invoke(['select', '(form)', 'prices.json'], {...auto, status: 2}),
-    'prices.json: invalid JSON at UTF-16 offset 6\n')
   // Comments and file scopes share the regular dX request parser.
   const stream = {...auto, input: '(x)'}
   assert.equal(invoke(['select', '; edit\n  (replace (atom x) y)', '-'], stream), '-:1:2: x => y\n')

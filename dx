@@ -507,7 +507,6 @@ stream_files() {
   (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
   for path in "$@"; do
     [[ $path != - && -f $path && ! -L $path && -r $path ]] || return 0
-    [[ $mode != select || $path != *.json ]] || return 0
     [[ $mode != fmt || $path == *.dx ]] || return 0
   done
   if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
@@ -612,14 +611,10 @@ if [[ $mode == select ]]; then
     [[ $# -ge 2 && $1 != --* ]] || return 0
     if (( $# > 2 )); then
       if [[ $view != source ]]; then stream_files "$view" "$@"; fi
-    elif [[ $2 == - || ( $2 != *.json && -f $2 && ! -L $2 && -r $2 ) ]]; then
+    elif [[ $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ]]; then
       stream_tool select "$2" "$view" "$1" "$2"
     elif [[ $view != source ]] && stream_directory "$2"; then
-      # JSON projections use the live reader.
-      case $1 in
-        '(inside (file "'*'.json")'*) ;;
-        *) stream_tool select "$2" "$view" "$1" "$2" directory ;;
-      esac
+      stream_tool select "$2" "$view" "$1" "$2" directory
     fi
   }
   after=

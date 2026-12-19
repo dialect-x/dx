@@ -10,7 +10,9 @@
 (import std/order)
 (import std/reader)
 (import std/result)
+(import std/sexp)
 (import std/text)
+(import std/utf8)
 (import std/vector)
 
 (enum/private Pattern (Any (array/T Pattern)) (At i32/T) (Path i32/T) (Atom text/T) (TextLiteral (option/T text/T))
@@ -183,6 +185,23 @@
         (variant _ Ok (with query {projection (variant _ Nth indices)}))))
     ((Group 40 (:array {value (Symbol "nth")} :rest)) (raise "Expected (nth SELECTOR INDEX ...)"))
     (_ (compile-inner source expr))))
+
+; Reserve one byte for the final newline printed by the JSON command.
+; Each UTF-16 unit costs one to three UTF-8 bytes, so most views need no sizing pass.
+(fn/private fits [(view text/T) (limit i32/T)] bool/T
+  (let units (text/code-unit-length view)
+    (and (< units limit)
+      (or (<= units (i32// (- limit 1) 3))
+        (match (utf8/encoded-length view)
+          ((Ok bytes) (i64/< bytes (i64/from-i32 limit)))
+          (_ false))))))
+
+; Produces the S-expression used for read-only queries on a JSON file.
+; Reports errors against the original label and returns the view without the trailing newline.
+; @param limit Maximum UTF-8 byte count including the final newline of the standalone JSON command.
+(fn try-json-view [(label text/T) (source text/T) (limit i32/T :default 67108864)] (result/T text/T text/T)
+  (let view (try/result (sexp/json-view source) :map-error (lambda [message] (text/format label ": " message)))
+    (if (fits view limit) (variant _ Ok view) (raise (text/format label ": JSON view exceeds output limit")))))
 
 ; Compiles a structural query over written forms.
 (fn try-parse [(source text/T)] (result/T T text/T)
