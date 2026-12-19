@@ -1,0 +1,76 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Predicts a root grant check and the imports that must stop a mutation witness.
+; Repeated denied targets retain their invocation order but share one diagnostic path.
+(struct Case [(text text/T) (expected bool/T) (denied (array/T text/T))
+  (diagnostics (array/T text/T))] :derive [json/Encode])
+
+; Encodes the selected cases before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(fn/private selected [(mask i32/T) (values (array/T text/T))] (array/T text/T)
+  (array/filter-indexed values (lambda [i _] (!= (i32/& mask (i32/<< 1 i)) 0))))
+
+(fn/private invocation [(used i32/T) (bit i32/T) (name text/T)] text/T
+  (if (= (i32/& used bit) 0) "0" (text/format "(" name ")")))
+
+(fn/private granted [(source text/T) (called (array/T text/T)) (allowed (array/T text/T))] Case
+  (let/* [
+    (denied (array/filter called (lambda [name]
+      (and (! (text/= name "local")) (! (array/any allowed (lambda [item] (text/= item name))))))))
+    (targets (match denied
+      ((:array a b) :when (text/= a b) (array/literal _ a))
+      (_ denied)))
+    (prefix (text/format "cannot verify :effects [" (text/join allowed " ") "]: root -> helper -> "))
+    (diagnostics (array/map targets (lambda [name] (text/format prefix name " -> env." name))))]
+    (new Case source (> (array/length denied) 0) denied diagnostics)))
+
+(fn/private allowance [(i i32/T)] Case
+  (let/* [
+    (names (array/literal text/T "read" "write" "tick"))
+    (used (i32// i 8))
+    (called (selected used names))
+    (allowed (selected (i32/% i 8) names))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(import/fn write \"env\" \"write\" [] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn helper [] i32/T\n  (do " (invocation used 1 "read") " " (invocation used 2 "write")
+      " " (invocation used 4 "tick") "))\n"
+      "(fn exact [] i32/T :effects [" (text/join called " ") "] (helper))\n"
+      "(fn wide [] i32/T :effects [read write tick] (helper))\n"
+      "(fn root [] i32/T :effects [" (text/join allowed " ") "] (helper))"))]
+    (granted source called allowed)))
+
+; Checks every three-import grant after exact and permissive callers visit the same helper.
+(fn allowances [] (array/T Case) (array/init 64 allowance))
+
+(fn/private delegated [(i i32/T)] Case
+  (let/* [
+    (names (array/literal text/T "local" "read" "tick"))
+    (f (array/get names (i32// i 48)))
+    (g (array/get names (i32/% (i32// i 16) 3)))
+    (used (i32/% (i32// i 4) 4))
+    (called (selected used (array/literal _ f g)))
+    (allowed (selected (i32/% i 4) (array/literal _ "read" "tick")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [] i32/T 0)\n"
+      "(fn helper [(f (-> i32/T)) (g (-> i32/T))] i32/T :effects [(call f) (call g)]\n"
+      "  (+ " (invocation used 1 "f") " " (invocation used 2 "g") "))\n"
+      "(fn root [] i32/T :effects [" (text/join allowed " ") "] (helper :g " g " :f " f "))"))]
+    (granted source called allowed)))
+
+; Checks the invoked slots of a delegating helper whose caller writes the labels in reverse.
+(fn delegation [] (array/T Case) (array/init 144 delegated))

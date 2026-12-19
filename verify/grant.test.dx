@@ -1,0 +1,65 @@
+(import grant)
+(import std/array)
+(import std/bool)
+(import std/set)
+(import std/text)
+
+; Reconstruct the root permission from the declaration without inspecting the broader callers.
+(fn/private agrees [(c grant/Case) (root text/T) (calls (array/T text/T))] bool/T
+  (let/* [
+    (suffix (array/get (text/split root " :effects [") 1))
+    (allowed (array/get (text/split suffix "]") 0))
+    (denied (array/filter calls (lambda [name] (! (text/contains allowed name)))))
+    (seen ((set/create text/T)))
+    (messages (get c diagnostics))]
+    (and
+      (bool/= (get c expected) (> (array/length denied) 0))
+      (text/= (text/join (get c denied) " ") (text/join denied " "))
+      (array/all denied (lambda [name]
+        (let body (text/format "cannot verify :effects [" allowed "]: root -> helper -> " name " -> env." name)
+          (do
+            (set/insert seen name)
+            (array/any messages (lambda [m] (text/= m body)))))))
+      (= (set/size seen) (array/length messages)))))
+
+(fn/private selection [(cases (array/T grant/Case)) (total i32/T) (rejected i32/T) (ties i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) total)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
+      (= (array/length (array/filter cases (lambda [c] (> (array/length (get c diagnostics)) 1)))) ties)
+      (array/all cases (lambda [c] (set/insert seen (get c text)))))))
+
+(test "an earlier permissive caller cannot remove a denied import from the root"
+  (let cases (grant/allowances)
+    (and
+      (selection cases 64 37 10)
+      (= (array/length (get (array/get cases 56) diagnostics)) 3)
+      (array/all cases (lambda [c]
+        (let/* [
+          (lines (text/split (get c text) "\n"))
+          (body (array/get lines 4))
+          (calls (array/filter (array/literal _ "read" "write" "tick") (lambda [name]
+            (text/contains body (text/format "(" name ")")))))]
+          (agrees c (array/get lines 7) calls)))))))
+
+(test "reversing labels preserves slot order and repeated denied calls share a diagnostic"
+  (let/* [
+    (cases (grant/delegation))
+    (repeated (array/filter cases (lambda [c]
+      (> (array/length (get c denied)) (array/length (get c diagnostics))))))]
+    (and
+      (selection cases 144 42 2)
+      (= (array/length repeated) 4)
+      (array/all cases (lambda [c]
+        (let/* [
+          (lines (text/split (get c text) "\n"))
+          (body (array/get lines 4))
+          (root (array/get lines 5))
+          (names (array/map (array/literal _ "f" "g") (lambda [slot]
+            (if (text/contains body (text/format "(" slot ")"))
+              (if (text/contains root (text/format ":" slot " read")) "read"
+                (if (text/contains root (text/format ":" slot " tick")) "tick" ""))
+              ""))))
+          (calls (array/filter names (lambda [name] (! (text/= name "")))))]
+          (agrees c root calls)))))))

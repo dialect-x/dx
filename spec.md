@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the remaining static grant and delegation cases in dX.
-Check each predicted import path against the existing effect diagnostics and replay the mutation witnesses.
+Generate the immutable array index models in dX.
+Check callback selection and invocation order independently and replay the denied paths through the compiler and adapter.
 
 ## Bootstrap details
+
+The [dX grant models](verify/grant.dx) check 64 combinations of calls and permissions and 144 delegations with reversed argument labels.
+Their [tests](verify/grant.test.dx) distinguish different shortest paths from repeated calls to the same denied import.
+All nine models without ordinary execution now generate programs and mutation witnesses in dX.
 
 The [specialization checker](compiler/instance.dx) can skip callers whose only generic references lead to standard helpers outside the checked graph.
 The [regressions](compiler/revision.test.dx) distinguish declarations at the same offset and check both partial and saturated masks.

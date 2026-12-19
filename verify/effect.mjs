@@ -2321,45 +2321,6 @@ ${declaration}
   }
 }
 
-// A permissive caller visits the same helper before the root with the tested bound.
-function* allowances() {
-  const names = ['read', 'write', 'tick']
-  for (let used = 0; used < 8; used++) for (let allowed = 0; allowed < 8; allowed++) {
-    const exact = names.filter((_, i) => used & (1 << i))
-    const bound = names.filter((_, i) => allowed & (1 << i))
-    const denied = names.filter((_, i) => (used & ~allowed) & (1 << i))
-    const text = [
-      ...names.map(name => `(import/fn ${name} "env" "${name}" [] i32/T)`),
-      '(fn helper [] i32/T',
-      '  (do ' + names.map((name, i) => used & (1 << i) ? `(${name})` : '0').join(' ') + '))',
-      `(fn exact [] i32/T :effects [${exact.join(' ')}] (helper))`,
-      `(fn wide [] i32/T :effects [${names.join(' ')}] (helper))`,
-      `(fn root [] i32/T :effects [${bound.join(' ')}] (helper))`,
-    ].join('\n')
-    yield {text, expected: denied.length > 0, denied, bound}
-  }
-}
-
-// Check a helper first with abstract slots and then with actual callbacks in reverse label order.
-function* delegation() {
-  const imports = ['read', 'tick']
-  const names = ['local', ...imports]
-  for (const f of names) for (const g of names) {
-    for (let used = 0; used < 4; used++) for (let allowed = 0; allowed < 4; allowed++) {
-      const bound = imports.filter((_, i) => allowed & (1 << i))
-      const denied = [f, g].filter((name, i) =>
-        (used & (1 << i)) && name !== 'local' && !bound.includes(name))
-      const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn helper [(f (-> i32/T)) (g (-> i32/T))] i32/T :effects [(call f) (call g)]
-  (+ ${used & 1 ? '(f)' : '0'} ${used & 2 ? '(g)' : '0'}))
-(fn root [] i32/T :effects [${bound.join(' ')}] (helper :g ${g} :f ${f}))`
-      yield {text, expected: denied.length > 0, denied, bound}
-    }
-  }
-}
-
 // Build the expected report from the calls that can occur in either execution.
 function resultReport(path, tags, imports) {
   const steps = path.map(name => JSON.stringify(name)).join(' ')
@@ -2397,6 +2358,8 @@ function prepareDeliveries(command) {
   }
 }
 
+const allowances = new Delivery('allowances', 'verify/grant.dx')
+const delegation = new Delivery('delegation', 'verify/grant.dx')
 const derived = new Delivery('derived', 'verify/bound.dx')
 const defaults = new Delivery('defaults', 'verify/bound.dx')
 const choices = new Delivery('choices', 'verify/bound.dx')

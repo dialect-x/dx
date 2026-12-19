@@ -1422,11 +1422,13 @@ Each root uses one of the seven nonempty subsets of operations.
 The expected result is rejection exactly when the two subsets intersect.
 Each operation reaches the key because the test uses a single field and compares the value with itself.
 
-The import allowance model checks 64 programs with three host functions.
+Run `node verify/effect.mjs --model allowances --model delegation --mutate` for 208 [dX grant checks](grant.dx).
+The `allowances` model checks 64 programs with three host functions.
 The same helper first runs through the checker with exactly the imports it uses and then with all three allowed.
 The final caller independently chooses one of the eight possible bounds.
 For each of the eight subsets of calls, the checker must accept exactly when the final bound contains every used import.
-A rejection must identify a missing import and the path through the helper.
+Each of the 37 rejections must name a missing import and the complete path through the helper.
+Ten programs have several equally short paths, including one with all three imports denied.
 
 Run `node verify/effect.mjs --model namedRows --mutate` to compare 36 pairs of explicit and inferred host rows.
 Two callback positions share a row name and receive arguments in reverse label order.
@@ -1467,11 +1469,12 @@ Vary which payload carries the callback, the supplied case, the two actual callb
 Check the inferred positions, emitted bytes, return value and host calls.
 Dropping the result parameter’s callback from a returned bound must allow a forbidden import to execute.
 
-The callback allowance model checks 144 programs.
+The `delegation` model checks 144 programs.
 A helper declares two callback effects and invokes neither, either or both parameters.
 Its caller supplies the arguments in reverse label order and chooses each from a local function and two host imports.
 Each of the four possible import bounds is checked against the imports reached through the invoked slots.
-This tests whether checking the helper in isolation accidentally hides a host call when the caller supplies concrete functions.
+Of the 42 rejected programs, two have equally short paths to distinct denied imports.
+Four others call the same denied import twice and retain both calls in slot order with one diagnostic path.
 
 Another 36 programs construct a record through a generic wrapper’s derived default.
 Each of two enum fields is required, optional or initialized with a written case.
