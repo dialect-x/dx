@@ -339,6 +339,10 @@ A throw after an unconditional exit must never supply a callback to the handler.
 Calling a helper that can throw in the same position must leave the handler unresolved.
 The mutations visit only the body of a binding or the last step of a sequence.
 
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the next four checks.
+Run `./dx test verify/delivery.test.dx` to check coverage and witness inputs without building a mutant.
+The verifier loads this module only for selected delivery models and shares the same cases across the original and mutated compilers.
+
 Run `node verify/effect.mjs --model taggedThrows --mutate` for 128 programs and 384 executions.
 Check two local tags with equal or different payloads in both handler orders.
 An ignored field or slot carries a forbidden callback even in the accepted programs.

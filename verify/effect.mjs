@@ -11,7 +11,8 @@ import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {compilerSession} from '../tools/standalone-session.mjs'
-import {compilerArgs, sourceDiagnostic, sourceLayout} from '../tools/standalone.mjs'
+import {compilerArgs, sourceDiagnostic, sourceLayout, toolModule, workerHeap} from '../tools/standalone.mjs'
+import {transfer} from '../tools/transfer.mjs'
 
 const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
   compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string', multiple: true}, jobs: {type: 'string'},
@@ -4228,104 +4229,23 @@ function* orderedThrows(bind) {
 function* bindingThrows() { yield* orderedThrows(true) }
 function* sequenceThrows() { yield* orderedThrows(false) }
 
-// A tagged handler can see several deliveries, but only from its own local declaration.
-function* taggedThrows() {
-  for (const equal of [false, true]) for (const capture of [false, true]) {
-    const other = equal ? 'Job (FnRef i32/T)' : '(FnRef i32/T)'
-    const first = name => `(throw left (new Job (ref/func ${name})) (ref/func read))`
-    const second = name => `(throw right ${equal ? '(new Job (ref/func read)) ' : ''}(ref/func ${name}))`
-    for (const saved of [false, true]) for (const reverse of [false, true]) {
-      const arm = (tag, names) => `(${capture ? 'catch/ref' : 'catch'} ${tag} [${names}${capture ? ' e' : ''}] ${saved ? 'act' : '(act)'})`
-      const handlers = [arm('left', '{work act} _'), arm('right', equal ? '_ act' : 'act')]
-      if (reverse) handlers.reverse()
-      for (const a of targets) for (const b of targets) for (const c of targets) {
-        const body = `(match mode (0 ${first(a)}) (1 ${second(b)}) (_ ${first(c)}))`
-        const caught = `(try ${body} ${handlers.join(' ')})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(struct Job [(work (FnRef i32/T))])
-(tag left [Job (FnRef i32/T)])
-(tag right [${other}])
-(fn/private local [] i32/T 3)
-(fn root [(mode i32/T)] i32/T :effects [] ${saved ? `(let f ${caught} (f))` : caught})`
-        const names = [a, b, c]
-        const expected = names.includes('read')
-        yield {text, expected, path: expected ? ['root', 'read'] : null, input: names.indexOf('read'),
-          runs: names.map((name, input) => ({input, calls: Number(name === 'read'), result: name === 'read' ? 7 : 3}))}
-      }
-    }
-  }
-}
+// Generate the selected cases once so a mutant cannot change its own inputs.
+const deliveries = new Map()
+function taggedThrows() { return deliveries.get(taggedThrows) }
+function projectedThrows() { return deliveries.get(projectedThrows) }
+function indexedThrows() { return deliveries.get(indexedThrows) }
+function initializedThrows() { return deliveries.get(initializedThrows) }
 
-// A field read can hide an earlier throw in the receiver or an unselected initializer.
-function* projectedThrows() {
-  for (const nested of [false, true]) for (const saved of [false, true]) for (const capture of [false, true]) {
-    for (const mode of ['direct', 'assigned', 'receiver', 'initializer']) for (const target of targets) {
-      const assigned = mode === 'assigned'
-      const source = nested ? '(get (new Box job) item)' : 'job'
-      const other = mode === 'receiver' ? '(interrupt flag job)'
-        : mode === 'initializer' ? '(new Job (ref/func local) (stop flag) 0)' : source
-      const handler = capture ? 'catch/ref retry [act _ e]' : 'catch retry [act _]'
-      const caught = `(try (throw retry (get ${source} work) (get ${other} id)) (${handler} ${saved ? 'act' : '(act)'}))`
-      const text = `(import/fn read "env" "read" [] i32/T)
-(struct Job [(${assigned ? 'mut ' : ''}work (FnRef i32/T)) (extra i32/T) (id i32/T)])
-(struct Box [(item Job)])
-(tag retry [(FnRef i32/T) i32/T])
-(fn/private local [] i32/T 3)
-(fn/private interrupt [(flag bool/T) (job Job)] Job (if flag (throw retry (ref/func read) 0) job))
-(fn/private stop [(flag bool/T)] i32/T (if flag (throw retry (ref/func read) 0) 0))
-(fn root [(flag bool/T)] i32/T :effects []
-  (let job (new Job (ref/func ${target}) 0 3)
-    (do ${assigned ? '(if flag (set job work (ref/func read)) ())' : '()'}
-      ${saved ? `(let f ${caught} (f))` : caught})))`
-      const unresolved = mode !== 'direct'
-      const expected = unresolved || target === 'read'
-      yield {text, expected, unresolved, path: unresolved ? ['root'] : expected ? ['root', 'read'] : null,
-        input: 1, runs: [0, 1].map(input => {
-          const called = target === 'read' || (input === 1 && unresolved)
-          return {input, calls: Number(called), result: called ? 7 : 3}
-        })}
-    }
-  }
+function prepareDeliveries(command) {
+  const selected = [
+    [taggedThrows, 'tagged-throws'], [projectedThrows, 'projected-throws'],
+    [indexedThrows, 'indexed-throws'], [initializedThrows, 'initialized-throws'],
+  ].filter(([model]) => inputs.has(model))
+  if (!selected.length) return
+  const api = new WebAssembly.Instance(toolModule(command, 'verify/delivery.dx', undefined, workerHeap)).exports
+  const {readText} = transfer(api)
+  for (const [model, name] of selected) deliveries.set(model, JSON.parse(readText(api.encode(api[name]()))))
 }
-
-// The chosen element and every earlier operand can contribute a different callback.
-function* arrayDeliveries(modes) {
-  for (const mode of modes) for (const slot of [0, 1]) {
-    const changed = mode === 'mutable'
-    const kind = changed ? 'array' : 'immutable-array'
-    const second = {
-      index: '(immutable-array/get (immutable-array/literal _ 1 2) (stop flag))',
-      receiver: '(immutable-array/get (interrupt flag) 0)',
-      element: '(immutable-array/get (immutable-array/literal _ 1 (stop flag)) 0)',
-      count: '(immutable-array/get (immutable-array/repeat 1 (stop flag)) 0)',
-    }[mode]
-    for (const capture of [false, true]) for (const saved of [false, true]) for (const target of targets) {
-      const names = slot ? ['read', target] : [target, 'read']
-      const items = mode === 'repeat' ? `(immutable-array/repeat (ref/func ${target}) 2)`
-        : `(${kind}/literal (FnRef i32/T) ${names.map(x => '(ref/func ' + x + ')').join(' ')})`
-      const source = changed || mode === 'bound' ? 'xs' : items
-      const handler = capture ? 'catch/ref retry [act _ e]' : 'catch retry [act _]'
-      const caught = `(try (throw retry (${kind}/get ${source} ${slot}) ${second ?? '0'}) (${handler} ${saved ? 'act' : '(act)'}))`
-      const invoke = saved ? `(let f ${caught} (f))` : caught
-      const use = changed ? `(do (if flag (array/set xs ${slot} (ref/func read)) ()) ${invoke})` : invoke
-      const text = `(import/fn read "env" "read" [] i32/T)
-(tag retry [(FnRef i32/T) i32/T])
-(fn/private local [] i32/T 3)
-(fn/private stop [(flag bool/T)] i32/T (if flag (throw retry (ref/func read) 0) 1))
-(fn/private interrupt [(flag bool/T)] (immutable-array/T i32/T)
-  (if flag (throw retry (ref/func read) 0) (immutable-array/literal _ 1)))
-(fn root [(flag bool/T)] i32/T :effects [] ${source === 'xs' ? `(let xs ${items} ${use})` : use})`
-      const unresolved = changed || second !== undefined
-      const expected = unresolved || target === 'read'
-      yield {text, expected, unresolved, path: unresolved ? ['root'] : expected ? ['root', 'read'] : null,
-        input: 1, runs: [target === 'read', expected].map((called, input) =>
-          ({input, calls: Number(called), result: called ? 7 : 3}))}
-    }
-  }
-}
-
-function* indexedThrows() { yield* arrayDeliveries(['literal', 'bound', 'mutable', 'index', 'receiver']) }
-function* initializedThrows() { yield* arrayDeliveries(['repeat', 'element', 'count']) }
 
 // Either the protected expression or a completing handler can supply an aggregate.
 function* tryAggregates() {
@@ -7859,6 +7779,7 @@ try {
   if (build) build.command(original, command)
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
+  prepareDeliveries(command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   const replay = new Set([...rowModels, caughtCallbacks, caughtRecords, caughtCases, caughtOptionFields, conditionalThrows, interruptedThrows, matchedThrows, throwingSubjects, throwingGuards, bindingThrows, sequenceThrows, taggedThrows, projectedThrows, indexedThrows, initializedThrows, tryAggregates, tryResults, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,

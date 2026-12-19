@@ -32,6 +32,9 @@ Exercise nullable defaults, reads, writes and copies across local and imported t
 
 ## Bootstrap details
 
+The [dX delivery models](verify/delivery.dx) generate callback programs, predicted effect paths and runtime witnesses for the effect verifier.
+Their [tests](verify/delivery.test.dx) check program uniqueness and the input that exercises each rejected call.
+
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.
 

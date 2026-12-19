@@ -570,6 +570,8 @@ Check every enum payload and record initializer for the same reason, including o
 Bind the known value of the entire operand so handler patterns project immutable fields just like local patterns.
 For an operand that reads a field, check the entire receiver, including initializers for unselected fields.
 For an array read, check both the receiver and index and visit every literal or repetition input.
+Keep the [delivery models](../../../../verify/delivery.dx) independent of compiler internals.
+Run `./dx test verify/delivery.test.dx` for distinct sources, report counts and witness inputs before the corresponding mutation checks.
 Run `node verify/effect.mjs --model indexedThrows --model initializedThrows --mutate` for earlier deliveries during array reads.
 Run `node verify/effect.mjs --model projectedThrows --mutate` to exercise a throw from the receiver of an ignored slot.
 Run `node verify/effect.mjs --model caughtCallbacks --model caughtRecords --model caughtCases --model caughtOptionFields --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.

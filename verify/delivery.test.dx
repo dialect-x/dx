@@ -1,0 +1,39 @@
+(import delivery)
+(import std/array)
+(import std/set)
+
+; Every rejected case supplies a concrete input that reaches the host in the unbounded program.
+(fn/private matrix [(cases (array/T delivery/Case)) (width i32/T)
+  (safe i32/T) (direct i32/T) (indirect i32/T)] bool/T
+  (let sources ((set/create text/T))
+    (and
+      (= (array/length cases) (+ (+ safe direct) indirect))
+      (= (array/length (array/filter cases (lambda [item] (! (get item expected))))) safe)
+      (= (array/length (array/filter cases (lambda [item] (get item unresolved)))) indirect)
+      (array/all cases (lambda [item]
+        (let runs (get item runs)
+          (and
+            (set/insert sources (get item text))
+            (= (array/length runs) width)
+            (if (get item expected)
+              (match (array/maybe-get runs (get item input))
+                ((Some {calls 1 result 7}) true)
+                (_ false))
+              (array/all runs (lambda [run] (and (= (get run calls) 0) (= (get run result) 3)))))
+            (match (get item path)
+              ((None) (and (! (get item expected)) (! (get item unresolved))))
+              ((Some (:array "root" "read")) (and (get item expected) (! (get item unresolved))))
+              ((Some (:array "root")) (and (get item expected) (get item unresolved)))
+              (_ false)))))))))
+
+(test "tagged deliveries cover three modes and both handler orders"
+  (matrix (delivery/tagged-throws) 3 16 112 0))
+
+(test "field deliveries distinguish direct calls from mutation and competing throws"
+  (matrix (delivery/projected-throws) 2 8 8 48))
+
+(test "indexed deliveries include mutable and interrupted reads"
+  (matrix (delivery/indexed-throws) 2 16 16 48))
+
+(test "initializer deliveries include throws from unselected elements and counts"
+  (matrix (delivery/initialized-throws) 2 8 8 32))

@@ -1,0 +1,157 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Describes one call of the generated root and the expected host reads and return value.
+(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Pairs a bounded program with its predicted effect path, witness input and unbounded runs.
+; The verifier expects rejection when `expected` is true and an indirect call report when `unresolved` is true.
+(struct Case [(text text/T) (expected bool/T) (unresolved bool/T)
+  (path (option/T (array/T text/T))) (input i32/T) (runs (array/T Run))] :derive [json/Encode])
+
+; Enumerate a binary choice at each position, starting with the fastest changing choice.
+(fn/private bit [(n i32/T) (place i32/T)] bool/T
+  (!= (i32/& n (i32/<< 1 place)) 0))
+
+(fn/private target [(read bool/T)] text/T (if read "read" "local"))
+
+(fn/private forecast [(program text/T) (unresolved bool/T) (input i32/T) (calls (array/T bool/T))] Case
+  (let/* [
+    (expected (array/any calls (lambda [called] called)))
+    (path (if unresolved (variant (option/T (array/T text/T)) Some (array/literal _ "root"))
+      (if expected (variant _ Some (array/literal _ "root" "read")) (variant _ None))))
+    (runs (array/init (array/length calls) (lambda [i]
+      (if (array/get calls i) (new Run i 1 7) (new Run i 0 3)))))]
+    (new Case program expected unresolved path input runs)))
+
+(fn/private invoke [(saved bool/T) (caught text/T)] text/T
+  (if saved (text/format "(let f " caught " (f))") caught))
+
+(fn/private arm [(capture bool/T) (saved bool/T) (tag text/T) (names text/T)] text/T
+  (text/format (if capture "(catch/ref " "(catch ") tag " [" names
+    (if capture " e] " "] ") (if saved "act)" "(act))")))
+
+; Only a handler for the same local declaration can receive a delivery.
+(fn/private tagged [(n i32/T)] Case
+  (let/* [
+    (equal (bit n 6))
+    (capture (bit n 5))
+    (saved (bit n 4))
+    (reverse (bit n 3))
+    (calls (array/literal _ (bit n 2) (bit n 1) (bit n 0)))
+    (left (arm capture saved "left" "{work act} _"))
+    (right (arm capture saved "right" (if equal "_ act" "act")))
+    (first (lambda [(read bool/T)] (text/format "(throw left (new Job (ref/func " (target read) ")) (ref/func read))")))
+    (second (text/format "(throw right " (if equal "(new Job (ref/func read)) " "")
+      "(ref/func " (target (array/get calls 1)) "))"))
+    (caught (text/format "(try (match mode (0 " (first (array/get calls 0)) ") (1 " second ") "
+      "(_ " (first (array/get calls 2)) ")) " (if reverse right left) " " (if reverse left right) ")"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Job [(work (FnRef i32/T))])\n"
+      "(tag left [Job (FnRef i32/T)])\n"
+      "(tag right [" (if equal "Job " "") "(FnRef i32/T)])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn root [(mode i32/T)] i32/T :effects [] " (invoke saved caught) ")"))]
+    (forecast source false (option/value-or (array/find-index calls (lambda [called] called)) -1) calls)))
+
+(fn/private handle [(capture bool/T) (saved bool/T) (callback text/T) (other text/T)] text/T
+  (invoke saved (text/format "(try (throw retry " callback " " other ") "
+    (arm capture saved "retry" "act _") ")")))
+
+; A read can hide an earlier throw in its receiver or in an unselected initializer.
+(fn/private projected [(n i32/T)] Case
+  (let/* [
+    (nested (bit n 5))
+    (saved (bit n 4))
+    (capture (bit n 3))
+    (mutable (and (! (bit n 2)) (bit n 1)))
+    (interrupt (bit n 2))
+    (read (bit n 0))
+    (job (if nested "(get (new Box job) item)" "job"))
+    (other (if interrupt
+      (if (bit n 1) "(new Job (ref/func local) (stop flag) 0)" "(interrupt flag job)") job))
+    (use (handle capture saved (text/format "(get " job " work)") (text/format "(get " other " id)")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Job [(" (if mutable "mut " "") "work (FnRef i32/T)) (extra i32/T) (id i32/T)])\n"
+      "(struct Box [(item Job)])\n"
+      "(tag retry [(FnRef i32/T) i32/T])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [(flag bool/T) (job Job)] Job (if flag (throw retry (ref/func read) 0) job))\n"
+      "(fn/private stop [(flag bool/T)] i32/T (if flag (throw retry (ref/func read) 0) 0))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (let job (new Job (ref/func " (target read) ") 0 3)\n"
+      "    (do " (if mutable "(if flag (set job work (ref/func read)) ())" "()") "\n"
+      "      " use ")))"))]
+    (forecast source (or mutable interrupt) 1 (array/literal _ read (or read mutable interrupt)))))
+
+(enum/private Access (Literal) (Bound) (Mutable) (Index) (Receiver) (Repeat) (Element) (Count))
+
+; A replacement or competing throw supplies the host callback when the flag is set.
+(fn/private indexed [(mode Access) (n i32/T)] Case
+  (let/* [
+    (slot (if (bit n 3) 1 0))
+    (capture (bit n 2))
+    (saved (bit n 1))
+    (read (bit n 0))
+    (changed (match mode ((Mutable) true) (_ false)))
+    (bound (match mode ((:or (Bound) (Mutable)) true) (_ false)))
+    (kind (if changed "array" "immutable-array"))
+    (other (match mode
+      ((Index) "(immutable-array/get (immutable-array/literal _ 1 2) (stop flag))")
+      ((Receiver) "(immutable-array/get (interrupt flag) 0)")
+      ((Element) "(immutable-array/get (immutable-array/literal _ 1 (stop flag)) 0)")
+      ((Count) "(immutable-array/get (immutable-array/repeat 1 (stop flag)) 0)")
+      (_ "0")))
+    (items (match mode
+      ((Repeat) (text/format "(immutable-array/repeat (ref/func " (target read) ") 2)"))
+      (_ (text/format "(" kind "/literal (FnRef i32/T) (ref/func " (target (or read (= slot 1)))
+        ") (ref/func " (target (or read (= slot 0))) "))"))))
+    (value (text/format "(" kind "/get " (if bound "xs" items) " " slot ")"))
+    (call (handle capture saved value other))
+    (body (if changed
+      (text/format "(do (if flag (array/set xs " slot " (ref/func read)) ()) " call ")") call))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(tag retry [(FnRef i32/T) i32/T])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private stop [(flag bool/T)] i32/T (if flag (throw retry (ref/func read) 0) 1))\n"
+      "(fn/private interrupt [(flag bool/T)] (immutable-array/T i32/T)\n"
+      "  (if flag (throw retry (ref/func read) 0) (immutable-array/literal _ 1)))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      (if bound (text/format "(let xs " items " " body ")") body) ")"))
+    (replaced (match mode ((:or (Literal) (Bound) (Repeat)) false) (_ true)))]
+    (forecast source replaced 1 (array/literal _ read (or read replaced)))))
+
+(fn/private accesses [(cases (array/T Access))] (array/T Case)
+  (array/init (* 16 (array/length cases)) (lambda [i]
+    (indexed (array/get cases (i32/>>> i 4)) i))))
+
+; Encodes the model for the verifier before any compiler mutations run.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+; Checks distinct local tags, handler order and callback selection across three deliveries.
+(fn tagged-throws [] (array/T Case) (array/init 128 tagged))
+
+; Checks record fields, mutation and throws in subexpressions of record reads.
+(fn projected-throws [] (array/T Case) (array/init 64 projected))
+
+; Checks array accesses with known slots, writes and throws in reads.
+(fn indexed-throws [] (array/T Case)
+  (accesses (array/literal _ (variant _ Literal) (variant _ Bound)
+    (variant _ Mutable) (variant _ Index) (variant _ Receiver))))
+
+; Checks repeated arrays and throws from unselected elements and counts.
+(fn initialized-throws [] (array/T Case)
+  (accesses (array/literal _ (variant _ Repeat) (variant _ Element) (variant _ Count))))
