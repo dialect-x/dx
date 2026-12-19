@@ -258,9 +258,10 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   assert.equal(recover(blocked, 'test'), 'invalid')
   const field = assemble(`(module
     (rec (type $r (struct (field (ref (exact $s))))) (type $s (func)))
-    (func (export "bad") (param (ref $r)) (result (ref $s)) local.get 0 struct.get $r 0))`)
-  execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input: field})
-  assert.equal(recover(field, 'bad'), 'signature')
+    (func (export "read") (param (ref $r)) (result (ref $s)) local.get 0 struct.get $r 0))`)
+  for (const input of [field, compile(recover(field, 'read')), compile(recoverAll(field))]) {
+    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  }
   for (const body of [
     '(type $r (struct)) (func (export "bad") (param (ref $r)) (result (ref (exact $r))) local.get 0)',
     '(rec (type $a (struct)) (type $b (struct))) (func (export "bad") (result (ref (exact $b))) struct.new $a)',
@@ -342,10 +343,14 @@ function checkExactFields(compile, assemble, recover, recoverAll) {
     (type $child (sub final $row (struct (field i32))))
     (type $bytes (array i8))
     (type $box (struct (field (ref (exact $row))) (field (mut (ref null (exact $bytes))))))
-    (type $items (array (mut (ref null (exact $row)))))`
+    (type $items (array (mut (ref null (exact $row)))))
+    (type $step (sub (func (param i32) (result i32))))
+    (type $next (sub final $step (func (param i32) (result i32))))
+    (type $cell (struct (field (mut (ref null (exact $step))))))
+    (type $steps (array (mut (ref null (exact $step)))))`
   const original = assemble(`(module ${types}
     (type $chain (array (ref null (exact $chain))))
-    (rec (type $node (struct (field (ref null $visit))))
+    (rec (type $node (struct (field (ref null (exact $visit)))))
       (type $nodes (array (ref null (exact $node))))
       (type $visit (func (param (ref null (exact $node))) (result (ref (exact $nodes))))))
     (global $box (ref $box) i32.const 42 struct.new $row ref.null (exact $bytes) struct.new $box)
@@ -358,7 +363,22 @@ function checkExactFields(compile, assemble, recover, recoverAll) {
       global.get $items local.get 0 array.get $items)
     (func (export "fill") (param i32)
       global.get $items i32.const 0 i32.const 33 struct.new $row local.get 0 i32.const 1 i32.add array.fill $items)
-    (func $make (type $visit) local.get 0 array.new_fixed $nodes 1)
+    (global $cell (ref $cell) struct.new_default $cell)
+    (global $steps (ref $steps) i32.const 1 array.new_default $steps)
+    (func (export "inc") (type $step) local.get 0 i32.const 1 i32.add)
+    (func (export "other") (type $next) local.get 0)
+    (func (export "assign") (param (ref null (exact $step)))
+      global.get $cell local.get 0 struct.set $cell 0
+      global.get $steps i32.const 0 global.get $cell struct.get $cell 0 array.set $steps)
+    (func (export "current") (result (ref null (exact $step)))
+      global.get $steps i32.const 0 array.get $steps)
+    (func (export "apply") (param i32) (result i32)
+      local.get 0 global.get $steps i32.const 0 array.get $steps call_ref $step)
+    (func (export "clear")
+      global.get $steps i32.const 0 ref.null nofunc array.set $steps)
+    (func $make (export "make") (type $visit) local.get 0 array.new_fixed $nodes 1)
+    (func (export "store") (param (ref (exact $visit))) (result (ref null (exact $visit)))
+      local.get 0 struct.new $node struct.get $node 0)
     (func (export "recursive") (result i32)
       ref.null (exact $node) call $make i32.const 0 array.get $nodes ref.is_null)
     (func (export "chain") (result (ref null (exact $chain)))
@@ -376,7 +396,11 @@ function checkExactFields(compile, assemble, recover, recoverAll) {
     'i32.const 1 struct.new $child ref.null (exact $bytes) struct.new $box drop',
     '(param (ref $box)) local.get 0 ref.null $bytes struct.set $box 1',
     '(local (ref $row)) i32.const 0 struct.new $row local.tee 0 array.new_fixed $items 1 drop',
-    '(param (ref $items)) local.get 0 i32.const 0 ref.null $row i32.const 0 array.fill $items'
+    '(param (ref $items)) local.get 0 i32.const 0 ref.null $row i32.const 0 array.fill $items',
+    '(param (ref $step)) local.get 0 struct.new $cell drop',
+    '(param (ref (exact $next))) local.get 0 struct.new $cell drop',
+    '(param (ref $cell)) local.get 0 ref.null $step struct.set $cell 0',
+    '(param (ref $steps)) local.get 0 i32.const 0 ref.null (exact $next) array.set $steps'
   ]) {
     const bad = assemble(`(module ${types} (func (export "bad") ${body}))`)
     assert.equal(recover(bad, 'bad'), 'invalid', body)
@@ -556,6 +580,15 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       if (index === fields.length - 1) continue
       assert.equal(api.packed(), 17)
       assert.equal(api.recursive(), 1)
+      assert.equal(api.store(api.make), api.make)
+      assert.equal(api.current(), null)
+      api.assign(api.inc)
+      assert.equal(api.current(), api.inc)
+      assert.equal(api.apply(41), 42)
+      assert.throws(() => api.assign(api.other), TypeError)
+      api.clear()
+      assert.equal(api.current(), null)
+      assert.throws(() => api.apply(41), WebAssembly.RuntimeError)
       assert.equal(api.chain(), null)
       assert.equal(api.item(0), null)
       api.fill(1)

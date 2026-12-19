@@ -742,10 +742,12 @@ Execution requires [custom descriptors support](#host-function-imports).
 
 ### Exact function references
 
-Write `(:wasm/exact Step)` to require the exact dynamic function type `Step` as a parameter, result or local.
+Write `(:wasm/exact Step)` to require the exact dynamic function type `Step` as a parameter, result, local, record field or array element.
 Use a named `fn/type` or a structural `FnRef` as the non-null inner type.
 Wrap the entire reference in `Nullable` when null is permitted.
 The same type can appear inside a callback signature or among multiple native results.
+An array of `(Nullable (:wasm/exact Step))` preserves the exact callback type on each read.
+Use `(ref/null (:wasm/exact Step))` to clear a slot.
 
 ```dx
 (fn/type Step (FnRef i32/T i32/T) :wasm/open)

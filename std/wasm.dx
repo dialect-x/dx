@@ -2988,7 +2988,7 @@
   (list/T AggregateTask)
   (let visit (lambda [(tasks (list/T AggregateTask)) (value ValueType)]
     (match value
-      ((Reference {heap (TypeIndex i)}) :when (i32/less-unsigned i before) (dependency types i tasks))
+      ((Reference {heap (:or (TypeIndex i) (Exact i))}) :when (i32/less-unsigned i before) (dependency types i tasks))
       (_ tasks)))
     (list/fold (get sig results) (list/fold (get sig parameters) pending visit) visit)))
 
@@ -3108,9 +3108,6 @@
             (match value
               ; Storage and signatures can close a cycle through any sibling.
               ; Parents are still checked separately in declaration order.
-              ((Reference {heap (Exact target)}) :when (! (match (indexed-heap-kind types target)
-                ((Some (:or (Struct) (Array))) true)
-                (_ false))) (raise fail))
               ((Reference {heap (:or (TypeIndex target) (Exact target))})
                 (if (in-group group target) (variant _ Ok rest) (earlier rest target)))
               (_ (variant _ Ok rest)))))
@@ -3778,17 +3775,14 @@
         ((Value (Reference ref))
           (let types (get (get bindings interface) types)
             (match (get ref heap)
-              ((Exact child) :when (in-group group child)
-                (match (indexed-heap-kind types child)
-                  ((Some (:or (Struct) (Array)))
-                    (try/result (exact-slot (variant _ Gc (ordinary-reference ref) (source-aggregate bindings child)) fail)))
-                  (_ (return (raise fail)))))
-              ((TypeIndex child) :when (in-group group child)
-                (match (indexed-heap-kind types child)
+              ((:or (TypeIndex child) (Exact child)) :when (in-group group child)
+                (let slot (match (indexed-heap-kind types child)
                   ((Some (Func))
-                    (let shape (try/result (callback child))
-                      (variant SlotType Callback (new CallbackType ref shape))))
-                  (_ (variant SlotType Gc ref (source-aggregate bindings child)))))
+                    (variant SlotType Callback (new CallbackType (ordinary-reference ref) (try/result (callback child)))))
+                  ((Some (:or (Struct) (Array)))
+                    (variant SlotType Gc (ordinary-reference ref) (source-aggregate bindings child)))
+                  (_ (return (raise fail))))
+                  (if (exact-reference ref) (try/result (exact-slot slot fail)) slot)))
               (_ (try/result (reference-slot bindings ref (variant _ Body bindings) fail)))))))
         (do (match slot ((Word) ()) (_ (map/put slots i slot)))
           (if (get field mutable) (do (set/insert writable i) ()) ())
@@ -4270,12 +4264,6 @@
   (result/T SlotType ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
-    (_ (match (get ref heap)
-      ((Exact i)
-        (match (indexed-heap-kind types i)
-          ((Some (:or (Struct) (Array))) ())
-          (_ (return (raise fail)))))
-      (_ ())))
     (scope (variant SignatureScope Direct types use (signature-budget)))]
     (result/map-error (signature-slot (variant _ Reference ref) scope)
       (lambda [error]

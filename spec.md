@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover exact callback fields and array elements in mixed Wasm recursion groups.
-Check typed nulls, calls and import identity across rebuilt modules.
+Declare a WasmGC record and its custom descriptor together in an explicit recursion group.
+Check the reciprocal links and module identity and reject ordinary construction of the described record.
 
 ## Bootstrap details
+
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) preserves exact native callbacks in fields and array elements, including mixed recursion groups.
+The [recovery tests](tests/callback-recovery.mjs) exercise typed nulls and check callback identity across modules.
 
 The [list law checker](verify/list-law.dx) checks the list declaration, option import and generic signatures before reducing the constructor laws.
 The [mutation tests](tests/commands/list-law.sh) include a type-correct restriction of `tail` to lists of lists.

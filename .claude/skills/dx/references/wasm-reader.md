@@ -770,8 +770,7 @@ A record or array can also extend a type from an earlier group.
 
 Function parameters and results, record fields and array elements can refer to any function, record or array in the same group.
 For example, a record can hold a callback that takes the record and returns an array of those records.
-A reference to an aggregate can be exact.
-The reader still rejects exact callback fields in this path.
+A reference to any of these siblings can be exact.
 Compare each reference by relative position, nullability and exactness so equivalent groups at different offsets reuse their declarations.
 While checking inherited fields, compare sibling links by position.
 Looking up the group’s canonical identity at that point would restart its own validation.
@@ -1073,6 +1072,9 @@ A writable field must preserve the inherited type, including exactness and nulla
 Inside a supported recursion group the qualifier still identifies the member at its original position.
 A self-referential exact array element uses a named `array/type` declaration.
 A field or element can hold a standalone open or derived callback.
+An [exact native callback](wasm-interop.md#exact-function-references) keeps its qualifier when read, written or copied between arrays.
+For example, a nullable field of type `(Nullable (:wasm/exact Step))` accepts a typed null for the exact target or the function bottom type.
+A null typed as an ordinary `Step` or an exact child cannot supply that field.
 Constructing or updating a slot declared with the parent signature widens a child callback to the parent.
 Reading the slot keeps its declared signature even when the last write used a child.
 An immutable field can narrow its signature in a derived layout, while a writable field must keep the same type.
@@ -1361,7 +1363,7 @@ The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact function fields and elements, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact function tables and segments, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 
