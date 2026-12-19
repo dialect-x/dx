@@ -51,6 +51,28 @@ export function checkScopedFile(compile) {
             (cli/file-matches-at 9 "asset" saved :follow false))))
         ((Ok same) (if same 1 0))
         ((Err code) (- 0 code))))))
+; Decodes the asset from one open descriptor and retains its original bytes.
+(fn capture [] cli/FileSnapshot
+  (match (cli/read-file-snapshot-at 9 "asset" :follow false)
+    ((Ok data) data)
+    (_ (trap))))
+; Makes the decoded value observable separately from comparisons.
+(fn units [(data cli/FileSnapshot)] i32/T
+  (text/code-unit-length (get data text)))
+; Reads one decoded code unit from the same snapshot.
+(fn unit [(data cli/FileSnapshot) (i i32/T)] i32/T
+  (text/code-unit-at (get data text) i))
+; Compares with another read after the original descriptor was closed.
+(fn matches [(data cli/FileSnapshot)] i32/T
+  (match (cli/file-matches-at 9 "asset" (get data saved) :follow false)
+    ((Ok same) (if same 1 0))
+    ((Err code) (- 0 code))))
+; Distinguishes an I/O failure from an absolute UTF-8 byte offset.
+(fn failure [] i64/T
+  (match (cli/read-file-snapshot-at 9 "asset" :follow false)
+    ((Err (Io code)) (i64/from-i32 (- 0 code)))
+    ((Err (InvalidUtf8 at)) at)
+    (_ (trap))))
 (fn/private payload [] byte-array/T (fill (byte-array/repeat 0 ${total}) 0))
 (fn write [] i32/T
   (match (cli/write-file "file" (payload)) ((Ok _) 0) ((Err e) e)))
@@ -88,6 +110,7 @@ export function checkScopedFile(compile) {
   let api, mode = 'success', openError = 0, closeError = 0
   const events = []
   const reads = []
+  let asset
   const writes = []
   let readAt = 0, written = 0, scopedWrite = false, writeFlags = 9
   const output = []
@@ -130,7 +153,12 @@ export function checkScopedFile(compile) {
       if (mode === 'compare') {
         assert.ok(n <= view.getUint32(iov + 4, true))
         const bytes = new Uint8Array(api.memory.buffer, view.getUint32(iov, true), n)
-        for (let i = 0; i < n; i++) bytes[i] = readAt++
+        if (asset) {
+          bytes.set(asset.subarray(readAt, readAt + n))
+          readAt += n
+        } else {
+          for (let i = 0; i < n; i++) bytes[i] = readAt++
+        }
       }
       view.setUint32(nread, n, true)
       return 0
@@ -244,6 +272,43 @@ export function checkScopedFile(compile) {
   compare(9, [1, -5], -5)
   compare(9, [9, 0], -29)
   compare(9, [9], -29, 8)
+  closeError = 0
+  function readAsset(bytes, counts, action) {
+    asset = bytes
+    readAt = 0
+    reads.push(...counts)
+    const value = action()
+    occurred('open', ...counts.map(() => 'read'), 'close')
+    return value
+  }
+  for (let n = 0; n < 65; n++) {
+    const bytes = Uint8Array.from({length: n}, (_, i) => i)
+    const data = readAsset(bytes, n ? [n, 0] : [0], api.capture)
+    assert.equal(api.units(data), n)
+    assert.equal(readAsset(bytes, [...bytes].map(() => 1).concat(0), () => api.matches(data)), 1)
+  }
+  // Split a word, a four-byte scalar at the end of a decoder read and another at the end of a saved page.
+  const sample = 'a'.repeat(4095) + '🙂' + 'é' + 'b'.repeat(12282) + '🙂' + 'z'.repeat(4097)
+  const bytes = new TextEncoder().encode(sample)
+  const saved = readAsset(bytes, [3, 4093, 1, 4096, 4096, 4096, 4096, 3, 0], api.capture)
+  assert.equal(api.units(saved), sample.length)
+  for (let i = 0; i < sample.length; i++) assert.equal(api.unit(saved, i), sample.charCodeAt(i))
+  for (const index of [0, 2, 3, 7, 8, 4095, 4096, 4097, 8191, 8192, 16383, 16384, 16385, bytes.length - 1]) {
+    bytes[index] ^= 128
+    assert.equal(readAsset(bytes, index < 1 ? [1] : [1, bytes.length - 1], () => api.matches(saved)), 0)
+    bytes[index] ^= 128
+  }
+  assert.equal(readAsset(bytes, [1, bytes.length - 1, 0], () => api.matches(saved)), 1)
+  assert.equal(readAsset(bytes, [1, bytes.length - 2, 0], () => api.matches(saved)), 0)
+  assert.equal(readAsset(bytes, [4096, 1, 0], api.failure), 4095n)
+  openError = 44
+  assert.equal(api.failure(), -44n)
+  occurred('open')
+  openError = 0
+  closeError = 29
+  assert.equal(readAsset(bytes, [3, -5], api.failure), -5n)
+  assert.equal(readAsset(bytes, [3, 0], api.failure), -29n)
+  assert.equal(readAsset(bytes, [4096, 0], api.failure), 4095n)
   closeError = 0
   mode = 'whole'
   assert.equal(api.whole(-1), -1000)

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep the original UTF-8 bytes of watched files while decoding their text.
-Compare later reads with the saved bytes across arbitrary read boundaries.
+Predict callback effects through option and result propagation in dX.
+Check when setup runs even if the input skips a mapping operation.
 
 ## Bootstrap details
+
+The [command library](std/cli.dx) reads a UTF-8 [file snapshot](.claude/skills/dx/references/commands.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
+The [file tests](tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 
 A pair of 64-bit loads checks all sixteen high bits in each full [ASCII block](std/cli.dx).
 [Input checks](tests/stdin-lines.mjs) exercise both descriptors, every byte lane and all shorter suffixes.

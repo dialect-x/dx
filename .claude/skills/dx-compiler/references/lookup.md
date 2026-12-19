@@ -91,6 +91,10 @@ Share collected namespaces only when the owner matches and both loads omit a cus
 Rerun custom resolvers and check inline namespace conflicts on every load.
 Check object identity, changed bindings and entry names with `./dx test compiler/source.test.dx`.
 
+When changing saved file storage, measure first reads, unchanged checks and repeated edits separately.
+Include a whole-file reader that never saves bytes and compare its stripped size and latency.
+Measure memory at a power-of-two input size and one byte above it because growing a buffer can double its capacity at that boundary.
+
 Before reusing an entire editor pass, check the plain entry and every resolved unit.
 An unchanged entry can still have a different transitive import.
 For a reparsed file, compare its path and complete text once and check every namespace and resolved import in order.

@@ -2279,6 +2279,11 @@ For repeated comparisons, save `(cli/file-content bytes)` once and pass the resu
 The saved contents are independent of later mutations to the byte array.
 Both comparisons return `(result/T bool/T i32/T)` and accept `:follow false` to reject a final symlink.
 
+Use `(cli/read-file-snapshot-at directory path)` to read UTF-8 text and save the original bytes from the same descriptor.
+It returns `(result/T cli/FileSnapshot cli/TextReadError)` and accepts `:follow false`.
+On success, read `(get snapshot text)` and pass `(get snapshot saved)` to `cli/file-matches-at`.
+The comparison distinguishes a BOM, line endings and composed or decomposed spellings.
+
 `(cli/open-read "relative/path")` returns `(result/T cli/File i32/T)`.
 `cli/read-file` reads up to 4,096 bytes, with an empty successful chunk at EOF.
 `cli/close-file` releases the descriptor.

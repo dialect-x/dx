@@ -237,7 +237,8 @@
       (matches-scratch bytes (+ at 4) (+ start 4) (- left 4)))))
 
 ; Retains the exact contents of a file for repeated comparisons.
-(struct/opaque FileContent [(length i32/T) (words (array/T i64/T))])
+; The byte offset can exceed the length of a single array.
+(struct/opaque FileContent [(length i64/T) (compare (-> i64/T i32/T bool/T))])
 
 (fn/private snapshot-tail [(bytes byte-array/T) (at i32/T)] i64/T
   (if (= at (byte-array/length bytes)) (i64/from-i32 0)
@@ -263,59 +264,67 @@
     (words (array/repeat (i64/from-i32 0) size))]
     (do
       (fill-content bytes words 0)
-      (new FileContent length words))))
+      (new FileContent (i64/from-i32 length) (lambda [at n] (matches-words words (i64/low-bits at) 16 n))))))
 
 ; A short read can end inside a word and leave the next comparison unaligned.
 (fn/private matches-words [(words (array/T i64/T)) (at i32/T) (start i32/T) (left i32/T)] bool/T
-  (if (or (< left 32) (!= (i32/& at 7) 0))
+  (if (or (< left 64) (!= (i32/& at 7) 0))
     (or (= left 0)
-      (let/* [
-        (word (array/get words (i32/>>> at 3)))
-        (shift (i64/from-i32 (i32/<< (i32/& at 7) 3)))
-        (byte (i32/& (i64/low-bits (i64/>>> word shift)) 255))]
-        (and (= byte (memory/load-byte scratch start))
-          (matches-words words (+ at 1) (+ start 1) (- left 1)))))
+      (if (and (>= left 8) (= (i32/& at 7) 0))
+        (and (i64/= (array/get words (i32/>>> at 3)) (memory/load-i64 scratch start))
+          (matches-words words (+ at 8) (+ start 8) (- left 8)))
+        (let/* [
+          (word (array/get words (i32/>>> at 3)))
+          (shift (i64/from-i32 (i32/<< (i32/& at 7) 3)))
+          (byte (i32/& (i64/low-bits (i64/>>> word shift)) 255))]
+          (and (= byte (memory/load-byte scratch start))
+            (matches-words words (+ at 1) (+ start 1) (- left 1))))))
     (let i (i32/>>> at 3)
       (and
         (i64/= (array/get words i) (memory/load-i64 scratch start))
         (i64/= (array/get words (+ i 1)) (memory/load-i64 scratch (+ start 8)))
         (i64/= (array/get words (+ i 2)) (memory/load-i64 scratch (+ start 16)))
         (i64/= (array/get words (+ i 3)) (memory/load-i64 scratch (+ start 24)))
-        (matches-words words (+ at 32) (+ start 32) (- left 32))))))
+        (i64/= (array/get words (+ i 4)) (memory/load-i64 scratch (+ start 32)))
+        (i64/= (array/get words (+ i 5)) (memory/load-i64 scratch (+ start 40)))
+        (i64/= (array/get words (+ i 6)) (memory/load-i64 scratch (+ start 48)))
+        (i64/= (array/get words (+ i 7)) (memory/load-i64 scratch (+ start 56)))
+        (matches-words words (+ at 64) (+ start 64) (- left 64))))))
 
 ; Keep the first read small for early mismatches and allow later reads to fill the scratch page.
 ; One extra byte suffices to detect a longer file.
-(fn/private matches-file [(fd i32/T) (length i32/T) (compare (-> i32/T i32/T bool/T)) (offset i32/T)]
+(fn/private matches-file [(fd i32/T) (length i64/T) (compare (-> i64/T i32/T bool/T)) (offset i64/T)]
   (result/T bool/T i32/T)
   (let/* [
-    (left (- length offset))
-    (limit (if (= offset 0) 4096 65520))
-    (n (try/result (read-scratch fd 16 (if (< left limit) (+ left 1) limit))))]
-    (if (= n 0) (variant _ Ok (= left 0))
-      (if (and (i32/<= n left) (compare offset n))
-        (matches-file fd length compare (+ offset n))
+    (left (i64/- length offset))
+    (limit (if (i64/= offset (i64/from-i32 0)) 4096 65520))
+    (count (if (i64/< left (i64/from-i32 limit)) (+ (i64/low-bits left) 1) limit))
+    (n (try/result (read-scratch fd 16 count)))
+    (end (i64/+ offset (i64/from-i32 n)))]
+    (if (= n 0) (variant _ Ok (i64/= offset length))
+      (if (and (i64/<= end length) (compare offset n))
+        (matches-file fd length compare end)
         (variant _ Ok false)))))
 
-(fn/private compare-file [(directory i32/T) (path text/T) (follow bool/T) (length i32/T)
-  (compare (-> i32/T i32/T bool/T))] (result/T bool/T i32/T)
+(fn/private compare-file [(directory i32/T) (path text/T) (follow bool/T) (length i64/T)
+  (compare (-> i64/T i32/T bool/T))] (result/T bool/T i32/T)
   (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
-    (lambda [file] (matches-file (get file fd) length compare 0))
+    (lambda [file] (matches-file (get file fd) length compare (i64/from-i32 0)))
     (lambda [e] e)))
 
 ; Compares a file under a directory grant with exact bytes, stopping at the first difference.
 ; @returns false for a length or content mismatch and Err for an I/O failure.
 (fn file-equals-at [(directory i32/T) (path text/T) (bytes byte-array/T) (follow bool/T :default true)]
   (result/T bool/T i32/T)
-  (compare-file directory path follow (byte-array/length bytes)
-    (lambda [at n] (matches-scratch bytes at 16 n))))
+  (compare-file directory path follow (i64/from-i32 (byte-array/length bytes))
+    (lambda [at n] (matches-scratch bytes (i64/low-bits at) 16 n))))
 
 ; Checks that a file still holds the exact saved bytes, stopping at the first difference.
 ; Returns an I/O error if the file cannot be read or closed.
 ; Set :follow false to reject a final symlink.
 (fn file-matches-at [(directory i32/T) (path text/T) (saved FileContent) (follow bool/T :default true)]
   (result/T bool/T i32/T)
-  (compare-file directory path follow (get saved length)
-    (lambda [at n] (matches-words (get saved words) at 16 n))))
+  (compare-file directory path follow (get saved length) (get saved compare)))
 
 ; Scopes file reads to a callback.
 ; Opens the file for reading and closes it after use while preserving callback errors.
@@ -550,16 +559,18 @@
 
 ; Only skip the decoder after a known boundary, including an ASCII byte at the end of a mixed block.
 ; Add skipped blocks back to the decoder's byte offsets for both errors and truncated input.
-(fn/private append-text [(fd i32/T) (out text/Builder) (decoder utf8/Decoder) (skipped i64/T) (ready bool/T)]
-  (result/T text/T TextReadError)
-  (let n (try/result (read-scratch fd 16 4096) :map-error (variant/fn TextReadError Io))
+(fn/private append-text [(fd i32/T) (out text/Builder) (decoder utf8/Decoder) (skipped i64/T) (ready bool/T)
+  (save (-> i32/T unit/T))] (result/T text/T TextReadError)
+  (let/* [
+    (n (try/result (read-scratch fd 16 4096) :map-error (variant/fn TextReadError Io)))
+    (_ (save n))]
     (if (= n 0)
       (match (utf8/finish decoder)
         ((Ok _) (variant _ Ok (text/of-builder out)))
         ((Err at) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped at)))))
       (if (and ready (ascii-block 16 (+ n 16)))
         (do (text/append out (widen-ascii (u16-array/repeat 0 n) 0))
-          (append-text fd out decoder (i64/+ skipped (i64/from-i32 n)) true))
+          (append-text fd out decoder (i64/+ skipped (i64/from-i32 n)) true save))
         (let bytes (byte-array/repeat 0 n)
           (do
             (copy-from-memory bytes 16 0)
@@ -567,10 +578,88 @@
               ((Err problem) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped (get problem offset)))))
               ((Ok fragment)
                 (do (text/append out fragment)
-                  (append-text fd out decoder skipped (< (byte-array/get bytes (- n 1)) 128)))))))))))
+                  (append-text fd out decoder skipped (< (byte-array/get bytes (- n 1)) 128) save))))))))))
 
 (fn/private collect-text [(fd i32/T)] (result/T text/T TextReadError)
-  (append-text fd (text/builder) (utf8/decoder) (i64/from-i32 0) true))
+  (append-text fd (text/builder) (utf8/decoder) (i64/from-i32 0) true (lambda [_] ())))
+
+; Pack complete words directly and accumulate partial words across short reads.
+(fn/private save-words [(words (array/T i64/T)) (at i32/T) (start i32/T) (left i32/T)] unit/T
+  (if (= left 0) ()
+    (let i (i32/>>> at 3)
+      (if (or (!= (i32/& at 7) 0) (< left 8))
+        (let/* [
+          (byte (i64/from-i32 (memory/load-byte scratch start)))
+          (shift (i64/from-i32 (i32/<< (i32/& at 7) 3)))]
+          (do
+            (array/set words i (i64/| (array/get words i) (i64/<< byte shift)))
+            (save-words words (+ at 1) (+ start 1) (- left 1))))
+        (do
+          (array/set words i (memory/load-i64 scratch start))
+          (save-words words (+ at 8) (+ start 8) (- left 8)))))))
+
+; Each complete page holds 16 KiB, or 2,048 words, across four full decoder reads.
+(struct/private FilePages [(mut length i64/T) (pages (vector/T (array/T i64/T))) (mut tail (array/T i64/T))])
+
+; Size a new page to the bytes already read.
+; Grow a short page to its full capacity only if more bytes arrive.
+(fn/private page-words [(capture FilePages) (offset i32/T) (count i32/T)] (array/T i64/T)
+  (if (= offset 0) (array/repeat (i64/from-i32 0) (i32/>>> (+ count 7) 3))
+    (let tail (get capture tail)
+      (if (= (array/length tail) 2048) tail
+        (let words (array/repeat (i64/from-i32 0) 2048)
+          (do
+            (array/copy words 0 tail 0 (array/length tail))
+            words))))))
+
+(fn/private save-page [(capture FilePages) (start i32/T) (left i32/T)] unit/T
+  (if (= left 0) ()
+    (let/* [
+      (size (get capture length))
+      (offset (i32/& (i64/low-bits size) 16383))
+      (room (- 16384 offset))
+      (count (if (< room left) room left))
+      (words (page-words capture offset count))]
+      (do
+        (save-words words offset start count)
+        (set capture length (i64/+ size (i64/from-i32 count)))
+        (if (= count room) (vector/push (get capture pages) words) (set capture tail words))
+        (save-page capture (+ start count) (- left count))))))
+
+; The first read is 4 KiB but a later read can cover many stored pages.
+(fn/private matches-pages [(pages (vector/T (array/T i64/T))) (at i64/T) (start i32/T) (left i32/T)] bool/T
+  (let/* [
+    (page (i64/low-bits (i64/>>> at (i64/from-i32 14))))
+    (offset (i32/& (i64/low-bits at) 16383))
+    (room (- 16384 offset))
+    (count (if (< room left) room left))]
+    (and (matches-words (vector/get pages page) offset start count)
+      (or (= left count) (matches-pages pages (i64/+ at (i64/from-i32 count)) (+ start count) (- left count))))))
+
+(fn/private saved-pages [(capture FilePages)] FileContent
+  (let/* [
+    (length (get capture length))
+    (pages (get capture pages))]
+    (do
+      (if (!= (i32/& (i64/low-bits length) 16383) 0) (vector/push pages (get capture tail)) ())
+      (new FileContent length (lambda [at n] (matches-pages pages at 16 n))))))
+
+; Holds decoded text and the exact UTF-8 bytes read from the same descriptor.
+(struct FileSnapshot [(text text/T) (saved FileContent)])
+
+; Reads a UTF-8 file once and saves its original bytes for file-matches-at.
+; Reports the first malformed sequence by its byte offset.
+; Set :follow false to reject a final symlink.
+(fn read-file-snapshot-at [(directory i32/T) (path text/T) (follow bool/T :default true)]
+  (result/T FileSnapshot TextReadError)
+  (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
+    (lambda [(file File)] (result/T FileSnapshot TextReadError)
+      (let/* [
+        (capture (new FilePages (i64/from-i32 0) (vector/create) (array/literal i64/T)))
+        (value (try/result (append-text (get file fd) (text/builder) (utf8/decoder) (i64/from-i32 0) true
+          (lambda [n] (save-page capture 16 n)))))]
+        (variant _ Ok (new FileSnapshot value (saved-pages capture)))))
+    (variant/fn TextReadError Io)))
 
 ; Collects all standard input as text.
 ; Decodes UTF-8 and reports any input or decoding error.

@@ -76,14 +76,16 @@
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
 
-(fn/private read [(separate bool/T) (path text/T) (follow bool/T :default true)] (result/T text/T text/T)
-  (match (if (and separate (text/starts-with path "std/"))
-    (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)) :follow follow)
-    (cli/read-file-text path :follow follow))
-    ((Ok source) (variant _ Ok source))
-    ((Err (Io 44)) (raise "not found"))
-    ((Err (Io code)) (raise (text/format "cannot read file (WASI errno " code ")")))
-    ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))))
+(fn/private read-error [(error cli/TextReadError)] text/T
+  (match error
+    ((Io 44) "not found")
+    ((Io code) (text/format "cannot read file (WASI errno " code ")"))
+    ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
+
+(fn/private read [(separate bool/T) (path text/T)] (result/T text/T text/T)
+  (result/map-error (if (and separate (text/starts-with path "std/"))
+    (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)))
+    (cli/read-file-text path)) read-error))
 
 ; Library resolution can inspect files that never become imported namespaces.
 (struct/private InputFile [(path text/T) (content (option/T source/Source))])
@@ -464,22 +466,17 @@
 (fn/private encoded [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
 
-(fn/private saved-content [(value text/T)] cli/FileContent
-  (cli/file-content (encoded value)))
-
-(fn/private watch [(entry Input) (path text/T) (content (option/T text/T))] Watched
-  (let/* [
-    (std (and (get entry separate) (text/starts-with path "std/")))
-    (saved (option/map content saved-content))]
-    (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved)
-      (new Watched 3 path saved))))
+(fn/private watch [(entry Input) (path text/T) (saved (option/T cli/FileContent))] Watched
+  (if (and (get entry separate) (text/starts-with path "std/"))
+    (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved)
+    (new Watched 3 path saved)))
 
 (struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared) (paths (array/T text/T))
   (mut answers (map/T text/T byte-array/T))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(input Input) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
-  (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T StandardFile))
+  (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
   (mut sources (map/T text/T CachedFile)) (locate (-> text/T text/T))])
 (struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
@@ -501,14 +498,18 @@
   (if (< (get old position) changed) true
     (and (!= (get old position) changed) (unchanged (get old watch)))))
 
+; Capture each source and its bytes from one descriptor.
 ; Resolve manifests and locked snapshots independently on each edit.
 (fn/private read-source [(edit Edit) (entry Input) (path text/T)] (result/T text/T text/T)
   (let/* [
     (position (vector/length (get edit inputs)))
     (file (match (map/get (get (get edit session) sources) path)
       ((Some old) :when (reusable old (get edit changed)) (with old {position position}))
-      (_ (let data (try/result (read (get entry separate) path))
-        (new CachedFile data (watch entry path (variant _ Some data)) position)))))]
+      (_ (let/* [
+        (target (watch entry path (variant _ None)))
+        (data (try/result (cli/read-file-snapshot-at (get target directory) (get target path)) :map-error read-error))
+        (watched (with target {saved (variant _ Some (get data saved))}))]
+        (new CachedFile (get data text) watched position)))))]
     (do
       (map/put (get edit sources) path file)
       (vector/push (get edit inputs) (get file watch))
@@ -543,7 +544,7 @@
     (prepared (with base {locate (get cache locate)}))
     (_ (array/for-each (array/of-vector files) (lambda [file]
       (vector/push (get edit inputs) (watch entry (get file path)
-        (option/map (get file content) (lambda [source] (get source text))))))))
+        (option/map (get file content) (lambda [source] (cli/file-content (encoded (get source text))))))))))
     (present (array/filter (source-files original files) (lambda [file]
       (match (get file content) ((Some _) true) (_ false)))))
     (paths (array/map present (lambda [file] (get file path))))
@@ -589,14 +590,12 @@
         (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
           "\",\"sources\":[" (text/join paths ",") "]}"))))))
 
-(struct/private StandardFile [(content text/T) (saved cli/FileContent)])
-
 ; Compare bytes before decoding and keep only files read for this request.
 ; Both paths reject symlinks even if the target has identical contents.
 (fn/private standard-loader [(cache SessionCache)] source/Loader
   (let/* [
     (previous (get cache standard))
-    (current ((map/create text/T StandardFile)))]
+    (current ((map/create text/T cli/FileSnapshot)))]
     (do
       (set cache standard current)
       (lambda [(file text/T)] (result/T text/T text/T)
@@ -608,11 +607,10 @@
               ((Some old) :when (match (cli/file-matches-at 3 path (get old saved) :follow false)
                 ((Ok true) true)
                 (_ false)) old)
-              (_ (let content (try/result (read false path :follow false))
-                (new StandardFile content (saved-content content))))))))]
+              (_ (try/result (cli/read-file-snapshot-at 3 path :follow false) :map-error read-error))))))]
           (do
             (map/put current path item)
-            (variant _ Ok (get item content))))))))
+            (variant _ Ok (get item text))))))))
 
 (fn/private reply [(cache SessionCache) (input text/T) (checker bool/T) (batch bool/T)]
   (result/T byte-array/T text/T)
