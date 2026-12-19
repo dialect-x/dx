@@ -1483,6 +1483,9 @@ Run `node verify/effect.mjs --model listSearch --mutate` for 32 searches and 128
 Select by position to exercise each possible result without calling the element inside the predicate.
 Select by threshold to check the host calls made during search and optionally call the selected element again.
 
+The [dX iterator models](iterator-pull.dx) predict each pull with two independent cursors.
+Their [tests](iterator-pull.test.dx) check exhaustion, shadowed callback bindings and ties between a read during setup and a read during consumption.
+
 Run `node verify/effect.mjs --model lazyPulls --mutate` for 80 programs with two independent iterators.
 Each program passes named or inline transforms to `iter/map` and optionally calls the host during setup.
 The model discards both iterators, pulls one, interleaves them or pulls both past exhaustion.

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate iterator pull programs and their expected host call sequences in dX.
-Check the order and number of calls when an adapter delays, repeats or skips a pull.
+Report host access directly from an in-memory compiler snapshot.
+Compare the reports with the resident checker and measure the cost of verifying deliberate changes to effect analysis.
 
 ## Bootstrap details
+
+The [iterator models](verify/iterator-pull.dx) predict the host calls of 480 programs with two independently consumed iterators.
+Their [tests](verify/iterator-pull.test.dx) cover setup, interleaving, exhaustion and the order of arguments passed to saved callbacks.
 
 The [dX pipeline models](verify/pipeline.dx) compare pipelines with nested calls in 624 programs over 1,312 executions.
 Their [tests](verify/pipeline.test.dx) check discarded arguments, evaluation order in `apply` and distinct exits through `try/result` and `try/option`.

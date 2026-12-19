@@ -254,6 +254,9 @@ const listFilter = new Delivery('list-filter', 'verify/list-callback.dx')
 const listPredicates = new Delivery('list-predicates', 'verify/list-callback.dx')
 const listSearch = new Delivery('list-search', 'verify/list-callback.dx')
 const listFolds = new Delivery('list-folds', 'verify/list-callback.dx')
+const lazyPulls = new Delivery('lazy-pulls', 'verify/iterator-pull.dx')
+const nestedPulls = new Delivery('nested-pulls', 'verify/iterator-pull.dx')
+const savedPulls = new Delivery('saved-pulls', 'verify/iterator-pull.dx')
 
 // A failed operand runs the mapper and skips the remaining setup and all callback calls.
 function* propagatedResults() {
@@ -842,20 +845,6 @@ function* genericResults() {
   }
 }
 
-// Encode each pull as one digit and track the exact arguments crossing the host boundary.
-function pullScenario(first, second, pulls, readInputs) {
-  let result = 0, body = '0'
-  const indices = {a: 0, b: 0}
-  for (const key of pulls) {
-    const index = indices[key]++
-    const host = (key === 'a' ? first : second) === 'read'
-    if (index < 2 && host) readInputs.push(index)
-    result = result * 10 + (index >= 2 ? 9 : host ? 7 : index + 1)
-    body = `(+ (* ${body} 10) (match (iter/next ${key}) ((Some n) n) ((None) 9)))`
-  }
-  return {body, run: {calls: readInputs.length, result, readInputs}}
-}
-
 // A returned case stores its closures while every other argument runs immediately.
 function* delayedPayloads() {
   for (const helper of [false, true]) for (const list of [false, true]) for (const inline of [false, true]) {
@@ -887,123 +876,6 @@ function* delayedPayloads() {
         }
         const path = inputs.length > Number(setup) ? ['root', 'read'] : setup ? ['root', 'delay', 'read'] : null
         yield {text, expected: !!path, path, runs: [{result, calls: inputs.length, readInputs: inputs}]}
-      }
-    }
-  }
-}
-
-function* lazyPulls() {
-  for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
-    for (const inline of [false, true]) for (const setup of [false, true]) for (const pulls of ['', 'a', 'b', 'aba', 'aaabbb']) {
-      const stream = name => `(iter/map (iter/range 0 2) ${inline ? `(lambda [x] (${name} x))` : name})`
-      const left = setup ? `(do (read 9) ${stream(first)})` : stream(first)
-      const {body, run} = pullScenario(first, second, pulls, setup ? [9] : [])
-      const text = `(import std/iter)
-(import/fn read "env" "read" [i32/T] i32/T)
-(fn local [(n i32/T)] i32/T (+ n 1))
-(fn root [] i32/T :effects []
-  (let/* [
-    (a ${left})
-    (b ${stream(second)})]
-    ${body}))`
-      const path = setup ? ['root', 'read'] : run.calls ? ['root', 'iter/next', 'option/map', 'read'] : null
-      yield {text, expected: run.calls > 0, path, runs: [run]}
-    }
-  }
-}
-
-// A second closure captures the step and passes it to map or unfold.
-function* nestedPulls() {
-  for (const zip of [false, true]) for (const mode of ['named', 'inline', 'saved']) {
-    const lambda = '(lambda [(acc i32/T) (item i32/T)] (source acc item))'
-    const step = mode === 'named' ? 'source' : mode === 'inline' ? lambda : 'alias'
-    for (const setup of [false, true]) for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
-      const initial = setup ? '(read 4 0)' : '5'
-      const make = zip ? `(iter/zip-with (iter/range ${initial} 8) (iter/range 0 2) ${step})`
-        : `(iter/scan (iter/range 0 2) ${initial} ${step})`
-      const build = mode === 'saved' ? `(let/* [
-    (f ${lambda})
-    (alias f)]
-    ${make})` : make
-      for (const pulls of ['', 'a', 'b', 'aba', 'abaabb']) {
-        const steps = setup ? [[4, 0], [4, 0]] : []
-        const cursor = {a: 0, b: 0}, acc = {a: 5, b: 5}
-        let result = 0, body = '0'
-        for (const key of pulls) {
-          const item = cursor[key]++
-          if (item < 2) {
-            const host = (key === 'a' ? first : second) === 'read'
-            const left = zip ? 5 + item : acc[key]
-            if (host) steps.push([left, item])
-            acc[key] = left + item + (host ? 1 : 2)
-          }
-          result = result * 16 + (item < 2 ? acc[key] : 0)
-          body = `(+ (* ${body} 16) (match (iter/next ${key}) ((Some n) n) ((None) 0)))`
-        }
-        const text = `(import std/iter)
-(import/fn read "env" "read" [i32/T i32/T] i32/T)
-(fn local [(a i32/T) (b i32/T)] i32/T (+ (+ a b) 2))
-(fn build [(source (-> i32/T i32/T i32/T))] (iter/T i32/T)
-  ${build})
-(fn root [] i32/T :effects []
-  (let/* [
-    (a (build ${first}))
-    (b (build ${second}))]
-    ${body}))`
-        const calls = steps.length
-        const via = zip ? [] : ['option/map']
-        // The zip pull wins a tie with setup, so check the factory independently as well.
-        const path = setup && (!zip || calls === 2) ? ['root', 'build', 'read']
-          : calls ? ['root', 'iter/next', ...via, 'read'] : null
-        const reports = {build: setup ? '(effects\n  (import/fn "env" "read" (path "build" "read")))' : '(effects)'}
-        yield {text, expected: calls > 0, path, reports, runs: [{calls, result, steps}]}
-      }
-    }
-  }
-}
-
-function* savedPulls() {
-  for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
-    for (const mode of ['saved', 'alias', 'setup', 'invoke', 'shared', 'recursive', 'relay', 'eagerRelay']) {
-      const recursive = mode === 'recursive'
-      const transform = `(lambda [(x i32/T)] ${recursive ? '(step source true x)' : '(source x)'})`
-      const initializer = mode === 'setup' ? `(do (read 9) ${transform})` : transform
-      const extra = mode === 'invoke' ? '(start (f 8))'
-        : mode === 'shared' ? '(unused (iter/map (iter/range 1 2) f))' : ''
-      for (const pulls of ['', 'a', 'b', 'aba', 'aaabbb']) {
-        const setup = mode === 'setup' ? [9, 9]
-          : mode === 'invoke' ? [first, second].filter(name => name === 'read').map(() => 8) : []
-        const relay = mode === 'relay' || mode === 'eagerRelay'
-        if (mode === 'eagerRelay') setup.push(6, 6)
-        const eager = setup.length
-        const {body, run} = pullScenario(first, second, pulls, setup)
-        const text = `(import std/iter)
-(import/fn read "env" "read" [i32/T] i32/T)
-(fn local [(x i32/T)] i32/T (+ x 1))
-(fn step [(source (-> i32/T i32/T)) (again bool/T) (x i32/T)] i32/T
-  (if again (step source false x) (source x)))
-(fn (forward A B) [(f (-> A B)) (xs (iter/T A))] (iter/T B)
-  (let saved f (iter/map xs saved)))
-(fn relay [(xs (iter/T i32/T)) (f (-> i32/T i32/T))] (iter/T i32/T)
-  (do ${mode === 'eagerRelay' ? '(read 6)' : '0'} (forward :xs xs :f f)))
-(fn build [(source (-> i32/T i32/T)) (other (-> i32/T i32/T))] (iter/T i32/T)
-  (let/* [
-    (f ${initializer})
-    ${extra}
-    (alias f)]
-    (let source other
-      (${relay ? 'relay' : 'iter/map'} (iter/range 0 2) ${mode === 'saved' ? 'f' : 'alias'}))))
-(fn root [] i32/T :effects []
-  (let/* [
-    (a (build ${first} ${second}))
-    (b (build ${second} ${first}))]
-    ${body}))`
-        const via = recursive ? ['step'] : []
-        // The pull and the relay have equal path lengths, with the pull queued first.
-        const path = mode === 'eagerRelay' && run.calls === eager ? ['root', 'build', 'relay', 'read']
-          : eager && mode !== 'eagerRelay' ? ['root', 'build', 'read']
-          : run.calls ? ['root', 'iter/next', 'option/map', ...via, 'read'] : null
-        yield {text, expected: run.calls > 0, path, runs: [run]}
       }
     }
   }

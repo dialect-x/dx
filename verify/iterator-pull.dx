@@ -1,0 +1,172 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Records every argument supplied to a mapped callback during setup or a pull.
+(struct Run [(calls i32/T) (result i32/T) (readInputs (array/T i32/T))] :derive [json/Encode])
+
+; Records both arguments supplied by a scan or zip operation.
+(struct Trace [(calls i32/T) (result i32/T) (steps (array/T (array/T i32/T)))] :derive [json/Encode])
+
+; Predicts the effect of constructing a pair of iterators without pulling them.
+(struct Reports [(build text/T)] :derive [json/Encode])
+
+; Describes a pair of mapped iterators with one concrete execution.
+(struct Mapping [(text text/T) (expected bool/T) (path (option/T (array/T text/T))) (runs (array/T Run))] :derive [json/Encode])
+
+; Checks the factory separately because pulling an iterator can produce an equally short diagnostic path.
+(struct Factory [(text text/T) (expected bool/T) (path (option/T (array/T text/T)))
+  (reports Reports) (runs (array/T Trace))] :derive [json/Encode])
+
+; Selects a unary map or a binary scan or zip trace.
+(enum Case (Mapped Mapping) (Nested Factory))
+
+; Encodes each model with the host signature used by its generated program.
+(fn encode [(cases (array/T Case))] json/T
+  (variant _ Array (array/map cases (lambda [item]
+    (match item ((Mapped m) (json/of m)) ((Nested f) (json/of f)))))))
+
+(struct/private Scenario [(body text/T) (result i32/T)])
+
+; Advances the two cursors independently and encodes each observation as one digit.
+; Neither exhausted cursor can call its transform again.
+(fn/private scenario [(i i32/T) (binary bool/T) (step (-> i32/T i32/T i32/T))] Scenario
+  (let/* [
+    (order (match (i32/% i 5) (0 "") (1 "a") (2 "b") (3 "aba") (_ (if binary "abaabb" "aaabbb"))))
+    (radix (if binary 16 10))
+    (empty (if binary 0 9))
+    (cursor (array/literal i32/T 0 0))
+    (keys (array/init (text/code-unit-length order) (lambda [k] (text/slice-code-units order k (+ k 1)))))]
+    (array/fold keys (new Scenario "0" 0) (lambda [prior key]
+      (let/* [
+        (side (if (text/= key "a") 0 1))
+        (index (array/get cursor side))
+        (_ (array/set cursor side (+ index 1)))
+        (digit (if (< index 2) (step side index) empty))
+        (body (text/format "(+ (* " (get prior body) " " radix ") (match (iter/next " key ") ((Some n) n) ((None) " empty ")))"))]
+        (new Scenario body (+ (* (get prior result) radix) digit)))))))
+
+(fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
+(fn/private target [(host bool/T)] text/T (if host "read" "local"))
+
+(fn/private root [(left text/T) (right text/T) (body text/T)] text/T
+  (text/format "(fn root [] i32/T :effects []\n  (let/* [\n    (a " left ")\n    (b " right ")]\n    " body "))"))
+
+(enum/private Mode (Direct) (Saved) (Alias) (Setup) (Invoke) (Shared) (Recursive) (Relay) (EagerRelay))
+
+; The pull wins a tie with an eager relay and a direct setup call takes priority over either pull.
+(fn/private route [(mode Mode) (eager i32/T) (calls i32/T)] (option/T (array/T text/T))
+  (if (= calls 0) (variant _ None)
+    (let pull (array/literal _ "root" "iter/next" "option/map" "read")
+      (variant _ Some (match mode
+        ((Direct) (if (> eager 0) (array/literal _ "root" "read") pull))
+        ((Recursive) (array/literal _ "root" "iter/next" "option/map" "step" "read"))
+        ((EagerRelay) (if (= calls eager) (array/literal _ "root" "build" "relay" "read") pull))
+        (_ (if (> eager 0) (array/literal _ "root" "build" "read") pull)))))))
+
+(fn/private mapped [(i i32/T) (mode Mode) (first bool/T) (second bool/T) (inputs (vector/T i32/T))
+  (prefix text/T) (left text/T) (right text/T)] Case
+  (let/* [
+    (eager (vector/length inputs))
+    (plan (scenario i false (lambda [side index]
+      (if (if (= side 0) first second) (do (vector/push inputs index) 7) (+ index 1)))))
+    (calls (vector/length inputs))
+    (source (text/format "(import std/iter)\n(import/fn read \"env\" \"read\" [i32/T] i32/T)\n" prefix
+      (root left right (get plan body))))
+    (run (new Run calls (get plan result) (array/of-vector inputs)))]
+    (variant _ Mapped (new Mapping source (> calls 0) (route mode eager calls) (array/literal _ run)))))
+
+(fn/private lazy [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 5))
+    (first (bit group 3))
+    (second (bit group 2))
+    (setup (bit group 0))
+    (stream (lambda [(name text/T)]
+      (text/format "(iter/map (iter/range 0 2) " (if (bit group 1) (text/format "(lambda [x] (" name " x))") name) ")")))
+    (left (stream (target first)))
+    (inputs (if setup (vector/single 9) ((vector/create i32/T))))]
+    (mapped i (variant _ Direct) first second inputs "(fn local [(n i32/T)] i32/T (+ n 1))\n"
+      (if setup (text/format "(do (read 9) " left ")") left) (stream (target second)))))
+
+; Compares direct and inline transforms on two independently consumed maps.
+(fn lazy-pulls [] (array/T Case) (array/init 80 lazy))
+
+(fn/private saved [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 5))
+    (first (bit group 4))
+    (second (bit group 3))
+    (mode (match (i32/% group 8)
+      (0 (variant Mode Saved)) (1 (variant _ Alias)) (2 (variant _ Setup)) (3 (variant _ Invoke))
+      (4 (variant _ Shared)) (5 (variant _ Recursive)) (6 (variant _ Relay)) (_ (variant _ EagerRelay))))
+    (inputs ((vector/create i32/T)))
+    (_ (match mode
+      ((Setup) (do (vector/push inputs 9) (vector/push inputs 9)))
+      ((Invoke) (do (if first (vector/push inputs 8) ()) (if second (vector/push inputs 8) ())))
+      ((EagerRelay) (do (vector/push inputs 6) (vector/push inputs 6)))
+      (_ ())))
+    (body (match mode ((Recursive) "(step source true x)") (_ "(source x)")))
+    (transform (text/format "(lambda [(x i32/T)] " body ")"))
+    (initial (match mode ((Setup) (text/format "(do (read 9) " transform ")")) (_ transform)))
+    (extra (match mode ((Invoke) "(start (f 8))") ((Shared) "(unused (iter/map (iter/range 1 2) f))") (_ "")))
+    (prefix (text/format
+      "(fn local [(x i32/T)] i32/T (+ x 1))\n"
+      "(fn step [(source (-> i32/T i32/T)) (again bool/T) (x i32/T)] i32/T\n"
+      "  (if again (step source false x) (source x)))\n"
+      "(fn (forward A B) [(f (-> A B)) (xs (iter/T A))] (iter/T B)\n"
+      "  (let saved f (iter/map xs saved)))\n"
+      "(fn relay [(xs (iter/T i32/T)) (f (-> i32/T i32/T))] (iter/T i32/T)\n"
+      "  (do " (match mode ((EagerRelay) "(read 6)") (_ "0")) " (forward :xs xs :f f)))\n"
+      "(fn build [(source (-> i32/T i32/T)) (other (-> i32/T i32/T))] (iter/T i32/T)\n"
+      "  (let/* [\n    (f " initial ")\n    " extra "\n    (alias f)]\n    (let source other\n      ("
+      (match mode ((:or (Relay) (EagerRelay)) "relay") (_ "iter/map")) " (iter/range 0 2) "
+      (match mode ((Saved) "f") (_ "alias")) "))))\n"))
+    (build (lambda [(a bool/T) (b bool/T)] (text/format "(build " (target a) " " (target b) ")")))]
+    (mapped i mode first second inputs prefix (build first second) (build second first))))
+
+; Preserves a transform captured before the factory shadows its input.
+(fn saved-pulls [] (array/T Case) (array/init 160 saved))
+
+(fn/private nested [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 5))
+    (zip (>= group 24))
+    (mode (i32/% (i32// group 8) 3))
+    (setup (bit group 2))
+    (first (bit group 1))
+    (second (bit group 0))
+    (transform "(lambda [(acc i32/T) (item i32/T)] (source acc item))")
+    (step (match mode (0 "source") (1 transform) (_ "alias")))
+    (initial (if setup "(read 4 0)" "5"))
+    (make (if zip
+      (text/format "(iter/zip-with (iter/range " initial " 8) (iter/range 0 2) " step ")")
+      (text/format "(iter/scan (iter/range 0 2) " initial " " step ")")))
+    (build (if (= mode 2) (text/format "(let/* [\n    (f " transform ")\n    (alias f)]\n    " make ")") make))
+    (steps ((vector/create (array/T i32/T))))
+    (_ (if setup (do (vector/push steps (array/literal _ 4 0)) (vector/push steps (array/literal _ 4 0))) ()))
+    (acc (array/literal i32/T 5 5))
+    (plan (scenario i true (lambda [side index]
+      (let/* [
+        (host (if (= side 0) first second))
+        (left (if zip (+ 5 index) (array/get acc side)))
+        (_ (if host (vector/push steps (array/literal _ left index)) ()))
+        (value (+ (+ left index) (if host 1 2)))
+        (_ (array/set acc side value))]
+        value))))
+    (source (text/format "(import std/iter)\n(import/fn read \"env\" \"read\" [i32/T i32/T] i32/T)\n"
+      "(fn local [(a i32/T) (b i32/T)] i32/T (+ (+ a b) 2))\n"
+      "(fn build [(source (-> i32/T i32/T i32/T))] (iter/T i32/T)\n  " build ")\n"
+      (root (text/format "(build " (target first) ")") (text/format "(build " (target second) ")") (get plan body))))
+    (calls (vector/length steps))
+    (path (if (= calls 0) (variant (option/T (array/T text/T)) None)
+      (variant _ Some (if (and setup (or (! zip) (= calls 2))) (array/literal _ "root" "build" "read")
+        (if zip (array/literal _ "root" "iter/next" "read") (array/literal _ "root" "iter/next" "option/map" "read"))))))
+    (report (new Reports (if setup "(effects\n  (import/fn \"env\" \"read\" (path \"build\" \"read\")))" "(effects)")))
+    (run (new Trace calls (get plan result) (array/of-vector steps)))]
+    (variant _ Nested (new Factory source (> calls 0) path report (array/literal _ run)))))
+
+; Checks independent scan accumulators and zip inputs with named, inline and saved steps.
+(fn nested-pulls [] (array/T Case) (array/init 240 nested))

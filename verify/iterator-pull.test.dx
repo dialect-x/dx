@@ -1,0 +1,99 @@
+(import iterator-pull :as model)
+(import std/array)
+(import std/bool)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(fn/private checked-count [(denied bool/T) (path (option/T (array/T text/T))) (calls i32/T) (length i32/T)] i32/T
+  (if (and
+    (= calls length)
+    (bool/= denied (> calls 0))
+    (bool/= denied (match path ((Some _) true) (_ false))))
+    calls -1))
+
+(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T) (calls i32/T)] bool/T
+  (let counts (array/map cases (lambda [item]
+    (match item
+      ((Mapped {expected reject path route runs (:array run)})
+        (checked-count reject route (get run calls) (array/length (get run readInputs))))
+      ((Nested {expected reject path route runs (:array run)})
+        (checked-count reject route (get run calls) (array/length (get run steps))))
+      (_ -1))))
+    (and
+      (= (array/length cases) total)
+      (array/all counts (lambda [n] (>= n 0)))
+      (= (array/length (array/filter counts (lambda [n] (> n 0)))) denied)
+      (= (array/fold counts 0 (lambda [n k] (+ n k))) calls))))
+
+(test "a discarded map skips both transforms and each iterator exhausts after its own second pull"
+  (let cases (model/lazy-pulls)
+    (and
+      (matrix cases 80 60 112)
+      (match (array/get cases 60) ((Mapped {path (None) runs (:array {result 0 readInputs (:array)})}) true) (_ false))
+      (match (array/get cases 23) ((Mapped {runs (:array {result 172 readInputs (:array 0)})}) true) (_ false))
+      (match (array/get cases 63) ((Mapped {runs (:array {result 777 readInputs (:array 0 0 1)})}) true) (_ false))
+      (match (array/get cases 79)
+        ((Mapped {path (Some (:array "root" "read")) runs (:array {result 779779 readInputs (:array 9 0 1 0 1)})}) true)
+        (_ false)))))
+
+(test "a saved transform keeps its original source through shadowing and recursive application"
+  (let cases (model/saved-pulls)
+    (and
+      (matrix cases 160 105 244)
+      (match (array/get cases 55)
+        ((Mapped {path (Some (:array "root" "build" "read")) runs (:array {result 0 readInputs (:array 8)})}) true)
+        (_ false))
+      (match (array/get cases 66) ((Mapped {expected false runs (:array {result 1})}) true) (_ false))
+      (match (array/get cases 67)
+        ((Mapped {path (Some (:array "root" "iter/next" "option/map" "step" "read")) runs (:array {result 7})}) true)
+        (_ false)))))
+
+(test "a pull wins the tie with a relay after both eager setup calls"
+  (let cases (model/saved-pulls)
+    (and
+      (match (array/get cases 76)
+        ((Mapped {path (Some (:array "root" "build" "relay" "read")) runs (:array {result 1 readInputs (:array 6 6)})}) true)
+        (_ false))
+      (match (array/get cases 78)
+        ((Mapped {path (Some (:array "root" "iter/next" "option/map" "read")) runs (:array {result 172 readInputs (:array 6 6 0)})}) true)
+        (_ false)))))
+
+(test "independent scan state and zip inputs give different results with the same host argument pairs"
+  (let cases (model/nested-pulls)
+    (and
+      (matrix cases 240 180 456)
+      (match (array/get cases 14)
+        ((Nested {path (Some (:array "root" "iter/next" "option/map" "read"))
+          runs (:array {result 6783136 steps (:array (:array 5 0) (:array 6 1))})}) true)
+        (_ false))
+      (match (array/get cases 134)
+        ((Nested {path (Some (:array "root" "iter/next" "read"))
+          runs (:array {result 6783120 steps (:array (:array 5 0) (:array 6 1))})}) true)
+        (_ false)))))
+
+(test "zip keeps its factory report when a pull becomes the shortest diagnostic"
+  (let cases (model/nested-pulls)
+    (and
+      (match (array/get cases 155)
+        ((Nested {path (Some (:array "root" "build" "read")) runs (:array {steps (:array (:array 4 0) (:array 4 0))})}) true)
+        (_ false))
+      (match (array/get cases 239)
+        ((Nested {path (Some (:array "root" "iter/next" "read")) reports {build report}
+          runs (:array {result 6717568 steps (:array (:array 4 0) (:array 4 0) (:array 5 0) (:array 5 0) (:array 6 1) (:array 6 1))})})
+          (text/contains report "(path \"build\" \"read\")"))
+        (_ false)))))
+
+(test "an empty pair trace still selects a different host signature from an empty unary trace"
+  (let samples (array/literal _ (array/get (model/lazy-pulls) 0) (array/get (model/nested-pulls) 0))
+    (match (model/encode samples)
+      ((Array (:array direct nested))
+        (and
+          (match (json/field direct "reports") ((None) true) (_ false))
+          (match (json/field direct "runs")
+            ((Some (Array (:array run))) (match (json/field run "readInputs") ((Some (Array (:array))) true) (_ false)))
+            (_ false))
+          (match (json/field nested "runs")
+            ((Some (Array (:array run))) (match (json/field run "steps") ((Some (Array (:array))) true) (_ false)))
+            (_ false))))
+      (_ false))))
