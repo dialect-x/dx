@@ -521,13 +521,15 @@ Follow `suite/compile` for test exports, `binary/with-custom` for source ranges 
 
 Use `--entry a.test.dx tests -- --batch b.test.dx c.test.dx` to compile sibling suites within one set of directory grants.
 Use `test-list` instead of `tests` to batch listings.
+Use `--entry first.dx module-inputs -- --batch second.dx third.dx` to compile tool modules under the same grants.
+Only `tests` and `test-list` accept `--test-block`.
 For a batch with `--test-block`, send one JSON array of padded source strings on stdin, including the first entry.
 Different blocks in the same file repeat its path in the arguments.
 The compiler validates the array and entry count before writing any frames.
 Each response starts with a signed decimal byte count and LF.
-A positive count introduces the original Wasm module or UTF-8 listing with its final LF.
+A positive count introduces the original Wasm bytes or a UTF-8 listing or module report with its final LF.
 A negative count introduces a UTF-8 diagnostic of the indicated absolute length.
-A failed suite leaves later entries runnable.
+A failed entry leaves later entries runnable.
 Share parsed documents and their lazy UTF-8 digests through `source/Cache` only after rereading each file and matching its path and complete text.
 Keep namespace resolution and checking local to each entry.
 To exercise changes between suites deterministically, replace an import when the WASI host receives the last byte of a frame.

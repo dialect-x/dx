@@ -39,7 +39,10 @@ function load(path, key, entry, layout, locate) {
   }
 }
 
-/** Reuses only successful checks and builds from the selected compiler and current source snapshots. */
+/**
+ * Reuses only successful checks and builds from the selected compiler and current source snapshots.
+ * Without a compiler callback a miss returns a function to accept the corresponding batch report.
+ */
 export function cachedCompilation(compiler, entry, layout, query, names, locate, compile, checkout) {
   entry = join(realpathSync(dirname(resolve(entry))), basename(entry))
   // Checkout selection already fixed this generation, including the bytes to stage on a miss.
@@ -60,18 +63,25 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
     if (hit) return {...hit, compilerHash, sameCompiler: binary.equals(hit.bytes)}
   }
 
-  // Compile with the bytes that identified this request even if another build replaces the seed.
-  const work = mkdtempSync(join(tmpdir(), 'dx seed-'))
-  const seed = join(work, 'compiler.wasm')
-  try {
-    writeFileSync(seed, binary, {flag: 'wx'})
-    const report = compile(seed)
+  function accept(report) {
     // An older seed can check the file without supplying a reusable snapshot.
     if (query === 'check' && report === undefined) return
     const {inputs, wasm} = JSON.parse(report)
     const bytes = query === 'check' ? Buffer.alloc(0) : Buffer.from(wasm, 'base64')
     publish(base + slots[0], encodeArtifact({key, inputs}, bytes))
     return {bytes, inputs, compilerHash}
+  }
+  if (!compile) return {accept}
+  return withCompiler(compiler, binary, seed => accept(compile(seed)))
+}
+
+/** Stages the exact compiler bytes used to identify one or more cache misses. */
+export function withCompiler(compiler, binary, run) {
+  const work = mkdtempSync(join(tmpdir(), 'dx seed-'))
+  const seed = join(work, 'compiler.wasm')
+  try {
+    writeFileSync(seed, binary, {flag: 'wx'})
+    return run(seed)
   } catch (error) {
     // Wasmtime can name the staged file when the selected compiler itself is invalid.
     if (error.message?.includes(seed)) error.message = error.message.replaceAll(seed, () => resolve(compiler))

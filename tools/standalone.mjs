@@ -3,7 +3,8 @@ import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync,
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {cachedCompilation, saveProof} from './standalone-cache.mjs'
+import {hash} from './artifact.mjs'
+import {cachedCompilation, saveProof, withCompiler} from './standalone-cache.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -253,6 +254,56 @@ export function componentSnapshot(compiler, entry, layout) {
 export function toolModule(compiler, entry, names, heap) {
   const query = names === undefined ? 'module' : 'emit'
   return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names, {heap}).bytes)
+}
+
+/** Decodes each signed frame as a successful binary payload or a UTF-8 diagnostic. */
+export function compilerFrames(bytes, count, kind) {
+  if (count === 1) return [bytes]
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
+  let at = 0
+  const results = Array.from({length: count}, () => {
+    const end = bytes.indexOf(10, at)
+    const header = bytes.toString('utf8', at, end)
+    if (end < at || !/^-?[1-9][0-9]*$/.test(header)) throw new Error(`Invalid ${kind} frame`)
+    const size = Number(header)
+    at = end + 1 + Math.abs(size)
+    if (at > bytes.length) throw new Error(`Truncated ${kind} frame`)
+    const data = bytes.subarray(end + 1, at)
+    return size < 0 ? {error: decoder.decode(data)} : data
+  })
+  if (at !== bytes.length) throw new Error(`Unexpected trailing ${kind} output`)
+  return results
+}
+
+/** Loads independent tool modules under one import root and compiles only the misses together. */
+export function toolModules(compiler, entries, heap) {
+  const bytes = readFileSync(compiler)
+  const snapshot = {bytes, digest: hash(bytes)}
+  const modules = new Map()
+  const misses = []
+  let grant
+  for (const entry of entries) {
+    const layout = sourceLayout(entry)
+    checkGrants(layout.root)
+    grant ??= layout
+    if (layout.root !== grant.root || layout.library !== grant.library) {
+      throw new Error('Tool modules must share the same directory grants')
+    }
+    const record = cachedCompilation(compiler, entry, {...layout, standard}, 'module', [],
+      name => definitionPath(name, layout), null, snapshot)
+    if (record.accept) misses.push({entry, layout, accept: record.accept})
+    else modules.set(entry, new WebAssembly.Module(record.bytes))
+  }
+  if (!misses.length) return modules
+  const [{entry, layout}, ...rest] = misses
+  const names = rest.length ? ['--', '--batch', ...rest.map(item => item.layout.file)] : []
+  const reports = withCompiler(compiler, bytes, seed => compileStandalone(seed, entry, 'module-inputs', {layout, names, heap}))
+  for (const [i, report] of compilerFrames(reports, misses.length, 'module').entries()) {
+    if (report.error !== undefined) throw new Error(report.error)
+    const item = misses[i]
+    modules.set(item.entry, new WebAssembly.Module(item.accept(report).bytes))
+  }
+  return modules
 }
 
 /** Validates a private build artifact with the target engine when Node lacks a Wasm proposal. */

@@ -1,6 +1,6 @@
 import {encodeArtifact, readArtifact} from '../tools/artifact.mjs'
 import {compileTests, testCachePath} from '../tools/test-compiler.mjs'
-import {compileStandalone} from '../tools/standalone.mjs'
+import {compileStandalone, toolModules, workerHeap} from '../tools/standalone.mjs'
 import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -161,11 +161,11 @@ function checkStandardRoots(compiler) {
 }
 
 // Compare every frame against a separate compiler invocation, including diagnostic and listing bytes.
-function compareBatch(compiler, module, files, blocks) {
+function compareBatch(compiler, module, files, blocks, queries = ['tests', 'test-list']) {
   const [first, middle, last] = files
   const names = ['--', '--batch', middle, last]
   const entry = join(cwd, first)
-  for (const query of ['tests', 'test-list']) {
+  for (const query of queries) {
     // Keep a fresh WASI instance for each expected frame and run the batch under Wasmtime.
     const compile = i => fixtureCommand(module, cwd, join(cwd, files[i]), query, [], {block: blocks?.[i]})
     let diagnostic
@@ -181,6 +181,24 @@ function compareBatch(compiler, module, files, blocks) {
       Buffer.from(b.length + '\n'), b,
     ]))
   }
+}
+function moduleBatch(compiler, module) {
+  const files = ['first.dx', 'broken λ.dx', 'third model.dx']
+  const paths = files.map(file => join(cwd, file))
+  const value = n => `(fn value [] i32/T ${n})`
+  for (const [i, file] of paths.entries()) writeFileSync(file, value(i === 1 ? 'false' : i), {flag: 'wx'})
+  compareBatch(compiler, module, files, undefined, ['module-inputs'])
+  const build = () => toolModules(compiler, paths, workerHeap)
+  assert.throws(build, /broken λ.dx/)
+  const read = () => {
+    const modules = build()
+    return paths.map(file => new WebAssembly.Instance(modules.get(file)).exports.value())
+  }
+  write(files[1], value(1))
+  assert.deepEqual(read(), [0, 1, 2])
+  assert.deepEqual(read(), [0, 1, 2])
+  write(files[2], value(3))
+  assert.deepEqual(read(), [0, 1, 3])
 }
 function changingImport(compiler, module) {
   const file = 'changing.test.dx', dependency = 'changing.dx'
@@ -589,6 +607,7 @@ ${many.join('\n')}`)
     const compiler = resolve(process.env.DX_COMPILER)
     const module = new WebAssembly.Module(readFileSync(compiler))
     changingImport(compiler, module)
+    moduleBatch(compiler, module)
     const files = ['first.test.dx', 'second λ.test.dx', 'third suite.test.dx']
     const bodies = [
       '(fn/private local [] bool/T true) (test "first" (local))',

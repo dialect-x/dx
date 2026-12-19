@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share compilation work when several dX verification generators need rebuilding.
-Keep separate source checks, module bytes and diagnostics for each selected generator.
+Reduce allocations while [reading dX forms](std/reader.dx) during source queries.
+Compare source locations, incomplete forms and diagnostics across reader entry points.
 
 ## Bootstrap details
+
+The [effect verifier](verify/effect.mjs) compiles stale [generator modules](verify/README.md#host-access-through-callbacks) in one compiler process.
+Each module keeps its own source checks and cached Wasm.
 
 The [effect checker](compiler/effect.dx) follows immutable callback fields through early record returns.
 The [record tests](compiler/program.test.dx) distinguish construction from invocation and keep recursive or mutable targets unresolved.

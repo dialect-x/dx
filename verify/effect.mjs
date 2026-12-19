@@ -11,7 +11,7 @@ import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {compilerSession} from '../tools/standalone-session.mjs'
-import {compilerArgs, sourceDiagnostic, sourceLayout, toolModule, workerHeap} from '../tools/standalone.mjs'
+import {compilerArgs, sourceDiagnostic, sourceLayout, toolModules, workerHeap} from '../tools/standalone.mjs'
 import {transfer} from '../tools/transfer.mjs'
 
 const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
@@ -1131,10 +1131,12 @@ class Delivery {
 function prepareDeliveries(command) {
   const selected = [...inputs.keys()].filter(source => source instanceof Delivery)
   if (!selected.length) return
-  const open = file => new WebAssembly.Instance(toolModule(command, file, undefined, workerHeap)).exports
+  const groups = Map.groupBy(selected, model => model.module)
+  const modules = toolModules(command, ['verify/writer.dx', ...groups.keys()], workerHeap)
+  const open = file => new WebAssembly.Instance(modules.get(file)).exports
   const writer = open('verify/writer.dx')
   const {inputText, readText} = transfer(writer)
-  for (const [module, models] of Map.groupBy(selected, model => model.module)) {
+  for (const [module, models] of groups) {
     const api = open(module)
     for (const model of models) {
       const args = model.fixture ? [writer['seal-text'](inputText(readFileSync(model.fixture, 'utf8')))] : []

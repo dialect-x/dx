@@ -5,7 +5,7 @@ import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
 import {
-  compileStandalone, compilerArgs, compilerFeatures, compilerSuite, definitionPath, entryPath,
+  compileStandalone, compilerArgs, compilerFeatures, compilerFrames, compilerSuite, definitionPath, entryPath,
   sourceDiagnostic, sourceLayout, standard, testHeap, withSourceLayout,
 } from './standalone.mjs'
 import {execFile, spawn} from 'node:child_process'
@@ -137,28 +137,11 @@ function compile({compiler}, group) {
   })
 }
 
-function frames(bytes, count) {
-  if (count === 1) return [bytes]
-  let at = 0
-  const results = Array.from({length: count}, () => {
-    const end = bytes.indexOf(10, at)
-    const header = bytes.toString('utf8', at, end)
-    if (end < at || !/^-?[1-9][0-9]*$/.test(header)) throw new Error('Invalid test frame')
-    const size = Number(header)
-    at = end + 1 + Math.abs(size)
-    if (at > bytes.length) throw new Error('Truncated test frame')
-    const data = bytes.subarray(end + 1, at)
-    return size < 0 ? {error: decoder.decode(data)} : data
-  })
-  if (at !== bytes.length) throw new Error('Unexpected trailing test output')
-  return results
-}
-
 async function compileGroup(standalone, group) {
   let results
   try {
     const bytes = await compile(standalone, group)
-    results = frames(bytes, group.length)
+    results = compilerFrames(bytes, group.length, 'test')
   } catch (error) {
     for (const job of group) job.finish({error: error.message})
     return

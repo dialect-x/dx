@@ -425,6 +425,8 @@ Only the 256 programs that call it immediately inside `pick` include the helper 
 The verifier checks that every dX selector emits distinct source texts before it asks the compiler to check any program.
 Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx verify/pattern.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected generators and shares the same cases across the original and mutated compilers.
+The [tool loader](../tools/standalone.mjs) checks the writer and each selected generator against the current compiler and source files.
+It compiles the missing or changed modules together in one Wasmtime process and caches their outputs independently.
 Each dX generator passes a `json/T` value to a single [writer](writer.dx) through a typed WasmGC reference.
 The writer serializes the cases once before the verifier starts any compiler session.
 For a selected model that uses a fixture, the verifier reads the file once and passes its sealed text through the same writer to the generator.

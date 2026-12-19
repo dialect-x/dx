@@ -790,9 +790,9 @@
     (let input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read documentation blocks"))
       (session-request/try-blocks input size))))
 
-; Frames each suite independently so a diagnostic cannot consume a later module or listing.
+; Frames each input independently so a diagnostic cannot consume a later module or listing.
 ; The loader rereads every path before sharing syntax with the last complete graph.
-(fn/private test-batch [(entry Input) (query Query) (names (array/T text/T)) (blocks (array/T text/T))
+(fn/private framed-batch [(entry Input) (query Query) (names (array/T text/T)) (blocks (array/T text/T))
   (at i32/T) (documents source/Cache)] unit/T
   (if (= at (array/length names)) ()
     (let current (if (= at 0) entry (with entry {entry (variant _ Some (array/get names at))}))
@@ -803,7 +803,7 @@
           ((Ok (Lines (:array listing))) (frame (encoded (text/format listing "\n")) false))
           ((Err message) (frame (encoded message) true))
           (_ (trap)))
-        (test-batch entry query names blocks (+ at 1) documents)))))
+        (framed-batch entry query names blocks (+ at 1) documents)))))
 
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
@@ -885,11 +885,12 @@
               ((Ok type) (cli/println type))
               ((Err message) (do (cli/eprintln message) (cli/exit 3))))))
         (_ (cli/exit 2))))
-    ((:or (Tests) (TestList)) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
+    ((:or (Tests) (TestList) (ModuleInputs)) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
+      (or (! (get entry block)) (match query ((ModuleInputs) false) (_ true)))
       (match (get entry entry) ((Some _) true) (_ false))
       (match owner ((None) true) (_ false)))
       (match (test-blocks entry (array/length names))
-        ((Ok blocks) (test-batch entry query names blocks 0 (source/cache)))
+        ((Ok blocks) (framed-batch entry query names blocks 0 (source/cache)))
         ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
