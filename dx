@@ -351,18 +351,21 @@ cached_inputs() {
   if [[ $mode != check ]]; then
     [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
   fi
-  {
-    IFS= read -r proof && [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
-    while IFS= read -r name; do
-      [[ $name =~ ^((std|compiler)/)?[a-zA-Z0-9_-]+(\.dx)?$ ]] || return 1
-      case $name in
-        std/*|compiler/*) file=$repo/$name ;;
-        *) file=$dir/$name ;;
-      esac
-      [[ -f $file && ! -L $file && ( -z $reject_newer || ! $file -nt $base.inputs ) ]] || return 1
-      files+=("$file")
-    done
-  } < "$base.inputs" || return 1
+  # Read the path list once and check each basename with the same ASCII grammar as saveProof.
+  local -a inputs
+  local LC_ALL=C leaf
+  builtin mapfile -t inputs < "$base.inputs" || return 1
+  proof=${inputs[0]-}
+  [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
+  for name in "${inputs[@]:1}"; do
+    case $name in
+      std/*|compiler/*) file=$repo/$name; leaf=${name#*/} ;;
+      *) file=$dir/$name; leaf=$name ;;
+    esac
+    case ${leaf%.dx} in ''|*[!a-zA-Z0-9_-]*) return 1 ;; esac
+    [[ -f $file && ! -L $file && ( -z $reject_newer || ! $file -nt $base.inputs ) ]] || return 1
+    files+=("$file")
+  done
   if [[ $mode == check ]]; then
     # Check physical paths only after rejecting missing or newer inputs.
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&

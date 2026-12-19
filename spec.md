@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the time to verify cached commands in a Linux checkout.
-Preserve input validation for changed sources, links and invalid paths.
+Remember which edits a checked program can verify in isolation.
+Recompute the decision when the checked baseline changes, even for declarations with the same names.
 
 ## Bootstrap details
+
+The Linux [launcher](dx) reads each cache record in one pass and checks every listed input before using the saved command.
+The [cache tests](tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
 
 The [dX selector](tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
 The [launcher tests](tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.

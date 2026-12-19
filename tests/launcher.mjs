@@ -1084,6 +1084,16 @@ function checkWarmInputs(mode) {
       symlinkSync(manifest, library)
       assert.equal(invoke(locate, {status: 91}), 'node fallback\n')
     }
+    // An unfinished last path must not disappear when the saved list is read.
+    const index = records.find(path => path.endsWith('.inputs'))
+    const saved = readFileSync(index, 'utf8')
+    assert.ok(saved.endsWith('\n'))
+    for (const invalid of ['answer.dx', 'std/cli.dx.extra', 'compiler/../answer.dx', 'std/.dx', 'π.dx']) {
+      writeFileSync(index, saved + invalid)
+      fallback()
+    }
+    writeFileSync(index, saved)
+    assert.equal(invoke(args), output)
     for (const path of [...records, compiler, join(app, 'main.dx'), join(app, 'answer.dx'), join(checkout, 'std/cli.dx')]) {
       const bytes = readFileSync(path)
       const changed = Buffer.from(bytes)
