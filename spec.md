@@ -32,6 +32,9 @@ Exercise nullable defaults, reads, writes and copies across local and imported t
 
 ## Bootstrap details
 
+The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
+Guards and bindings keep their original order and terminate each group.
+
 Immutable [record and array globals](.claude/skills/dx/references/wasm-interop.md#module-globals) can hold exact references, including nullable ones.
 Reads and copies retain the declared type and preserve object identity across module boundaries.
 
@@ -1881,7 +1884,10 @@ The self-hosted compiler emits WasmGC directly and reads the dX standard library
 The checker reports the type at the hole and checks that it supports the requested operation.
 [Dense matches](.claude/skills/dx/references/types.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
 The emitter limits tables to 256 entries with at least half the slots occupied.
-Guards, sparse labels and nested payload tests keep ordered matching.
+Guards, sparse integer labels and nested payload tests keep ordered matching.
+A run of at least twelve unguarded text literals can skip impossible UTF-16 lengths before checking equality in source order.
+The emitter checks one shared length directly or dispatches on the low three bits of different lengths.
+Guards and bindings end the run.
 Ordered matches skip wildcard field reads while retaining the enum tag and payload cast checks.
 Direct bindings save their field before the guard runs without testing the saved value.
 Complete [type ascriptions](.claude/skills/dx/references/wasm-interop.md#module-globals) preserve exact floating-point bits, boolean literal copies and active segment offsets.

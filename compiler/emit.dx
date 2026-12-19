@@ -1455,20 +1455,14 @@
               (_ (variant _ Ok ()))))))))
     (_ (variant _ Ok ()))))
 
-(fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)
-  (results Results) (table JumpTable)]
+(fn/private jump [(state State) (index i32/T) (part pattern/T) (table JumpTable)]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
-    (last (get table fallback))
-    (targets (get table targets))
-    (scopes (array/repeat state (+ last 1)))]
+    (targets (get table targets))]
     (do
-      (iter/for-each (iter/range 0 (+ last 1)) (lambda [i]
-        (do (vector/push out 2) (vector/push out 64)
-          (if (< i last) (array/set scopes (+ i 1) (nested (array/get scopes i))) ()))))
       (if (get table tagged)
-        (let group (try/result (enum-group state (get (get (array/get arms 0) pattern) type)))
+        (let group (try/result (enum-group state (get part type)))
           (do (read-slot state index) (gc out 2 (get group base)) (binary/unsigned out 0)))
         (load out index))
       ; Unsigned table indexing sends values below the base to the default as well.
@@ -1476,20 +1470,112 @@
       (vector/push out 14)
       (binary/unsigned out (array/length targets))
       (array/for-each targets (lambda [depth] (binary/unsigned out depth)))
-      (binary/unsigned out last)
+      (variant _ Ok (binary/unsigned out (get table fallback))))))
+
+; The target labels surround a single dispatch and preserve source order for the bodies.
+(fn/private dispatch [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T)
+  (results Results) (last i32/T) (tagged bool/T) (select-arm (-> (result/T unit/T signature/Error)))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (scopes (array/repeat state (+ last 1)))]
+    (do
+      (iter/for-each (iter/range 0 (+ last 1)) (lambda [i]
+        (do (vector/push out 2) (vector/push out 64)
+          (if (< i last) (array/set scopes (+ i 1) (nested (array/get scopes i))) ()))))
+      (try/result (apply select-arm))
       (iter/try-for-each (iter/range 0 (+ last 1)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
         (let depth (- last i)
           (do (vector/push out 11)
-            ; Exhaustive enum matches have no wildcard body and fall through to unreachable.
+            ; A missing wildcard falls through to later arms or the final unreachable.
             (if (= i (array/length arms)) (return (variant _ Ok ())) ())
             (let/* [
               (scope (array/get scopes depth))
               (arm (array/get arms i))]
               (do
-                (if (get table tagged) (try/result (bind-case scope index (get arm pattern))) ())
+                (if tagged (try/result (bind-case scope index (get arm pattern))) ())
                 (try/result (emit-results scope (get arm body) results :tail tail))
                 (vector/push out 12)
                 (variant _ Ok (binary/unsigned out depth)))))))))))
+
+(struct/private TextLabel [(value text/T) (arm i32/T)])
+
+; Collect a consecutive run of unconditional text literals without crossing a guard or binding.
+(fn/private text-labels [(arms (array/T body/Arm)) (first i32/T) (i i32/T) (labels (vector/T TextLabel))] i32/T
+  (let/* [
+    (slot (- i first))
+    (_ (if (or (= i (array/length arms)) (= slot 256)) (return i) ()))]
+    (do
+      (match (array/get arms i)
+        ({guard (None) pattern {op (Text value)}} (vector/push labels (new TextLabel value slot)))
+        ({guard (None) pattern {op (Or choices)}}
+          :when (array/all choices (lambda [choice] (match (get (get choice pattern) op) ((Text _) true) (_ false))))
+          (array/for-each choices (lambda [choice]
+            (match (get (get choice pattern) op)
+              ((Text value) (vector/push labels (new TextLabel value slot)))
+              (_ (trap))))))
+        (_ (return i)))
+      (text-labels arms first (+ i 1) labels))))
+
+; The original order within a group matters even if two literals can share packed storage.
+(fn/private compare-labels [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel)) (depth i32/T)] unit/T
+  (let out (get state out)
+    (do
+      (vector/fold labels () (lambda [_ label]
+        (do (read-slot state index)
+          (literal state (get label value))
+          (call state (variant _ Equal) false)
+          (vector/push out 13)
+          (binary/unsigned out (+ depth (get label arm))))))
+      (vector/push out 12)
+      (binary/unsigned out (+ depth last)))))
+
+; A packed array's length is fixed even if a low-level alias can change a code unit.
+; Compare only literals with matching low length bits and resolve collisions by exact equality.
+(fn/private jump-text [(state State) (index i32/T) (last i32/T) (labels (vector/T TextLabel))] unit/T
+  (let/* [
+    (out (get state out))
+    (width (text/code-unit-length (get (vector/get labels 0) value)))
+    (_ (if (vector/all labels (lambda [label] (= width (text/code-unit-length (get label value)))))
+      (do
+        (read-slot state index)
+        (vector/push out 251)
+        (vector/push out 15)
+        (constant out width)
+        (vector/push out 71)
+        (vector/push out 13)
+        (binary/unsigned out last)
+        (return (compare-labels state index last labels 0))) ()))
+    (groups (array/init 8 (lambda [_] ((vector/create TextLabel)))))]
+    (do
+      (vector/fold labels () (lambda [_ label]
+        (vector/push (array/get groups (i32/& (text/code-unit-length (get label value)) 7)) label)))
+      (array/for-each groups (lambda [_] (do (vector/push out 2) (vector/push out 64))))
+      (read-slot state index)
+      ; Dispatch on array.len & 7 with the last bucket as the default.
+      (vector/append-range out (array/literal i32/T 251 15 65 7 113 14 7 0 1 2 3 4 5 6 7) 0 15)
+      (array/fold groups 7 (lambda [depth group]
+        (do (vector/push out 11)
+          (compare-labels state index last group depth)
+          (- depth 1))))
+      ())))
+
+(fn/private ordered-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results) (first i32/T)]
+  (result/T unit/T signature/Error)
+  (if (= first (array/length arms)) (variant _ Ok ())
+    (let/* [
+      (labels ((vector/create TextLabel)))
+      (end (text-labels arms first first labels))
+      (count (- end first))]
+      (do
+        (if (< (vector/length labels) 12)
+          (let next (if (= count 0) (+ first 1) end)
+            (do (try/result (iter/try-for-each (iter/range first next) (lambda [i]
+              (arm state index (array/get arms i) tail results))))
+              (return (ordered-arms state index arms tail results next)))) ())
+        (try/result (dispatch state index (array/init count (lambda [i] (array/get arms (+ i first)))) tail results count false
+          (lambda [] (variant _ Ok (jump-text state index count labels)))))
+        (ordered-arms state index arms tail results end)))))
 
 (struct/private Presence [(absent body/Expr) (present body/Expr) (child pattern/T)])
 
@@ -1538,7 +1624,11 @@
               (return (variant _ Ok (vector/push out 11))))))
         ((None) ()))
       (try/result (match (jump-table arms)
-        ((Some table) (dispatch (nested state) index arms tail results table))
+        ((Some table)
+          (dispatch (nested state) index arms tail results (get table fallback) (get table tagged)
+            (lambda [] (jump state index (get (array/get arms 0) pattern) table))))
+        ((None) :when (match (signature/underlying (get subject type)) ({head (Builtin) name "text/T"} true) (_ false))
+          (ordered-arms (nested state) index arms tail results 0))
         ((None) (array/try-for-each arms (lambda [item] (arm (nested state) index item tail results))))))
       ; Exhaustiveness was checked before lowering.
       (vector/push out 0)

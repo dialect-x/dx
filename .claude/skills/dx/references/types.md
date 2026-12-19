@@ -1396,6 +1396,11 @@ For example, `(match n ((:or 2 -2 1) 10) (0 20) (_ 30))` returns 30 for the gap 
 A flat enum match can dispatch on the tag when at least three named arms bind or ignore their payloads.
 Only the selected arm reads its fields.
 Guards, nested payload tests and sparse labels keep ordered checks.
+
+The emitter can skip impossible lengths for a run of at least twelve unguarded text literals, including alternatives within a single `:or`.
+It compares the UTF-16 length directly when the literals have one length and can use a `br_table` on the low three length bits otherwise.
+Matching lengths still require exact comparisons in source order.
+A guard or binding ends the run.
 See the [executable pattern tests](../../../../tests/standalone/pattern.test.dx).
 
 ## Nullable values and reference patterns

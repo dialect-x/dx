@@ -1,3 +1,4 @@
+; Supplies opaque values for pattern tests.
 (namespace ticket
   (enum/opaque T (Secret i32/T))
 
@@ -39,7 +40,42 @@
     (= (unpack (variant _ Wrap (variant _ Right 42))) -42)
     (= (unpack (variant _ Wrap (variant _ Empty))) 0)))
 
+; Counts evaluations of match subjects and guards.
 (global (mut visits) i32/T 0)
+
+(fn/private text-route [(s text/T) (accept bool/T)] i32/T
+  (block :done
+    (match (do (global/set visits (+ 1 (global/get visits))) s)
+      ((:or "family-a" "family-b" "family-c" "family-d" "family-e" "family-f"
+        "family-g" "family-h" "family-i" "family-j" "family-k" "family-l") (leave :done 1))
+      ("gate" :when (do (global/set visits (+ 10 (global/get visits))) accept) 2)
+      ("gate" 3)
+      ("" 4)
+      ((:or "é" "e\u0301" "\u0000" "\n" "a" "bb" "ccc" "dddd" "eeeee") 5)
+      ("🙂" 6)
+      ((:as "remain" name) (text/code-unit-length name))
+      (_ 0))))
+
+(test "text alternatives keep guard order and resolve colliding lengths and units"
+  (let start (global/get visits)
+    (and
+      (= (text-route "family-a" true) 1)
+      (= (text-route "family-i" true) 1)
+      (= (text-route "family-q" true) 0)
+      (= (text-route "family" false) 0)
+      (= (text-route "gate" true) 2)
+      (= (text-route "gate" false) 3)
+      (= (text-route "" true) 4)
+      (= (text-route "remain" true) 6)
+      (= (global/get visits) (+ start 28)))))
+
+(test "text dispatch distinguishes escapes and isolated UTF-16 units"
+  (and
+    (= (text-route "e\u0301" true) 5)
+    (= (text-route "\u0000" true) 5)
+    (= (text-route "\ud83d\ude42" true) 6)
+    (= (text-route (ref/cast text/T (u16-array/literal 55357)) true) 0)
+    (= (text-route (ref/cast text/T (u16-array/literal 56898)) true) 0)))
 
 (fn/private visit [] Value
   (do

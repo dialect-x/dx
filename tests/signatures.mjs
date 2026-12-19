@@ -2285,6 +2285,29 @@ function checkJumpTables() {
   (match n (1 41) (-1 0) (0 42) (_ (f (- n 2)))))`, [[100000], [99999]], {results: [42, 41]})
   assert.match(listing(loop), /loop [\s\S]*br_table[\s\S]*local\.set 0\s+br 1\b/)
 
+  const {pack} = textAdapter()
+  const labels = '((:or "" "a" "bb" "ccc" "dddd" "eeeee" "ffffff" "ggggggg" "hhhhhhhh" "iiiiiiiii") 1)'
+  for (const [middle, table] of [['', true], ['("gap" :when false 3)', false]]) {
+    const text = compareEmission('(fn f [(s text/T)] i32/T (match s ' + labels + middle +
+      ' ("🙂" 2) ("0123456789" 4) (_ 0)))',
+      ['', 'a', 'iiiiiiiii', '0123456789', '🙂', '\ud83d', 'gap', 'x'.repeat(18)].map(s => [pack(s)]),
+      {results: [1, 1, 1, 4, 2, 0, 0, 0]})
+    if (table) assert.match(listing(text), /array\.len\s+i32\.const 7\s+i32\.and\s+br_table/)
+    else assert.doesNotMatch(listing(text), /br_table/)
+  }
+  // A low-level cast can change the contents of a pooled literal without changing its length.
+  const sameLength = compareEmission(`
+(fn f [(s text/T)] i32/T
+  (do
+    (u16-array/set (ref/cast u16-array/T "family-a") 7 122)
+    (match s
+      ("family-a" 1)
+      ((:or "family-b" "family-c" "family-d" "family-e" "family-f" "family-g"
+        "family-h" "family-i" "family-j" "family-k" "family-l" "family-z") 2)
+      (_ 0))))`, ['family-a', 'family-b', 'family-z', 'other'].map(s => [pack(s)]), {results: [0, 2, 1, 0]})
+  assert.match(listing(sameLength), /array\.len\s+i32\.const 8\s+i32\.ne\s+br_if/)
+  assert.doesNotMatch(listing(sameLength), /br_table/)
+
   const source = `
 (enum E (A i32/T) (B) (C i32/T) (D))
 (fn f [(n i32/T)] i32/T
