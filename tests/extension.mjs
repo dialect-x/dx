@@ -58,7 +58,8 @@ try {
     const wat = '(module ' + imports + buffer + '(func (export "transform") ' + type + ' ' + body + ')' + extra + ')'
     const wasm = join(work, 'fixture.wasm')
     execFileSync('wasm-tools', ['parse', '-o', wasm], {input: wat})
-    invoke(wasm, 'x', message)
+    // The host can reject a module before reading stdin, so writing input here races its exit.
+    invoke(wasm, '', message)
   }
   reject('Extension imports denied', 'i32.const 0', {
     imports: '(import "env" "read" (func))', extra: start('unreachable'),
