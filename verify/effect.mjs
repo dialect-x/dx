@@ -2073,11 +2073,15 @@ class Delivery {
 // Generate the selected cases once so a mutant cannot change its own inputs.
 function prepareDeliveries(command) {
   const selected = [...inputs.keys()].filter(source => source instanceof Delivery)
+  if (!selected.length) return
+  const open = file => new WebAssembly.Instance(toolModule(command, file, undefined, workerHeap)).exports
+  const writer = open('verify/writer.dx')
+  const {readText} = transfer(writer)
   for (const [module, models] of Map.groupBy(selected, model => model.module)) {
-    const api = new WebAssembly.Instance(toolModule(command, module, undefined, workerHeap)).exports
-    const {readText} = transfer(api)
+    const api = open(module)
     for (const model of models) {
-      model.cases = JSON.parse(readText(api.encode(api[model.entry]())))
+      const cases = api.encode(api[model.entry]())
+      model.cases = JSON.parse(readText(writer.write(cases)))
       const distinct = new Set(model.cases.map(sample => sample.text))
       assert.equal(distinct.size, model.cases.length, 'Duplicate source in ' + model.name)
     }

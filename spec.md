@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share a dX JSON writer across the effect models without combining their separate builds.
-Compare all predictions and mutation witnesses and measure the cost of a focused edit.
+Generate callback field initializers and positional inputs in dX.
+Preserve evaluation order and verify identical code for inferred and explicit grants.
 
 ## Bootstrap details
+
+The [dX verification models](verify/README.md#host-access-through-callbacks) pass typed JSON values to a shared [writer](verify/writer.dx).
+Each generator still compiles independently and a run without dX models never loads the writer.
 
 The [resolver](compiler/symbol.dx) checks the complete suffix after the first slash before resolving an imported member.
 The [tests](compiler/symbol.test.dx) cover slash operators, nested spellings and aliases that name ordinary modules.

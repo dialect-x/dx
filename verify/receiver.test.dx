@@ -1,4 +1,5 @@
 (import receiver)
+(import writer)
 (import std/array)
 (import std/bool)
 (import std/json)
@@ -88,7 +89,7 @@
       (_ false)))))
 
 (fn/private messages [(cases (array/T receiver/Case))] bool/T
-  (match (json/read (receiver/encode cases))
+  (match (json/read (writer/write (receiver/encode cases)))
     ((Ok (Array items))
       (and
         (= (array/length items) (array/length cases))

@@ -2,11 +2,6 @@
 (import std/json)
 (import std/option)
 (import std/text)
-(import std/transfer)
-
-(export "memory" (memory transfer/page)) ; Shares the transfer page.
-(export "units" transfer/unit-count) ; Counts output code units.
-(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 ; Describes both the eager reads and any later invocation of the returned error.
 (struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
@@ -20,10 +15,7 @@
   (expected bool/T) (input i32/T)] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
-(fn encode [(cases (array/T Case))] text/T
-  (match (json/write cases)
-    ((Ok line) line)
-    (_ (trap))))
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (enum/private Binding (Inline) (Forwarded) (Saved) (Alias))
 (enum/private Output (Original) (Captured) (Choice))

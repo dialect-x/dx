@@ -1,11 +1,6 @@
 (import std/array)
 (import std/json)
 (import std/text)
-(import std/transfer)
-
-(export "memory" (memory transfer/page)) ; Shares the transfer page.
-(export "units" transfer/unit-count) ; Counts output code units.
-(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 ; Predicts a callback check and one execution of its parameterless root.
 ; A callback can violate the contract even when execution never reaches the import.
@@ -13,10 +8,7 @@
   (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Encodes the selected programs before compiling any mutant.
-(fn encode [(cases (array/T Case))] text/T
-  (match (json/write cases)
-    ((Ok line) line)
-    (_ (trap))))
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (fn/private bit [(n i32/T) (place i32/T)] bool/T
   (!= (i32/& n (i32/<< 1 place)) 0))

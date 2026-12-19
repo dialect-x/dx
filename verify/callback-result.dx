@@ -3,11 +3,6 @@
 (import std/json)
 (import std/option)
 (import std/text)
-(import std/transfer)
-
-(export "memory" (memory transfer/page)) ; Shares the transfer page.
-(export "units" transfer/unit-count) ; Counts output code units.
-(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 ; Predicts reads and the result for one input, including a skipped callback.
 (struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
@@ -18,10 +13,7 @@
   (path (option/T (array/T text/T))) (input i32/T) (runs (array/T Run))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
-(fn encode [(cases (array/T Case))] text/T
-  (match (json/write cases)
-    ((Ok line) line)
-    (_ (trap))))
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (fn/private bit [(n i32/T) (place i32/T)] bool/T
   (!= (i32/& n (i32/<< 1 place)) 0))

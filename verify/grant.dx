@@ -1,11 +1,6 @@
 (import std/array)
 (import std/json)
 (import std/text)
-(import std/transfer)
-
-(export "memory" (memory transfer/page)) ; Shares the transfer page.
-(export "units" transfer/unit-count) ; Counts output code units.
-(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 ; Predicts a root grant check and the imports that must stop a mutation witness.
 ; Repeated denied targets retain their invocation order but share one diagnostic path.
@@ -13,10 +8,7 @@
   (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Encodes the selected cases before compiling any mutant.
-(fn encode [(cases (array/T Case))] text/T
-  (match (json/write cases)
-    ((Ok line) line)
-    (_ (trap))))
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (fn/private selected [(mask i32/T) (values (array/T text/T))] (array/T text/T)
   (array/filter-indexed values (lambda [i _] (!= (i32/& mask (i32/<< 1 i)) 0))))

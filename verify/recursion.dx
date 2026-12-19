@@ -2,12 +2,7 @@
 (import std/json)
 (import std/option)
 (import std/text)
-(import std/transfer)
 (import std/vector)
-
-(export "memory" (memory transfer/page)) ; Shares the transfer page.
-(export "units" transfer/unit-count) ; Counts output code units.
-(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 ; Predicts the effect path and optional inferred type without running a recursive program.
 ; A null path requests a report with no reachable import.
@@ -15,10 +10,7 @@
   (helperType (option/T text/T))] :derive [json/Encode])
 
 ; Encodes the selected programs before compiling any mutant.
-(fn encode [(cases (array/T Case))] text/T
-  (match (json/write cases)
-    ((Ok line) line)
-    (_ (trap))))
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (enum/private Target (Incoming) (Local) (Read))
 (enum/private Edge (Stop) (Call bool/T Target) (Forward bool/T))

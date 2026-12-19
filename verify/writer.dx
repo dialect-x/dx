@@ -1,0 +1,12 @@
+(import std/json)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Writes a verification model and traps on cyclic values or invalid numbers.
+(fn write [(value json/T)] text/T
+  (match (json/write value)
+    ((Ok line) line)
+    (_ (trap))))
