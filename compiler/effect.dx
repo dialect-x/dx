@@ -2578,7 +2578,7 @@
   (extra (array/T signature/Type)) (args Callbacks) (indices Indices :default (variant _ Empty))] unit/T
   (let unresolved (lambda [] (unknown search work (text/format "trait method " name)))
     (if (instance/closed receiver)
-      (match (trait/resolve-method index decl name receiver inputs output extra)
+      (match (trait/resolve-method index decl name receiver inputs output extra body/resolve)
         ((Ok (Direct target types)) (follow search work target types args :indices indices))
         ; Emission builds a literal array of payload-free cases without invoking user code.
         ((Ok (Values)) ())

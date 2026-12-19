@@ -25,7 +25,7 @@
 (fn/private adjusted [(n i32/T)] i32/T 0)
 (fn/private number [(n i32/T)] i32/T n)
 (fn/private flag [(b bool/T)] i32/T (if b 1 0))
-(fn/private override [(b bool/T)] i32/T (if b 42 0))
+(fn/private override [(b bool/T)] _ (if b 42 0))
 (impl metric/Score i32/T (base number))
 (impl metric/Score bool/T (base flag) (score override))
 
@@ -33,7 +33,7 @@
 (impl Child i32/T)
 (impl Child bool/T)
 
-(test "inherited methods use private defaults and explicit overrides from the defining trait"
+(test "inherited methods use inferred private defaults and overrides"
   (and (= (method Child score 41) 42)
     (= (method Child score true) 42)))
 

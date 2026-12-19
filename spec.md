@@ -1039,6 +1039,11 @@ The [lexical path argument](verify/README.md#lexical-paths) establishes idempote
 The [path tests](tests/path.test.dx) cover 15,624 generated paths and all 65,536 single-unit components.
 Run `bash verify/path-law.sh` to replay a counterexample with a mutated copy of the implementation.
 
+The [trait checker](compiler/trait.dx) receives the method target resolver from declaration checking, specialization, effect checking and emission.
+Each pass uses [private result inference](compiler/body.dx) for both explicit implementations and defaults.
+An edit to an expression checker body can now reuse checked signatures and trait declarations outside its import cycle.
+The [program checks](compiler/program.test.dx) trace inferred method effects through an import and the [method tests](tests/default-method.test.dx) execute both dispatch paths.
+
 The [specialization checker](compiler/instance.dx) reuses the generic references of unchanged checked functions from one independent editor pass.
 Each edit still resolves method calls and checks for growing types in the current program.
 The [editor tests](compiler/pipeline.test.dx) change a caller to select an expanding default method in an unchanged dependency.

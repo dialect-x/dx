@@ -933,7 +933,9 @@ For unused implementations, follow `trait/check-overlap` and `overlap/matches`.
 Trace method labels through `check-labels` and target signatures through `check-required` and `check-target` in `compiler/trait.dx`.
 Keep the receiver parameters before method variables and compare their binder identities even if their names coincide.
 Inspect the target header alone when checking receiver bounds so private result inference cannot reenter the same method call.
-Use `body/resolve` when comparing the result itself.
+Pass `body/resolve` to `trait/check-declaration` and `trait/resolve-method` when comparing the result itself.
+Keep the body checker out of `trait.dx` so an edit to `body.dx` can reuse checked trait and signature declarations.
+Exercise inferred private defaults and overrides through specialization, effect checking and emission with `./dx test compiler/program.test.dx tests/default-method.test.dx`.
 Trace inherited requirements through `check-parents` and `derive/check`.
 Map only target bounds in receiver slots back to the receiver binders.
 A method variable with the same name cannot supply evidence for the whole receiver.

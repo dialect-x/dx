@@ -78,7 +78,7 @@
         (type (apply-type receiver))
         (_ (if (closed type) () (return (variant _ Ok ()))))
         (dispatch (try/result (trait/resolve-method (get graph index) decl name type
-          (array/map params apply-type) (apply-type (get expr type)) (array/map extra apply-type))))]
+          (array/map params apply-type) (apply-type (get expr type)) (array/map extra apply-type) body/resolve)))]
         (match dispatch
           ((Direct target args)
             (match (local graph target)

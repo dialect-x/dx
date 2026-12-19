@@ -388,7 +388,7 @@
                     (variant _ Ok (if (trapping (try/result (body/global-initializer index target)))
                       (vector/push (get group initializers) (variant _ Global target)) ()))))
                 ((Group 40 (:array {value (Symbol (:or "trait" "trait/private" "impl"))} :rest))
-                  (trait/check-declaration index owner (get unit source) form checked-traits))
+                  (trait/check-declaration index owner (get unit source) form checked-traits body/resolve))
                 ; These declarations have separate validation in the test and export passes.
                 ((Group 40 (:array {value (Symbol (:or "test" "export" "export/values"))} :rest)) (variant _ Ok ()))
                 ((Group 40 (:array (:as {value (Symbol (:or "struct" "struct/private" "struct/opaque"

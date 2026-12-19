@@ -4629,6 +4629,23 @@
       (result/is-ok (check (text/format base
         "(fn keep [(x i32/T)] i32/T x) (impl Read i32/T (read keep))") "")))))
 
+(test "specialization and effects resolve inferred private defaults and overrides in their defining file"
+  (let/* [
+    (dependency (text/format
+      "(trait Read (read [Self] i32/T :default fallback))\n"
+      "(import/fn fetch \"host\" \"read\" [] i32/T)\n"
+      "(fn/private (fallback A) [(x A)] _ (fetch))\n"
+      "(fn/private keep [(x i32/T)] _ x)\n"
+      "(impl Read i32/T (read keep)) (impl Read bool/T)\n"
+      "(fn (run (A Read)) [(x A)] i32/T (method Read read x))"))
+    (call (lambda [(arg text/T)]
+      (check (text/format "(import dep) (fn entry [] i32/T :effects [] (dep/run " arg "))") dependency)))]
+    (and
+      (result/is-ok (call "42"))
+      (match (call "true")
+        ((Err {message "cannot verify :effects []: entry -> dep/run -> dep/fallback -> dep/fetch -> host.read"}) true)
+        (_ false)))))
+
 (test "host effects distinguish generic dispatch through recursive callbacks"
   (let helpers (text/format
     "(trait Read (read [Self] i32/T)) "
