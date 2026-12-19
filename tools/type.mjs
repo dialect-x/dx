@@ -9,12 +9,7 @@ const snapshot = mode === 'bindings' || mode === 'calls'
 const effects = mode === 'effects'
 const rename = mode === 'rename'
 const references = mode === 'references' || rename
-const syntax = snapshot ? '' : effects ? '{NAME [NAME ...] | --select QUERY}' : references ? '{LINE COLUMN | --offset N | --select QUERY}'
-  : '{LINE COLUMN | --offset N | --offsets N ... | --select QUERY}'
-const prefix = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]]`
-const usage = `${prefix} ${mode === 'calls' ? '[--bindings] ' : ''}(FILE | -) ${syntax}${rename ? ' NAME' : ''}`.trimEnd()
-const combinedUsage = prefix + ' --with-definition (FILE | -) {--offsets N ... | --select QUERY}'
-const sexpUsage = prefix + ' --sexp [--with-definition] (FILE | -) --select QUERY'
+const [usage, combinedUsage, sexpUsage] = args.splice(0, mode === 'type' ? 3 : 1).map(form => 'Usage: ' + form)
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join, resolve} from 'node:path'
+import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
 import {copyForEdits} from './editable-copy.mjs'
@@ -621,10 +621,17 @@ exec "$ENGINE" "$@"`)
     }
     const expected = queries.map(query => lookup(query, '--compiler', local, '--workspace', '.'))
     for (const reply of expected) assert.equal(reply.status, 0, reply.stderr)
+    const rejectedQueries = [sample, '-'].flatMap(file => [
+      ['type', file, '--offset', '-0'], ['type', '--with-definition', file, '--offsets'],
+      ['type', '--with-definition', '--sexp', file, '--offsets', '0'], ['calls', '--bindings', file, 'extra'],
+    ])
+    const rejectedReplies = rejectedQueries.map(query => lookup(query, '--compiler', local, '--workspace', '.'))
+    for (const reply of rejectedReplies) assert.equal(reply.status, 2, reply.stderr)
     // The first piped query saves the rebuilt command without consuming its input.
     compare(queries[0], expected[0])
     writeFileSync(launches, '')
     queries.forEach((query, i) => compare(query, expected[i]))
+    rejectedQueries.forEach((query, i) => compare(query, rejectedReplies[i]))
     const warm = run()
     assert.equal(search(), match)
     checkListing()
@@ -646,10 +653,13 @@ exec "$ENGINE" "$@"`)
     assert.equal(granted.status, 0, granted.stderr)
     assert.equal(JSON.parse(granted.stdout)[0].type, '(-> i32/T i32/T)')
     for (const file of [sample, '-']) {
-      for (const query of [['type', file, '1', '1'], ['type', file, '--offset', '-0']]) {
-        compare(query, lookup(query, '--compiler', local, '--workspace', '.'))
-      }
+      const missing = ['type', file, '1', '1']
+      compare(missing, lookup(missing, '--compiler', local, '--workspace', '.'))
     }
+    // A relative compiler path still exercises cleanup in the workspace helper.
+    const usage = lookup(['type', '-', '--offset', '-0'], '--compiler', relative(app, local))
+    assert.equal(usage.status, 2, usage.stderr)
+    assert.match(usage.stderr, /^Usage: dx type /)
     assert.deepEqual(readdirSync(scratch), [])
     // A broken tool hands the original stream to the live reader.
     const listing = join(root, 'tools/select.dx')

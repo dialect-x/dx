@@ -19,7 +19,13 @@ const overview = run(['help'])
 assert.equal(run(['--help']), overview)
 assert.equal(run(['-h']), overview)
 for (const [, command] of overview.matchAll(/^  (\w+) +/gm)) {
-  assert.ok(run(['help', command]).includes('dx ' + command + ' '), command)
+  const detail = run(['help', command])
+  assert.ok(detail.includes('dx ' + command + ' '), command)
+  if (['type', 'definition', 'references', 'rename', 'effects', 'calls', 'bindings'].includes(command)) {
+    const forms = run([command, '--help']).split('\n').filter(line => line.startsWith('Usage: '))
+    assert.equal(forms.length, command === 'type' ? 3 : 1)
+    assert.deepEqual(forms.map(line => line.slice('Usage: '.length)), detail.split('\n').filter(line => line.startsWith('dx ')))
+  }
 }
 assert.match(run(['help', 'run']), /dx run .*--target/)
 assert.match(run(['help', 'type']), /--with-definition .*--offsets .*--select/)

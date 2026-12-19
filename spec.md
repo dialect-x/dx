@@ -180,11 +180,15 @@ It checks for NUL bytes before printing any matches and preserves split UTF-8 se
 Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
 The [host module](tools/search.mjs) uses the same SIMD scanner and case folding for directories, multiple paths, explicit compilers and profiled searches.
 
+The [launcher](dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](tools/type.mjs).
+The [request validator](compiler/session-request.dx) rejects invalid queries before reading piped source.
+A direct inspection can print its usage without invoking Node.
+
 ## Next small milestone
 
-Share inspection usage text between offline help, the [launcher](dx) and the [workspace helper](tools/type.mjs).
-Let the dX request validator reject malformed queries before reading stdin and print the appropriate usage without starting Node.
-Compare invalid offsets and combined queries with ordinary file and stdin requests.
+Measure and streamline piped checks and inspections with an explicit workspace.
+Keep local imports inside the requested root, preserve standard imports and compare diagnostics on absent or linked roots.
+Test that omitting the workspace still prevents reads from the current directory.
 
 ## Bootstrap details
 

@@ -1,7 +1,31 @@
 #!/usr/bin/env bash
 set -eu
+# Keep help and invalid requests on the same inspection syntax.
+inspection_forms() {
+  local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
+  case $1 in
+    calls) forms=("$head [--bindings] (FILE | -)") ;;
+    bindings) forms=("$head (FILE | -)") ;;
+    effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
+    type|definition)
+      forms=("$head (FILE | -) {LINE COLUMN | --offset N | --offsets N ... | --select QUERY}")
+      if [[ $1 == type ]]; then
+        forms+=("$head --with-definition (FILE | -) {--offsets N ... | --select QUERY}"
+                "$head --sexp [--with-definition] (FILE | -) --select QUERY")
+      fi ;;
+    references|rename)
+      forms=("$head (FILE | -) {LINE COLUMN | --offset N | --select QUERY}")
+      if [[ $1 == rename ]]; then forms[0]+=' NAME'; fi ;;
+  esac
+}
 usage() {
-  echo 'Usage: dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio] | dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] [--wat] (FILE.wasm | FILE.wat | -) [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...] | dx fix [--compiler FILE.wasm] ([--write] FILE | -) | dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE... | dx fmt [--compiler FILE.wasm] [--check] (FILE... | -) | dx calls [--compiler FILE.wasm [--workspace DIR]] [--bindings] (FILE | -) | dx bindings [--compiler FILE.wasm [--workspace DIR]] (FILE | -) | dx effects [--compiler FILE.wasm [--workspace DIR]] (FILE | -) {NAME [NAME ...] | --select QUERY} | dx type [--compiler FILE.wasm [--workspace DIR]] (FILE | -) {LINE COLUMN | --offset N | --offsets N ... | --select QUERY} | dx type [--compiler FILE.wasm [--workspace DIR]] --with-definition (FILE | -) {--offsets N ... | --select QUERY} | dx type [--compiler FILE.wasm [--workspace DIR]] --sexp [--with-definition] (FILE | -) --select QUERY | dx definition [--compiler FILE.wasm [--workspace DIR]] (FILE | -) {LINE COLUMN | --offset N | --offsets N ... | --select QUERY} | dx references [--compiler FILE.wasm [--workspace DIR]] (FILE | -) {LINE COLUMN | --offset N | --select QUERY} | dx rename [--compiler FILE.wasm [--workspace DIR]] (FILE | -) {LINE COLUMN | --offset N | --select QUERY} NAME | dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -) | dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...] | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  local mode form line='Usage: dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio] | dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] [--wat] (FILE.wasm | FILE.wat | -) [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...] | dx fix [--compiler FILE.wasm] ([--write] FILE | -) | dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE... | dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
+  local -a forms
+  for mode in calls bindings effects type definition references rename; do
+    inspection_forms "$mode"
+    for form in "${forms[@]}"; do line+=" | $form"; done
+  done
+  echo "$line"' | dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -) | dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...] | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
   echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
 }
 case ${BASH_SOURCE[0]} in
@@ -175,7 +199,7 @@ stdin_workspace() {
 }
 inspect_source() {
   local label entry dir compiler message status heap root
-  local -a original=("$@") query=("$mode") source=()
+  local -a original=("$@") query=("$mode") source=() forms
   [[ ${1-} == --compiler && ${2-} == /* && -f $2 ]] || return 0
   compiler=$2
   shift 2
@@ -234,7 +258,16 @@ inspect_source() {
     printf '%s\n' "$message" >&2
     exit 1
   fi
-  node "$repo/tools/type.mjs" "$status" "$mode" "${original[@]}" <<< "$message"
+  inspection_forms "$mode"
+  if [[ $status == 2 && -z $message ]]; then
+    local index=0
+    if [[ ${query[1]-} == --sexp || ${query[2]-} == --sexp ]]; then index=2
+    elif [[ ${query[1]-} == --with-definition ]]; then index=1
+    fi
+    printf 'Usage: %s\n' "${forms[index]}" >&2
+    exit 2
+  fi
+  node "$repo/tools/type.mjs" "$status" "$mode" "${forms[@]}" "${original[@]}" <<< "$message"
   exit
 }
 # Verify the same ordered inputs used by saveProof before skipping Node.
@@ -302,7 +335,8 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
   else
     inspect_source "$@"
   fi
-  exec node "$repo/tools/type.mjs" 0 "$mode" "$@"
+  inspection_forms "$mode"
+  exec node "$repo/tools/type.mjs" 0 "$mode" "${forms[@]}" "$@"
 fi
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
