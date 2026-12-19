@@ -652,7 +652,8 @@ Use ordinary builds for native packaging and source maps.
 For Wasm or WAT output use `./dx build --compiler FILE.wasm [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]` or select the compiler with `DX_COMPILER`.
 The standalone session keeps Wasmtime running and validates source bytes before each build.
 Unchanged files can retain their syntax trees across edits.
-Each build checks and emits the program afresh.
+While all inputs remain identical, a repeated build can reuse a successful reply for the same output kind.
+A source, manifest or lockfile change invalidates saved replies.
 The launcher validates the module before publication and rejects symbolic links and outputs that alias the compiler, a source, a manifest or a loaded lockfile.
 Restart the session to use a different compiler binary.
 

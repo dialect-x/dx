@@ -2246,7 +2246,7 @@ Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop w
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, position queries, effects and analysis snapshots.
 Send `bindings`, `calls` or `calls --bindings` to retrieve the same S-expression as the corresponding standalone command.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
-Checks and queries share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
+Checks, queries and builds share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
 The prepared graph stores the result of whole-program validation, including a deterministic diagnostic if validation failed.
 Cursor queries can still resolve symbols independently.
 The session also checks whether a previously absent lockfile appeared.
@@ -2255,7 +2255,8 @@ The session keeps one independently prepared snapshot as a baseline and resolves
 On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
 It resolves imports and checks declarations again.
 Resident builds use the same source validation and syntax reuse as checks.
-Each command or module emission has a fresh checking pass and produces new Wasm bytes.
+The session stores the complete encoded replies for command builds and module builds under separate keys.
+The launcher [validates the Wasm and checks the output path](tests/build-session.mjs) on every publication, including a repeated build after an independent change to the output.
 Successful builds report distinct input paths before namespace expansion, including manifests and present lockfiles.
 Field, argument and function result mismatches show both types using the caller’s import aliases.
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
@@ -2570,7 +2571,8 @@ Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
 A resident module build can reuse checked functions from the identical prepared graph after an inspection.
 A new symbol index, a different graph or call target predictions from either checking pass require fresh bodies.
-The compiler emits a new module every time and command builds still check bodies afresh.
+On a cache miss, the compiler emits a new binary and command builds check bodies afresh.
+A repeated build of the same kind can reuse a successful reply after rechecking the inputs.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.
 The final `[]` in `(FnRef i32/T [])` or `(cont/T [])` denotes zero native results.
