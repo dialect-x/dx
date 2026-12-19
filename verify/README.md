@@ -349,7 +349,8 @@ The mutations skip checking an enum argument or an optional initializer that can
 The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `recordUpdates`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
-The same module generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
+The same module generates `permissions` and `native` for 252 choices whose callback bound applies even when the helper ignores its argument.
+It also generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
 The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
 `distinctRows`, `returnedCases` and `caseCalls` share a generator for independent result case permissions.
 Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.
@@ -1128,11 +1129,15 @@ Run `node verify/effect.mjs --model permissions --mutate` for 108 programs with 
 The caller may use both imports while the callback may use one or both.
 Vary the two possible targets, closure capture and whether the helper calls its argument.
 Remove only the callback bound for rejected programs and count reads and ticks separately for both flag values.
+Of the 40 rejections, 20 apply to a helper that returns zero without calling its argument.
 Allowing any import under a nonempty bound must execute a denied host call.
 
 Run `node verify/effect.mjs --model native --mutate` for 144 native callback programs.
 Choose between typed references with `if` or an aliased `select` and vary the bound from empty to both imports.
 Check each flag value even when the helper discards its argument.
+The helper makes no call in 36 of the 72 rejected programs.
+Eight programs with an empty bound allow either of two equally short diagnostic paths.
+A repeated target contributes only one path.
 Treating every native reference as host-independent must let a forbidden call execute.
 
 Run `node verify/effect.mjs --model resultBounds --mutate` for 72 pairs of imported helpers with one bounded result case.

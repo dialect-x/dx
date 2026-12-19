@@ -222,6 +222,53 @@
               (text/contains alias "(r/T (-> i32/T :effects [tick]) (FnRef i32/T)) i32/T :effects [tick (row 0 Err)]")))
           (_ false)))))))
 
+(fn/private bounded-choices [(cases (array/T row/Case)) (count i32/T) (rejected i32/T) (type text/T)] bool/T
+  (let ignored (array/filter cases (lambda [item]
+    (match item
+      ({expected true runs (:array {calls 0 ticks 0 result 0} {calls 0 ticks 0 result 0})} true)
+      (_ false))))
+    (and
+      (selection cases count rejected 2)
+      (= (* 2 (array/length ignored)) rejected)
+      (array/all cases (lambda [item]
+        (and
+          (text/contains (get item replay) "i32/T :effects [read tick] (helper ")
+          (if (get item expected)
+            (text/contains (get item replay) (text/format "helper [(f (" type " i32/T))]"))
+            (text/= (get item text) (get item replay)))))))))
+
+(test "an ignored callback still needs permission and replay loosens only its parameter"
+  (and
+    (bounded-choices (row/permissions) 108 40 "->")
+    (bounded-choices (row/native) 144 72 "FnRef")))
+
+(test "both spellings of the first forbidden tick choose the false input"
+  (array/all (array/literal _ (row/permissions) (row/native)) (lambda [cases]
+    (and
+      (iter/all (iter/range 0 4) (lambda [i] (! (get (array/get cases i) expected))))
+      (iter/all (iter/range 4 6) (lambda [i]
+        (match (array/get cases i)
+          ({input 0 denied (:array "tick")
+            runs (:array {input 0 calls 0 ticks 1 result 11} {input 1 calls 0 ticks 0 result 42})
+            diagnostics (:array "callback argument 'f' exceeds its permitted effects: cannot verify :effects [read]: root -> tick -> env.tick")} true)
+          (_ false))))))))
+
+(test "an empty native permission reports distinct forbidden imports once each"
+  (let/* [
+    (cases (row/native))
+    (ties (array/filter cases (lambda [item] (= (array/length (get item diagnostics)) 2))))
+    (prefix "callback argument 'f' must be host-independent: cannot verify :effects []: root -> ")]
+    (and
+      (= (reports cases (text/format prefix "read -> env.read")) 20)
+      (= (reports cases (text/format prefix "tick -> env.tick")) 20)
+      (= (array/length ties) 8)
+      (array/all ties (lambda [item]
+        (match item
+          ({input 1 denied (:array a b) diagnostics (:array left right)}
+            (and (! (text/= a b)) (! (text/= left right))
+              (text/starts-with left prefix) (text/starts-with right prefix)))
+          (_ false)))))))
+
 (fn/private handlers [(cases (array/T row/Case))] bool/T
   (and
     (selection cases 768 384)

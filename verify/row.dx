@@ -30,11 +30,11 @@
 (fn/private bit [(n i32/T) (place i32/T)] bool/T
   (!= (i32/& n (i32/<< 1 place)) 0))
 
-(fn/private prelude [] text/T
+(fn/private prelude [(local i32/T :default 0)] text/T
   (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"
     "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
-    "(fn local [] i32/T 0)\n"))
+    "(fn local [] i32/T " local ")\n"))
 
 (fn/private bound [(first text/T) (second text/T) (x text/T :default "") (y text/T :default "")] text/T
   (let names (array/literal _ first second x y)
@@ -339,6 +339,60 @@
 (fn/private callback-type [(native bool/T) (permission text/T :default "")] text/T
   (text/format (if native "(FnRef" "(->") " i32/T" permission ")"))
 
+(fn/private chosen-run [(used bool/T) (target text/T) (input i32/T)] Run
+  (if used
+    (match target
+      ("read" (run 1 0 :input input))
+      ("tick" (run 0 1 :input input))
+      (_ (new Run input 0 0 42)))
+    (run 0 0 :input input)))
+
+(fn/private callback-bound [(names (array/T text/T)) (native bool/T) (mask i32/T) (i i32/T)] Case
+  (let/* [
+    (limit (bound (if (bit mask 1) "tick" "") (if (bit mask 0) "read" "")))
+    (used (< i 18))
+    (left (array/get names (i32/% (i32// i 6) 3)))
+    (right (array/get names (i32/% (i32/>>> i 1) 3)))
+    (a (reference native left))
+    (b (reference native right))
+    (target (text/format "(if flag " a " " b ")"))
+    (argument (if (! (bit i 0)) target
+      (if native (text/format "(let g (select " a " " b " flag) g)")
+        (text/format "(let g " target " (lambda [] (g)))"))))
+    (body (if used (if native "(apply f)" "(f)") "0"))
+    (render (lambda [(clause text/T)]
+      (text/format (prelude 42)
+        "(fn/private helper [(f " (callback-type native clause) ")] i32/T " body ")\n"
+        "(fn root [(flag bool/T)] i32/T :effects [read tick] (helper " argument "))")))
+    (source (render limit))
+    ; The argument must respect its type even if the helper never calls it.
+    (forbidden (lambda [(name text/T)]
+      (match name ("read" (! (bit mask 0))) ("tick" (! (bit mask 1))) (_ false))))
+    (denied (array/filter (array/literal _ left right) forbidden))
+    (expected (> (array/length denied) 0))
+    (paths (if (and expected (text/= left right)) (array/literal _ left) denied))
+    (reason (if (= mask 0) "must be host-independent" "exceeds its permitted effects"))
+    (diagnostics (array/map paths (lambda [name]
+      (text/format "callback argument 'f' " reason ": cannot verify" limit ": root -> " name " -> env." name))))]
+    (new Case {text source :expected :denied :diagnostics replay (if expected (render "") source)
+      runs (array/literal _ (chosen-run used right 0) (chosen-run used left 1))
+      input (if (forbidden left) 1 0)})))
+
+; Each bound covers both helper bodies and all nine pairs of targets in two spellings.
+; Start with read so the first mutation witness calls tick on the false branch.
+(fn/private callback-bounds [(native bool/T)] (array/T Case)
+  (let/* [
+    (names (array/literal _ "local" "read" "tick"))
+    (masks (if native (array/literal _ 1 2 3 0) (array/literal _ 1 2 3)))]
+    (array/of-iter (iter/flat-map (iter/of-array masks) (lambda [mask]
+      (iter/map (iter/range 0 36) (lambda [i] (callback-bound names native mask i))))))))
+
+; Checks a named callback bound on a direct choice or a captured closure.
+(fn permissions [] (array/T Case) (callback-bounds false))
+
+; Checks a native reference selected by a branch or through an aliased select.
+(fn native [] (array/T Case) (callback-bounds true))
+
 (fn/private position [(slot text/T)] text/T (text/format "(row " slot ")"))
 
 ; The selected result case determines which callback can read and which flag reaches it.
@@ -624,16 +678,16 @@
       queries (array/literal _ (array/literal _ "4 5" arrow) (array/literal _ (if delayed "8 11" "8 4") arrow))}))]
     (if invalid (iter/of-array (array/literal _ sample)) (root-bounds sample host delayed both))))
 
-(fn/private permissions [(depth i32/T) (delayed bool/T) (direct bool/T)] (iter/T Case)
+(fn/private case-permissions [(depth i32/T) (delayed bool/T) (direct bool/T)] (iter/T Case)
   (iter/flat-map (iter/range 0 32) (lambda [i] (permission depth delayed direct i))))
 
 ; Checks the helper's permission separately from the caller's grant.
 (fn distinct-rows [] (array/T Case)
-  (array/of-iter (permissions 0 false false)))
+  (array/of-iter (case-permissions 0 false false)))
 
 ; Checks the same permissions when the helper returns a callback for the caller to invoke.
 (fn returned-cases [] (array/T Case)
-  (array/of-iter (permissions 0 true false)))
+  (array/of-iter (case-permissions 0 true false)))
 
 ; Compares named and direct case permissions, starting with two nested options for the mutation.
 (fn case-calls [] (array/T Case)
@@ -641,7 +695,7 @@
     (let/* [
       (depth (- 2 (i32// i 2)))
       (delayed (bit i 0))
-      (direct (permissions depth delayed true))
-      (named (permissions depth delayed false))]
+      (direct (case-permissions depth delayed true))
+      (named (case-permissions depth delayed false))]
       (iter/interleave (array/literal _ direct
         (iter/map named (lambda [item] (with item {sameAsPrevious true}))))))))))

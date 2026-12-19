@@ -2045,15 +2045,6 @@ function* matches() {
   }
 }
 
-// The caller permits both imports but the callback slot may allow only one.
-function* permissions() {
-  yield* permissionCases(false)
-}
-
-function* native() {
-  yield* permissionCases(true)
-}
-
 // Construction and replacement require the same proof, including for discarded records.
 // Declare the alias after its use so discovery cannot depend on declaration order.
 function* storageContracts(examples) {
@@ -2637,37 +2628,6 @@ ${declaration}
   }
 }
 
-function* permissionCases(raw) {
-  const bounds = [['read'], ['tick'], ['tick', 'read']]
-  if (raw) bounds.push([])
-  for (const bound of bounds) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    for (const used of [true, false]) for (const left of ['local', 'read', 'tick']) {
-      for (const right of ['local', 'read', 'tick']) for (const indirect of [false, true]) {
-        const ref = name => raw ? `(ref/func ${name})` : name
-        const target = `(if flag ${ref(left)} ${ref(right)})`
-        const argument = !indirect ? target : raw
-          ? `(let g (select ${ref(left)} ${ref(right)} flag) g)`
-          : `(let g ${target} (lambda [] (g)))`
-        const invoke = raw ? '(apply f)' : '(f)'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(fn/private helper [(f (${raw ? 'FnRef' : '->'} i32/T${clause}))] i32/T ${used ? invoke : '0'})
-(fn root [(flag bool/T)] i32/T :effects [read tick] (helper ${argument}))`
-        const denied = [left, right].filter(name => name !== 'local' && !bound.includes(name))
-        const expected = denied.length > 0
-        const runs = [right, left].map((name, input) => ({
-          input, calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
-          result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0,
-        }))
-        yield {text, bound, denied, expected, runs, input: Number(denied.includes(left)),
-          replay: expected ? text.replace(clause, '') : text}
-      }
-    }
-  }
-}
-
 // A permissive caller visits the same helper before the root with the tested bound.
 function* allowances() {
   const names = ['read', 'write', 'tick']
@@ -2758,6 +2718,8 @@ const mixedRows = new Delivery('mixed-rows')
 const projectedInputs = new Delivery('projected-inputs')
 const aggregateInputs = new Delivery('aggregate-inputs')
 const recordUpdates = new Delivery('record-updates')
+const permissions = new Delivery('permissions', 'verify/row.dx')
+const native = new Delivery('native', 'verify/row.dx')
 const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 const openRows = new Delivery('open-rows', 'verify/row.dx')
@@ -4977,7 +4939,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
           assert.ok(diagnostic.endsWith(prefix + `store/${name} -> env.${name}`), text + '\n' + diagnostic)
         } else if (producer || field || source === constructorAliases || source === payloadBounds || source === resultPayloads ||
-          source === permissions || source === native || source === optionalBounds || source === nullableBounds || source === nestedBounds || source === resultBounds) {
+          source === optionalBounds || source === nullableBounds || source === nestedBounds || source === resultBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = source === constructorAliases ? "callback argument 'alias'"
             : source === payloadBounds || source === resultPayloads ? `callback payload 'Run[${slot}]'`

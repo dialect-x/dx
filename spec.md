@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate ordinary and native callback permission cases in dX.
-Check the expected imports, diagnostics and runtime behavior even when a helper ignores the callback.
+Recover direct imports and indirect calls with immutable numeric record slots.
+Keep unsupported nested record signatures out of the structural interface.
 
 ## Bootstrap details
+
+The [callback permission models](verify/row.dx) generate 108 ordinary and 144 native cases with complete rejection diagnostics.
+The [tests](verify/row.test.dx) cover forbidden arguments even when the helper never calls them and paths to distinct forbidden imports.
 
 The [resident checker](compiler/pipeline.dx) remembers whether a checked baseline permits isolated verification.
 Its [entry check](compiler/position.dx) separately records whether a local specialization could add reports for that source.
