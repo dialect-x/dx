@@ -1779,6 +1779,15 @@ Each layer and each reference element retains its nullability.
 A `(Nullable Target)` annotation also accepts null.
 A successful cast preserves the value and a failed cast traps.
 Use `(ref/test Target value)` for a boolean with the same target and nullability rules.
+
+Use `(ref/test :wasm/exact Target value)` to require the exact dynamic heap type.
+For example, if `Child` extends `Base`, a `Child` passes `(ref/test Base value)` and fails `(ref/test :wasm/exact Base value)`.
+The check distinguishes types even when the parent and child have identical fields.
+`(ref/cast :wasm/exact Target value)` traps on a mismatch and returns the same reference with the ordinary dX type `Target` on success.
+The modifier accepts concrete record, array and native `FnRef` targets that already support ordinary casts.
+A nullable target such as `(Nullable Step)` also accepts null.
+The [custom descriptors proposal](wasm-interop.md#host-function-imports) is required to execute these checks.
+
 Package record and enum identity follows the declared name and package path across independent compilations.
 In a top-level arm of a match on `eq/T` or `(Nullable eq/T)`, use `((:is geometry/Point p) (get p x))` to bind the narrowed record.
 Use `_` in place of the binder to test just the type.

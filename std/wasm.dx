@@ -3997,7 +3997,7 @@
                   (let/* [
                     (mutable (match value ((Callback _ flag _) flag) ((ImportedCallback entry _) (mutable-import entry)) (_ (trap))))
                     (expr (if (and (! store) mutable) (capture ctx position read) read))]
-                    (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic (global-view ty) expr))))))
+                    (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic (ordinary-reference ty) expr))))))
               (_ (variant result/T Ok read)))))))))
 
 (fn/private same-parameters [(a ParameterLayout) (b ParameterLayout) (i i32/T)] bool/T
@@ -4167,21 +4167,21 @@
   (result/T SlotType ExpressionError)
   (reference-slot bindings ref (variant _ Exposed bindings false) fail))
 
-; A global keeps its exact heap type for initialization and linking.
-; A dX read can use its ordinary native function signature.
-(fn/private global-view [(ref RefType)] RefType
+; Exact globals keep their linking constraints and exact casts check dynamic identity.
+; Both yield ordinary dX references after the check.
+(fn/private ordinary-reference [(ref RefType)] RefType
   (match (get ref heap)
     ((Exact i) (new RefType (get ref nullable) (variant _ TypeIndex i)))
     (_ ref)))
 
-(fn/private exact-global [(ref RefType)] bool/T
+(fn/private exact-reference [(ref RefType)] bool/T
   (match (get ref heap) ((Exact _) true) (_ false)))
 
 (fn/private global-slot [(bindings DeclarationBindings) (ref RefType) (mutable bool/T) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (if (exact-global ref)
+  (if (exact-reference ref)
     (if (or mutable (get ref nullable)) (raise fail)
-      (match (try/result (storage-slot bindings (global-view ref) fail))
+      (match (try/result (storage-slot bindings (ordinary-reference ref) fail))
         ((:as (Callback _) slot) (variant _ Ok slot))
         (_ (raise fail))))
     (storage-slot bindings ref fail)))
@@ -5264,7 +5264,7 @@
         ((Reference ref)
           (do (write-slot-type out (try/result (global-slot bindings ref mutable
             (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))))
-            (if (exact-global ref) (text/append out " :wasm/exact") ())))
+            (if (exact-reference ref) (text/append out " :wasm/exact") ())))
         (_ (try/result (write-import-type out (direct-scope bindings false) ty))))
       (text/append out ")\n")
       (variant result/T Ok ()))))
@@ -5972,11 +5972,11 @@
       ((:or (GcNull ref false) (GcAlias ref false _ _)) ref)
       ((Callback ref false _) ref)
       (_ (return (variant result/T Err failure)))))]
-    (if (and (or (! (exact-global ty)) (exact-global ref))
+    (if (and (or (! (exact-reference ty)) (exact-reference ref))
       (or (get ty nullable) (! (get ref nullable)))
       (match slot
         ((:or (Erased _) (Callback _)) :when (match (get ref heap) ((NoFunc) true) (_ false)) true)
-        ((Erased _) (accepts-entry types slot (try/result (function-slot use types (global-view ref) failure))))
+        ((Erased _) (accepts-entry types slot (try/result (function-slot use types (ordinary-reference ref) failure))))
         ((Callback _) (callback-accepts-heap use types (get ref heap) (get ty heap)))
         (_ false)))
       (variant result/T Ok (pair/make entry ref))
@@ -5987,7 +5987,7 @@
   (let/* [
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
     (types (try/result (recovery-types ctx failure)))
-    (slot (try/result (function-slot (body-aggregates ctx) types (global-view ty) failure)))]
+    (slot (try/result (function-slot (body-aggregates ctx) types (ordinary-reference ty) failure)))]
     (match value
       ((ImportedCallback _ _) (match (get ctx bindings)
         ((Some _) (variant result/T Ok (variant CallbackInitializer Seed i)))
@@ -6012,7 +6012,7 @@
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
     (types (try/result (recovery-types ctx failure)))
     (target (get declared heap))
-    (_ (if (and (exact-global declared) (get declared nullable)) (raise failure) ()))
+    (_ (if (and (exact-reference declared) (get declared nullable)) (raise failure) ()))
     ([source value] (match init
       ((Named index) (let ty (try/result (check-function-reference ctx index position))
         (pair/make ty (variant ReferenceValue Function index declared))))
@@ -6571,17 +6571,23 @@
     (_ (raise (variant ExpressionError UnsupportedOperandType position)))))
 
 ; A proven widening can test the abstract heap while preserving the concrete operand.
-(struct/private CastPlan [(target RefType) (annotation Expression) (cast Expression)])
+(struct/private CastPlan [(target RefType) (annotation Expression) (cast Expression) (test-prefix text/T)])
 
-(fn/private runtime-cast [(target RefType) (annotation Expression) (value Expression)] (result/T CastPlan ExpressionError)
-  (variant _ Ok (new CastPlan target annotation (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))))
+(fn/private runtime-cast [(target RefType) (annotation Expression) (value Expression) (exact bool/T :default false)]
+  (result/T CastPlan ExpressionError)
+  (let op (variant Operator Numeric (if exact "(ref/cast :wasm/exact " "(ref/cast "))
+    (variant _ Ok (new CastPlan target annotation (variant Expression Binary op annotation value)
+      (if exact "(ref/test :wasm/exact " "(ref/test ")))))
 
 (fn/private structural-cast [(group Visibility)] bool/T
   (and (get group castable) (do (set group structural true) true)))
 
-(fn/private cast-plan [(ctx Reconstructor) (source RefType) (target RefType) (value Expression) (position i32/T)]
+(fn/private cast-plan [(ctx Reconstructor) (source RefType) (requested RefType) (value Expression) (position i32/T)]
   (result/T CastPlan ExpressionError)
-  (let failure (variant ExpressionError UnsupportedOperandType position)
+  (let/* [
+    (failure (variant ExpressionError UnsupportedOperandType position))
+    (exact (exact-reference requested))
+    (target (ordinary-reference requested))]
     (match (try/result (resolve-heap ctx (get source heap) position))
       ((:or (Extern) (NoExtern) (Exn) (NoExn))
         (if (cast-compatible (get source heap) (get target heap))
@@ -6597,13 +6603,13 @@
               (layout (try/result (aggregate-layout ctx index array failure)))
               (dest (aggregate-ref layout (get target nullable)))
               (label (get layout label))]
-              ; Use the original type when the operand already proves membership.
-              (if (and (! (get layout abi-stable)) (match (get source heap) ((TypeIndex _) true) (_ false))
+              ; A proper subtype proves ordinary membership but fails the exact dynamic check.
+              (if (and (! exact) (! (get layout abi-stable)) (match (get source heap) ((TypeIndex _) true) (_ false))
                 (try/result (gc-slot-fits ctx (get source heap) (get dest heap) position)))
                 (let annotation (variant Expression Fragment (gc-type-name (new RefType (get dest nullable) heap)))
-                  (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value))))
+                  (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value) "(ref/test ")))
                 (if (or (get layout abi-stable) (structural-cast (get layout visibility)))
-                  (runtime-cast dest (variant Expression Fragment (gc-annotation dest label)) value)
+                  (runtime-cast dest (variant Expression Fragment (gc-annotation dest label)) value :exact exact)
                   (variant _ Err failure)))))
           (_ :when (internal-slot-type target)
             (runtime-cast target (variant Expression Fragment (gc-type-name target)) value))
@@ -6619,7 +6625,7 @@
             (_ (variant _ Unavailable))))]
           (match (try/result (function-slot use types target failure))
             ((Erased nullable) (runtime-cast target (variant Expression Fragment (erased-type nullable)) value))
-            ((Callback {:shape}) (runtime-cast target (variant Expression CallbackAnnotation target shape) value))
+            ((Callback {:shape}) (runtime-cast target (variant Expression CallbackAnnotation target shape) value :exact exact))
             (_ (raise failure)))))
       (_ (variant _ Err failure)))))
 
@@ -7180,7 +7186,7 @@
                   ([residual other] (try/result (cast-residual ctx actual source dest value position)))
                   (on-success (match op ((BrOnCast _ _ _ _) true) (_ false)))
                   (_ (try/result (check-cast-label ctx label depth (if on-success dest residual) remaining position)))
-                  (test (variant Expression Binary (variant Operator Numeric "(ref/test ") (get plan annotation) value))
+                  (test (variant Expression Binary (variant Operator Numeric (get plan test-prefix)) (get plan annotation) value))
                   (matched (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic dest (get plan cast))) remaining))
                   (missed (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic residual other)) remaining))
                   (args (try/result (transfer-arguments ctx label (if on-success matched missed) position)))
@@ -7458,7 +7464,7 @@
                 ([source value] (try/result (cast-operand ctx item position)))
                 (plan (try/result (cast-plan ctx source target value position)))
                 (result (match op
-                  ((RefTest _) (variant Expression Binary (variant Operator Predicate "(ref/test ") (get plan annotation) value))
+                  ((RefTest _) (variant Expression Binary (variant Operator Predicate (get plan test-prefix)) (get plan annotation) value))
                   (_ (let cast (capture ctx position (get plan cast))
                     (variant Expression Reference (variant ReferenceValue Dynamic (get plan target) cast))))))]
                 (reconstruct rest ctx (+ position 1) (list/prepend result remaining))))
@@ -8970,12 +8976,12 @@
                   (do (write-global-head out "(global " (source-global bindings i) mutable)
                     (write-slot-type out slot) (text/append out " ")
                     (let value (match slot
-                      ((Callback {shape {label name}}) :when (and (declared-callback (get (get bindings interface) types) (global-view ty))
+                      ((Callback {shape {label name}}) :when (and (declared-callback (get (get bindings interface) types) (ordinary-reference ty))
                         (match init ((Null _) false) (_ true)))
                         (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-annotation ty name) " ")) expr))
                       (_ expr))
                       (write-expression (list/prepend value (list/empty)) out))
-                    (if (exact-global ty) (text/append out " :wasm/exact") ())
+                    (if (exact-reference ty) (text/append out " :wasm/exact") ())
                     (text/append out ")\n"))))
               ((:or (ConvertedGlobal ty mutable _) (GcAlias ty mutable _ _) (GcNull ty mutable) (PackedGlobal ty mutable _))
                 (do (write-global-head out "(global " (source-global bindings i) mutable)

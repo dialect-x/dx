@@ -1012,14 +1012,17 @@
             (constant out 0)
             (variant _ Ok (vector/push out 11))))))))
 
-; Cast instructions use signed heap type indices, including negative abstract heap codes.
-(fn/private cast [(out (vector/T i32/T)) (test-only bool/T) (target binary/Value)] unit/T
-  (let op (if test-only 20 22)
-    (do (vector/push out 251)
-      (match target
-        ((Ref index) (do (vector/push out op) (binary/signed out index)))
-        ((Nullable index) (do (vector/push out (+ op 1)) (binary/signed out index)))
-        (_ (trap))))))
+; Ordinary cast targets use signed heap types, including negative abstract heap codes.
+; The exact heap prefix takes an unsigned concrete type index.
+(fn/private cast [(out (vector/T i32/T)) (test-only bool/T) (target binary/Value) (exact bool/T :default false)] unit/T
+  (let/* [
+    (op (if test-only 20 22))
+    (_ (vector/push out 251))
+    (index (match target
+      ((Ref i) (do (vector/push out op) i))
+      ((Nullable i) (do (vector/push out (+ op 1)) i))
+      (_ (trap))))]
+    (if exact (do (vector/push out 98) (binary/unsigned out index)) (binary/signed out index))))
 
 (fn/private predicate [(state State) (index i32/T) (pattern pattern/T)] (result/T unit/T signature/Error)
   (let out (get state out)
@@ -3265,10 +3268,10 @@
               (variant _ Ok (binary/signed out index))))
           (_ (trap))))
       ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref") (:array arg)) (expression state arg tail))
-      ((Cast test-only target arg)
+      ((Cast test-only exact target arg)
         (do (try/result (expression state arg false))
           (if test-only () (mark state out (get expr form)))
-          (cast out test-only (try/result (layout state target)))
+          (cast out test-only (try/result (layout state target)) :exact exact)
           (variant _ Ok (if test-only () (restore state)))))
       ((Primitive name args)
         (let op (opcode name)

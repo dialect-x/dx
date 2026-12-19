@@ -3707,6 +3707,31 @@
       ((Ok _) true)
       (_ false))))
 
+(test "exact tests and casts keep ordinary result types and require a stable indexed target"
+  (let/* [
+    (model (text/format
+      "(struct (Box T) [(item T)]) (enum Flag (Yes) (No)) "
+      "(array/type Bytes byte-array/T :wasm/open) (array/type Child byte-array/T :wasm/parent Bytes)"))
+    (accept (lambda [body] (result/is-ok (check (text/format "(import dep) " body) model))))
+    (reject (lambda [ty]
+      (match (check (text/format "(import dep) (fn f [(x eq/T)] bool/T (ref/test :wasm/exact " ty " x))") model)
+        ((Err {message ":wasm/exact requires a concrete record, array or FnRef target"}) true)
+        (_ false))))]
+    (and
+      (accept "(fn f [(x any/T)] (dep/Box i32/T) (ref/cast :wasm/exact (dep/Box i32/T) x))")
+      (accept "(fn f [(x eq/T)] bool/T (ref/test :wasm/exact (Nullable dep/Child) x))")
+      (accept "(fn f [(x arrayref)] (array/T i32/T) (ref/cast :wasm/exact (array/T i32/T) x))")
+      (accept "(type/alias Sig (FnRef i32/T)) (fn f [(x funcref)] Sig (ref/cast :wasm/exact Sig x))")
+      (accept "(fn f [(x funcref)] bool/T (ref/test :wasm/exact (Nullable (FnRef i32/T)) x))")
+      (reject "i32/T") (reject "eq/T") (reject "i31/T") (reject "arrayref") (reject "structref")
+      (reject "(Nullable none/T)") (reject "(Nullable (-> i32/T))") (reject "funcref") (reject "dep/Flag")
+      (! (accept "(fn (f T) [(x eq/T)] bool/T (ref/test :wasm/exact (array/T T) x))"))
+      (! (accept "(struct Local []) (fn f [(x any/T)] Local (ref/cast :wasm/exact Local x))"))
+      (! (accept "(fn f [(x any/T)] bool/T (ref/test :wasm/exact (FnRef i32/T) x))"))
+      (! (accept "(fn f [(x funcref)] bool/T (ref/test :wasm/exact dep/Bytes x))"))
+      (! (accept "(fn f [(x eq/T)] bool/T (ref/test :wasm/exact dep/Bytes))"))
+      (! (accept "(fn f [(x eq/T)] bool/T (ref/test dep/Bytes x :wasm/exact))")))))
+
 (test "closure casts require runtime identity throughout the signature"
   (let/* [
     (prefix "(struct Local [(n i32/T)])\n(type/alias Step (-> i32/T i32/T))\n")

@@ -249,7 +249,8 @@ export function validateWithWasmtime(path, bytes) {
     if (!reason.includes('Stack switching feature not compatible with GC') &&
         !reason.includes('stack switching is disabled') &&
         !reason.includes('custom-descriptors proposal not implemented') &&
-        !reason.includes('custom descriptors required for exact reference types')) throw error
+        !reason.includes('custom descriptors required for exact reference types') &&
+        !reason.includes('Unsupported feature: unsupported heap type Exact(')) throw error
     try {
       const features = 'stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic'
       execFileSync('wasm-tools', ['validate', '--features', features, '-'], {input: bytes, stdio: 'pipe'})

@@ -274,7 +274,7 @@
     ((:or (Set a _ _ b) (While a b)) (need a (need b rest)))
     ((Get value _ _) (variant _ Visit value needed rest))
     ((Leave _ operand) (need (body/leave-value operand) rest))
-    ((:or (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value)
+    ((:or (TestEqual value _) (Cast _ _ _ value) (Present value) (Rethrow value)
       (Block _ value) (Return value) (GlobalSet _ value)) (need value rest))
     ((:or (Primitive _ args) (Project _ args) (Method _ _ _ _ _ args)
       (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)

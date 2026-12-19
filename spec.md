@@ -330,10 +330,13 @@ The [call tests](pkg/analysis/call.test.dx) distinguish a return inside a nested
 The [Wasm reader](std/wasm.dx) uses `ref/values` for imported functions with zero or multiple Wasm results.
 [Callback tests](tests/callback-recovery.mjs) check native signatures and identity after erasure and storage in a typed table.
 
+The [compiler](compiler/body.dx) and [Wasm reader](std/wasm.dx) support exact dynamic tests and casts on concrete records, arrays and native function references.
+[Recovery tests](tests/callback-recovery.mjs) distinguish a proper subtype from its parent and exercise both branch directions with null.
+
 ## Next small milestone
 
-Support exact dynamic tests and casts on concrete Wasm reference targets.
-Keep proper subtypes distinct from their parents and preserve null behavior when recovering cast branches.
+Honor supervisor cancellation during setup and when a caller handles the same abort signal first.
+Keep deadline precedence and release the listener when the group finishes.
 
 ## Bootstrap details
 
@@ -6842,6 +6845,9 @@ After a failed guard, the checker discards exclusions that depend on mutable fie
 [Runtime type checks](tests/reference-cast.test.dx) can distinguish named records from other namespaces even when they have identical fields.
 Use `eq/of-ref` to widen a GC reference without changing identity or nullability.
 Use `ref/test` to check the target type and `ref/cast` to narrow the value or trap.
+Place `:wasm/exact` before a concrete record, array or native `FnRef` target to reject proper subtypes.
+A nullable exact target also accepts null and a successful cast has the ordinary target type.
+Executing an exact check requires Wasm custom descriptors.
 Nominal casts require runtime identity for the concrete target, including the components of array and function types.
 The entry namespace’s own unmarked nominal records and enums cannot serve as cast targets.
 A record with `:wasm/structural` can serve directly as a target, including under `Nullable`.

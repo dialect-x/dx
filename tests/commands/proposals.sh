@@ -197,3 +197,33 @@ cmp exact-global.wasm exact-global-session.wasm
 wasm-tools validate --features custom-descriptors exact-global.wasm
 wasm-tools print exact-global.wasm >exact-global.wat
 grep -Fq '(ref (exact ' exact-global.wat
+cat > exact-target.dx <<'DX'
+(fn/type Step (FnRef i32/T i32/T) :wasm/open)
+(fn accepts [(f funcref)] bool/T (ref/test :wasm/exact Step f))
+(fn take [(f funcref)] (Nullable Step) (ref/cast :wasm/exact (Nullable Step) f))
+DX
+"$repo/dx" build --module exact-target.dx -o exact-target.wasm
+printf 'build\n' | "$repo/dx" build --module --stdio exact-target.dx -o exact-target-session.wasm >target-reply
+printf '{"ok":true}\n' | diff -u - target-reply
+cmp exact-target.wasm exact-target-session.wasm
+wasm-tools validate --features custom-descriptors exact-target.wasm
+wasm-tools print exact-target.wasm >exact-target.wat
+grep -Fq 'ref.test (ref (exact ' exact-target.wat
+grep -Fq 'ref.cast (ref null (exact ' exact-target.wat
+
+# Wasmtime can stop at the exact heap prefix before reaching the result type mismatch.
+wasm-tools parse - -o invalid-target.wasm <<'WAT'
+(module
+  (type $record (struct))
+  (func (param anyref) (result i64)
+    local.get 0 ref.test (ref (exact $record))))
+WAT
+node --input-type=module - "$repo" <<'JS'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {pathToFileURL} from 'node:url'
+const {validateWithWasmtime} = await import(pathToFileURL(process.argv[2] + '/tools/standalone.mjs'))
+const check = path => validateWithWasmtime(path, readFileSync(path))
+check('exact-target.wasm')
+assert.throws(() => check('invalid-target.wasm'), /expected i64, found i32/)
+JS

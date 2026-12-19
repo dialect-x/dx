@@ -1292,7 +1292,13 @@ The named type preserves open declarations, parents and supported recursion grou
 An immutable non-null [function global](wasm-interop.md#module-globals) with an exact heap type also retains `:wasm/exact` on its import or definition.
 Its initializer must supply the same exact type, including the position within a recursion group.
 The reader rejects a proper subtype even when the parameters and results match.
-Exact casts, mutable or nullable exact globals and exact globals of other heap types remain unsupported.
+Mutable or nullable exact globals and exact globals of other heap types remain unsupported.
+
+For a supported indexed target, the reader preserves an exact dynamic test or cast with `:wasm/exact` before the target type.
+The same check reconstructs the matching path of `br_on_cast` and `br_on_cast_fail`.
+A known proper subtype still needs the runtime test against its exact parent.
+Loaded globals and successful casts expose the ordinary dX reference type.
+Recovery still rejects exact function parameters and results, descriptor clauses and casts that lack a representable runtime identity.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 
