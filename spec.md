@@ -85,7 +85,9 @@ They cover conditional and guarded branches, earlier throws and callbacks carrie
 The models for `try` compare both ordinary returns and handler results, including cases where a second throw replaces the callback.
 The callback models vary nullable arguments, captured values and the slots invoked by each helper.
 They count host calls while evaluating an argument separately from calls through the resulting callback.
-Their [tests](verify/delivery.test.dx) check program uniqueness, complete input coverage and a witness for each rejected call.
+Their [tests](verify/delivery.test.dx) check program uniqueness, input coverage and host calls for each choice of receiver and callback.
+For a helper that ignores its argument, a receiver’s declared effect can rule out a call even if neither run reads from the host.
+The tests distinguish that conservative path from a forbidden read that executes.
 
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.

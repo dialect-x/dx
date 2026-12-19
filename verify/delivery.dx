@@ -693,13 +693,13 @@
 
 ; The effect query always drops the bound while runtime checks retain every accepted bound.
 (fn/private bounded [(source text/T) (allow bool/T) (reached bool/T) (runs (array/T Run))
-  (through bool/T :default false)] Case
+  (through bool/T :default false) (input i32/T :default 1)] Case
   (let/* [
     (path (if (! reached) (variant (option/T (array/T text/T)) None)
       (variant _ Some (if through (array/literal _ "root" "use" "read") (array/literal _ "root" "read")))))
     (expected (and reached (! allow)))
     (unbounded (text/replace source (permission allow) ""))]
-    (new Case source expected false path 1 runs
+    (new Case source expected false path input runs
       (variant _ Some unbounded) (variant _ Some (if expected unbounded source)))))
 
 (enum/private Site (Require) (Branch) (Factory) (Field) (Ignore))
@@ -758,11 +758,13 @@
   (if (get mode saved) (text/format "(let saved " literal " " call ")") call))
 
 ; A fixed target ignores the flag and a choice invokes the first target only on true.
-(fn/private supplied [(source text/T) (mode Input) (fixed bool/T) (yes i32/T) (no i32/T)] Case
+(fn/private supplied [(source text/T) (mode Input) (fixed bool/T) (yes i32/T) (no i32/T)
+  (through bool/T :default false)] Case
   (let runs (array/init 2 (lambda [i]
     (let called (and (get mode invoke) (or fixed (= i 1)))
       (new Run i (reads (get mode setup) called) (if called yes no)))))
-    (bounded source (get mode allow) (or (get mode setup) (get mode invoke)) runs)))
+    (bounded source (get mode allow) (or (get mode setup) (get mode invoke)) runs
+      :through (and through (! (get mode setup))))))
 
 (enum/private Helper (Direct) (Alias) (Conditional) (Select) (Match))
 
@@ -848,3 +850,103 @@
   (let kinds (array/literal Forward (variant _ Named) (variant _ Local) (variant _ Inline) (variant _ Choice))
     (array/init 128 (lambda [i]
       (data-case (array/get kinds (i32/& (i32/>>> i 4) 3)) (! (bit i 6)) (input i))))))
+
+(enum/private Presence (Optional) (Explicit) (Choice) (Default))
+
+(fn/private option-case [(presence Presence) (mode Input) (named bool/T)] Case
+  (let/* [
+    (suffix (match presence
+      ((Optional) " :optional")
+      ((Default) " :default (variant _ None)")
+      (_ "")))
+    (absent (if (text/= suffix "") "(use (variant _ None))" "(use)"))
+    (literal "(lambda [] (read))")
+    (callback (if named "read" (if (get mode saved) "saved" literal)))
+    (some (text/format "(variant _ Some " callback ")"))
+    (value (match presence
+      ((Optional) callback)
+      ((Choice) (text/format "(if flag " some " (variant _ None))"))
+      (_ some)))
+    (call (text/format "(use :f " (argument (get mode setup) value) ")"))
+    (source (text/format
+      "(import std/option)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn/private use [(f (option/T (-> i32/T))" suffix ")] i32/T\n  "
+      (if (get mode invoke) "(match f ((Some g) (g)) ((None) 3))" "3") ")\n"
+      "(fn root [(flag bool/T)] i32/T" (permission (get mode allow)) "\n"
+      "  (do " absent " " (save mode literal call) "))"))]
+    (supplied source mode (match presence ((Choice) false) (_ true)) 7 3 :through named)))
+
+; Compares absent arguments with named, inline and saved callbacks in present options.
+(fn unused-options [] (array/T Case)
+  (let forms (array/literal Presence (variant _ Optional) (variant _ Explicit) (variant _ Choice) (variant _ Default))
+    (array/init 96 (lambda [i]
+      (let/* [
+        (group (i32// i 12))
+        (kind (i32/% (i32/>>> i 2) 3))
+        (mode (new Input (! (bit group 0)) (= kind 2) (bit i 1) (bit i 0)))]
+        (option-case (array/get forms (i32/>>> group 1)) mode (= kind 0)))))))
+
+(enum/private Selection (Lazy) (Eager) (Guarded))
+
+(fn/private pick [(kind Selection) (test text/T) (yes text/T) (no text/T)] text/T
+  (match kind
+    ((Guarded) (text/format "(match flag (_ :when " test " " yes ") (_ " no "))"))
+    ((Eager) (choice true test yes no))
+    ((Lazy) (choice false test yes no))))
+
+(fn/private receiver [(host bool/T) (allow bool/T) (body text/T)] text/T
+  (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn local [] i32/T 3)\n"
+    "(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k " (target host) "))\n"
+    "(fn root [(flag bool/T)] i32/T" (permission allow) "\n  " body ")"))
+
+; The receiver's declared row can include a read even when the helper ignores its callback.
+(fn/private direct-case [(kind Selection) (n i32/T)] Case
+  (let/* [
+    (uses (if (bit n 4) 0 2))
+    (direct (! (bit n 3)))
+    (host (bit n 2))
+    (allow (bit n 0))
+    (selected (pick kind "flag" "h" "(lambda [(f (-> i32/T))] 0)"))
+    (call (text/format "(let g " selected " (let alias g (alias " (target direct) ")))"))
+    (sum (if (bit n 1) (text/format "(+ " call " (use h))") (text/format "(+ (use h) " call ")")))
+    (source (receiver host allow (text/format
+      "(let h (lambda [(f (-> i32/T))] " (if (= uses 0) "0" "(+ (f) (f))") ") " sum ")")))
+    (runs (array/init 2 (lambda [i]
+      (let/* [
+        (calls (* uses (reads host (and direct (= i 1)))))
+        (locals (- (* uses (+ 1 i)) calls))]
+        (new Run i calls (+ (* 7 calls) (* 3 locals)))))))
+    (immediate (and direct (> uses 0)))]
+    (bounded source allow (or immediate host) runs :through (! immediate))))
+
+; Compares both orders of direct calls through an alias and calls through a checked receiver.
+(fn direct-choices [] (array/T Case)
+  (let kinds (array/literal Selection (variant _ Lazy) (variant _ Guarded) (variant _ Eager))
+    (array/init 96 (lambda [i] (direct-case (array/get kinds (i32/>>> i 5)) i)))))
+
+(fn/private helper-case [(kind Selection) (n i32/T)] Case
+  (let/* [
+    (bind (bit (i32// n 12) 0))
+    (setup (i32/% (i32/>>> n 2) 3))
+    (host (! (bit n 1)))
+    (allow (bit n 0))
+    (selected (pick kind (argument (= setup 1) "flag") "twice"
+      (argument (= setup 2) "(lambda [(f (-> i32/T))] (f))")))
+    (body (if bind (text/format "(let chosen " selected " (use chosen))") (text/format "(use " selected ")")))
+    (source (receiver host allow (text/format "(let twice (lambda [(f (-> i32/T))] (+ (f) (f))) " body ")")))
+    (runs (array/init 2 (lambda [i]
+      (let/* [
+        (eager (match kind ((Eager) true) (_ false)))
+        (prepared (or (= setup 1) (and (= setup 2) (or (= i 0) eager))))
+        (uses (+ i 1))
+        (calls (+ (if prepared 1 0) (if host uses 0)))]
+        (new Run i calls (* uses (if host 7 3)))))))]
+    (bounded source allow (or (!= setup 0) host) runs :through (= setup 0) :input 0)))
+
+; Selects a helper that invokes its callback once or twice after condition or arm setup.
+(fn helper-choices [] (array/T Case)
+  (let kinds (array/literal Selection (variant _ Lazy) (variant _ Eager) (variant _ Guarded))
+    (array/init 72 (lambda [i] (helper-case (array/get kinds (i32// i 24)) i)))))

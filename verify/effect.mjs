@@ -3933,40 +3933,6 @@ function* transformRows({type, inferred = type, initial, change, extract, result
   }
 }
 
-// Constructing a present option can run setup even when its payload is ignored.
-function* unusedOptions() {
-  for (const mode of ['optional', 'some', 'choice', 'default']) {
-    const presence = mode === 'optional' ? ' :optional' : mode === 'default' ? ' :default (variant _ None)' : ''
-    const absent = presence ? '(use)' : '(use (variant _ None))'
-    for (const invoke of [true, false]) for (const kind of ['named', 'inline', 'saved']) {
-      const literal = '(lambda [] (read))'
-      const saved = kind === 'saved'
-      const callback = kind === 'named' ? 'read' : saved ? 'saved' : literal
-      const some = `(variant _ Some ${callback})`
-      const value = mode === 'optional' ? callback : mode === 'choice' ? `(if flag ${some} (variant _ None))` : some
-      for (const setup of [false, true]) for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const call = `(use :f ${setup ? `(do (read) ${value})` : value})`
-        const body = saved ? `(let saved ${literal} ${call})` : call
-        const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(fn/private use [(f (option/T (-> i32/T))${presence})] i32/T
-  ${invoke ? '(match f ((Some g) (g)) ((None) 3))' : '3'})
-(fn root [(flag bool/T)] i32/T${bound}
-  (do ${absent} ${body}))`
-        const runs = [0, 1].map(input => {
-          const called = invoke && (mode !== 'choice' || input === 1)
-          return {input, calls: Number(setup) + Number(called), result: called ? 7 : 3}
-        })
-        const path = setup ? ['root', 'read'] : invoke ? (kind === 'named' ? ['root', 'use', 'read'] : ['root', 'read']) : null
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
-      }
-    }
-  }
-}
-
 // Keep the model selector used by the verifier and the corresponding dX export together.
 class Delivery {
   constructor(entry) {
@@ -3985,68 +3951,12 @@ function prepareDeliveries(command) {
 }
 
 // These delivery models also participate in row substitution checks.
+const unusedOptions = new Delivery('unused-options')
 const unusedData = new Delivery('unused-data')
 const namedInputs = new Delivery('named-inputs')
 const ignoredInputs = new Delivery('ignored-inputs')
-
-// A selected local receives the direct callback independently of the checked receiver.
-function* directChoices() {
-  for (const kind of ['if', 'match', 'select']) for (const uses of [2, 0]) {
-    for (const direct of [true, false]) for (const receiver of [false, true]) {
-      const other = '(lambda [(f (-> i32/T))] 0)'
-      const choice = kind === 'if' ? `(if flag h ${other})`
-        : kind === 'match' ? `(match flag (_ :when flag h) (_ ${other}))` : `(select h ${other} flag)`
-      const call = `(let g ${choice} (let alias g (alias ${direct ? 'read' : 'local'})))`
-      const path = direct && uses ? ['root', 'read'] : receiver ? ['root', 'use', 'read'] : null
-      for (const sum of [`(+ (use h) ${call})`, `(+ ${call} (use h))`]) for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${receiver ? 'read' : 'local'}))
-(fn root [(flag bool/T)] i32/T${bound}
-  (let h (lambda [(f (-> i32/T))] ${uses ? '(+ (f) (f))' : '0'}) ${sum}))`
-        const runs = [0, 1].map(input => {
-          const calls = uses * (Number(receiver) + input * Number(direct))
-          return {input, calls, result: 7 * calls + 3 * (uses * (1 + input) - calls)}
-        })
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
-      }
-    }
-  }
-}
-
-// Choosing a helper evaluates its setup once and applies the receiver's row only to its body.
-function* helperChoices() {
-  for (const kind of ['if', 'select', 'match']) for (const bind of [false, true]) {
-    for (const setup of ['none', 'condition', 'arm']) for (const host of [true, false]) {
-      const test = setup === 'condition' ? '(do (read) flag)' : 'flag'
-      const once = '(lambda [(f (-> i32/T))] (f))'
-      const no = setup === 'arm' ? `(do (read) ${once})` : once
-      const choice = kind === 'if' ? `(if ${test} twice ${no})`
-        : kind === 'select' ? `(select twice ${no} ${test})` : `(match flag (_ :when ${test} twice) (_ ${no}))`
-      const body = bind ? `(let chosen ${choice} (use chosen))` : `(use ${choice})`
-      const path = setup !== 'none' ? ['root', 'read'] : host ? ['root', 'use', 'read'] : null
-      for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k ${host ? 'read' : 'local'}))
-(fn root [(flag bool/T)] i32/T${bound}
-  (let twice (lambda [(f (-> i32/T))] (+ (f) (f))) ${body}))`
-        const runs = [0, 1].map(input => {
-          const eager = setup === 'condition' || (setup === 'arm' && (!input || kind === 'select'))
-          const uses = input + 1
-          return {input, calls: Number(eager) + (host ? uses : 0), result: uses * (host ? 7 : 3)}
-        })
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs}
-      }
-    }
-  }
-}
+const directChoices = new Delivery('direct-choices')
+const helperChoices = new Delivery('helper-choices')
 
 // Compare extraction and aliasing against two independent inline applications.
 function* localRows() {

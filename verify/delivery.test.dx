@@ -130,45 +130,107 @@
       (or called (= value (if data 35 3)) (and nullable (= value 5)))
       (= (get run calls) (+ (if setup 1 0) (if called 1 0))))))
 
-(fn/private permitted [(item delivery/Case)] bool/T
+(fn/private sources [(item delivery/Case)] bool/T
   (match item
-    ({text text input 1 unresolved false unbounded (Some unbounded) replay (Some replay)
-      runs (:array (:as {input 0} left) (:as {input 1} right))}
+    ({text text unresolved false unbounded (Some unbounded) replay (Some replay)}
       (let/* [
         (allow (text/contains text " :effects [read]"))
-        (setup (text/contains text "(do (read) "))
-        (data (text/contains text "(import data)"))
-        (nullable (text/contains text "(Nullable Item)"))
-        (reached (> (get right calls) 0))
-        (reject (and reached (! allow)))]
+        (reject (and (! allow) (match (get item path) ((Some _) true) (_ false))))]
         (and
           (if reject (get item expected) (! (get item expected)))
           (text/= unbounded (text/replace text (if allow " :effects [read]" " :effects []") ""))
-          (text/= replay (if reject unbounded text))
+          (text/= replay (if reject unbounded text)))))
+    (_ false)))
+
+(fn/private route [(item delivery/Case) (direct bool/T) (receiver bool/T)] bool/T
+  (match (get item path)
+    ((None) (and (! direct) (! receiver)))
+    ((Some (:array "root" "read")) direct)
+    ((Some (:array "root" "use" "read")) (and (! direct) receiver))
+    (_ false)))
+
+(fn/private permitted [(item delivery/Case)] bool/T
+  (match item
+    ({text text input 1 runs (:array (:as {input 0} left) (:as {input 1} right))}
+      (let/* [
+        (setup (text/contains text "(do (read) "))
+        (data (text/contains text "(import data)"))
+        (nullable (text/contains text "(Nullable Item)"))
+        (named (and (text/contains text "(import std/option)") (! (text/contains text "(lambda [] (read))"))))
+        (helper (or nullable named))
+        (reached (> (get right calls) 0))]
+        (and
           (valid-run left setup data nullable)
           (valid-run right setup data nullable)
           (<= (get left calls) (get right calls))
-          (match (get item path)
-            ((None) (! reached))
-            ((Some (:array "root" "read")) (and reached (or setup (! nullable))))
-            ((Some (:array "root" "use" "read")) (and reached (! setup) nullable))
-            (_ false)))))
+          (route item (and reached (or setup (! helper))) (and reached helper)))))
     (_ false)))
 
-(fn/private grants [(cases (array/T delivery/Case)) (count i32/T) (denied i32/T)] bool/T
-  (let sources ((set/create text/T))
+(fn/private grants [(cases (array/T delivery/Case)) (count i32/T) (denied i32/T)
+  (check (-> delivery/Case bool/T))] bool/T
+  (let seen ((set/create text/T))
     (and
       (= (array/length cases) count)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
-      (array/all cases (lambda [item] (and (set/insert sources (get item text)) (permitted item)))))))
+      (array/all cases (lambda [item] (and (set/insert seen (get item text)) (sources item) (check item)))))))
 
 (test "nullable callback setup and invocation report different effect paths"
-  (grants (delivery/nullable-calls) 104 34))
+  (grants (delivery/nullable-calls) 104 34 permitted))
 
 (test "generic record and enum helpers retain setup when they skip the callback"
-  (grants (delivery/unused-data) 128 48))
+  (grants (delivery/unused-data) 128 48 permitted))
 
 (test "local and named helpers preserve both orders of the callback slots"
   (and
-    (grants (delivery/named-inputs) 160 60)
-    (grants (delivery/ignored-inputs) 96 36)))
+    (grants (delivery/named-inputs) 160 60 permitted)
+    (grants (delivery/ignored-inputs) 96 36 permitted)))
+
+(test "optional arguments retain setup and route named calls through the helper"
+  (grants (delivery/unused-options) 96 36 permitted))
+
+(fn/private silent-rejection [(item delivery/Case)] bool/T
+  (match item
+    ({expected true runs (:array {calls 0} {calls 0})} true)
+    (_ false)))
+
+; An unused callback can still be required by the row on the receiver.
+(fn/private direct [(item delivery/Case)] bool/T
+  (match item
+    ({text text input 1 runs (:array {input 0 calls first result left} {input 1 calls second result right})}
+      (let/* [
+        (unused (text/contains text "(let h (lambda [(f (-> i32/T))] 0)"))
+        (receiver (text/contains text "(k read)"))
+        (alias (text/contains text "(alias read)"))
+        (conservative (and unused receiver (text/contains text " :effects []")))]
+        (and
+          (if conservative (silent-rejection item) (! (silent-rejection item)))
+          (route item (and alias (! unused)) receiver)
+          (if unused (and (= first 0) (= second 0) (= left 0) (= right 0))
+            (and (= first (if receiver 2 0)) (= second (+ first (if alias 2 0)))
+              (= left (if receiver 14 6)) (= right (+ left (if alias 14 6))))))))
+    (_ false)))
+
+(test "only an unused helper with a reading receiver can be rejected without executing a read"
+  (let cases (delivery/direct-choices)
+    (and
+      (grants cases 96 30 direct)
+      (= (array/length (array/filter cases silent-rejection)) 12))))
+
+(fn/private selected [(item delivery/Case)] bool/T
+  (match item
+    ({text text input 0 runs (:array {input 0 calls first result left} {input 1 calls second result right})}
+      (let/* [
+        (host (text/contains text "(k read)"))
+        (condition (text/contains text "(do (read) flag)"))
+        (arm (text/contains text "(do (read) (lambda"))
+        (eager (text/contains text "(select "))]
+        (and
+          (route item (or condition arm) host)
+          (= first (+ (if host 1 0) (if (or condition arm) 1 0)))
+          (= second (+ (if host 2 0) (if (or condition (and arm eager)) 1 0)))
+          (= left (if host 7 3))
+          (= right (* 2 left)))))
+    (_ false)))
+
+(test "condition setup always runs and only select evaluates an unchosen arm"
+  (grants (delivery/helper-choices) 72 30 selected))

@@ -323,8 +323,7 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
-The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `tryResults`.
-They also cover `nullableCalls`, `unusedData`, `namedInputs`, `captureCollisions` and `ignoredInputs`.
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `helperChoices`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
 Run `./dx test verify/delivery.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads this module only for selected delivery models and shares the same cases across the original and mutated compilers.
@@ -413,6 +412,8 @@ Skipping every inline callback body must admit an executable forbidden read.
 Run `node verify/effect.mjs --model directChoices --mutate` for 96 programs that call a selected helper through an alias.
 The same local helper also reaches a receiver with a checked row.
 Vary the two callbacks independently and compare both call orders, including cases where neither helper invokes the callback.
+In twelve rejected programs the receiver passes `read` to a helper that ignores its argument.
+The receiver’s declared row still reports `root → use → read` while both executions make zero host calls.
 Replay both branches and use the branch that selects the calling helper to demonstrate the mutation.
 
 Run `node verify/effect.mjs --model helperChoices --mutate` for 72 programs that choose between invoking a callback once or twice.
