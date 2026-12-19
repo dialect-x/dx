@@ -543,8 +543,10 @@ The default greeting must remain byte-identical in both variants.
 One adds unused numeric and text globals and a callback to an unavailable host function.
 The other imports JSON and WebSocket modules without calling them.
 
-The self-hosted compiler produced a 49-byte empty command and a 2,037-byte greeting with or without unused globals and imports.
+At `8a9bf15e`, the self-hosted compiler produced a 49-byte empty command and a 1,486-byte greeting with or without unused globals and imports.
+Binaryen 132 produced a 1,256-byte greeting with `-Oz`.
 These are uncompressed Wasm sizes before adding a runtime.
+The optimized checks enable the features needed by the fixtures so both Wasmtime and Node can read the resulting import sections.
 
 The [discard checks](../tests/discard.mjs) compare discarded branches with equivalent commands that omit the unused work.
 Removing a branch with a host call in the condition reduced the fixture from 150 to 85 bytes.
@@ -586,7 +588,7 @@ time seq 0 29999 | ./dx run app/median.dx 15000 | cmp - <(seq 7499 22499)
 
 ### Source scripts with host grants
 
-Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../README.md#running-scripts) and the shared library from the same SDK.
+Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../docs/guide/scripts.md#native-build-tools) and the shared library from the same SDK.
 This adds two scripts to the ordinary warm comparison.
 One lists a temporary directory containing a single file.
 The other captures the output of `/bin/echo`.

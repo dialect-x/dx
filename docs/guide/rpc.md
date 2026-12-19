@@ -1,0 +1,150 @@
+# JSON-RPC and HTTP
+
+[Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
+
+## Send a request on standard input
+
+The [JSON-RPC command](../../app/jsonrpc.dx) reads one message per line.
+The [protocol library](../../.claude/skills/dx/references/standard-library/jsonrpc.md) can also handle complete messages from other transports.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run app/jsonrpc.dx
+```
+
+## Query and edit an unsaved buffer
+
+An editor can send unsaved source to `dx/select` without granting filesystem access.
+Pass the selector and source as two positional strings.
+Each match is a half-open pair of UTF-16 offsets into the original source.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":["(atom x)","(add x x)"],"id":1}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":1,"result":[[5,6],[7,8]]}
+```
+
+Pass an array of selectors in the first position to parse a buffer once for several queries.
+The result contains one array per selector in request order, including empty and repeated matches.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/select","params":[["(atom x)","(atom y)"],"(add x x)"],"id":3}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":3,"result":[[[5,6],[7,8]],[]]}
+```
+
+Use `dx/replace` with a third string containing one literal replacement form to preview a patch.
+The service checks that the edits do not overlap or merge with neighboring tokens.
+It returns the replacement once and leaves the document untouched.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/replace","params":["(atom x)","(add x x)","value"],"id":2}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":2,"result":{"spans":[[5,6],[7,8]],"replacement":"value"}}
+```
+
+Apply the returned spans from right to left to obtain `(add value value)`.
+Discard the preview if the source has changed since the request.
+
+Use `dx/patch` to preview simultaneous edits on an unsaved buffer.
+A `remove` clause contributes an empty string to `replacements`.
+Each edit contains the original start, exclusive end and zero-based index into `replacements`.
+Apply the edits from right to left to swap the two tokens without an intermediate name.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (replace (atom y) x) (replace (atom x) y))","(f x y)"],"id":4}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":4,"result":{"replacements":["x","y"],"edits":[[3,4,1],[5,6,0]]}}
+```
+
+A `rewrite` clause can use the matched form with `(:use)` or select a child with a signed index such as `(:use -1)` for the last child.
+The first match uses the clause’s original slot in `replacements`.
+Each later match appends its own string in source order.
+An unmatched rewrite leaves its slot empty.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (rewrite (form neg) (- 0 (:use -1))) (replace (atom y) z))","(neg x) y (neg 4)"],"id":5}' | ./dx run app/jsonrpc.dx
+# {"jsonrpc":"2.0","id":5,"result":{"replacements":["(- 0 x)","z","(- 0 4)"],"edits":[[0,7,0],[8,9,1],[10,17,2]]}}
+```
+
+The patch expression can contain up to 32 clauses and 4,096 UTF-16 units including trivia.
+The example limits selectors to 1,024 UTF-16 units.
+An array can contain up to 32 selectors totaling at most 4,096 units and returning at most 65,536 matches.
+The source, replacement and resulting document may each contain up to 65,536 UTF-16 units.
+Malformed inputs and oversized arguments return error `-32602`.
+Transport byte limits apply separately.
+
+## Connect over TCP
+
+The [JSON-RPC server](../../app/serve.dx) handles the same messages over TCP.
+On Linux x86-64 with the [native build tools](scripts.md#native-build-tools), start it in one terminal.
+
+```sh
+./dx run --allow-listen 127.0.0.1:9000 app/serve.dx 9000 --timeout 30000
+```
+
+When the server prints `listening on 127.0.0.1:9000`, run the [client](../../app/request.dx) in a second terminal.
+
+```sh
+./dx run --allow-connect 127.0.0.1:9000 app/request.dx 9000 hello
+```
+
+The client prints `hello` and the server exits after one request.
+Use `--count 3` after the server’s port to serve three connections in sequence.
+The flags before the source name grant separate permissions to listen and connect.
+The port after the source name tells the application which endpoint to use.
+See [TCP grants and limits](../../.claude/skills/dx/references/commands/processes.md).
+
+## Serve an HTTP request
+
+The [HTTP server](../../app/http-server.dx) handles JSON-RPC at `POST /rpc`, normalizes form fields at `/query` and echoes binary request bodies on other paths.
+It uses the same [HTTP reader and writer](../../.claude/skills/dx/references/standard-library/http.md#http-requests) as the [stdin example](../../app/http.dx).
+Run `./dx test app/http-server.test.dx` to exercise the router without opening a socket.
+Use `./dx effects app/http-server.dx router/route` to check that routing needs no host permissions.
+
+Replay one request from stdin without a network grant.
+The response body is `tag=one+two&tag=dX`.
+
+```sh
+printf 'GET /query?tag=one%%20two&tag=dX HTTP/1.1\r\nHost: localhost\r\n\r\n' | ./dx run app/http.dx --mode replay
+```
+
+Start the server and run the second command in another terminal after the readiness message.
+
+```sh
+./dx run --allow-listen 127.0.0.1:9000 app/http-server.dx 9000 --timeout 30000
+curl --http1.1 --data-binary 'hello' http://127.0.0.1:9000/echo
+```
+
+The server returns `hello` and closes the connection.
+With `--count 3`, the HTTP server accepts up to three connections.
+A timeout or reset on an accepted connection consumes one slot and the server reports the failure on stderr before accepting the next peer.
+A timeout waiting for a connection ends the command.
+This example accepts one fixed-length HTTP/1.1 request per connection and rejects transfer coding.
+It returns 417 for requests with an Expect field.
+
+## Decode query parameters
+
+The `/query` endpoint and the [query command](../../app/query.dx) share the same [form codec](../../.claude/skills/dx/references/standard-library/http.md).
+Repeated keys keep their input order.
+
+```sh
+./dx run app/query.dx 'tag=dX&tag=a%2bb&title=one%20two&empty'
+# tag=dX&tag=a%2Bb&title=one+two&empty=
+```
+
+## Call the server from a typed client
+
+The [typed client](../../app/request.dx) can also call the HTTP server.
+Start the server again and run this command from a second terminal.
+
+```sh
+./dx run --allow-connect 127.0.0.1:9000 app/request.dx 9000 'hello 🙂' --http
+# hello 🙂
+```
+
+The client checks HTTP framing and status before decoding the JSON-RPC reply.
+Both ends require one `Content-Type: application/json` field and UTF-8 data.
+The loopback exchange allows 65,536 bytes in each direction including headers.
+
+To call the same [JSON-RPC handler](../../app/shared/rpc.dx) over HTTP, start the server again and send a request.
+
+```sh
+curl --json '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' http://127.0.0.1:9000/rpc
+# {"jsonrpc":"2.0","id":1,"result":["hello"]}
+```

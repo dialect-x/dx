@@ -2,8 +2,22 @@
 
 Start with the [quick start](../README.md#quick-start) to run a program or the [glossary](glossary.md) to look up a term and its implementation.
 The [specification index](spec/index.md) links to implementation details, verification checks and open design work.
-Every public skill page, specification topic and verification guide is within two links of this index.
+Every walkthrough, public skill page, specification topic and verification guide is within two links of this index.
 After moving a page or changing a heading, run the [local link checker](../pkg/README.md#checking-markdown-links) from the repository root.
+
+## Walkthroughs
+
+Run the commands from the repository root unless a guide specifies a different directory.
+
+| Task | Starting point | More examples |
+| --- | --- | --- |
+| Set up dX | [Install the tools](guide/installation.md) | [Install the agent skill](guide/installation.md#install-the-dx-skill) · [Native build tools](guide/scripts.md#native-build-tools) |
+| Write a command | [Run scripts](guide/scripts.md) | [Declare a CLI](guide/cli.md) · [Update files](guide/cli.md#read-and-update-files) |
+| Work with data | [Filter streams](guide/filters.md) | [JSON Lines and CSV](guide/filters.md#stream-json-lines-and-csv) · [Typed tables](guide/inspection.md#typed-tables-and-reports) |
+| Build a service | [JSON-RPC and HTTP](guide/rpc.md) | [Edit unsaved buffers](guide/rpc.md#query-and-edit-an-unsaved-buffer) · [Connect over TCP](guide/rpc.md#connect-over-tcp) |
+| Inspect a project | [Inspect source and data](guide/inspection.md) | [Find and edit code](guide/inspection.md#finding-and-editing-code) · [Reuse a matched expression](../.claude/skills/dx/references/commands/rewrite.md) |
+| Embed dX | [Build a Wasm module](guide/wasm.md) | [Text extension](guide/wasm.md#embed-a-text-extension) · [In-memory compiler](guide/embedding.md) |
+| Verify the compiler | [Build and test the compiler](guide/compiler.md) | [Bootstrap from a seed](guide/compiler.md#bootstrap-the-standalone-compiler) · [Run focused tests](guide/compiler.md#run-focused-tests) |
 
 ## Write a program
 

@@ -14,7 +14,7 @@ The host resets a five-million-unit fuel budget on each render.
 These limits do not bound compilation, total host memory or wall time.
 Discard a player after a guest trap.
 
-Run these checks from a checkout with the [dX seed](../README.md#bootstrap-the-standalone-compiler), wasm-tools, Wasmtime and Rust 1.95 or newer.
+Run these checks from a checkout with the [dX seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler), wasm-tools, Wasmtime and Rust 1.95 or newer.
 The integration tests build their own dX components in temporary directories.
 Use a current compiler in `DX_COMPILER` to reuse it across builds.
 

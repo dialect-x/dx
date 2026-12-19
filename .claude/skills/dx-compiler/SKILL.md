@@ -19,7 +19,7 @@ Choose a task from the linked reference and read only the relevant topic.
   Work in `compiler/*.dx`.
   Check each change against its public behavior and the generated Wasm where relevant.
   The dX compiler can rebuild both its [standalone command](references/lookup/command.md#building-a-wasi-command) and its in-memory `compile` entry point.
-  Keep the [in-memory compiler](../../../README.md#compile-dx-in-memory) independent of CLI imports.
+  Keep the [in-memory compiler](../../../docs/guide/embedding.md) independent of CLI imports.
   Run `node tests/bootstrap.mjs lib/dx.wasm` after changes affecting compiler behavior.
   Add `--native` on Linux x86-64 for the standalone command and Wasm suites.
   Use the [reference checkout](references/migration/wasm.md#reproducing-the-reference-checks) for independent comparisons.

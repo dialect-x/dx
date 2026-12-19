@@ -1,0 +1,137 @@
+# Compiler usage
+
+[Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
+
+For a first build, follow the [quick start](../../README.md#quick-start) or [bootstrap from a local seed](#bootstrap-the-standalone-compiler).
+Run `node tests/bootstrap.mjs lib/dx.wasm` to verify the [self-hosting milestone](../../spec.md#self-hosting).
+The bootstrap builds a compiler command that rebuilds itself byte for byte in Wasmtime.
+The rebuilt command then emits a single WasmGC module containing the compiler and its in-memory host interface.
+The test supplies that module with a snapshot of the compiler and standard library sources.
+The clean bootstrap checks that the in-memory compiler reproduces its own WasmGC bytes.
+The final in-memory generation rebuilds the original WASI command byte for byte.
+The test also checks that edits, deletions and failed requests leave the compiler ready for the next program.
+The test uses the rebuilt compiler to build the JSON command used by `./dx select` and the scanner used by `./dx search`.
+It runs the JSON command in Wasmtime with WASI input and output and compares both tools with their production counterparts.
+The rebuilt compiler also builds [find-files](../../tools/find-files.dx), [test-report](../../tools/test-report.dx) and [locate](../../tools/locate.dx).
+These commands exercise directory traversal, argument parsing and typed JSON decoding.
+
+## Bootstrap the standalone compiler
+
+With a compatible local Wasm seed you can rebuild the compiler and run its dX tests.
+Run these commands from the repository root with Bash, Node.js and Wasmtime available.
+For a fresh checkout, `node tools/seed.mjs` installs the pinned command directly at `lib/dx.wasm`.
+It refuses to replace an existing file.
+For an offline build from a trusted local command or in-memory compiler, use the following commands instead.
+
+```sh
+unset DX_COMPILER
+mkdir -p lib
+node tools/bootstrap.mjs lib/dx.wasm /path/to/seed.wasm
+./dx run app/hello.dx "Hello from dX!"
+```
+
+The bootstrap command creates a new file and refuses to overwrite an existing compiler.
+A local seed can be a WASI compiler command or a compatible [in-memory compiler](embedding.md).
+The bootstrap tool recognizes the format from the Wasm interface.
+A WASI seed runs in Wasmtime.
+An in-memory seed needs only Node.js with WasmGC for the bootstrap step.
+
+To rebuild both artifacts using only Node.js, start with a trusted in-memory seed and choose fresh output paths.
+
+```sh
+node tools/bootstrap.mjs --module next-adapter.wasm /path/to/adapter.wasm
+node tools/bootstrap.mjs next-command.wasm next-adapter.wasm
+```
+
+Install only a command with `build-inputs` support at `lib/dx.wasm` and keep the adapter for JavaScript hosts.
+The launcher still uses Wasmtime for standalone compilation and script execution.
+On first use, `./dx` compiles `compiler/lookup.dx` with that seed.
+Later invocations reuse the build until the seed or an input changes, including imported standard library sources.
+A failed rebuild reports the error and stops.
+Restart a running session to pick up a new compiler.
+You can clear `_build` without losing `lib/dx.wasm`.
+
+## Choose a specific compiler
+
+To use a fixed compiler directly and skip local rebuilds, select it for the current shell.
+
+```sh
+work=$(mktemp -d)
+node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
+export DX_COMPILER="$(cd "$work" && pwd)/dx.wasm"
+./dx search 'fn main' app/hello.dx
+./dx select '(form fn main)' app/hello.dx
+./dx check app/hello.dx
+printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio app/hello.dx
+./dx type app/hello.dx 5 5
+./dx definition app/hello.dx 6 6
+./dx run app/hello.dx "Hello from dX!"
+./dx test
+```
+
+To verify a local seed against the checkout, run `node tests/bootstrap.mjs /path/to/seed.wasm`.
+It compares successive compiler builds, runs the dX tests and documentation examples and executes a mapped script in a temporary workspace.
+Add `--save-command FILE.wasm` to save the verified standalone compiler or `--keep-adapter FILE.wasm` to save the in-memory compiler.
+Both options can be used together with distinct new paths outside the checkout.
+The test saves the outputs only after all requested checks pass.
+For the next compiler edit, run `node tools/bootstrap.mjs OUTPUT.wasm FILE.wasm` to rebuild the command from current sources without invoking Wasmtime.
+The launcher continues to use its ordinary command seed.
+
+On Linux x86-64, add `--native` to verify packaging, runtime grants and mapped traps with the rebuilt compiler.
+This also requires the [native build tools](scripts.md#native-build-tools), wasm-tools, Python 3 and the SQLite 3 shared library.
+
+## Test with the rebuilt command
+
+Choose a trusted compiler by absolute path so changing directories keeps the same selection.
+An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
+An invalid compiler selection stops the command.
+To inspect the generated module as text, run `./dx build app/hello.dx --format wat`.
+Standalone WAT output requires `wasm-tools` on your path.
+Standalone builds and runs support `--source-map` without a WAT assembler.
+Run `unset DX_COMPILER` to restore automatic selection.
+If the seed is missing, run `node tools/seed.mjs` from the checkout root or supply a trusted compiler explicitly.
+Use a trusted compiler because Wasmtime gives it access to the source workspace and this checkout’s `std/` directory.
+Scripts receive their own runtime grants separately.
+The standalone compiler resolves local library imports when `dx.lib` sits beside the entry file.
+The workspace defaults to the entry directory.
+For [sibling libraries](../../.claude/skills/dx/references/commands/dependencies.md), grant their shared parent explicitly with `./dx run --compiler "$work/dx.wasm" --workspace . calculator/main.dx`.
+Use `./dx deps --compiler "$work/dx.wasm" --workspace . calculator` to inspect the same graph.
+For pinned Git libraries, run `./dx fetch --compiler "$work/dx.wasm" --locked calculator` to install an existing lockfile.
+Subsequent builds verify the cached sources offline.
+The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
+Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
+
+## Rebuild and verify a compiler
+
+Keep the standalone `dx.wasm` from a [release](https://github.com/dialect-x/dx/releases) as a seed for the next build.
+The bootstrap helper uses Node.js and Wasmtime to compile the checkout once and requires a new output path.
+
+To build a separate compiler from the latest release, use `node tools/bootstrap.mjs dx.wasm`.
+The helper compares the downloaded bytes with `dx.wasm.sha256` before executing the compiler.
+This detects corrupt downloads and mismatched release files.
+You still need to trust the release publisher.
+Supply a trusted local seed as the second argument for an offline build or an older checkout.
+For a reproducible build, use the pinned seed from the [quick start](../../README.md#quick-start).
+
+Use [the compiler guide](../../.claude/skills/dx-compiler/references/lookup/command.md#building-a-wasi-command) to compile a different entry or emit a library.
+Run `node tests/signatures.mjs --emit` to compare the dX command with the rebuilt in-memory compiler across the emission suite.
+Run `tests/run-wasm.sh` from the checkout for the standalone module, CLI, runtime and ABI suites.
+
+## Run focused tests
+
+The [standard library](../../std) is written in dX.
+For example, `(import std/list) (import std/option) (option/value-or (list/head (list/prepend 42 (list/empty))) 0)` compiles a program that returns 42.
+
+For a short feedback loop, run `./dx test --filter "test name" FILE.test.dx` and a focused WasmGC group.
+For example, `tests/run-wasm.sh iterators float-recovery` runs the same iterator and floating-point round-trip assertions used by the full suite.
+Use `gc-recovery` for GC references, records, arrays and function tables, `callback-recovery` for nested typed function references, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector arithmetic and memory round trips, `wasm-bodies` for instruction decoding and expression recovery, or `wasm-interface` for module declarations and interop.
+
+Run `tests/commands.sh --list` to find command checks.
+Pass one or more groups to focus on a change, for example `tests/commands.sh check-edits launcher`.
+Use `tests/commands.sh --native --timings` for the full suite with native packaging and per-group timings.
+Both runners use the current dX sources and reuse the compiler until its inputs change.
+Pass `--compiler FILE.wasm` to select a particular build.
+Use `--jobs 1` to run serially.
+[Command test guide](../../.claude/skills/dx-compiler/references/tooling/commands.md)
+
+The `csv` test group uses Python 3’s standard CSV reader as an independent check.

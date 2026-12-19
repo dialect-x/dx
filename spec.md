@@ -3,7 +3,7 @@
 ## Current bootstrap
 
 dX is a statically typed language that compiles S-expressions to WasmGC.
-The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone command and an [in-memory compiler](README.md#compile-dx-in-memory).
+The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone command and an [in-memory compiler](docs/guide/embedding.md).
 The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
 
 On a [fresh checkout](README.md#quick-start) without `lib/dx.wasm`, run `node tools/seed.mjs` from the repository root.
@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep installation, the first program and its tests together in the [README](README.md).
-Move longer walkthroughs into short guides linked from the [documentation index](docs/index.md) and preserve their commands, tests and incoming links.
+Emit a direct call when several calls to one specialization pass the same named function at the same parameter.
+Keep forwarded arguments indirect if a later caller can change the target and check the result against the [callback tests](docs/spec/callbacks.md).
 
 ## Bootstrap details
+
+The [README](README.md) keeps setup, the first program and two named tests together.
+Nine [walkthroughs](docs/index.md#walkthroughs) cover scripts, services, tools, integration and compiler builds.
 
 [Structural rewrites](.claude/skills/dx/references/commands/rewrite.md) insert each original match or one of its children into a checked patch.
 The CLI, resident checker and JSON-RPC editor preserve the spelling of captured forms.
@@ -43,9 +46,6 @@ It keeps source ranges in the cache and reads failed expressions from the revisi
 
 The [UTF-16 prefix proof](verify/text-prefix.md) checks the text library's source for safe reads and slices, complete pairs and the longest prefix within each signed budget.
 The proof driver replays five deliberately broken versions in Wasm.
-
-[Evaluator previews](.claude/skills/dx/references/commands/previews.md) display semantic versions and zoned timestamps.
-Nested text keeps isolated UTF-16 units and ends before a surrogate pair that would cross the limit.
 
 The [in-memory compiler](docs/spec/embedding.md) can reuse checked standard library functions across related module edits.
 It checks callback effects against current arguments and emits a fresh module.

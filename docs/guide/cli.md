@@ -1,0 +1,136 @@
+# Writing a CLI
+
+[Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
+
+Use [typed argument declarations](../../.claude/skills/dx/references/commands/cli.md) to generate `-h` and `--help`, validate input and pass values directly to a handler.
+Use `cli/combine`, `cli/combine3` or `cli/combine4` for two, three or four inputs.
+
+Save this as `hello.dx`.
+The handler receives a boolean and a string.
+The default name appears in help automatically.
+
+```dx
+(import std/cli)
+(import std/text)
+
+(fn greet [(loud bool/T) (name text/T)] unit/T
+  (cli/println (text/format (if loud "HELLO" "Hello") ", " name "!")))
+
+(fn main [] unit/T
+  (cli/parse-as "hello" "Greet someone."
+    (cli/combine
+      (cli/flag "loud" "l" "Capitalize the greeting.")
+      (cli/optional-or "name" "world" "Who to greet.")
+      greet)))
+```
+
+```sh
+./dx run hello.dx --help
+./dx run hello.dx             # Hello, world!
+./dx run hello.dx -l Ada      # HELLO, Ada!
+./dx build hello.dx -o hello.wasm
+```
+
+Pass flags directly after the filename.
+Use `--` to treat subsequent words as positional arguments.
+For example, `./dx run hello.dx -- -h` greets someone named `-h`.
+
+## Collect arguments and flags
+
+For a list of positional integers, use `(cli/rest-integers "byte" :min 0 :max 255 :required true)`.
+The [UTF-8 decoder](../../app/utf8-decode.dx) receives the checked values as an array.
+Try `./dx run app/utf8-decode.dx 72 105 33` to print `Hi!`.
+
+The [repeat command](../../app/repeat.dx) declares a required named integer with `(cli/required-integer-option "count" "n" :min 1 :max 100)`.
+The handler gets an `i32/T`.
+Try the script, then package the same source with its generated help.
+
+```sh
+./dx run app/repeat.dx -n2 hello
+./dx build app/repeat.dx -o repeat.wasm
+wasmtime run repeat.wasm --help
+```
+
+The [measure command](../../app/measure.dx) requires a choice of units.
+Run `./dx run app/measure.dx -h` to see the available spellings.
+Try `./dx run app/measure.dx -ubytes '🍐'` for 4 or `./dx run app/measure.dx --unit=utf16 '🍐'` for 2.
+
+A single declaration can collect several values.
+The [CSV column filter](../../app/csv-columns.dx) passes `(cli/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`.
+The handler receives an `(array/T i32/T)` with the column indices in command-line order.
+
+The [multilingual greeting](../../app/greet.dx) accepts typed language choices.
+Try `./dx run app/greet.dx -l -Lfr`.
+
+Try `./dx run app/greet.dx --version` to print `greet 1.0` and exit.
+For [subcommands](../../.claude/skills/dx/references/commands/choices.md#subcommands), use `cli/run` with a handler per command.
+Try `./dx run tools/test-report.dx -h` and `./dx run tools/test-report.dx list -h`.
+See [declaring a CLI](../../.claude/skills/dx/references/commands/cli.md).
+
+## Labels and required options
+
+Use [argument labels and defaults](../../.claude/skills/dx/references/language/arguments.md#parameter-defaults) to leave out routine settings.
+For example, `(argument/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range.
+Add `:help "Worker count."` to describe it.
+Read the validated integer with `(argument/expect-number opts "jobs")`.
+See [capture](../../app/capture.dx) for a complete command.
+For text, `(argument/option "format" "f" :fallback "csv")` includes the default in generated help.
+Read it with `(argument/expect-value opts "format")` and check `(argument/has opts "format")` for an explicit override.
+
+To require a named option, declare `(argument/option "output" "o" "FILE" :required true)`.
+Generated usage includes `--output <FILE>`.
+After parsing, `(argument/expect-value opts "output")` reads the supplied value.
+
+## Run a child process
+
+The [timing example](../../app/time.dx) measures a child process and writes the elapsed duration to stderr.
+On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo app/time.dx --max 250ms /bin/echo hello`.
+The optional limit checks elapsed time after the child exits and preserves child failures.
+See [clock permissions](../../.claude/skills/dx/references/commands/grants.md#monotonic-clock).
+
+The [capture example](../../app/capture.dx) combines a checked integer option with a child command.
+On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
+
+The [shell example](../../app/shell.dx) uses a fixed command with positional arguments.
+Try `./dx run --allow-run /bin/sh app/shell.dx 'hello world'` with the Linux x86-64 embedding SDK.
+Prefer `process/run` with an exact executable and argument array for ordinary tools.
+**Granting a shell permits arbitrary commands as the host user.**
+Child processes have host access beyond the script's directory grants.
+See [process grants](../../.claude/skills/dx/references/commands/processes.md#child-processes).
+
+## Read and update files
+
+On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory.
+The [cat script](../../app/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
+Try `./dx run --read-dir . app/cat.dx README.md`.
+Source execution with this grant uses the same embedded Wasmtime host and build prerequisites as native packaging.
+For a packaged command, `./dx build --read-dir ./inputs script.dx --format native` records the directory path.
+A relative grant resolves from the working directory at launch.
+Use `--write-dir ./outputs` to grant read and write access there.
+A script can then call `(cli/write-file "report.bin" bytes)` to create or truncate that file in the granted directory.
+
+The [replace command](../../app/replace.dx) previews literal edits on stdout.
+To apply the edit, grant write access to the smallest trusted directory and pass `--write`.
+
+```sh
+./dx run --read-dir ./notes app/replace.dx draft.txt old new
+./dx run --write-dir ./notes app/replace.dx --write draft.txt old new
+```
+
+The command rejects a final symlink and skips unchanged files.
+A changed file is replaced by renaming a fully written sibling with new permissions.
+Use a private directory without competing writers and review the [replacement guarantees](../../.claude/skills/dx/references/commands/streams.md) before editing sensitive files.
+
+Try `./dx run --read-dir . app/list-directory.dx std` to list the standard library.
+The [listing command](../../app/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
+See [directory listing](../../.claude/skills/dx/references/commands/directories.md).
+
+Run `./dx run --read-dir ./std app/file-summary.dx` to count regular files by extension.
+The [report](../../app/file-summary.dx) walks subdirectories, skips symlinks and writes CSV in extension order.
+A blank extension groups files such as `README` and `.env`.
+
+For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`.
+For a [path pattern](../../.claude/skills/dx/references/standard-library/paths.md#path-patterns), try `./dx run --read-dir . tools/find-files.dx --glob 'std/**/g*.dx' std`.
+Quote the pattern so the shell passes it through unchanged.
+Add `--first` to stop after the first matching file.
+The [finder](../../tools/find-files.dx) uses [directory traversal](../../.claude/skills/dx/references/commands/directories.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, and `_build`.

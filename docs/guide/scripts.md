@@ -1,0 +1,130 @@
+# Running scripts
+
+[Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
+
+With a current checkout on your `PATH`, save this script as `greet` or `greet.dx`.
+Use LF line endings so the operating system can find the interpreter.
+
+```dx
+#!/usr/bin/env dx
+(import std/cli)
+
+; Greets the caller.
+(fn main [] unit/T (cli/println "Hello from dX!"))
+```
+
+```sh
+chmod +x greet
+./greet
+```
+
+Arguments after the script name go to `cli/args`.
+For explicit host access, put grants before the filename as in `dx run --env USER greet`.
+You can also use `dx check greet` and `dx build greet`.
+
+## Run a command or build an artifact
+
+The [hello script](../../app/hello.dx) prints its first argument and has a greeting for the no-argument case.
+Commands automatically omit unreachable functions, types and text literals.
+Public dX helpers stay available to other dX modules.
+Use `export` or `export/values` to expose additional Wasm entry points.
+See the [command size measurements](../../bench/README.md#command-size).
+
+To compile generated command source without saving it first, pipe it to `./dx build -`.
+For example, `./dx build - --format wat < app/hello.dx` prints the command as WebAssembly text.
+Use `-o FILE` to save the result and `--workspace DIR` before `-` to allow local imports.
+
+For a library called by a Wasm host, use `./dx build --module FILE.dx`.
+A module needs no `main` and adds no command wrapper.
+See the [embedded text extension](wasm.md#embed-a-text-extension) and the [module round trip](wasm.md).
+To expose a typed interface to a component host, declare a [component target](../../wit/README.md#motion) with a versioned WIT world.
+From `app/motion`, run `../../dx build --workspace ../.. --target motion` with wasm-tools on the search path.
+
+```sh
+./dx fmt --check app/hello.dx
+./dx check app/hello.dx
+./dx run app/hello.dx "hello 🙂"
+./dx build app/hello.dx -o hello.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
+```
+
+On Linux x86-64, [inspect and run a built Wasm command](../../.claude/skills/dx/references/commands/grants.md) with explicit WASI and native grants.
+The restricted linker currently accepts a monotonic clock read, a random-number operation and a SQLite version probe.
+Use the source runner above for Preview 1 scripts such as Hello World.
+
+The self-hosted compiler emits Wasm directly.
+The [command size benchmark](../../bench/README.md#command-size) compares an empty command with a fixed greeting.
+It verifies that adding unused JSON and WebSocket imports leaves the greeting byte for byte unchanged.
+
+## Reuse builds and inspect failures
+
+For repeated edits, keep `./dx build --stdio app/hello.dx -o hello.wasm` running.
+For a library or plugin, keep `./dx build --module --stdio FILE.dx` running instead.
+Type `build` and press Enter after each save.
+Restart the session after changing the compiler itself.
+The [build session](../../.claude/skills/dx/references/commands/check.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
+
+The standalone launcher reuses compiled Wasm across runs and builds without source maps.
+It checks the compiler, workspace and source contents before each reuse.
+Arguments, input and runtime permissions still apply separately to each run.
+See [warm command measurements](../../bench/README.md#warm-command-launches).
+
+Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap.
+The original backtrace stays on stderr.
+A mapped run leaves no sidecar on disk.
+Put the flag before the script name so it goes to the launcher.
+
+Add `--source-map` to a portable build to map Wasm byte offsets back to dX.
+Copy the offsets from a runtime backtrace into [`dx locate`](../../.claude/skills/dx/references/commands/wasm.md#source-maps).
+For example, if the first two frames report `0x2c0` and `0x7ab`, run `./dx locate 0x2c0 0x7ab < hello.wasm.map`.
+Use the map from the same build.
+Each output line gives a source path, line and column or `unmapped` for a frame without dX source.
+
+## Keep a checker running
+
+For repeated checks from an editor, start `./dx check --stdio FILE`, send a line containing `check` after each save and read one JSON reply.
+For unsaved edits, send `check-source` followed by a JSON string with the complete source on the same line.
+Each revision uses the file’s import paths and applies only to that request.
+Append a query to inspect the revision without saving it.
+
+```sh
+./dx check --stdio app/hello.dx <<'EOF'
+check-source "(fn answer [] i32/T 42)" type --with-definition --select (atom answer)
+check
+EOF
+```
+
+The process exits on EOF.
+[Command reference](../../.claude/skills/dx/references/commands.md)
+
+## Choose a distribution format
+
+| What to distribute | Build command | What the recipient needs |
+| --- | --- | --- |
+| One module across CPU architectures | `./dx build app/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
+| One executable for Linux x86-64 | `./dx build app/hello.dx --format native -o hello` | A compatible Linux x86-64 system with glibc |
+
+The standalone compiler builds portable Wasm directly.
+For WAT output and the runtime test suite, install wasm-tools 1.264.0.
+Use `--format wat` to inspect the generated command.
+Without a library manifest, file imports resolve relative to the entry file.
+The command forwards arguments, standard streams and the guest exit status.
+
+Scripts start with an empty guest environment.
+Use `./dx run --env LANG script.dx` to make `(cli/env "LANG")` available.
+When packaging, `./dx build --env LANG script.dx --format native` records the name and reads its value at launch.
+
+## Native build tools
+
+On Linux x86-64, `./dx build app/hello.dx --format native -o hello` produces an executable with Wasmtime embedded.
+Run `./hello "hello 🙂"` on a compatible Linux system.
+Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
+Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
+The recipient can run this executable without installing dX or Wasmtime.
+It uses system libraries such as glibc.
+For faster repeat launches, the host can store compiled guest code in the user's Wasmtime cache.
+Each launch sets up a fresh guest with its own grants.
+Set `DX_NATIVE_CACHE=0` when running the executable to skip the cache.
+To distribute the same build across CPU architectures, ship the `.wasm` file and run it with a compatible WasmGC/WASI runtime on each machine.
+Run `tests/commands.sh` to check the source and portable commands, or `tests/commands.sh --native` to exercise packaging too.
+[Wasmtime releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11)

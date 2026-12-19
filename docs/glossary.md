@@ -10,7 +10,7 @@ An [application binary interface](../.claude/skills/dx/references/wasm-interop/e
 
 ### Adapter
 
-The [compiler adapter](../compiler/adapter.dx) exposes dX compilation and editor queries [in memory](../README.md#compile-dx-in-memory).
+The [compiler adapter](../compiler/adapter.dx) exposes dX compilation and editor queries [in memory](guide/embedding.md).
 In the [emitter](../compiler/emit.dx), an adapter also names a wrapper that lets a named function use the closure calling convention.
 
 ### Alias
@@ -210,7 +210,7 @@ A [verification model](../verify/effects.md#select-models) generates programs an
 ### Module
 
 A dX source module provides [namespaced definitions](../.claude/skills/dx/references/language/namespaces.md).
-A [Wasm module](../README.md#building-a-wasm-module) is a compiled binary with imports and exports.
+A [Wasm module](guide/wasm.md) is a compiled binary with imports and exports.
 
 ### Mutation witness
 
@@ -320,7 +320,7 @@ A [function signature](../compiler/signature.dx) describes type parameters, inpu
 
 ### Snapshot
 
-A [snapshot](../README.md#compile-dx-in-memory) holds a particular view of the workspace that can be queried or used as the starting point for edits.
+A [snapshot](guide/embedding.md) holds a particular view of the workspace that can be queried or used as the starting point for edits.
 
 ### Source map
 

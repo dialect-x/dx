@@ -50,5 +50,5 @@ A single budget of 100 million Wasmtime fuel units covers startup and the export
 Fuel measures guest execution only.
 Use separate process limits and deadlines for compilation, total resident memory and blocking I/O when handling untrusted workloads.
 
-Run `tests/commands.sh --native extension` with the [native build tools](../../../../../README.md#native-build-tools) and wasm-tools.
+Run `tests/commands.sh --native extension` with the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools) and wasm-tools.
 The tests include a module with no effect annotation, invalid signatures, malformed UTF-8 and loops during startup and transformation.

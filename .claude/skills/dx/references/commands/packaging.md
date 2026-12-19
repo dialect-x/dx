@@ -4,7 +4,7 @@
 
 Use `./dx build FILE -o app.wasm` for portable WasmGC, or `--format wat` for WAT.
 On Linux x86-64, `--format native` embeds the module and a static Wasmtime runtime in an executable.
-Build prerequisites are in the [README](../../../../../README.md#native-build-tools).
+See the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
 
 When the SDK supports caching, the native host uses Wasmtime’s default compilation cache between launches.
 Only compiled guest code is reused.

@@ -45,7 +45,7 @@ try {
   ]) {
     const entry = file(name + '.dx')
     const wasm = file(name + '.wasm')
-    writeFileSync(entry, source)
+    writeFileSync(entry, source, {flag: 'wx'})
     run('./dx', 'build', entry, '-o', wasm)
     measure(name, 'default', wasm, expected)
     if (name === 'empty') continue
@@ -53,13 +53,16 @@ try {
       assert.deepEqual(readFileSync(wasm), readFileSync(file('hello.wasm')),
         'unused declarations changed the default binary for ' + name)
     }
-    const command = file('command.dx')
-    writeFileSync(command, '(module/exports explicit)\n' + source)
-    run('./dx', 'build', command, '-o', file('command.wasm'))
-    assert.deepEqual(readFileSync(file('command.wasm')), readFileSync(wasm))
+    const command = file(name + '-explicit.dx')
+    const explicit = file(name + '-explicit.wasm')
+    writeFileSync(command, '(module/exports explicit)\n' + source, {flag: 'wx'})
+    run('./dx', 'build', command, '-o', explicit)
+    assert.deepEqual(readFileSync(explicit), readFileSync(wasm))
     for (const [stage, flag] of optimizations) {
-      const output = file(stage + '.wasm')
-      run('wasm-opt', '--all-features', flag, wasm, '-o', output)
+      const output = file(name + '-' + stage + '.wasm')
+      // Keep optimized imports readable by both Wasmtime and the Node module inspector.
+      run('wasm-opt', '--enable-gc', '--enable-reference-types', '--enable-multivalue',
+        '--enable-tail-call', '--enable-bulk-memory', '--enable-sign-ext', flag, wasm, '-o', output)
       measure(name, stage, output, expected)
     }
     if (name === 'hello' && process.argv.includes('--native')) {

@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
 
-A fresh checkout needs one compatible WasmGC seed for its [first build](../../README.md#bootstrap-the-standalone-compiler).
+A fresh checkout needs one compatible WasmGC seed for its [first build](../guide/compiler.md#bootstrap-the-standalone-compiler).
 Subsequent builds can use the local compiler.
 Use the pinned release for the launcher and CI so a later release cannot change the result of checking out an older commit.
 The standalone bootstrap helper uses the latest release when invoked without a local seed.

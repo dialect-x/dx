@@ -44,14 +44,14 @@ From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. -
   Use `--sexp` to pipe checked signatures to `./dx select --forms '(clause :result bool/T)' -` for functions returning a boolean.
   Use `./dx references FILE --offset N` to find same-spelling uses of one binding in the entry file.
   Preview an explicit local rename with `./dx rename FILE --offset N NEW-NAME` before editing.
-  For an unsaved buffer, [preview on its snapshot](../../../../README.md#compile-dx-in-memory) and discard the answer if the buffer changes.
+  For an unsaved buffer, [preview on its snapshot](../../../../docs/guide/embedding.md) and discard the answer if the buffer changes.
   For a broader change, use `./dx definition FILE --select '(atom NAME)'` to distinguish bindings that share a spelling.
   Use `./dx type FILE --select '(inside (form fn NAME) (atom TOKEN))'` to inspect types in one function.
   Use `./dx select --forms '(nth (form fn/private NAME) 2)' FILE` to inspect just a private function’s parameters.
   Change the index to `-1` for its final expression or add indices to [descend through nested groups](commands/select.md).
   Use `./dx effects FILE --select '(form fn)'` to inspect host imports and unresolved calls across public functions in a single check.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
-- Run `node tools/seed.mjs` once in a fresh checkout to install its pinned [seed](../../../../README.md#bootstrap-the-standalone-compiler).
+- Run `node tools/seed.mjs` once in a fresh checkout to install its pinned [seed](../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
   With a trusted command at `lib/dx.wasm`, the launcher rebuilds the compiler when its inputs change.
   Without a seed, supply a trusted standalone compiler explicitly or install the pinned release.
   To select another build, run `export DX_COMPILER="$PWD/dx.wasm"`.

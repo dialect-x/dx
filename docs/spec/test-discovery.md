@@ -34,7 +34,7 @@ If a worker runs out of stack space, the main thread retries the affected case.
 A host that forbids worker threads runs tests serially.
 Use `./dx test --jobs 1` for a serial comparison.
 
-Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](../../README.md#bootstrap-the-standalone-compiler).
+Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](../guide/compiler.md#bootstrap-the-standalone-compiler).
 The same runner handles filtering, ordered reporting and property replay.
 Pass a Markdown file explicitly to compile its named examples independently.
 The standalone compiler checks each file or example and resolves standard library sources from the launcher’s checkout.

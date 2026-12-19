@@ -1,0 +1,131 @@
+# Building a Wasm module
+
+[Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
+
+Build a function for a Wasm host, call it from Node and recover its source.
+The original and rebuilt functions each return `42`.
+The subshell removes its temporary files on exit.
+Recovery and checking use the same compiler selection as the launcher.
+
+```sh
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  echo '(fn answer [] i32/T (+ 19 23))' > "$scratch/answer.dx"
+  ./dx build --module "$scratch/answer.dx"
+  ./dx recover "$scratch/answer.wasm" answer > "$scratch/recovered.dx"
+  ./dx build --module "$scratch/recovered.dx"
+  for file in "$scratch/answer.wasm" "$scratch/recovered.wasm"; do
+    node -e "WebAssembly.instantiate(require('fs').readFileSync(process.argv[1])).then(({instance}) => console.log(instance.exports.answer()))" "$file"
+  done
+)
+```
+
+## Pipe source and binary data
+
+For a module `counter.dx` exporting `increment` and `read`, pipe the build directly into recovery.
+
+```sh
+./dx build --module counter.dx -o - | ./dx recover - increment read
+```
+
+You can also pipe dX source into a module build.
+This Bash pipeline compiles, recovers and rebuilds a module without intermediate files.
+
+```bash
+set -o pipefail
+echo '(fn answer [] i32/T 42)' |
+  ./dx build --module - |
+  ./dx recover - answer |
+  ./dx build --module - -o rebuilt.wasm
+```
+
+With source on stdin, the module defaults to stdout and can import `std/` directly.
+Use `./dx build --workspace . --module -` to resolve local imports from the current directory.
+Diagnostics identify the piped source as `<stdin>`.
+An empty stream fails the build so a failed recovery cannot silently produce an empty module.
+
+You can also pipe source into `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings`.
+For example, rename a parameter and check the edited program without writing a file.
+
+```sh
+printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
+  ./dx rename - --select '(inside (form +) (atom x))' amount |
+  ./dx check -
+```
+
+Use `--workspace DIR` before `-` to allow imports from that directory.
+Use a file for a resident `--stdio` session because requests use stdin.
+
+## Recover dX and WebAssembly text
+
+Use `-o -` for stdout and `dx recover -` for binary stdin.
+For a text pipeline use `./dx build --module counter.dx --format wat -o - | ./dx recover --wat -`.
+
+You can also recover WebAssembly text with `./dx recover counter.wat increment read > counter.dx`.
+For `.wat` files, dX runs `wasm-tools parse` and recovers the assembled module.
+WAT source comments do not survive assembly.
+Binary `.wasm` input works without `wasm-tools`.
+
+The recovered source follows the same two-space indentation and multiline `let/*` conventions as `dx fmt`.
+Pass just the filename to recover all exports in binary order and every supported local function, including unreferenced private bodies.
+Supply export names after the file to select a subset in the given order.
+For example, `./dx recover counter.wasm increment read` preserves the counter shared by both functions.
+The selection can also include i32 and i64 globals, linear memories, nullable function tables and exception tags.
+For example, selecting both a function and its exported memory lets the host inspect bytes written by the function.
+It writes a diagnostic to stderr and exits with a nonzero status when recovery fails.
+See the [Wasm reader reference](../../.claude/skills/dx/references/wasm-reader.md) for supported signatures and instructions.
+
+## Pass numeric values to JavaScript
+
+For an exact 64-bit integer, write `(i64/literal "9007199254740993")`.
+An exported function returning i64 delivers a BigInt to a JavaScript caller.
+For binary32, `(f32/literal "0.1")` rounds the decimal directly to f32.
+
+## Resolve local imports
+
+This example creates a project whose exported `answer` returns 42.
+
+```sh
+project=$(mktemp -d)
+mkdir -p "$project/app"
+echo '(fn twice [(x i32/T)] i32/T (+ x x))' > "$project/app/math.dx"
+echo '(import app/math) (fn answer [] i32/T (math/twice 21))' > "$project/main.dx"
+./dx build --module "$project/main.dx" -o "$project/main.wasm"
+```
+
+Imports resolve from the entry file’s directory.
+With [local libraries](../../.claude/skills/dx/references/language/namespaces.md#local-libraries), each library resolves its own imports.
+Two libraries can use different nicknames for one dependency and exchange values of its types.
+A reader error points to the failing file, line and column.
+Bundled standard-library modules are available automatically when imported.
+
+## Embed a text extension
+
+The [dX extension](../../app/extension.dx) turns `->` into `→` in a UTF-8 document.
+The [example host](../../app/extension-host.c) passes the document through one fixed page of Wasm memory.
+The extension receives no file handles, network access or other host imports.
+
+Try it with the standalone compiler and the [native build tools](scripts.md#native-build-tools) on Linux.
+
+```sh
+(
+  set -e
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  sdk=${WASMTIME_C_API:-$HOME/.local/share/dx/wasmtime-v48.0.11}
+  ./dx build --module app/extension.dx -o "$scratch/edit.wasm"
+  cc -O2 -I"$sdk/include" app/extension-host.c "$sdk/lib/libwasmtime.so" \
+    -Wl,-rpath,"$sdk/lib" -o "$scratch/host"
+  printf 'draft -> review -> publish\n' | "$scratch/host" "$scratch/edit.wasm"
+)
+```
+
+The result is `draft → review → publish`.
+Both input and output must fit in 65,536 bytes.
+Each replacement needs one extra byte.
+
+The compiler checks `:effects []` on the dX entry point.
+The host independently checks the compiled interface before instantiation and meters execution from startup through the call.
+See the [extension contract and limits](../../.claude/skills/dx/references/wasm-interop/components.md#embedded-text-extension) before adapting this example.

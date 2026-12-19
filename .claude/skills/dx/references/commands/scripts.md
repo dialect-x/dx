@@ -53,12 +53,12 @@ Run `dx upgrade` only through the [managed launcher](../../../../../README.md#qu
 Use a temporary home and `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives.
 Check the installed command from outside the checkout so a local launcher cannot mask missing files.
 
-To try a [standalone compiler](../../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
+To try a [standalone compiler](../../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
 For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.
 The path must be absolute and readable.
 Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
-The [standalone distribution](../../../../../README.md#use-dx-outside-the-checkout) defaults to its bundled compiler.
+The [standalone distribution](../../../../../docs/guide/installation.md) defaults to its bundled compiler.
 A source checkout builds the current compiler from its own `lib/dx.wasm` when present.
 Explicit compiler paths bypass this rebuild.
 The launcher checks the seed and imported sources before reusing a cached build.
@@ -98,7 +98,7 @@ For a quick type check, put a single expression such as `(+ 40 2)` after any imp
 The expression must produce `i32/T`.
 For `./dx run` or ordinary `./dx build`, write a command with an explicit `(fn main [] unit/T ...)`.
 
-Use `./dx build --module FILE.dx` to [call dX from a Wasm host](../../../../../README.md#building-a-wasm-module).
+Use `./dx build --module FILE.dx` to [call dX from a Wasm host](../../../../../docs/guide/wasm.md).
 Place `--module` after any compiler and workspace selection and before the source path.
 Public monomorphic functions become exports alongside any explicit exports.
 Add `(module/exports explicit)` to expose only the declared exports.

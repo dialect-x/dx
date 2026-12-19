@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
-An [in-memory compiler](../../README.md#compile-dx-in-memory) snapshot reports host access by function name or structural selector.
+An [in-memory compiler](../guide/embedding.md) snapshot reports host access by function name or structural selector.
 The [effect verifier](../../verify/effect.mjs) uses independent adapters for the reporting, specialization and collision checks while comparing row substitution in standalone commands.
 
 The in-memory adapter exposes `detailsAtOffsets` and `selectDetails` on both the compiler and its snapshots.
@@ -15,7 +15,7 @@ The [transfer tests](../../tests/in-memory.mjs) split a pair across pages and re
 Its [binding](../../tools/in-memory.mjs) preserves raw UTF-16 replies and owns the bytes returned from each build.
 Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COMMAND.wasm` before using it as a seed.
 
-The in-memory adapter accepts sequential document changes via [snapshot.withChanges](../../README.md#compile-dx-in-memory).
+The in-memory adapter accepts sequential document changes via [snapshot.withChanges](../guide/embedding.md).
 The pure [text change API](../../std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.
 Each ranged edit copies the retained prefix, replacement and suffix directly into one packed buffer.
 An isolated surrogate from foreign text occupies one column and an edit may join two isolated units into a pair.

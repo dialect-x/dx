@@ -13,7 +13,7 @@ Use the [model index](models.md) to find a check by topic or selector and the [m
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
 The selected command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
 Loading a missing writer or generator also requires streaming support for `module-inputs`.
-For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../README.md#bootstrap-the-standalone-compiler).
+For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
 With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
 The verifier builds every mutation from the same source snapshot.

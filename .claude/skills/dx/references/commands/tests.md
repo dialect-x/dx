@@ -29,7 +29,7 @@ printf '%s\n' '(test "sum" (= (+ 20 21) 42))' |
   ./dx test --stdin-file sum.test.dx
 ```
 
-Put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../../README.md#bootstrap-the-standalone-compiler).
+Put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
 Changing the granted workspace, a manifest, the lockfile or a verified Git snapshot invalidates the affected library suites.
 With `--list` the standalone compiler checks the entire file and returns names and source ranges without emitting Wasm.
 Rebuild the local compiler from this checkout if an older seed lacks test input metadata.

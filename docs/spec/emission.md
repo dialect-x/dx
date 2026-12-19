@@ -12,7 +12,7 @@ Calls in conditions, arguments and arithmetic use `call`.
 Functions with the same signature share one Wasm type.
 Boolean and unit results use distinct named recursive groups before the inline integer signatures.
 
-Use [`./dx build --module FILE.dx`](../../README.md#building-a-wasm-module) for a plain Wasm module with no generated command wrapper.
+Use [`./dx build --module FILE.dx`](../guide/wasm.md) for a plain Wasm module with no generated command wrapper.
 The entry namespace supplies public monomorphic functions alongside explicit exports unless `(module/exports explicit)` disables implicit exports.
 The standalone compiler builds these through `module-inputs` and caches them independently of commands.
 The compiler supports Wasm and WAT output for one-shot and resident module builds.

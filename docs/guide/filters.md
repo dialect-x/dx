@@ -1,0 +1,191 @@
+# Filter files and streams
+
+[Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
+
+## Select a semantic version
+
+To select the highest [semantic version](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) from a stream, pass one version per line to [latest](../../app/latest.dx).
+
+```sh
+printf '%s\n' '1.2.0-rc.2' '1.2.0+linux' '1.2.0+mac' | ./dx run app/latest.dx
+```
+
+This prints `1.2.0+linux`.
+Build metadata does not affect precedence, so the first version wins a tie.
+Empty input or a malformed line exits with status 1 without printing a winner.
+
+## Copy, encode and checksum bytes
+
+The [copy script](../../app/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.
+Try `printf 'Hello 🙂\n' | ./dx run app/copy.dx`.
+Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output app/copy.dx saved.bin < input.bin`.
+The [UTF-8 length script](../../app/utf8-length.dx) decodes successive chunks, counts UTF-16 code units and reports the byte offset of invalid input.
+
+The [Base64 command](../../app/base64.dx) encodes binary stdin without line breaks.
+Use `-d` to decode canonical padded Base64.
+Decoding rejects whitespace, including a trailing newline.
+By default, `-d` checks all input before writing bytes.
+For bounded memory, use `-d --stream`.
+This writes each complete group as it becomes available, so a later error can leave partial output.
+
+```sh
+printf 'hello' | ./dx run app/base64.dx
+# aGVsbG8=
+printf 'aGVsbG8=' | ./dx run app/base64.dx -d
+# hello
+```
+
+The [checksum command](../../app/checksum.dx) reads binary stdin in chunks and prints CRC-32 or Adler-32.
+The [deflate command](../../app/deflate.dx) writes deterministic gzip, zlib or raw DEFLATE streams.
+The [inflate command](../../app/inflate.dx) checks the entire gzip, zlib or raw DEFLATE input before writing output.
+Both compression commands buffer their input and output.
+The input and output limits default to 16 MiB and can be set independently up to 64 MiB.
+
+Use [`std/zip`](../../.claude/skills/dx/references/standard-library/bytes.md#zip-archives) to read and write bounded archives of named files in memory.
+
+```sh
+printf '123456789' | ./dx run app/checksum.dx crc32
+# cbf43926
+printf 'hello' | ./dx run app/deflate.dx gzip | ./dx run app/inflate.dx gzip --limit 5
+# hello
+```
+
+## Write a CSV row
+
+The [CSV writer](../../app/csv-row.dx) turns its arguments into one row.
+The [column filter](../../app/csv-columns.dx) reads CSV from stdin and prints one JSON array per row.
+Indices start at zero.
+Repeat a column to include it twice.
+A missing field becomes `null` and an empty field stays `""`.
+
+```sh
+./dx run app/csv-row.dx apple "red, green" | ./dx run app/csv-columns.dx -c1 -c0 -c1 -c3
+# ["red, green","apple","red, green",null]
+```
+
+## Encode and validate JSON
+
+For [typed JSON output](../../.claude/skills/dx/references/standard-library/json.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.
+A custom encoder can rename or omit fields.
+For [typed JSON input](../../.claude/skills/dx/references/standard-library/decoding.md), derive `json/Decode` and call `((json/read-as Type) source)`.
+Syntax errors carry an offset.
+Decoding errors preserve the field and array path.
+
+After decoding, [typed validation](../../.claude/skills/dx/references/standard-library/validation.md) checks application rules.
+The [configuration command](../../app/check-config.dx) checks independent fields together and reports up to eight issues in server order.
+Pass `--json` to get paths that a tool can follow without parsing diagnostic text.
+
+```sh
+printf '%s\n' '{"servers":[{"host":"","port":0}]}' | ./dx run app/check-config.dx --json
+```
+
+The command exits with status 1 and writes this report to standard error.
+
+```json
+{
+  "issues": [
+    {"path": ["servers", 0, "host"], "reason": "expected a nonempty host"},
+    {"path": ["servers", 0, "port"], "reason": "expected a port from 1 through 65535"}
+  ],
+  "truncated": false
+}
+```
+
+Run `./dx run --read-dir ./configs app/check-directory.dx --json` to [check a directory](../../app/README.md#validate-a-directory-of-server-configurations).
+The checker reports each failing file and keeps going after a malformed record.
+Preview [JSON formatting](../../app/README.md#format-a-directory-of-json-files) with `./dx run --read-dir ./configs app/format-json.dx`.
+The formatter keeps duplicate keys, number spellings and string escapes intact.
+Both directory commands support [JSON Lines diagnostics and progress](../../app/README.md#directory-diagnostics-and-progress) on stderr with `--json --progress`.
+
+The [JSON Lines totals command](../../app/json-total.dx) checks each payment and adds up the paid amounts in cents.
+
+```sh
+printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":true,"cents":null}]}' | ./dx run app/json-total.dx
+```
+
+The first line prints `125`.
+The second reports `line 2, $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
+
+## Filter logs and convert time zones
+
+The [log filter](../../app/log-filter.dx) compares instants across UTC offsets.
+It includes `--since`, excludes `--before` and keeps input order.
+Use `--utc` to normalize the leading timestamp while preserving the message.
+
+```sh
+printf '%s\n' '2026-10-25T02:30:00+02:00 first' '2026-10-25T02:30:00+01:00 second' |
+  ./dx run app/log-filter.dx --utc --since 2026-10-25T01:00:00Z
+# 2026-10-25T01:30:00Z second
+```
+
+The [zone converter](../../app/zone.dx) takes a single binary zone file on stdin.
+These two instants are an hour apart even though both clocks read 02:30 in Zurich.
+Use an installed TZif file or fetch the [pinned IANA data](../../.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) with Node.js, curl, tar and zic.
+
+```sh
+zones=$(node tools/tzdata.mjs)
+./dx run app/zone.dx 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z < "$zones/Europe/Zurich"
+# 2026-10-25T02:30:00+02:00
+# 2026-10-25T02:30:00+01:00
+```
+
+Use `--resolve reject` for the reverse conversion from a local clock reading to UTC.
+It reports an error if the local time was skipped or occurred twice.
+Choose `earlier` or `later` to resolve those cases explicitly.
+
+```sh
+./dx run app/zone.dx --resolve later 2026-10-25T02:30:00 < "$zones/Europe/Zurich"
+# 2026-10-25T01:30:00Z
+```
+
+## Stream JSON Lines and CSV
+
+Select a field from a stream of JSON objects with the [JSON Lines filter](../../app/json-field.dx).
+Use `./dx run app/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
+Its handler uses [contextual variants](../../.claude/skills/dx/references/types/patterns.md#inferring-the-enum-name) to construct nested errors.
+
+```sh
+printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run app/json-field.dx id
+```
+
+This prints `42` and `null` on separate lines.
+Missing fields are skipped.
+For duplicate keys the first match wins.
+
+To write a CSV table, give the [JSON Lines to CSV filter](../../app/json-csv.dx) the keys in column order.
+
+```sh
+printf '%s\n' '{"id":42,"name":"Ada, Jr."}' '{"id":43,"name":null}' | ./dx run app/json-csv.dx name id
+```
+
+```csv
+name,id
+"Ada, Jr.",42
+,43
+```
+
+The filter writes each row as it arrives and preserves the original spelling of numbers.
+Both `null` and an empty string produce an empty cell.
+A missing key, array or object in a selected field stops the filter with the line number and field path on stderr.
+Rows already written remain in the output.
+
+## Process numbers
+
+The [rolling median](../../app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](../../.claude/skills/dx/references/standard-library/ordered.md) for rank queries.
+It reads one signed integer per line and prints the lower median after each full window, counting duplicates.
+
+```sh
+printf '%s\n' 7 1 7 3 2 | ./dx run app/median.dx 3
+# 7
+# 3
+# 3
+```
+
+For line-oriented input, the [number-lines script](../../app/number-lines.dx) uses `cli/fold-stdin-lines`.
+Try `printf 'first\r\nsecond' | ./dx run app/number-lines.dx`.
+It numbers both lines, including the unterminated final line.
+To read a file, run `./dx run --read-dir . app/number-lines.dx README.md`.
+
+To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run app/read-integers.dx`.
+The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column.
+A column counts Unicode scalar values.
