@@ -478,15 +478,25 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
   const storage = assemble(`(module ${types}
     (import "api" "metadata" (global $item (ref null (exact $info))))
     (func (export "tag") (result i32) global.get $item struct.get $info 0))`)
-  // Direct host imports still require package identity even if a structural accessor can be exported.
+  // The explicit descriptor pair supplies the same layout to direct imports and native results.
   const host = assemble(`(module ${types}
     (import "api" "read" (func $read (param (ref $row)) (result i32)))
     (export "read" (func $read)))`)
-  assert.equal(recover(host, 'read'), 'signature')
+  const indirect = assemble(`(module (type (func)) ${types}
+    (import "api" "read" (func $read (param (ref $row)) (result i32)))
+    (table 1 funcref) (elem (i32.const 0) func $read)
+    (func (export "run") (result i32)
+      i32.const 42 i32.const 9 struct.new $info struct.new_desc $row
+      i32.const 0 call_indirect (param (ref $row)) (result i32)))`)
+  const results = assemble(`(module ${types}
+    (func (export "split") (param (ref $row)) (result i32 (ref $info) (ref $row))
+      local.get 0 struct.get $row 0 local.get 0 ref.get_desc $row local.get 0))`)
   const rebuilt = compile(all)
-  const modules = [consumer, plain, compile(recoverAll(storage)), original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
+  const modules = [consumer, plain, compile(recoverAll(storage)),
+    compile(recover(consumer, 'run')), compile(recoverAll(consumer)), compile(recover(host, 'read')),
+    compile(recoverAll(indirect)), compile(recover(results, 'split')), compile(recoverAll(results)),
+    original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
   for (const input of modules) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
-  assert.equal(recover(consumer, 'run'), 'signature')
   for (const body of [
     'struct.new_default $row', 'i32.const 7 struct.new $row',
     'ref.null $info struct.new_default_desc $row',
@@ -843,15 +853,25 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       }
     }
     for (const binary of traps) assert.throws(() => new WebAssembly.Instance(binary), WebAssembly.RuntimeError)
-    const [consumer, unlinked, metadata, ...records] = descriptors
+    const [consumer, unlinked, metadata, selected, whole, forward, indirect, selectedSplit, allSplit, ...records] = descriptors
     for (const [index, binary] of records.entries()) {
       const api = new WebAssembly.Instance(binary).exports
-      assert.equal(new WebAssembly.Instance(consumer, {api}).exports.run(), 42)
+      const relay = new WebAssembly.Instance(forward, {api}).exports
+      assert.equal(relay.read, api.read)
+      for (const client of [consumer, selected, whole, indirect]) {
+        assert.equal(new WebAssembly.Instance(client, {api: relay}).exports.run(), 42)
+      }
       assert.throws(() => new WebAssembly.Instance(unlinked, {api}), WebAssembly.LinkError)
       if (index === records.length - 1) continue
       assert.equal(new WebAssembly.Instance(metadata, {api}).exports.tag(), 17)
       assert.equal(api.read(api.instance.value), 31)
       assert.equal(api.info(api.instance.value), api.metadata.value)
+      for (const provider of [selectedSplit, allSplit]) {
+        const [n, tag, value] = new WebAssembly.Instance(provider).exports.split(api.instance.value)
+        assert.equal(n, 31)
+        assert.equal(tag, api.metadata.value)
+        assert.equal(value, api.instance.value)
+      }
       const tag = api.make(5)
       const made = api.create(tag)
       assert.equal(api.read(made), 42)

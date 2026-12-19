@@ -3691,7 +3691,7 @@
         ((Gc (:as {heap (:or (TypeIndex child) (Exact child))} ref) _) :when (! (in-group group child))
           (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0))))
         (_ false)))))
-    ; A structural descriptor group still lacks the package identity of direct host slots.
+    ; A descriptor link identifies a direct slot but cannot supply identity to an enclosing array.
     (abi-stable (and is-array (! declared)
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
@@ -5036,6 +5036,15 @@
 ; A sibling may refer to this signature before its slots have been read.
 (struct/private CallSignature [(mut parameters ParameterLayout) (mut result ResultLayout) (label text/T)])
 
+; Either side of a descriptor link already requires a complete structural group.
+; Check the selected member so a cast elsewhere cannot make an unrelated record eligible.
+(fn/private direct-aggregate [(bindings DeclarationBindings) (layout AggregateLayout)] bool/T
+  (or (get layout abi-stable)
+    (let types (get (get bindings interface) types)
+      (match (array/get (get types types) (get layout index))
+        ((:or {descriptor (Some _)} {describes (Some _)}) true)
+        (_ false)))))
+
 (fn/private signature-aggregate-layout [(use AggregateUse) (index i32/T) (kind HeapType)]
   (result/T AggregateLayout ExpressionError)
   (let/* [
@@ -5047,9 +5056,9 @@
     (do
       (match use
         ; The table can hold a function from another module even when the signature is private.
-        ((TableCall _) :when (! (get layout abi-stable)) (return (raise fail)))
+        ((TableCall _) :when (! (direct-aggregate bindings layout)) (return (raise fail)))
         ((Exposed _ identity)
-          (if (and identity (! (get layout abi-stable))) (return (raise fail))
+          (if (and identity (! (direct-aggregate bindings layout))) (return (raise fail))
             (set (get layout visibility) exposed true)))
         (_ ()))
       (variant _ Ok layout))))

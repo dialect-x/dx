@@ -1027,7 +1027,11 @@ The reader checks the original pair of parent indices before merging duplicate g
 A descriptor may have its own descriptor later in the group.
 Only records without a forward link permit ordinary `struct.new` and `struct.new_default`.
 The reader can recover accessors, imported storage and nullable or exact references to described records.
-Direct host function imports and native result pairs still require the usual package identity.
+A direct parameter or result can name either side of a descriptor link in a function import, indirect table call or native result list.
+These records already have a complete [structural layout](types.md#records).
+The reader preserves the exact and nullable qualifiers of each position.
+An unrelated member of the group or an enclosing array still needs its own identity.
+See the [linking tests](../../../../tests/callback-recovery.mjs) for selected and complete clients, re-exported imports and three native results.
 
 For `struct.new_desc`, recovery appends the descriptor to the field list, as in `(new Row 42 :wasm/descriptor info)`.
 The descriptor follows all fields in the evaluation order.
@@ -1165,8 +1169,9 @@ Test both single-export and whole-module recovery.
 See the [record fixtures](../../../../tests/gc-recovery.mjs) for object identity across modules, null receivers and deep dependencies.
 
 Local functions can take records and arrays of records as parameters and return one such value.
-Function imports, direct multi-result exports and dynamic downcasts require package identity for records.
-Standalone recovery cannot supply that identity.
+Direct imports, table calls and native result lists can name a record participating in a descriptor link.
+Other records in those signatures still require a package identity that standalone recovery cannot supply.
+A dynamic downcast to a record or declared array can use a checked immutable numeric layout.
 Reject unsupported signatures and dynamic targets, including arrays nested around records and arrays of callbacks whose signatures mention records.
 Ordinary arrays, packed bytes and supported callback arrays can still cross these boundaries.
 Reuse the canonical layout index for `ref.test`, `ref.cast` and the stack value after a cast.
@@ -1440,7 +1445,7 @@ Reference fields retain nullability.
 For example, a nullable unary callback followed by an i64 becomes `(pair/T (Nullable (FnRef i32/T i32/T)) i64/T)`.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
 Any result can also hold a [supported mutable array](#struct-and-array-instructions).
-A record returned directly as one of several native results of an exported function requires a dX package identity that the layout alone cannot supply.
+A record returned directly among several native results must have a descriptor link or a stable package identity.
 Selected functions export all native results in declaration order.
 A tail call checks every result type.
 
@@ -2090,7 +2095,7 @@ For example, a record with a field of type `(FnRef Node i32/T)` can pass through
 For example, a function taking a callback of type `(FnRef Point i32/T)` and a `Point` shares one record declaration between both parameters.
 The reader also follows these references through nested callbacks.
 Types used only by callback locals remain private.
-Function imports can carry ordinary arrays in callback signatures but still require package identity for records, even when only the callback mentions the record.
+Ordinary arrays can appear inside imported callback signatures, while records nested in those callbacks still require package identity.
 See the [concrete callback tests](../../../../tests/gc-recovery.mjs) for cross-module calls and nullable results.
 
 The reader follows chains of up to 16 signatures, counting callbacks and continuations together.

@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover direct function imports and native results that carry a described record or its descriptor.
-Check the complete recursion group, including exact references, against an independently compiled provider.
+Recognize the compiler’s descriptor identity test when recovering Wasm.
+Avoid adding redundant blocks and casts at every rebuild and check that nearby branch shapes retain their behavior.
 
 ## Bootstrap details
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
+The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.
 
 [Wasm function imports](.claude/skills/dx/references/wasm-interop.md#host-function-imports) and indirect table calls accept an explicitly structural record or declared array as a direct parameter or result.
 The Wasm layout determines linking and dX still checks its declared type at each call.
@@ -1726,7 +1729,9 @@ Record construction, field and descriptor reads and typed nulls can round-trip.
 A recovered `struct.new_desc` supplies its descriptor after every field and `struct.new_default_desc` also supplies the default fields.
 Whole-module recovery retains passive segments with descriptor allocations and rejects such allocations in declarative segments.
 Recovery checks the type index of `ref.get_desc` even in unreachable code.
-The reader still requires package identity for direct imports and multi-result signatures involving records.
+Direct imports, indirect calls and native result lists can include either side of a descriptor link.
+The reader checks that the entire recursion group and its parents have the required immutable numeric layouts.
+An unrelated sibling or a containing array still needs a separate identity.
 
 A declaration such as `(array/type Values (array/T i32/T))` creates a final array without a parent.
 Recovery emits positional declarations when expanding structural aliases would reorder a recursion group or merge distinct members.
@@ -2686,7 +2691,7 @@ The reader resolves [concrete callback arguments and results](tests/gc-recovery.
 A supported record or final root array in an earlier recursion group keeps its nullability and canonical layout through nested callbacks, ordinary calls and tail calls.
 The reader follows the same dependencies through callback fields and elements of mutable arrays.
 Named aggregate declarations separate inline signature expansions and preserve their individual limits.
-Import boundaries still require package identity for records.
+Records nested inside an imported callback signature still require package identity.
 Selecting an exported typed callback global retains the functions and globals needed by its initializer.
 The reader also retains earlier records used only in the callback signature.
 An immutable global initialized with a typed null or named function can seed a mutable cell with an equivalent function signature.
