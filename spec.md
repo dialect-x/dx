@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private mutable references to records in earlier recursion groups.
-Exercise aliasing in a split Base64 decoder and check every external boundary.
+Generate forwarded callback checks across intermediate results in dX.
+Trace independent success and failure effects through saved bindings and optional values.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers writable references to records from earlier recursion groups in closed modules.
+[Tests](tests/gc-recovery.mjs) replace decoder state through an alias and reject references exposed by other exports.
 
 The [split result models](verify/result-split.dx) predict 6,720 executions of 2,496 programs that return a callback in either arm.
 Their [tests](verify/result-split.test.dx) track independent callback rows, conditional setup and absent option layers.
@@ -3848,6 +3851,7 @@ Writable fields and mutable packed arrays remain excluded from the structural la
 A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a standalone packed or numeric array.
 The earlier record can be a sibling in the same group, as in the tail field of a list link.
 Private records can also have writable i32, i64, f32 and f64 fields, including fields inherited from an open parent.
+A writable reference can hold a record from an earlier recursion group, such as the current phase of a Base64 decoder.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
 Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
 For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.

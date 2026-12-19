@@ -7150,13 +7150,16 @@
   (and (get group castable) (do (set group structural true) true)))
 
 ; A list link can refer to its earlier root in the same group without creating a declaration cycle.
-(fn/private raw-data-slot [(types TypeSection) (before i32/T) (value ValueType)] bool/T
+; A writable reference must point to a record in an earlier group.
+(fn/private raw-data-slot [(types TypeSection) (before i32/T) (value ValueType) (writable bool/T :default false)] bool/T
   (match value
-    ((:or (Numeric _) (Vector)) true)
+    ((Numeric _) true)
+    ((Vector) (! writable))
     ((Reference {heap (TypeIndex index)})
       (and (i32/less-unsigned index before)
         (match (get (array/get (get types types) index) composite)
-          ((:or (Struct _) (Array _)) true)
+          ((Struct _) true)
+          ((Array _) (! writable))
           (_ false))))
     (_ false)))
 
@@ -7234,11 +7237,11 @@
             (match (array/get entries i)
               ({descriptor (None) describes (None) composite (Struct fields)}
                 (list/all fields (lambda [field]
-                  (match field
-                    ({storage (Value (Numeric _))} true)
-                    ({mutable true} false)
-                    ({storage (Value v)} (raw-data-slot types i v))
-                    (_ true)))))
+                  (match (get field storage)
+                    ((Value v)
+                      (let writable (get field mutable)
+                        (raw-data-slot types (if writable first i) v :writable writable)))
+                    (_ (! (get field mutable)))))))
               (_ false)))))))))
 
 ; Match the complete boundary even when recovering a single selected export.

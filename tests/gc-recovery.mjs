@@ -2435,6 +2435,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPrivateChunks(compile, recover, recoverAll)
   checkPrivateTags(compile, recover, recoverAll)
   checkPrivateStores(compile, recover, recoverAll)
+  checkPrivateReferences(compile, recover, recoverAll)
   checkListCasts(compile, recover, recoverAll)
   checkPrivateNumericArrays(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
@@ -3559,6 +3560,57 @@ function checkCompactMarkers(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(both))
     assert.equal(recover(both, 'both'), error)
   }
+}
+
+function checkPrivateReferences(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // The second character of the padding reads a new decoder phase through an alias.
+  const stream = compile(`(import std/base64)
+    (import std/byte-array)
+    (fn probe [(n i32/T)] i32/T
+      (let/* [
+        (d (base64/decoder))
+        (alias d)
+        (first (base64/decode-chunk d "Zg="))]
+        (match first
+          ((Ok prefix)
+            (match (base64/decode-chunk alias (if (< n 0) "!" "="))
+              ((Ok data) (+ (byte-array/length prefix) (byte-array/get data 0)))
+              ((Err e)
+                (match (get e error)
+                  ((InvalidPadding at) (- -1 (i64/low-bits at)))
+                  (_ -8)))))
+          (_ -7))))`)
+  const source = recover(stream, 'probe')
+  assert.match(source, /\(mut field\d+ R\d+\)/)
+  const decoded = compile(source)
+  for (const bytes of [stream, decoded, compile(recoverAll(decoded))]) {
+    const api = load(bytes)
+    assert.equal(api.probe(1), 102)
+    assert.equal(api.probe(-1), -4)
+  }
+
+  // Equal-looking siblings stay distinct after the field is replaced.
+  const module = (extra = '') => assemble(`(module
+    (rec (type $phase (sub (struct (field i32))))
+      (type $a (sub final $phase (struct (field i32))))
+      (type $b (sub final $phase (struct (field i32))))
+      (type (func (param f64 i64))) (type (func (param f64 f64))))
+    (rec (type $cell (struct (field (mut (ref $phase))))) (type (func (param f64 f32))))
+    (func $read (param (ref $cell)) (result (ref $phase)) local.get 0 struct.get $cell 0)
+    (func (export "probe") (result i32)
+      (local (ref $cell))
+      i32.const 1 struct.new $a struct.new $cell local.tee 0 call $read ref.test (ref $b)
+      local.get 0 i32.const 2 struct.new $b struct.set $cell 0
+      local.get 0 call $read ref.test (ref $b) i32.add)
+    ${extra})`)
+  const raw = module()
+  for (const bytes of [raw, compile(recoverAll(raw)), compile(recover(raw, 'probe'))]) {
+    assert.equal(load(bytes).probe(), 1)
+  }
+  const hidden = module('(export "read" (func $read))')
+  assert.ok(WebAssembly.validate(hidden))
+  assert.equal(recover(hidden, 'probe'), 'invalid')
 }
 
 function checkPrivateStores(compile, recover, recoverAll) {
