@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private records with immutable fields that hold numeric Wasm arrays.
-Preserve array mutation within a closed module and reject exports or imports that could expose a reference.
+Distinguish construction of a record or enum payload from invoking a callback carried by an unselected value of `select`.
+Preserve effects from eager argument evaluation and verify the result against executed programs.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers private records with immutable fields that point to numeric arrays.
+[Tests](tests/gc-recovery.mjs) cover writes to the underlying arrays and reject reference imports and exports even when only one function is selected.
 
 The [list callback models](verify/list-callback.dx) predict the host arguments of 527 programs over 740 executions.
 Their [tests](verify/list-callback.test.dx) cover repeated calls, short-circuiting predicates and setup before an empty slice.
@@ -3792,8 +3795,9 @@ A record field may reference a standalone immutable packed array, retaining its 
 Writable fields and mutable packed arrays remain excluded from the structural layout.
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
-A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a packed array with writable storage.
+A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a standalone packed or numeric array.
 The earlier record can be a sibling in the same group, as in the tail field of a list link.
+Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
 The reader checks every import and export even for single-export recovery.
 Only scalar functions and exported linear memory may cross this boundary.
 Fresh nominal records preserve the module's observable casts and traps without promising external linkage for those private types.

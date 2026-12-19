@@ -7186,7 +7186,9 @@
       (vector/all (get reader values) (lambda [value]
         (match value
           ((Allocation {heap (TypeIndex i)} false _)
-            (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false)))
+            (match (array/maybe-get (get types types) i)
+              ((Some {composite (Array {storage (:or (I8) (I16))})}) true)
+              (_ false)))
           (_ false)))))))
 
 (fn/private local-layout-group [(types TypeSection) (group RecGroup)] bool/T
@@ -7199,7 +7201,7 @@
     (and (root-type tail)
       (if (= first last)
         (match (get tail composite)
-          ((Array {storage (:or (I8) (I16))}) true)
+          ((Array {storage (:or (I8) (I16) (Value (Numeric _)))}) true)
           ((Function sig)
             (let valid (lambda [v] (raw-data-slot types first v))
               (and (list/all (get sig parameters) valid) (list/all (get sig results) valid))))

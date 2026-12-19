@@ -2433,6 +2433,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkCompactMarkers(compile, recover, recoverAll)
   checkPrivateCasts(compile, recover, recoverAll)
   checkListCasts(compile, recover, recoverAll)
+  checkPrivateNumericArrays(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
@@ -3704,6 +3705,45 @@ function checkCastParents(compile, recover, recoverAll) {
       assert.equal(api.array(make.items()), 0)
       assert.equal(api.array(null), 1)
     }
+  }
+}
+
+function checkPrivateNumericArrays(compile, recover, recoverAll) {
+  // A bitset has an immutable field pointing at mutable words.
+  const original = compile(`(import std/bitset)
+    (fn count [(n i32/T)] i32/T
+      (match (bitset/create 65)
+        ((Some bits) (do (bitset/insert bits 32) (bitset/insert bits n) (bitset/count bits)))
+        (_ -1)))`)
+  const source = recover(original, 'count')
+  assert.match(source, /\(namespace recovered-layout/)
+  assert.match(source, /\(array\/T i32\/T\)/)
+  const rebuilt = compile(source)
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    for (const n of [-1, 0, 31, 32, 33, 64, 65]) {
+      assert.equal(api.count(n), n >= 0 && n < 65 && n !== 32 ? 2 : 1)
+    }
+  }
+
+  const module = (extra, words = 'array.new_fixed $words 0') => assemble(`(module
+    (type $words (array (mut i32)))
+    (rec (type $root (sub (struct)))
+      (type $node (sub final $root (struct (field (ref $words)))))
+      (type (func (param f64 i64))))
+    ${extra}
+    (func $make (result (ref $root)) ${words} struct.new $node)
+    (func (export "size") (result i32)
+      call $make ref.cast (ref $node) struct.get $node 0 array.len))`)
+  assert.match(recover(module(''), 'size'), /\(namespace recovered-layout/)
+  for (const raw of [
+    module('(import "lib" "words" (func $in (result (ref $words))))', 'call $in'),
+    module('(import "lib" "ignore" (func (param (ref $words))))'),
+    module('(func (export "unused") (result eqref) call $make)'),
+    module('(global (ref $words) array.new_fixed $words 0)'),
+  ]) {
+    assert.ok(WebAssembly.validate(raw))
+    assert.equal(recover(raw, 'size'), 'invalid')
   }
 }
 

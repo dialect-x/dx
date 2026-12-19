@@ -817,16 +817,20 @@ Check all imports and exports before choosing this fallback, even for a single r
 Allow only ordinary function imports with numeric parameters and results.
 The same scalar restriction applies to exported functions.
 Reject tables, element segments, tags, descriptors and continuations.
-Private globals can hold immutable bindings to allocated packed arrays, including pooled strings.
+Private globals can hold only immutable bindings to allocated packed arrays, including pooled strings.
 
 Each record group must end with a single unused function in the compiler's compact marker encoding.
 A retained use of that callback type through an equivalent group also blocks this path.
 Regular functions have singleton types.
-Immutable record fields can hold numbers, vectors and ordinary references to earlier records or standalone packed arrays.
+Immutable record fields can hold numbers and vectors.
+An immutable field can also hold an ordinary reference to an earlier record or a standalone final array.
 An earlier record can belong to the same recursion group.
 For example, the tail of a list link points back to the preceding list root.
 A field cannot refer to its own type or to a later type.
-The arrays themselves can be mutable because the original module controls every access.
+
+Eligible arrays use packed bytes, packed 16-bit units or one of the four scalar numeric types.
+Preserve the array's own mutability because the original module controls every access.
+For example, a bitset can update its i32 words through an immutable field.
 
 The reader puts the canonical records in a `recovered-layout` namespace and gives their private aliases the names used by the function bodies.
 Equivalent groups share declarations, equal-looking siblings stay distinct and parent links retain their direction.
