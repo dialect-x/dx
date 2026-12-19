@@ -212,7 +212,7 @@ exit 7
   assert.equal(failure.status, 1, failure.stderr)
   assert.match(failure.stderr, /compiler failed before its first reply/)
   const requests = readFileSync(starts, 'utf8')
-  const first = /^check-source (".*") effects root\n$/.exec(requests)
+  const first = /^inspect-source (".*")\teffects root\n$/.exec(requests)
   assert.ok(first, requests)
   assert.match(JSON.parse(first[1]), /\(fn root /)
 } finally {

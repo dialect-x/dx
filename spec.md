@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Group the verifier’s inspections of one unsaved source in the compiler’s internal batch session.
-Check the individual replies byte for byte and validate imports again on each new request.
+Recover programs that read a Wasm module’s function type indices.
+Keep malformed lengths and instruction offsets precise while removing callbacks from section lookup.
 
 ## Bootstrap details
+
+The [effect verifier](verify/effect.mjs) sends adjacent queries about the same source together in an [internal batch session](compiler/lookup.dx).
+The compiler checks one snapshot, preserves each individual reply and validates imports again on the next request.
 
 The [effect checker](compiler/function.dx) follows the element type of a declared WasmGC array in a callback row.
 The [declared array model](verify/callback-helper.dx) checks in-place updates, returned arrays of records and packed stores through a subtype.
@@ -1167,7 +1170,9 @@ Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with 
 The compiler starts a fresh session for each model.
 The verifier groups inspections, execution and the bound check for one case before moving to the next.
 Requests supply the entry source in memory and the compiler rechecks imports before reusing a reply.
-Only internal batch sessions accept `module-source JSON` to emit a module from an unsaved entry.
+Only internal batch sessions accept `inspect-source JSON` followed by one or more inspections, each prefixed with a tab.
+The compiler validates the entire list before running `check`, `module`, `effects NAME` and `type LINE COLUMN` queries in order.
+One line holds the individual JSON replies separated by tabs.
 An unbounded module request can share the same checked source as the preceding inspection.
 Only entries named when starting a batch can replace the current entry.
 The [session tests](tests/build-session.mjs) cover a denied switch, a changed import and a return to the original file.

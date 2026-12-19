@@ -84,7 +84,8 @@ The [library tests](../compiler/library.test.dx) also compare dependency reports
 ## Host access through callbacks
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
-When a run must rebuild several dX generators, the selected command needs [batch support for `module-inputs`](../.claude/skills/dx-compiler/references/lookup.md).
+The selected command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
+Rebuilding several generators in one run also requires batch support for `module-inputs`.
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../README.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
 With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
@@ -103,8 +104,9 @@ Parallel workers can print mutation witnesses in a different order.
 Compare complete witnesses by model or use `--jobs 1` to compare the combined logs byte for byte.
 The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private entry path and runs its cases in order.
-Every request supplies the complete entry source in memory.
-The compiler rechecks imported files before reusing a response.
+Each request supplies one complete entry source in memory.
+Adjacent inspections of that source within a case use the same validated imports.
+The compiler rechecks imported files before reusing an answer in a later request.
 Each worker keeps one Wasmtime process and starts a fresh compiler session for each model.
 The compiler accepts entry switches only to the declared model paths and resets its caches at each switch.
 Only this internal batch session accepts a module request with an unsaved entry.
@@ -115,7 +117,7 @@ Progress lines from different models can interleave.
 
 Mutation checks start after the selected models pass.
 The row substitution comparison uses a second standalone command.
-The comparison runs the selected row models through fresh sessions and compares the original reply lines and Wasm modules byte for byte.
+The comparison runs the selected row models through fresh sessions and compares the original type and check replies and Wasm modules byte for byte.
 
 The reporting mutation, stale type argument check and collision checks each use a fresh import-free adapter.
 The verifier queries effects directly on the snapshot containing the unbounded program before checking its bounded counterpart.

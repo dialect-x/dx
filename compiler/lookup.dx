@@ -20,6 +20,7 @@
 (import line-map)
 (import std/array)
 (import std/base64)
+(import std/byte-array)
 (import std/cli)
 (import std/json)
 (import std/result)
@@ -475,7 +476,7 @@
   (mut answers (map/T text/T byte-array/T))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
-(struct/private SessionCache [(input Input) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
+(struct/private SessionCache [(input Input) (same-request bool/T) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
   (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
   (mut sources (map/T text/T CachedFile)) (locate (-> text/T text/T))])
 (struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
@@ -530,6 +531,7 @@
     (changed (match (get cache current)
       ((None) -1)
       ((Some previous) :when (! (same-entry (get previous overlay) overlay)) -1)
+      ((Some previous) :when (get cache same-request) (return (variant _ Ok previous)))
       ((Some previous)
         (match (array/find-index (get previous inputs) (lambda [file] (! (unchanged file))))
           ((Some i) i)
@@ -612,19 +614,43 @@
             (map/put current path item)
             (variant _ Ok (get item text))))))))
 
+(fn/private session-answer [(reply (result/T byte-array/T text/T))] byte-array/T
+  (match reply
+    ((Ok bytes) bytes)
+    ((Err message) (encoded (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))
+
+; Preserve the original bytes of every successful query and diagnostic.
+(fn/private inspected [(cache SessionCache) (request session-request/Inspection)] (result/T byte-array/T text/T)
+  (let/* [
+    (overlay (variant (option/T text/T) Some (get request source)))
+    (parts ((vector/create byte-array/T)))
+    (tab (byte-array/literal 9))]
+    (do
+      (array/for-each (get request queries) (lambda [query]
+        (let/* [
+          (first (= (vector/length parts) 0))
+          ; The first inspection validates every dependency and each later one sees the same snapshot.
+          ; The copy never escapes to the next request.
+          (active (if first cache (with cache {same-request true})))
+          (reply (if (text/= query "module")
+            (build-reply active true :overlay overlay)
+            (query-reply active query overlay)))]
+          (do
+            (if first () (vector/push parts tab))
+            (vector/push parts (session-answer reply))))))
+      (match (byte-array/concat (array/of-vector parts))
+        ((Some bytes) (variant _ Ok bytes))
+        (_ (raise "inspection replies exceed the byte limit"))))))
+
 (fn/private reply [(cache SessionCache) (input text/T) (checker bool/T) (batch bool/T)]
   (result/T byte-array/T text/T)
-  (let/* [
-    (line (if checker (try/result (session-request/try-checker input)) input))
-    (prefix "module-source ")]
+  (let line (if checker (try/result (session-request/try-checker input)) input)
     (match line
       (_ :when (text/starts-with line "check-source ")
         (let request (try/result (session-request/try-parse line))
           (query-reply cache (get request query) (variant _ Some (get request source)))))
-      (_ :when (and batch (text/starts-with line prefix))
-        (let source (try/result (json/read-string (text/slice line (text/code-unit-length prefix) (text/code-unit-length line)))
-          :map-error (lambda [_] "expected a JSON string containing the entry source"))
-          (build-reply cache true :overlay (variant _ Some source))))
+      (_ :when (and batch (text/starts-with line "inspect-source "))
+        (inspected cache (try/result (session-request/try-inspect line))))
       (_ (query-reply cache line (variant _ None))))))
 
 ; A worker can restart after an interrupt, so each text reply carries the same reader.
@@ -765,7 +791,7 @@
 
 ; Keeps validated replies and checked bodies local to one session.
 (fn/private fresh-session [(input Input) (locate (-> text/T text/T))] SessionCache
-  (new SessionCache input (variant _ None) (source/cache) (pipeline/history) (evaluation/cache) ""
+  (new SessionCache input false (variant _ None) (source/cache) (pipeline/history) (evaluation/cache) ""
     (map/create) (map/create) locate))
 
 ; Each switch starts with an empty cache, even when checking and emitting the same file.
@@ -785,9 +811,8 @@
               (do (cli/println "{\"ok\":true}") (variant _ Ok next))))
           ((None)
             (do
-              (match (reply cache line checker batched)
-                ((Ok bytes) (do (cli/write-bytes bytes) (cli/print "\n")))
-                ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))))
+              (cli/write-bytes (session-answer (reply cache line checker batched)))
+              (cli/print "\n")
               (variant _ Ok cache))))))
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))

@@ -196,12 +196,15 @@ Use `--site validate-offset` for a private compound result, `--site spelling-at`
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.
 
 For independent cases with the same directory grants, `--entry a.dx session -- --batch a.dx b.dx` accepts `entry b.dx` as a fresh session.
-An internal batch can send `module-source ` followed by a JSON string to compile a virtual entry at the current path.
+An internal batch can send `inspect-source ` followed by a JSON string for the virtual entry and one or more tab-separated inspections.
+Put a tab before each `module`, `check`, `effects NAME` or `type LINE COLUMN` query.
+Validate all queries before evaluating the first and keep the original reply bytes in order, separated by tabs on one line.
+Revalidate every imported file when processing a later request, even for the same entry text.
 Keep module emission out of public `check-source` and ordinary single-entry sessions.
 Check a missing entry, an overlay followed by a disk build and a changed import before trusting a reused reply.
 Every switch discards the current graph, documents and reply cache, even for the same path.
 Keep entry switching out of public `check --stdio` requests.
-Run `tests/commands.sh build-session effect-model` with a rebuilt command and include a denied entry followed by a valid request on the original file.
+Run `tests/commands.sh command-runner build-session effect-model` with a rebuilt command and include a denied entry followed by a valid request on the original file.
 
 Preserve the directory grant for each path and use `symbol/for-pass` to isolate inferred results and cursor state.
 Compare against fresh sessions with `node tests/check-session.mjs --compiler FILE.wasm --reuse` and run the `libraries` group for workspace and lockfile edits.

@@ -136,3 +136,28 @@
         ((:or "check" "type" "definition" "references" "rename" "patch" "effects" "calls" "bindings")
           (variant _ Ok (new T (get token first) query)))
         (_ (raise "expected a checker query after the entry source"))))))
+
+; Groups inspections of one unsaved entry in an internal batch session.
+(struct Inspection [(source text/T) (queries (array/T text/T))])
+
+(fn/private inspection [(query text/T)] bool/T
+  (match (text/split query " ")
+    ((:array (:or "module" "check")) true)
+    ((:array "effects" name) (and (! (text/= name "")) (! (text/= name "--select"))))
+    ((:array "type" row col) (and (coordinate row 1) (coordinate col 1)))
+    (_ false)))
+
+; Requires a complete source string followed by tab-separated inspections.
+(fn try-inspect [(line text/T)] (result/T Inspection text/T)
+  (let/* [
+    (prefix "inspect-source ")
+    (_ (if (text/starts-with line prefix) () (raise "expected inspect-source followed by a JSON string")))
+    (token (try/result (json/try-read-string-at line (text/code-unit-length prefix))
+      :map-error (lambda [_] "expected a JSON string containing the entry source")))
+    (end (get token second))
+    (length (text/code-unit-length line))
+    (_ (if (and (< end length) (= (text/code-unit-at line end) 9)) () (raise "expected a tab after the entry source")))
+    (queries (text/split (text/slice line (+ end 1) length) "\t"))]
+    (if (array/all queries inspection)
+      (variant _ Ok (new Inspection (get token first) queries))
+      (raise "expected check, module, effects NAME or type ROW COLUMN"))))

@@ -643,14 +643,21 @@ async function withSession(command, file, worker, run) {
   const layout = sourceLayout(file)
   if (worker.session) assert.deepEqual(await worker.session.request('entry ' + layout.file), {ok: true}, file)
   else worker.session = compilerSession(compilerArgs(command, layout, 'session', batch))
-  return run(async (line, evidence) => {
-    const reply = await worker.session.request(line, evidence && (raw => evidence.replies.push(raw)))
+  return run(async ({program, queries}) => {
+    const line = 'inspect-source ' + JSON.stringify(program) + '\t' + queries.map(query => query.line).join('\t')
+    const replies = (await worker.session.exchange(line)).split('\t')
     if (worker.firstReply) {
       worker.firstReply()
       worker.firstReply = null
     }
-    if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
-    return reply
+    if (replies.length !== queries.length) throw new Error('Expected one reply per inspection for ' + file + '\n' + replies[0])
+    for (const [i, raw] of replies.entries()) {
+      const query = queries[i]
+      query.evidence?.replies.push(raw)
+      const reply = JSON.parse(raw)
+      if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
+      query.reply = reply
+    }
   })
 }
 
@@ -725,26 +732,50 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
       if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
       const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
-      // Keep related requests together so the session can reuse its last checked source.
-      let current
+      // Send one revision for adjacent inspections and compare each original reply in order.
+      const groups = [], predictions = []
+      let current, root, module, check
       function select(program) {
         assert.equal(typeof program, 'string')
-        current = checker ? checker.snapshot({...fixtures, [layout.file]: program}) : JSON.stringify(program)
-      }
-      function typeAt(position, evidence) {
-        if (!checker) return request('type ' + position, evidence)
-        const [line, column] = position.split(' ').map(Number)
-        return current.typeAt(layout.file, line, column)
-      }
-      function effectsFor(name) {
-        return checker ? current.effects(layout.file, name) : request('effects ' + name)
+        if (checker) current = checker.snapshot({...fixtures, [layout.file]: program})
+        else if (current?.program !== program) current = {program, queries: []}
       }
       function request(line, evidence) {
-        return send(line === 'module' ? 'module-source ' + current : 'check-source ' + current + ' ' + line, evidence)
+        const query = {line, evidence}
+        if (!current.queries.length) groups.push(current)
+        current.queries.push(query)
+        return query
+      }
+      function typeAt(position, type, evidence) {
+        const query = checker ? {reply: current.typeAt(layout.file, ...position.split(' ', 2).map(Number))} : request('type ' + position, evidence)
+        predictions.push([query, {ok: true, type}])
+      }
+      function effectsFor(name) {
+        return checker ? {reply: current.effects(layout.file, name)} : request('effects ' + name)
       }
       if ((path !== undefined || report !== null) && mutation !== 'bound') {
         select(unbounded ?? text.replace(' :effects []', ''))
-        const answer = await effectsFor('root')
+        root = effectsFor('root')
+        if (helperType) typeAt('3 5', helperType)
+        if (reports) {
+          for (const [name, effects] of Object.entries(reports)) predictions.push([effectsFor(name), {ok: true, effects}])
+        }
+      }
+      if (queries && !mutation) {
+        select(replay)
+        for (const [position, type] of queries) typeAt(position, type, evidence)
+      }
+      if (runtime) {
+        select(replay ?? text.replace(' :effects []', ''))
+        module = request('module')
+      }
+      if (!checker) {
+        select(text)
+        check = request('check', evidence)
+        for (const group of groups) await send(group)
+      }
+      if (root) {
+        const answer = root.reply
         const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
         const effects = path
           ? `(effects\n  (${finding} (path ${path.map(name => JSON.stringify(name)).join(' ')})))`
@@ -755,28 +786,11 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           return
         }
         assert.deepEqual(answer, {ok: true, effects: report ?? effects}, text)
-        if (helperType) {
-          assert.deepEqual(await typeAt('3 5'), {ok: true, type: helperType}, text)
-        }
-        if (reports) {
-          for (const [name, report] of Object.entries(reports)) {
-            assert.deepEqual(await effectsFor(name), {ok: true, effects: report}, text)
-          }
-        }
       }
-      if (queries && !mutation) {
-        select(replay)
-        for (const [position, answer] of queries) {
-          assert.deepEqual(await typeAt(position, evidence), {ok: true, type: answer}, text)
-        }
-      }
-      if (runtime) {
-        select(replay ?? text.replace(' :effects []', ''))
-        executeProgram(await request('module'), sample, runtime)
-      }
+      for (const [query, prediction] of predictions) assert.deepEqual(query.reply, prediction, text)
+      if (runtime) executeProgram(module.reply, sample, runtime)
       const files = checker && {...fixtures, [layout.file]: text}
-      if (!checker) select(text)
-      const {ok, diagnostic: message} = checker ? checker.check(files, layout.file) : await request('check', evidence)
+      const {ok, diagnostic: message} = checker ? checker.check(files, layout.file) : check.reply
       const diagnostic = checker && message ? sourceDiagnostic(message, layout) : message
       if (ok) {
         if (mutation === 'bound' && expected) {

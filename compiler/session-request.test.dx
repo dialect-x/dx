@@ -89,7 +89,7 @@
         (lambda [line] (match (session-request/batch-entry files line) ((None) true) (_ false)))))))
 
 (test "public checker requests exclude module, command and evaluation operations"
-  (array/all (array/literal _ "" "entry main.dx" "build" "module" "module-source \"x\"" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
+  (array/all (array/literal _ "" "entry main.dx" "build" "module" "inspect-source \"x\"\tmodule" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
     (lambda [line]
       (match (session-request/try-checker line)
         ((Err message) (text/starts-with message "expected check, check-source JSON"))
@@ -132,8 +132,31 @@
   (array/all (array/literal text/T
     "other-source \"test\"" "check-source null" "check-source \"unfinished"
     "check-source \"\"type 1 1" "check-source \"\" build" "check-source \"\" module"
-    "check-source \"\" module-source \"\"" "check-source \"\" eval 1" "check-source \"\" check-source \"\"")
+    "check-source \"\" inspect-source \"\"\tmodule" "check-source \"\" eval 1" "check-source \"\" check-source \"\"")
     (lambda [line]
       (match (session-request/try-parse line)
         ((Err _) true)
         (_ false)))))
+
+(test "batch inspections keep escaped tabs inside the source and preserve operation order"
+  (match (session-request/try-inspect "inspect-source \"hello\\tthere\\n\"\teffects root\ttype 4 5\tmodule\tcheck")
+    ((Ok {source "hello\tthere\n" queries (:array "effects root" "type 4 5" "module" "check")}) true)
+    (_ false)))
+
+(test "malformed inspection lists reject the entire input before any query runs"
+  (array/all (array/literal text/T
+    "inspect-source"
+    "inspect-source x\tcheck"
+    "inspect-source \"\""
+    "inspect-source \"\" check"
+    "inspect-source \"\"\t"
+    "inspect-source \"\"\tcheck\t"
+    "inspect-source \"\"\tcheck\t\tmodule"
+    "inspect-source \"\"\tentry other.dx"
+    "inspect-source \"\"\tbuild"
+    "inspect-source \"\"\tinspect-source \"\""
+    "inspect-source \"\"\teffects --select"
+    "inspect-source \"\"\ttype 0 3"
+    "inspect-source \"\"\ttype 3 -1"
+    "inspect-source \"\"\tcheck\tbindings")
+    (lambda [line] (match (session-request/try-inspect line) ((Err _) true) (_ false)))))
