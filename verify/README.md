@@ -1240,6 +1240,10 @@ Run `node verify/effect.mjs --model producers --mutate` for 144 pairs returning 
 Use both branches, named targets and captured aliases with or without an early return.
 Run `node verify/effect.mjs --model nativeProducers --mutate` for 144 matching pairs returning direct or aliased native references.
 Every construction calls `tick` once and only an invoked callback contributes another call.
+Check the constructor event before comparing later imports with the callback bound.
+A producer returning a callback outside its bound still fails to type-check if the caller discards the callback.
+That execution cannot witness an invocation.
+Each replay checks this distinction before the same event rule is used for mutation witnesses.
 Replay rejected programs with the annotations removed and check both input values.
 Removing just the result proof must let a forbidden invocation execute.
 

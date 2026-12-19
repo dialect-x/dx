@@ -55,9 +55,10 @@ function* producerCases(native) {
         const expected = denied.length > 0
         const runs = [right, left].map((name, input) => ({
           input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
+          forbidden: used && denied.includes(name),
           result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0,
         }))
-        const example = {text, expected, bound, denied, runs, input: Number(denied.includes(left)),
+        const example = {text, expected, bound, denied, runs, setup: 'tick', input: Number(denied.includes(left)),
           replay: expected ? text.replace(clause, '').replace(' :effects [tick]', '') : text}
         yield example
         const arrow = native ? 'FnRef' : '->'
@@ -194,9 +195,10 @@ function* optionalProducers() {
         const runs = [0, 1].map(input => {
           const used = mode !== 'discard' && Boolean(input) === present
           return {input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
+            forbidden: used && expected,
             result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}
         })
-        const example = {text, expected, bound, denied: expected ? [name] : [], runs, input: Number(present),
+        const example = {text, expected, bound, denied: expected ? [name] : [], runs, setup: 'tick', input: Number(present),
           replay: expected ? text.replaceAll(clause, '').replace(' :effects [tick]', '') : text}
         yield example
         const alias = `(type/alias (Hook A) (${native ? 'FnRef' : '->'} A${clause}))`
@@ -3588,8 +3590,22 @@ async function withSession(command, file, worker, run) {
   }
 }
 
+// A producer can call the same import while constructing and invoking its result.
+// The callback's permission list applies after construction.
+function deniedCall({setup, denied = ['read'], text}) {
+  return name => {
+    if (setup !== undefined) {
+      assert.equal(name, setup, text)
+      setup = undefined
+      return false
+    }
+    return denied.includes(name)
+  }
+}
+
 // Execute unbounded programs so rejected cases also have a runtime oracle.
-function executeProgram(reply, {text, sameAsPrevious, calls, result, runs = [{calls, result}]}, runtime) {
+function executeProgram(reply, sample, runtime) {
+  const {text, sameAsPrevious, calls, result, runs = [{calls, result}]} = sample
   assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
   let reads = 0, ticks = 0
   const bytes = Buffer.from(reply.wasm, 'base64')
@@ -3597,8 +3613,9 @@ function executeProgram(reply, {text, sameAsPrevious, calls, result, runs = [{ca
   runtime.previous = bytes
   runtime.evidence?.modules.push(bytes)
   const module = new WebAssembly.Module(bytes)
-  let inputs, steps
+  let inputs, steps, events
   const instance = new WebAssembly.Instance(module, {env: {read(value, item) {
+    events?.push('read')
     reads++
     if (steps) {
       steps.push([value, item])
@@ -3607,12 +3624,14 @@ function executeProgram(reply, {text, sameAsPrevious, calls, result, runs = [{ca
     inputs?.push(value)
     return 7
   }, tick() {
+    events?.push('tick')
     ticks++
     return 11
   }}})
   assert.ok(runs.length > 0, text)
   for (const run of runs) {
     reads = ticks = 0
+    events = sample.setup === undefined && run.forbidden === undefined ? undefined : []
     inputs = run.readInputs ? [] : undefined
     steps = run.steps ? [] : undefined
     const value = run.execute ? run.execute(instance.exports) : instance.exports.root(run.input)
@@ -3621,6 +3640,7 @@ function executeProgram(reply, {text, sameAsPrevious, calls, result, runs = [{ca
     if (inputs) assert.deepEqual(inputs, run.readInputs, text)
     if (steps) assert.deepEqual(steps, run.steps, text)
     assert.equal(ticks, run.ticks ?? 0, text)
+    if (events) assert.equal(events.some(deniedCall(sample)), run.forbidden, text)
     runtime.executions++
   }
   runtime.modules++
@@ -3691,10 +3711,11 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           assert.equal(error, undefined, text + '\n' + error)
           // Stop at the first disallowed host call, even if the program would recurse forever.
           const reached = new Error('Reached a disallowed import')
+          const violates = deniedCall(sample)
           const module = new WebAssembly.Module(bytes)
           const env = Object.fromEntries(WebAssembly.Module.imports(module).map(({name}) =>
             [name, () => {
-              if (forbidden.includes(name)) throw reached
+              if (violates(name)) throw reached
               return 0
             }]))
           const instance = new WebAssembly.Instance(module, {env})

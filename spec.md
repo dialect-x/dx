@@ -34,6 +34,9 @@ Keep a fresh instance per case, ordered reports, serial host calls and the exist
 
 ## Bootstrap details
 
+The [effect verifier](verify/effect.mjs) checks a producer’s setup call separately from the callback it returns.
+The [replays](verify/README.md#host-access-through-callbacks) check the distinction even when both calls use the same import.
+
 The [record generator](verify/record-call.dx) reads the selected collision and alternative fixtures through a shared [text buffer](verify/writer.dx).
 Its [tests](verify/record-call.test.dx) distinguish a partial callback from a known local callback even when neither concrete input reads from the host.
 
