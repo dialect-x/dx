@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recognize an explicit exact type on a freshly allocated record or array without emitting a redundant cast.
-Keep ordinary stored values distinct and check large arrays and recovered modules against independent consumers.
+Support immutable globals holding exact record and array references.
+Check their initializers and linking against independent Wasm consumers and preserve exactness through recovery.
 
 ## Bootstrap details
+
+The checker preserves [exact types on fresh allocations](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) without a runtime cast.
+The [Wasm reader](std/wasm.dx) reconstructs the annotation from matching function and control results or a direct assignment to an exact local.
 
 The [effect checker](compiler/effect.dx) follows callbacks from immutable array reads into handlers.
 The [verification models](verify/README.md#host-access-through-callbacks) exercise mutable replacements and earlier throws while evaluating the array or index.
@@ -6953,7 +6956,9 @@ A nullable exact target also accepts null.
 A successful exact cast returns `(:wasm/exact T)` for a [record or array](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) or [native function](.claude/skills/dx/references/wasm-interop.md#exact-function-references) of type `T` and retains any enclosing `Nullable`.
 An exact type can occur in parameters, results, local bindings, casts and checked patterns.
 It widens to its ordinary type.
-A value of the ordinary type requires a dynamic check before it can fill an exact slot.
+An explicit `as` or binding annotation can give a fresh record or array its exact type when the declared heap matches the allocation.
+A function result annotation alone leaves a constructor ordinary.
+A stored value of the ordinary type requires a dynamic check before it can fill an exact slot.
 Executing an exact check requires Wasm custom descriptors.
 Nominal casts require runtime identity for the concrete target, including the components of array and function types.
 The entry namespace’s own unmarked nominal records and enums cannot serve as cast targets.

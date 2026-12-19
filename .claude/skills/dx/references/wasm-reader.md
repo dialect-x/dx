@@ -1341,6 +1341,9 @@ Successful exact casts, parameters, results and locals keep `(:wasm/exact T)` fo
 The reader resolves duplicate layouts to the same canonical slot and preserves nullability and recursion group position.
 The reader also preserves exact slots inside supported callback signatures and native result vectors.
 An exact child reference can widen to its ordinary parent but cannot stand in for an exact parent.
+The reader annotates a direct `struct.new`, `struct.new_default` or array construction with `as` when the function result, current control result or immediately assigned local calls for the same exact heap.
+The allocation supplies the exact type without an extra cast.
+Storing it in an ordinary local discards that information.
 Function constants and global reads expose the ordinary dX reference type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or `global.get`.
 Exact continuation references in signatures, exact field and table types, descriptor clauses and casts that lack a representable runtime identity remain unsupported.

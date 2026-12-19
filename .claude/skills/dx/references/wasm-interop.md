@@ -702,6 +702,9 @@ Exact references can occur in parameters, results, locals and nested signatures.
 (struct Child [(n i32/T)] :wasm/parent Row :wasm/structural)
 (type/alias Strict (:wasm/exact Row))
 
+(fn make [(n i32/T)] Strict
+  (as Strict (new Row n)))
+
 (fn take [(x any/T)] Strict
   (ref/cast Strict x))
 
@@ -723,6 +726,13 @@ Use `as` to widen a child to a declared parent.
 Once widened, an ordinary reference needs a fresh check to supply an exact slot.
 A different sibling in a recursion group cannot supply that slot.
 The GC bottom type `none/T` fits an exact record or array slot and `nofunc/T` fits an exact native function slot.
+
+A direct allocation can supply its own exact type without a runtime cast.
+Write an explicit `as` as in `make` above or annotate the binding as in `(let (r Strict) (new Row 1) r)`.
+This works for `new`, record copies with `with` and array constructors including literals, repeats and segment loads.
+The allocation must create the declared heap itself.
+An ordinary binding, call result or global read still needs a check.
+A function result annotation alone leaves ordinary constructors unchanged.
 
 An exact array qualifies the array itself.
 For example, `(:wasm/exact (array/T Row))` still stores ordinary rows and `(array/T Strict)` stores only exact rows.

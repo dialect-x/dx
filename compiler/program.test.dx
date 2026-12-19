@@ -3795,6 +3795,31 @@
       (! (accept "(type/alias Bad (:wasm/exact arrayref))"))
       (! (accept "(enum E (A)) (type/alias Bad (:wasm/exact E))")))))
 
+(test "exact allocations require a direct constructor for the same heap"
+  (let/* [
+    (pre (text/format
+      "(struct Row [(n i32/T)] :wasm/open) "
+      "(struct Child [(n i32/T)] :wasm/parent Row) "
+      "(type/alias Strict (:wasm/exact Row)) "
+      "(type/alias Buffer (:wasm/exact (array/T i32/T))) "
+      "(passive-data bytes [1 2 3 4]) "))
+    (accept (lambda [body] (result/is-ok (check (text/format pre body) ""))))]
+    (and
+      (accept "(fn make [] Strict (as Strict (new Row 1)))")
+      (accept "(fn make [(x Row)] Strict (let (y Strict) (with x {n 2}) y))")
+      (accept "(fn make [] Buffer (as Buffer (array/literal _)))")
+      (accept "(fn make [] Buffer (as (:wasm/exact (array/T _)) (array/repeat 7 2)))")
+      (accept "(fn make [] (Nullable Buffer) (as (Nullable Buffer) (array/from-data _ bytes 0 1)))")
+      (! (accept "(fn make [] Strict (new Row 1))"))
+      (! (accept "(fn make [] Strict (as Strict (new Child 1)))"))
+      (! (accept "(fn make [] Strict (as Strict (as Row (new Child 1))))"))
+      (! (accept "(fn make [] Strict (let x (new Row 1) (as Strict x)))"))
+      (! (accept "(fn f [] Row (new Row 1)) (fn make [] Strict (as Strict (f)))"))
+      (! (accept "(fn make [] Strict (let as (lambda [] (new Row 1)) (as Strict (apply as))))"))
+      (! (accept "(type/alias Alias Strict) (fn make [] Alias (as Alias (as Row (as Strict (new Row 1)))))"))
+      (! (accept "(fn make [] Buffer (as Buffer (immutable-array/literal i32/T 1)))"))
+      (! (accept "(fn make [(x (array/T i32/T))] Buffer (as Buffer x))")))))
+
 (test "an exact callback pattern leaves room for a subtype but the ordinary pattern includes both"
   (let/* [
     (probe (lambda [(first text/T) (second text/T)] (check (text/format

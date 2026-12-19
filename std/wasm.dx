@@ -2737,13 +2737,16 @@
   (if (set/contains (get (get ctx branches) nested-writes) index)
     (get ctx cells) (variant option/T None)))
 
+(fn/private local-type [(ctx Reconstructor) (index i32/T)] (result/T SlotType ExpressionError)
+  (let params (get ctx parameters)
+    (if (i32/less-unsigned index (get params count)) (variant _ Ok (parameter-type params index))
+      (local-group-type ctx (get ctx locals) (- index (get params count)) index))))
+
 (fn/private local-value [(ctx Reconstructor) (index i32/T)] (result/T (pair/T SlotType Expression) ExpressionError)
   (let/* [
     (params (get ctx parameters))
-    (parameter (i32/less-unsigned index (get params count)))
-    (ty (if parameter (parameter-type params index)
-      (try/result (local-group-type ctx (get ctx locals) (- index (get params count)) index))))
-    (initial (if parameter (parameter-reference params index)
+    (ty (try/result (local-type ctx index)))
+    (initial (if (i32/less-unsigned index (get params count)) (parameter-reference params index)
       (local-default ty)))
     (value (match (map/get (get ctx values) index)
       ((Some saved) saved)
@@ -7124,6 +7127,34 @@
     (_ (let bindings (try/result (result/of-option (get ctx bindings) fail))
       (variant _ Ok (accepts-transfer bindings target source))))))
 
+(fn/private exact-aggregate [(slot SlotType) (index i32/T)] bool/T
+  (match slot ((Gc {heap (Exact i)} _) (= index i)) (_ false)))
+
+(fn/private exact-result [(results ResultLayout) (index i32/T)] bool/T
+  (match (get results slots)
+    ((Some slots) (array/any slots (lambda [slot] (exact-aggregate slot index))))
+    (_ (or (exact-aggregate (get results first) index) (exact-aggregate (get results last) index)))))
+
+; An allocation has a known dynamic type.
+; A control result can become a local assignment after recompilation.
+(fn/private allocation [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
+  (layout AggregateLayout) (value Expression)] Expression
+  (let/* [
+    (index (get layout index))
+    (exact (or (exact-result (get ctx result) index)
+      (match (get ctx resume)
+        ((:or (Body join) (Then join _) (Else join) (Try join _)) (exact-result (get join results) index))
+        ((Function) false))
+      (match rest
+        ((Link (:or (LocalSet i) (LocalTee i)) _)
+          (match (local-type ctx i) ((Ok slot) (exact-aggregate slot index)) (_ false)))
+        (_ false))))
+    (ref (if exact (new RefType false (variant _ Exact index)) (aggregate-ref layout false)))
+    (expr (if exact
+      (variant Expression Unary (variant Operator Numeric (text/format "(as (:wasm/exact " (get layout label) ") ")) value)
+      value))]
+    (variant _ Reference (variant _ Dynamic ref (capture ctx position expr)))))
+
 (fn/private reconstruct-array [(op Instruction) (index i32/T) (name text/T)
   (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
   (result/T text/T ExpressionError)
@@ -7213,12 +7244,13 @@
       ((ArrayFill _) (text/format prefix "fill"))
       ((ArrayCopy _ _) (text/format prefix "copy"))
       (_ (trap))))
-    (value (capture ctx position (variant Expression Bulk head args)))]
-    (reconstruct rest ctx (+ position 1)
-      (match op
-        ((:or (ArraySet _) (ArrayFill _) (ArrayCopy _ _) (ArrayInitData _ _) (ArrayInitElem _ _)) remaining)
-        ((:or (ArrayGet _) (ArrayGetS _) (ArrayGetU _)) (list/prepend (slot-value element value) remaining))
-        (_ (list/prepend (slot-value receiver value) remaining))))))
+    (expr (variant Expression Bulk head args))
+    (next (match op
+      ((:or (ArraySet _) (ArrayFill _) (ArrayCopy _ _) (ArrayInitData _ _) (ArrayInitElem _ _))
+        (do (capture ctx position expr) remaining))
+      ((:or (ArrayGet _) (ArrayGetS _) (ArrayGetU _)) (list/prepend (slot-value element (capture ctx position expr)) remaining))
+      (_ (list/prepend (allocation ctx position rest layout expr) remaining))))]
+    (reconstruct rest ctx (+ position 1) next)))
 
 (fn/private reconstruct [(ops (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
   (result/T text/T ExpressionError)
@@ -7918,9 +7950,8 @@
             ([remaining args] (if default
               (pair/make stack (try/result (record-defaults layout count (list/empty) position)))
               (try/result (take-arguments ctx position stack count (variant option/T Some layout) (list/empty)))))
-            (value (capture ctx position (variant Expression Construct (get record label) args)))
-            (ty (aggregate-slot record false))]
-            (reconstruct rest ctx (+ position 1) (list/prepend (slot-value ty value) remaining))))
+            (value (allocation ctx position rest record (variant Expression Construct (get record label) args)))]
+            (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))
         ((:or (StructGet index field) (StructGetS index field) (StructGetU index field) (StructSet index field))
           (let/* [
             (store (match op ((StructSet _ _) true) (_ false)))

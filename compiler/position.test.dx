@@ -1300,6 +1300,17 @@
       (at code 4 20 "(:wasm/exact Row)" false)
       (at code 4 28 "Row" false))))
 
+(test "a fresh allocation reports the explicit exact type and a plain binding stays ordinary"
+  (let code (text/format
+    "(struct Row [(n i32/T)] :wasm/open)\n"
+    "(fn read [] i32/T\n"
+    "  (let x (as (:wasm/exact Row) (new Row 1))\n"
+    "    (let y (new Row 2) (+ (get x n) (get y n)))))")
+    (and (at code 3 8 "(:wasm/exact Row)" false)
+      (at code 4 10 "Row" false)
+      (at code 4 32 "(:wasm/exact Row)" false)
+      (at code 4 42 "Row" false))))
+
 (test "constrained aliases retain the original signature and navigate each link"
   (let/* [
     (code (text/format

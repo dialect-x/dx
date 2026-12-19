@@ -200,6 +200,11 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
     (func (export "is-open") (param anyref) (result i32) local.get 0 ref.test (ref (exact $open)))
     (func (export "ordinary") (param anyref) (result i32) local.get 0 ref.test (ref $base))
     (func (export "strict") (param anyref) (result i32) local.get 0 ref.test (ref (exact $base)))
+    (func (export "fresh-left") (result (ref (exact $left))) struct.new $left)
+    (func (export "fresh-packed") (result (ref (exact $packed))) array.new_fixed $packed 0)
+    (func (export "fresh-length") (result i32)
+      (block (result (ref (exact $bytes))) i32.const 42 array.new_fixed $bytes 1)
+      array.len)
     (func (export "known") (result i32) struct.new $left ref.test (ref (exact $base)))
     (func (export "take") (param anyref) (result anyref) local.get 0 ref.cast (ref null (exact $left)))
     (func (export "left-only") (param anyref) (result (ref (exact $left))) local.get 0 ref.cast (ref (exact $left)))
@@ -234,6 +239,8 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
       i32.const 41 local.get 0 ref.cast (ref (exact $step)) call_ref $step))`)
   const all = recoverAll(original)
   assert.match(all, /\(ref\/test :wasm\/exact /)
+  assert.match(all, /\(as \(:wasm\/exact \S+\) \(new /)
+  assert.match(all, /\(as \(:wasm\/exact \S+\) \(array\/type\/literal /)
   assert.match(all, /\(ref\/cast :wasm\/exact \(Nullable /)
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'take'))]
@@ -250,6 +257,8 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   assert.equal(recover(field, 'bad'), 'signature')
   for (const body of [
     '(type $r (struct)) (func (export "bad") (param (ref $r)) (result (ref (exact $r))) local.get 0)',
+    '(rec (type $a (struct)) (type $b (struct))) (func (export "bad") (result (ref (exact $b))) struct.new $a)',
+    '(type $a (array i8)) (func (export "bad") (result (ref (exact $a))) (local (ref $a)) array.new_fixed $a 0 local.set 0 local.get 0)',
     '(type $a (array i8)) (func (export "bad") (param (ref null (exact $a))) (result (ref (exact $a))) local.get 0)',
     '(rec (type $a (struct)) (type $b (struct))) (func (export "bad") (param (ref (exact $a))) (result (ref (exact $b))) local.get 0)',
     '(func (export "bad") (param (ref $step)) (result (ref (exact $step))) local.get 0)',
@@ -415,6 +424,11 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(api.take(left), left)
       assert.throws(() => api.take(right), WebAssembly.RuntimeError)
       if (index === targets.length - 1) continue
+      const fresh = api['fresh-left'](), bytes = api['fresh-packed']()
+      assert.equal(sample['left-only'](fresh), fresh)
+      assert.equal(sample['packed-only'](bytes), bytes)
+      assert.notEqual(api['fresh-packed'](), bytes)
+      assert.equal(api['fresh-length'](), 1)
       assert.equal(api['left-only'](left), left)
       assert.throws(() => api['left-only'](right), WebAssembly.RuntimeError)
       assert.equal(api.widen(left), left)

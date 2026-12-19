@@ -98,6 +98,26 @@
         ((Err (Expression (UnsupportedSignature))) true)
         (_ false)))))
 
+(test "an array constructor supplies an exact result until an ordinary local widens it"
+  (let/* [
+    (direct (byte-array/literal 0 97 115 109 1 0 0 0
+      1 10 2 94 120 0 96 0 1 100 98 0
+      3 2 1 1
+      7 8 1 4 109 97 107 101 0 0
+      10 8 1 6 0 251 8 0 0 11))
+    (stored (byte-array/literal 0 97 115 109 1 0 0 0
+      1 10 2 94 120 0 96 0 1 100 98 0
+      3 2 1 1
+      7 8 1 4 109 97 107 101 0 0
+      10 15 1 13 1 1 100 0 251 8 0 0 33 0 32 0 11))]
+    (and
+      (match (wasm/declaration direct "make")
+        ((Ok source) (text/contains source "(as (:wasm/exact R0000000000) (immutable-byte-array/literal))"))
+        (_ false))
+      (match (wasm/declaration stored "make")
+        ((Err (Expression (UnsupportedOperandType 3))) true)
+        (_ false)))))
+
 (fn/private saved-callback [(kind i32/T)] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 6 1 96 1 127 1 127

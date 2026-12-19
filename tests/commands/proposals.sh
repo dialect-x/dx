@@ -205,6 +205,9 @@ cat > exact-target.dx <<'DX'
 (fn run [(f (:wasm/exact Step))] i32/T (apply f 41))
 (struct Row [(n i32/T)] :wasm/structural)
 (fn row [(x any/T)] (:wasm/exact Row) (ref/cast :wasm/exact Row x))
+(fn make [] (:wasm/exact Row) (as (:wasm/exact Row) (new Row 42)))
+(fn bytes [] (:wasm/exact immutable-byte-array/T)
+  (as (:wasm/exact immutable-byte-array/T) (immutable-byte-array/literal 1 2)))
 (fn read [(x (:wasm/exact immutable-byte-array/T))] i32/T (byte-array/get x 0))
 (fn suffix [(x (:wasm/exact byte-array/T))] byte-array/T
   (match x ((:bytes 1 :rest tail) tail) (_ x)))
@@ -219,6 +222,8 @@ grep -Fq 'ref.test (ref (exact ' exact-target.wat
 grep -Fq 'ref.cast (ref null (exact ' exact-target.wat
 grep -Fq '(param (ref (exact ' exact-target.wat
 grep -Fq '(result (ref (exact ' exact-target.wat
+# Only the three casts in the source need a dynamic check.
+test "$(grep -Fc 'ref.cast (ref ' exact-target.wat)" -eq 3
 
 # Wasmtime can stop at the exact heap prefix before reaching the result type mismatch.
 wasm-tools parse - -o invalid-target.wasm <<'WAT'

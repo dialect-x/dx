@@ -691,7 +691,7 @@
     ((Group 40 (:array {value (Symbol (:as (:or "array/literal" "immutable-array/literal") op))} {value (Symbol "_")}))
       (let/* [
         (pattern (get plan type))
-        (base (signature/underlying pattern))
+        (base (signature/underlying (allocation-hint pattern)))
         (target (match base
           ({head (Variable _ _)} base)
           ({head (Builtin) name "array/T" args (:array item)} :when (text/= op "array/literal") item)
@@ -773,6 +773,24 @@
       ((Some hole) (with problem {token hole message (missing-annotation binder)}))
       (_ problem)))))
 
+; A constructor fixes its dynamic heap even when the declaration is open.
+; Keep the proof local to the allocation and its explicit annotation.
+(fn/private allocation-type [(pattern signature/Type) (value Expr)] Expr
+  (match (get value op)
+    ((:or (New _) (With _ _) (ArraySegment _ true _)
+      (Primitive (:or "array/literal" "array/repeat" "array/new-default" "packed-array/literal" "packed-array/repeat") _))
+      (match (reference/heap pattern)
+        ({head (Builtin) name ":wasm/exact"} :when (signature/exact-target (get value type))
+          (with value {type (signature/exact-reference (get value type))}))
+        (_ value)))
+    (_ value)))
+
+; A type hole inside an allocation describes the elements of the ordinary array.
+(fn/private allocation-hint [(type signature/Type)] signature/Type
+  (match (reference/heap type)
+    ({head (Builtin) name ":wasm/exact" args (:array inner)} inner)
+    (_ type)))
+
 ; Widen a child only at an explicit annotation and keep the original type on the operand.
 (fn/private checked-ascription [(scope Scope) (pattern signature/Type) (value Expr) (label text/T)]
   (result/T Expr signature/Error)
@@ -788,6 +806,7 @@
     ((Link {plan plan binder binder} rest)
       (let/* [
         (pattern (get plan type))
+        (value (allocation-type pattern value))
         (label (match binder ((Some token) (initializer-label token)) (_ "ascription")))]
         (if (= (array/length (get plan variables)) 0)
           (finish-annotations scope (try/result (checked-ascription scope pattern value label)) rest)
@@ -3739,9 +3758,9 @@
     (pattern (get plan type))
     (state (inference/of-binders (get plan variables)))
     (outer (if (= (array/length (get plan variables)) 0) (variant option/T None)
-      (try/result (array-type/element-hint (get scope source) (array/get items 0) expected description))))
+      (try/result (array-type/element-hint (get scope source) (array/get items 0) (option/map expected allocation-hint) description))))
     (item-guide (match guide
-      ((Some ctor) (match (array-type/element (get ctor type) :read true)
+      ((Some ctor) (match (array-type/element (allocation-hint (get ctor type)) :read true)
         ((Some item) (inference/partial (inference/of-binders (get ctor variables)) item))
         (_ (variant _ None))))
       (_ (variant _ None))))
@@ -3805,7 +3824,7 @@
   (let/* [
     (written (operation-label items))
     (_ (try/result (check-count scope items 1 written 2)))
-    (hint (match expected ((Some type) (array-type/element type :read true)) ((None) (variant _ None))))
+    (hint (match expected ((Some type) (array-type/element (allocation-hint type) :read true)) ((None) (variant _ None))))
     (value (as-result (try/result (infer scope (array/get items 1) hint))))
     (int (builtin scope form "i32/T"))
     (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
