@@ -437,6 +437,17 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
       local.get 0 local.get 1 ref.cast_desc_eq (ref null $duplicate))
     (func (export "check") (param (ref $row) (ref null $info)) (result i32)
       local.get 0 local.get 1 ref.cast_desc_eq (ref $row) drop i32.const 42)
+    (func (export "branch") (param anyref (ref null (exact $info))) (result i32)
+      block (result i32 (ref (exact $row)))
+        i32.const 9 local.get 0 local.get 1
+        (@metadata.code.branch_hint "\\01") br_on_cast_desc_eq 0 anyref (ref (exact $row))
+        drop i32.const 1 i32.add return
+      end struct.get $row 0 i32.add)
+    (func (export "miss") (param anyref (ref null $alias)) (result i32)
+      block (result (ref any))
+        local.get 0 local.get 1 br_on_cast_desc_eq_fail 0 anyref (ref null $duplicate)
+        ref.is_null return
+      end drop i32.const 2)
     (func (export "absent-tag") (result (ref null $row))
       ref.null none ref.null none ref.cast_desc_eq (ref null $row))
     (func (export "info") (param (ref (exact $row))) (result (ref (exact $info))) local.get 0 ref.get_desc $row)
@@ -448,8 +459,10 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
   const all = recoverAll(original)
   // Only the duplicate pair shares names and the selected accessor needs the whole pair.
   assert.equal(all.match(/:wasm\/descriptor \S+ :wasm\/structural/g).length, 1)
-  assert.equal(all.match(/\(new \S+ [^\n]*:wasm\/descriptor /g).length, 5)
-  assert.equal(all.match(/\(ref\/cast [^\n]*:wasm\/descriptor /g).length, 4)
+  assert.equal(all.match(/\(new R\d+ [^\n]*:wasm\/descriptor /g).length, 5)
+  assert.equal(all.match(/\(ref\/cast [^\n]*:wasm\/descriptor /g).length, 6)
+  assert.match(recover(original, 'branch'), /\(if\/likely \(ref\/test :wasm\/exact \S+ p0 :wasm\/descriptor p1\)/)
+  assert.match(recover(original, 'miss'), /\(! \(ref\/test \(Nullable \S+\) p0 :wasm\/descriptor p1\)/)
   assert.match(recover(original, 'cast'), /\(ref\/cast :wasm\/exact \S+ p0 :wasm\/descriptor p1\)/)
   assert.equal(all.match(/\(wasm\/rec /g).length, 2)
   const selected = recover(original, 'read')
@@ -483,7 +496,10 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
     'ref.null extern ref.null none ref.cast_desc_eq (ref $row)',
     'ref.null none ref.null $info ref.cast_desc_eq (ref (exact $row))',
     'unreachable ref.cast_desc_eq (ref $info)',
-    'unreachable ref.cast_desc_eq (ref null any)'
+    'unreachable ref.cast_desc_eq (ref null any)',
+    'unreachable br_on_cast_desc_eq_fail 0 anyref (ref $info)',
+    'block (result anyref) ref.null none ref.null $info br_on_cast_desc_eq 0 anyref (ref (exact $row)) end',
+    'block (result anyref) ref.null extern ref.null none br_on_cast_desc_eq_fail 0 anyref (ref $row) end'
   ]) {
     const bad = assemble(`(module ${types} (func (export "bad") ${body} drop))`)
     assert.equal(recover(bad, 'bad'), 'invalid', body)
@@ -844,6 +860,13 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(api.nullable(made, tag), made)
       assert.equal(api.nullable(null, tag), null)
       assert.equal(api.check(made, tag), 42)
+      assert.equal(api.branch(made, tag), 51)
+      assert.equal(api.branch(made, api.make(5)), 10)
+      assert.equal(api.branch(null, tag), 10)
+      assert.equal(api.miss(made, tag), 0)
+      assert.equal(api.miss(null, tag), 1)
+      assert.equal(api.miss(made, api.make(5)), 2)
+      for (const op of [api.branch, api.miss]) assert.throws(() => op(null, null), WebAssembly.RuntimeError)
       // The same field value in a different descriptor does not satisfy the cast.
       for (const op of [api.cast, api.nullable, api.check]) {
         assert.throws(() => op(made, api.make(5)), WebAssembly.RuntimeError)

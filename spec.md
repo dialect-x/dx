@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover `br_on_cast_desc_eq` and `br_on_cast_desc_eq_fail` with the appropriate reference type on each path.
-Keep operand evaluation, descriptor traps and additional branch values intact.
+Allow explicitly structural records and declared arrays as direct Wasm function parameters and results.
+Check their complete layouts at the boundary and keep the identity requirements on surrounding arrays.
 
 ## Bootstrap details
+
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) recovers both descriptor branch directions.
+It evaluates each operand once and preserves the narrowed reference, branch arguments and null descriptor trap.
 
 A [descriptor test](.claude/skills/dx/references/types.md#custom-descriptors) compares metadata with `ref/test` and returns a boolean.
 A mismatch returns false and a null descriptor traps even if the result is discarded.
@@ -1702,11 +1705,13 @@ An exact `Base` operand or a reference with heap type `none/T` gives the exact d
 An exact child read through `Base` gives the ordinary parent descriptor type.
 Null traps even when the result is discarded.
 
-The cast `(ref/cast Base value :wasm/descriptor info)` evaluates the source and then the descriptor.
+The test `(ref/test Base value :wasm/descriptor info)` and the corresponding cast evaluate the source before the descriptor.
+The test returns false on a mismatch and true for a null source only when the target is nullable.
+The cast `(ref/cast Base value :wasm/descriptor info)` returns the original reference on success.
 It compares object identity and accepts a descriptor of the named record or one of its subtypes.
 An exact result requires the exact descriptor of the selected type.
 A null source yields null for a nullable target and traps otherwise.
-A null descriptor traps in both cases.
+A null descriptor traps during both operations, even if the source is null.
 The usual [runtime identity restrictions](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) still apply.
 
 Recovery checks the reciprocal links of every descriptor group, including groups omitted by export selection.

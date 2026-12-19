@@ -601,7 +601,7 @@ Stack typing and local index validation require the function signature and are o
 
 ### Struct and array instructions
 
-The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem` and the descriptor operations at subopcodes 32 through 36.
+The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem` and the descriptor operations at subopcodes 32 through 38.
 It reads unsigned LEB128 indices into i32 values, preserving high bits.
 Descriptor casts at 35 and 36 carry a heap type, with target nullability encoded by the subopcode.
 Type and segment lookup belong to later validation.
@@ -610,6 +610,7 @@ Type and segment lookup belong to later validation.
 |---|---|
 | Type | `StructNew`, `StructNewDefault`, `ArrayNew`, `ArrayNewDefault`, `ArrayGet`, `ArrayGetS`, `ArrayGetU`, `ArraySet`, `ArrayFill`, `StructNewDesc`, `StructNewDefaultDesc`, `RefGetDesc` |
 | Heap type | `RefCastDescEq` |
+| Flags, label depth, source heap type, target heap type | `BrOnCastDescEq`, `BrOnCastDescEqFail` |
 | Type, field | `StructGet`, `StructGetS`, `StructGetU`, `StructSet` |
 | Type, count | `ArrayNewFixed` |
 | Type, data segment | `ArrayNewData`, `ArrayInitData` |
@@ -1027,7 +1028,6 @@ A descriptor may have its own descriptor later in the group.
 Only records without a forward link permit ordinary `struct.new` and `struct.new_default`.
 The reader can recover accessors, imported storage and nullable or exact references to described records.
 Direct host function imports and native result pairs still require the usual package identity.
-Descriptor equality branches remain unsupported.
 
 For `struct.new_desc`, recovery appends the descriptor to the field list, as in `(new Row 42 :wasm/descriptor info)`.
 The descriptor follows all fields in the evaluation order.
@@ -1052,6 +1052,16 @@ The cast evaluates the value before the descriptor and traps on a null descripto
 A non-null value must carry that same descriptor object.
 The reader keeps the cast even when the value already has the requested type or the caller drops the result.
 A cast feeding the function's final `end` or an explicit `return` must fit the declared result even when its operands are unreachable.
+
+For `br_on_cast_desc_eq` and `br_on_cast_desc_eq_fail`, the reader evaluates the value and descriptor once in stack order.
+It tests descriptor identity with `(ref/test Base value :wasm/descriptor info)` and recovers the matching reference with the corresponding `ref/cast`.
+Even a known null value still requires the descriptor check.
+The two branches transfer on success and failure respectively and preserve branch hints.
+The source and target may be unrelated internal reference types.
+The failed path retains the declared source heap and excludes null when the target accepts null.
+Earlier label arguments retain their values at the label's declared types on both paths.
+In each entered scope, recovery checks the target label even for a skipped branch.
+A branch feeding an `end` or `return` must leave compatible results for the scope or function respectively.
 
 ### Mutually recursive records and arrays
 
@@ -1417,7 +1427,7 @@ The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact function tables and segments, descriptor equality branches and casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact function tables and segments and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 
@@ -1556,11 +1566,12 @@ Missing operands and a final stack with the wrong result count are also rejected
 ## Blocks, loops and conditionals
 
 The instruction cases `(BrOnCast offset depth source target)` and `(BrOnCastFail offset depth source target)` report the absolute offset of the GC opcode prefix and the unsigned label depth.
+The descriptor variants `BrOnCastDescEq` and `BrOnCastDescEqFail` carry the same fields.
 Both type fields are `wasm/RefType`.
 The flags byte sets source nullability in bit 0 and target nullability in bit 1.
 A reserved bit produces `InvalidCastFlags` at that byte.
 The reader decodes the immediates independently of label arity.
-When the operand is known to be null, source recovery takes the success path exactly when the destination is nullable.
+For ordinary casts of a known null, source recovery takes the success path exactly when the destination is nullable.
 It checks the encoded types and the label arguments before folding the branch.
 The failure path carries the source heap type.
 A block returning two nullable equality references recovers as a `(pair/T (Nullable eq/T) (Nullable eq/T))` and preserves the earlier operand.

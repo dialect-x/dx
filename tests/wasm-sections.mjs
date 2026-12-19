@@ -1594,6 +1594,8 @@ export function checkFunctionSections(compile) {
       ((RefAsNonNull) (group 212 0))
       ((BrOnCast pos depth source target) (do (group 24 pos) (group 24 depth) (report-ref 20 source) (report-ref 22 target)))
       ((BrOnCastFail pos depth source target) (do (group 25 pos) (group 25 depth) (report-ref 20 source) (report-ref 22 target)))
+      ((BrOnCastDescEq pos depth source target) (do (group 37 pos) (group 37 depth) (report-ref 20 source) (report-ref 22 target)))
+      ((BrOnCastDescEqFail pos depth source target) (do (group 38 pos) (group 38 depth) (report-ref 20 source) (report-ref 22 target)))
       ((AnyConvertExtern) (group 26 0))
       ((ExternConvertAny) (group 27 0))
       ((RefI31) (group 28 0))
@@ -1923,7 +1925,7 @@ export function checkFunctionSections(compile) {
   instructions([0, 251, 154, 0, 251, 27, 11], [[26, 0], [27, 0], [11, 0]])
   instructions([0, 251, 28, 251, 157, 0, 251, 30, 11], [[28, 0], [29, 0], [30, 0], [11, 0]])
   instructions([0, 251, 128], [], [2, 4])
-  for (const op of [24, 25]) {
+  for (const op of [24, 25, 37, 38]) {
     for (let flags = 0; flags < 4; flags++) {
       instructions([0, 1, 251, op | 128, 0, flags, 129, 1, 108, 255, 0, 11],
         [[1, 0], [op, 3], [op, 129], [20 + (flags & 1), 108], [278 + (flags >> 1), 127], [11, 0]])

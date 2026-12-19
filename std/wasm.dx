@@ -1145,6 +1145,7 @@
   (I32Shl) (I32ShrS) (I32ShrU) (I32Rotl) (I32Rotr)
   (I32Extend8S) (I32Extend16S) (End)
   (BrOnCast i32/T i32/T RefType RefType) (BrOnCastFail i32/T i32/T RefType RefType)
+  (BrOnCastDescEq i32/T i32/T RefType RefType) (BrOnCastDescEqFail i32/T i32/T RefType RefType)
   (AnyConvertExtern) (ExternConvertAny) (RefI31) (I31GetS) (I31GetU) (ArrayLen))
 ; Locates an instruction decoding failure.
 ; Distinguishes malformed immediates, unsupported opcodes, invalid control syntax and body read errors.
@@ -1203,7 +1204,7 @@
     ((Read cause) (instruction-read-error cause))
     ((UnsupportedValueType at) (variant InstructionError UnsupportedValueType at))))
 
-(fn/private cast-branch [(bytes byte-array/T) (offset i32/T) (at i32/T) (end i32/T) (on-success bool/T)] (ReadStep Instruction InstructionError)
+(fn/private cast-branch [(bytes byte-array/T) (offset i32/T) (at i32/T) (end i32/T) (code i32/T)] (ReadStep Instruction InstructionError)
   (if (= at end) (variant result/T Err (instruction-read-error (variant ReadError UnexpectedEnd at)))
     (let flags (byte-array/get bytes at)
       (if (> flags 3) (variant result/T Err (variant InstructionError InvalidCastFlags at))
@@ -1214,8 +1215,11 @@
           (from (new RefType (!= (i32/& flags 1) 0) (get source value)))
           (to (new RefType (!= (i32/& flags 2) 0) (get target value)))
           (depth (get label value))
-          (op (if on-success (variant Instruction BrOnCast offset depth from to)
-            (variant Instruction BrOnCastFail offset depth from to)))]
+          (op (match code
+            (24 (variant Instruction BrOnCast offset depth from to))
+            (25 (variant Instruction BrOnCastFail offset depth from to))
+            (37 (variant Instruction BrOnCastDescEq offset depth from to))
+            (_ (variant Instruction BrOnCastDescEqFail offset depth from to))))]
           (variant result/T Ok (pair/make op (get target end))))))))
 
 (fn/private block-type [(bytes byte-array/T) (at i32/T) (end i32/T)] (ReadStep BlockType InstructionError)
@@ -1736,8 +1740,8 @@
                   ((:or 22 23) (variant Instruction RefCast target))
                   (_ (variant Instruction RefCastDescEq target))))]
                 (read-instructions bytes (get heap end) end frames (list/prepend op acc))))
-            ((:or 24 25)
-              (let [op after] (try/result (cast-branch bytes at (get sub end) end (= (get sub value) 24)))
+            ((:or 24 25 37 38)
+              (let [op after] (try/result (cast-branch bytes at (get sub end) end (get sub value)))
                 (read-instructions bytes after end frames (list/prepend op acc))))
             ((:range 26 30)
               (let op (match (get sub value)
@@ -2572,7 +2576,7 @@
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause)) (Body ControlJoin))
 (struct/private InstructionHints [(directions (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T))])
-(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))
+(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut descriptor-branches bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))
   (mut allocations i32/T) (exact-allocations (set/T i32/T)) (collect bool/T) (mut exits (list/T TailExit))])
 (enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
@@ -2641,7 +2645,16 @@
     ((StructNewDesc _) "struct.new_desc")
     ((StructNewDefaultDesc _) "struct.new_default_desc")
     ((RefCastDescEq _) "ref.cast_desc_eq")
+    ((BrOnCastDescEq _ _ _ _) "br_on_cast_desc_eq")
+    ((BrOnCastDescEqFail _ _ _ _) "br_on_cast_desc_eq_fail")
     (_ "ref.get_desc")))
+
+(fn/private accepts-cast [(ctx Reconstructor) (slot SlotType) (target RefType) (position i32/T)]
+  (result/T bool/T ExpressionError)
+  (match slot
+    ((Gc expected _) :when (or (get expected nullable) (! (get target nullable)))
+      (gc-slot-fits ctx (get target heap) (get expected heap) position))
+    (_ (variant _ Ok false))))
 
 ; The operands of a descriptor cast can be stack-polymorphic but its result is fixed.
 ; A zero-result return may discard it, while the function's final end may not.
@@ -2650,11 +2663,8 @@
   (match rest
     ((Link (Nop) tail) (check-cast-return ctx target tail position))
     ((Link (:or (End) (Return)) _) :when (> (get (get ctx result) count) 0)
-      (match (get (get ctx result) last)
-        ((Gc expected _) :when (and (or (get expected nullable) (! (get target nullable)))
-          (try/result (gc-slot-fits ctx (get target heap) (get expected heap) position)))
-          (variant _ Ok ()))
-        (_ (raise (variant _ UnsupportedOperandType position)))))
+      (if (try/result (accepts-cast ctx (get (get ctx result) last) target position))
+        (variant _ Ok ()) (raise (variant _ UnsupportedOperandType position))))
     ((Link (End) _) (raise (variant _ ResultArity)))
     (_ (variant _ Ok ()))))
 
@@ -2669,7 +2679,9 @@
         (match op
           ; A dead suffix can still reference a nonexistent record or a record with no descriptor.
           ((:or (RefGetDesc i) (StructNewDesc i) (StructNewDefaultDesc i)
-            (RefCastDescEq {heap (:or (TypeIndex i) (Exact i))}))
+            (RefCastDescEq {heap (:or (TypeIndex i) (Exact i))})
+            (BrOnCastDescEq _ _ _ {heap (:or (TypeIndex i) (Exact i))})
+            (BrOnCastDescEqFail _ _ _ {heap (:or (TypeIndex i) (Exact i))}))
             (let/* [
               (fail (variant ExpressionError UnsupportedAggregate position (record-operation op)))
               (types (try/result (recovery-types ctx fail)))]
@@ -2677,10 +2689,14 @@
                 ((Some {descriptor (Some _)})
                   (do (match op
                     ((RefCastDescEq target) (try/result (check-cast-return ctx target rest position)))
+                    ((:or (BrOnCastDescEq _ _ source _) (BrOnCastDescEqFail _ _ source _))
+                      (if (cast-compatible (try/result (resolve-heap ctx (get source heap) position)) (variant HeapType Struct))
+                        (do (set info present true) (set info descriptor-branches true)) (raise fail)))
                     (_ ()))
                     (scan-branches rest pending ctx next)))
                 (_ (raise fail)))))
-          ((RefCastDescEq _) (raise (variant _ UnsupportedAggregate position "ref.cast_desc_eq")))
+          ((:or (RefCastDescEq _) (BrOnCastDescEq _ _ _ _) (BrOnCastDescEqFail _ _ _ _))
+            (raise (variant _ UnsupportedAggregate position (record-operation op))))
           ((:or (DataDrop i) (MemoryInit i _) (ArrayNewData _ i) (ArrayInitData _ i))
             (do (match (get info data-index)
               ((Some prior) :when (i32/less-unsigned i prior) ())
@@ -2730,7 +2746,8 @@
       (Link (GlobalGet _) _) (Link (RefFunc _) _) (Link (RefNull _) _) (Link (TableGet _) _) (Link (TableSet _) _) (Link (TableSize _) _) (Link (TableGrow _) _) (Link (TableFill _) _) (Link (TableCopy _ _) _) (Link (TableInit _ _) _) (Link (ElemDrop _) _) (Link (MemorySize _) _) (Link (MemoryGrow _) _) (Link (MemoryCopy _ _) _) (Link (MemoryFill _) _) (Link (DataDrop _) _) (Link (MemoryInit _ _) _) (Link (I32Load8S _) _) (Link (I32Load8U _) _) (Link (I32Load16S _) _) (Link (I32Load16U _) _) (Link (I32Store8 _) _) (Link (I32Store16 _) _) (Link (I32Load _) _) (Link (I32Store _) _) (Link (I64Load _) _)
       (Link (F32Load _) _) (Link (F64Load _) _) (Link (F32Store _) _) (Link (F64Store _) _)
       (Link (I64Load8S _) _) (Link (I64Load8U _) _) (Link (I64Load16S _) _) (Link (I64Load16U _) _) (Link (I64Load32S _) _) (Link (I64Load32U _) _) (Link (I64Store _) _)
-      (Link (I64Store8 _) _) (Link (I64Store16 _) _) (Link (I64Store32 _) _) (Link (Br _) _) (Link (BrIf _ _) _) (Link (BrOnNull _ _) _) (Link (BrOnNonNull _ _) _) (Link (BrOnCast _ _ _ _) _) (Link (BrOnCastFail _ _ _ _) _) (Link (BrTable _ _) _) (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _) (Link (LocalSet _) _) (Link (LocalTee _) _) (Link (GlobalSet _) _) (Link (Call _ _) _) (Link (ReturnCall _ _) _) (Link (CallRef _ _) _) (Link (ReturnCallRef _ _) _) (Link (CallIndirect _ _ _) _) (Link (ReturnCallIndirect _ _ _) _)) true)
+      (Link (I64Store8 _) _) (Link (I64Store16 _) _) (Link (I64Store32 _) _) (Link (Br _) _) (Link (BrIf _ _) _) (Link (BrOnNull _ _) _) (Link (BrOnNonNull _ _) _) (Link (BrOnCast _ _ _ _) _) (Link (BrOnCastFail _ _ _ _) _)
+      (Link (BrOnCastDescEq _ _ _ _) _) (Link (BrOnCastDescEqFail _ _ _ _) _) (Link (BrTable _ _) _) (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _) (Link (LocalSet _) _) (Link (LocalTee _) _) (Link (GlobalSet _) _) (Link (Call _ _) _) (Link (ReturnCall _ _) _) (Link (CallRef _ _) _) (Link (ReturnCallRef _ _) _) (Link (CallIndirect _ _ _) _) (Link (ReturnCallIndirect _ _ _) _)) true)
     ((Link _ rest) (needs-bindings rest))))
 
 (fn/private has-control [(ops (list/T Instruction))] bool/T
@@ -2833,6 +2850,13 @@
         name))
     value))
 
+(fn/private bind-name [(ctx Reconstructor) (name text/T) (value Expression)] Expression
+  (let out (get ctx output)
+    (do (begin-binding out (get ctx start))
+      (text/append out name) (text/append out " ")
+      (write-expression (list/prepend value (list/empty)) out)
+      (text/append out ")") (variant Expression Fragment name))))
+
 (fn/private assign-local [(ctx Reconstructor) (position i32/T) (index i32/T) (ty SlotType) (initial Expression) (value Expression)] unit/T
   (match (local-cells ctx index)
     ((None)
@@ -2840,10 +2864,7 @@
         (map/put (get ctx values) index
           (match (slot-debug-name layout index)
             ((Some name) :when (and (i32/>= index (get layout count)) (! (map/contains (get ctx values) index)))
-              (do (begin-binding (get ctx output) (get ctx start))
-                (text/append (get ctx output) name) (text/append (get ctx output) " ")
-                (write-expression (list/prepend value (list/empty)) (get ctx output))
-                (text/append (get ctx output) ")") (variant Expression Fragment name)))
+              (bind-name ctx name value))
             (_ value)))))
     ((Some cells)
       (let/* [
@@ -3950,44 +3971,73 @@
 
 ; The descriptor follows the fields of a constructor or the value of a cast.
 (fn/private descriptor-argument [(ctx Reconstructor) (record AggregateLayout) (position i32/T)
-  (stack (list/T Expression)) (fail ExpressionError) (exact bool/T)]
-  (result/T (pair/T (list/T Expression) (list/T Expression)) ExpressionError)
-  (let info (try/result (descriptor-layout ctx record fail))
-    (match stack
-      ((Empty) (raise (variant _ MissingOperand position)))
-      ((Link value rest)
-        (let/* [
-          (nullable (match value ((Reference (Dynamic ref _)) (get ref nullable)) (_ true)))
-          (slot (aggregate-slot info nullable))
-          (input (try/result (allocation-operand ctx (if exact (try/result (exact-slot slot fail)) slot) value position)))]
-          (variant _ Ok (pair/make rest (list/prepend (variant Expression Fragment ":wasm/descriptor")
-            (list/prepend input (list/empty))))))))))
-
-; A nullable descriptor can trap even when the source is null or already has the requested type.
-(fn/private descriptor-cast [(ctx Reconstructor) (target RefType) (stack (list/T Expression)) (position i32/T)]
-  (result/T (list/T Expression) ExpressionError)
+  (value Expression) (fail ExpressionError) (exact bool/T)]
+  (result/T Expression ExpressionError)
   (let/* [
-    (fail (variant ExpressionError UnsupportedAggregate position "ref.cast_desc_eq"))
-    (index (match (get target heap)
-      ((:or (TypeIndex i) (Exact i)) i)
-      (_ (raise fail))))
-    (record (try/result (aggregate-layout ctx index false fail)))
-    (exact (exact-reference target))
-    ([values suffix] (try/result (descriptor-argument ctx record position stack fail exact)))]
-    (match values
-      ((Empty) (raise (variant _ MissingOperand position)))
-      ((Link item rest)
-        (let/* [
-          ([source value] (match item
-            ((Reference (Null heap)) (pair/make (new RefType true heap) (gc-null-expression "any/T")))
-            (_ (try/result (cast-operand ctx item position)))))
-          (heap (try/result (resolve-heap ctx (get source heap) position)))
-          (_ (if (cast-compatible heap (variant HeapType Struct)) () (raise (variant _ UnsupportedOperandType position))))
-          (slot (aggregate-slot record (get target nullable)))
-          (type (gc-annotation target (get record label)))
-          (head (text/format "(ref/cast " (if exact ":wasm/exact " "") type))
-          (cast (capture ctx position (variant Expression Bulk head (list/prepend value suffix))))]
-          (variant _ Ok (list/prepend (slot-value (if exact (try/result (exact-slot slot fail)) slot) cast) rest)))))))
+    (info (try/result (descriptor-layout ctx record fail)))
+    (nullable (match value ((Reference (Dynamic ref _)) (get ref nullable)) (_ true)))
+    (slot (aggregate-slot info nullable))]
+    (allocation-operand ctx (if exact (try/result (exact-slot slot fail)) slot) value position)))
+
+(fn/private descriptor-tail [(value Expression)] (list/T Expression)
+  (list/prepend (variant Expression Fragment ":wasm/descriptor") (list/prepend value (list/empty))))
+
+; A branch tests the same two references it casts, including when an operand is a typed null.
+(fn/private cast-input [(ctx Reconstructor) (position i32/T) (slot i32/T) (value Expression)] Expression
+  (match value
+    ((:or (Temporary _) (Parameter _) (LoopInput _ _)) value)
+    (_ (bind-name ctx (block-field position slot) value))))
+
+(fn/private descriptor-source [(ctx Reconstructor) (op Instruction) (item Expression) (position i32/T)]
+  (result/T (pair/T RefType Expression) ExpressionError)
+  (match op
+    ((:or (BrOnCastDescEq _ _ source _) (BrOnCastDescEqFail _ _ source _))
+      (let fail (variant ExpressionError UnsupportedOperandType position)
+        (match (try/result (block-slot ctx (variant ValueType Reference source) (signature-budget) fail))
+          ((:as (Gc ref _) slot)
+            (variant _ Ok (pair/make ref (try/result (allocation-operand ctx slot item position)))))
+          (_ (raise fail)))))
+    (_ (match item
+      ((Reference (Null heap)) (variant _ Ok (pair/make (new RefType true heap) (gc-null-expression "any/T"))))
+      (_ (cast-operand ctx item position))))))
+
+; The test and the cast both use the canonical record index and preserve exactness.
+(fn/private descriptor-cast [(ctx Reconstructor) (op Instruction) (target RefType) (stack (list/T Expression)) (position i32/T)]
+  (result/T (list/T Expression) ExpressionError)
+  (match stack
+    ((Link info (Link item rest))
+      (let/* [
+        (fail (variant ExpressionError UnsupportedAggregate position (record-operation op)))
+        (index (match (get target heap)
+          ((:or (TypeIndex i) (Exact i)) i)
+          (_ (raise fail))))
+        (record (try/result (aggregate-layout ctx index false fail)))
+        (exact (exact-reference target))
+        (dest (with target {heap (if exact (variant _ Exact (get record index)) (variant _ TypeIndex (get record index)))}))
+        (type (text/format (if exact ":wasm/exact " "") (gc-annotation dest (get record label))))
+        ([source value] (try/result (descriptor-source ctx op item position)))
+        (heap (try/result (resolve-heap ctx (get source heap) position)))
+        (_ (if (cast-compatible heap (variant HeapType Struct)) () (raise (variant _ UnsupportedOperandType position))))
+        (metadata (try/result (descriptor-argument ctx record position info fail exact)))
+        (branch (match op ((RefCastDescEq _) false) (_ true)))
+        (input (if branch (cast-input ctx position 0 value) value))
+        (descriptor (if branch (cast-input ctx position 1 metadata) metadata))
+        (args (list/prepend input (descriptor-tail descriptor)))
+        (cast (variant Expression Bulk (text/format "(ref/cast " type) args))]
+        (match op
+          ((:or (BrOnCastDescEq offset depth _ _) (BrOnCastDescEqFail offset depth _ _))
+            (let/* [
+              (label (try/result (branch-target ctx depth depth)))
+              (on-success (match op ((BrOnCastDescEq _ _ _ _) true) (_ false)))
+              (residual (cast-difference source dest))
+              (prefix (try/result (cast-prefix ctx label (- (branch-arity label) 1) rest position (list/empty))))
+              (other (refined-reference source residual "" input))
+              (test (variant Expression Bulk (text/format "(ref/test " type) args))
+              (matched (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic dest cast)) prefix))
+              (missed (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic residual other)) prefix))]
+              (cast-transfer ctx position offset label on-success test matched missed)))
+          (_ (variant _ Ok (list/prepend (variant _ Reference (variant _ Dynamic dest (capture ctx position cast))) rest))))))
+    (_ (raise (variant _ MissingOperand position)))))
 
 ; Reading an exact child at a parent type only promises the parent's ordinary descriptor.
 ; Bottom null fits the exact input slot and the instruction still traps when its result is discarded.
@@ -7082,6 +7132,57 @@
             (input (slot-value slot operand))]
             (enter-control ctx loop-target sig position rest tail (+ index 1) (list/prepend input inputs))))))))
 
+; A branching cast restores the label prefix on the other path, even with polymorphic inputs.
+; A return can discard the start of that prefix while an end must account for every value.
+(fn/private cast-fallthrough [(ctx Reconstructor) (label BranchTarget) (ref RefType) (position i32/T)
+  (ops (list/T Instruction))] (result/T unit/T ExpressionError)
+  (let/* [
+    (explicit (match ops
+      ((Link (Nop) rest) (return (cast-fallthrough ctx label ref position rest)))
+      ((Link (Return) _) true)
+      ((:or (Empty) (Link (End) _)) false)
+      (_ (return (variant result/T Ok ())))))
+    (fail (variant ExpressionError UnsupportedOperandType position))
+    (results (if explicit (get ctx result) (match (get ctx resume)
+      ((Function) (get ctx result))
+      ((:or (Body join) (Then join _) (Else join) (Try join _)) (get join results)))))
+    (arity (branch-arity label))
+    (start (- (get results count) arity))
+    (_ (if (and (! explicit) (< start 0)) (raise (variant _ ResultArity)) ()))
+    (first (if (< start 0) (- 1 start) 1))
+    (types (try/result (recovery-types ctx fail)))]
+    (if (or (= (get results count) 0)
+      (and (try/result (accepts-cast ctx (get results last) ref position))
+        (iter/all (iter/range first arity) (lambda [i]
+          (signature-slot-fits (body-aggregates ctx) types (branch-slot label i) (result-slot results (+ start (- i 1))))))))
+      (variant _ Ok ()) (raise fail))))
+
+(fn/private check-descriptor-branches [(ctx Reconstructor) (ops (list/T Instruction)) (position i32/T)]
+  (result/T unit/T ExpressionError)
+  (match ops
+    ((Empty) (variant _ Ok ()))
+    ((Link op rest)
+      (do
+        (match op
+          ((:or (BrOnCastDescEq _ depth source target) (BrOnCastDescEqFail _ depth source target))
+            (let/* [
+              (label (try/result (branch-target ctx depth depth)))
+              (arity (branch-arity label))
+              (success (match op ((BrOnCastDescEq _ _ _ _) true) (_ false)))
+              (residual (cast-difference source target))
+              (payload (if success target residual))
+              (_ (if (and (> arity 0) (try/result (accepts-cast ctx (branch-slot label arity) payload position)))
+                () (raise (variant _ BranchTypeMismatch depth))))]
+              (try/result (cast-fallthrough ctx label (if success residual target) position rest))))
+          (_ ()))
+        (check-descriptor-branches ctx rest (+ position 1))))))
+
+(fn/private reconstruct-scope [(ops (list/T Instruction)) (ctx Reconstructor) (position i32/T) (inputs (list/T Expression))]
+  (result/T text/T ExpressionError)
+  (do (if (get (get ctx branches) descriptor-branches)
+    (try/result (check-descriptor-branches ctx ops position)) ())
+    (reconstruct ops ctx position inputs)))
+
 (fn/private recover-body [(ops (list/T Instruction)) (join ControlJoin) (resume Resume)] (result/T text/T ExpressionError)
   (let/* [
     (ctx (get join parent))
@@ -7091,7 +7192,7 @@
       (get join inputs)))
     (child (new Reconstructor (get ctx branches) resume (text/builder-length out) (get ctx cells) (get ctx result) (get ctx parameters)
       (get ctx locals) out false true (set/create) (get ctx values) (get ctx bytes) (get ctx globals) (get ctx bindings)))]
-    (reconstruct ops child (+ (get join position) 1) inputs)))
+    (reconstruct-scope ops child (+ (get join position) 1) inputs)))
 
 (fn/private result-expression [(values (list/T Expression)) (block-result bool/T)] Expression
   (match values
@@ -7200,6 +7301,22 @@
             ((:or (CatchAll _) (CatchAllRef _)) false)
             (_ emit))))))))
 
+(fn/private cast-difference [(source RefType) (target RefType)] RefType
+  (with source {nullable (and (get source nullable) (! (get target nullable)))}))
+
+; The prefix keeps its values but loses any type precision absent from the label.
+(fn/private cast-prefix [(ctx Reconstructor) (label BranchTarget) (count i32/T) (stack (list/T Expression))
+  (position i32/T) (acc (list/T Expression))] (result/T (list/T Expression) ExpressionError)
+  (if (= count 0)
+    (variant _ Ok (list/fold acc stack (lambda [tail item] (list/prepend item tail))))
+    (match stack
+      ((Link item rest)
+        (let/* [
+          (slot (branch-slot label count))
+          (value (try/result (allocation-operand ctx slot item position)))]
+          (cast-prefix ctx label (- count 1) rest position (list/prepend (slot-value slot value) acc))))
+      (_ (raise (variant _ MissingOperand position))))))
+
 ; A cast branch may consume a narrower operand than its written source type.
 ; The failed path must expose the written source heap even when the operand is narrower.
 (fn/private cast-residual [(ctx Reconstructor) (actual RefType) (source RefType) (dest RefType) (value Expression) (position i32/T)]
@@ -7214,12 +7331,22 @@
       ((Func) (pair/make source ""))
       (_ :when (internal-slot-type source) (pair/make source ""))
       (_ (return (raise fail)))))
-    (residual (new RefType (and (get declared nullable) (! (get dest nullable))) (get declared heap)))]
+    (residual (cast-difference declared dest))]
     (if (and (or (get declared nullable) (and (! (get actual nullable)) (! (get dest nullable))))
       (try/result (gc-slot-fits ctx (get actual heap) (get declared heap) position))
       (try/result (gc-slot-fits ctx (get dest heap) (get declared heap) position)))
       (variant _ Ok (pair/make residual (refined-reference actual residual label value)))
       (raise fail))))
+
+(fn/private cast-transfer [(ctx Reconstructor) (position i32/T) (offset i32/T) (label BranchTarget)
+  (on-success bool/T) (test Expression) (matched (list/T Expression)) (missed (list/T Expression))]
+  (result/T (list/T Expression) ExpressionError)
+  (let/* [
+    (args (try/result (transfer-arguments ctx label (if on-success matched missed) position)))
+    (condition (if on-success test (variant Expression Unary (variant Operator Numeric "(! ") test)))]
+    (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset) condition
+      (variant Expression Transfer label args)))
+      (variant _ Ok (if on-success missed matched)))))
 
 (fn/private check-cast-label [(ctx Reconstructor) (label BranchTarget) (depth i32/T) (ref RefType) (prefix (list/T Expression)) (position i32/T)]
   (result/T unit/T ExpressionError)
@@ -7505,11 +7632,8 @@
                   (test (variant Expression Binary (variant Operator Numeric (get plan test-prefix)) (get plan annotation) value))
                   (matched (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic dest (get plan cast))) remaining))
                   (missed (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic residual other)) remaining))
-                  (args (try/result (transfer-arguments ctx label (if on-success matched missed) position)))
-                  (condition (if on-success test (variant Expression Unary (variant Operator Numeric "(! ") test)))]
-                  (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset) condition
-                    (variant Expression Transfer label args)))
-                    (reconstruct rest ctx (+ position 1) (if on-success missed matched)))))
+                  (next (try/result (cast-transfer ctx position offset label on-success test matched missed)))]
+                  (reconstruct rest ctx (+ position 1) next)))
               ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
         ((BrOnNull offset depth)
           (let target (try/result (branch-target ctx depth depth))
@@ -7767,8 +7891,8 @@
             ((Link operand remaining)
               (let value (try/result (descriptor-read ctx index operand position))
                 (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))))
-        ((RefCastDescEq target)
-          (reconstruct rest ctx (+ position 1) (try/result (descriptor-cast ctx target stack position))))
+        ((:or (RefCastDescEq target) (BrOnCastDescEq _ _ _ target) (BrOnCastDescEqFail _ _ _ target))
+          (reconstruct rest ctx (+ position 1) (try/result (descriptor-cast ctx op target stack position))))
         ((:or (RefTest target) (RefCast target))
           (match stack
             ((Link (Reference (Null heap)) remaining)
@@ -8151,7 +8275,11 @@
             (fail (variant ExpressionError UnsupportedAggregate position (record-operation op)))
             (record (try/result (aggregate-layout ctx index false fail)))
             ([fields suffix] (match op
-              ((:or (StructNewDesc _) (StructNewDefaultDesc _)) (try/result (descriptor-argument ctx record position stack fail true)))
+              ((:or (StructNewDesc _) (StructNewDefaultDesc _))
+                (match stack
+                  ((Link info fields)
+                    (pair/make fields (descriptor-tail (try/result (descriptor-argument ctx record position info fail true)))))
+                  (_ (raise (variant _ MissingOperand position)))))
               (_ (match (get record descriptor)
                 ((Some _) (raise fail))
                 ((None) (pair/make stack (list/empty)))))))
@@ -8688,7 +8816,7 @@
   (let/* [
     (cells (text/builder))
     (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
-      (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T)) 0 required (= (set/size required) 0) (list/empty)))
+      (variant option/T None) (variant option/T None) (variant option/T None) false false ((set/create i32/T)) ((set/create i32/T)) 0 required (= (set/size required) 0) (list/empty)))
     (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
       result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
       (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
@@ -8698,7 +8826,7 @@
         ((Some i) :when (match bindings ((None) true) ((Some b) (! (i32/less-unsigned i (get b data-count)))))
           (return (variant result/T Err (variant ExpressionError DataIndex i))))
         (_ ()))
-      (try/result (reconstruct ops ctx 0 ((list/empty Expression))))))
+      (try/result (reconstruct-scope ops ctx 0 ((list/empty Expression))))))
     (_ (if (and (get branches collect) (> (set/size required) 0))
       (return (render-body bytes locals ops result-type layout bindings required)) ()))
     (source (tail-exits ctx source))]
@@ -9331,7 +9459,7 @@
 (fn/private allocation-text [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
   (slot SlotType) (ops (list/T Instruction)) (fail ExpressionError)] (result/T text/T ExpressionError)
   (let/* [
-    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create) 0 (set/create) false (list/empty)))
+    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false false (set/create) (set/create) 0 (set/create) false (list/empty)))
     (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
       (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
       (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))]
