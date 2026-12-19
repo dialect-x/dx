@@ -616,6 +616,54 @@
         ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"live\" \"route\" \"read\")))") true)
         (_ false)))))
 
+(test "scalar guards and payloads preserve callback effects across traps and conversions"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(tag send [(FnRef i32/T) i32/T]) "
+      "(fn route [(n i32/T) (f (FnRef i32/T))] i32/T :effects [(call f)] "
+      "  (try (match n "
+      "    (_ :when (! (i32/is-zero (i32/& n 1))) (throw send f (i32// 8 n))) "
+      "    (_ (throw send (if (< n 1) f (ref/func local)) "
+      "      (i32/truncate-saturating-f64 (f64/from-i32 n))))) "
+      "    (catch/ref send [act _ e] (act)))) "
+      "(fn safe [] i32/T :effects [] (route 0 (ref/func local))) "
+      "(fn live [] i32/T :effects [read] (route 1 (ref/func read)))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "route"))
+        ((Ok "(effects\n  (callback \"f\" (path \"route\")))") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "live"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"live\" \"route\" \"read\")))") true)
+        (_ false)))))
+
+(test "calls on either side of a scalar instruction can replace the entire payload"
+  (let reject (lambda [(other text/T)]
+    (match (pipeline/check (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(tag send [(FnRef i32/T) i32/T]) (fn stop [] i32/T (throw send (ref/func read) 0)) "
+      "(fn run [] i32/T :effects [] "
+      "  (try (throw send (ref/func local) " other ") (catch send [act _] (act))))")))
+      ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+      (_ false)))
+    (and
+      (reject "(i32/* (stop) 0)")
+      (reject "(+ 0 (stop))")
+      (reject "(i32/truncate-saturating-f64 (f64/from-i32 (stop)))"))))
+
+(test "a namespace operator with scalar spelling can still throw a different callback"
+  (match (pipeline/check (editor (text/format
+    "(namespace custom "
+    "  (import/fn read \"env\" \"read\" [] i32/T) "
+    "  (fn local [] i32/T 3) "
+    "  (tag send [(FnRef i32/T) i32/T]) "
+    "  (fn + [(x i32/T) (y i32/T)] i32/T (throw send (ref/func read) x)) "
+    "  (fn run [] i32/T :effects [] "
+    "    (try (throw send (ref/func local) (+ 0 1)) (catch send [act _] (act)))))")))
+    ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+    (_ false)))
+
 (test "a callback chosen inside a throw contributes both rows to the handler"
   (let/* [
     (prepared (editor (text/format

@@ -35,6 +35,9 @@
               ((Some (:array "root")) (and (get item expected) (get item unresolved)))
               (_ false)))))))))
 
+(test "arithmetic can be interrupted on either side or in a discarded operand"
+  (matrix (delivery/scalar-throws) 2 16 48 192))
+
 (test "a conditional throw operand can be interrupted by its test or either value"
   (and
     (matrix (delivery/choice-throws) 2 16 48 64)

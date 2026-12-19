@@ -63,6 +63,44 @@
     (text/format "(select " yes " " no " " test ")")
     (text/format "(if " test " " yes " " no ")")))
 
+(enum/private ScalarInput (Plain) (First) (Last) (Extra))
+
+; Each helper returns its input at zero and delivers a host callback at one.
+(fn/private scalar-case [(mode ScalarInput) (n i32/T)] Case
+  (let/* [
+    (form (i32/>>> (i32/& n 63) 4))
+    (saved (bit n 3))
+    (capture (bit n 2))
+    (first (bit n 1))
+    (last (bit n 0))
+    (left (match mode ((First) "(stop i)") (_ "i")))
+    (right (match mode ((Last) "(stop i)") (_ "i")))
+    (extra (match mode ((Extra) "(stop i)") (_ "i")))
+    (test (text/format "(i32/>= " left " (- 2 " right "))"))
+    (other (text/format "(i32// 8 (+ 1 " extra "))"))
+    (yes (payload (variant _ Callback) first))
+    (no (payload (variant _ Callback) last))
+    (send-value (lambda [(ref text/T)] (text/format "(throw retry " ref " " other ")")))
+    (body (match form
+      (0 (text/format "(if " test " " (send-value yes) " " (send-value no) ")"))
+      (1 (text/format "(match i (_ :when " test " " (send-value yes) ") (_ " (send-value no) "))"))
+      (_ (send-value (choice (= form 3) test yes no)))))
+    (caught (text/format "(try " body " " (arm capture saved "retry" "act _") ")"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(tag retry [(FnRef i32/T) i32/T])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private stop [(i i32/T)] i32/T (if (= i 1) (throw retry (ref/func read) 0) i))\n"
+      "(fn root [(i i32/T)] i32/T :effects [] " (invoke saved caught) ")"))
+    (interrupted (match mode ((Plain) false) (_ true)))
+    (active (or first interrupted))]
+    (forecast source interrupted (if active 1 0) (array/literal _ last active))))
+
+; Exercises arithmetic predicates and discarded operands with and without an earlier throw.
+(fn scalar-throws [] (array/T Case)
+  (let modes (array/literal ScalarInput (variant _ Plain) (variant _ First) (variant _ Last) (variant _ Extra))
+    (array/init 256 (lambda [i] (scalar-case (array/get modes (i32/>>> i 6)) i)))))
+
 ; In a select the losing operand can throw before the chosen callback is delivered.
 (fn/private selected [(mode Interruption) (n i32/T)] Case
   (let/* [

@@ -32,6 +32,9 @@ Exercise nullable defaults, reads, writes and copies and verify that mutable slo
 
 ## Bootstrap details
 
+The [effect checker](compiler/effect.dx) tracks callback payloads when exception arguments and guards use arithmetic, comparisons or conversions.
+It shares the [scalar instructions](compiler/scalar-op.dx) with the emitter and checks every operand for earlier throws.
+
 [Tables and element segments](.claude/skills/dx/references/wasm-interop.md#exact-table-elements) can hold exact record and array references.
 The [reader](.claude/skills/dx/references/wasm-reader.md) restores exact annotations on fresh allocations that reach these writes.
 
@@ -5965,6 +5968,8 @@ This also works through enum payloads and immutable record fields constructed fr
 A throw can read a callback through nested fields if evaluating the receiver cannot deliver another payload.
 An `if` or `select` inside an operand can supply either callback.
 The checker inspects the condition and both operands for earlier throws, including the discarded value of an eager `select`.
+It checks the operands of each scalar instruction even when a handler ignores the result.
+A Wasm trap bypasses the handler while a call in an operand can deliver a different callback.
 An immutable array read retains the selected slot for a known index and combines the possible callbacks in a known array otherwise.
 The checker includes both the index and any array initializers when checking for earlier throws.
 When `if` or `match` selects a throw, the checker combines possible values at each payload position separately for each local tag.

@@ -323,9 +323,14 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
-The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `choiceThrows` through `initializedThrows`.
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `scalarThrows` through `initializedThrows`.
 Run `./dx test verify/delivery.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads this module only for selected delivery models and shares the same cases across the original and mutated compilers.
+
+Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.
+The predicate of an `if`, a match guard or a selected payload compares two integers.
+A call in either operand or the discarded quotient can throw the same tag with a different callback.
+The mutation skips all scalar inputs and must allow a call to the host.
 
 Run `node verify/effect.mjs --model choiceThrows --model leftThrows --model rightThrows --mutate` for 256 programs and 512 executions.
 The first payload uses `if` or `select` to choose a callback or a record containing one.

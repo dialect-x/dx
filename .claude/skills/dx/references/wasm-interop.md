@@ -1897,6 +1897,9 @@ The effect checker follows the reference through `catch` and `catch/ref` when th
 The checker also follows immutable fields and enum payloads constructed from these values, including optional fields.
 An operand can read a callback through nested fields, as in `(throw retry (get (get request job) work))`.
 The receiver must also be safe to evaluate before the throw.
+The checker can follow arithmetic and comparisons such as `(if (= n 0) (throw retry a) (throw retry b))`.
+It checks every operand for calls that might throw the same tag with a different callback.
+A Wasm trap such as integer division by zero bypasses the handler.
 For an immutable array, `(throw retry (array/get jobs 1))` can retain the callback at index 1.
 An unknown index combines all possible callbacks in a known immutable array.
 The checker also examines the index and every array initializer for earlier throws.

@@ -15,6 +15,16 @@ export function checkExceptions(compile) {
     assert.throws(() => compile(`(tag stop []) (tag data [i32/T]) (fn run [] i32/T ${expr})`), expr)
   }
 
+  const quotient = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+(tag send [(FnRef i32/T) i32/T])
+(fn local [] i32/T 42)
+(fn run [(n i32/T)] i32/T :effects []
+  (try (throw send (ref/func local) (i32// 8 n))
+    (catch send [act _] (act))
+    (catch/all 0)))`))).exports
+  assert.equal(quotient.run(2), 42)
+  assert.throws(() => quotient.run(0), WebAssembly.RuntimeError)
+
   const multiCatch = new WebAssembly.Module(compile(`
 (import host/tags :as t)
 (tag stop [])

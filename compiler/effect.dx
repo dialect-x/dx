@@ -9,6 +9,7 @@
 (import propagation)
 (import std/reader)
 (import record)
+(import scalar-op)
 (import signature)
 (import symbol)
 (import trait)
@@ -1649,6 +1650,9 @@
         ((:or (Present value) (Primitive "ref/nullable" (:array value))) (direct-payloads (list/prepend value rest)))
         ((Primitive "array/get" (:array receiver index))
           (direct-payloads (list/prepend receiver (list/prepend index rest))))
+        ; A Wasm instruction can trap, but only its operands can throw a tagged exception.
+        ((Primitive name operands) :when (scalar-op/has-opcode name)
+          (direct-payloads (array/fold operands rest (lambda [work operand] (list/prepend operand work)))))
         ; Even a discarded payload, array element or mutable field can throw before construction finishes.
         ((:or (Variant _ _ args) (Primitive (:or "array/literal" "array/repeat") args))
           (direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work)))))

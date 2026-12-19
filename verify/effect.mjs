@@ -4105,21 +4105,6 @@ class Delivery {
   }
 }
 
-const choiceThrows = new Delivery('choice-throws')
-const leftThrows = new Delivery('left-throws')
-const rightThrows = new Delivery('right-throws')
-const conditionalThrows = new Delivery('conditional-throws')
-const interruptedThrows = new Delivery('interrupted-throws')
-const matchedThrows = new Delivery('matched-throws')
-const throwingSubjects = new Delivery('throwing-subjects')
-const throwingGuards = new Delivery('throwing-guards')
-const bindingThrows = new Delivery('binding-throws')
-const sequenceThrows = new Delivery('sequence-throws')
-const taggedThrows = new Delivery('tagged-throws')
-const projectedThrows = new Delivery('projected-throws')
-const indexedThrows = new Delivery('indexed-throws')
-const initializedThrows = new Delivery('initialized-throws')
-
 // Generate the selected cases once so a mutant cannot change its own inputs.
 function prepareDeliveries(command) {
   const selected = [...inputs.keys()].filter(source => source instanceof Delivery)
@@ -7125,29 +7110,31 @@ const models = [
   [caughtCases, 64, '(direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work))))',
     '(direct-payloads rest)'],
   [caughtOptionFields, 32, '(direct-payloads (list/prepend value rest))', '(direct-payloads rest)'],
-  [choiceThrows, 128, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
+  [new Delivery('scalar-throws'), 256, '(direct-payloads (array/fold operands rest (lambda [work operand] (list/prepend operand work))))',
+    '(direct-payloads rest)'],
+  [new Delivery('choice-throws'), 128, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
     '(direct-payloads (list/prepend yes (list/prepend no rest)))'],
-  [leftThrows, 64, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
+  [new Delivery('left-throws'), 64, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
     '(direct-payloads (list/prepend test (list/prepend no rest)))'],
-  [rightThrows, 64, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
+  [new Delivery('right-throws'), 64, '(direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest))))',
     '(direct-payloads (list/prepend test (list/prepend yes rest)))'],
-  [conditionalThrows, 96, '(deliveries bindings scope (list/prepend no (list/prepend yes rest)) sent)',
+  [new Delivery('conditional-throws'), 96, '(deliveries bindings scope (list/prepend no (list/prepend yes rest)) sent)',
     '(deliveries bindings scope (list/prepend yes rest) sent)'],
-  [interruptedThrows, 12, '(direct-payloads (list/prepend test (list/empty)))', 'true'],
-  [matchedThrows, 64, '(deliveries bindings scope (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work))) sent)',
+  [new Delivery('interrupted-throws'), 12, '(direct-payloads (list/prepend test (list/empty)))', 'true'],
+  [new Delivery('matched-throws'), 64, '(deliveries bindings scope (array/fold arms rest (lambda [work arm] (list/prepend (get arm body) work))) sent)',
     '(deliveries bindings scope (list/prepend (get (array/get arms 0) body) rest) sent)'],
-  [throwingSubjects, 4, '(direct-payloads (list/prepend subject (list/empty)))', 'true'],
-  [throwingGuards, 4, '(direct-payloads (list/prepend guard (list/empty)))', 'true'],
-  [bindingThrows, 48, '(array/fold entries (list/prepend result rest) (lambda [work entry] (list/prepend (get entry value) work)))',
+  [new Delivery('throwing-subjects'), 4, '(direct-payloads (list/prepend subject (list/empty)))', 'true'],
+  [new Delivery('throwing-guards'), 4, '(direct-payloads (list/prepend guard (list/empty)))', 'true'],
+  [new Delivery('binding-throws'), 48, '(array/fold entries (list/prepend result rest) (lambda [work entry] (list/prepend (get entry value) work)))',
     '(list/prepend result rest)'],
-  [sequenceThrows, 48, '(delivery-steps steps 0 rest)',
+  [new Delivery('sequence-throws'), 48, '(delivery-steps steps 0 rest)',
     '(list/prepend (array/get steps (- (array/length steps) 1)) rest)'],
-  [taggedThrows, 128, '(vector/get sent (- count (+ j 1)))', '(vector/get sent 0)'],
-  [projectedThrows, 64, '((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))',
+  [new Delivery('tagged-throws'), 128, '(vector/get sent (- count (+ j 1)))', '(vector/get sent 0)'],
+  [new Delivery('projected-throws'), 64, '((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))',
     '((Get receiver _ _) (direct-payloads rest))'],
-  [indexedThrows, 80, '(direct-payloads (list/prepend receiver (list/prepend index rest)))',
+  [new Delivery('indexed-throws'), 80, '(direct-payloads (list/prepend receiver (list/prepend index rest)))',
     '(direct-payloads (list/prepend receiver rest))'],
-  [initializedThrows, 48, '(direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work))))',
+  [new Delivery('initialized-throws'), 48, '(direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work))))',
     '(direct-payloads rest)'],
   [tryAggregates, 96, '(array/init (+ 1 (array/length handlers)) (lambda [i]', '(array/init 1 (lambda [i]'],
   [tryResults, 140, '(union items (targets bindings scope (get handler body)))', 'items'],
@@ -7670,7 +7657,7 @@ try {
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   prepareDeliveries(command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, caughtCallbacks, caughtRecords, caughtCases, caughtOptionFields, choiceThrows, leftThrows, rightThrows, conditionalThrows, interruptedThrows, matchedThrows, throwingSubjects, throwingGuards, bindingThrows, sequenceThrows, taggedThrows, projectedThrows, indexedThrows, initializedThrows, tryAggregates, tryResults, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, caughtCallbacks, caughtRecords, caughtCases, caughtOptionFields, tryAggregates, tryResults, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()
@@ -7678,7 +7665,7 @@ try {
   await checkModels(chosen, async (source, count, active) => {
     const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
     if (evidence) substituted.set(source, evidence)
-    const execute = replay.has(source)
+    const execute = source instanceof Delivery || replay.has(source)
     const runs = await verify(command, source, count, {evidence, worker: active, execute})
     programs += count
     if (execute) {
