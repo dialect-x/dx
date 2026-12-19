@@ -131,13 +131,21 @@ export function checkTypedTables(compile, {assemble, recover, recoverAll}) {
     (func (export "mismatch") (param i32) (result i64)
       i32.const 5 call $tick local.get 0 call $tick call_indirect (type $b)))`)
   assert.ok(WebAssembly.validate(mismatch))
-  for (const bytes of [mismatch, compile(recover(mismatch, 'mismatch'))]) {
+  const source = recover(mismatch, 'mismatch')
+  assert.match(source, /:wasm\/type \(FnRef i32\/T i64\/T\)/)
+  const messages = []
+  for (const bytes of [mismatch, compile(source), compile(recoverAll(mismatch))]) {
     const trace = []
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
       env: {tick(x) { trace.push(x); return x }},
     }).exports
     for (const i of [0, 1]) {
-      assert.throws(() => api.mismatch(i), WebAssembly.RuntimeError)
+      assert.throws(() => api.mismatch(i), error => {
+        assert.ok(error instanceof WebAssembly.RuntimeError)
+        if (bytes === mismatch) messages.push(error.message)
+        else assert.equal(error.message, messages[i])
+        return true
+      })
       assert.deepEqual(trace.splice(0), [5, i])
     }
   }

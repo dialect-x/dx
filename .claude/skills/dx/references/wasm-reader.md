@@ -1950,8 +1950,10 @@ The [callback table tests](../../../../tests/callback-recovery.mjs) check shared
 
 A mismatched `call_indirect` signature on a typed table is valid Wasm.
 When the requested signature and the element type are related by inheritance, the reader preserves the requested type so the runtime can check the chosen entry.
-For distinct final signatures, preserve evaluation order, read the indexed slot for the bounds check, then trap.
-This includes an ordinary signature whose parameters and results match a named table entry.
+For an unrelated anonymous target, the reader writes an explicit `:wasm/type (FnRef ...)` when both sides have stable runtime identities.
+This keeps the actual Wasm bounds, null and signature checks even if the displayed parameters and results agree.
+For unrelated named targets or layouts that lack the required identity, the reader preserves operand evaluation, reads the indexed slot for the bounds check and emits a trap.
+This fallback can report an unreachable instruction for a null or mismatched slot.
 A mismatched `table.copy` is invalid before execution.
 See [typed table tests](../../../../tests/table-recovery.mjs) for mismatched imports and observable argument evaluation.
 Run `tests/run-wasm.sh gc-recovery`.

@@ -1138,6 +1138,19 @@
           (text/contains source ":wasm/parent R0000000000")))
       (_ false))))
 
+(test "a final root call on an open table keeps the Wasm signature check"
+  (let bytes (binary (byte-array/literal
+    1 9 2 80 0 96 0 0 96 0 0
+    3 2 1 1
+    4 5 1 99 0 0 1
+    7 5 1 1 102 0 0
+    10 9 1 7 0 65 0 17 1 0 11))
+    (match (wasm/declaration bytes "f")
+      ((Ok source) (and
+        (text/contains source "(table/call t0 0 [] unit/T :wasm/type (FnRef []))")
+        (! (text/contains source "(trap)"))))
+      (_ false))))
+
 ; The child accepts anyref and the call requests the sibling parent taking eqref.
 (test "a grouped callback keeps its parent when only the caller is selected"
   (let bytes (binary (byte-array/literal

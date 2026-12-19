@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow an explicit anonymous Wasm signature for indirect calls through stable typed tables.
-Preserve the order and distinction of bounds, null and signature traps during recovery.
+Share one dX matcher across explicit directory arguments to search and structural selection.
+Preserve repeated paths, separate grants and progress across host retries.
 
 ## Bootstrap details
+
+A [table call](.claude/skills/dx/references/wasm-interop.md) can request an anonymous Wasm signature with a literal `:wasm/type (FnRef ...)` on a typed or erased function table.
+The [reader](std/wasm.dx) uses this form to preserve runtime signature checks when an anonymous target differs from the stored type.
 
 The [dX recursion models](verify/recursion.dx) predict callback and static method paths in 3,618 programs without running potentially infinite calls.
 Their [tests](verify/recursion.test.dx) cover paths that first reach a host on the fourth helper visit and the inferred effects of forwarded parameters.
@@ -1813,6 +1816,9 @@ Use `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` to select a [named c
 The annotation also works on `table/call-values`.
 Recovery retains the named type and checks the written argument and result types.
 The [mixed table tests](tests/cli-array-recovery.mjs) check both directions of a runtime signature mismatch and distinguish a single unit from zero results.
+A literal anonymous callback requires matching written operands, stable signatures and storage without checked callback fields.
+This explicit dispatch retains the effects of an indirect call.
+An inferred or named call on a typed table still checks compatibility with its element type.
 
 Recovery preserves ordinary and tail calls through a table of [named callbacks](.claude/skills/dx/references/types.md#named-native-callbacks).
 The [dispatch tests](tests/cli-array-recovery.mjs) exercise imported functions returning zero, one or several results.
@@ -7458,7 +7464,7 @@ Local and imported function tables support `table/get`, `table/set`, `table/size
 A typed table checks the written call signature at compile time even when the entry is nullable.
 For `funcref` and `non-null-funcref`, the written signature determines the Wasm dispatch type.
 Null, out-of-bounds and mismatched entries trap at dispatch.
-An erased call with result `unit/T` expects zero Wasm results.
+An erased call with result `unit/T` expects zero Wasm results unless the explicit signature declares a single unit slot.
 In an active or passive element segment, a bare `import/fn` name with result `unit/T` keeps that zero-result signature in an erased table or an explicitly zero-result slot.
 A typed slot such as `(FnRef i32/T unit/T)` requests the dX adapter that returns a unit value.
 Use `ref/values` for a dX procedure or a function that returns multiple native results.

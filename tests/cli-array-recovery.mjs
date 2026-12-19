@@ -91,6 +91,39 @@ const {reverse, recoveredModules} = recoveryFixtures(root, compiler, compile)
   assert.match(cycle.stderr, /:2:54: cycle in WasmGC parents/)
 }
 
+// A generator can supply the same anonymous dispatch type on erased and typed tables.
+for (const table of ['funcref', '(Nullable (FnRef i32/T i32/T))', '(Nullable Read)']) {
+  const bytes = compile(`(fn/type Read (FnRef i32/T i32/T))
+    (fn/private read [(n i32/T)] i32/T ${table.includes('Read') ? ':wasm/type Read' : ''} (+ n 1))
+    (table slots ${table} 2)
+    (elements slots 0 [read])
+    (fn run [(i i32/T)] i32/T (table/call slots i [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41))
+    (fn wrong [] i32/T (table/call slots 0 [bool/T] i32/T :wasm/type (FnRef bool/T i32/T) true))`)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.equal(api.run(0), 42)
+  assert.throws(() => api.run(1), WebAssembly.RuntimeError)
+  assert.throws(() => api.run(2), WebAssembly.RuntimeError)
+  assert.throws(() => api.wrong(), WebAssembly.RuntimeError)
+}
+
+// Runtime dispatch distinguishes equal-looking records owned by different packages.
+{
+  const record = '(struct Value [(n i32/T)])'
+  const bytes = compile(`(import alpha)
+    (import beta)
+    (fn/private read [(x alpha/Value)] i32/T (get x n))
+    (table slots (Nullable (FnRef alpha/Value i32/T)) 1)
+    (elements slots 0 [read])
+    (fn same [] i32/T
+      (table/call slots 0 [alpha/Value] i32/T :wasm/type (FnRef alpha/Value i32/T) (new alpha/Value 42)))
+    (fn different [] i32/T
+      (table/call slots 0 [beta/Value] i32/T :wasm/type (FnRef beta/Value i32/T) (new beta/Value 42)))`,
+    new Map([['alpha', record], ['beta', record]]))
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.equal(api.same(), 42)
+  assert.throws(() => api.different(), WebAssembly.RuntimeError)
+}
+
 // A single unit is still an i32, even when a sibling definition drops its unit result.
 {
   const bytes = compile(`(fn/type Notify (FnRef []))

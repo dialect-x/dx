@@ -2115,6 +2115,31 @@
       (! (accept "t 0 [] i32/T :wasm/type"))
       (! (accept "t 0 [Local] i32/T :wasm/type Hidden (new Local)")))))
 
+(test "a literal FnRef checks both sides of anonymous table dispatch"
+  (let accept (lambda [call]
+    (result/is-ok (check (text/format
+      "(struct Local [(n i32/T)]) (type/alias Raw (FnRef i32/T i32/T)) "
+      "(fn/type Read (FnRef i32/T i32/T)) (fn/type Other (FnRef i32/T i32/T)) "
+      "(fn/type Open (FnRef i32/T i32/T) :wasm/open) "
+      "(table typed (Nullable Read) 1) (table erased funcref 1) (table root (Nullable Open) 1) "
+      "(table hidden (Nullable (FnRef Local i32/T)) 1) "
+      "(fn run [(f (FnRef Local))] i32/T (table/call " call "))") "")))
+    (and
+      (accept "erased 0 [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41")
+      (accept "typed 0 [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41")
+      (accept "root 0 [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41")
+      (! (accept "typed 0 [i32/T] i32/T :wasm/type Other 41"))
+      (! (accept "typed 0 [i32/T] i32/T :wasm/type Raw 41"))
+      (! (accept "typed 0 [i32/T] i32/T :wasm/type (FnRef) 41"))
+      (! (accept "typed 0 [i32/T] i32/T :wasm/type (FnRef bool/T i32/T) 41"))
+      (! (accept "typed 0 [bool/T] i32/T true"))
+      (! (accept "hidden 0 [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41"))
+      (! (accept "typed 0 [(FnRef Local)] i32/T :wasm/type (FnRef (FnRef Local) i32/T) f"))
+      (match (check (text/format "(table t (Nullable (FnRef i32/T)) 1) "
+        "(fn run [] i32/T :effects [] (table/call t 0 [] i32/T :wasm/type (FnRef i32/T)))") "")
+        ((Err {message "cannot verify :effects []: run -> indirect table call"}) true)
+        (_ false)))))
+
 (test "named imports check host types and retain their effect requirements"
   (let/* [
     (read "(fn/type Read (FnRef i32/T)) (struct Box [(cb Read)]) (wasm/rec [Box Read]) ")

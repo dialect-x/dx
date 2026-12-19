@@ -1577,13 +1577,37 @@ A call traps if the chosen slot holds an ordinary function with the same signatu
 See the [mixed table example](../../../../tests/native-results.test.dx) for a scalar and a three-result call through the same table.
 dX normalizes boolean results used in expressions.
 Tail calls forward results directly, so hand-written Wasm entries must return 0 or 1 for booleans.
-On an erased table a `unit/T` result denotes a Wasm function with zero results unless an explicit named signature declares a single unit slot.
+On an erased table a `unit/T` result denotes a Wasm function with zero results unless an explicit signature declares a single unit slot.
 For example, `(table/call callbacks slot [] unit/T)` runs a host callback and produces dX unit.
 The slot evaluates before the arguments.
 A runtime signature mismatch, null entry or out-of-range slot traps after the arguments run.
 Single-result tail calls through tables use bounded Wasm call-stack space.
 In an ordinary dX function, a zero-result call supplies the dX unit value on return.
 In the native zero-result entry, a tail call uses `return_call_indirect`.
+
+Use a literal `FnRef` in the `:wasm/type` position to request the anonymous Wasm signature explicitly.
+This works with `table/call` and `table/call-values` on both erased and typed function tables.
+A generator can use the same dispatch expression with either table declaration.
+
+```dx
+(fn/private next [(n i32/T)] i32/T (+ n 1))
+
+(table typed (Nullable (FnRef i32/T i32/T)) 1)
+(table erased funcref 1)
+(elements typed 0 [next])
+(elements erased 0 [next])
+
+(test "a literal callback selects the same native signature on typed and erased tables"
+  (and
+    (= (table/call typed 0 [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41) 42)
+    (= (table/call erased 0 [i32/T] i32/T :wasm/type (FnRef i32/T i32/T) 41) 42)))
+```
+
+The written parameters and result must agree with the literal, including the distinction between `(FnRef [])` and `(FnRef unit/T)`.
+The requested callback and any typed table element need stable runtime identities and must exclude storage that requires a checked constructor.
+An alias of an anonymous callback cannot request this form of dispatch.
+The call still has unknown effects and still checks the actual slot at runtime.
+For example, a named open callback and an anonymous final callback have distinct Wasm identities even when the displayed parameters and results agree.
 
 A `funcref` table can dispatch a function that receives or returns typed callbacks.
 For example, a nullable callback can pass through a table entry without losing its signature.
