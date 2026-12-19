@@ -1253,6 +1253,20 @@
       (reports (source "(run :n g :action step)")
         "input.dx:3:13: argument :n of 'run' expects i32/T, got (-> i32/T i32/T)" true))))
 
+(test "fixed arguments retry unresolved references in written order after the first pass"
+  (let source (lambda [args]
+    (text/format "(fn run [(a i32/T) (b bool/T) (first (-> i32/T i32/T)) (last (-> bool/T i32/T))] i32/T\n"
+      "  (+ (first a) (last b)))\n(fn f [] i32/T\n  (let/* [\n"
+      "    (p (lambda [x] i32/T 42))\n    (q (lambda [y] i32/T 17))]\n    (run " args ")))"))
+    (and
+      (reports (source "p q p q")
+        "input.dx:7:10: argument 1 of 'run' expects i32/T, got (-> i32/T i32/T)" true)
+      (reports (source ":b q :a p :first p :last q")
+        "input.dx:7:13: argument :b of 'run' expects bool/T, got (-> bool/T i32/T)" true)
+      (reports (source "1 q p q")
+        "input.dx:7:12: argument 2 of 'run' expects bool/T, got (-> bool/T i32/T)" true)
+      (reports (source "p q p missing") "input.dx:7:16: unbound name 'missing'" true))))
+
 (test "a later callback slot exposes the wrong scalar argument on local receivers"
   (let/* [
     (receiver "(lambda [(x i32/T) (f (-> i32/T i32/T))] (f x))")

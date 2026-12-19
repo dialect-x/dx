@@ -32,6 +32,9 @@ Check the reciprocal links and module identity and reject ordinary construction 
 
 ## Bootstrap details
 
+The [checker](compiler/body.dx) stores checked arguments directly and retries unresolved callback references in written order.
+The [argument tests](compiler/body.test.dx) verify which diagnostic wins when several references are deferred.
+
 The [test runner](tools/test-compiler.mjs) verifies the compiler once before caching the first eligible result from each completed worker process.
 Each result still checks its own source and workspace inputs.
 

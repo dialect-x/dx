@@ -2004,25 +2004,42 @@
       ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
       (_ (new Expr form (array/get resolved size) (variant Op Call callee args))))))
 
+(fn/private retry-operands [(out (array/T Expr)) (pending (list/T i32/T))
+  (check (-> i32/T (result/T Expr signature/Error)))] (result/T (array/T Expr) signature/Error)
+  (match pending
+    ((Empty) (variant _ Ok out))
+    ((Link i rest)
+      (do (array/set out i (try/result (check i)))
+        (retry-operands out rest check)))))
+
+; The final argument cannot be deferred, so a successful pass always finds a seed for the array.
+; Only the deferred indices need a second visit in source order.
+(fn/private collect-operands [(count i32/T) (form-at (-> i32/T reader/Form))
+  (check (-> i32/T (result/T Expr signature/Error))) (i i32/T) (out (array/T Expr)) (pending (list/T i32/T))]
+  (result/T (array/T Expr) signature/Error)
+  (if (= i count)
+    (match pending
+      ((Empty) (variant _ Ok out))
+      (_ (retry-operands out (list/reverse pending) check)))
+    (match (check i)
+      ((Ok value)
+        (let values (if (= (array/length out) 0) (array/repeat value count)
+          (do (array/set out i value) out))
+          (collect-operands count form-at check (+ i 1) values pending)))
+      ((Err (:as {demand (Invalid)} problem)) (raise problem))
+      ((Err problem)
+        (match (get (form-at i) value)
+          ((Symbol _) :when (< (+ i 1) count)
+            (collect-operands count form-at check (+ i 1) out (list/prepend i pending)))
+          (_ (raise problem)))))))
+
 ; A bare callback in a scalar slot can still learn its type from a later argument.
 ; Retry only that reference so nested calls contribute evidence once in source order.
 (fn/private check-operands [(count i32/T) (form-at (-> i32/T reader/Form))
   (check (-> i32/T (result/T Expr signature/Error))) (retry bool/T :default true)]
   (result/T (array/T Expr) signature/Error)
-  (let/* [
-    (_ (if (or (! retry) (< count 2)) (return (array/try-init count check)) ()))
-    (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
-      (match (check i)
-        ((Ok value) (variant _ Ok (variant _ Checked value)))
-        ((Err (:as {demand (Invalid)} problem)) (raise problem))
-        ((Err problem)
-          (match (get (form-at i) value)
-            ((Symbol _) :when (< (+ i 1) count) (variant _ Ok (variant _ Deferred)))
-            (_ (raise problem)))))))))]
-    (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
-      (match (array/get early i)
-        ((Checked value) (variant _ Ok value))
-        (_ (check i)))))))
+  (if (or (! retry) (< count 2)) (array/try-init count check)
+    (collect-operands count form-at check 0 (array/literal Expr) (list/empty))))
 
 (fn/private fixed-inputs [(scope Scope) (name text/T) (inputs (array/T call/Input))
   (type-at (-> i32/T signature/Type))] (result/T (array/T Expr) signature/Error)
@@ -2067,13 +2084,21 @@
             (variant (option/T inference/Application) Some
               (try/result (inference/explicit (get scope context) signature declared parts)))))
         (_ (variant _ None))))))
-    (state (match application ((Some app) (get app state)) (_ (inference/create signature))))
     (types (match application ((Some app) (get app types)) (_ declared)))
     (result (array/get types count))
     (supplied (get plan supplied))
     (type-at (lambda [(i i32/T)] signature/Type
       (let slot (get (array/get supplied i) slot)
         (input-type (array/get types slot) (optional-input params slot direct)))))
+    ; An ordinary call with a fixed signature has no type variables to infer from its result.
+    (_ (match application
+      ((None) :when (and (! native) (= variables 0))
+        (let/* [
+          (args (try/result (fixed-inputs scope label supplied type-at)))
+          (callee (function scope token signature declared (array/literal signature/Type)))]
+          (return (variant _ Ok (complete-call scope form callee params plan args direct)))))
+      (_ ())))
+    (state (match application ((Some app) (get app state)) (_ (inference/create signature))))
     (args (match checked
       ((Some item)
         (array/literal Expr (try/result (collect-input state (type-at 0) (array/get items start)
