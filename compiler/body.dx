@@ -5977,7 +5977,7 @@
 
 (fn/private nested-value [(form reader/Form)] bool/T
   (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do"))} :rest)) true)
+    ((Group 40 (:array {value (Symbol (:or "let" "let/*" "do" "block" "try"))} :rest)) true)
     (_ false)))
 
 (fn/private wrap-bindings [(site BindingSite) (value Expr)] Expr

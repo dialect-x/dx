@@ -27,10 +27,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the compiler stack needed for deeply nested control flow.
-Check the standalone command and the in-memory compiler on nested blocks, bindings and exception handlers while preserving the order of diagnostics.
+Omit the redundant condition branch for literal `while true` loops.
+Preserve both labels, frequency hints, condition effects and exits on repeated Wasm recovery.
 
 ## Bootstrap details
+
+The [checker](compiler/body.dx) reuses its binding work list for block and exception initializers.
+The [emitter](compiler/emit.dx) releases dispatch frames before compiling nested control flow.
+The [depth checks](tests/depth.mjs) exercise 384 protected bindings and an exit from the innermost handler.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md) avoids duplicating a nonzero test before `select` and initializes a fresh mutable local from its first literal at function scope.
 Parameter writes and resets inside branches and loops still occur at the original instruction.

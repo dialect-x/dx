@@ -544,6 +544,13 @@
     (_ (with state {live (variant _ Some (demand/analyze expr total :command (get (get state plan) command)))})))
     (local-steps scope results (list/prepend (variant LocalStep Evaluate expr tail) (list/empty)))))
 
+; Leave the work list dispatcher before descending into a nested control expression.
+(fn/private local-operand [(state State) (results Results) (rest (list/T LocalStep)) (expr body/Expr) (tail bool/T)]
+  (result/T bool/T signature/Error)
+  (if (or (try/result (strict state expr tail)) (signature/exits (get expr type)))
+    (variant _ Ok true)
+    (local-steps state results rest)))
+
 ; Store a local only after its initializer completes.
 ; Only a binding body or the final step of a sequence inherits tail position.
 (fn/private local-steps [(state State) (results Results) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
@@ -600,8 +607,7 @@
           (local-steps state results (list/prepend (variant _ Sequence steps 0 tail) rest)))
         (_ :when (and (match rest ((Empty) true) (_ false)) (> (array/length (get results slots)) 1))
           (do (try/result (emit-results state expr results :tail tail)) (variant _ Ok false)))
-        (_ (if (or (try/result (strict state expr tail)) (signature/exits (get expr type)))
-          (variant _ Ok true) (local-steps state results rest)))))
+        (_ (local-operand state results rest expr tail))))
     ((Link (Bind bindings i body tail) rest)
       (if (= i (array/length bindings))
         (local-steps state results (list/prepend (variant _ Evaluate body tail) rest))
@@ -2421,7 +2427,7 @@
 ; Open the first handler's block last so its target depth is zero.
 ; Only the protected body runs inside try_table.
 (fn/private catch-arms [(state State) (type signature/Type) (body body/Expr)
-  (arms (array/T (body/Handler body/Expr))) (tail bool/T)] (result/T unit/T signature/Error)
+  (arms (array/T (body/Handler body/Expr))) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (count (array/length arms))
@@ -2464,7 +2470,8 @@
             (try/result (expression (array/get scopes i) (get arm body) tail))
             (variant _ Ok (if (> remaining 0)
               (do (vector/push out 12) (binary/unsigned out remaining)) ())))))))
-      (variant _ Ok (vector/push out 11)))))
+      (vector/push out 11)
+      (variant _ Ok false))))
 
 ; Capture only a test's final comparison, through setup forms that forward its value.
 (fn/private observe [(index symbol/T) (caller function/T) (expr body/Expr)] body/Expr
@@ -2838,10 +2845,8 @@
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (do (try/result (strict state expr tail)) (variant _ Ok ())))
 
-; True means this operand already emitted an unconditional exit.
-; Only strict parents may discard their remaining work on that evidence.
-(fn/private strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
-  (let emitted (match (get expr op)
+(fn/private emit-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+  (match (get expr op)
     ((Local token)
       (do (try/result (read-binding state token (get expr type)))
         (variant (result/T bool/T signature/Error) Ok false)))
@@ -2849,12 +2854,17 @@
       (match (fold/scalar expr)
         ((Some value) (do (constant (get state out) value) (variant _ Ok false)))
         (_ (emit state expr tail))))
-    (_ (emit state expr tail)))
-    (do
-      ; Wasm resumes validation after the end of a nested block.
-      ; Reassert that an expression with no normal continuation leaves no typed value.
-      (match emitted
-        ((Ok false) :when (signature/exits (get expr type))
+    (_ (emit state expr tail))))
+
+; True means this operand already emitted an unconditional exit.
+; Only strict parents may discard their remaining work on that evidence.
+(fn/private strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
+  (if (! (signature/exits (get expr type))) (emit-value state expr tail)
+    ; Wasm resumes validation at the end of a nested block.
+    ; Reassert that this expression has no normal continuation.
+    (let emitted (emit-value state expr tail)
+      (do (match emitted
+        ((Ok false)
           (match (get expr op)
             ((Trap)
               (do (mark state (get state out) (get expr form))
@@ -2862,7 +2872,7 @@
                 (restore state)))
             (_ (vector/push (get state out) 0))))
         (_ ()))
-      emitted)))
+        emitted))))
 
 (enum/private BranchStep
   (Open State body/Expr body/Expr body/Expr bool/T Results bool/T)
@@ -3044,6 +3054,15 @@
             (array/set temps slot (try/result (store state (get (array/get (get entry fields) slot) type))))))
           (field-args state entry inputs temps (+ i 1) descriptor rest))))))
 
+(fn/private named-block [(state State) (type signature/Type) (label reader/Form) (value body/Expr) (tail bool/T)]
+  (result/T bool/T signature/Error)
+  (let out (get state out)
+    (do (vector/push out 2)
+      (binary/value out (try/result (layout state type)))
+      (try/result (expression (labeled state label tail (ordinary)) value tail))
+      (vector/push out 11)
+      (variant _ Ok false))))
+
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (expr (match (get input op)
@@ -3058,7 +3077,7 @@
       ((Call {op (Lambda _ _)} (:array {value {op (Call {op (Lambda _ _)} _)}}))
         (return (locals state expr tail (ordinary))))
       ((TestEqual comparison renderer) (compare-test state comparison renderer))
-      ((Try body arms) (catch-arms state (get expr type) body arms tail))
+      ((Try body arms) (return (catch-arms state (get expr type) body arms tail)))
       ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
       ((Suspend tag args)
         (do (try/result (suspend-raw state tag args))
@@ -3077,12 +3096,7 @@
       ((Rethrow arg)
         (do (try/result (expression state arg false))
           (variant _ Ok (vector/push out 10))))
-      ((Block label value)
-        (let inner (labeled state label tail (ordinary))
-          (do (vector/push out 2)
-            (binary/value out (try/result (layout state (get expr type))))
-            (try/result (expression inner value tail))
-            (variant _ Ok (vector/push out 11)))))
+      ((Block label value) (return (named-block state (get expr type) label value tail)))
       ((Leave label operand)
         ; The destination determines tail position even when the leave interrupts an operand.
         ; A protected call must retain its exception handler until it returns.

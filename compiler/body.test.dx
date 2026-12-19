@@ -1121,6 +1121,15 @@
     (reports "(tag a [i32/T]) (fn f [] i32/T (try 0 (catch a [[x y]] x)))"
       "pattern expects pair/T, got i32/T")))
 
+(test "block and try initializers report the protected body before a handler or later binding"
+  (and
+    (reports "(tag a []) (fn f [] i32/T (let/* [(x (block :b i32/T (try missing (catch a [] other)))) (y bad)] x))"
+      "unbound name 'missing'")
+    (reports "(tag a []) (fn f [] i32/T (let (x i32/T) (try (block :b i32/T 3) (catch a [] other)) bad))"
+      "unbound name 'other'")
+    (reports "(fn f [] i32/T (let x (block :b i32/T 3) (leave :b x)))"
+      "unknown block label :b")))
+
 (test "catch/all is final and each handler owns its bindings"
   (and
     (reports "(fn f [] i32/T (try 1 (catch/all 2) (catch/all 3)))"

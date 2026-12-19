@@ -93,6 +93,21 @@ export function checkBindingDepth(build) {
   assert.equal(instance.exports.run(0), depth * 100000 + 23442)
   assert.equal(instance.exports.run(1), depth * 100 + 17)
 
+  // Each protected initializer must resume its enclosing binding on the normal path.
+  const handlers = 384
+  let body = '(try (if stop (throw escape 42) 7) (catch escape [n] (leave :done n)))'
+  for (let i = 0; i < handlers; i++) {
+    body = `(let/* [(x (block :next i32/T (try ${body} (catch escape [n] n)))) (y (+ x 1))] y)`
+  }
+  const protectedBindings = build(`(module/exports explicit)
+(tag escape [i32/T])
+(fn run [(stop bool/T)] i32/T (block :done i32/T ${body}))
+(export "run" run)
+(fn main [] unit/T ())`)
+  const {run} = new WebAssembly.Instance(new WebAssembly.Module(protectedBindings)).exports
+  assert.equal(run(0), handlers + 7)
+  assert.equal(run(1), 42)
+
   // Alternate direct and explicit application through a single unannotated callback.
   const chain = '(f (apply f '.repeat(2000) + 'x' + '))'.repeat(2000)
   const nested = build(`(module/exports explicit)
