@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse independent checked functions on a direct build after an edit without requiring a new check request.
-Compare fresh command and module output after failed edits, changes to exports and predicted calls.
+Track callbacks in records returned early from factories, including through a second factory.
+Verify earlier setup, each invocation path and unresolved targets.
 
 ## Bootstrap details
+
+The [first build after an edit](compiler/position.dx) can reuse the earlier check without a separate verification request.
+The [revision tests](compiler/revision.test.dx) require fresh diagnostics for invalid edits and for exports that a position query did not validate.
 
 The [effect checker](compiler/effect.dx) follows a returned callback past an unconditional exit in a binding or sequence.
 Its [exit tests](verify/factory.test.dx) distinguish earlier setup, the selected callback and unreachable code.
@@ -55,7 +58,7 @@ The [symbol index](compiler/symbol.dx) and [sparse sampler](std/random.dx) now u
 The [checker and editor](compiler/pipeline.dx) resolve exports without importing the Wasm emitter.
 The [builders](compiler/build.dx) and [expression evaluator](compiler/evaluation.dx) share [export records](compiler/program.dx) with the checker.
 
-After a verified body edit the [editor](compiler/pipeline.dx) can reuse independent declarations in a command or module build without recording positions again.
+After a position query or check, the [editor](compiler/position.dx) can offer independent declarations to the first command or module build of an edited program.
 The [revision tests](compiler/revision.test.dx) cover transitive importers, stale symbol indexes and predicted call targets.
 
 A [standard result](.claude/skills/dx/references/language.md#host-access-bounds) can now carry an optional callback with its own effect bound in either case.
@@ -1862,7 +1865,7 @@ After a successful recording the editor can retain one summary of changed header
 This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.
 When the same graph returns, the editor still checks exports because a previous cursor query may have skipped them.
 A subsequent plain module or cacheable command can request a full recording for the current graph and symbol index.
-When an edit has been verified but lacks a current recording or prior build, the checker can reuse independent function bodies.
+When a planned edit lacks a current recording or usable prior build, the checker can reuse independent function bodies before or after verifying the edit.
 It invalidates changed namespaces and their importers before comparing declaration identities.
 The build checks exports, excludes passes with predicted call targets and retains no new baseline above the cache limit.
 Replacing the independent snapshot clears the summary.
@@ -2985,6 +2988,7 @@ The [revision tests](compiler/revision.test.dx) check collisions, saturated mask
 Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
 A resident command or module build can reuse checked functions after an inspection of the same prepared graph and symbol index.
+A direct build after an edit can also use independent bodies from a previous position query or check.
 A successful build of a multi-unit program can also supply one independent baseline for later edits.
 The [revision planner](compiler/revision.dx) identifies unchanged declarations before the compiler reuses a checked body.
 The baseline includes standard functions reached during lowering.

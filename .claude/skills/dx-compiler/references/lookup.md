@@ -45,7 +45,9 @@ Clearing `_build` keeps the seed intact.
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 After a successful inspection the internal `build` and `module` requests can reuse functions for the identical prepared graph and symbol index.
-A verified edit without a recording or prior build can offer the independent baseline to the ordinary checker.
+A planned edit without a recording or usable prior build can offer the independent baseline to the ordinary checker before verification.
+Test a position query on the original program followed by a direct build of the edited command and plain module without a check in between.
+Include an export that the initial position query did not validate.
 The revision planner invalidates changed namespaces and their transitive importers before the checker compares declaration identities.
 Check current exports and command requirements even when every body matches.
 Use `./dx test --filter "fresh builds" compiler/revision.test.dx` to cover stale symbols, failed edits and targets that require fresh predictions.

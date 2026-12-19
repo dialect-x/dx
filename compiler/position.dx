@@ -675,7 +675,7 @@
 (fn saved [(state Cache)] (option/T Checked) (get state saved))
 
 ; Supplies earlier functions for a fresh build of the current graph and symbol index.
-; A verified revision may offer its independent baseline when no earlier build is available.
+; A planned revision can offer independent bodies even before its first check.
 ; The checker still matches declarations by identity after invalidating affected namespaces.
 (fn for-emission [(state Cache) (input source/Program) (index symbol/T) (baseline bool/T :default false)]
   (array/T body/Function)
@@ -686,7 +686,7 @@
       ((Some pass) :when (! (symbol/has-predictions (get pass index))) (get pass functions))
       ((None) :when baseline
         (match (get state inspection)
-          ((:or (Verified _) (Entry _))
+          ((:or (Pending _) (Verified _) (Entry _))
             (match (get state previous) ((Some prior) (get prior functions)) (_ (array/literal _))))
           (_ (array/literal _))))
       (_ (array/literal _)))))

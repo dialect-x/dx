@@ -443,7 +443,7 @@
     ((Some cache) (position/for-emission cache (get prepared graph) (get prepared index) :baseline true))
     (_ (trap))))
 
-(test "fresh builds use planned declarations only after the edit has passed verification"
+(test "fresh builds use planned declarations before checking an edit"
   (let/* [
     (history (pipeline/history))
     (first (editor history "1"))
@@ -453,16 +453,41 @@
     (fresh (editor (pipeline/history) "2"))
     (broken (editor history "false"))]
     (and
-      (= (array/length (offered next)) 0)
-      (result/is-ok (pipeline/verify next))
-      (! (complete next))
       (ref/same prior (offered next))
       (= (array/length (offered (with fresh {positions (get next positions)}))) 0)
       (equal/same (build/prepared next true) (build/prepared fresh true))
       (! (complete next))
+      (result/is-ok (pipeline/verify next))
+      (! (complete next))
+      (ref/same prior (offered next))
+      (equal/same (build/prepared next true) (build/prepared fresh true))
+      (ref/same prior (offered broken))
+      (! (result/is-ok (build/prepared broken true)))
       (! (result/is-ok (pipeline/verify broken)))
       (= (array/length (offered broken)) 0)
       (! (result/is-ok (build/prepared broken true))))))
+
+(test "fresh builds after a position-only baseline still validate exports when a helper appears"
+  (let/* [
+    (history (pipeline/history))
+    (entry (text/format "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ())) "
+      "(module/exports explicit) (export \"run\" missing)"))
+    (first (callback-edit history entry "pure"))
+    (query (pipeline/selector-details first "(atom p/select)"))
+    (changed (text/format "(fn/private extra [] i32/T 0) " entry))
+    (next (callback-edit history changed "read"))
+    (fresh (callback-edit (pipeline/history) changed "read"))
+    (rejects (lambda [(plain bool/T)]
+      (match (build/prepared next plain)
+        ((Err message) (and (text/contains message "unknown function missing")
+          (match (build/prepared fresh plain) ((Err other) (text/= message other)) (_ false))))
+        (_ false))))]
+    (and
+      (result/is-ok query)
+      (ref/same (get (saved first) functions) (offered next))
+      (rejects true)
+      (rejects false)
+      (! (complete next)))))
 
 (test "fresh builds after a cursor query must resolve the edited callback through its importers"
   (let/* [
