@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid copying the prefix of an edited file when checking whether a reader snapshot can reuse its suffix.
-Keep every source offset and diagnostic identical to a fresh parse.
+Split the language and compiler references into focused guides with task indexes and a shared glossary.
+Keep every runnable example covered by the documentation and host-access checks.
 
 ## Bootstrap details
+
+The [reader](std/reader.dx) scans the edited text directly when checking whether a group closes at its previous boundary.
+[Reader tests](tests/reader.test.dx) compare fresh parses with edits where a token, comment or string crosses that boundary.
 
 The [Wasm reader](std/wasm.dx) recovers arrays of private records such as the ranges returned by `wasm/code-bodies`.
 [Recovery tests](tests/gc-recovery.mjs) check both code offsets and the error positions for short and oversized bodies.
@@ -71,6 +74,7 @@ The [nullable data model](verify/callback-helper.dx) checks null and present val
 
 The [source loader](compiler/source.dx) resumes a [reader snapshot](std/reader.dx) after a complete group in an unchanged prefix.
 A replacement group that still ends at the same offset can share a matching suffix.
+The reader checks that boundary directly in the edited text and retries from the last complete group if a token crosses it.
 The [reader tests](tests/reader.test.dx) check closing order, field shorthand and edits that cross a group boundary.
 The [source tests](compiler/source.test.dx) check that reused syntax still receives fresh declaration identities after a file changes.
 

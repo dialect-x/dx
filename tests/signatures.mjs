@@ -285,7 +285,7 @@ function checkReader(min, max, pack, read) {
     (root (new Frame (ref/null Frame) 0 0 0 false))]
     (if (= n 0) root (new Frame (ref/nullable root) n 0 41 false))))
 (fn items [(s text/T)] Pending
-  (let forms (roots s) (new Pending forms (array/length forms) (ref/null Frame))))
+  (let forms (roots s) (new Pending forms (array/length forms) (ref/null Frame) (text/code-unit-length s))))
 (fn describe [(items Pending) (frame Frame)] text/T
   (if (ref/is-null (get frame parent)) (trap)
     (let/* [

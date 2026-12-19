@@ -30,7 +30,7 @@
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
 
 ; Open groups share a stack of completed children.
-(struct/private Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame))])
+(struct/private Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame)) (limit i32/T)])
 
 ; The root of the active stack has no parent and starts at base zero.
 ; An open group owns the pending children from its base until it closes.
@@ -313,9 +313,10 @@
     (after-indent s (+ at 1))
     at))
 
+; The scanner finishes each token before testing the exclusive limit.
 (fn/private scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (mode Mode)]
   (result/T Document Error)
-  (if (= at (text/code-unit-length s))
+  (if (>= at (get items limit))
     (if (ref/is-null (get frame parent))
       (variant _ Ok (new Document (children items 0) (array/of-vector out)))
       (raise (variant Error Unclosed (get frame start) (get frame close))))
@@ -366,7 +367,7 @@
               (scan s (get item end) items frame out mode))))))))
 
 (fn/private parse [(source text/T) (mode Mode)] (result/T Document Error)
-  (scan source (source-start source) (new Pending (array/literal Form) 0 (ref/null Frame))
+  (scan source (source-start source) (new Pending (array/literal Form) 0 (ref/null Frame) (text/code-unit-length source))
     (new Frame (ref/null Frame) 0 0 0 false) ((vector/create Form)) mode))
 
 ; Parses dX source.
@@ -376,7 +377,7 @@
   (parse source (variant _ All)))
 
 (fn/private common-prefix [(a text/T) (b text/T) (i i32/T) (limit i32/T)] i32/T
-  (if (and (< i limit) (< i (text/code-unit-length b)) (= (text/code-unit-at a i) (text/code-unit-at b i)))
+  (if (and (< i limit) (= (text/code-unit-at a i) (text/code-unit-at b i)))
     (common-prefix a b (+ i 1) limit) i))
 
 (fn/private same-suffix [(a text/T) (b text/T) (start i32/T) (i i32/T)] bool/T
@@ -388,9 +389,9 @@
 (fn/private through [(items (array/T Form)) (end i32/T)] i32/T
   (array/upper-bound-by items end (lambda [item] (get item end))))
 
-(fn/private resume [(source text/T) (at i32/T) (roots (array/T Form)) (count i32/T) (out (vector/T Form))]
-  (result/T Document Error)
-  (scan source at (new Pending (array/clone roots) count (ref/null Frame))
+(fn/private resume [(source text/T) (at i32/T) (limit i32/T) (roots (array/T Form)) (count i32/T)
+  (out (vector/T Form))] (result/T Document Error)
+  (scan source at (new Pending (array/clone roots) count (ref/null Frame) limit)
     (new Frame (ref/null Frame) 0 0 0 false) out (variant _ All)))
 
 ; Reuse the suffix only when exactly one complete group still closes at the old boundary.
@@ -404,10 +405,8 @@
       ({value (Group _ _) end boundary} boundary)
       (_ (return (variant _ None)))))
     (_ (if (! (same-suffix previous source stop (- (text/code-unit-length source) 1))) (return (variant _ None)) ()))
-    ; An error in the truncated input can disappear when the group extends into the suffix.
-    ; Leave diagnostics to the scan of the complete revision.
-    (partial (try/option (option/of-result
-      (resume (text/slice-code-units source 0 stop) at roots count (vector/create)))))
+    ; A token can extend past the old boundary, so require the closing delimiter at the exact offset.
+    (partial (try/option (option/of-result (resume source at stop roots count (vector/create)))))
     (_ (if (!= (array/length (get partial roots)) (+ count 1)) (return (variant _ None)) ()))
     (item (array/get (get partial roots) count))
     (_ (match item
@@ -435,7 +434,8 @@
     (roots (get document roots))
     (_ (if (= (array/length roots) 0) (return (read source)) ()))
     (end (get (array/get roots (- (array/length roots) 1)) end))
-    (count (through roots (common-prefix previous source 0 end)))
+    (size (text/code-unit-length source))
+    (count (through roots (common-prefix previous source 0 (if (< size end) size end))))
     (_ (if (= count 0) (return (read source)) ()))
     (at (match (array/get roots (- count 1))
       ({value (Group _ _) end stop} stop)
@@ -447,7 +447,7 @@
     (written (get document written))]
     (do
       (vector/append-range out written 0 (through written at))
-      (resume source at roots count out))))
+      (resume source at size roots count out))))
 
 ; Associates a full parse with the exact source it describes.
 (struct/opaque Snapshot [(source text/T) (document Document)])

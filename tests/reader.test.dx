@@ -354,6 +354,31 @@
         (_ false))))
     (_ false)))
 
+(test "an edited comment or string can hide a closing delimiter and consume the next group"
+  (match (reader/snapshot "(a)(xx) (\";\"\r\n)")
+    ((Ok old) (and
+      (match (revision old "(a)(;x) (\";\"\r\n)")
+        ({roots (:array _ {value (Group 40 (:array))})} true)
+        (_ false))
+      (match (revision old "(a)(\"x) (\";\"\r\n)")
+        ({roots (:array _ {value (Group 40 (:array {value (Text "x) (")}))})} true)
+        (_ false))
+      (match (reader/snapshot "(a)(\"\\) (\";\"\r\n)" :previous (variant _ Some old))
+        ((Err (InvalidString 6)) true)
+        (_ false))))
+    (_ false)))
+
+(test "a replacement atom can cross a previous group boundary beside a surrogate pair"
+  (match (reader/snapshot "(a)(xx)🙂")
+    ((Ok old) (and
+      (match (revision old "(a) abc🙂")
+        ({roots (:array _ {start 4 end 9 value (Symbol "abc🙂")})} true)
+        (_ false))
+      (match (reader/snapshot (foreign-unit "(a) ab" 55296 "🙂") :previous (variant _ Some old))
+        ((Err (UnpairedSurrogate 6)) true)
+        (_ false))))
+    (_ false)))
+
 (test "an edited shorthand keeps the enclosing root and pipeline positions"
   (match (reader/snapshot "|> (f) (with {:x}) [z]")
     ((Ok old)

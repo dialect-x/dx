@@ -90,6 +90,7 @@ Reuse a complete document by path and exact text.
 On an edited file, `reader/snapshot` can preserve individual forms at unchanged offsets.
 Resolve declarations against the new source even when a form is shared.
 Compare roots, written occurrences and the first error with `reader/read` after insertions, changes to separators or strings and edits that move a closing delimiter.
+When both paths use the changed scanner, compare those same outputs with the previous standard library on the same inputs.
 Use `text/builder` to assemble malformed UTF-16 test inputs because formatting several fragments validates the result.
 Share collected namespaces only when the owner matches and both loads omit a custom resolver.
 Rerun custom resolvers and check inline namespace conflicts on every load.
@@ -778,7 +779,8 @@ The fixture exposes selected private helpers and their signature types in a test
 Inspect `separator`, `atom-end` and `comment-end` there for text scanning.
 Use `delimiter` to see integer array construction and UTF-16 conversion.
 Use `maybe-i32` to inspect a floating-point input and the nominal marker for the returned option.
-Use `field-context` or `open-group` to inspect the reachable vector functions specialized for the reader’s `Form`.
+Use `field-context` or `open-group` to inspect the pending forms and reusable group frames.
+When changing `Pending` or `Frame`, update the constructors in `checkReader` and run `tests/commands.sh --compiler FILE.wasm forms-emission`.
 The emitter checks each imported standard function once per module and shares its typed body across specializations.
 Use `advance` to inspect a recursive function returning a nonrecursive record.
 Read its result with `struct.get` using `(type $position (struct (field i32) (field i32)))` as in `checkReader`.
@@ -786,7 +788,7 @@ The two fields hold the line and column.
 Use `location` and `diagnostic` to exercise `text/format` with text and integer fields.
 The generated module measures and writes decimal digits without allocating a temporary string for each number.
 Use `format-error` to inspect enum payload casts after tag checks.
-The foreign constructors in `checkReader` build all five cases in the same recursion group as the compiled reader.
+The `failure` helper in `checkReader` constructs each reader error in a separate module and passes it to the compiled formatter.
 Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`.
 See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
 
