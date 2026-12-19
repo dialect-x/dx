@@ -3013,25 +3013,28 @@
         (binary/unit out)
         (finish-writes out rest)))))
 
-; Track a trailing lambda, named function or read of the same parameter through immutable aliases.
-; Mapped bodies keep instruction markers and test suites already defer literal loads.
-(fn/private static-argument [(state State) (args (array/T body/Argument))] (option/T StaticArgument)
-  (if (= 0 (array/length args)) (variant _ None)
-    (let item (array/get args (- (array/length args) 1))
-      (match (get (get item value) op)
-        ((:or (Lambda _ _) (Function _ _))
-          (match (get state plan)
-            ({delayed (None) mapping (None)}
-              (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1))))
-            (_ (variant _ None))))
-        ((Local token)
-          (match (get state recursion)
-            ((Some {entry (User _ (Some {slot formal code code}))}) :when (>= (get code index) 0)
-              (match (slot state token (get (get item value) type))
-                ((Ok local) :when (= formal local) (variant _ Some (new StaticArgument (get item slot) code)))
-                (_ (variant _ None))))
-            (_ (variant _ None))))
-        (_ (variant _ None))))))
+; Prefer the last argument whose callback code is known.
+; Only the destination slot travels with the proof, so evaluation still follows the written order.
+(fn/private static-argument [(state State) (args (array/T body/Argument)) (end i32/T)] (option/T StaticArgument)
+  (if (= end 0) (variant _ None)
+    (let item (array/get args (- end 1))
+      (do
+        (match (get (get item value) op)
+          ((:or (Lambda _ _) (Function _ _))
+            (match (get state plan)
+              ({delayed (None) mapping (None)}
+                (return (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1)))))
+              (_ (return (variant _ None)))))
+          ((Local token)
+            (match (get state recursion)
+              ((Some {entry (User _ (Some {slot formal code code}))}) :when (>= (get code index) 0)
+                (match (slot state token (get (get item value) type))
+                  ((Ok local) :when (= formal local)
+                    (return (variant _ Some (new StaticArgument (get item slot) code))))
+                  (_ ())))
+              (_ ())))
+          (_ ()))
+        (static-argument state args (- end 1))))))
 
 ; Restore the outer callback after lowering nested arguments, including on failure.
 (fn/private call-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))
@@ -3621,7 +3624,7 @@
         (return (recovered state (get expr type) (text/= name "or-else") (get item index) payload fallback tail)))
       ((Call {op (Function target types) type signature} args)
         (let/* [
-          (callback (static-argument state args))
+          (callback (static-argument state args (array/length args)))
           (work (try/result (instance state (get expr form) target types :callback callback)))]
           (do
             (match (get state recursion)

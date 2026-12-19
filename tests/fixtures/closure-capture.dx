@@ -140,5 +140,13 @@
 (fn changing [(n i32/T)] i32/T (switch n 0 bump))
 (export "changing" changing) ; Exercises a loop that replaces a named callback.
 
+(fn/private ordered-step [(step (-> i32/T i32/T)) (base i32/T) (delta i32/T)] i32/T
+  (step (+ base delta)))
+
+; Keeps argument effects in written order when the callback comes between them.
+(fn reordered [(offset i32/T)] i32/T
+  (ordered-step :delta (trace 2) :step (lambda [x] (+ offset (trace x))) :base (trace 39)))
+(export "reordered" reordered) ; Checks a fresh capture on each call.
+
 ; Provides a command entry point for the host checks.
 (fn main [] unit/T ())

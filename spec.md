@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let the [emitter](compiler/emit.dx) recognize a known callback in any argument position.
-Preserve written argument order and indirect calls when recursive or later callers can change the target.
+Check that the [documentation index](docs/index.md) reaches every public skill, specification and verification page within two links.
+Report unreachable pages and excessive depth in dX.
 
 ## Bootstrap details
+
+The [emitter](docs/spec/callbacks.md) can call a known callback directly in any parameter position.
+[Runtime tests](tests/fixtures/closure-capture.dx) check written argument order and fresh captures when a labeled callback comes before other arguments.
 
 The [formatter fixtures](.claude/skills/dx-compiler/references/tooling/formatting.md) pass the selected compiler to `dx fmt`.
 The documentation, error and packaging checks work with `--compiler` in a checkout without `lib/dx.wasm`.

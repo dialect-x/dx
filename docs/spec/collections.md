@@ -2,7 +2,8 @@
 
 [Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
 
-The [array](../../std/array.dx) and [vector](../../std/vector.dx) search loops take the predicate last so the emitter can call a known predicate directly.
+The [array](../../std/array.dx) and [vector](../../std/vector.dx) search loops compare each predicate result with a boolean stop condition.
+A search with a known predicate can call it directly.
 A loop shared by different predicates still uses the callback supplied by each caller.
 
 The [list](../../std/list.dx) and [array](../../std/array.dx) modules traverse list spines directly for reversal, concatenation and copying into arrays.

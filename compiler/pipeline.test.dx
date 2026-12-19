@@ -2946,6 +2946,38 @@
             (array/any ops (lambda [op] (match op ((ReturnCall _ 1) true) (_ false)))))))
       (_ false))))
 
+(test "a callback before another argument stays direct across a reordered relay"
+  (let bytes (output (editor (text/format
+    "(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T (step (step x)))\n"
+    "(fn/private relay [(f (-> i32/T i32/T)) (x i32/T)] i32/T (let alias f (twice :step alias :x x)))\n"
+    "(fn run [(n i32/T)] i32/T (relay (lambda [x] (+ x n)) 1))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ _ twice))
+        (let ops (instructions bytes twice)
+          (and
+            (array/any ops (lambda [op] (match op ((Call _ 1) true) (_ false))))
+            (array/any ops (lambda [op] (match op ((ReturnCall _ 1) true) (_ false)))))))
+      (_ false))))
+
+(test "a recursive replacement invalidates the earlier argument's callback code"
+  (let bytes (output (editor (text/format
+    "(fn/private walk [(step (-> i32/T i32/T)) (x i32/T) (n i32/T)] i32/T\n"
+    "  (if (= n 0) (step x) (walk (lambda [v] (- v 1)) (step x) (- n 1))))\n"
+    "(fn run [(n i32/T)] i32/T (walk (lambda [x] (+ x n)) 1 2))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array _ _ walk :rest))
+        (match (instructions bytes walk)
+          ((:array (Loop _ _ ops) (End))
+            (list/any ops (lambda [op]
+              (match op
+                ((If _ _ done (Some next))
+                  (and
+                    (list/any done (lambda [item] (match item ((ReturnCallRef _ _) true) (_ false))))
+                    (list/any next (lambda [item] (match item ((CallRef _ _) true) (_ false))))))
+                (_ false)))))
+          (_ false)))
+      (_ false))))
+
 (test "a late caller invalidates previously lowered calls through a forwarded formal"
   (let bytes (output (editor (text/format
     "(fn/private twice [(x i32/T) (step (-> i32/T i32/T))] i32/T (step (step x)))\n"

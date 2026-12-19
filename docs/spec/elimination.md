@@ -4,7 +4,7 @@
 
 Immutable local copies reuse the original Wasm slot.
 Calls through a local closure or native callback use that slot directly.
-An internal call can carry the code address of a trailing closure literal through forwarding functions.
+An internal call can carry the code address of a closure argument through forwarding functions.
 Once all reachable callers are known, the compiler can replace `call_ref` and `return_call_ref` with direct calls.
 It keeps indirect calls for annotated sites, source maps and test suites with deferred text loads.
 Several paths can forward the same closure code to the same parameter without duplicating the callee.

@@ -6,7 +6,8 @@ The [function checker](../../compiler/function.dx) examines only the input types
 [Program tests](../../compiler/program.test.dx) distinguish callable results from optional callbacks and arrays of callbacks.
 A later call must still satisfy its own effect bound.
 
-The [emitter](../../compiler/emit.dx) calls a known named callback directly when a helper takes it as its last written argument.
+The [emitter](../../compiler/emit.dx) scans call arguments from the end for a known lambda, named function or forwarded callback.
+It tracks one destination parameter while preserving evaluation order for positional and labeled arguments.
 The [closure checks](../../tests/closure.mjs) preserve fresh closure identity and exercise loops that replace the callback.
 [Pipeline tests](../../compiler/pipeline.test.dx) cover nested arguments, reused adapters and late callers that require indirect calls.
 
