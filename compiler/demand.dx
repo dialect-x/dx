@@ -151,16 +151,17 @@
         (with expr {op (variant _ Let bindings body)})))
     (_ expr)))
 
-(enum/private Step (Visit body/Expr bool/T) (Define body/Binding))
+; Each pending action carries the rest of the traversal without a separate list node.
+(enum/private Steps (Done) (Visit body/Expr bool/T Steps) (Define body/Binding Steps))
 
-(fn/private need [(expr body/Expr) (rest (list/T Step))] (list/T Step)
-  (list/prepend (variant _ Visit expr true) rest))
+(fn/private need [(expr body/Expr) (rest Steps)] Steps
+  (variant _ Visit expr true rest))
 
 ; Only the last value in a sequence can be read by its parent.
-(fn/private sequence [(steps (array/T body/Expr)) (i i32/T) (needed bool/T) (rest (list/T Step))] (list/T Step)
+(fn/private sequence [(steps (array/T body/Expr)) (i i32/T) (needed bool/T) (rest Steps)] Steps
   (if (= i (array/length steps)) rest
     (sequence steps (+ i 1) needed
-      (list/prepend (variant _ Visit (array/get steps i) (and needed (= (+ i 1) (array/length steps)))) rest))))
+      (variant _ Visit (array/get steps i) (and needed (= (+ i 1) (array/length steps))) rest))))
 
 ; Checks whether skipping this expression preserves effects, traps and control flow.
 (fn harmless [(expr body/Expr) (total (-> text/T bool/T))] bool/T
@@ -213,17 +214,17 @@
 
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
-(fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest (list/T Step))
+(fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest Steps)
   (all bool/T) (frame i32/T :default 0)]
-  (list/T Step)
+  Steps
   (match (fold/control (get expr op) (get live command))
     ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
     ((Lambda _ value) (if needed (need value rest) rest))
     ((Let bindings value)
-      (list/prepend (variant _ Visit value needed)
+      (variant _ Visit value needed
         (array/fold bindings rest (lambda [stack binding]
           (do (if all () (define live binding :frame frame))
-            (list/prepend (variant _ Define binding) stack))))))
+            (variant _ Define binding stack))))))
     ((Do values) (sequence values 0 needed rest))
     ; Index zero cannot trap on a singleton and the reference is never passed on.
     ((Primitive "array/get" (:array {op (Local token)} {op (Int 0)})) :when (! all)
@@ -231,13 +232,13 @@
     ((Primitive "array/set" (:array {op (Local token)} {op (Int 0)} value)) :when (! all)
       (do (record live token frame) (need value rest)))
     ((Primitive name args) :when (and (! needed) (apply total name))
-      (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit arg false) stack))))
+      (array/fold args rest (lambda [stack arg] (variant _ Visit arg false stack))))
     ((If {op (Bool flag)} yes no) :when (! all)
-      (list/prepend (variant _ Visit (if flag yes no) needed) rest))
+      (variant _ Visit (if flag yes no) needed rest))
     ((If test yes no) :when (and (! all) (! needed))
       (if (and (harmless yes total) (harmless no total))
-        (list/prepend (variant _ Visit test false) rest)
-        (need test (list/prepend (variant _ Visit yes false) (list/prepend (variant _ Visit no false) rest)))))
+        (variant _ Visit test false rest)
+        (need test (variant _ Visit yes false (variant _ Visit no false rest)))))
     ((If test yes no) (need test (need yes (need no rest))))
     ((Call (:as {op (:or (Let _ _) (Do _) (Lambda _ _))} target) args) :when (! all)
       (let reduced (simplify expr total)
@@ -245,7 +246,7 @@
           (need target (array/fold args rest (lambda [stack arg] (need (get arg value) stack))))
           (need reduced rest))))
     ((Call target args) :when (and (! needed) (unused-lambda-call live target total))
-      (array/fold args rest (lambda [stack arg] (list/prepend (variant _ Visit (get arg value) false) stack))))
+      (array/fold args rest (lambda [stack arg] (variant _ Visit (get arg value) false stack))))
     ((Call target args)
       (let site (match (get target op)
         ((Function _ (:array _ :rest)) :when all (with target {form (get expr form)}))
@@ -266,12 +267,12 @@
       (need value (array/fold arms rest (lambda [stack arm]
         (match arm ((Handle item) (need (get item body) stack)) ((Switch _) stack))))))
     ((New items) (array/fold items rest (lambda [stack item]
-      (list/prepend (variant _ Visit (get item value) needed) stack))))
+      (variant _ Visit (get item value) needed stack))))
     ((Variant _ _ args) (array/fold args rest (lambda [stack arg]
-      (list/prepend (variant _ Visit arg needed) stack))))
+      (variant _ Visit arg needed stack))))
     ((With base items) (need base (array/fold items rest (lambda [stack item] (need (get item value) stack)))))
     ((:or (Set a _ _ b) (While a b)) (need a (need b rest)))
-    ((Get value _ _) (list/prepend (variant _ Visit value needed) rest))
+    ((Get value _ _) (variant _ Visit value needed rest))
     ((Leave _ operand) (need (body/leave-value operand) rest))
     ((:or (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value)
       (Block _ value) (Return value) (GlobalSet _ value)) (need value rest))
@@ -285,30 +286,30 @@
       (Break _) (Continue _)) rest)))
 
 ; Suspend the outer work list while visiting a closure so even direct reads count as captures.
-(fn/private scan [(live T) (total (-> text/T bool/T)) (steps (list/T Step))
-  (parents (list/T (list/T Step))) (frame i32/T)] T
+(fn/private scan [(live T) (total (-> text/T bool/T)) (steps Steps)
+  (parents (list/T Steps)) (frame i32/T)] T
   (match steps
-    ((Empty)
+    ((Done)
       (match parents
         ((Empty) live)
         ((Link outer rest) (scan live total outer rest (- frame 1)))))
-    ((Link (Define binding) rest)
-      (let step (variant Step Visit (get binding value) (reads live (get binding token)))
-        (scan live total (list/prepend step rest) parents frame)))
-    ((Link (Visit {op (Lambda _ body)} true) rest)
-      (scan live total (need body (list/empty)) (list/prepend rest parents) (+ frame 1)))
-    ((Link (Visit expr needed) rest)
-      (scan live total (children live expr needed total rest false frame) parents frame))))
+    ((Define binding rest)
+      (scan live total (variant _ Visit (get binding value) (reads live (get binding token)) rest) parents frame))
+    ((Visit expr needed rest)
+      (match (get expr op)
+        ((Lambda _ body) :when needed
+          (scan live total (need body (variant _ Done)) (list/prepend rest parents) (+ frame 1)))
+        (_ (scan live total (children live expr needed total rest false frame) parents frame))))))
 
 ; Collects generic references and method calls before dead branches and unused closures disappear.
 (fn references [(expr body/Expr)] (list/T body/Expr)
-  (collect (new T (map/create) false false) (need expr (list/empty)) (list/empty)))
+  (collect (new T (map/create) false false) (need expr (variant _ Done)) (list/empty)))
 
-(fn/private collect [(live T) (steps (list/T Step)) (out (list/T body/Expr))] (list/T body/Expr)
+(fn/private collect [(live T) (steps Steps) (out (list/T body/Expr))] (list/T body/Expr)
   (match steps
-    ((Empty) out)
-    ((Link (Define binding) rest) (collect live (need (get binding value) rest) out))
-    ((Link (Visit expr _) rest)
+    ((Done) out)
+    ((Define binding rest) (collect live (need (get binding value) rest) out))
+    ((Visit expr _ rest)
       (let next (children live expr true (lambda [_] false) rest true)
         (match (get expr op)
           ((:or (Function _ (:array _ :rest)) (Native _ (:array _ :rest)) (Method _ _ _ _ _ _))
@@ -337,7 +338,7 @@
     ((Some {read false}) true)
     (_ false)))
 
-(fn/private local-use [(uses T) (value body/Expr) (rest (list/T Step)) (forward bool/T :default false)] (list/T Step)
+(fn/private local-use [(uses T) (value body/Expr) (rest Steps) (forward bool/T :default false)] Steps
   (match (get value op)
     ((Local token)
       (do
@@ -350,8 +351,8 @@
 
 ; Follow only values that can become the forwarder.
 ; Conditions, guards and earlier expressions are ordinary reads even when the result is ignored.
-(fn/private forward-use [(uses T) (value body/Expr) (rest (list/T Step))
-  (capture (-> reader/Form body/Expr unit/T))] (list/T Step)
+(fn/private forward-use [(uses T) (value body/Expr) (rest Steps)
+  (capture (-> reader/Form body/Expr unit/T))] Steps
   (match (get value op)
     ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
       :when (or (function/closure-input (get value type)) (function/option-result (get value type)))
@@ -372,7 +373,7 @@
           (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)) capture)))))
     ((Let entries result)
       (forward-use uses result (array/fold entries rest (lambda [stack binding]
-        (list/prepend (variant _ Define binding) stack))) capture))
+        (variant _ Define binding stack))) capture))
     ((Do steps) :when (> (array/length steps) 0)
       (let last (- (array/length steps) 1)
         (forward-use uses (array/get steps last)
@@ -381,7 +382,7 @@
 
 ; Finds bindings returned directly or through immutable aliases without other escaping reads.
 (fn result-uses [(expr body/Expr) (fallback bool/T :default false)] T
-  (result-steps (new T (map/create) false false) fallback false (list/prepend (variant _ Visit expr false) (list/empty))))
+  (result-steps (new T (map/create) false false) fallback false (variant _ Visit expr false (variant _ Done))))
 
 ; Tests whether replacing a saved closure can preserve all its uses in the effect view.
 (fn returned [(uses T) (token reader/Form)] bool/T
@@ -391,54 +392,54 @@
 
 ; Only the value supplied to a return or checked write inherits its delayed position.
 ; Conditions, match subjects, guards and earlier sequence elements always run immediately.
-(fn/private value-steps [(live T) (expr body/Expr) (ordinary bool/T) (rest (list/T Step))] (list/T Step)
+(fn/private value-steps [(live T) (expr body/Expr) (ordinary bool/T) (rest Steps)] Steps
   (match (get expr op)
     ((Let entries value) :when (! ordinary)
-      (list/prepend (variant _ Visit value ordinary)
-        (array/fold entries rest (lambda [stack binding] (list/prepend (variant _ Define binding) stack)))))
+      (variant _ Visit value ordinary
+        (array/fold entries rest (lambda [stack binding] (variant _ Define binding stack)))))
     ((Do values)
       (let last (- (array/length values) 1)
         (iter/fold (iter/range 0 (array/length values)) rest (lambda [stack i]
-          (list/prepend (variant _ Visit (array/get values i) (or ordinary (!= i last))) stack)))))
+          (variant _ Visit (array/get values i) (or ordinary (!= i last)) stack)))))
     ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (! ordinary)
-      (need test (list/prepend (variant _ Visit yes ordinary) (list/prepend (variant _ Visit no ordinary) rest))))
+      (need test (variant _ Visit yes ordinary (variant _ Visit no ordinary rest))))
     ((Match subject arms) :when (! ordinary)
       (need subject (array/fold arms rest (lambda [stack arm]
-        (list/prepend (variant _ Visit (get arm body) ordinary)
+        (variant _ Visit (get arm body) ordinary
           (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
     (_ (children live expr true (lambda [_] false) rest true))))
 
 ; A use of a matched payload is a use of the saved result it came from.
 ; Schedule these aliases after the guards and bodies so direct calls stay local and storage escapes.
-(fn/private result-pattern [(part pattern/T) (subject body/Expr) (rest (list/T Step))] (list/T Step)
+(fn/private result-pattern [(part pattern/T) (subject body/Expr) (rest Steps)] Steps
   (match (get part op)
     ((Wildcard) rest)
-    ((Bind) (list/prepend (variant _ Define (new body/Binding (get part form) subject)) rest))
+    ((Bind) (variant _ Define (new body/Binding (get part form) subject) rest))
     ((Alias child token)
-      (result-pattern child subject (list/prepend (variant _ Define (new body/Binding token subject)) rest)))
+      (result-pattern child subject (variant _ Define (new body/Binding token subject) rest)))
     ((Case _ _ _ parts)
       (array/fold parts rest (lambda [stack child] (result-pattern child subject stack))))
     ; A disjunction's guard and body use the first alternative's binders.
     ((Or (:array first :rest))
       (array/fold (get first parameters) rest (lambda [stack param]
-        (list/prepend (variant _ Define (new body/Binding (get param token) subject)) stack))))
+        (variant _ Define (new body/Binding (get param token) subject) stack))))
     (_ (need subject rest))))
 
 ; A false visit flag denotes a result position here.
 ; All other reads escape unless they invoke the local directly.
-(fn/private result-steps [(uses T) (fallback bool/T) (nested bool/T) (steps (list/T Step))] T
+(fn/private result-steps [(uses T) (fallback bool/T) (nested bool/T) (steps Steps)] T
   (match steps
-    ((Empty) uses)
-    ((Link (Define binding) rest)
+    ((Done) uses)
+    ((Define binding rest)
       (let value (get binding value)
         (result-steps uses fallback nested
           (match (get value op)
             ; Only result positions inside a returned initializer can forward another saved closure.
-            (_ :when (returned uses (get binding token)) (list/prepend (variant _ Visit value false) rest))
+            (_ :when (returned uses (get binding token)) (variant _ Visit value false rest))
             ; Copying a reference to an unread alias cannot expose the callback.
             ((Local _) :when (! (reads uses (get binding token))) (local-use uses value rest))
             (_ (need value rest))))))
-    ((Link (Visit expr ordinary) rest)
+    ((Visit expr ordinary rest)
       (result-steps uses fallback nested
         (match (get expr op)
           ((Local token) (if ordinary (do (record uses token) rest) (local-use uses expr rest true)))
@@ -449,30 +450,30 @@
             (need operand (local-use uses reason rest true)))
           ; A nested lambda returns to its own caller.
           ((Lambda _ body) :when (! nested)
-            (do (result-steps uses false true (need body (list/empty))) rest))
+            (do (result-steps uses false true (need body (variant _ Done))) rest))
           ((Return value) :when (! nested)
-            (list/prepend (variant _ Visit value false) rest))
+            (variant _ Visit value false rest))
           ; Discarding a local before the final step neither calls it nor passes it anywhere.
           ((Do values)
             (let last (- (array/length values) 1)
               (iter/fold (iter/range 0 (array/length values)) rest (lambda [stack i]
                 (let step (array/get values i)
-                  (if (= i last) (list/prepend (variant _ Visit step ordinary) stack)
+                  (if (= i last) (variant _ Visit step ordinary stack)
                     (local-use uses step stack)))))))
           ((Match (:as {op (Local _) type type} subject) arms)
             :when (and (! nested) (propagation/callback-pair (default/row-leaf type)))
             (let aliases (array/fold arms rest (lambda [stack arm]
               (result-pattern (get arm pattern) subject stack)))
               (array/fold arms aliases (lambda [stack arm]
-                (list/prepend (variant _ Visit (get arm body) ordinary)
+                (variant _ Visit (get arm body) ordinary
                   (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
           ((:or (TryResult _ operand mapper) (TryOption _ operand mapper)) :when (! ordinary)
-            (list/prepend (variant _ Visit operand false)
+            (variant _ Visit operand false
               (match mapper ((Some handler) (need handler rest)) (_ rest))))
           ((Variant _ {name (:or "Ok" "Err")} (:array value)) :when (and (! ordinary) (propagation/is-result (get expr type)))
-            (list/prepend (variant _ Visit value false) rest))
+            (variant _ Visit value false rest))
           ((:or (Present value) (Variant _ {name "Some"} (:array value))) :when (! ordinary)
-            (list/prepend (variant _ Visit value false) rest))
+            (variant _ Visit value false rest))
           (_ (value-steps uses expr ordinary rest)))))))
 
 ; Find the delayed body without discarding earlier effects in an initializer.
@@ -606,11 +607,11 @@
 
 ; Visit every read, including nested closures, before deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
-(fn/private helper-uses [(ctx signature/Context) (facts Facts) (uses T) (steps (list/T Step)) (capture (-> reader/Form body/Expr unit/T))
+(fn/private helper-uses [(ctx signature/Context) (facts Facts) (uses T) (steps Steps) (capture (-> reader/Form body/Expr unit/T))
   (delay (-> body/Expr body/Argument bool/T)) (ignored (-> body/Expr i32/T bool/T))] unit/T
   (match steps
-    ((Empty) ())
-    ((Link (Define binding) rest)
+    ((Done) ())
+    ((Define binding rest)
       (let token (get binding token)
         (helper-uses ctx facts uses (match (lookup uses token)
           ; An unread copy cannot expose its source to a new caller.
@@ -623,7 +624,7 @@
                 (_ ()))
               (local-use uses (get binding value) rest)))
           (_ (need (get binding value) rest))) capture delay ignored)))
-    ((Link (Visit expr _) rest)
+    ((Visit expr _ rest)
       (helper-uses ctx facts uses
         (match (get expr op)
           ((Local token) (do (record uses token) rest))
@@ -651,7 +652,7 @@
 
 ; Only the final lambda is delayed.
 ; Earlier expressions in a sequence still run when the binding is initialized.
-(fn/private initializer [(uses T) (binding body/Binding) (rest (list/T Step))] (list/T Step)
+(fn/private initializer [(uses T) (binding body/Binding) (rest Steps)] Steps
   (let value (get binding value)
     (if (! (local-only uses (get binding token))) (need value rest)
       (match (helper-value value)
@@ -675,10 +676,10 @@
     (_ false)))
 
 ; A false visit flag in invocation analysis marks a value proved at a checked storage boundary.
-(fn/private field-step [(checked bool/T) (value body/Expr) (rest (list/T Step))] (list/T Step)
-  (list/prepend (variant _ Visit value (! checked)) rest))
+(fn/private field-step [(checked bool/T) (value body/Expr) (rest Steps)] Steps
+  (variant _ Visit value (! checked) rest))
 
-(fn/private field-steps [(items (array/T body/Initializer)) (rest (list/T Step)) (returned bool/T :default false)] (list/T Step)
+(fn/private field-steps [(items (array/T body/Initializer)) (rest Steps) (returned bool/T :default false)] Steps
   (array/fold items rest (lambda [stack item]
     (match (get item value)
       ({op (Lambda _ _)} :when (and returned (! (get (get item field) mutable))) stack)
@@ -691,15 +692,15 @@
       ((Some {target (Some saved)}) (ref/same saved expr))
       (_ false))))
 
-(fn/private inspect-steps [(returned (option/T body/Expr)) (live T) (steps (list/T Step)) (visit (-> body/Expr unit/T))
+(fn/private inspect-steps [(returned (option/T body/Expr)) (live T) (steps Steps) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
   (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))] unit/T
   (match steps
-    ((Empty) ())
-    ((Link (Define binding) rest)
+    ((Done) ())
+    ((Define binding rest)
       (inspect-steps returned live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
         visit nested defer-fields delay fallback refine-match))
-    ((Link (Visit original ordinary) rest)
+    ((Visit original ordinary rest)
       ; The mapper and the operand walk must agree on the callback carried by Err.
       (let expr (match (get original op)
         ((Match _ _) :when defer-fields
@@ -777,7 +778,7 @@
     (uses (new T (map/create) false false))
     (captures ((vector/create body/Binding)))]
     (do
-      (helper-uses ctx (helper-facts expr) uses (need expr (list/empty))
+      (helper-uses ctx (helper-facts expr) uses (need expr (variant _ Done))
         (lambda [token value] (vector/push captures (new body/Binding token value)))
         (lambda [_ _] false) (lambda [_ _] false))
       (new Eager uses (array/of-vector captures)))))
@@ -799,7 +800,7 @@
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
-    (steps (need expr (list/empty)))
+    (steps (need expr (variant _ Done)))
     (defer (option/value-or delay (lambda [_ _] false)))
     (uses (match helpers
       ((Some {eager (Some saved) :capture}) :when (and defer-fields nested (! forwarders))
@@ -820,4 +821,4 @@
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.
 (fn analyze [(expr body/Expr) (total (-> text/T bool/T)) (command bool/T :default false)] T
-  (scan (new T (map/create) false command) total (need expr (list/empty)) (list/empty) 1))
+  (scan (new T (map/create) false command) total (need expr (variant _ Done)) (list/empty) 1))

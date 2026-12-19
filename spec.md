@@ -302,10 +302,13 @@ The [emitter](compiler/emit.dx) follows chains of earlier globals on an explicit
 The [pipeline tests](compiler/pipeline.test.dx) check the indices of shared dependencies.
 The [Wasm reader](std/wasm.dx) validates a selected callback global through its entire initializer chain in tail position and the [execution tests](tests/callback-recovery.mjs) check function identity.
 
+The [demand analysis](compiler/demand.dx) links each pending visit or definition to the rest of the traversal.
+The [closure tests](compiler/body.test.dx) check that sibling expressions resume at the original frame depth and that earlier bindings still see every read.
+
 ## Next small milestone
 
-Reduce allocation in the compiler’s traversal of expressions by linking pending work directly.
-Verify that guard order, callback storage checks and deep expression handling stay intact.
+Avoid repeated compilation and launcher work when writing the same plain Wasm command or module.
+Keep validation, destination checks and invalidation after edits on the ordinary build path.
 
 ## Bootstrap details
 

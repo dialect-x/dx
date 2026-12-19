@@ -1295,6 +1295,22 @@
           (and (demand/reads live x) (! (demand/local-cell live x)) (demand/local-cell live y))))
       (_ false))))
 
+(test "demand resumes pending arms and earlier bindings after a closure"
+  (let index (index-of (text/format
+    "(fn f [(flag bool/T)] (-> i32/T) (let/* ["
+    "(seed 42) (ignored 0) (local (array/literal i32/T 1)) "
+    "(captured (array/literal i32/T seed)) (unused (lambda [] i32/T ignored))] "
+    "(if flag (lambda [] i32/T (array/get captured 0)) "
+    "(do (array/set local 0 2) (lambda [] i32/T 3)))))"))
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array {token seed} {token ignored} {token local} {token captured} {token unused}) _)} expr))
+        (let live (demand/analyze expr (lambda [_] false))
+          (and (demand/reads live seed) (! (demand/reads live ignored))
+            (demand/reads live local) (demand/local-cell live local)
+            (demand/reads live captured) (! (demand/local-cell live captured))
+            (! (demand/reads live unused)))))
+      (_ false))))
+
 (test "command matches ignore dead guards and retain subject and live arm reads"
   (let/* [
     (source (text/format
