@@ -199,6 +199,9 @@ The [preview planner](compiler/preview.dx) calls the existing dX formatter insid
 A nested value uses one display slot and an absent nullable value stays `null`.
 [Compiler tests](compiler/pipeline.test.dx) check formatter effects and reject unrelated opaque types even when they implement `text/Display`.
 
+For loose scripts with directory grants the [launcher](dx) checks the saved guest against its compiler and source files.
+The [native runner](tools/native-command.c) receives the current permissions on every invocation.
+
 ## Next small milestone
 
 Reduce the work needed to list source dependencies.
@@ -3066,8 +3069,9 @@ The same trait checks and specializations apply as for a named generic alias.
 
 The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`.
 [Scripts with host grants](bench/README.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code.
-Each invocation rebuilds the host with fresh permissions.
-Nine paired samples reduced median directory listing from 444 to 281 ms and process capture from 476 to 333 ms.
+A loose Linux script with `--read-dir` or `--write-dir` can use the [same input checks](dx) as a plain run when its imports need no separate clock, process or TCP adapter.
+Each invocation validates the guest and rebuilds the host with fresh permissions.
+The [directory tests](tests/commands/directory.sh) change the grant between runs with Node blocked on the second invocation.
 
 Keep the 50 ms goal open and preserve compiler and source invalidation.
 

@@ -65,13 +65,16 @@ SH
     fi
     real_tools=$(command -v wasm-tools)
     export real_tools
+    # Populate a new proof through the directory path and change the grant on reuse.
+    export DX_CACHE_DIR="$work/command cache"
     "$repo/dx" run --read-dir 'grant dir' "$source_file" > out
     cmp expected out
-    "$repo/dx" run --read-dir outside "$source_file" > out
-    printf 'secret\n' | cmp - out
-    if jq -n 'empty | stderr' >/dev/null 2>&1 && sha256sum --version 2>/dev/null | grep -q 'GNU coreutils'; then
-      mkdir shims
-      cat >shims/wasm-tools <<'SH'
+    mkdir shims
+    if type -P sha256sum >/dev/null; then
+      printf '#!/bin/sh\nexit 72\n' >shims/node
+      chmod +x shims/node
+    fi
+    cat >shims/wasm-tools <<'SH'
 #!/bin/sh
 case $1 in
   parse|strip) touch assembled; exit 71 ;;
@@ -79,11 +82,10 @@ case $1 in
 esac
 exec "$real_tools" "$@"
 SH
-      chmod +x shims/wasm-tools
-      PATH="$work/shims:$PATH" "$repo/dx" run --read-dir 'grant dir' "$source_file" > out
-      cmp expected out
-      [[ ! -e assembled && -f validated ]]
-    fi
+    chmod +x shims/wasm-tools
+    PATH="$work/shims:$PATH" "$repo/dx" run --read-dir outside "$source_file" > out
+    printf 'secret\n' | cmp - out
+    [[ ! -e assembled && -f validated ]]
     # The pinned SDK uses a directory per engine build.
     # Stats are updated asynchronously, so check the module files themselves.
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}

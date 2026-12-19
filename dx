@@ -647,7 +647,7 @@ if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
 fi
 format=wasm
 if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && -z $workspace && $entry != - &&
-      -z $grant_dir && ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
+      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
   format=$mode
 fi
 if [[ $mode == check ]]; then
@@ -756,6 +756,8 @@ set_host_flags() {
 }
 run_module=$work/command.wasm
 runner+=("$output")
+# Only the Wasm command can be reused here.
+# The embedded runner applies the current directory grant after validation.
 if [[ $format == run ]] && cached_inputs 2>/dev/null; then
   imports='false false false'
 else

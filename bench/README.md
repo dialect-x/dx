@@ -580,6 +580,9 @@ Keep each launcher’s matching C sources and headers when comparing revisions.
 ### Reusing compiled guest code across script hosts
 
 The embedded runner can reuse the same verified Wasm as an ordinary run.
+On Linux a directory grant does not change the cached command for a loose script.
+Use a fresh absolute `DX_CACHE_DIR` and block `node` on the second run to check reuse when the directory changes.
+Use `tests/commands.sh --native directory files` to check access rights on the reused command.
 It still validates the engine features and builds a fresh host with the requested grants.
 Wasmtime 48.0.11 includes the executable’s modification time in its cache directory name.
 A new timestamp per temporary executable prevented reuse across launches.
