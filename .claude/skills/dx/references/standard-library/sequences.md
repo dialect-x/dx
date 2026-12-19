@@ -1,0 +1,78 @@
+# Pairs, vectors and queues
+
+[Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `(pair/make key value)` for a `(pair/T K V)` with immutable `first` and `second` fields.
+`(list/zip-with left right combine)` accepts lists of types `(list/T A)` and `(list/T B)` and a callback of type `(-> A B C)`.
+It returns a `(list/T C)`, calling the callback once per pair from head to tail and stopping when either list ends.
+The traversal uses bounded call-stack space.
+`(list/zip left right)` uses the same traversal to produce pairs.
+`(list/unzip entries)` splits a list of heterogeneous pairs into two lists in input order.
+Use `(let [keys values] (list/unzip entries) body)` to bind the lists.
+[Pair library](../../../../../std/pair.dx) · [List library](../../../../../std/list.dx)
+
+Import `std/vector` for an opaque growable `(vector/T Item)`.
+Start with `(vector/create)` for an empty vector or `(vector/single item)` for a fresh vector with one element.
+Append in place with `(vector/push xs item)`.
+Use `(vector/append xs ys)` to append the elements of `ys` in order.
+Appending `xs` to itself duplicates its original elements once.
+Use `(vector/append-range xs items start end)` to copy the array slots in `[start, end)` while sharing the elements.
+Invalid bounds or an overflowing size trap before the vector changes.
+Capacity grows geometrically.
+`vector/length` counts appended items.
+Use `vector/get` for a zero-based index known to be in range.
+It traps for negative indices or indices at or beyond the length, even when the vector has spare capacity.
+Use `vector/maybe-get` to return `None` for an invalid index.
+Import `std/array` to collect a snapshot.
+`array/of-vector` copies the occupied slots into a fresh fixed-length array.
+The snapshot shares its elements with the vector and can be edited independently.
+
+`(vector/fold xs initial step)` visits the elements present at entry in insertion order.
+A callback can append to the vector.
+Those additions are visible to the next fold.
+
+Use `vector/any` or `vector/all` to test a condition and stop as soon as the answer is known.
+On an empty vector, `any` returns false and `all` returns true.
+Use `vector/find` for the first matching item, `vector/find-index` for its zero-based position or `vector/find-map` for the first successful conversion.
+All three return `None` on a miss.
+Each search visits only the elements present at the start, even if a callback grows the vector.
+
+```dx
+(import std/vector)
+
+(test "find the first negative reading"
+  (let/* [
+    (readings ((vector/create i32/T)))
+    (more ((vector/create i32/T)))]
+    (do
+      (vector/push readings 5)
+      (vector/push more -2)
+      (vector/append readings more)
+      (match (vector/find-index readings (lambda [n] (< n 0)))
+        ((Some 1) true)
+        (_ false)))))
+```
+
+Vectors support `equal/same` and `order/compare` when the element type implements the corresponding trait.
+Equality checks lengths first.
+Ordering compares elements from index zero and sorts a proper prefix first.
+Both stop at the first difference and use the lengths at entry.
+Spare capacity and elements appended during comparison are ignored.
+
+Import `std/queue` for a persistent FIFO queue.
+Use `(queue/of-iter cursor)` to collect the remaining items in pull order.
+It exhausts the cursor and retains each element’s identity.
+Start with `(queue/empty)` and keep the new queue returned by `(queue/push q value)`.
+The oldest element is available through `(queue/peek q)`.
+Calling `(queue/pop q)` returns an option containing a pair of the oldest element and the remaining queue.
+Both operations return `None` on an empty queue.
+`queue/fold` and `queue/try-fold` visit items in arrival order and preserve the queue.
+The fallible fold stops on the first error.
+Push and peek take constant time.
+Along one sequence of updates, pop takes amortized constant time.
+Branching from an older queue preserves its contents and can repeat a rear-list reversal.
+
+Use `(equal/same a b)` on queues when the element type implements `equal/Eq` and `(order/compare a b)` when it implements `order/Ord`.
+Both visit elements in FIFO order, regardless of how the queues were built.
+They call the element method once per compared pair and stop at the first difference.
+For ordering, a proper prefix sorts first.

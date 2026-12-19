@@ -1,0 +1,242 @@
+# Running tests and checking examples
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx]`.
+With no paths the runner searches the working directory.
+It walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
+An explicit source file can have any name.
+A `.md` path selects [documentation tests](#testing-markdown).
+Use `--` before a path starting with a dash.
+
+```dx
+(test "addition"
+  (= (+ 20 22) 42))
+```
+
+Pass `-` to run one suite of named tests from standard input.
+An anonymous suite can import standard modules and uses `--workspace DIR` as the root for loose imports.
+For a library, use `--stdin-file FILE.dx` instead to give the suite a path under an existing directory.
+The runner uses that directory's `dx.lib` and the usual workspace grants.
+The file may be absent or contain a saved version.
+Neither mode writes the source or uses the saved test cache.
+Use explicit file paths for documentation examples.
+
+```sh
+printf '%s\n' '(test "sum" (= (+ 20 22) 42))' | ./dx test -
+printf '%s\n' '(test "sum" (= (+ 20 21) 42))' |
+  ./dx select --source '(replace (atom 21) 22 :expect 1)' - |
+  ./dx test --stdin-file sum.test.dx
+```
+
+Put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../../README.md#bootstrap-the-standalone-compiler).
+Changing the granted workspace, a manifest, the lockfile or a verified Git snapshot invalidates the affected library suites.
+With `--list` the standalone compiler checks the entire file and returns names and source ranges without emitting Wasm.
+Rebuild the local compiler from this checkout if an older seed lacks test input metadata.
+A type error in an unselected test still prevents listing that file.
+Pass Markdown files explicitly to exercise their named tests.
+The test runner reports the operands of failed primitive numeric and text equalities and supports the `equal/same` diagnostics below.
+
+The compiler can compile uncached files and Markdown blocks in parallel.
+The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
+Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
+The runner prepares at most 32 suites at a time.
+Up to four uncached loose files in one directory can share a compiler invocation.
+A serial run compiles each file independently.
+Spare workers can run independent tests from several ready suites without Wasm imports.
+A small selection runs on the main thread.
+Suites with imports, including WASI, execute in discovery order.
+Each property checks seeds in order and stops at its first failure.
+If a worker exhausts its smaller stack, the main thread retries from the affected seed.
+Output and diagnostics always follow discovery order.
+The cache stores compiled suites and source locations.
+Every selected case runs again, including on a cache hit.
+See the [test runner benchmark](../../../../../bench/README.md#test-runner-feedback).
+
+Test names must be nonblank strings, unique within a source file or a single documentation block.
+Each body is one expression of type `bool/T`.
+Use a `let` or a helper for setup.
+Tests can call private definitions and import modules.
+Only entry-file tests run.
+The compiler checks entry-file test bodies with `./dx check FILE` and omits them from regular builds.
+Use `./dx type` and `./dx definition` inside tests to inspect expressions or follow references to a seed or helper.
+
+For `=`, `i32/=`, `i64/=`, `f32/=`, `f64/=` and `text/=`, put the actual expression on the left and the expected expression on the right.
+The compiler evaluates each operand once, left to right.
+For example, `(test "sum" (= (+ 20 21) 42))` reports
+
+```text
+  (= (+ 20 21) 42)
+  expected: 42
+    actual: 41
+```
+
+Text failures show quoted excerpts around the first difference and its zero-based UTF-16 offset, adjusted to the start of the differing Unicode scalar.
+If one string is a prefix of the other, the offset is the end of the shorter string.
+
+The runner shows comparison details for the test result and for the first false operand of a final `and`.
+This works through nested `and` expressions and the final values of `let`, `let/*` and `do`.
+For example, `(and (= 2 2) (= 3 4) (trap))` reports an expected value of 4 and an actual value of 3 without reaching the trap.
+Comparisons under `or` or `!` can fail in a passing test, so the runner omits their values.
+Other failed predicates and traps retain the expression report alone.
+
+Use `equal/same` to compare arrays, records and other types implementing `equal/Eq`.
+The compiler follows import aliases.
+For example,
+
+```dx
+(import std/equal :as e)
+(import std/text)
+
+(test "numbers"
+  (let items (array/literal _ 2 3)
+    (e/same items (array/literal _ 2 3))))
+```
+
+The runner calls the selected equality implementation once.
+On failure it shows integers, booleans and text directly.
+Other values use `text/of` if the program includes `std/text` and the type implements `text/Display`.
+The renderer sees each value after comparison, in operand order.
+Two unequal values may share a rendering.
+The report then shows that rendering once.
+Types without a renderer still get location and expression diagnostics.
+
+For a [validation assertion](../standard-library/validation.md), compare `validation/diagnostics` with the empty string.
+
+```dx
+(import std/text)
+(import std/validation :as v)
+
+(test "server ports"
+  (let ports (v/collect-each (v/between 1 65535 "invalid port"))
+    (text/= (v/diagnostics ports (array/literal _ 443 8080)) "")))
+```
+
+Changing the second port to zero gives this line on stderr with the standalone compiler.
+
+```text
+  validation: {"issues":[{"path":[1],"reason":"invalid port"}],"truncated":false}
+```
+
+The JSON includes the full path of each retained issue even when a key exceeds the normal text excerpt length.
+The comparison must use `text/=` with the direct call on the left and the literal `""` on the right.
+Import aliases work and setup can use `let`, `let/*` or `do`.
+Other comparisons retain ordinary text diagnostics.
+
+The runner reserves the export prefix `dx.failure:` in test builds.
+
+The filter is a case-sensitive substring of the name.
+The compiler checks all tests, including those the filter skips.
+An excluded test can call a custom host function without requiring that function for a selected pure test.
+The module still retains imported globals, memories, tables and tags.
+If a selected test or module startup needs an unavailable import, the runner reports its kind, module and name before instantiation.
+`--list` reports the selected names with one-based expression locations and runs no tests.
+A false result or a trap prints the original expression and its location.
+Remaining tests continue.
+Exit status is 0 on success, 1 on test or file errors or no matches and 2 for invalid options.
+
+The runner compiles each suite with dX and executes it with Node's WasmGC engine.
+Each test gets a fresh module instance, including fresh globals and memory.
+A module start function runs on each instantiation.
+A function called `main` is not invoked automatically.
+For WASI Preview 1 the host provides no directory or environment grants and no user arguments.
+An explicit exit fails that test.
+Run trusted code only.
+Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
+
+`_build/dx-tests-v3` holds compiled modules and test locations.
+When two installations share `DX_CACHE_DIR`, each standard library root gets its own entries for external tests and documentation examples.
+A listing-only record contains no executable bytes and can serve only another listing.
+If a saved suite needs an unavailable host, a filtered run can keep a separate compiled selection beside the complete suite.
+Changing the filter replaces only that selection.
+A cache hit checks the compiler, entry file, transitive file imports and saved record by content.
+Every selected test executes again.
+See [runner checks](../../../../../tests/dx-test.mjs).
+
+## Testing source examples
+
+Run `./dx test app/in-range.dx` to exercise the [inclusive bound example](../../../../../app/in-range.dx).
+Place `@example` on its own line immediately before a fenced dX test in the module header or documentation of a top-level declaration.
+
+````text
+; Doubles an integer.
+; @example
+; ```dx
+; (test "double" (= (twice 21) 42))
+; ```
+(fn twice [(x i32/T)] i32/T (+ x x))
+````
+
+All marked examples share the file’s imports, private declarations and ordinary tests.
+Use distinct test names in that file.
+`--list` and failures report the original source coordinates.
+Unmarked fences, detached comments and tail comments stay inert.
+Ordinary builds ignore the examples.
+Pass a module explicitly because directory discovery visits only `*.test.dx` files.
+
+## Testing Markdown
+
+Run `./dx test README.md` to check the introductory example.
+For all the dX guides, run `./dx test README.md .claude/skills/dx/references/*.md .claude/skills/dx/references/*/*.md`.
+Directory discovery continues to look only for `*.test.dx` files.
+
+Use a closed code fence of at least three backticks or tildes with `dx` as its first info word.
+The opening and closing lines can have up to three leading spaces.
+The closing fence needs the same character and at least the opening length.
+Only blocks with a top-level `test` declaration enter the test compiler.
+Prose, comments, strings, other languages and examples without tests do not create tests.
+Here is a complete example.
+
+````markdown
+```dx
+(fn/private twice [(x i32/T)] i32/T (+ x x))
+
+(test "doubling" [n]
+  (= (twice n) (* 2 n)))
+```
+````
+
+Each block is a separate compilation unit.
+Repeat imports and helper declarations where needed.
+Relative imports resolve from the document's directory.
+A broken block reports its error and leaves other blocks runnable.
+`--list` and failures use the original Markdown file and coordinates.
+Use distinct names across blocks to select one example with `--filter`.
+Seeded cases accept the usual replay flags.
+
+The cache checks each block's source, line position, compiler and transitive imports.
+Editing one block leaves unrelated blocks reusable if their contents and positions stay the same.
+`./dx fmt FILE.md` formats the contents of closed `dx` and `lisp` fences.
+Both commands skip fences quoted inside longer examples.
+
+## Seeded tests
+
+Give a named test one binder in brackets to run its boolean expression for a series of signed i32 seeds.
+Use the seed directly, [sample a typed generator](../standard-library/generation.md#typed-generators) or start a [random stream](../standard-library/generation.md).
+
+```dx
+(import std/random)
+
+(test "a die roll stays in range" [seed]
+  (match (random/below (random/seed seed) 6)
+    ((Some [n _]) (and (>= n 0) (< n 6)))
+    ((None) false)))
+```
+
+The default is 100 cases starting at 0.
+Each case adds one to the seed, wrapping from 2147483647 to -2147483648.
+`--seed N` sets the first seed.
+`--cases N` sets a positive count up to 2147483647.
+These flags apply to every selected property.
+Ordinary tests still run once.
+A property counts as one named test in lists and summaries.
+
+Each case gets a fresh module instance.
+A false result or trap stops that property at its first failure and reports the case number and replay flags.
+Other tests continue.
+To rerun just one seed, use the reported flags with the file and a name filter.
+For example, `./dx test --filter equal-range --seed -7 --cases 1 tests/random.test.dx`.
+Reproduction assumes the same code and deterministic inputs.
+For stateful failures, [shrink the operation trace](../standard-library/generation.md#shrinking-operation-traces) inside the seeded test.
+Use the reported seed to regenerate the original and repeat the same reductions.
+See the [generated array property](../../../../../tests/random.test.dx).

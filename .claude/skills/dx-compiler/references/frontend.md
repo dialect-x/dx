@@ -1,5 +1,7 @@
 # dX front end
 
+[Documentation](../../../../docs/index.md) · [Glossary](../../../../docs/glossary.md)
+
 ## Reader and namespaces
 
 The reader in [std/reader.dx](../../../../std/reader.dx) preserves the written forms and their source spans.
@@ -8,7 +10,7 @@ For one-shot imports use `reader/read-roots` and check that malformed dependenci
 [Source tests](../../../../compiler/source.test.dx) promote a cached dependency without parsing it again.
 For token rules, bindings, conditionals, source diagnostics and package names, read [dX syntax, expressions and source modules](../../dx/references/language.md).
 
-Use [namespaces](../../dx/references/language.md#namespaces) for source scopes and libraries for dependency units.
+Use [namespaces](../../dx/references/language/namespaces.md) for source scopes and libraries for dependency units.
 To extract `(namespace path :as label ...)`, move the body to `path.dx` and write `(import path :as label)`.
 Compare command and library builds with `./dx test compiler/source.test.dx compiler/module.test.dx`.
 Check private names and physical source positions.
@@ -20,10 +22,10 @@ Measure recurring delays and improve feedback time while retaining the same asse
 
 ## Libraries and resolution
 
-For [pinned Git libraries](../../dx/references/commands.md#fetching-pinned-git-libraries), run `tests/commands.sh git-libraries git-graph`.
+For [pinned Git libraries](../../dx/references/commands/dependencies.md#fetching-pinned-git-libraries), run `tests/commands.sh git-libraries git-graph`.
 Verify a locked reinstall with an empty cache, keep providers unavailable during offline assertions and check warm cache hits after editing the snapshot.
 
-When changing [local library resolution](../../dx/references/language.md#local-libraries), run `tests/commands.sh libraries launcher check-edits dx-test`.
+When changing [local library resolution](../../dx/references/language/namespaces.md#local-libraries), run `tests/commands.sh libraries launcher check-edits dx-test`.
 Exercise optional file creation and deletion after both a cached success and a cached diagnostic.
 Track existence checks even when resolution stops before reading the file.
 For import changes, redirect a binding between two already loaded providers while keeping source content and order fixed.
@@ -86,7 +88,7 @@ Compare queried and ordinary Wasm text with the optimization active.
 When changing the resident checker, alternate type and definition requests at the same position, move the imported declaration, then introduce an error and compare both replies with `dx check`.
 Include the query kind in cache keys.
 
-Use [type queries](../../dx/references/commands.md#querying-types) for inferred bindings, functions, fields, enum cases and trait members.
+Use [type queries](../../dx/references/commands/types.md) for inferred bindings, functions, fields, enum cases and trait members.
 For trait changes, query the declaration, an unused implementation and a concrete call separately.
 Each resolves a different set of type parameters.
 Querying a type must preserve emitted WAT.
@@ -100,7 +102,7 @@ Exercise help under parallel command checks to catch broken pipes.
 
 ## Source tools
 
-Use [literal search](../../dx/references/commands.md#literal-search) for exact strings across dX, scripts and docs.
+Use [literal search](../../dx/references/commands/search.md#literal-search) for exact strings across dX, scripts and docs.
 For example, `./dx search -l 'std/digraph'` checks clients and references after a rename.
 Verify both the new name and absence of the old one.
 Use `tests/commands.sh search` for the matcher and launcher.
@@ -108,7 +110,7 @@ For compiler startup changes, run `tests/commands.sh search-cache` in addition.
 It exercises real builds on an isolated copy, including failed builds, edits, reverts and concurrent cold starts.
 Compare visible compiler wait with serial execution via `node bench/search.mjs --profile`.
 
-Use [structural selectors](../../dx/references/commands.md#structural-editing) for scoped edits.
+Use [structural selectors](../../dx/references/commands/select.md) for scoped edits.
 Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx`.
 Inspect scope and shadowing before adding `--write`.
 For malformed files, preview `./dx fix FILE` and check the proposed boundaries.

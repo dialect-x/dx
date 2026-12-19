@@ -1,0 +1,134 @@
+# Formatting, checking and build sessions
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `./dx fmt -` to format dX from stdin and print the full result, even when unchanged.
+Use `./dx fmt --check -` to check the same input without printing source.
+Supply stdin on its own.
+
+Use `./dx fmt FILE...` to format one or more files with two-space indentation.
+Pass related files together to share one Wasm instance, for example `./dx fmt std/formatter.dx tests/formatter.test.dx README.md`.
+You can mix source files and [Markdown examples](tests.md#testing-markdown).
+Paths resolve from the caller’s working directory.
+
+`./dx fmt --check FILE...` leaves files unchanged.
+It prints each path that needs formatting and any diagnostics to stderr in argument order.
+It exits with status 1 if any input needs formatting or fails to load or format.
+
+Write mode reads and formats every input before changing any file.
+An input error leaves the entire batch untouched.
+A filesystem failure during writing can leave earlier files updated.
+
+In a checkout, formatting uses the cached [dX formatter](../standard-library/source.md#source-formatting) built with `lib/dx.wasm`.
+On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a short list of regular `.dx` files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
+The installed command bundles the same dX formatter.
+Each file in a short check runs as a separate input stream without a directory grant.
+On Linux, `./dx fmt FILE.dx` can also use this formatter for a single regular file.
+The launcher compares the source snapshot with the open file and checks the output byte count before updating the same inode.
+Longer checks, mixed inputs and multi-file writes share a single reader in the host.
+Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
+Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
+The formatter can run while the compiler under development fails to build.
+An unexpected, mismatched or unclosed delimiter or an unterminated string in dX source prevents all writes.
+Both modes return status 1 with a path, one-based line and Unicode scalar column in the original input.
+Use `dx check` for full syntax and type checking.
+
+Use `./dx check FILE` to validate a library or script and its imports.
+It is silent on success and reports file compilation errors on stderr.
+The compiler checks all reachable module declarations, including unused function bodies, and skips function and module WAT rendering.
+Checking never invokes the script.
+
+A successful file check can be reused while the compiler, directory grants and all recorded source hashes still match.
+Editing an unused import or changing the project manifest or lockfile invalidates the check.
+On Linux with `sha256sum`, a previously checked loose file can go straight to the dX compiler after an edit.
+The next check verifies the contents that the compiler actually read.
+Errors and piped inputs are checked afresh.
+
+When the last two path components name a registered source file such as `std/map.dx`, `check`, `type` and `definition` read that file in its standard library namespace.
+You can query the local declaration of `get` and still use `(get table size)` for field access.
+Local type names stay unqualified.
+An importing file sees them through its import alias.
+Checking an edited source does not replace the embedded copy used by other files.
+
+An unbound local can include a spelling suggestion.
+For example, `(let count 3 coutn)` reports `unbound name 'coutn'. Did you mean 'count'?` at the misspelled token.
+The checker looks for one visible name a single insertion, deletion, substitution or adjacent swap away.
+It counts Unicode scalars and skips qualified names, spellings shorter than three scalars and ties.
+The nearest binding shadows outer bindings before the checker filters for callables.
+Calls with explicit type arguments consider only generic aliases.
+[Record field suggestions](../types/records.md) use the same one-edit rule after checking visibility and mutability.
+For enum cases the checker searches only the resolved enum.
+
+For a qualified name the checker can suggest the local alias of a direct import.
+With `(import model/item :as line)`, a call to `item/make` or `model/item/make` can suggest `line/make`.
+The member must match exactly, be public and have the required declaration kind.
+The checker skips ambiguous matches and leaves an already bound prefix alone.
+
+Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
+Send `check` followed by a newline after saving.
+To check an unsaved revision, send `check-source`, a space and a JSON string containing the entire entry.
+Escape LF and CR inside JSON strings as `\n` and `\r`.
+The `--stdio` protocols for `check`, `build`, `eval` and `select` use LF, CRLF or CR to end a request.
+U+2028 and U+2029 inside a string are ordinary data.
+Read replies through LF even when a string contains a Unicode line or paragraph separator.
+The checker resolves imports from the original entry location and validates the current contents of all dependencies.
+Use `check-source` on the named entry when module identity matters.
+For example, `try/result` inside `std/result.dx` needs the identity `std/result` even when checking an unsaved replacement.
+It never writes the revision to disk.
+Append a space and a `type`, `definition`, `references`, `rename`, `effects`, `bindings` or `calls` query to inspect that revision.
+Use the same arguments as a saved query, including `--with-definition` and `--select` where supported.
+Offsets and spans refer to the decoded source in UTF-16 code units.
+Repeat the source string for each request that needs it.
+The following session checks an invalid revision, inspects the corrected version and returns to the saved file.
+
+```sh
+./dx check --stdio app/hello.dx <<'EOF'
+check-source "(fn answer [] i32/T\n  true)"
+check-source "(fn answer [] i32/T\n  42)" type --with-definition --select (atom answer)
+check-source "(fn answer [] i32/T\n  42)" type --sexp --with-definition --select (atom answer)
+check-source "(fn answer [] i32/T\n  42)" definition --offset 4
+check
+EOF
+```
+
+Each request writes one JSON line to stdout, either `{"ok":true}` or `{"ok":false,"diagnostic":"..."}`.
+Requests run in order.
+A diagnostic leaves the session available for the next edit.
+Close stdin to exit.
+
+Use `./dx check --compiler FILE.wasm [--workspace DIR] --stdio FILE` or set `DX_COMPILER` to run the same protocol with the standalone compiler.
+Wasmtime keeps the compiler loaded and dX compares the current file bytes before reusing work.
+The session keeps the current graph, up to 16 successful replies and one independent snapshot as a baseline for edits.
+After an eligible public or private function body edit, checks, position queries and analysis reports can share checked functions from independent namespaces.
+Generic functions and functions with explicit host permissions qualify when the header stays unchanged and the result type has no inference holes.
+The checker revisits every importer because the new body can require different host permissions even when its type stays the same.
+The checker records positions in the current entry even when a query arrives before the first check.
+Changing a source, manifest or lockfile invalidates prepared declarations and replies.
+The checker can reuse syntax from unchanged files while resolving imports and checking the new graph.
+The checker reuses a whole-program diagnostic only after verifying all inputs again.
+It retries failed reads on the next request.
+Adding or removing a manifest beside the entry reopens the compiler with the appropriate workspace.
+Restart the session after replacing the compiler binary.
+
+## Build sessions
+
+Use `./dx build --stdio FILE [-o OUTPUT] [--format wasm|wat]` for repeated edits to a command.
+For a library or plugin use `./dx build --module --stdio FILE [-o OUTPUT] [--format wasm|wat]`.
+Send `build` followed by a newline and wait for one JSON line before making the next edit.
+The default output is the same as a one-shot build.
+A reply of `{"ok":true}` means the output has been replaced.
+A failure returns `{"ok":false,"diagnostic":"..."}` and leaves the previous output intact.
+Close stdin to end the session.
+Use ordinary builds for native packaging and source maps.
+
+For Wasm or WAT output use `./dx build --compiler FILE.wasm [--workspace DIR] --stdio FILE [-o OUTPUT] [--format wasm|wat]` or select the compiler with `DX_COMPILER`.
+The standalone session keeps Wasmtime running and validates source bytes before each build.
+Unchanged files can retain their syntax trees across edits.
+While all inputs remain identical, a repeated build can reuse a successful reply for the same output kind.
+A source, manifest or lockfile change invalidates saved replies.
+The launcher validates the module before publication and rejects symbolic links and outputs that alias the compiler, a source, a manifest or a loaded lockfile.
+Restart the session to use a different compiler binary.
+
+The session stages output beside the destination and renames it into place.
+Choose a regular file in a writable directory.
+Run `tests/commands.sh build-session` to verify dependency edits, compiler and assembler failures, repair and output parity.

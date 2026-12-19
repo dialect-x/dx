@@ -758,7 +758,7 @@ These are local observations and carry no timing threshold.
 
 ## Build sessions
 
-Run `node bench/build-session.mjs 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands.md#build-sessions).
+Run `node bench/build-session.mjs 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).
 Select the standalone compiler with `DX_COMPILER` or use the local compiler from a seeded checkout.
 Set `DX_BASELINE` to another compatible standalone command for a second resident session.
 Each workload alternates invocation order, excludes one warmup and compares the published Wasm bytes against a fresh launcher after every dependency edit.

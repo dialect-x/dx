@@ -1,6 +1,6 @@
 # Checked local names and calls
 
-The analysis library reads [binding snapshots](../../.claude/skills/dx/references/commands.md#binding-snapshots) and [call snapshots](../../.claude/skills/dx/references/commands.md#call-snapshots) from the self-hosted dX compiler.
+The analysis library reads [binding snapshots](../../.claude/skills/dx/references/commands/analysis.md#binding-snapshots) and [call snapshots](../../.claude/skills/dx/references/commands/analysis.md#call-snapshots) from the self-hosted dX compiler.
 It has no compiler imports or host dependencies.
 
 ## Finding unread names
@@ -36,7 +36,7 @@ An empty report of warnings means the rule found no unread names in the supplied
 
 ## Reusing a snapshot
 
-Import `binding` and `lint` through a [local library](../../.claude/skills/dx/references/language.md#local-libraries).
+Import `binding` and `lint` through a [local library](../../.claude/skills/dx/references/language/namespaces.md#local-libraries).
 Pass the source text and compiler output to `binding/try-parse`.
 It verifies the entry digest, exact identifier ranges, unique declarations and read targets.
 Rows may arrive in any order.

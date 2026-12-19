@@ -1,0 +1,45 @@
+# Comparing command and library behavior
+
+[Documentation](../../../../../docs/index.md) · [Compiler testing](../migration.md) · [Glossary](../../../../../docs/glossary.md)
+
+Run `./dx test compiler` across stages.
+The self-host check runs recursive `*.test.dx` discovery and execution with the candidate.
+Keep compiler-internal suites in `compiler/` on the candidate because they import the evolving implementation.
+For host operations or diagnostic checks, run a fixture in a [command group](../../../../../tests/commands.mjs).
+For example, `tests/commands.sh --compiler FILE.wasm derived-traits` runs [the fixture and rejection cases](../../../../../tests/derived-traits.mjs) before the full runtime checks.
+Use `./dx test tests/fixtures/default.dx` for a focused run.
+
+[tests/signatures.mjs](../../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files.
+Keep header queries independent of the body.
+A body query checks one function against its declared result and only inspects callees’ signatures.
+Compare both success and failure, including source positions when available.
+For example, check a generic function whose callback captures two outer parameters.
+
+For syntax that should erase, compare the emitted bytes with an explicit equivalent and execute one version against an independent expected result.
+Pair a valid annotation with an invalid operand so stripping syntax too early cannot bypass validation.
+Run one group per invocation of `tests/signatures.mjs`, such as `--bindings` for constructor specialization or `--globals` for constant folding.
+
+```sh
+./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map
+tests/commands.sh signature-queries
+```
+
+Group live comparisons by entry file and query kind.
+Pass the names together to `lookup.dx` and compare each answer in order.
+Keep an independent check that a failing batch emits no partial output.
+
+For [graph checks](../lookup/declarations.md#checking-a-local-import-graph), compare the union of qualified names from the compiler commands against an independent scan of compiler sources.
+A passing command can silently miss a disconnected module.
+Register each independent command or host adapter in `compilerEntries` in `tests/signatures.mjs` and rerun `tests/commands.sh --compiler FILE.wasm source-emission`.
+The documentation reader lists private, public and imported functions without traversing the import graph.
+Query their signatures in one batch per file.
+Keep compiler and library inputs stable until the run reports the declaration count and exits.
+To test coverage, add an unreferenced file containing only a private function in a disposable checkout and verify that the error names it.
+
+Use the checkout’s rebuilt command for queries on the compiler itself.
+Run `node tests/signatures.mjs --types` for signature checks and `node tests/signatures.mjs --source` to include the adapter rebuild and byte comparison.
+
+For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
+When an implementation constrains a container element, check that bound in the current derivation pass.
+Starting a fresh solver loses the enclosing record and can exhaust the stack for a record containing an array of itself.
+Exercise both a leaf and a nested value in `checkStaticMethods` in the comparison suite.

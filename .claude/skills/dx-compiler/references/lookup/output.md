@@ -1,0 +1,60 @@
+# Running sessions and comparing build outputs
+
+[Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
+
+For independent cases with the same directory grants, `--entry a.dx session -- --batch a.dx b.dx` accepts `entry b.dx` as a fresh session.
+An internal batch can send `inspect-source ` followed by a JSON string for the virtual entry and one or more tab-separated inspections.
+Put a tab before each `module`, `check`, `effects NAME` or `type LINE COLUMN` query.
+Validate all queries before evaluating the first and keep the original reply bytes in order, separated by tabs on one line.
+Revalidate every imported file when processing a later request, even for the same entry text.
+Keep module emission out of public `check-source` and ordinary single-entry sessions.
+Check a missing entry, an overlay followed by a disk build and a changed import before trusting a reused reply.
+Every switch discards the current graph, documents and reply cache, even for the same path.
+Keep entry switching out of public `check --stdio` requests.
+Run `tests/commands.sh command-runner build-session effect-model` with a rebuilt command and include a denied entry followed by a valid request on the original file.
+
+Preserve the directory grant for each path and use `symbol/for-pass` to isolate inferred results and cursor state.
+Compare against fresh sessions with `node tests/check-session.mjs --compiler FILE.wasm --reuse` and run the `libraries` group for workspace and lockfile edits.
+
+For a direct invocation from the checkout, run it with Wasmtime and grant the source directory with `--dir .`.
+Use `--std --entry tools/find-files.dx build` to produce an executable command or `--std --entry compiler/lookup.dx emit main` to export the ordinary dX function.
+Redirect stdout to a new Wasm file and check the exit status before using it.
+The `build` query accepts no names or `--from`.
+It checks that `main` is public, takes no arguments and returns unit.
+The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
+Use `node tests/bootstrap.mjs lib/dx.wasm` to exercise the command and the in-memory compiler together.
+
+The `build-inputs` query returns JSON with Base64 `wasm` and an `inputs` array of path and SHA-256 pairs.
+Use `emit-inputs` with an ordered list of function names or `module-inputs` without names for the same report on a tool module.
+For manual component assembly use `component-inputs` without names and pass the decoded `wasm` to `wasm-tools component embed`.
+It adapts marked signatures for the canonical ABI while `module-inputs` preserves dX callback identity on ordinary exports.
+Hash the snapshots read during compilation, including files verified by library resolution.
+Reading the files again after compilation can associate new source with stale code.
+Keep the report outside the binary and compare its decoded bytes with the raw `build` query.
+Run `tests/commands.sh --compiler FILE.wasm launcher libraries git-libraries` to check reuse, mid-build edits, workspace grants and lockfile changes.
+Measure repeated launches with `node bench/warm-run.mjs --compiler FILE.wasm --runs-only 11`.
+
+Run `tests/commands.sh --compiler FILE.wasm search-cache` for tool modules.
+Block compiler execution after warming a tool and edit the file it inspects.
+A fresh answer verifies that only the tool was cached.
+Edit the tool itself or an import and require a rebuild.
+Warm two permutations of the same exports and verify both independently with compilation disabled.
+
+The `mapped-build` query returns JSON with Base64 `wasm` and an ordered `positions` array.
+Each body begins with its default position as `[ordinal, 0, path, line, column]`.
+Instruction overrides use the same fields with a byte offset relative to the first instruction.
+A two-field `[ordinal, offset]` row restores the default.
+All coordinates start at zero and source columns count UTF-16 code units.
+Resolve equal offsets in emission order and keep the last position.
+
+Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports.
+Append one or more group names for a focused run.
+Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `boolean-globals`, `text`, `declarations`, `errors` and `startup`.
+Exercise both `declarations` and `errors` after changing `lookup/explicit-exports`.
+Plain checks reserve implicit functions and test names while command builds reserve the generated entry point.
+Pass resolved global, table and tag targets into the emitter so validation and lowering use the same declaration.
+Use `bindings` to link providers and consumers across separate modules.
+The command builder appends `main` as the final target and reserves the final label for `_start`.
+The emitter queues each target once and passes its local slot to the binary writer for each label.
+The wrapper calls the slot for `main` even when an earlier explicit export already selected that function.
+Check alias identity and host calls in addition to inspecting export names.

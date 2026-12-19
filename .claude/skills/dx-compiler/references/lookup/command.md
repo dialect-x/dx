@@ -1,0 +1,45 @@
+# Building a WASI command
+
+[Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `compiler/lookup.dx` to exercise one migrated stage at a time.
+For ordinary program queries use [type and definition](../../../dx/references/commands/types.md).
+See [self-hosting checks](../migration.md) for stage-specific tests.
+
+## Building a WASI command
+
+See [compiler usage](../../../../../README.md#compiler-usage) to bootstrap the standalone command.
+When starting from an older seed after changing code generation, use the first build to compile the checkout twice in succession.
+Compare the second and third builds byte for byte because the older seed emitted the first build.
+For the ordinary launcher, use `./dx build --compiler FILE.wasm app/hello.dx` or `./dx run --compiler FILE.wasm app/hello.dx`.
+The launcher uses `tools/standalone.mjs` to supply the entry directory or explicit library workspace on descriptor 3 and the standard library on descriptor 4 with `--std-preopen`.
+The compiler opens files relative to each descriptor explicitly.
+A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
+
+When a compiler build or test module becomes slow, sweep the initial Wasmtime GC heap size on the same inputs.
+Measure peak resident memory and compare emitted bytes, diagnostics and exit codes before changing `compilerArgs` in `tools/standalone.mjs`.
+Use its `heap` option when a benchmark needs the bootstrap heap outside this checkout’s compiler directory.
+Pass only one initial heap setting so an implicit default cannot override the benchmark.
+Compare a checkout build session with a detached copy of the same sources and record the actual heap argument in both runs.
+The bootstrap entry can select a larger heap and hide the cost of keeping the checked graph live during lowering.
+Measure cold listings with a fresh cache because a previous test run can serve all names without invoking the compiler.
+Check the boundary with `tests/local-compiler.mjs` and include the memory cost of parallel workers.
+
+Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.
+When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
+Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
+The distributor builds `lib/catalog.wasm` from [the dX documentation reader](../../../../../pkg/catalog.dx) using the supplied compiler.
+Build the checkout reader and packaged reader as modules so the exports in `pkg/catalog.dx` include the shared transfer page and its helpers.
+After changing fence or example handling, run `tests/commands.sh doc-test launcher` to cover both the source checkout and the package without its build sources.
+After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
+The launcher test compares the full output, including source signatures, documentation and built-ins.
+Write built-in help as [example modules](../../../../../tools/builtin) with one direct qualified call per public function.
+The reader derives each signature from the typed parameters, result and call.
+Run `node tests/help.mjs BUNDLE` after packaging to compile all the examples and exercise the generic array operations.
+Check selection for a caller with its own `lib/dx.wasm`.
+Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.
+In a source checkout, [localCompiler](../../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.
+Keep one-shot checks, builds and runs in the same Node process as compiler selection.
+Check output and source-map aliases against the rebuilt compiler once its path is known.
+Use the local compiler test to catch extra process launches and the [payment benchmark](../../../../../bench/README.md#structured-text-and-dependency-edits) to measure edit latency.
+Clearing `_build` keeps the seed intact.

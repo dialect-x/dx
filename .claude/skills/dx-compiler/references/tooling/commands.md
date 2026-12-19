@@ -1,0 +1,133 @@
+# Command integration tests
+
+[Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
+
+On Linux the [bootstrap](../../../../../tests/bootstrap.mjs) gives command checks a private `XDG_CACHE_HOME` by default.
+For repeated runs, add `--engine-cache DIR` to share Wasmtime’s compiled code across clean checkouts.
+Pass a dedicated directory under your control to both `--native-wasm` and `--commands-only` to reuse the same engine cache.
+The bootstrap creates `DIR/wasmtime` and still gives each run a fresh home and separate dX caches.
+Record whether the cache already contains the command when timing these groups.
+Omit the option when checking cold startup.
+
+When run directly on Linux, the `local-compiler` and `launcher` groups can share the caller's existing writable `~/.cache/wasmtime` directory.
+Their temporary homes link only that directory and retain separate compiler fixtures.
+The link requires an absolute home, unset `XDG_CACHE_HOME` and `XDG_CONFIG_HOME`, no Wasmtime configuration file and `DX_NATIVE_CACHE` other than `0`.
+For a cold run, set `XDG_CACHE_HOME` to a new, empty absolute directory.
+
+To include [effect mutations](../../../../../verify/README.md#host-access-through-callbacks), run `tests/commands.sh --compiler FILE.wasm --mutate effect-model` or add `--mutate` to a full command run.
+The bootstrap accepts `--mutate` with `--native` or `--commands-only`.
+The verifier checks ordinary programs once and reuses their predictions for the mutants.
+Keep separate compiler and adapter invocations when comparing the two entry points.
+
+After changing compiler selection, test the packaged archive with `tests/release.sh RELEASE_DIRECTORY` and the affected checkout groups with `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP ...`.
+
+Run `node tests/self-host-suite.mjs FILE.wasm "$work/suites"` from the checkout with a fresh directory name inside your temporary workspace.
+The [suite checks](../../../../../tests/self-host-suite.mjs) inspect the generated module, match discovered names against execution and exercise failing tests.
+They also pass absolute test roots in reverse order and verify that the listing keeps the supplied paths, argument order and source locations.
+Run the full suite before listing it to reuse the compiled test bodies and source locations.
+Keep a separate cold listing check for the path that skips code generation.
+Keep a regression test in the compiler suite or a standalone runtime group.
+When recovery gains a feature, check the full `wasm-interface` group for older rejection cases even if the focused group passes.
+For module stdin checks, use a compiler rebuilt from the current sources.
+Test a real pipeline under `set -o pipefail` and check both exit status and final byte count on failure.
+A stream has no persistent entry path, so bypass the file cache and keep stdin separate from the resident session protocol.
+
+For recovery launcher changes, run `node tests/cli-recovery.mjs "$work" FILE.wasm` with an absolute compiler path and a private temporary directory.
+This compares WAT and binary recovery for whole modules and selected exports.
+Use the `launcher` command group to verify that binary recovery still works without `wasm-tools`.
+
+Run `node tests/application.mjs FILE.wasm` to build and exercise the selected applications.
+The clean bootstrap passes its existing output directory as the second argument.
+Register top-level module examples in `moduleExamples` in [application.mjs](../../../../../tests/application.mjs).
+Use Wasmtime for ordinary command checks and the Node WASI host with `returnOnExit` when checking exit codes above 125.
+Wasmtime 48 rejects higher codes before the test can observe a signal exit such as 143.
+Include any required host adapter in the clean checkout and run the example against the rebuilt module.
+See `supervise` for a timer-driven host check.
+
+Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
+Pass `--list` with either mode to see the available groups.
+Group names select the same checks used by the full suite.
+Both runners select the checkout compiler before assigning each suite a private `DX_CACHE_DIR` under the system temporary directory.
+Use `--compiler FILE.wasm` to select a specific compiler.
+The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
+Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
+Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
+For Linux check or script startup changes, also run `tests/commands.sh local-compiler` to exercise the checkout path.
+Verify a fast hit with Node blocked and verify fallback with a backdated edit of the same size.
+Measure changed entries, changed dependencies and the first repeat separately because the cost of rejecting a cached check differs for each.
+For a timing comparison, alternate the launchers with `node bench/warm-run.mjs --runs-only --streams 11 /path/to/previous/dx` using one compiler and separate tool directories.
+To test concurrent publication, hold both launchers after a cache miss and verify both outputs against a fresh build.
+Then block compiler invocation while allowing the guest to run so an accidental rebuild cannot pass as a cache hit.
+When adding cache checks, use the shared cache location from `tools/cache-dir.mjs` unless the check creates an isolated checkout to test the default path.
+Test both a cold and warm run under a `TMPDIR` containing spaces and check that the directory is empty after exit.
+
+Use `tests/commands.sh --compiler FILE.wasm --list` to list the groups available for a standalone compiler.
+Replace `--list` with `--timings` to run them.
+Provide the Wasmtime C API SDK for native release checks.
+In a clean environment use `WASMTIME_C_API` rather than relying on an SDK in the developer’s home directory.
+Use `node tests/bootstrap.mjs SEED.wasm --native` to verify both portable and native commands on Linux x86-64.
+To reproduce a command failure in the same isolated checkout with an existing compiler, use `node tests/bootstrap.mjs FILE.wasm --commands-only launcher packaging`.
+When changing distribution inputs, run this check to catch files missing from the clean checkout before publishing.
+For tests that replace a compiler, copy its bytes into a new private file and check that the copy is a regular file before writing to it.
+Use a symlink to a disposable read-only compiler to verify the original stays unchanged.
+Omit group names to replay all native command groups.
+This skips the compiler rebuild, example builds and runtime checks.
+When distribution inputs change, include them in the clean checkout and verify the installed files with the launcher group.
+Keep the Wasmtime CLI cache separate from the embedded runner's cache when counting guest modules.
+Check grants on every invocation, including cache hits.
+For a new command host import, update import inspection and the runtime adapter together.
+Verify that a warm run loses the permission after the grant is removed and that the distribution includes the adapter.
+For stateful host resources, retry in one Wasm instance so process exit cannot mask a leak.
+Keep request handling separate from CLI and listener imports so pure tests can instantiate the module without WASI or TCP bindings.
+Check the handler with `dx effects` and run its `*.test.dx` file.
+Synchronize network tests on the listener’s ready callback instead of a fixed delay.
+For reset and deadline tests, wait for an acknowledgement from the handler before disconnecting or holding the handler past its deadline.
+Verify the next request and port reuse in the same instance.
+Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
+Check command import elimination with `command=true` or inspect the built command.
+Plain modules can retain the whole set of host imports, so update their mock hosts to reject unexpected calls explicitly.
+Use `tests/run-wasm.sh scoped-file` for open, short write, close, rename and cleanup failures.
+Resolve diagnostic paths at the launcher boundary so `dx test --list` keeps the supplied file name.
+When inspecting WAT, match complete immediates in both flat and parenthesized instructions.
+
+| Change | Focused command |
+| --- | --- |
+| Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-edits` |
+| Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
+| External scripts, deep expressions, effects and mapped traps | `tests/commands.sh --compiler dx.wasm script` |
+| Standalone compiler cache and diagnostics | `tests/commands.sh --compiler dx.wasm launcher check-edits callback-edits pattern-edits project-edits` |
+| Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
+| Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
+| Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
+| TCP grants, deadlines and descriptor cleanup | `tests/commands.sh --native tcp listener` |
+| Embedded text extension, fuel and memory limits | `tests/commands.sh --native extension` |
+| Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
+| Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
+| Command test driver | `tests/commands.sh command-runner` |
+| Standalone workspace grants and source tools | `tests/commands.sh --compiler dx.wasm libraries tree-tools test-report completion format-errors` |
+| Standalone callback and global references | `tests/commands.sh --compiler dx.wasm command-references` |
+
+When adding a command group, check the clean bootstrap copy for every script the group invokes.
+Run `node tests/bootstrap.mjs dx.wasm --candidate --native` with the optional shells available to exercise their completion adapters.
+
+The command runner and clean bootstrap default to at most 16 workers, bounded by available CPUs and one GiB of available memory per worker.
+Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
+Group durations overlap in parallel runs.
+Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
+Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
+The launcher and local compiler groups can still run independent checks inside separate copies of the checkout.
+When a worker fails, wait for its exit and the other check to finish before removing either copy.
+Use `node --test tests/bootstrap-worker.test.mjs` to check failure order and cleanup.
+Without `--timings`, results print in the order requested.
+A failed group reports its name and exit code and the suite returns a failure after collecting the other results.
+When limiting output, save both streams to a temporary log and check the exit status.
+A trailing timing summary can hide the failing group and its diagnostics.
+
+For isolated integration work, unpack `git archive HEAD` into a fresh temporary directory and overlay the intended edits.
+Include new files and the trusted seed explicitly.
+A partial copy can miss build inputs such as the scanner corpora or the example programs read by documentation checks.
+Compare the candidate sources or compiler bytes with the main checkout before relying on the result.
+
+Keep tests that consume one another’s files in the same group.
+Each [shell group](../../../../../tests/commands) creates a fresh working directory.
+Verify driver changes in a checkout with no `_build` directory as well as with cached artifacts.

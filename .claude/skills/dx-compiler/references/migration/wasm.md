@@ -1,0 +1,78 @@
+# Replaying Wasm and reference checks
+
+[Documentation](../../../../../docs/index.md) · [Compiler testing](../migration.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use the same host assertions with the checkout compiler or an explicit build.
+
+```sh
+tests/run-wasm.sh packed-refs text
+tests/run-wasm.sh --compiler dx.wasm packed-refs text
+```
+
+Use `--compiler dx.wasm --list` to list supported module and diagnostic groups.
+Omit group names to exercise the complete module, CLI, runtime and ABI suites with that compiler.
+The runtime, ABI and CLI checks share the bootstrap worker limit and use separate temporary directories.
+With multiple workers the full run schedules `wasm-interface` separately from the rest of the runtime checks.
+Use `tests/run-wasm.sh --compiler dx.wasm --jobs 1` for a serial full run or `--check-jobs 1` on the clean bootstrap.
+The runner writes each fixture and its imports into a fresh directory and invokes the standalone `module` query.
+Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
+The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.
+For an indirect trait requirement, check both the default spelling and a caller-supplied alias.
+For packed traits, collect `view/headers` before expanding method bodies so a parent can appear later in the graph.
+Test view expansion errors in `compiler/pipeline.test.dx` because the direct checker in `compiler/program.test.dx` skips expansion.
+Test a parent known only to the imported trait and confirm the importing code cannot use the parent’s alias.
+Run `tests/run-wasm.sh --runtime --compiler dx.wasm` to exercise the shared runtime suite.
+For fast local iterations, build `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
+Rebuild the adapter after compiler edits.
+Keep a fresh source table per fixture and verify a missing import immediately after a fixture that supplied it.
+Use the standalone command for file loading and permission checks.
+Use `wasm-tools parse` for shared WAT fixtures.
+Verify new host dependencies with `node tests/bootstrap.mjs SEED.wasm --native` because selecting a standalone compiler alone leaves the developer toolchain on the search path.
+Register focused runtime checks in `tests/module-group.mjs` so both runners use the same assertions.
+For example, run `tests/run-wasm.sh --compiler dx.wasm trait-objects booleans` and repeat without the compiler flag.
+For a binding syntax error, include a broken initializer to verify which diagnostic takes precedence.
+Run `tests/run-wasm.sh --compiler dx.wasm values-recovery float-recovery continuation-recovery` to build the reader once and recompile recovered source with the same compiler.
+Execute the original binary and the rebuilt bytes directly.
+For integer-to-float checks, compute expected bits with integer arithmetic and test both neighbors of each halfway case.
+Rounding a 64-bit integer through a JavaScript number can erase the deciding bit before conversion to binary32.
+Use disassembly for structural checks and allow numeric indices where debug names are optional.
+Start with `./dx test tests/standalone/wasm.test.dx` for decoded operands, section spans and error offsets from fixed bytes.
+Run `tests/run-wasm.sh --compiler dx.wasm wasm-sections wasm-bodies` for module metadata, type signatures and function bodies.
+Use `gc-recovery`, `callback-recovery`, `atomic-recovery` and `simd-recovery` for the corresponding interface round trips.
+The runtime and recovery suites share compiled code for trusted test compilers and start each module query in a fresh Node WASI instance.
+Close both preopens after each invocation and run `(ulimit -n 64 && tests/run-wasm.sh --compiler dx.wasm gc-recovery)` after changing the host.
+Run the depth and CLI checks on Wasmtime to retain its stack limits and process diagnostics.
+When measuring a change to fixture setup, compare the ordered input sources as well as the elapsed time and assertions.
+When testing an exact index, assemble a fixed input and check the execution of the compiler's output separately.
+Tree shaking can remove earlier entries without changing the result.
+Run `wasm-interface` for all four recovery groups plus deep tail calls across modules.
+Use `cli-imports cli-diagnostics cli-recovery` to check all file-based CLI groups.
+Use `tests/run-wasm.sh --abi --compiler dx.wasm` for a focused check of module boundaries in both directions.
+Use `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132 to check optimized links.
+Enable only the Wasm features the test host accepts in `verify/fixture.mjs`.
+With Binaryen 132, `--all-features` can produce compact imports that Node.js 26 rejects.
+For `command-exports`, `deps` and `type-query`, run `tests/commands.sh --compiler dx.wasm GROUP`.
+
+## Reproducing the reference checks
+
+Reconstruct each table entry with its shared declarations, imports and enclosing expression before comparing diagnostics.
+A duplicate declaration can compile in isolation and a generic target can pass until an implementation selects it.
+Check the complete message and location because a rejection alone can hide a misleading type name or a lost import alias.
+
+Use a separate checkout of [the archived compiler](https://github.com/dialect-x/dx/tree/5b85825) from `origin/bootstrap/moonbit`.
+Keep the entire tree together because the reference embeds library sources and its tests also use the launcher, tools, examples and documentation from that revision.
+The verified Linux environment used MoonBit CLI `454d7df`, moonc `ca74ebe6d`, Node.js 26, Wasmtime 48.0.11 and wasm-tools 1.264.0.
+Run `moon update` if the package index is missing.
+
+```sh
+unset DX_COMPILER
+moon check
+moon test
+moon info
+git diff --exit-code
+tests/run-wasm.sh
+```
+
+Expect 1,181 passing MoonBit tests and no generated interface changes.
+For the independent comparison, install the pinned seed with `node tools/seed.mjs` in that checkout and run `node tests/self-host.mjs` with the matching Wasmtime C API as in the [reference job](https://github.com/dialect-x/dx/blob/5b85825/.github/workflows/compiler-release.yml).
+Keep compiler edits in a different checkout until the suite finishes.

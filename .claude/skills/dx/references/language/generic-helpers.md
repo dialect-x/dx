@@ -1,0 +1,147 @@
+# Generic helper contracts
+
+[Documentation](../../../../../docs/index.md) · [Language and host effects](../language.md) · [Glossary](../../../../../docs/glossary.md)
+
+```dx
+(fn/private (invoke A) [(f (-> A))] A (f))
+(fn/private (use A) [(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A
+  :effects [(call f)]
+  (k f))
+(fn yes [] bool/T true)
+(fn three [] i32/T 3)
+(fn run [] i32/T :effects []
+  (if (use invoke yes) ((use i32/T) invoke three) 0))
+```
+
+Here `(row 0)` refers to the first input of `k`.
+The bound `(call f)` lets `use` inherit the effects of its own second parameter.
+Each call specializes the value type and the host row independently.
+A bare type variable cannot be a row position.
+If a generic result contains a callback, invoking it still requires proof of its effects.
+
+The self-hosted compiler also accepts a name in the helper’s own signature.
+
+```lisp
+(fn (use A) [
+  (k (-> (-> A :effects [(row E)]) A :effects [(row E)]))
+  (f (-> A :effects [(row E)]))]
+  A :effects [(row E)]
+  (k f))
+```
+
+Inside `k`, the inner `E` refers to position zero of `k`.
+Outside `k`, the outer `E` refers to position one of `use`, which is `f`.
+Renaming the two inner occurrences together leaves the outer row unchanged.
+A helper with local binders cannot draw permissions from an enclosing row by name.
+A name can span several callback inputs within the same arrow.
+Listing that name alongside a numeric row for one of those positions would grant the same permission twice and is rejected.
+
+Use a generic type alias to share the contract between parameters in the self-hosted compiler.
+
+```lisp
+(type/alias (Helper A) (-> (-> A :effects [(row E)]) A :effects [(row E)]))
+
+(fn (invoke A) [(f (-> A))] A (f))
+(fn (use A) [(k (Helper A)) (f (-> A))] A :effects [(call f)]
+  (k f))
+
+(fn local [] i32/T 42)
+(fn run [] i32/T :effects [] (use invoke local))
+```
+
+Here `Helper A` permits the supplied function to invoke its callback.
+Any additional host import must appear in the alias body.
+An import in the alias always refers to the declaration visible where the alias was defined.
+Another namespace can forward the contract with `(type/alias (T A) (api/Helper A))`.
+Use `dx type` on the alias name to inspect the expanded arrow and `dx definition` to find the declaration.
+
+Use helper contracts with callback positions directly on checked parameters.
+A typed local binding can use the same alias for a parameter or narrow the permissions of the original function.
+An alias for a [result or standard option](callback-bounds.md) can declare fixed permissions.
+Write a dependency on an enclosing parameter directly in the function’s return type.
+Use fixed contracts on record fields and enum payloads as well.
+The compiler rejects contract aliases inside arbitrary generic containers.
+
+Pass a named function, an inline lambda or a locally bound lambda.
+Only the lambda’s own parameter `f` receives the callback permission.
+A call to a captured function still needs to fit the fixed imports on the helper.
+
+In `extracted`, the same local helper receives a host-independent callback in `offline` and a reading callback in `online`.
+Every use of `repeat` must pass the check at its own argument position.
+Local aliases work too.
+Any host call that initializes the binding still counts even if the receiver ignores the helper.
+
+In `mixed`, the checker follows the direct call to `repeat` with `read` bound to `f`.
+The call through `offline` still uses the declared row and needs no host imports.
+The order of the two calls does not matter.
+
+You can choose a helper with `if`, `select` or `match` before passing it to a checked parameter.
+For example, `(offline (if flag repeat (lambda [(f (-> i32/T))] (f))))` checks both helpers against the same row.
+The caller still accounts for host calls in the condition, guards and expressions that prepare either helper.
+You can also call the chosen helper directly.
+In `(let g (if flag repeat once) (g read))`, the checker follows both possible calls with `read` as the callback.
+Passing `repeat` to `offline` elsewhere does not change the callback at this call site.
+An unrelated escape can still produce an unresolved indirect call.
+
+If every possible helper leaves a callback parameter unread, passing a lambda there does not require permission for its body.
+This also applies when the callback is wrapped in one standard option.
+For an unread parameter `(f (option/T (-> i32/T)) :optional)`, the call `(skip :f (lambda [] (read)))` needs no access to `read`.
+An explicit `(variant _ Some (lambda [] (read)))` passed to a required option works the same way.
+The checker follows named dX functions across imports, local lambdas and choices between them.
+It needs a checked body for each target and applies this proof to [supported data types](shared-rows.md#values-in-callback-rows) and callbacks over those types.
+For example, `(let skip (lambda [(f (-> i32/T))] 0) (skip (lambda [] (read))))` needs no access to `read`.
+Passing `(do (read) (lambda [] 0))` still calls `read` while preparing the argument.
+A reference to `f` inside a nested closure counts as a read.
+The checker still enforces explicit callback contracts independently of this rule.
+
+For example, the following call returns the original point without reading from the host.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(struct Point [(x i32/T)])
+(fn/private skip [(p Point) (f (-> Point Point))] Point p)
+(fn run [(n i32/T)] i32/T :effects []
+  (get (skip (new Point n) (lambda [p] (new Point (read)))) x))
+```
+
+Changing the body of `skip` to `(f p)` requires `run` to allow `read`.
+
+List each callback the helper may invoke on its outer arrow.
+Count every input from zero, including scalars.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(import/fn tick "env" "tick" [] i32/T)
+
+(fn/private sample [(combine (-> (-> i32/T) i32/T (-> i32/T) i32/T :effects [(row 0) (row 2)]))] i32/T
+  :effects [read tick]
+  (combine read 3 tick))
+
+(fn total [] i32/T
+  :effects [read tick]
+  (sample (lambda [left n right] (+ n (+ (left) (right))))))
+```
+
+Here `(row 0)` covers `left` and `(row 2)` covers `right`.
+Position one is the integer `n`, so `(row 1)` would be an error.
+Removing `(row 2)` would forbid invoking `right` even though `sample` allows `tick`.
+Write each position once in any order.
+Type queries list fixed imports first and sort positions numerically.
+
+A typed local alias can restrict which callbacks a helper may invoke.
+
+```dx
+(import/fn read "env" "read" [] i32/T)
+(fn local [] i32/T 3)
+(fn/private use [(k (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0) (row 1)]))] i32/T
+  (k local read))
+(fn root [] i32/T :effects []
+  (let (safe (-> (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]) i32/T)) use
+    (safe (lambda [x y] (x)))))
+```
+
+Here `safe` requires a helper that can invoke only its first callback.
+The checker accepts `root` because that callback is `local`.
+Changing `(x)` to `(y)` violates the alias contract.
+The original `use` still accepts helpers that invoke either callback.
+Each alias can remove permissions from the previous bound but cannot add a callback position or host import.

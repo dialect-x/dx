@@ -1,0 +1,41 @@
+# Test runner and codecs
+
+[Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
+
+When a compiler suite slows down sharply, compare [heap sizes](../../../../../bench/README.md#compiler-heap-sizing) with the same command and input before changing the checker.
+Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
+For a checkout heap change, time a compiler edit followed by `./dx check` and a filtered `./dx test` in the same Wasmtime cache.
+A heap size that saves memory for a single check can force the next command to compile the same compiler again.
+For resident sessions, compare edits on both sides of a size threshold and repeat startup after a smaller session with the same explicit `--compiler`.
+Record the actual heap in the engine arguments and sample the combined resident memory of concurrent workers.
+Check the direct launcher and standalone helper with both a visible parent limit and an unrestricted host.
+
+For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
+Use the [isolated benchmark](../../../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
+On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a separate fresh `XDG_CACHE_HOME` for the default Wasmtime code cache.
+For alternating warm runs with two compilers, give each its own absolute `DX_CACHE_DIR`.
+The test cache stores one compiler digest per entry, so sharing the directory can turn every switch into a rebuild.
+Alternate edited listings and execution with the previous suite records in place.
+A matching compiler digest and initial heap can skip the startup probe even when an input changed.
+When checking startup probes, count independent compiler groups per heap.
+Give each file a worker slot or use distinct source roots to keep adjacent files from sharing a process.
+The [launcher tests](../../../../../tests/local-compiler.mjs) check cold and warm probes with separate compiler and project heaps.
+Check failing output order with `tests/commands.sh dx-test doc-test`.
+For execution workers, measure wall time, CPU time and peak memory on a warm full run and a single filtered test.
+Keep imported suites on the main thread and finish queued results before moving to the next validation batch.
+Keep the import digest map local to one synchronous validation batch.
+The [batch tests](../../../../../tests/dx-test.mjs) change a shared import between batches and present conflicting digests within one batch.
+Compare each Wasmtime batch with a fresh WASI instance per expected frame, including failing diagnostics and repeated documentation paths.
+Pass a raw documentation block as `{block}` to [fixtureCommand](../../../../../tests/fixture.mjs) and keep the changing-import comparison on independent Wasmtime runs.
+When a dX test needs private definitions in a module, include that file explicitly in the relevant command or bootstrap suite and verify its test name.
+[Directory discovery](../../../dx/references/commands/tests.md) only visits `*.test.dx` files.
+
+For binary codec changes, compare the emitted bytes with an independent reference such as a published vector or DataView.
+A round trip can hide matching reader and writer mistakes.
+Exercise the last valid offset, a one-byte shortage and unaligned offsets.
+For incremental input, check each split and verify the state passed to the next chunk.
+For immutable protocol state, branch from one checkpoint to test interleaved events, rejection without mutation and reset at completion.
+For malformed text supplied by a Wasm host, use `foreignText(work)` from [the UTF-8 tests](../../../../../tests/utf8.mjs).
+dX text constructors validate the input before a consumer can see it.
+For [LEB128](../../../dx/references/standard-library/encoding.md#leb128), run `tests/run-wasm.sh bytes wasm-bodies wasm-interface` and `tests/commands.sh source-map`.
+See [packed fields](../../../../../tests/byte-fields.mjs) and [WebSocket frames](../../../../../tests/websocket.mjs).

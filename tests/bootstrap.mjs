@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 import {bootstrapCache, bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
+import {guidePages} from './guide.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
 const {values: {candidate, native, mutate, 'check-jobs': checkJobs, 'engine-cache': cache, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
@@ -206,7 +207,7 @@ async function verify() {
   assert.ok(readFileSync(memoryCommand).equals(readFileSync(reference)), 'Command changed in memory')
   const greeting = execFileSync('wasmtime', [memoryCommand, 'in memory 🙂'], {cwd, env, encoding: 'utf8'})
   assert.equal(greeting, 'in memory 🙂\n')
-  const docs = readdirSync(join(cwd, guides)).filter(name => name.endsWith('.md')).map(name => join(guides, name))
+  const docs = guidePages(join(cwd, guides)).map(name => join(guides, name))
   // Schedule the long suites first once the source mutation and compiler comparisons are complete.
   await runChecks([
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],

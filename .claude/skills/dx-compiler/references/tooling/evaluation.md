@@ -1,0 +1,79 @@
+# Evaluator results
+
+[Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
+
+Trace [`evaluation/evaluate`](../../../../../compiler/evaluation.dx) through the compiler session in `compiler/lookup.dx` and the [display runtime](../../../../../tools/eval-runtime.mjs).
+The session accepts `eval [--type] [--import std/path,std/option] JSON_STRING`.
+For a single `eval --type EXPR`, the launcher can call `eval-type -- EXPR [std/NAME ...]` directly.
+Keep the expression in one literal argument and use the same 32 MiB initial heap and standard loader as the session.
+Exit 3 carries a checked diagnostic verbatim so the launcher can distinguish it from a compiler that needs the session protocol.
+With imports the launcher preopens only the bundled standard library at descriptor 3.
+Validate transitive names before loading them and reuse the session document cache.
+Keep byte comparisons and reads on the same descriptor with symlink following disabled.
+The evaluator reuses one prepared graph only when the import list and every dependency still match.
+Rebuild the expression scope and inference tables for each pass and reuse the same library snapshot for display helpers.
+Reuse checked dependency bodies for effect analysis only.
+Run the proof for each expression because callback arguments can change the permitted calls.
+Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.
+Keep the default session free of directory grants.
+Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
+The launcher group gives session edits and command checks separate copies of the installed distribution.
+Keep mutable compiler, engine, application and library inputs separate and wait for both branches before deleting the shared temporary home.
+
+Infer the result type before generating typed accessors in [the preview planner](../../../../../compiler/preview.dx).
+For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
+Check that the compiler session itself returns only `ok` and `type` so a launcher that merely hides the Wasm cannot pass.
+Generate helpers only for supported concrete types and check them together with the expression before emission.
+Check which source owns a diagnostic before subtracting a generated wrapper’s header length.
+Use the original library location for imported code and anchor generated helper errors at the start of the expression.
+Test a short expression against a longer broken import and send a valid request in the same session afterward.
+Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
+Validate every leaf even when its branch is inactive or too deep to display.
+Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
+For a reachable text leaf, send the cached [reader](../../../../../compiler/text-op.dx) with each compiled reply so a replacement worker can read the next result after Ctrl-C.
+Reuse the reader instance only while its bytes match and instantiate the expression afresh for every evaluation.
+Use the [transfer bridge](../../../../../tools/transfer.mjs) to copy complete strings or at most 128 UTF-16 units of a nested preview through the fixed page.
+Check for null before reading lengths or text units and charge the containing slot even when a child is absent.
+Use a strict null comparison to preserve zero, false and the unit result.
+The compiler sends a finite shape tree with references to enclosing shapes and a shared slot limit.
+Each leaf names its display type and each container carries a unique accessor ID followed by its child shapes.
+A cut child is encoded as JSON `null` and has no accessor.
+Recognize `std/map/T`, `std/set/T`, `std/range-set/T`, `std/range-map/T`, `std/rb-tree/T`, `std/bag/T`, `std/sorted-array/T`, `std/vector/T`, `std/list/T` and `std/pair/T` by their defining namespaces and declarations, independent of visible aliases.
+Keep any generated import alias private to preview helpers and report the original inferred type.
+For growable vectors, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
+For ordered bags and sorted arrays, use `size` and `maybe-at` so each occurrence costs one slot.
+For sorted arrays, qualify the cached key type and its arguments in generated signatures but plan a display shape only for the item.
+Guard both callbacks in tests so a projection or comparison during display would trap.
+Qualify both generated calls and types when the collection namespace is a transitive dependency.
+Keep the `vector` shape distinct from the packed byte array used for SIMD values.
+For hash maps and sets, read the total with `sizeN` and generate `previewN` and `countN` only when a slot remains.
+Use the public bounded snapshot for `entryN-I` accessors and count omitted entries against the original total.
+A sparse table may exhaust the bucket budget before the slot budget.
+For ordered trees, range sets and range maps, use `size` and `maybe-at` to read a bounded prefix without materializing all entries.
+Generate a separate `entryN-I` accessor for each reachable field at position `I` in collection `N` because an earlier field can exhaust the budget.
+Keep the provider's field names in display order and validate even the fields beyond the slot limit.
+For list ID `N`, use `emptyN` to check the tag before spending a slot on `headN` and advancing through `tailN`.
+At the depth limit generate only the tag check so the runtime can distinguish an empty list from a truncated suffix.
+Resolve public record fields with `record/fields` in the evaluation context and retain their labels in declaration order.
+For record ID `N` and zero-based field index `I`, generate `fieldN-I` only when the minimum cost of preceding fields leaves a slot.
+Validate every field and guard against growing layouts because preview planning precedes the final program check.
+Keep the standard containers ahead of general record handling.
+Use the public enum planner for `std/option/T` and `std/result/T` so declarations supply the constructor order and payload types.
+For public enums, `tagN` returns the checked constructor index and `payloadN-C-I` reads slot `I` of constructor `C`.
+Read only payloads of the active constructor and omit accessors that cannot be reached.
+Keep the tag at the budget boundary so the host can distinguish `(None)` from `(Some …)`.
+An `ancestor` node reuses an enclosing record or enum ID for an identical specialization.
+Every path to that reference must consume a slot so cyclic values terminate.
+For pair ID `N`, `firstN` and `secondN` each cost one slot.
+Plan the second field one slot deeper than the first because the host always visits them in order.
+Check the remaining budget again after visiting the first subtree.
+Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
+Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
+For fixed-size standard calendar, duration and UUID values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.
+Restrict this conversion to the selected opaque declarations because a general `Display` method can run arbitrary work.
+Return nullable text for a nullable value and request the text reader only when the leaf is reachable.
+Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.
+Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to exercise all preview shapes with the distributed launcher.
+The launcher tests check exported accessors and supply modules that trap on a second evaluation or a read beyond either array boundary.
+Prefer testing evaluator emission through the existing standalone session to avoid pulling the entire emitter into an editor test binary.
+Run `tests/commands.sh --compiler FILE.wasm launcher command-exports` with a compiler built from the current sources.

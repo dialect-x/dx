@@ -1,0 +1,179 @@
+# Arguments, streams and file access
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+`(cli/stdin-chunks)` returns `(iter/T (result/T text/T cli/TextReadError))`.
+`cli/TextReadError` names `(utf8/ReadError i32/T)`.
+The [stream decoder](../standard-library/encoding.md#streaming-utf-8) also works with custom readers.
+Construction performs no reads.
+Each pull returns nonempty decoded text, reading again if a scalar straddles two reads.
+EOF ends the cursor.
+A malformed sequence yields its valid prefix first if present, then one `Err (InvalidUtf8 byte-offset)`.
+The zero-based i64 offset counts bytes from the start of the stream, including when EOF cuts a scalar short.
+A failed read yields `Err (Io errno)`.
+The cursor stops after either error and leaves stdin open.
+Use one cursor throughout a stream because it can hold pending bytes.
+
+Read a whole UTF-8 file with `(cli/read-file-text path)` or stdin with `(cli/read-stdin-text)`.
+When the host provides multiple WASI directories, use `(cli/read-file-text-at directory path)` with the corresponding descriptor.
+Both file readers follow a final symlink by default.
+Pass `:follow false` to reject one when reading an entry for replacement.
+Intermediate directory links still depend on host resolution inside the grant.
+Both return `(result/T text/T cli/TextReadError)`.
+A successful read preserves every scalar, including a BOM, NUL and the original line terminators.
+Match `(Io errno)` for I/O failures or `(InvalidUtf8 byte-offset)` for the first malformed sequence.
+File reads use the directory grant and close the descriptor before returning.
+A failed close replaces a successful read.
+An earlier read or decoding error takes precedence.
+
+Use `(cli/fold-stdin initial step)` to process binary stdin in chunks.
+Each successful step supplies the accumulator for the next chunk.
+EOF returns the last accumulator, including the initial value for empty input.
+A read or step error stops the fold immediately and leaves stdin open.
+
+Use `(cli/stdin-lines)` for a lazy cursor of `(result/T text/T cli/TextReadError)`.
+It reads on demand and leaves stdin open.
+A CR completes the current line immediately.
+The next pull skips a following LF, even across a read boundary.
+A clean EOF delivers a final unterminated line.
+On a read or UTF-8 failure, completed lines remain available, the partial line is discarded and the cursor yields one error before stopping.
+
+Use `(cli/fold-stdin-lines initial step)` to process UTF-8 lines.
+The callback receives the accumulator and one line without its LF, CRLF or CR terminator.
+Empty input returns the initial value.
+A final unterminated line is delivered at EOF.
+A line may span many reads.
+The fold stores fragments of the current line and joins them when the line ends.
+
+A step returning `(result/T Acc E)` gives the fold result type `(result/T Acc (cli/LineError E))`.
+Match `(Io errno)`, `(InvalidUtf8 byte-offset)` or `(Consumer error)`.
+The offset is a zero-based i64 from the start of the fold.
+Completed lines reach the consumer before a later decoding error, even in the same read.
+A consumer error takes precedence over any pending error and prevents further reads.
+The decoder may already have processed more bytes from the current read.
+
+Use `(cli/fold-file-lines path initial step)` for a file under a granted directory.
+It has the same UTF-8 and line-ending rules as stdin.
+The file closes after the fold, including on a consumer exception.
+A failed open skips the consumer.
+An open, read or close failure carries the WASI errno in `Io`.
+A close failure takes precedence only when the fold succeeded.
+
+Grant one directory with `--read-dir DIR` for read-only access or `--write-dir DIR` for read and write access.
+Place the grant before the entry file in `dx run` or a native build.
+The embedded Linux x86-64 host preopens DIR as guest `.` with the selected permissions.
+Relative host paths resolve from the process working directory.
+The default guest has no directory.
+
+Read a complete binary file with `(cli/read-file-bytes path limit)` or `(cli/read-file-bytes-at directory path limit)`.
+Use `(cli/read-stdin-bytes limit)` for standard input.
+The limit is inclusive and a negative limit fails before opening a file or reading stdin.
+A whole-stream read combines short reads in the existing scratch page.
+If stdin exceeds the limit, the reader consumes one extra byte and leaves the rest of the stream unread.
+These calls return `(result/T byte-array/T cli/ByteReadError)` with `InputLimit` for a size violation or `(Io errno)` for a host failure.
+Set `:follow false` on a file read to reject a final symlink.
+For hashes and packaged assets, test a file larger than 4,096 bytes and compare the final bytes.
+
+Use `(cli/file-equals-at directory path bytes)` for a single exact comparison.
+For repeated comparisons, save `(cli/file-content bytes)` once and pass the result to `(cli/file-matches-at directory path saved)`.
+The saved contents are independent of later mutations to the byte array.
+Both comparisons return `(result/T bool/T i32/T)` and accept `:follow false` to reject a final symlink.
+
+Use `(cli/read-file-snapshot-at directory path)` to read UTF-8 text and save the original bytes from the same descriptor.
+It returns `(result/T cli/FileSnapshot cli/TextReadError)` and accepts `:follow false`.
+On success, read `(get snapshot text)` and pass `(get snapshot saved)` to `cli/file-matches-at`.
+The comparison distinguishes a BOM, line endings and composed or decomposed spellings.
+
+`(cli/open-read "relative/path")` returns `(result/T cli/File i32/T)`.
+`cli/read-file` reads up to 4,096 bytes, with an empty successful chunk at EOF.
+`cli/close-file` releases the descriptor.
+Errors carry a WASI errno, including a bad-descriptor error when reusing a closed handle.
+
+Use `(cli/write-file path bytes)` to create or truncate a file under a writable grant.
+It returns `(result/T unit/T i32/T)` and handles short writes.
+Empty input creates an empty file.
+The file closes before the call returns.
+A write error takes precedence over a close error.
+A failure after opening can leave a truncated or partially written file.
+
+Use `(cli/replace-file path bytes)` to stage a complete buffer in a trusted writable directory with no competing writers.
+It returns `(result/T unit/T cli/ReplaceError)`.
+Use `text/of` to display the failed step and error code, including a secondary cleanup failure.
+It creates `path.dx-stage` exclusively and writes all bytes before closing and renaming that sibling over `path`.
+The rename can create a missing destination or replace an existing directory entry, including a final symlink.
+The [replace example](../../../../../app/replace.dx) first reads an existing file with `:follow false` and skips an unchanged result.
+
+- `Create` reports a staging open failure and leaves any existing sibling untouched.
+- `Save` reports a write or close failure, preferring the write error when both fail.
+- `Rename` reports a failed commit.
+- `Cleanup` carries the original error and the errno from failing to remove the stage.
+
+A successful same-directory rename on a local Linux filesystem changes the visible entry in one operation.
+Existing open handles and other hard links retain the old file.
+The new file inherits creation defaults, including the host umask.
+Permissions, ownership, ACLs and other metadata from the old file are not copied.
+Use a private directory and a restrictive umask for sensitive input.
+There is no lock or check for concurrent changes between reading and renaming.
+Another writer could change the destination or substitute a different staging entry.
+There is no file or directory sync for crash durability.
+An interrupted process can leave a sibling behind.
+Inspect it before removing it or retrying.
+
+Use `(cli/with-open-write path callback)` to create or truncate a file once and pass a `cli/Writer` to the callback.
+Call `(cli/write-chunk writer bytes)` for each chunk in order.
+An empty chunk succeeds while the writer is open.
+The callback returns `(result/T Item i32/T)` and follows the same cleanup and error rules as a scoped read.
+A writer retained past the callback returns WASI error 8 on any write.
+
+Use `(cli/with-create-new path callback)` to reserve a new destination in a single exclusive open.
+If the path already exists, it returns WASI error 20, preserves the file and skips the callback.
+After creation the writer follows the same cleanup rules as `cli/with-open-write`.
+A callback error can leave a partially written new file.
+
+Use `(cli/with-open-read path callback)` to scope an open file to a callback.
+For example, `(cli/with-open-read path cli/read-file)` reads one chunk and closes the file.
+The callback returns `(result/T Item i32/T)`.
+An open error skips the callback.
+A callback error takes precedence over a close error, and a thrown dX exception is rethrown after cleanup.
+A close error replaces a successful result.
+A callback may close the file early.
+All aliases refer to the same handle and observe it as closed when the scope exits.
+Wasm traps and process exit terminate execution outside this exception-handling protocol.
+
+For chunk-by-chunk processing, use `(cli/fold-file path initial step)`.
+Each successful nonempty read calls `step` with the current accumulator and the bytes.
+EOF returns the accumulator, including the initial value for an empty file.
+A read or callback error stops the fold immediately.
+The file follows the same cleanup rules as `cli/with-open-read`.
+
+Read a granted environment variable with `(cli/env "NAME")`.
+The result is `(option/T text/T)`: `None` means absent and `Some ""` means present with an empty value.
+Use `./dx run --env NAME FILE` to forward one host variable.
+Repeat the flag for additional names.
+Arguments after FILE belong to the script.
+For packaged programs, `./dx build --env NAME FILE --format native` embeds the allowed names and looks up their values each time the executable starts.
+For portable modules, pass `--env NAME` to Wasmtime at launch.
+Grants accept conventional ASCII environment identifiers.
+
+Use `(cli/read-bytes)` for one synchronous stdin read of up to 4,096 bytes.
+It returns `(result/T byte-array/T i32/T)`.
+An empty successful chunk marks EOF.
+A nonempty chunk can be short.
+An error carries the WASI errno.
+Each successful read returns its own byte buffer.
+`(cli/write-bytes chunk)` writes the bytes to stdout and retries partial writes.
+Use `(cli/write-chunk (cli/stdout) chunk)` to handle a write error instead of exiting.
+The borrowed writer remains available across writes and never closes stdout.
+A UTF-8 sequence can straddle reads.
+
+## Decoding UTF-8 chunks
+
+Create a `utf8/Decoder` with `(utf8/decoder)`.
+Feed chunks in order with `(utf8/decode-chunk decoder bytes)`.
+This returns `(result/T text/T utf8/ChunkError)`.
+A successful call yields the available text and retains up to three trailing bytes for the next chunk.
+Empty chunks are allowed.
+On failure, `(get error offset)` is the absolute zero-based i64 byte offset of the first malformed sequence.
+`(get error prefix)` holds the valid text decoded during this call before that sequence.
+Further feeds return the same offset with an empty prefix.
+At EOF, `(utf8/finish decoder)` returns `(result/T unit/T i64/T)` and reports the same offset or the start of an incomplete scalar.

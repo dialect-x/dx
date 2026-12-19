@@ -1,0 +1,156 @@
+# Running and distributing scripts
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `./dx help` to browse commands and `./dx help run` for command syntax.
+List modules with `./dx help std`, browse signatures with `./dx help std/array` and read a declaration with `./dx help std/array/maybe-get`.
+Use `./dx help std/argument/parse` to see a declared `:effects []` bound.
+Help shows written bounds while `dx effects` follows calls in a checked program.
+Module pages show example calls and their types under built-in operations.
+Use `./dx help std/i32/less-equal-unsigned` for an unsigned comparison that needs no import.
+Use `./dx help std/text/format` for a variadic example and its required import.
+Compare `./dx help std/immutable-array/get` with `./dx help std/immutable-array/maybe-get` for trapping and checked lookups.
+Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*'`.
+Use `./dx help --search TERM` to search public names and documentation without building the compiler.
+
+Use `./dx help --file FILE [SYMBOL]` to inspect public top-level declarations without checking the source, loading imports or running the module.
+Pass `-` for stdin, including unsaved edits.
+A module summary shows the first line of each declaration’s documentation.
+A symbol lookup shows the full Markdown.
+The reader omits function bodies, private declarations and opaque layouts.
+Use `./dx check` separately to validate the program.
+
+Add `--sexp` before the library topic or `--search` to get one `(module "std/NAME" ...)` form per matching module.
+An optional `(doc "MARKDOWN")` header precedes the members.
+Each `(member "std/NAME/SYMBOL" SIGNATURE (doc "MARKDOWN"))` contains a declaration without its body or a `(builtin CALL TYPE)` example.
+For `text/format`, the type is the result of the example call because the operation accepts any number of arguments.
+Documentation stays inside strings so examples in the prose cannot match a declaration query.
+Modules appear in name order and members retain declaration order followed by built-ins.
+For `--sexp --file FILE`, the supplied path replaces `std/NAME` in both forms.
+Stdin uses `<stdin>` and local files never inherit standard built-ins.
+
+Each local member includes `(location LINE FORM-OFFSET NAME-OFFSET)` between its signature and documentation.
+The one-based line and first offset point to the opening parenthesis.
+The second offset points to the name token, including inside a generic parameter list.
+Both offsets count UTF-16 code units from zero in the original source.
+Use the name offset with `dx type --with-definition FILE --offsets N` on the same revision.
+A name can appear on a later line than its declaration.
+
+```sh
+./dx help --file pkg/catalog.dx catalog
+./dx help --sexp --file pkg/catalog.dx catalog | ./dx select --forms '(child (form member) (form location))' -
+./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
+./dx help --sexp std/immutable-array
+./dx help --sexp --search maybe-get | ./dx select --forms '(form fn maybe-get)' -
+./dx help --sexp std | ./dx select --forms '(enclosing (form member) (child (form member) (clause :effects [])))' - |
+  ./dx select --forms '(child (form member) (text))' -
+```
+
+The final pipeline prints the quoted paths of members whose signatures explicitly declare an empty host bound.
+Using `child` excludes nested callbacks that declare their own bounds.
+
+Run `dx upgrade` only through the [managed launcher](../../../../../README.md#quick-install).
+Use a temporary home and `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives.
+Check the installed command from outside the checkout so a local launcher cannot mask missing files.
+
+To try a [standalone compiler](../../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
+For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.
+For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check app/hello.dx`.
+The path must be absolute and readable.
+Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
+The [standalone distribution](../../../../../README.md#use-dx-outside-the-checkout) defaults to its bundled compiler.
+A source checkout builds the current compiler from its own `lib/dx.wasm` when present.
+Explicit compiler paths bypass this rebuild.
+The launcher checks the seed and imported sources before reusing a cached build.
+Restart resident sessions after compiler edits.
+If the seed is missing, run `node tools/seed.mjs` in the checkout root.
+Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
+The script itself needs separate grants.
+This path supports Wasm, WAT and native builds.
+Unmapped builds and runs share Wasm bytes in `_build/dx-standalone-v2/`.
+The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
+It compiles again if a record is missing, damaged or stale.
+For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.
+Use `-o -` for a one-shot command or module build that writes Wasm or WAT to stdout.
+Build sessions, source maps, components and native builds require file output.
+Use `-o ./-` for a literal file named `-`.
+
+Use `-` as the source for `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` to inspect generated code.
+Diagnostics and local definitions use `<stdin>`.
+For multiple positions in one generated program use `dx definition - --offsets N ...` or `dx type - --offsets N ...` to share the compiler startup and check.
+Count offsets in UTF-16 code units, including comments and line endings.
+Use `--workspace DIR` to grant local imports.
+Pipe the preview from `dx rename - LINE COLUMN NAME` into `dx check -` to check an edit without a temporary file.
+
+Use `dx build -` to read a command from stdin or `dx build --module -` to read a module.
+Command builds require `main` and omit unreachable helpers and imports.
+Wasm and WAT default to stdout.
+Use `-o FILE` to save the result or to build a native command.
+Standard imports and inline namespaces work directly.
+For a loose local import such as `(import helper)`, use `dx build --workspace DIR --module -` with `DIR/helper.dx`.
+The virtual entry has no adjacent `dx.lib`.
+Use a file entry for manifest dependencies, source maps or a resident `--stdio` session.
+An empty stream or invalid UTF-8 fails before any module is written.
+The standalone compiler supports `--source-map` for portable builds and script runs.
+It maps instructions directly from the binary and requires no WAT assembler for source maps.
+
+For a quick type check, put a single expression such as `(+ 40 2)` after any imports and run `./dx check FILE`.
+The expression must produce `i32/T`.
+For `./dx run` or ordinary `./dx build`, write a command with an explicit `(fn main [] unit/T ...)`.
+
+Use `./dx build --module FILE.dx` to [call dX from a Wasm host](../../../../../README.md#building-a-wasm-module).
+Place `--module` after any compiler and workspace selection and before the source path.
+Public monomorphic functions become exports alongside any explicit exports.
+Add `(module/exports explicit)` to expose only the declared exports.
+An entry expression exports a function named `main`.
+The compiler adds no `_start` wrapper.
+Use `-o OUTPUT` to choose a destination or `--format wat` to inspect the module.
+Native builds and source maps require command mode.
+The standalone launcher keeps plain modules in `_build/dx-modules-v2/` separately from commands.
+For repeated loose-file Wasm builds on Linux, it can verify a module in `_build/dx-module-v1/` or share the command in `_build/dx-run-v1/` with `dx run`.
+
+Ordinary `./dx build` binaries omit the Wasm `name` section.
+Use an explicit `(module/name "daily counts")` to retain the module name with either compiler.
+The compiler retains function names for `--source-map`.
+Standalone traces use local names in the entry file and the defining namespace for imported functions.
+For example, `support/capture<i32/T>/lambda@39` identifies a closure in the integer specialization of `support/capture`.
+The suffix counts UTF-16 units from the beginning of the defining file to the opening parenthesis of the lambda.
+Use the source map for the actual failing line and column.
+Generated adapters have names but no source range.
+When testing tree shaking, compare ordinary binaries and inspect imports and exports.
+Generated WAT identifiers can change when a dead declaration shifts the original indices.
+For local or capture pruning, pair a byte comparison with an execution test that leaves a live binding after a removed one.
+Include ignored handler payloads and a side effect or trap in an unread binding.
+
+Set `DX_CACHE_DIR` to an absolute private directory to relocate dX command, compiler, module, test and tooling caches.
+The launcher and Node workers use the same directory across working directories.
+Project dependency snapshots stay in `_build/dx-deps`.
+For disposable jobs, keep the cache inside a unique temporary directory and remove it when the last child exits.
+
+```sh
+(
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$work"' EXIT
+  export DX_CACHE_DIR="$work/cache"
+  ./dx test tests/vector.test.dx
+)
+```
+
+The launcher checks the compiler binary and the contents of the entry and every file import read by the compiler.
+[Local library](../language/namespaces.md#local-libraries) manifests are compiler inputs too.
+Cached commands, tests and resident checks track creation and deletion of the optional entry manifest as well as edits to existing manifests.
+Redirecting a nickname to another library already in the graph counts as an import change even if all source files are unchanged.
+Changes to a command’s arguments or its directory grants take effect at launch.
+On Linux with `sha256sum` and `wasm-tools`, a previously run loose script can return directly to the dX compiler after an edit.
+The launcher validates the newly compiled command before running it.
+Scripts with retained function imports outside WASI Preview 1 use the ordinary host selection path.
+
+Directory grants and reachable clock or process imports select a temporary C runner on Linux x86-64.
+It links the SDK’s `libwasmtime.so` when present and falls back to `libwasmtime.a`.
+It reads the validated module on a separate descriptor, closes it before execution and leaves stdin available to the script.
+Each run builds a new host with its own grants.
+When the SDK supports caching, the host uses Wasmtime’s default compilation cache for guest code.
+The temporary executable takes the linked runtime’s timestamp so separate processes share the same engine cache directory.
+Cache configuration errors leave execution available without caching.
+Native packages always embed the Wasm and static runtime.
+See [launch timings](../../../../../bench/README.md#source-scripts-with-host-grants).

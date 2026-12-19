@@ -1,0 +1,146 @@
+# Inspecting dependencies and fetching pinned libraries
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+Run `./dx deps [--json] [DIR]` to inspect the [local libraries](../language/namespaces.md#local-libraries) declared by `DIR/dx.lib`.
+The directory defaults to the caller's current directory.
+For editable libraries this command reads manifests only.
+It also verifies any [pinned snapshots](#fetching-pinned-git-libraries) against the project lockfile.
+It includes unused dependencies and does not require an entry program or check that exposed source files exist.
+Use `./dx check FILE` to check a program.
+
+With a standalone compiler, `./dx deps --compiler dx.wasm [--workspace DIR] [--json] [DIR]` inspects the dependency graph.
+It grants access to `DIR` by default.
+If the calculator and its dependencies are siblings under the current directory, use the following command.
+
+```sh
+./dx deps --compiler dx.wasm --workspace . --json calculator
+```
+
+Choose the smallest shared workspace containing the root library and all of its dependencies.
+Paths in the report stay relative to the root library.
+The compiler verifies pinned libraries against the root lockfile.
+
+Standalone `check`, `build`, `run`, `type`, `definition` and `test` discover `dx.lib` in the entry file’s directory.
+For tests, each source file or Markdown document is its own entry.
+Pass `--workspace DIR` immediately after `--compiler FILE.wasm` to include sibling libraries.
+The workspace controls compiler access only.
+Give the script its own `--read-dir` grant if it needs to open files at runtime.
+
+```sh
+./dx check --compiler dx.wasm --workspace . calculator/main.dx
+./dx run --compiler dx.wasm --workspace . calculator/main.dx
+./dx test --compiler dx.wasm --workspace . calculator
+```
+
+For the calculator example, `./dx deps calculator` prints one S-expression.
+
+```lisp
+(dependencies "calculator"
+  (library "calculator"
+    (manifest "dx.lib")
+    (source ".")
+    (depend "numbers" "numbers"))
+  (library "numbers"
+    (manifest "../numbers/dx.lib")
+    (source "../numbers/src")
+    (expose "math")))
+```
+
+The first string names the root library.
+Each `depend` pair maps a local nickname to a provider's declared name.
+A shared provider appears once.
+Paths are relative to the requested directory.
+Libraries, exposed namespaces, command targets and nicknames are sorted lexically.
+With the self-hosted compiler, each library lists its own declared commands as `(target "outline" (command "main.dx"))`.
+Component entries include the selected world and WIT path.
+Additional WIT paths retain declaration order inside `world` or in the optional `witDependencies` array in JSON.
+Entry and WIT paths are relative to the requested directory even when the provider declares a separate source root.
+Discovery works before the command file exists.
+Use `dx check --target NAME` from the declaring directory to verify the command.
+Strings use dX escaping, so the result can be read as data.
+
+`./dx deps --json calculator` produces an object with `root` and a `libraries` array.
+Each entry has `name`, `manifest`, `source`, an `expose` array and a `dependencies` object keyed by nickname.
+A library declaring targets also has a `targets` array.
+Command entries contain `name` and `command`.
+Component entries contain `name`, `component`, `world` and `path`.
+For example, list every dependency edge with jq.
+
+```sh
+./dx deps --json calculator | jq -r '
+  .libraries[] | .name as $from | .dependencies | to_entries[]
+  | [$from, .key, .value] | @tsv'
+```
+
+A missing manifest, a dependency cycle or a name conflict fails with a diagnostic on standard error and no graph on standard output.
+
+## Fetching pinned Git libraries
+
+Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `dx.lib` and its Git dependencies.
+The directory defaults to the current directory.
+Git is required for this command.
+Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked] [DIR]` to fetch.
+The compiler reads the manifests and validates the proposed lockfile.
+The Node.js host retrieves Git objects and installs snapshots.
+If the project also includes editable siblings, pass their shared parent as the compiler workspace.
+For the [calculator example](../language/namespaces.md#local-libraries), commit the provider's `dx.lib` and `src/math.dx` in the numbers repository.
+Replace the path dependency in the calculator manifest with a Git dependency, substituting the output of `git -C numbers rev-parse HEAD` for the example commit.
+
+```lisp
+(library "calculator"
+  (depend numbers
+    (git "../numbers" "0123456789abcdef0123456789abcdef01234567")))
+```
+
+```sh
+./dx fetch calculator
+./dx deps calculator
+./dx test calculator/math.test.dx
+```
+
+A repository can be a relative path from the manifest directory or a public HTTPS URL.
+Use a full lowercase commit ID.
+Branches and tags are unsupported.
+Local working tree changes have no effect.
+Fetch reads Git objects in a temporary bare repository without checking out a worktree or running dependency scripts.
+Each provider must have a root `dx.lib`.
+The snapshot includes that manifest and all committed `.dx` files, which must be regular UTF-8 files.
+Other files are ignored.
+
+A pinned library may request other exact Git commits.
+A relative repository path starts at the declaring repository directory.
+For example, if `../repos/factory` and `../repos/query` both refer to `../common`, add this field to the root library.
+
+```lisp
+(allow-git "../repos/common")
+```
+
+The root permits its direct Git repositories and each additional repository listed by `allow-git`.
+This is an exact location after lexical normalization.
+A relative reference from an HTTPS repository stays on the same host.
+Pinned libraries may neither grant additional locations nor import editable path libraries.
+Review the root manifest before fetching.
+
+Providers sharing a commit and repository use one snapshot and one nominal type identity even when their local dependency names differ.
+Conflicting revisions of one repository and different repositories declaring the same library name fail resolution.
+
+Commit `dx.lib` and `dx.lock` together.
+Ignore `_build/`.
+The version 2 JSON lock maps direct nicknames to declared library names in `roots`.
+Each entry in `libraries` records its repository, commit, dependency nickname map, sorted source inventory and SHA-256 digest.
+The digest covers the UTF-8 sequence of lowercase file hashes, two spaces, relative file names and one LF per entry.
+Review changes to both manifest and lockfile.
+The lockfile is the trusted record for offline checks.
+
+- On a new checkout run `dx fetch --locked` to populate `_build/dx-deps/`.
+  This requires the entire graph to match and leaves the lock unchanged.
+  For a project with a version 1 lock, review the manifest pins, move the old lock aside and run `dx fetch` to generate version 2.
+  A failed fetch leaves the previous lockfile intact.
+- To update a provider, change the commit in `dx.lib` and fetch again.
+  Remove `dx.lock` if the last Git dependency is removed.
+- Ordinary commands never fetch dX dependencies.
+  They check the snapshot contents, including unimported files, and refuse missing, changed or unlisted source inputs.
+  To repair a damaged snapshot move its digest directory aside and fetch again.
+- `dx deps` includes a `git` form with repository, commit and digest.
+  JSON output includes those fields in a `git` object on the provider.

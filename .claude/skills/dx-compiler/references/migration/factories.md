@@ -1,0 +1,46 @@
+# Named factories and lambda environments
+
+[Documentation](../../../../../docs/index.md) · [Compiler testing](../migration.md) · [Glossary](../../../../../docs/glossary.md)
+
+For a named factory, share checked bodies through `effect/checked-body` and cache eligibility in `effect/factories`.
+Use a fresh environment for each call’s argument slots and type substitutions.
+Use the type arguments already specialized by `effect/targets` when a parameter supplies the factory.
+Merge every possible producer result and abandon the proof when even one alternative is unknown.
+Run `factoryInputs` to compare creating a callback with invoking it on both branches.
+For eagerly checked inline factories, compare the returned targets in `effect/same-target`.
+Keep captured result summaries finite and use `inlineFactories` to catch reuse across distinct lexical bindings.
+When refining a helper’s return value, retain its invocation permissions separately in `CheckedHelper`.
+Run `helperResults` to exercise both an effectful factory returning a local function and a local factory returning a host import.
+Follow final callbacks, field reads, constructors and named factory calls through `Let`, the last expression of `Do` and all arms of `If` and `Match`.
+Evaluate factory arguments on the `Parent` stack before marking the declaration active so nested calls to the same helper remain valid.
+Cache each checked call by expression identity inside its own scope to avoid revisiting the rest of a deep argument chain.
+Use `node verify/effect.mjs --model returns --mutate` for direct callback results and the 4,000 nested calls in `tests/script.mjs` for stack safety.
+Keep direct and optional callback resolution in `targets`.
+For aggregate results, cache each pair of shared subtrees in `effect/merge-known`, including pairs with no known result.
+Run `node tests/check-session.mjs --compiler "$candidate" --annotations` to check sharing and invalidation after an edit.
+Pass the rebuilt compiler explicitly when checking new effect assertions.
+Run `node verify/effect.mjs --model branches --mutate` and repeat with `--model arms` to catch lost targets on either control path.
+Guard active expansions by declaration so a recursive call that swaps arguments still stops.
+Reuse completed field summaries only when concrete types and callback slots agree.
+Run `node verify/effect.mjs --model wrappers --mutate` to replay a host call hidden by ignoring the callback slots.
+Keep the ordinary call traversal for captures and initializer effects.
+Run `node verify/effect.mjs --model factories --mutate` to check that an early exit cannot hide a different callback.
+Keep the final field independent of the early exit in the counterexample so a second unresolved expression cannot mask the mutation.
+
+Check lambda bodies in their defining environment so captured callback parameters keep their targets.
+A function checked with a known callback must still be revisited with an unknown one.
+Test recursion that swaps two callbacks and two bounded callers that invoke the same helper with different targets.
+For a concrete method receiver, use the same `trait/resolve-method` selection as `emit/method-work`.
+Follow the selected `Direct` implementation and test both a default and an override.
+For derived equality, hashing and ordering, mirror `emit/derived-fields` using the specialized types from `derive/field-types`.
+Include every case payload and keep the selected method in the visit key so proving equality cannot discharge hashing.
+For record defaults, display and JSON codecs, inspect the specialized expression from `body/default-record` or `body/derive-method` in the defining namespace.
+Start with empty callback bindings because these generated bodies receive no callback parameters.
+Only the generated `Values` dispatch is call-free by construction.
+Keep new dispatch kinds unresolved until their implicit calls are checked.
+Run `tests/commands.sh --compiler FILE.wasm derived-traits` for direct execution, negative cases and byte comparisons.
+Give negative command fixtures a valid `main` and check the diagnostic path so a missing entry cannot mask the intended failure.
+Run `node tests/check-session.mjs --compiler FILE.wasm --derivations` to exercise edits behind an opaque imported type.
+Run `node bench/effect.mjs` to compare a cycle with one or all functions annotated and verify invalidation after edits.
+When adding an operation that can call a function implicitly, inspect the target in `effect/observe` as well as visiting its operands.
+Test an unresolved target and an imported target reached through a helper.

@@ -1,0 +1,31 @@
+# Source formatting
+
+[Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
+
+Keep source layout in [std/formatter.dx](../../../../../std/formatter.dx).
+The [source reader](../../../../../compiler/span.dx) formats complete files strictly.
+The [documentation reader](../../../../../pkg/catalog.dx) formats closed Markdown examples as fragments without loading the source reader.
+Use the reader’s lexical boundaries and report every diagnostic against the original input.
+Check both output and a second pass with `./dx test tests/formatter.test.dx`.
+Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
+Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
+Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm instance across the checkout.
+A fresh checkout needs the trusted seed before this check.
+Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
+Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files use the [preview command](../../../../../tools/preview.dx) without directory grants.
+On Linux, `dx fmt FILE.dx` can pass a private snapshot to that same formatter.
+Check revisions shorter than their source, a removed input and a short final write in the launcher tests.
+Keep the retry on the original descriptor so the host never reformats a partial source or recreates a removed input.
+For multi-file checks, compare a clean last file after a failure and a later file that changes while an earlier one is reported.
+Measure both checkout and installed launchers before adjusting the cutoffs for switching to one reader across the whole list.
+On Linux with `sha256sum`, a checkout can reuse the preview command after checking its seed and source hashes.
+Keep stdin untouched while building so the live reader can repair a broken preview tool.
+Check warm reuse and dependency edits in the `local-compiler` group.
+For a direct stdin path, start with its own empty cache and count Node launches on the first and second calls.
+Use distinct input on each call so replaying a cached result or consuming stdin twice fails the test.
+Compare file labels, invalid UTF-8, byte order marks and early pipe closure with the live reader in the `launcher` and `select` groups.
+Use the current compiler built from that seed for broader launcher and guide checks because they exercise newer syntax.
+When testing in a temporary archive, place a trusted seed at `lib/dx.wasm` even if the command runner has an explicit compiler.
+The formatting and repair fixtures exercise the default seed path.
+Use `tests/commands.sh --compiler FILE.wasm search-cache` to check that alternating selection with formatting or repair keeps both reader builds available.
+Run the `local-compiler` command group to verify that `dx fix` can restore an unreadable compiler entry without rebuilding it.

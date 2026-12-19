@@ -1,0 +1,60 @@
+# Host bounds and effect traversal
+
+[Documentation](../../../../../docs/index.md) · [Compiler testing](../migration.md) · [Glossary](../../../../../docs/glossary.md)
+
+For [host-access bounds](../../../dx/references/language/host-access.md), inspect the checked operation tree before specialization or emission.
+`demand/inspect` visits unused branches and callbacks.
+`effect/inspect-body` seeds parameter tokens and `effect/observe` records immutable aliases by binder identity.
+Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
+When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
+Follow the set only when called and compare it independently of branch order in each argument slot.
+Collect callback targets from the results of `if`, `match`, `select`, `let` and `do` in `effect/targets`.
+Use `effect/completed-condition` for both direct targets and aggregate choices that reach the end of their test.
+An early return bypasses the choice, so keep the separate early-exit check in `effect/constant-boolean` when summarizing a whole predicate.
+For a known `select`, let `demand/unselected` defer discarded closures while checking every initializer and the condition.
+Keep that rule separate from a checked write, which can expose unchecked fields through a retained value.
+Keep the independent contract walk over both bodies even when construction has no effects.
+Exercise both inputs with `node verify/effect.mjs --model conditionalTargets --mutate` to check selected calls and eager evaluation separately.
+Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.
+Keep the full traversal for match inputs, guards and discarded expressions even when a helper ignores the callback.
+Both `effect/check` and `effect/reports` use `effect/walk`.
+Enforcement rejects an uncovered import and remembers the first unresolved call as a fallback diagnostic.
+Collection continues after each finding and uses a fresh visit set for the queried root.
+Use `TraceCases` to preserve the case of each result callback in reports even when `DisplayRows` shares a row or `WholeSlots` summarizes the parameter.
+Include the case in the key before deduplicating shortest paths.
+Check new report shapes with `sexp/try-read` because the data grammar requires quoted leaves.
+Deduplicate external operations by kind, module and field only for reporting.
+Keep declaration identity for enforcement even when two declarations point at the same host field.
+
+The traversal follows the growing queue with a lazy cursor because vector folds capture their initial length.
+Resolve bare entries to visible host function declarations in the root’s namespace.
+Resolve `(call f)` to a named parameter and seed its slot with `Delegated` only when checking that declaration as a root.
+For `(call (get h run))`, use `record/lookup` in the declaring namespace and combine authorized fields into a single record argument for the parameter slot.
+Identify a projected callback by binder and the complete sequence of field identities and literal array indices.
+Keep report inputs symbolic until `effect/select-field` sees a read or pattern.
+When a branch contributes a concrete record, keep it beside the symbolic input and combine only the selected children.
+Expanding both sides eagerly enumerates exponentially many paths through a shared tree.
+Run the standalone annotation checks on the 40-level tree and `node verify/effect.mjs --model paths --mutate` on swapped child records.
+For recursive paths, distinguish a repeated selection site at the same type from two written selections of the same field.
+For reports use the querying namespace when inspecting record fields so an imported opaque record stays opaque.
+Check both the helper’s abstract report and a concrete caller with `node verify/effect.mjs --model projections --mutate`.
+Use `demand/callback-array` to keep demand analysis and effect tracking aligned on immutable callback arrays.
+Only defer direct lambda bodies in immutable literals and repeats whose targets the checker can track.
+Keep unknown gaps on both sides of explicit array permissions.
+A missing concrete element traps, but an ungranted input slot can hold any callback.
+Use `node verify/effect.mjs --model indexedGrants --mutate` to check that permission for one slot leaves its neighbors unresolved.
+Store each repeat as a single inclusive range and merge branches by walking their sorted endpoints.
+Check both endpoints and callback identities when comparing cached arguments.
+Run `node verify/effect.mjs --model repeatedCallbacks --mutate` to check invocation separately from setup.
+For an array read from a captured record, check the report on the factory, the type of its result and the report on the invoking caller.
+A correct set of imports can still be charged to the wrong phase.
+Run `node verify/effect.mjs --model indexedInputs --mutate` to compare immediate and deferred calls on direct and nested arrays.
+Keep positions distinct in `Elements` when comparing cached inputs and merging branches.
+A missing position on one branch traps on that branch.
+Represent a callback read from mutable storage as an explicit `Unknown` target so a result merge retains both known imports and unresolved calls.
+Check the mixed success and error cases in `compiler/program.test.dx` whenever you extend callback projections.
+Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
+
+Keep `effect/capture-key` independent of argument order and use the full equality checks for collisions.
+For a collision test, pass the host import directly so an eager check of a lambda body cannot mask an incorrect cache hit.
+Run `node verify/effect.mjs --model captureCollisions --mutate` and `node bench/effect.mjs --ignored` after changing this lookup.

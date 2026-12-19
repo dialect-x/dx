@@ -15,7 +15,7 @@ Document every exported symbol.
 In dX, start each comment with a single `;`.
 Write a direct third-person summary immediately above the form or a short tail comment after its closing delimiter on the same line.
 Use Markdown and optional `@param name description` and `@returns description` tags for details that the signature leaves out.
-See [documentation comments](.claude/skills/dx/references/language.md#documentation-comments).
+See [documentation comments](.claude/skills/dx/references/language/syntax.md#documentation-comments).
 Use the host language’s documentation syntax outside dX.
 Run `tools/check-docs.sh` to check the public dX modules.
 Append relative file paths to check only the modules being edited.
@@ -28,6 +28,8 @@ Use `./dx fmt --check FILE.dx` for a single-file check and `./dx fmt FILE...` to
 Run `node tools/indent-dx.mjs` without paths to format the whole checkout or add `--check` to check it.
 
 Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone.
+Start at the [documentation index](docs/index.md) for a task or the [glossary](docs/glossary.md) for a term.
+When a guide grows into a separate topic, link the new page from its subject index and update links to any moved headings.
 Update that section alongside language changes.
 Use [dx](.claude/skills/dx/SKILL.md) for writing and using dX and [dx-compiler](.claude/skills/dx-compiler/SKILL.md) for compiler development and self-hosting.
 Follow the links relevant to the task.
@@ -43,7 +45,7 @@ Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select 
 Use `./dx select --forms '(enclosing (form fn/private) (atom NAME))' FILE` to inspect the private functions that mention a token.
 Use `./dx select --forms '(any (form fn NAME) (form fn/private NAME))' FILE` to find a declaration regardless of visibility.
 Use `./dx select --forms '(inside (file "dx.lib") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
-See [structural editing](.claude/skills/dx/references/commands.md#structural-editing) for patch previews.
+See [structural editing](.claude/skills/dx/references/commands/select.md) for patch previews.
 Use `./dx select '(patch (replace (atom old-a) new-a) (replace (atom old-b) new-b))' FILE` to preview simultaneous edits.
 Use `(remove SELECTOR)` alone or as a patch clause to delete matched forms while preserving surrounding comments and whitespace.
 Every selector sees the original file and overlapping matches reject the whole patch.
@@ -95,12 +97,12 @@ Use `native-emission` for native callbacks and multi-value results, `host-emissi
 Use `views-emission` for trait views, `implementations-emission` for method declarations and `associated-emission` for associated types.
 Run `node tests/signatures.mjs --compiler FILE.wasm --emit` for all standalone emission checks in one process.
 Register focused standalone emission checks in [the emission group list](tests/emission-group.mjs) and run `tests/commands.sh --compiler FILE.wasm command-runner` alongside the new group.
-The [focused checks](.claude/skills/dx-compiler/references/migration.md#checking-signatures-and-bodies) exercise the freshly built command.
+The [focused checks](.claude/skills/dx-compiler/references/migration/signatures.md) exercise the freshly built command.
 Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter.
 
 For standalone module changes, reuse the shared host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
-For repeated recovery checks, build a [module adapter](.claude/skills/dx-compiler/references/backend.md#aggregates-and-multiple-results) and use `tests/run-wasm.sh --adapter FILE.wasm --list` to see the supported groups.
+For repeated recovery checks, build a [module adapter](.claude/skills/dx-compiler/references/backend/aggregates.md) and use `tests/run-wasm.sh --adapter FILE.wasm --list` to see the supported groups.
 Use `tests/run-wasm.sh --modules --compiler FILE.wasm` for linking and export checks.
 For fast runtime feedback after emitter edits, rebuild `compiler/adapter.dx` as a module and run `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm`.
 Keep the command run for filesystem, CLI and ABI coverage.
@@ -114,7 +116,7 @@ Use `tests/commands.sh --list` for focused command checks.
 Use `tests/commands.sh --compiler FILE.wasm --list` for standalone groups such as `command-references`, which checks that unused library imports leave stripped Wasm unchanged.
 For example, `tests/commands.sh check-edits launcher` covers checker and launcher caching.
 Use `tests/commands.sh --native --timings` for full integration with native packaging.
-See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) for serial execution and test isolation.
+See the [command test guide](.claude/skills/dx-compiler/references/tooling/commands.md) for serial execution and test isolation.
 
 Write pure library examples as named boolean tests in `tests/*.test.dx` where practical.
 Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery.

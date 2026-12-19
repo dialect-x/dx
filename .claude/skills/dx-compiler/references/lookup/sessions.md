@@ -1,0 +1,68 @@
+# Resident inspections and saved reads
+
+[Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
+The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
+After a successful inspection the internal `build` and `module` requests can reuse functions for the identical prepared graph and symbol index.
+When copying a `pipeline/Prepared` value, retain validation and selector data only for the same graph and symbol index.
+Use `./dx test --filter "prepared " compiler/pipeline.test.dx` to check each identity separately and confirm that a display path override preserves the answers.
+A planned edit without a recording or usable prior build can offer the independent baseline to the ordinary checker before verification.
+Test a position query on the original program followed by a direct build of the edited command and plain module without a check in between.
+Include an export that the initial position query did not validate.
+The revision planner invalidates changed namespaces and their transitive importers before the checker compares declaration identities.
+Check current exports and command requirements even when every body matches.
+Use `./dx test --filter "fresh builds" compiler/revision.test.dx` to cover stale symbols, failed edits and targets that require fresh predictions.
+A successful build can also supply the next [revision plan](../../../../../compiler/revision.dx) without recording editor cursors.
+Test the reverse order with a build as the sole request on the original program.
+After editing an import, compare the first check or position response with a fresh session.
+Include an invalid test body that the initial build did not check.
+Only retain a build after lowering because lazy standard bodies can add call target predictions.
+Limit this extra baseline to multi-unit programs with at most 1,048,576 UTF-16 code units across distinct files.
+Time the first edited request as well as warmed medians because retaining large graphs can force the engine to grow its heap.
+Check both the saved pass and its independent baseline for call target predictions before sharing a body with a fresh symbol table.
+Compare emitted bytes after an edit and a failed check with `tests/commands.sh build-session`.
+The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
+Use `session check` for the public checker so `compiler/session-request.dx` validates coordinates and rejects build and evaluation requests.
+Preserve spaces in selector text and quoted overlays when normalizing argument separators.
+The launcher supplies the same display roots as one-shot queries.
+The compiler caches successful inspection replies as UTF-8 bytes after resolving any definition paths.
+Compare a large repeated reply with a fresh query using `node bench/query-session.mjs compiler/body.dx` and rerun `tests/commands.sh check-edits project-edits` for dependency changes.
+Exercise malformed requests followed by valid ones with `node tests/check-session.mjs --compiler FILE.wasm --overlay`.
+For zero-based UTF-16 positions, send `type --offset N` or `definition --offset N` to the session.
+Use `source/create` for new text and `source/lines` for repeated conversions in a checked snapshot.
+The parsed document cache retains the original source and its lazy index only while the path and contents match.
+Compare the results with `reader/location` at every offset in `tests/line-index.test.dx` and exercise edited imports with `tests/editor.mjs`.
+When invoking the compiler binary directly, pass `type-at -- --offset N` or `definition-at -- --offset N` so the option parser leaves the coordinate marker intact.
+Use `--offsets N ...` in place of `--offset N` to share one pass across a batch.
+A successful internal build reply carries Base64 Wasm and distinct paths from the same input list as one-shot builds, excluding absent files.
+Use a fresh `symbol/for-pass` index for each emission and keep artifacts out of the inspection reply cache.
+When reusing a validated prefix of the previous input list, compare each file’s old position with the first change and record its new position for the next request.
+Exercise reordered imports followed by a leaf edit and compare both bytes and paths with a fresh build.
+Only the host publishes the module and returns the public status reply.
+Run `node tests/build-session.mjs --compiler FILE.wasm` to compare repeated builds with one-shot output and exercise publication failures.
+Exercise edit recovery through `tests/launcher.mjs` with a rebuilt compiler.
+
+For resident inspections, record actual reads including manifests, pinned sources and the absence of an optional lockfile.
+An expanded namespace graph alone misses resolution inputs and can include synthetic sources.
+Keep only the last successfully loaded graph’s documents in `source/Cache`.
+Reuse a complete document by path and exact text.
+On an edited file, `reader/snapshot` can preserve individual forms at unchanged offsets.
+Resolve declarations against the new source even when a form is shared.
+Compare roots, written occurrences and the first error with `reader/read` after insertions, changes to separators or strings and edits that move a closing delimiter.
+When both paths use the changed scanner, compare those same outputs with the previous standard library on the same inputs.
+Use `text/builder` to assemble malformed UTF-16 test inputs because formatting several fragments validates the result.
+Share collected namespaces only when the owner matches and both loads omit a custom resolver.
+Rerun custom resolvers and check inline namespace conflicts on every load.
+Check object identity, changed bindings and entry names with `./dx test compiler/source.test.dx`.
+
+When changing saved file storage, measure first reads, unchanged checks and repeated edits separately.
+Include a whole-file reader that never saves bytes and compare its stripped size and latency.
+Measure memory at a power-of-two input size and one byte above it because growing a buffer can double its capacity at that boundary.
+
+Before reusing an entire editor pass, check the plain entry and every resolved unit.
+An unchanged entry can still have a different transitive import.
+For a reparsed file, compare its path and complete text once and check every namespace and resolved import in order.
+Require each entry document to share the roots of its own entry unit.
+Run `./dx test --filter restor compiler/revision.test.dx` after changing these checks.
+Exercise undo after a successful edit, a failed edit and a switch to a new independent baseline.

@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
 import {commandResult} from './fixture.mjs'
+import {guidePages} from './guide.mjs'
 import {sourceDiagnostic, sourceLayout, standard} from '../tools/standalone.mjs'
 import {displaySessionReply, protocolLines} from '../tools/standalone-session.mjs'
 import {catalogReader} from '../tools/documentation.mjs'
@@ -2768,15 +2769,17 @@ async function checkAnnotations() {
   }
   {
     // Check every host bound, including examples without named documentation tests.
-    const guide = new URL('../.claude/skills/dx/references/language.md', import.meta.url)
-    const source = readFileSync(guide, 'utf8')
+    const guides = fileURLToPath(new URL('../.claude/skills/dx/references/language/', import.meta.url))
     let checked = 0
     const reader = catalogReader(options.compiler ?? localCompiler())
-    for (const [, line, start, end] of reader.examples(source, ':effects [')) {
-      writeFileSync(file, source.slice(start, end))
-      const reply = await request()
-      assert.equal(reply.ok, true, `language.md:${line}: ${reply.diagnostic}`)
-      checked++
+    for (const page of guidePages(guides)) {
+      const source = readFileSync(join(guides, page), 'utf8')
+      for (const [, line, start, end] of reader.examples(source, ':effects [')) {
+        writeFileSync(file, source.slice(start, end))
+        const reply = await request()
+        assert.equal(reply.ok, true, `language/${page}:${line}: ${reply.diagnostic}`)
+        checked++
+      }
     }
     assert.ok(checked > 0, 'expected host-access examples in the language guide')
 

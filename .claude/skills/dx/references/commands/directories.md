@@ -1,0 +1,101 @@
+# Listing and walking directories
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+`(cli/read-directory path)` returns `(result/T (array/T directory/Entry) directory/Error)`.
+Use `"."` for the granted root.
+Use `(cli/read-directory-at descriptor path)` to list entries relative to another granted WASI directory.
+Each entry has a UTF-8 `name` and a `kind` of `Directory`, `File`, `Symlink` or `(Other code)`.
+The array preserves host order and includes hidden entries except `.` and `..`.
+The open requests a directory without following its final symlink.
+The descriptor closes after reading, including on failure.
+A read error takes precedence over a close error.
+
+The [example](../../../../../app/list-directory.dx) sorts by name for display.
+On Linux x86-64 run it from the repository root with `./dx run --read-dir . app/list-directory.dx std`.
+For a portable module, build with `./dx build app/list-directory.dx -o list.wasm` and supply the directory when launching, for example `wasmtime run --dir std::. list.wasm`.
+
+`(directory/decode-page data capacity cookie)` is pure.
+Supply the bytes actually read, the requested capacity and the starting cookie (initially zero).
+Consume the page’s complete `entries` before matching `next`.
+`Done` ends the listing.
+`(More cookie)` requests another read at the supplied opaque i64 cookie.
+`(Grow needed)` retries at the original cookie with a larger buffer.
+A full page can split any part of a [WASI Preview 1 directory record](https://github.com/WebAssembly/wasi-libc/blob/main/libc-bottom-half/headers/public/wasi/wasip1.h).
+The adapter starts with 4096 bytes and limits a single record including its header to 1 MiB.
+
+Match `(Io errno)` for host failures, `(Malformed offset)` for invalid records, `(InvalidUtf8 offset)` for invalid names and `TooLarge` for excessive record lengths.
+Offsets count bytes from the beginning of the failing page.
+
+## Walking a directory
+
+`(directory/walk root cli/read-directory)` returns a lazy `(iter/T directory/Step)` over descendants.
+The first pull lists the root.
+Each visited directory is sorted by name without modifying the reader’s array.
+Entries appear in depth-first order, with directories before children.
+A visit has `path`, `name` and `kind` fields.
+Paths include the supplied root except for `"."`, which yields names without a leading `./`.
+
+```dx
+(import std/cli)
+(import std/directory)
+(import std/iter)
+(import std/text)
+
+(fn visible [(visit directory/Visit)] bool/T
+  (! (text/starts-with (get visit name) ".")))
+
+(fn main [] unit/T
+  (let items (directory/walk "." cli/read-directory :descend visible)
+    (iter/for-each items (lambda [step]
+      (match step
+        ((Ok visit) (cli/println (get visit path)))
+        ((Err error) (cli/eprintln (text/format "Cannot list " (get error path)))))))))
+```
+
+The optional `:descend` predicate runs for each child directory only when another item is requested.
+Returning false skips its children.
+The directory itself has already been yielded.
+To hide entries from output too, use `iter/filter` as in [find-files](../../../../../tools/find-files.dx).
+Symlinks are yielded without descent.
+Use `iter/take` or `iter/find` to stop before opening later directories.
+
+Each failed listing produces one `Err` containing `path` and the original `cause`.
+Pull again to continue with siblings.
+A root failure ends the walk after the error.
+Inject a `directory/Reader` for virtual trees and tests.
+It takes a path and returns the same result as `cli/read-directory` with entry names that are single path components.
+Use `(directory/read-files steps read :select predicate)` to process regular files as you pull the stream.
+The optional predicate receives a `directory/Visit` and the reader receives its path.
+The reader returns `(result/T A E)` and each `(directory/Read A E)` pairs the path with a result.
+Match `(Err (Listing cause))` for a directory error or `(Err (Reading cause))` for a reader error.
+Both errors leave later siblings available.
+The traversal skips symlink entries.
+For host reads, also pass `:follow false` to `cli/read-file-text` to reject a final component replaced by a symlink after listing.
+
+```dx
+(import std/array)
+(import std/directory :as dir)
+(import std/iter)
+(import std/json)
+(import std/result)
+
+(fn entries [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+  (variant _ Ok (array/literal dir/Entry
+    (new dir/Entry "b.json" (variant _ File))
+    (new dir/Entry "a.json" (variant _ File)))))
+
+(fn read [(path text/T)] (result/T i32/T json/ReadError)
+  ((json/read-as i32/T) (match path ("a.json" "null") (_ "42"))))
+
+(test "a bad file leaves its sibling available"
+  (let rows (dir/read-files (dir/walk "." entries) read)
+    (match (array/of-iter rows)
+      ((:array
+        {path "a.json" result (Err (Reading (Decode (UnexpectedKind (Number) (Null)))))}
+        {path "b.json" result (Ok 42)}) true)
+      (_ false))))
+```
+
+See [check-directory](../../../../../app/check-directory.dx) for typed validation with a real directory grant.
+The [walk tests](../../../../../tests/directory-walk.test.dx) count reads and pruning decisions.

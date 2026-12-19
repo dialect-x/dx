@@ -1,0 +1,158 @@
+# JSON and typed encoding
+
+[Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `(json/quote value)` from `std/json` to encode text as a complete JSON string literal, including the surrounding quotes.
+Ordinary Unicode text stays readable.
+Quotes, backslashes and U+0000 through U+001F are escaped.
+An isolated surrogate from a Wasm host becomes a lowercase four-digit Unicode escape.
+[Example script](../../../../../app/quote-args.dx)
+
+`(json/read-string source)` returns `(result/T text/T i32/T)`.
+Surrounding space, tab, CR and LF are allowed.
+The reader decodes escaped punctuation, controls and four-digit Unicode escapes.
+It requires decoded surrogates to pair.
+Errors identify the zero-based UTF-16 offset.
+A truncated escape points to the end of the input and an unmatched high surrogate points to its start.
+
+Use `json/try-read-string-at` to scan one token starting at its opening quote.
+It returns the decoded text and the UTF-16 offset immediately after the closing quote.
+An error offset is relative to the original input.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "a JSON string scanner leaves the separator for its caller"
+  (let input "  \"λ\\n🙂\",next"
+    (match (json/try-read-string-at input 2)
+      ((Ok [value end]) (and (text/= value "λ\n🙂") (= end 9) (= (text/code-unit-at input end) 44)))
+      (_ false))))
+```
+
+`(json/read-number source)` returns `(result/T text/T i32/T)`.
+For example, reading `" -0.0500E+03 "` yields `Ok` with `"-0.0500E+03"`.
+Numbers can exceed machine precision and range.
+A leading zero followed by another integer digit, a missing fraction or exponent digit, or trailing content yields the offset where the grammar first fails.
+
+`(json/read source)` returns `(result/T json/T i32/T)`.
+Match the payload using these variants.
+
+| Variant | Payload |
+| --- | --- |
+| `Null` | None |
+| `Bool` | `bool/T` |
+| `String` | Decoded `text/T` |
+| `Number` | Original number token as `text/T` |
+| `Array` | `(array/T json/T)` in source order |
+| `Object` | `(array/T json/Member)` in source order, including duplicate keys |
+
+Use `(json/field value key)` for a single lookup.
+It returns `(option/T json/T)` and scans members in source order.
+The first matching decoded key wins.
+Matching is case-sensitive.
+A member with JSON null yields `Some` containing `Null`.
+A missing key or a non-object yields `None`.
+The [JSON Lines example](../../../../../app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
+
+Read a member with `(get member key)` and `(get member value)`.
+Keys follow the same escape and surrogate rules as string values.
+Trailing commas, missing separators and extra content produce UTF-16 error offsets.
+
+`(json/write value)` returns `(result/T text/T json/WriteError)`.
+The output uses compact separators and the same string escaping as `json/quote` for both keys and values.
+Every `Number` payload must be a single number token with no surrounding whitespace.
+`(InvalidNumber at)` identifies the zero-based UTF-16 offset within that payload.
+`(Cycle)` reports a container that refers back to itself through its children.
+Reusing the same container in separate branches writes its contents at each occurrence.
+
+## Typed JSON encoding
+
+Use `(json/write value)` for any value implementing `json/Encode`, including an existing `json/T` tree.
+Use `(json/of value)` when you need the tree itself, for example to embed a typed value inside another JSON object.
+A text argument to `json/write` becomes a quoted JSON string.
+
+```dx
+(import std/json)
+(import std/text)
+
+(struct (Page Item) [(total i32/T) (items (array/T Item))] :derive [json/Encode])
+
+(test "encode a page of two names"
+  (let page (new Page 2 (array/literal text/T "Ada" "Max"))
+    (match (json/write page)
+      ((Ok output) (text/= output "{\"total\":2,\"items\":[\"Ada\",\"Max\"]}"))
+      (_ false))))
+```
+
+| dX input | JSON value |
+|---|---|
+| `text/T`, `bool/T` | String or boolean |
+| `uuid/T` | Lowercase hyphenated string |
+| `date/T`, `datetime/T` | Calendar date or local date-time string without an offset |
+| `timestamp/T` | UTC timestamp string with a `Z` suffix |
+| `i32/T`, `i64/T` | Exact decimal number token |
+| `f32/T`, `f64/T` | Shortest round-trip decimal token for finite values, including `-0` |
+| `unit/T`, `None` | Null |
+| `Some item` | The encoded item |
+| Arrays, lists and vectors | Array of encoded elements in iteration order |
+| `(map/T text/T V)` | Object with keys in ascending text order |
+| `json/T` | The original tree |
+| Enum with `:derive [json/Encode]` | Constructor name as a string, or an array of the name followed by its fields |
+| Record with `:derive [json/Encode]` | Object with one member per field in declaration order |
+
+For NaN or infinity, `json/of` creates a `Number` with the display spelling.
+The JSON writer rejects that token with `InvalidNumber`, including inside a record or collection.
+
+Derived records include every field, including defaults and absent optional fields.
+A field holding `None` becomes a key with value `null`.
+The compiler infers bounds from the field encoders.
+In the example `Item` needs `json/Encode`.
+A type parameter used only as a marker needs no encoder.
+
+Write an implementation to rename or omit keys, select the representation of an enum, or hide part of a record.
+Deriving on an opaque record intentionally exposes its fields in the JSON output.
+
+```dx
+(import std/json :as j)
+(import std/text)
+
+(struct User [(name text/T) (internal-id i32/T)])
+
+(fn/private encode-user [(u User)] j/T
+  (variant j/T Object
+    (array/literal j/Member
+      (new j/Member "displayName" (j/of (get u name))))))
+
+(impl j/Encode User (encode encode-user))
+
+(test "choose the public representation"
+  (match (j/write (new User "Ada" 42))
+    ((Ok output) (text/= output "{\"displayName\":\"Ada\"}"))
+    (_ false)))
+```
+
+Use structural encoding on finite values.
+The writer detects cycles in an existing JSON tree.
+A cyclic source graph needs a custom encoder that stops traversal, for example by emitting identifiers for repeated references.
+The writer validates number tokens even when an encoder supplies them directly.
+
+## Formatting JSON source
+
+Use `json/try-format` to change whitespace while keeping duplicate keys, member order, numeric spellings and string escapes intact.
+It validates with `json/read` and returns the same zero-based UTF-16 offset on malformed input.
+The formatter uses LF and two spaces per level with no trailing newline.
+Indentation stops growing after 64 levels to bound output growth on deep inputs.
+Empty arrays and objects stay on one line.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "preserve duplicate keys and numeric precision"
+  (match (json/try-format "{\"x\":-0,\"x\":1.00e+02}")
+    ((Ok output) (text/= output "{\n  \"x\": -0,\n  \"x\": 1.00e+02\n}"))
+    (_ false)))
+```
+
+The [directory formatter](../../../../../app/README.md#format-a-directory-of-json-files) adds one final newline for files.

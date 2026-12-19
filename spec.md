@@ -9,16 +9,17 @@ The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources a
 On a [fresh checkout](README.md#quick-start) without `lib/dx.wasm`, run `node tools/seed.mjs` from the repository root.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
-The [test runner](.claude/skills/dx/references/commands.md#running-tests) can report the values of the first failed comparison in a final `and`.
+The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
 Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 
 The [type system](.claude/skills/dx/references/types.md) supports generic functions, traits, typed callbacks and pattern matching.
 The [effect checker](#typed-effects) follows host calls through known callbacks and checks explicit bounds.
 General row unification and quantification remain planned.
-[Host grants](.claude/skills/dx/references/commands.md#restricted-wasm-commands) control access at runtime.
+[Host grants](.claude/skills/dx/references/commands/grants.md) control access at runtime.
 
 The [standard library](.claude/skills/dx/references/standard-library.md) lives in `std/` and the [example applications](app/README.md) exercise it in scripts, services and embedded extensions.
-Use [structural editing](.claude/skills/dx/references/commands.md#structural-editing) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands.md#recovering-dx-from-wasm) to inspect a compiled module.
+Use [structural editing](.claude/skills/dx/references/commands/select.md) to query and patch source or [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) to inspect a compiled module.
+Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
 The [pinned seed](tools/seed.mjs) is [dX v0.2.0](https://github.com/dialect-x/dx/releases/tag/v0.2.0).
@@ -29,10 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Split the language and compiler references into focused guides with task indexes and a shared glossary.
-Keep every runnable example covered by the documentation and host-access checks.
+Inspect only input slots when finding a helper’s callback parameters.
+Keep the effect checker sensitive to aliases and optional, nullable or array inputs.
 
 ## Bootstrap details
+
+The [documentation index](docs/index.md) links to short language and compiler guides.
+The [glossary](docs/glossary.md) connects terms to examples and implementation files.
+The [bootstrap checks](tests/bootstrap.mjs) discover guide examples in nested directories.
 
 The [reader](std/reader.dx) scans the edited text directly when checking whether a group closes at its previous boundary.
 [Reader tests](tests/reader.test.dx) compare fresh parses with edits where a token, comment or string crosses that boundary.
@@ -107,7 +112,7 @@ A false guard skips the rest of its arm.
 The [mapper models](verify/result-mapper.dx) check 776 programs that propagate, chain or map options and results.
 Their [tests](verify/result-mapper.test.dx) cover skipped callbacks, eager setup and the inferred effects of replacing one callback with another.
 
-The [command library](std/cli.dx) reads a UTF-8 [file snapshot](.claude/skills/dx/references/commands.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
+The [command library](std/cli.dx) reads a UTF-8 [file snapshot](.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
 The [file tests](tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 
 A pair of 64-bit loads checks all sixteen high bits in each full [ASCII block](std/cli.dx).
@@ -304,7 +309,7 @@ The [builders](compiler/build.dx) and [expression evaluator](compiler/evaluation
 After a position query or check, the [editor](compiler/position.dx) can offer independent declarations to the first command or module build of an edited program.
 The [revision tests](compiler/revision.test.dx) cover transitive importers, stale symbol indexes and predicted call targets.
 
-A [standard result](.claude/skills/dx/references/language.md#host-access-bounds) can now carry an optional callback with its own effect bound in either case.
+A [standard result](.claude/skills/dx/references/language/result-rows.md) can now carry an optional callback with its own effect bound in either case.
 The [checker tests](compiler/program.test.dx) cover early returns, stored values, mapper setup and calls through imported factories.
 
 The [dX result producers](verify/result-producer.dx) check permissions on both result cases across 320 programs.
@@ -411,7 +416,7 @@ The [directory traversal](tools/repository.dx) keeps repeated paths and remember
 The [command library](std/cli.dx) checks 16 bytes at a time before widening complete ASCII blocks when reading a whole file or standard input.
 The [input tests](tests/stdin-lines.mjs) cover partial UTF-8 sequences, absolute byte offsets and host read errors after skipped blocks.
 
-A [table call](.claude/skills/dx/references/wasm-interop.md) can request an anonymous Wasm signature with a literal `:wasm/type (FnRef ...)` on a typed or erased function table.
+A [table call](.claude/skills/dx/references/wasm-interop/indirect-calls.md) can request an anonymous Wasm signature with a literal `:wasm/type (FnRef ...)` on a typed or erased function table.
 The [reader](std/wasm.dx) uses this form to preserve runtime signature checks when an anonymous target differs from the stored type.
 
 The [dX recursion models](verify/recursion.dx) predict callback and static method paths in 3,618 programs without running potentially infinite calls.
@@ -432,7 +437,7 @@ The [revision tests](compiler/revision.test.dx) cover both request orders and in
 The [dX selector](tools/select.dx) reads a JSON file or an exact basename in a directory as a read-only S-expression.
 Both the launcher and the [live reader](compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-json-view`](std/selector.dx).
 
-The [reader](std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group meets the [structural storage rules](.claude/skills/dx/references/types.md#records).
+The [reader](std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group meets the [structural storage rules](.claude/skills/dx/references/types/subtyping.md).
 [Link tests](tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](tests/cli-recovery.mjs) distinguish equal-looking siblings.
 
 The [callback permission models](verify/row.dx) generate 108 ordinary and 144 native cases with complete rejection diagnostics.
@@ -445,7 +450,7 @@ The Linux [launcher](dx) reads each cache record in one pass and checks every li
 The [cache tests](tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
 
 The [dX selector](tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
-An optional [`:expect N`](.claude/skills/dx/references/commands.md#applying-a-patch) on `replace` or `remove` checks the original match count for that clause in each selected document.
+An optional [`:expect N`](.claude/skills/dx/references/commands/patch.md) on `replace` or `remove` checks the original match count for that clause in each selected document.
 Any mismatch rejects the whole patch for that document before it can be written.
 The [launcher tests](tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
 
@@ -494,7 +499,7 @@ The [binary writer](compiler/binary.dx) omits the unit result of an effectful op
 The [generic helper and result models](verify/receiver.dx) check the host reads of a callback independently at each use.
 The [receiver tests](verify/receiver.test.dx) distinguish calling a callback inside a helper from applying it after the helper returns.
 
-On Linux, [bootstrap checks](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) accept `--engine-cache DIR` to share compiled Wasmtime code across runs.
+On Linux, [bootstrap checks](.claude/skills/dx-compiler/references/tooling/commands.md) accept `--engine-cache DIR` to share compiled Wasmtime code across runs.
 Each run retains a separate home and dX caches.
 
 The [compact JSON writer](std/json.dx) batches adjacent punctuation, string runs and escapes.
@@ -520,7 +525,7 @@ The [depth checks](tests/depth.mjs) exercise 384 protected bindings and an exit 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md) avoids duplicating a nonzero test before `select` and initializes a fresh mutable local from its first literal at function scope.
 Parameter writes and resets inside branches and loops still occur at the original instruction.
 
-[Consecutive integer matches](.claude/skills/dx/references/types.md#match-dispatch) can branch straight to surrounding blocks with a shared constant.
+[Consecutive integer matches](.claude/skills/dx/references/types/constructors.md#match-dispatch) can branch straight to surrounding blocks with a shared constant.
 The [emission checks](tests/signatures.mjs) exercise every index of a 257-entry table, negative selectors and values above the last index.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers legacy `try` with ordered `catch` and `catch_all` handlers as ordinary dX exception handling.
@@ -530,7 +535,7 @@ Legacy `delegate` and `rethrow` remain unsupported.
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) accepts `:custom-descriptors true` or `dx recover --custom-descriptors` for wider `br_on_cast` and `br_on_cast_fail` targets.
 The option keeps operand and label checks in both directions.
 
-[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
+[Wasm recovery](.claude/skills/dx/references/wasm-reader/aggregates.md) preserves direct arguments and results on either side of a descriptor link.
 The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.
 The reader recognizes the compiler’s two-block descriptor test and recovers one `ref/test` so repeated builds keep the same number of tests and casts.
 It also removes an unhinted conversion of a comparison or reference predicate to zero or one when that conversion would repeat on every rebuild.
@@ -538,40 +543,40 @@ For a nested local assigned once before every read, recovery can bind the value 
 Earlier arguments to a cast branch have the label’s declared types on both paths.
 The [reader tests](tests/standalone/wasm.test.dx) check the label and the following `return` or `end` even when the branch is skipped.
 
-[Wasm function imports](.claude/skills/dx/references/wasm-interop.md#host-function-imports) and indirect table calls accept an explicitly structural record or declared array as a direct parameter or result.
+[Wasm function imports](.claude/skills/dx/references/wasm-interop/imports.md) and indirect table calls accept an explicitly structural record or declared array as a direct parameter or result.
 The Wasm layout determines linking and dX still checks its declared type at each call.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) recovers both descriptor branch directions.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/aggregates.md) recovers both descriptor branch directions.
 It evaluates each operand once and preserves the narrowed reference, branch arguments and null descriptor trap.
 
-A [descriptor test](.claude/skills/dx/references/types.md#custom-descriptors) compares metadata with `ref/test` and returns a boolean.
+A [descriptor test](.claude/skills/dx/references/types/recursion.md#custom-descriptors) compares metadata with `ref/test` and returns a boolean.
 A mismatch returns false and a null descriptor traps even if the result is discarded.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) recovers descriptor casts with their exactness, nullability and operand order.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/aggregates.md) recovers descriptor casts with their exactness, nullability and operand order.
 It retains the identity check and possible traps when the result is discarded.
 
-A [descriptor cast](.claude/skills/dx/references/types.md#custom-descriptors) returns the source reference only when its metadata matches the supplied object or a nullable result allows a null source.
+A [descriptor cast](.claude/skills/dx/references/types/recursion.md#custom-descriptors) returns the source reference only when its metadata matches the supplied object or a nullable result allows a null source.
 A null descriptor always traps.
 
-[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) preserves exact results and descriptor identity for both Wasm record constructors with descriptors.
+[Wasm recovery](.claude/skills/dx/references/wasm-reader/descriptors.md) preserves exact results and descriptor identity for both Wasm record constructors with descriptors.
 The reader supplies initial field values for `struct.new_default_desc`.
 
-The [record constructor](.claude/skills/dx/references/types.md#custom-descriptors) takes an exact descriptor after its fields.
+The [record constructor](.claude/skills/dx/references/types/recursion.md#custom-descriptors) takes an exact descriptor after its fields.
 [Instantiation tests](tests/commands/proposals.sh) check that unused globals and table defaults preserve null descriptor traps.
 
-[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) preserves the record selected by `ref.get_desc` and the exactness of its result.
+[Wasm recovery](.claude/skills/dx/references/wasm-reader/descriptors.md) preserves the record selected by `ref.get_desc` and the exactness of its result.
 A discarded read still traps on null.
 
-The [descriptor read](.claude/skills/dx/references/types.md#custom-descriptors) returns the original descriptor object and traps on a null operand.
+The [descriptor read](.claude/skills/dx/references/types/recursion.md#custom-descriptors) returns the original descriptor object and traps on a null operand.
 [Callback storage checks](compiler/reference.dx) follow descriptor chains before permitting imports, exports and casts.
 
-[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) checks open and inherited descriptors before merging equivalent recursion groups.
+[Wasm recovery](.claude/skills/dx/references/wasm-reader/descriptors.md) checks open and inherited descriptors before merging equivalent recursion groups.
 The [link tests](tests/callback-recovery.mjs) pass child records through their open parents and reject mismatched links.
 
 The [compiler](compiler/record.dx) checks parent links and matching finality for custom descriptor pairs.
 An [independent client](tests/commands/proposals.sh) uses an exact child descriptor from dX to allocate a record and passes it to a function expecting the parent.
 
-The [reader](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) recovers custom descriptor pairs and chains in final records with immutable numeric storage.
+The [reader](.claude/skills/dx/references/wasm-reader/descriptors.md) recovers custom descriptor pairs and chains in final records with immutable numeric storage.
 The [callback checks](tests/callback-recovery.mjs) link an independent client against both the original and recovered exports.
 
 The [compiler](compiler/record.dx) accepts `:wasm/descriptor D` on a concrete final record when `D` follows it in the same `wasm/rec` group.
@@ -596,7 +601,7 @@ The [mutation tests](tests/commands/list-law.sh) include type-correct restrictio
 The [emitter](compiler/emit.dx) keeps direct calls when several paths forward the same closure code to the same parameter.
 The [closure tests](tests/closure.mjs) exercise different destination slots and recursive calls with live captures.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) recovers cycles between records, arrays and native callbacks.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) recovers cycles between records, arrays and native callbacks.
 The [linking tests](tests/callback-recovery.mjs) check calls across modules and reject a different sibling order or nullability.
 
 [Build sessions](tools/build-session.mjs) reuse the initial Wasmtime heap setting of ordinary project builds when at least 1 GiB is available.
@@ -611,7 +616,7 @@ Mutable storage keeps its declared type while read-only fields can narrow it.
 The [effect checker](compiler/effect.dx) tracks callback payloads when exception arguments and guards use arithmetic, comparisons or conversions.
 It shares the [scalar instructions](compiler/scalar-op.dx) with the emitter and checks every operand for earlier throws.
 
-[Tables and element segments](.claude/skills/dx/references/wasm-interop.md#exact-table-elements) can hold exact record and array references.
+[Tables and element segments](.claude/skills/dx/references/wasm-interop/reference-tables.md#exact-table-elements) can hold exact record and array references.
 The [reader](.claude/skills/dx/references/wasm-reader.md) restores exact annotations on fresh allocations that reach these writes.
 
 The [specialization checker](compiler/instance.dx) skips a non-generic caller when its recorded targets rule out every checked generic declaration.
@@ -666,7 +671,7 @@ They compare the inferred factory type, its named effect report and three execut
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.
 
-Immutable [record and array globals](.claude/skills/dx/references/wasm-interop.md#module-globals) can hold exact references, including nullable ones.
+Immutable [record and array globals](.claude/skills/dx/references/wasm-interop/globals.md) can hold exact references, including nullable ones.
 Reads and copies retain the declared type and preserve object identity across module boundaries.
 
 [Resident builds](tests/build-session.mjs) can reuse checked functions after an inspection or a successful build.
@@ -676,7 +681,7 @@ The [effect verifier](verify/README.md#host-access-through-callbacks) keeps rela
 The [in-memory compiler](compiler/adapter.dx) reuses checked functions when rebuilding related module snapshots.
 The [editor tests](tests/editor.mjs) compare results with fresh builds after edits, failures and repairs.
 
-The checker preserves [exact types on fresh allocations](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) without a runtime cast.
+The checker preserves [exact types on fresh allocations](.claude/skills/dx/references/wasm-interop/references.md) without a runtime cast.
 The [Wasm reader](std/wasm.dx) reconstructs the annotation from matching function and control results or a direct assignment to an exact local.
 
 The [effect checker](compiler/effect.dx) follows callbacks from immutable array reads into handlers.
@@ -685,10 +690,10 @@ The [verification models](verify/README.md#host-access-through-callbacks) exerci
 A thrown callback can come from a nested record field.
 The [effect model](verify/README.md#host-access-through-callbacks) checks that a receiver cannot hide a competing throw even when the handler ignores its field.
 
-[Evaluator previews](.claude/skills/dx/references/commands.md#evaluating-expressions) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
+[Evaluator previews](.claude/skills/dx/references/commands/evaluate.md) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
 Each visible item uses one of the 16 slots shared by the preview.
 
-[Exact record and array references](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) preserve a successful runtime check across module boundaries.
+[Exact record and array references](.claude/skills/dx/references/wasm-interop/references.md) preserve a successful runtime check across module boundaries.
 The [reader](std/wasm.dx) keeps exact signatures and local types when recovering source.
 
 The [effect checker](compiler/effect.dx) groups visits and completed factory calls by the cases and fields of their arguments.
@@ -696,7 +701,7 @@ An active call still guards against recursion by declaration.
 The [factory tests](compiler/program.test.dx) check that collisions keep named callbacks distinct.
 The [recursive record tests](compiler/pipeline.test.dx) check shortest paths through field reordering.
 
-A [continuation](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can share a recursion group with a callback that never mentions it.
+A [continuation](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) can share a recursion group with a callback that never mentions it.
 The reader counts each unreferenced continuation against the signature expansion limit and checks each shared layout once.
 The [execution tests](tests/continuation-recovery.mjs) recover a four-member group twice and exercise both transfers.
 
@@ -762,7 +767,7 @@ The [selector](std/selector.dx) keeps candidate owners and targets as it reads t
 A missing key starts with [`vector/single`](std/vector.dx) and subsequent pushes preserve the vector.
 [Map tests](tests/map.test.dx) cover colliding keys, growth and removal.
 
-A [callback row](.claude/skills/dx/references/language.md#passing-a-nullable-callback) can depend on a nullable closure or native function reference.
+A [callback row](.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) can depend on a nullable closure or native function reference.
 [Type queries](compiler/position.test.dx) keep the wrapper around the callback.
 The [checker](compiler/program.test.dx) distinguishes an absent option from a present null callback when a helper chooses a fallback.
 
@@ -773,7 +778,7 @@ Matching timestamps alone never select a command.
 The [launcher tests](tests/launcher.mjs) check access to the standard library, isolation from nearby files and source locations for broken imports.
 An explicit workspace keeps the ordinary layout and import rules.
 
-A [fixed callback contract](.claude/skills/dx/references/language.md#passing-a-nullable-callback) can constrain a nullable closure or native function reference.
+A [fixed callback contract](.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) can constrain a nullable closure or native function reference.
 The [checker tests](compiler/program.test.dx) cover ignored arguments, early returns, writes and inherited fields.
 The [execution comparison](verify/README.md) checks inline annotations and aliases against actual host calls.
 
@@ -854,14 +859,14 @@ The [writer tests](tests/scoped-file.mjs) exercise partial writes, invalid count
 The [dX selector](tools/select.dx) lists matches and previews simultaneous edits in a source stream or directory.
 It supports filename filters, JSON output and `--source`.
 The [launcher](dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
-The same command can [search directories](.claude/skills/dx/references/commands.md#directory-and-data-queries) for files and forms.
+The same command can [search directories](.claude/skills/dx/references/commands/search.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](tools/select.mjs) after the last published file.
 The full command handles explicit compiler selection, mixed inputs, longer file lists, file writes and type checks.
 Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 
 The [XML library](std/xml.dx) selects elements on a direct path from the root by namespace URI and local name.
-A [feed example](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) extracts entry titles across nested markup.
+A [feed example](.claude/skills/dx/references/standard-library/markup.md#selecting-xml-elements) extracts entry titles across nested markup.
 [XML tests](tests/xml.test.dx) cover deep paths, namespace changes, source spans and malformed input after the last match.
 
 The [binary writer](compiler/binary.dx) shortens nominal type markers when the types stay private.
@@ -875,7 +880,7 @@ The [pipeline tests](compiler/pipeline.test.dx) keep both forms of test suite la
 On Linux, [`dx check -`](dx) reuses a verified checkout compiler before reading the first byte of input.
 [Checkout tests](tests/local-compiler.mjs) cover changes to the seed, a damaged copy, backdated dependencies and a compiler that no longer builds.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews hash maps and sets through `map/preview` and `set/preview`.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) previews hash maps and sets through `map/preview` and `set/preview`.
 Each key, value or member costs one slot in the shared budget of 16.
 The evaluator visits at most 64 buckets per table without hashing or comparing keys.
 A sparse table can display fewer entries than fit and still reports the exact omitted count.
@@ -899,7 +904,7 @@ The [launcher](dx) grants the resolved directory and the standard library.
 The [evaluator](compiler/evaluation.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
 [Session tests](tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) shows standard dates, local datetimes, UTC timestamps, durations and UUIDs as quoted text while preserving the inferred type.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) shows standard dates, local datetimes, UTC timestamps, durations and UUIDs as quoted text while preserving the inferred type.
 The [preview planner](compiler/preview.dx) calls the existing dX formatter inside a checked wrapper or an accessor for the selected leaf.
 A nested value uses one display slot and an absent nullable value stays `null`.
 [Compiler tests](compiler/pipeline.test.dx) check formatter effects and reject unrelated opaque types even when they implement `text/Display`.
@@ -911,7 +916,7 @@ The [dependency command](compiler/dependency.dx) uses [`reader/read-roots`](std/
 Editing and navigation still use full documents.
 [Reader tests](tests/reader.test.dx) check multiple roots, shorthand fields and diagnostics after the first form.
 
-[Function imports](.claude/skills/dx/references/wasm-interop.md#host-function-imports) can end with `:wasm/exact` to require an exact dynamic type at link time.
+[Function imports](.claude/skills/dx/references/wasm-interop/imports.md) can end with `:wasm/exact` to require an exact dynamic type at link time.
 The [reader](std/wasm.dx) preserves this requirement through calls, global initializers and re-exports.
 [Linking tests](tests/callback-recovery.mjs) distinguish a function from a subtype with identical parameters and results.
 
@@ -920,7 +925,7 @@ The launcher preserves the expression as one argument and grants access to the b
 The [checkout tests](tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
 Interactive evaluation, `--stdio` and value execution continue to use the [session host](tools/eval.mjs).
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) preserves functions grouped with records and arrays in any order.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) preserves functions grouped with records and arrays in any order.
 Selecting one function keeps every sibling that determines its type, including packed fields and parent links.
 The [linking tests](tests/callback-recovery.mjs) pass the recovered function to an independent client and reject a provider that changes a single field width.
 
@@ -933,7 +938,7 @@ WAT assembly still uses the [host](tools/wasm-to-dx.mjs).
 The [change feed](app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements even when a worker rejoins and the label repeats.
 The [loopback tests](tests/listener.mjs) check that reading a label keeps the publisher blocked until the worker confirms it.
 
-A [Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) can refer to any sibling function, record or array through signatures, fields and elements.
+A [Wasm recursion group](.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) can refer to any sibling function, record or array through signatures, fields and elements.
 Parents still precede their children.
 The reader compares references by group position, nullability and exactness and charges nested callback shapes against the signature limit.
 The [callback tests](tests/callback-recovery.mjs) link independently compiled providers and consumers and reject groups that refer to a different sibling with the same layout.
@@ -942,7 +947,7 @@ The [bootstrap heap](tools/standalone.mjs) increases on large Linux hosts for co
 The [launcher tests](tests/local-compiler.mjs) exercise the memory threshold, parent limits and limits at the cgroup mount root.
 Ordinary projects keep the same settings.
 
-A [loose file check](.claude/skills/dx/references/commands.md) can return directly to the dX compiler after an edit on Linux.
+A [loose file check](.claude/skills/dx/references/commands/check.md) can return directly to the dX compiler after an edit on Linux.
 The [launcher](dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 
@@ -962,11 +967,11 @@ The [effect checker](compiler/effect.dx) combines the possible callback results 
 The [result tests](compiler/pipeline.test.dx) check both sides of a branch, returned references and the dependencies of a callback parameter.
 The [execution model](verify/README.md#host-access-through-callbacks) exercises saved and immediately invoked callbacks, including through rethrows.
 
-[Native packages](.claude/skills/dx/references/commands.md#packaging) can reuse compiled guest code through Wasmtime’s optional cache.
+[Native packages](.claude/skills/dx/references/commands/packaging.md) can reuse compiled guest code through Wasmtime’s optional cache.
 Each launch creates a fresh store and applies its own grants.
 The [packaging checks](tests/commands/packaging.sh) exercise repeated launches, an empty environment, invalid configuration and the `DX_NATIVE_CACHE=0` opt-out.
 
-A [mixed Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) can refer to records and arrays in earlier groups through signatures, fields, elements and parent links.
+A [mixed Wasm recursion group](.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) can refer to records and arrays in earlier groups through signatures, fields, elements and parent links.
 A [local tag](tests/cli-recovery.mjs) can use a stable signature even when a sibling requires a package identity.
 Imports and exports of the tag still check the whole group.
 
@@ -974,7 +979,7 @@ The [CLI byte writer](std/cli.dx) fills the first scratch page before writing th
 It retries only the unwritten suffix and reports a host error on invalid progress.
 The [file tests](tests/scoped-file.mjs) exercise short writes, partial failures and path restoration during replacement.
 
-The [effect checker](compiler/effect.dx) follows callbacks in immutable record fields through a direct `throw` and [handler patterns](.claude/skills/dx/references/wasm-interop.md#handler-patterns).
+The [effect checker](compiler/effect.dx) follows callbacks in immutable record fields through a direct `throw` and [handler patterns](.claude/skills/dx/references/wasm-interop/exceptions.md#handler-patterns).
 It checks all field initializers before using the record because an earlier throw can supply different values.
 The [record model](verify/README.md#host-access-through-callbacks) compares saved, fresh and forwarded records with actual host calls.
 
@@ -982,7 +987,7 @@ The [constructor checker](compiler/body.dx) and [emitter](compiler/emit.dx) keep
 [Inference](compiler/inference.dx) reuses a single substitution when a recursive field forwards the same type argument.
 The [depth checks](tests/depth.mjs) build 4,096 linked generic records and verify field order and early exits on the default stack.
 
-A group of [structural records and arrays](.claude/skills/dx/references/types.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
+A group of [structural records and arrays](.claude/skills/dx/references/types/subtyping.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
 Every member and parent group must meet the same structural storage rules.
 The [link tests](tests/gc-recovery.mjs) exchange objects across independently compiled modules and check the effects of changing a sibling or parent.
 
@@ -1000,7 +1005,7 @@ The [execution models](verify/README.md#host-access-through-callbacks) check eve
 The [test runner](tools/test-compiler.mjs) shares a Wasmtime compiler configuration across ordinary listings and execution.
 The [launcher checks](tests/local-compiler.mjs) verify that switching after an edit can reuse compiled code while a smaller worker heap still gets its own warmup.
 
-An immutable non-null [function global](.claude/skills/dx/references/wasm-interop.md#module-globals) can require an exact function type at link time.
+An immutable non-null [function global](.claude/skills/dx/references/wasm-interop/globals.md) can require an exact function type at link time.
 The [reader](std/wasm.dx) preserves this requirement when recovering imports and exports.
 The [link tests](tests/callback-recovery.mjs) reject a proper subtype and a global with the same function but no exact type guarantee.
 
@@ -1015,7 +1020,7 @@ The [Wasm reader](std/wasm.dx) preserves both `describes` and `descriptor` type 
 [Binary tests](tests/standalone/wasm.test.dx) check prefix order and absolute error offsets.
 [Interface and source recovery](.claude/skills/dx/references/wasm-reader.md) still reject these clauses because the recovered declarations would lose their runtime requirements.
 
-On Linux a [plain Wasm build](.claude/skills/dx/references/commands.md) can reuse a verified loose command or module without starting Node.
+On Linux a [plain Wasm build](.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
 The [launcher tests](tests/launcher.mjs) check separate binaries, backdated edits and damaged outputs.
 [Compiler selection tests](tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
 
@@ -1045,7 +1050,7 @@ Cancellation during setup reaches [dX](app/supervise.dx) before the first job st
 The [analysis library](pkg/analysis/README.md#linking-nested-results-to-parameters) traces results through `try` and each exception handler.
 The [call tests](pkg/analysis/call.test.dx) check scope, early exits, diagnostic spans and a limited traversal budget.
 
-Declared [immutable numeric arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) can opt into `:wasm/structural` checks alongside records.
+Declared [immutable numeric arrays](.claude/skills/dx/references/types/arrays.md) can opt into `:wasm/structural` checks alongside records.
 [Recovery tests](tests/gc-recovery.mjs) exchange arrays across modules and check storage width, parent identity and recursion group position.
 
 The [test runner](tools/test.mjs) uses the same Wasmtime heap to build the checkout documentation reader and compile its examples.
@@ -1072,19 +1077,19 @@ The [effect checker](compiler/effect.dx) follows callbacks through protected `le
 The [Linux bootstrap](tests/bootstrap.mjs) lets launcher and compiler checks reuse Wasmtime code in the job’s own cache.
 [Isolation checks](tests/bootstrap-worker.test.mjs) cover unusable cache paths and the tests still use separate homes and dX caches.
 
-[Exact callback types](.claude/skills/dx/references/wasm-interop.md#exact-function-references) preserve a successful cast across parameters, locals and results.
+[Exact callback types](.claude/skills/dx/references/wasm-interop/references.md#exact-function-references) preserve a successful cast across parameters, locals and results.
 The [Wasm reader](std/wasm.dx) keeps these types in signatures and [linked tests](tests/callback-recovery.mjs) distinguish a parent function from a proper subtype.
 
 Short `dx fmt --check` lists can reuse the [dX preview command](tools/preview.dx) without granting directory access.
 [Launcher tests](tests/launcher.mjs) check diagnostic order and failures that precede clean files.
 
-The [Wasm library](.claude/skills/dx/references/wasm-reader.md#target-features) reads and writes ordered `target_features` metadata.
+The [Wasm library](.claude/skills/dx/references/wasm-reader/metadata.md#target-features) reads and writes ordered `target_features` metadata.
 The [dX inspector](tools/wasm-features.dx) lists the declarations from stdin without running the module.
 
 Small interactive checks can [reuse compiled code](bench/README.md#compiler-heap-sizing) from ordinary queries on Linux hosts with ample memory.
 The [editing benchmark](bench/check-session.mjs) includes the Wasm recovery helper when building a temporary project.
 
-The [JSON Lines examples](.claude/skills/dx/references/standard-library.md#typed-json-decoding) report syntax errors in Unicode scalar columns.
+The [JSON Lines examples](.claude/skills/dx/references/standard-library/decoding.md) report syntax errors in Unicode scalar columns.
 [Chunk tests](tests/json-lines.test.dx) check split text, UTF-8, CRLF and early termination after errors.
 
 The [effect checker](compiler/effect.dx) tracks callbacks delivered to each local exception tag, including equally named tags from different modules.
@@ -1214,7 +1219,7 @@ A matching key still requires exact comparison of the target, specialization and
 The [program checks](compiler/program.test.dx) exercise identical layouts with different targets in both argument orders.
 The [pipeline checks](compiler/pipeline.test.dx) verify breadth-first path order.
 
-Resident structural queries reuse unchanged trees up to the [session limits](.claude/skills/dx/references/commands.md#selector-sessions).
+Resident structural queries reuse unchanged trees up to the [session limits](.claude/skills/dx/references/commands/selectors.md#selector-sessions).
 The [reader](compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
 The [selector](std/selector.dx) indexes written atoms on the second query that uses only exact atom or form patterns against a document.
 For `inside`, `child` and `enclosing` steps it walks indexed candidates in source order to find matching ancestors.
@@ -1290,7 +1295,7 @@ Only frames with a source location need a path from the host.
 [Wasm recovery](tools/wasm-to-dx.dx) transfers module bytes, export names and recovered text through a single 64 KiB page.
 The [recovery benchmark](bench/README.md#wasm-source-recovery) measures dX processing and the complete transfer separately.
 
-[Structural edits](.claude/skills/dx/references/commands.md#applying-a-patch) support `(remove SELECTOR)` alone or alongside `(replace SELECTOR FORM)` in a patch.
+[Structural edits](.claude/skills/dx/references/commands/patch.md) support `(remove SELECTOR)` alone or alongside `(replace SELECTOR FORM)` in a patch.
 Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.
 The [selector checks](tests/select.mjs) replay mixed edits through the CLI and JSON-RPC.
 
@@ -1310,7 +1315,7 @@ The compiler and both readers validate the sealed text before accepting it, incl
 The [source reader](compiler/span.dx) reports invalid labels, source files and selectors separately.
 The [range tests](tests/source-ranges.mjs) exercise surrogate pairs across page boundaries and isolated units in separate fields.
 
-[Higher-order helpers](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) can name the callback cases of a standard result beneath consecutive standard options.
+[Higher-order helpers](.claude/skills/dx/references/language/result-cases.md#checking-a-helper-against-one-result-case) can name the callback cases of a standard result beneath consecutive standard options.
 Named and positional permissions select the same case, including through imported aliases.
 The [resident checker tests](tests/check-session.mjs) change the selected case in a dependency without editing the caller.
 
@@ -1321,7 +1326,7 @@ The [replay tests](compiler/position.test.dx) check repeated offsets within a to
 [Script checks](tests/script.mjs) share the [inference suite](tests/step-inference.test.dx) with ordinary dX test discovery.
 The launcher checks both types and definitions in the same snapshot and exercises guest execution, exit status and source mapping.
 
-[Mixed callback permissions](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) survive consecutive standard options on direct and higher-order inputs.
+[Mixed callback permissions](.claude/skills/dx/references/language/result-cases.md#checking-a-helper-against-one-result-case) survive consecutive standard options on direct and higher-order inputs.
 The checker validates the fixed callback at the call site even if the receiver ignores it.
 Only the other case can supply a row, including when the caller supplies the payload of an optional argument.
 
@@ -1432,7 +1437,7 @@ A call through a matched local before the return contributes to construction as 
 The [position tests](compiler/position.test.dx) compare inferred effects on declarations and calls.
 The [program tests](compiler/program.test.dx) keep setup effects on absent paths and check incomplete branches conservatively.
 
-[Forwarding a result](.claude/skills/dx/references/language.md) with `try/option` removes one option layer and preserves the inferred invocation effects of both callbacks.
+[Forwarding a result](.claude/skills/dx/references/language/optional-results.md) with `try/option` removes one option layer and preserves the inferred invocation effects of both callbacks.
 The [checker](compiler/effect.dx) includes an early `None` in the caller’s choices unless the operand is known to be present.
 The [forwardedOptions model](verify/README.md) counts setup before and after each unwrap and exercises host calls in the caller’s absent arm.
 
@@ -1490,7 +1495,7 @@ Folding a null test keeps the producer of the reference and any traps from compu
 Dropping an operand above a live reference preserves its type and the order of evaluation.
 [Round trips](tests/cli-recovery.mjs) compare these results, traps and reference identities with the original module.
 
-[Wasm tables](.claude/skills/dx/references/wasm-interop.md#function-tables-and-element-segments) accept an optional index type before the element type.
+[Wasm tables](.claude/skills/dx/references/wasm-interop/function-tables.md) accept an optional index type before the element type.
 The default is `i32/T`.
 Wide tables use `i64/T` for slots, sizes, growth and active element offsets.
 [Table tests](tests/standalone/table.test.dx) cover mixed-width copies and initialization from 32-bit segment positions.
@@ -1558,7 +1563,7 @@ The [launcher tests](tests/local-compiler.mjs) check both sides of the file size
 An export selection omits tag imports used only by the skipped handlers.
 The [execution tests](tests/cli-recovery.mjs) cover repeated tags, foreign exceptions and rethrow identity.
 
-[Standard library help](.claude/skills/dx/references/commands.md) covers `text/format` and unsigned comparisons on both integer widths.
+[Standard library help](.claude/skills/dx/references/commands/scripts.md) covers `text/format` and unsigned comparisons on both integer widths.
 The variadic example includes its result type and required import in module help, direct lookup and search.
 [Release checks](tests/help.mjs) compile the built-in examples and [catalog checks](tests/doc-test.mjs) compare the checkout and installed renderers.
 
@@ -1672,16 +1677,16 @@ The [listener checks](tests/listener.mjs) drive the same state across independen
 [Base64 encoding](std/base64.dx) writes ASCII units into a fresh packed array and returns the finished text without copying.
 The [stream tests](tests/base64.test.dx) check that reusing the input buffer and encoding more chunks leave earlier results intact.
 
-[Named native callbacks](.claude/skills/dx/references/types.md#named-native-callbacks) can take or return themselves and other callbacks in the same cycle.
+[Named native callbacks](.claude/skills/dx/references/types/native.md) can take or return themselves and other callbacks in the same cycle.
 The checker follows one layer of a declared signature at a time and still rejects cycles of plain aliases.
 [Generic record checks](verify/generic-records.mjs) distinguish imported callback declarations even when the argument occupies no storage.
 [Continuation tests](tests/commands/proposals.sh) bind a prefix of a named callback and return the shorter continuation across a function boundary.
 
-[Callback recovery](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types) now names recursive function signatures and retains each sibling's position in the recursion group.
+[Callback recovery](.claude/skills/dx/references/wasm-reader/groups.md) now names recursive function signatures and retains each sibling's position in the recursion group.
 A [recursive singleton](tests/wasm-recovery.test.dx) stays distinct from a separate callback with the same visible slots.
 The [linking tests](tests/callback-recovery.mjs) also cover recursive result references through a table and reject hidden record types at dynamic casts.
 
-[Mixed recursion groups](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can pair a record with an open or derived native callback whose signature uses earlier types.
+[Mixed recursion groups](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can pair a record with an open or derived native callback whose signature uses earlier types.
 [Independent clients](tests/callback-recovery.mjs) check that equivalent parent groups share a declaration and a different companion field prevents linking.
 The [command checks](tests/cli-recovery.mjs) keep the open group during whole-module recovery and omit it when selecting an unrelated function.
 
@@ -1689,7 +1694,7 @@ The [command checks](tests/cli-recovery.mjs) keep the open group during whole-mo
 Each pass still resolves the trait names against its current imports.
 The [scope tests](compiler/symbol.test.dx) replace a private trait, change its signature and remove it while reusing the importing file.
 
-[Continuation binding](.claude/skills/dx/references/wasm-interop.md#continuation-argument-inference) can now name a compatible destination through an expected type.
+[Continuation binding](.claude/skills/dx/references/wasm-interop/continuations.md#continuation-argument-inference) can now name a compatible destination through an expected type.
 The checker shares parameter and result variance rules with declared native callbacks.
 The [execution checks](tests/commands/proposals.sh) pass a bound continuation across a function boundary before resuming it.
 
@@ -1697,19 +1702,19 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers `cont.bi
 It writes `as` only when the target differs from the inferred continuation type.
 The [round trips](tests/continuation-recovery.mjs) preserve a dropped bind that traps and a mixed three-result resume.
 
-[One-shot selectors](.claude/skills/dx/references/commands.md#structural-editing) can match exact atoms and forms while the reader parses the source.
+[One-shot selectors](.claude/skills/dx/references/commands/select.md) can match exact atoms and forms while the reader parses the source.
 Both `dx select` and the [dX span tool](tools/select-span.dx) use this path.
 The reader still checks skipped files and preserves the context needed by shorthand fields.
 Repeated queries reuse their original documents and token indexes.
 
-A [suspension handler](.claude/skills/dx/references/wasm-interop.md#typing-a-captured-continuation) can now annotate its final binding with a non-null continuation type.
+A [suspension handler](.claude/skills/dx/references/wasm-interop/suspension.md#typing-a-captured-continuation) can now annotate its final binding with a non-null continuation type.
 The compiler checks the reply inputs and native results before using that type for the Wasm handler label.
 A bare name or `_` still infers the original type.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) writes a typed suspension binder when a label changes the captured continuation's signature.
 The [recovery tests](tests/continuation-recovery.mjs) distinguish fresh captures from ordinary payload values and exercise nullable destinations.
 
-[Named continuations](.claude/skills/dx/references/types.md#named-continuations) can refer to an inline signature or a declared callback.
+[Named continuations](.claude/skills/dx/references/types/native.md#named-continuations) can refer to an inline signature or a declared callback.
 They preserve their own open or final status and can share a `wasm/rec` group with the callback.
 [Execution tests](tests/signatures.mjs) cover recursive jobs, generic binding and several results from a continuation returned by a callback.
 
@@ -1732,7 +1737,7 @@ The reader now recovers `cont.new` when its operand is a dynamic null-only funct
 It ascribes the nullable callback type from the continuation without duplicating the operand.
 The [trap tests](tests/continuation-recovery.mjs) check that a table bounds failure precedes construction and a callback-producing call runs exactly once.
 
-A [named continuation](.claude/skills/dx/references/types.md#named-continuations) can extend an open continuation with `:wasm/parent`.
+A [named continuation](.claude/skills/dx/references/types/native.md#named-continuations) can extend an open continuation with `:wasm/parent`.
 The checker requires the same callback or a declared callback subtype and checks the full parent chain even for unused declarations.
 It also checks parent order in an explicit `wasm/rec` group before any member reaches layout.
 The [execution tests](tests/signatures.mjs) cover parent retention, widening across modules and binding in mutually recursive hierarchies.
@@ -1754,7 +1759,7 @@ It still evaluates the closure and passes that invocation’s environment.
 An immutable alias may forward the same code address.
 The [closure tests](tests/closure.mjs) cover fresh captures, a later reference to the callee and a loop that replaces the callback.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) recovers a mutually recursive pair of a function and a continuation.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) recovers a mutually recursive pair of a function and a continuation.
 It preserves their order and open flags and distinguishes a grouped function from a standalone callback with the same slots.
 The [link tests](tests/continuation-recovery.mjs) check construction, switching, table calls, aliases and traps with independent clients.
 
@@ -1762,11 +1767,11 @@ The [focused Wasm runner](tests/focused.mjs) accepts `--adapter` for `continuati
 It builds the reader and recovered modules with the same in-memory compiler.
 With `--compiler` these groups reuse the compiled command and give each fixture fresh imports and an isolated instance.
 
-A [standalone continuation](.claude/skills/dx/references/wasm-reader.md#continuations) can refer to an earlier open, derived or self-recursive callback.
+A [standalone continuation](.claude/skills/dx/references/wasm-reader/continuations.md) can refer to an earlier open, derived or self-recursive callback.
 Recovery preserves the callback’s declared parent and the continuation’s own finality.
 The [link tests](tests/continuation-recovery.mjs) resume a child callback through a parent signature and reject widening between unrelated continuations.
 
-The [reader](.claude/skills/dx/references/wasm-reader.md#continuations) retains declared parents of standalone continuations.
+The [reader](.claude/skills/dx/references/wasm-reader/continuations.md) retains declared parents of standalone continuations.
 It checks the callback at every step, keeps ancestors visible through exported records and widens a child at its use site.
 The [recovery tests](tests/continuation-recovery.mjs) link independently compiled providers and consumers and check the nesting limit for parent chains.
 
@@ -1774,7 +1779,7 @@ The [module cache](tools/standalone-cache.mjs) keeps one build for the bundled s
 Alternating `dx select` with `dx fmt` or `dx fix` can reuse both builds while editing the compiler.
 [Cache tests](tests/search-cache.mjs) check reuse across equivalent compilers and invalidation after edits to the reader or its dependencies.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#continuations) accepts a child-typed null for a global, table or element declared at a nullable parent continuation type.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/continuations.md) accepts a child-typed null for a global, table or element declared at a nullable parent continuation type.
 Read-only fields may narrow along the same parent chain.
 A [link test](tests/continuation-recovery.mjs) checks that a mutable global retains its declared parent type when a separate client writes and resumes a child.
 
@@ -1783,14 +1788,14 @@ A [link test](tests/continuation-recovery.mjs) checks that a mutable global reta
 Longer needles still use the linear-time prefix search.
 
 [`vector/get`](std/vector.dx) reads a zero-based index and traps outside the current length, including spare capacity.
-[`vector/maybe-get`](.claude/skills/dx/references/standard-library.md) remains available for uncertain indices.
+[`vector/maybe-get`](.claude/skills/dx/references/standard-library/sequences.md) remains available for uncertain indices.
 The [emitter](compiler/emit.dx) searches local slots from the most recent binding and forwards captures from enclosing functions without allocating an option per slot.
 
-A local or imported [Wasm tag](.claude/skills/dx/references/wasm-interop.md#named-tag-signatures) can take its payload and replies from a named function type with `:wasm/type`.
+A local or imported [Wasm tag](.claude/skills/dx/references/wasm-interop/exceptions.md#named-tag-signatures) can take its payload and replies from a named function type with `:wasm/type`.
 Two positions in a recursion group keep distinct identities even if their signatures have equal slots.
 The [link tests](tests/signatures.mjs) exchange exceptions between dX and independent Wasm modules and check native suspension replies.
 
-[Tag recovery](.claude/skills/dx/references/wasm-reader.md#recovering-a-function) preserves the selected function type of an exception or suspension tag.
+[Tag recovery](.claude/skills/dx/references/wasm-reader/functions.md) preserves the selected function type of an exception or suspension tag.
 The [link tests](tests/cli-recovery.mjs) exchange original and rebuilt providers and clients in both directions.
 A [suspension test](tests/continuation-recovery.mjs) resumes the handler’s reply with the same named tag signature.
 
@@ -1809,22 +1814,22 @@ The callback can change the same table before returning the final value for that
 [Map tests](tests/map.test.dx) exercise collisions, growth, nested updates, replacement and removal.
 The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
 
-A [recursive group](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can include several functions and continuations, including callbacks that never mention a continuation.
+A [recursive group](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) can include several functions and continuations, including callbacks that never mention a continuation.
 The reader keeps unused siblings in binary order because removing one changes the group's type.
 [Link tests](tests/continuation-recovery.mjs) exchange the grouped continuation between original and rebuilt modules.
 
 The [test runner](tools/test-compiler.mjs) uses the native filesystem resolver to check every cached input path.
 Even a [filtered-out suite](tests/dx-test.mjs) reports a dependency moved outside the compiler's directory grant when the new file has the same contents and timestamp.
 
-[`array/filter-map`](.claude/skills/dx/references/standard-library.md#array-traversal) transforms each element once, collecting the values in `Some` and skipping `None`.
+[`array/filter-map`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) transforms each element once, collecting the values in `Some` and skipping `None`.
 [Traversal tests](tests/array-traversal.test.dx) exercise mutations, nullable elements and long runs of skipped values.
 The [selector](std/selector.dx) uses it to collect written declaration names.
 
-[Recursive function and continuation groups](.claude/skills/dx/references/wasm-reader.md#recursive-functions-and-continuations) can include several continuations and parent links to earlier siblings.
+[Recursive function and continuation groups](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md) can include several continuations and parent links to earlier siblings.
 The [reader](std/wasm.dx) checks each continuation's callback ancestry before allowing a parent to accept a child result.
 [Tests](tests/continuation-recovery.mjs) link the recovered declarations and exercise the signature limits with shared callbacks.
 
-The [`nth` selector](.claude/skills/dx/references/commands.md#structural-editing) extracts children by written position, counting backward from the end for negative indices.
+The [`nth` selector](.claude/skills/dx/references/commands/select.md) extracts children by written position, counting backward from the end for negative indices.
 For example, `(nth (form fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](std/array.dx).
 [Selector tests](tests/selector.test.dx) check nested groups and edits whose projected children appear in a different order from their parents.
 
@@ -1836,7 +1841,7 @@ A [binding read](compiler/emit.dx) now specializes its type only for a local wit
 A resolution that reports an answer through an import remains specific to the cursor.
 [Program tests](compiler/program.test.dx) cover that distinction for a circular import and a local type alias.
 
-[Function reference tests and casts](.claude/skills/dx/references/types.md) accept `funcref` and `non-null-funcref` targets without requiring a signature.
+[Function reference tests and casts](.claude/skills/dx/references/types/casts.md) accept `funcref` and `non-null-funcref` targets without requiring a signature.
 The [Wasm reader](std/wasm.dx) preserves nullability when recovering these instructions.
 [Recovery tests](tests/callback-recovery.mjs) check that a cast evaluates its operand once and traps on null before the next host call.
 
@@ -1985,18 +1990,18 @@ It keeps the union of possible arms when a guard or incomplete evidence prevents
 The [nestedFallbackRows model](verify/README.md) checks 160 programs with a host fallback and counts setup and invocation calls.
 The [delayedResultRows model](verify/README.md) compares invocation and discard across 320 programs and checks byte equality between inferred and declared variants.
 
-A parameter can bind a [callback row](.claude/skills/dx/references/language.md#host-access-bounds) in one result case beneath consecutive standard options.
+A parameter can bind a [callback row](.claude/skills/dx/references/language/helper-bounds.md#named-rows) in one result case beneath consecutive standard options.
 The opposite case must carry data.
 Type queries retain both wrappers and mark the callback with the original parameter position.
 Concrete calls keep the nested cases separate so the checker distinguishes argument evaluation from callback invocation.
 For immediate calls, the [omittedResultRows model](verify/README.md) checks implicit option construction and explicit defaults against 160 executable programs.
 
-[`range-set/maybe-at` and `range-map/maybe-at`](.claude/skills/dx/references/standard-library.md) select a normalized interval by zero-based position in constant and logarithmic time respectively.
+[`range-set/maybe-at` and `range-map/maybe-at`](.claude/skills/dx/references/standard-library/ordered.md#sparse-ranges) select a normalized interval by zero-based position in constant and logarithmic time respectively.
 Both return `None` outside the collection.
 The [preview planner](compiler/preview.dx) uses the same indexed operations for intervals and ordered trees.
 Each endpoint and map value shares the existing display budget and the outer length counts normalized intervals.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) shows persistent ordered trees in ascending key order.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) shows persistent ordered trees in ascending key order.
 The preview uses `rb-tree/size` and `rb-tree/maybe-at` so repeated keys contribute to the total without expanding the tree.
 Keys and values each consume one of the 16 shared slots before their nested contents.
 
@@ -2005,10 +2010,10 @@ The checker resolves functions from the outside in and checks each argument in e
 The emitter saves pending direct calls, callback references, counted repetitions and lifted closures on an explicit stack.
 The [depth benchmark](bench/README.md#pipeline-depth) checks 21 boundary modules and compares 168 smaller programs with a baseline.
 
-Pipelines repeating one eligible unary name reuse the [iterative call checkers](.claude/skills/dx-compiler/references/lookup.md#checking-pipeline-stages).
+Pipelines repeating one eligible unary name reuse the [iterative call checkers](.claude/skills/dx-compiler/references/lookup/imports.md#checking-pipeline-stages).
 The [depth benchmark](bench/README.md#pipeline-depth) checks both compiler entry points and executes the generated modules.
 
-An [`apply` stage](.claude/skills/dx/references/language.md#first-argument-pipelines) invokes the incoming function with only the written arguments.
+An [`apply` stage](.claude/skills/dx/references/language/pipelines.md#first-argument-pipelines) invokes the incoming function with only the written arguments.
 The bare stage supplies no arguments.
 Checked calls expose the callee signature at `apply` and the result type at `|>`.
 The flow reader recognizes computed callees and follows type annotations to the checked source ranges.
@@ -2028,7 +2033,7 @@ The flow checker traces unchanged arguments through immediately applied lambdas 
 Every result path must reach the same checked parameter binding.
 Explanations retain both the invocation range and the original lambda range.
 
-[Pipeline stages](.claude/skills/dx/references/language.md#first-argument-pipelines) accept a unary inline lambda.
+[Pipeline stages](.claude/skills/dx/references/language/pipelines.md#first-argument-pipelines) accept a unary inline lambda.
 The checker applies the lambda directly to the incoming value, preserving argument inference and callback effects.
 Type queries on the keyword of an immediately applied lambda show its checked signature.
 
@@ -2039,7 +2044,7 @@ Recursive dependencies, ambiguous return paths and omitted forwarded arguments l
 The [call reader](pkg/analysis/call.dx) reconstructs intermediate pipeline results from the entry source.
 Flow searches and diagnostic checks distinguish results by both UTF-16 offsets because consecutive stages can share their start.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews public record fields in declaration order and enum payloads in constructor order.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) previews public record fields in declaration order and enum payloads in constructor order.
 Recursive values reuse the enclosing type’s accessors, including nested JSON values and reader forms.
 Generated accessors share the 16-slot budget with nested containers.
 Opaque record and enum layouts remain hidden.
@@ -2055,11 +2060,11 @@ Wide integer arithmetic accepts pipeline inputs and reports its low and high wor
 Memory instruction signatures include the checked runtime operands with their address widths.
 The memory name, offset, alignment and any lane index are compile-time inputs.
 
-[SIMD operations](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) accept the incoming pipeline value as their first operand.
+[SIMD operations](.claude/skills/dx/references/numerics/simd.md) accept the incoming pipeline value as their first operand.
 Type queries show the checked runtime inputs and result.
 Literal lane indices and shuffle masks remain instruction immediates.
 
-[`dx type`](.claude/skills/dx/references/commands.md) shows specialized signatures at the names of checked array reads and writes, text operations and scalar arithmetic.
+[`dx type`](.claude/skills/dx/references/commands/types.md) shows specialized signatures at the names of checked array reads and writes, text operations and scalar arithmetic.
 Ordinary calls and pipeline stages share the same query path.
 An intrinsic has no source definition, while an identically named function in a local namespace keeps its own declaration.
 
@@ -2072,11 +2077,11 @@ Each suite gets its own temporary directory and dX cache.
 `dx eval` previews growable vectors using `vector/length` and `vector/maybe-get`.
 The reported length counts appended elements and the shared display budget applies to nested vector elements.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) displays standard lists in order as `(list item ...)`.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) displays standard lists in order as `(list item ...)`.
 Each element shares the 16-slot budget with nested containers.
 The evaluator checks the next tag for truncation and omits the total length so it never scans the remaining tail.
 
-[First-argument pipelines](.claude/skills/dx/references/language.md#first-argument-pipelines) accept bare function names and calls with trailing arguments.
+[First-argument pipelines](.claude/skills/dx/references/language/pipelines.md#first-argument-pipelines) accept bare function names and calls with trailing arguments.
 An explicit stage such as `(|> value ((id i32/T)))` checks like `((id i32/T) value)`.
 Type holes, labeled arguments and editor queries use the ordinary generic call rules.
 Pipelines accept indexed array reads, array lengths, text slices, UTF-16 code unit reads and qualified binary arithmetic.
@@ -2191,7 +2196,7 @@ A direct lambda in the final returned enum constructor keeps its lexical binding
 Other arguments still run during construction.
 The [effect model](verify/README.md#host-access-through-callbacks) compares list heads and independent payloads with actual Wasm calls.
 
-[Callback rows](.claude/skills/dx/references/language.md#values-in-callback-rows) support immutable recursive data such as `(list/T i32/T)`.
+[Callback rows](.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows) support immutable recursive data such as `(list/T i32/T)`.
 Optional callbacks can infer a row over these values and written helper contracts can carry them between calls.
 The [effect model](verify/README.md#host-access-through-callbacks) checks closures and native references over a recursive enum.
 The [editor checks](tests/check-session.mjs) change a dependency from plain recursive data to a type carrying a callback and back.
@@ -2216,16 +2221,16 @@ Pass relative module paths to shorten the feedback loop or use `--list` to inspe
 The [pure checker](pkg/documentation/check.dx) reads declarations after a script shebang and keeps source line numbers.
 The [tests](pkg/documentation/check.test.dx) cover parameter names, Markdown fences and tags that share a prefix with flow annotations.
 
-The Wasm reader recovers function imports and indirect calls that take a callback from the same [function group](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types).
+The Wasm reader recovers function imports and indirect calls that take a callback from the same [function group](.claude/skills/dx/references/wasm-reader/groups.md).
 The [boundary checks](tests/callback-recovery.mjs) link a recovered client to an independent provider and reject private record types nested inside callbacks.
 Cached groups count toward both signature limits, so resolving inner types first cannot bypass either check.
 
-Recovery retains [groups of function types](.claude/skills/dx/references/wasm-reader.md#groups-of-function-types) in binary order.
+Recovery retains [groups of function types](.claude/skills/dx/references/wasm-reader/groups.md) in binary order.
 Members can refer to one another in either order when the references form no cycle.
 Selecting a single export preserves every sibling type while omitting unused bodies.
 The [callback tests](tests/callback-recovery.mjs) link independent providers and consumers, reject swapped slots with identical signatures and check that equivalent groups share declarations.
 
-Use `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` to select a [named callback](.claude/skills/dx/references/types.md#named-native-callbacks) in an erased function table.
+Use `(table/call slots i [i32/T] i32/T :wasm/type Step 40)` to select a [named callback](.claude/skills/dx/references/types/native.md) in an erased function table.
 The annotation also works on `table/call-values`.
 Recovery retains the named type and checks the written argument and result types.
 The [mixed table tests](tests/cli-array-recovery.mjs) check both directions of a runtime signature mismatch and distinguish a single unit from zero results.
@@ -2233,15 +2238,15 @@ A literal anonymous callback requires matching written operands, stable signatur
 This explicit dispatch retains the effects of an indirect call.
 An inferred or named call on a typed table still checks compatibility with its element type.
 
-Recovery preserves ordinary and tail calls through a table of [named callbacks](.claude/skills/dx/references/types.md#named-native-callbacks).
+Recovery preserves ordinary and tail calls through a table of [named callbacks](.claude/skills/dx/references/types/native.md).
 The [dispatch tests](tests/cli-array-recovery.mjs) exercise imported functions returning zero, one or several results.
 Calling a named table entry with a distinct ordinary signature still traps before invoking the host.
 
-Use `:wasm/type` on [function imports](.claude/skills/dx/references/wasm-interop.md) to preserve a named callback's group across modules.
+Use `:wasm/type` on [function imports](.claude/skills/dx/references/wasm-interop/imports.md) to preserve a named callback's group across modules.
 The annotation works with `import/fn` and `import/values` and retains host effect checks.
 The [linking tests](tests/cli-array-recovery.mjs) call a grouped import alongside an ordinary import of the same signature and reject swapped providers.
 
-Bind a concrete function to a [named native callback](.claude/skills/dx/references/types.md#named-native-callbacks) with `(fn empty [] (Nullable extern/T) :wasm/type Read (ref/null extern/T))`.
+Bind a concrete function to a [named native callback](.claude/skills/dx/references/types/native.md) with `(fn empty [] (Nullable extern/T) :wasm/type Read (ref/null extern/T))`.
 The checker requires matching parameters and results.
 Use `ref/func` for a single native result and `ref/values` for zero or multiple results.
 A named export follows the declared result convention while ordinary dX calls continue to return unit or a pair.
@@ -2253,15 +2258,15 @@ A leading callback can also take its own record as a parameter.
 The [mixed group test](tests/gc-recovery.mjs) checks that opposite layouts remain distinct in one module.
 The [CLI checks](tests/cli-array-recovery.mjs) link the original and recovered exports against matching clients and reject clients expecting the opposite order.
 
-Use [named native callbacks](.claude/skills/dx/references/types.md#named-native-callbacks) to keep a record field's function signature in an explicit WasmGC recursion group.
+Use [named native callbacks](.claude/skills/dx/references/types/native.md) to keep a record field's function signature in an explicit WasmGC recursion group.
 Recovery preserves an independent callback after its record and distinguishes it from an ordinary signature with the same parameters and results.
 The [linking tests](tests/cli-array-recovery.mjs) invoke both signatures through an independent client and repeat the grouped call after selecting one export.
 
-Use [`(wasm/rec [First Second])`](.claude/skills/dx/references/types.md#explicit-wasmgc-recursion-groups) to keep independent records, declared arrays, callbacks or continuations together in binary order.
+Use [`(wasm/rec [First Second])`](.claude/skills/dx/references/types/recursion.md#explicit-wasmgc-recursion-groups) to keep independent records, declared arrays, callbacks or continuations together in binary order.
 Selecting a single export preserves its complete group, including members that have no incoming field references.
 Ordinary dX declarations continue to use automatic grouping.
 
-For [custom descriptors](.claude/skills/dx/references/types.md#custom-descriptors), declare the forward link once with `:wasm/descriptor`.
+For [custom descriptors](.claude/skills/dx/references/types/recursion.md#custom-descriptors), declare the forward link once with `:wasm/descriptor`.
 The compiler derives the reverse link and requires the pair to be either both open or both final.
 A descriptor can have its own descriptor later in the group.
 A parent and child must agree on each role and their corresponding members must have the same immediate parent relationship.
@@ -2288,7 +2293,7 @@ It compares object identity and accepts a descriptor of the named record or one 
 An exact result requires the exact descriptor of the selected type.
 A null source yields null for a nullable target and traps otherwise.
 A null descriptor traps during both operations, even if the source is null.
-The usual [runtime identity restrictions](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) still apply.
+The usual [runtime identity restrictions](.claude/skills/dx/references/types/casts.md) still apply.
 
 Recovery checks the reciprocal links of every descriptor group, including groups omitted by export selection.
 A selected member retains the complete ordered group, descriptor links and parent groups.
@@ -2324,7 +2329,7 @@ Allocate a declared array with `(array/type/new-default Child n)`, `(array/type/
 The constructors preserve the declared layout and check the element type before emission.
 Recovery retains operand order and evaluates repeated values once.
 
-Use [declared arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) to exchange non-final WasmGC arrays and their children across modules.
+Use [declared arrays](.claude/skills/dx/references/types/arrays.md) to exchange non-final WasmGC arrays and their children across modules.
 Recovery preserves declared array hierarchies, including read-only element narrowing and invariant mutable storage.
 The [module tests](tests/cli-array-recovery.mjs) link original and rebuilt exports against the same independent provider and check identity, mutation and rejection of unrelated arrays.
 
@@ -2370,7 +2375,7 @@ Use `:wasm/structural` after any parent options and before `:derive` to match an
 A concrete `struct`, `struct/private`, `array/type` or `array/type/private` can opt in.
 An array takes the marker last and does not accept `:derive`.
 In an explicit `wasm/rec` group every named member must opt in and its position contributes to the runtime identity.
-At least two structural records without descriptors can share a trailing [compact identity marker](.claude/skills/dx/references/types.md#compact-identity-markers) such as `(FnRef f64/T i64/T [])`.
+At least two structural records without descriptors can share a trailing [compact identity marker](.claude/skills/dx/references/types/recursion.md#compact-identity-markers) such as `(FnRef f64/T i64/T [])`.
 This anonymous slot preserves the group layout without introducing a callable type.
 Emitting it keeps full package markers for other nominal types in the module.
 All fields and elements must be immutable.
@@ -2384,7 +2389,7 @@ The [linking tests](tests/commands/proposals.sh) exchange a described record and
 An enclosing array still requires stable element identity.
 
 The checker and reader support chains of up to 63 parent links.
-The [record rules](.claude/skills/dx/references/types.md) require non-generic parent and child declarations with a compatible field prefix.
+The [record rules](.claude/skills/dx/references/types/records.md) require non-generic parent and child declarations with a compatible field prefix.
 Inherited fields support numbers, vectors and references to GC data, functions, continuations, host values or exceptions.
 A typed continuation stored through a parent and resumed through its child remains single-use across both views.
 A read-only function field can narrow from an erased reference to a typed callback.
@@ -2436,7 +2441,7 @@ Display accessors use the same source snapshot as type inference.
 Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.
 Repeat `--import` for more namespaces or add `--type` to inspect the inferred type.
 
-Use [`dx eval --type`](.claude/skills/dx/references/commands.md#evaluating-expressions) to inspect an expression without running it.
+Use [`dx eval --type`](.claude/skills/dx/references/commands/evaluate.md) to inspect an expression without running it.
 The compiler checks the body and returns the inferred type before planning display accessors or emitting Wasm.
 Functions and opaque references can be inspected even when the evaluator cannot display their values.
 
@@ -2444,11 +2449,11 @@ The evaluator displays `i31/T` as a signed integer after truncating the source t
 Nullable integer references, text and arrays display `null` when absent, including inside nested arrays.
 An absent array has no length and the compiler still checks whether its element type can be displayed.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) displays `v128/T` as 16 hexadecimal bytes in lane order.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) displays `v128/T` as 16 hexadecimal bytes in lane order.
 The generated Wasm binds each vector once and packs its bytes before returning to the host.
 Vectors nested in arrays use the same 16-slot preview budget as packed byte arrays.
 
-[Path resolution](.claude/skills/dx/references/standard-library.md#posix-paths) combines a directory and a child path with `path/resolve`.
+[Path resolution](.claude/skills/dx/references/standard-library/paths.md) combines a directory and a child path with `path/resolve`.
 The compiler uses it for manifests, dependency snapshots and library sources.
 Use `path/join` when the original spelling of dot components matters.
 Use `path/maybe-relative` for one target or `path/relative-from` to prepare a base directory once.
@@ -2501,9 +2506,9 @@ Element initialization and index evaluation still contribute their own host call
 Run `dx effects FILE NAME [NAME ...]` to trace several functions in one checked graph.
 Use `dx effects FILE --select '(form fn)'` to inspect public functions in source order without naming them individually.
 Both `argument/parse` and `argument/help` now have checked host-independent bounds, including their stored conversion and formatting callbacks.
-The [command guide](.claude/skills/dx/references/commands.md#querying-host-access) shows how to filter the named reports with `dx select`.
+The [command guide](.claude/skills/dx/references/commands/grants.md#querying-host-access) shows how to filter the named reports with `dx select`.
 
-[`dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
+[`dx effects`](.claude/skills/dx/references/commands/grants.md#querying-host-access) identifies callbacks from standard result parameters with `(case "Ok")` or `(case "Err")`.
 Each case keeps a shortest call path even when both bind the same effect row.
 For a visible immutable result field, the report includes the field path before the case.
 Direct parameters accept `(call task Ok)` or `(call task Err)` in the function bound and in a returned callback bound.
@@ -2513,7 +2518,7 @@ An omitted optional field or a `None` layer contributes no callback calls.
 The checker infers the field path for a direct return or a lambda forwarding its arguments to the field.
 For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)` when `box` is the first parameter.
 
-`dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library.md#source-formatting).
+`dx fix`, `dx fmt` and the repository formatting check use [std/formatter](.claude/skills/dx/references/standard-library/source.md#source-formatting).
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
 An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
@@ -2535,7 +2540,7 @@ Required parameters, return values, record fields and enum payloads enforce the 
 The producer checks explicit returns, fallthrough and early errors even if the caller discards the result.
 A result parameter beneath zero or more standard options can combine a fixed bound in one case with a named row in the other, including inside a higher-order helper signature.
 The caller must satisfy the fixed bound even when the callee ignores that case.
-Named [receiver and forwarding types](.claude/skills/dx/references/language.md#receiver-and-forwarding-types) preserve nested callback contracts on parameters and local declaration aliases.
+Named [receiver and forwarding types](.claude/skills/dx/references/language/receivers.md) preserve nested callback contracts on parameters and local declaration aliases.
 
 Fixed callback permissions survive consecutive standard options on parameters, results, record fields and enum payloads.
 A supplied `:optional` argument adds exactly one outer `Some`.
@@ -2546,8 +2551,8 @@ Type queries preserve every wrapper and place the row on the innermost arrow or 
 `dx eval` displays unsigned hexadecimal elements for mutable and immutable byte and 16-bit arrays.
 Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
-[XML tokenization](.claude/skills/dx/references/standard-library.md#xml) preserves original source spans and resolves namespaces without host access.
-[Element selection](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) matches paths from the root by namespace URI and local name without retaining the token array.
+[XML tokenization](.claude/skills/dx/references/standard-library/markup.md#xml) preserves original source spans and resolves namespaces without host access.
+[Element selection](.claude/skills/dx/references/standard-library/markup.md#selecting-xml-elements) matches paths from the root by namespace URI and local name without retaining the token array.
 
 [`./dx search -i`](tools/search.dx) matches Unicode case folds while reporting original lines.
 The scanner keeps the byte offsets of each line, folds an ASCII prefix directly and decodes the remaining UTF-8 with replacement.
@@ -2613,31 +2618,31 @@ The [emitter](compiler/emit.dx) loads closure code from an immutable global init
 The initializer declares the function, so it needs no duplicate element entry.
 Test suites keep the reference in the function body to avoid initializing unused code in every fresh instance.
 
-[Type aliases](.claude/skills/dx/references/types.md) can forward through long chains of bare names without consuming a call frame per link.
+[Type aliases](.claude/skills/dx/references/language/namespaces.md#type-aliases) can forward through long chains of bare names without consuming a call frame per link.
 The checker shares successful expansions within one pass and resolves them again after edits.
 
-[Handler diagnostics](.claude/skills/dx/references/wasm-interop.md#handler-patterns) report expected and actual binding counts at the written list.
+[Handler diagnostics](.claude/skills/dx/references/wasm-interop/exceptions.md#handler-patterns) report expected and actual binding counts at the written list.
 They distinguish missing exception and continuation slots from duplicate names and invalid patterns.
 An operand that exits before `rethrow` bypasses the throw.
 
-[Overlapping trait implementations](.claude/skills/dx/references/types.md#trait-declarations-and-implementations) report both receiver types and both locations.
+[Overlapping trait implementations](.claude/skills/dx/references/types/implementations.md) report both receiver types and both locations.
 An explicit conflict across namespaces highlights the entry implementation when possible.
 The checker locates a derived implementation at the trait name in the `:derive` list.
 
-[Reference identity](.claude/skills/dx/references/types.md#nullable-values-and-reference-patterns) infers missing generic arguments from either operand of `ref/same` while preserving evaluation order.
+[Reference identity](.claude/skills/dx/references/types/nullable.md) infers missing generic arguments from either operand of `ref/same` while preserving evaluation order.
 Simple unguarded matches on presence emit one Wasm null test.
 Nullable record coverage reports the full missing pattern, including `non-null`.
 
-[Native reference inference](.claude/skills/dx/references/types.md) uses later operands and constructor fields to specialize generic callbacks.
+[Native reference inference](.claude/skills/dx/references/types/native.md) uses later operands and constructor fields to specialize generic callbacks.
 Missing type arguments point to the referenced function name even when it appears inside `ref/func` or `ref/values`.
 
-[Named blocks](.claude/skills/dx/references/language.md) infer their result from matching leaves and fallthrough, including complementary enum payloads.
+[Named blocks](.claude/skills/dx/references/language/expressions.md) infer their result from matching leaves and fallthrough, including complementary enum payloads.
 Definition and type queries on a `leave` label report its enclosing block and result type.
 
 The self-hosted compiler emits WasmGC directly and reads the dX standard library from the checkout.
-[Array allocations](.claude/skills/dx/references/standard-library.md#arrays) can infer a written `_` from an expected element type in `new-default`, `from-data` and `from-elements`.
+[Array allocations](.claude/skills/dx/references/standard-library/arrays.md) can infer a written `_` from an expected element type in `new-default`, `from-data` and `from-elements`.
 The checker reports the type at the hole and checks that it supports the requested operation.
-[Dense matches](.claude/skills/dx/references/types.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
+[Dense matches](.claude/skills/dx/references/types/constructors.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
 Tables that introduce one block per arm have at most 256 entries and at least half the slots occupied.
 A zero-based sequence of unguarded literals followed by a wildcard can branch to existing block labels when every arm leaves with the same i32 constant or with `()`.
 The emitter places the shared value below the selector and uses one table without an intermediate block for each arm.
@@ -2649,31 +2654,31 @@ Ordered matches and branch tables skip wildcard field reads while retaining the 
 Direct bindings save their field before the guard runs without testing the saved value.
 When every field binds a name or ignores its value, the tag selects the branch that reads the payload.
 An alternative with bindings can use the same branch to initialize its shared locals.
-Complete [type ascriptions](.claude/skills/dx/references/wasm-interop.md#module-globals) preserve exact floating-point bits, boolean literal copies and active segment offsets.
+Complete [type ascriptions](.claude/skills/dx/references/wasm-interop/globals.md) preserve exact floating-point bits, boolean literal copies and active segment offsets.
 An initializer can use a private type alias without exposing it in a public global’s signature.
-[Global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) can read immutable globals through direct imports.
-The checker rejects cycles through those reads and suggests a local alias for an [unresolved qualified name](.claude/skills/dx/references/commands.md) when exactly one import matches.
-[Typed table calls](.claude/skills/dx/references/wasm-interop.md) report signature mismatches at the parameter list, individual parameter or result annotation.
+[Global initializers](.claude/skills/dx/references/wasm-interop/globals.md) can read immutable globals through direct imports.
+The checker rejects cycles through those reads and suggests a local alias for an [unresolved qualified name](.claude/skills/dx/references/commands/check.md) when exactly one import matches.
+[Typed table calls](.claude/skills/dx/references/wasm-interop/indirect-calls.md) report signature mismatches at the parameter list, individual parameter or result annotation.
 The checker reports incompatible table and element transfers at the source operand with both element types.
 It distinguishes a table bound outside the declared index range from a maximum below the minimum.
-[Integer literals](.claude/skills/dx/references/language.md#reader) must denote whole numbers before binary64 rounding.
+[Integer literals](.claude/skills/dx/references/language/syntax.md#reader) must denote whole numbers before binary64 rounding.
 This also applies to memory limits, static offsets, alignment hints, table limits and data bytes.
 A memory64 offset or a 64-bit table limit above 2⁵³−1 requires an explicit `i64/literal` bit pattern.
-[Literal defaults](.claude/skills/dx/references/language.md#parameter-defaults) resolve aliases where the parameter or field is declared.
+[Literal defaults](.claude/skills/dx/references/language/arguments.md#parameter-defaults) resolve aliases where the parameter or field is declared.
 An alias for `std/i64` also works in exact patterns, alternatives and range endpoints.
 Vector literal and shuffle diagnostics point to the first invalid element or to the whole list when its length is wrong.
-A mismatched [literal pattern](.claude/skills/dx/references/types.md#enums-and-matching) reports the expected field type and the type of the literal.
+A mismatched [literal pattern](.claude/skills/dx/references/types/match.md) reports the expected field type and the type of the literal.
 The subject type distinguishes a nullable presence test from an enum constructor named `non-null`.
 A match on `true` and `false` lowers to a single conditional in either arm order when both guards are absent or folded away.
 The checker still validates both arms before the command compiler removes unreachable code.
 A block that supplies fresh pairs to `[[a b] [c d]]` can pass all four fields directly to the binding.
-[Native exports](.claude/skills/dx/references/wasm-interop.md) still expose the left pair as one reference followed by the two right fields.
-[Mapped propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) combines the expected success type with the mapper’s input type.
-On a constructor’s type name, [`dx type`](.claude/skills/dx/references/commands.md) shows the instantiated type and `dx definition` follows the written name.
-Commands omit [unreachable boolean operands](.claude/skills/dx/references/language.md#functions-and-expressions) and loop bodies with a known false condition.
-Record and array initializers can [read immutable boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) when the compiler can trace them to a literal.
+[Native exports](.claude/skills/dx/references/wasm-interop/exports.md) still expose the left pair as one reference followed by the two right fields.
+[Mapped propagation](.claude/skills/dx/references/types/errors.md#translating-errors-during-propagation) combines the expected success type with the mapper’s input type.
+On a constructor’s type name, [`dx type`](.claude/skills/dx/references/commands/types.md) shows the instantiated type and `dx definition` follows the written name.
+Commands omit [unreachable boolean operands](.claude/skills/dx/references/language/functions.md) and loop bodies with a known false condition.
+Record and array initializers can [read immutable boolean globals](.claude/skills/dx/references/wasm-interop/globals.md) when the compiler can trace them to a literal.
 Checks and builds validate explicit exports in each declaring namespace.
-Only the entry namespace supplies [host function labels](.claude/skills/dx/references/language.md#functions-and-expressions).
+Only the entry namespace supplies [host function labels](.claude/skills/dx/references/language/functions.md).
 
 An import alias for `std/array`, `std/byte-array` or `std/text` qualifies the type, built-in operations and library functions together.
 Argument and arity errors use the operation name written in the call.
@@ -2722,7 +2727,7 @@ Passing one local parameter twice can link the generic target’s input and resu
 A labeled call that only permutes local reads emits the same Wasm as the equivalent positional call.
 Other reordered arguments still evaluate in written order.
 
-Generic declarations share the [type parameter naming rules](.claude/skills/dx/references/types.md#generic-functions) used for receivers.
+Generic declarations share the [type parameter naming rules](.claude/skills/dx/references/types/generic.md) used for receivers.
 The checker rejects qualified or reserved parameters at the binder, including in unused declarations and imported aliases.
 Private helpers can infer results internally, but both `export` and `export/values` require a complete written result.
 The editor can still show an inferred type to help fill the missing annotation.
@@ -2857,7 +2862,7 @@ Array copies use independent source and destination element types even through a
 The [Linux installer](install.sh) manages a complete release under the user’s home directory.
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
-[`dx help --sexp std`](.claude/skills/dx/references/commands.md) emits module and member forms with queryable signatures and quoted Markdown.
+[`dx help --sexp std`](.claude/skills/dx/references/commands/scripts.md) emits module and member forms with queryable signatures and quoted Markdown.
 Use `dx help --file FILE [SYMBOL]` for public declarations in a local module or `--file -` for unsaved source.
 The same `--sexp` format uses the supplied path or `<stdin>` in place of the standard library name.
 Local documentation requires no compiler, import resolution or execution.
@@ -2902,7 +2907,7 @@ The resulting directory can move independently of the source checkout.
 The [clean bootstrap test](tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
-[`./dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) uses a standalone compiler session without directory grants by default.
+[`./dx eval`](.claude/skills/dx/references/commands/evaluate.md) uses a standalone compiler session without directory grants by default.
 With explicit imports the compiler receives only the bundled standard library directory.
 The launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.
@@ -2910,7 +2915,7 @@ The launcher keeps `--stdio` requests independent and treats an open group as a 
 The compiler checks one form under `:effects []` with an inferred private result and returns its type.
 Only value requests also return Wasm bytes.
 The launcher checks for imports and runs each result in a fresh instance.
-The optional [execution deadline](.claude/skills/dx/references/commands.md#execution-deadlines) covers only the call into the expression.
+The optional [execution deadline](.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) covers only the call into the expression.
 Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
 
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, position queries, effects and analysis snapshots.
@@ -2944,7 +2949,7 @@ The standalone launcher validates instructions outside Node’s feature set with
 Use `std/wide` for portable operations in Node-hosted tests.
 
 The standalone compiler supports `v128/T` in function signatures, arrays, globals and literal defaults.
-The [six standard lane modules](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) expose `T` as an alias of `v128/T` together with `pack`, `init`, `lane` and `maybe-lane`.
+The [six standard lane modules](.claude/skills/dx/references/numerics/simd.md) expose `T` as an alias of `v128/T` together with `pack`, `init`, `lane` and `maybe-lane`.
 The two narrow integer modules also provide `lane-unsigned`.
 A standard lane import brings its built-in operations under the same alias as its helpers.
 The [technical analysis package](pkg/technical-analysis) processes two independent time series with standard binary64 SIMD and exposes an import-free Wasm module.
@@ -2953,7 +2958,7 @@ The [SIMD instruction table](compiler/simd.dx) covers whole-vector bit operation
 The compiler supports lane comparisons, integer reductions, shifts, arithmetic, widening, narrowing and vector conversions.
 Comparisons produce vector masks.
 Use an integer shape’s `bitmask` to read lane sign bits or `all-true` to check that every lane is nonzero.
-[Relaxed SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) requires runtime support.
+[Relaxed SIMD](.claude/skills/dx/references/numerics/simd.md) requires runtime support.
 The compiler accepts [wide numeric defaults](tests/numeric-default.test.dx) for parameters and record fields.
 The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
 The standalone compiler checks function names and named Wasm bindings during symbol collection, including unused imports and private declarations.
@@ -3007,7 +3012,7 @@ A named segment has one lifetime across namespace aliases, independent of other 
 Active segment offsets accept immutable globals and constant addition, subtraction and multiplication at the target address width.
 The compiler supports passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.
-The compiler supports local and imported [linear memory](.claude/skills/dx/references/wasm-interop.md#memory-and-data-segments).
+The compiler supports local and imported [linear memory](.claude/skills/dx/references/wasm-interop/memory.md).
 The address type defaults to `i32/T`.
 Use `i64/T` for Memory64 and `:page-size 1` for one-byte pages.
 Shared memories require a maximum.
@@ -3022,9 +3027,9 @@ The compiler accepts named `passive-data` segments and the bulk operations `memo
 The compiler can construct and update packed byte arrays and numeric arrays from those segments.
 The standalone compiler supports i32, i64, f32, f64 and v128 elements.
 It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
-Import `std/i32` or `std/i64` for [checked truncation](.claude/skills/dx/references/numerics.md#checked-truncation) returning an option.
+Import `std/i32` or `std/i64` for [checked truncation](.claude/skills/dx/references/numerics/scalars.md#checked-truncation) returning an option.
 The destination range applies after truncation toward zero.
-For the reverse direction, [exact integer conversions](.claude/skills/dx/references/numerics.md#exact-integer-to-float-conversions) return `None` when rounding would change the value.
+For the reverse direction, [exact integer conversions](.claude/skills/dx/references/numerics/scalars.md#exact-integer-to-float-conversions) return `None` when rounding would change the value.
 Use the memory’s address type for growth and the destination and length of `memory/fill`.
 For `memory/init` only the destination follows the memory width.
 For `memory/copy` each address follows its own memory and the length uses the narrower type.
@@ -3062,7 +3067,7 @@ It checks the matching `dx-run-v1` or `dx-module-v1` header, validates the priva
 A missing tool, unsupported compiler or unsupported layout falls back to the ordinary build path.
 Libraries, source maps and commands that need the clock, process or TCP host use the ordinary path.
 
-Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
+Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands/dependencies.md) to inspect local libraries as S-expressions or JSON.
 The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
 Pass `--workspace DIR` after the compiler path or directly after the command when using `DX_COMPILER` to include sibling libraries.
 The compiler defaults to the entry directory and never passes its workspace grant to the script.
@@ -3072,12 +3077,12 @@ The fetch adapter uses Git to retrieve committed sources and asks the selected c
 Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
 
-[Documentation comments](.claude/skills/dx/references/language.md#documentation-comments) use a single `;` and Markdown.
+[Documentation comments](.claude/skills/dx/references/language/syntax.md#documentation-comments) use a single `;` and Markdown.
 A first-line `; @module` introduces a file overview separated from the first declaration by an empty source line.
 Use `std/comment` to read and replace these blocks without rewriting surrounding code.
 Put the summary immediately before the form or after its closing delimiter on the same line.
 Optional `@param` and `@returns` tags describe behavior beyond the types.
-Use [`@example`](.claude/skills/dx/references/commands.md#testing-source-examples) above a fenced dX test to exercise it in the declaring module with `./dx test FILE.dx`.
+Use [`@example`](.claude/skills/dx/references/commands/tests.md#testing-source-examples) above a fenced dX test to exercise it in the declaring module with `./dx test FILE.dx`.
 The documentation checker verifies each `@param` name against the named inputs of a top-level public `fn`.
 
 A slash groups related language forms.
@@ -3100,7 +3105,7 @@ Goals and milestones below describe work in progress.
 | Decoding and recovering modules | [WebAssembly reader](.claude/skills/dx/references/wasm-reader.md) |
 | Running, building, testing and editing | [Commands](.claude/skills/dx/references/commands.md) |
 
-[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, table dispatch, explicit traps, integer division and remainder and trapping float-to-integer conversions.
+[Source maps](.claude/skills/dx/references/commands/wasm.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, table dispatch, explicit traps, integer division and remainder and trapping float-to-integer conversions.
 With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
 The self-hosted compiler also maps bounds checks for array, byte-array, table and linear memory accesses, including bulk operations and passive segment reads.
 Each location spans the opcode and any prefix, indices, alignment, offset and SIMD lane immediates.
@@ -3108,7 +3113,7 @@ Nested accesses on the same line have independent locations.
 Text code unit reads and checked reference casts point to the written operation.
 A failed `ref/cast` and a failed `ref/require-non-null` have separate locations even when one consumes the other's result directly.
 
-[`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps.
+[`./dx run --source-map FILE`](.claude/skills/dx/references/commands/wasm.md#source-maps) appends source locations to recognized Wasmtime traps.
 A caller frame identifies which call reached the failing function, even for two invocations of the same captured closure.
 A failed `table/call` or `table/call-values` dispatch points to the call itself.
 A successful tail dispatch replaces the caller’s frame.
@@ -3119,69 +3124,69 @@ Both the CLI and embedded runner preserve the guest’s exit status.
 Type checking skips this data.
 A later mapped build in the same session reparses any user modules that lack it.
 
-The build tool uses [std/source-map](.claude/skills/dx/references/standard-library.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX.
+The build tool uses [std/source-map](.claude/skills/dx/references/standard-library/encoding.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX.
 The encoder validates each segment before changing its state.
 Use `result/is-ok` to check success or match the error for details.
 
-[`./dx locate OFFSET... < FILE.wasm.map`](.claude/skills/dx/references/commands.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index.
+[`./dx locate OFFSET... < FILE.wasm.map`](.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index.
 [`std/source-map`](std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
 
-An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and an imported file share a resolver.
+An [inline namespace](.claude/skills/dx/references/language/namespaces.md) and an imported file share a resolver.
 A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
 
-[Local libraries](.claude/skills/dx/references/language.md#local-libraries) support direct and transitive path dependencies between separate checkouts.
+[Local libraries](.claude/skills/dx/references/language/namespaces.md#local-libraries) support direct and transitive path dependencies between separate checkouts.
 A shared provider has one nominal identity across callers.
 Library cycles and conflicting identities report the dependency chains.
 The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root.
 Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
 
-[`dx deps`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) uses the compiler resolver and presents the graph as an S-expression or JSON.
+[`dx deps`](.claude/skills/dx/references/commands/dependencies.md) uses the compiler resolver and presents the graph as an S-expression or JSON.
 It reads manifests and verifies pinned inputs without compiling source files.
 A trailing slash on a directory preserves its identity.
 
-[`dx fetch`](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
+[`dx fetch`](.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
 Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
-[Conditional implementations](.claude/skills/dx/references/types.md#fixed-receiver-arguments) can fix receiver arguments and bind the others in order of first appearance in `:params`.
-[Repeated arguments](.claude/skills/dx/references/types.md#repeated-receiver-arguments) require equal types and supply one argument to the method target.
-[Array patterns](.claude/skills/dx/references/types.md#array-patterns-in-trait-implementations) bind parameters beneath one or more array layers.
-[Struct and enum patterns](.claude/skills/dx/references/types.md#struct-and-enum-patterns-in-trait-implementations) preserve nominal identity through imports and expand type aliases.
+[Conditional implementations](.claude/skills/dx/references/types/implementations.md#fixed-receiver-arguments) can fix receiver arguments and bind the others in order of first appearance in `:params`.
+[Repeated arguments](.claude/skills/dx/references/types/implementations.md#repeated-receiver-arguments) require equal types and supply one argument to the method target.
+[Array patterns](.claude/skills/dx/references/types/receiver-patterns.md) bind parameters beneath one or more array layers.
+[Struct and enum patterns](.claude/skills/dx/references/types/receiver-patterns.md#struct-and-enum-patterns-in-trait-implementations) preserve nominal identity through imports and expand type aliases.
 Disjoint implementations can coexist, including when a shared receiver would require an infinite type.
 The compiler rejects overlapping receiver patterns regardless of bounds or declaration order.
 The check runs even when no call selects either implementation.
-[JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
+[JSON maps](.claude/skills/dx/references/standard-library/decoding.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
 
-[Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`.
+[Typed JSON encoding](.claude/skills/dx/references/standard-library/json.md#typed-json-encoding) maps scalar values, containers and records to `json/T`.
 Records can derive `json/Encode` with inferred field bounds.
 JSON-RPC uses explicit implementations to preserve omitted keys.
 `json/write` accepts any encodable value directly and checks number tokens and JSON tree cycles.
 
-[Enums](.claude/skills/dx/references/standard-library.md#json-for-enums) can derive `json/Encode` and `json/Decode` independently.
+[Enums](.claude/skills/dx/references/standard-library/decoding.md#json-for-enums) can derive `json/Encode` and `json/Decode` independently.
 Bare constructors use their exact names as strings.
 Constructors with payloads use arrays starting with the constructor name.
 A decoder checks the field count before decoding the payload and reports errors at the original JSON indices.
 [Round trips](tests/json-derive.test.dx) cover mixed, generic and recursive enums.
 
-[Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f32/of-text` and `f64/of-text` for finite values.
+[Runtime decimal parsing](.claude/skills/dx/references/numerics/scalars.md#floating-point-values) uses `f32/of-text` and `f64/of-text` for finite values.
 Both widths share the scanner and bounded integer arithmetic in `std/decimal`.
 Each rounds directly to its own precision, including on the short path with exact operands.
 Typed JSON decoders enforce JSON number syntax and retain the width and original token in `InvalidFloat`.
 
-[Float formatting](.claude/skills/dx/references/numerics.md#floating-point-values) supplies `text/of-f32`, `text/of-f64`, `text/Display` and `json/Encode`.
+[Float formatting](.claude/skills/dx/references/numerics/scalars.md#floating-point-values) supplies `text/of-f32`, `text/of-f64`, `text/Display` and `json/Encode`.
 Finite values round trip through their shortest significant digits, including the sign of zero.
 The JSON writer rejects nonfinite tokens.
 Run `tests/run-wasm.sh text json` and `./dx test tests/f32.test.dx tests/f64.test.dx tests/json-decode.test.dx tests/json-encode.test.dx`.
 
-[Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required, defaulted and repeated finite `f64/T` values.
+[Decimal options](.claude/skills/dx/references/commands/cli.md) support optional, required, defaulted and repeated finite `f64/T` values.
 The [scale command](app/scale.dx) uses `cli/decimal-or` to supply a typed factor and display it in help.
 Explicit argument counts exclude defaults.
 The [in-range command](app/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number.
 Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
 
-[Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions.
+[Typed JSON decoders](.claude/skills/dx/references/standard-library/decoding.md) are ordinary dX functions.
 Compose text, boolean, signed integer, nullable and array decoders with record constructors.
 Structural errors preserve the field names and array indices leading to the problem.
 
@@ -3198,31 +3203,31 @@ Use `json/line-position` for the same coordinates when reading a single line.
 The [JSON Lines to CSV filter](app/json-csv.dx) uses `json/decode-fields` to select required keys in order.
 It writes null as an empty cell and reports missing or non-scalar fields by line and path.
 
-[Static trait methods](.claude/skills/dx/references/types.md#static-trait-methods) use `:static` after the result type.
+[Static trait methods](.claude/skills/dx/references/types/methods.md#static-trait-methods) use `:static` after the result type.
 A call such as `(method/static Make zero Counter)` selects a concrete or bounded type without an existing receiver.
 Ordinary and static methods share implementation checks and specialization.
 
-[Type-directed defaults](.claude/skills/dx/references/standard-library.md#type-directed-defaults) use a static method on `default/T`.
+[Type-directed defaults](.claude/skills/dx/references/standard-library/defaults.md) use a static method on `default/T`.
 The expected type selects an implementation for `(default/value)` or a caller can supply the type explicitly.
 The [default tests](tests/default.test.dx) cover independent mutable values, generic bounds and lazy fallbacks.
 
-The self-hosted compiler supports [derived record defaults](.claude/skills/dx/references/standard-library.md#derived-record-defaults).
+The self-hosted compiler supports [derived record defaults](.claude/skills/dx/references/standard-library/defaults.md#derived-record-defaults).
 Written defaults and optional omissions take precedence over trait calls.
 The checker rejects eager construction cycles, including cycles through generic parameters.
 For a record containing `(map/T K V)`, deriving `default/T` requires `hash/Hash` for `K` and imposes no constraint on `V`.
 If another field stores a required `K` directly, the key also needs `default/T`.
 Run `./dx test tests/fixtures/default.dx` to exercise this extension.
 
-[Record decoding](.claude/skills/dx/references/standard-library.md#typed-json-decoding) supports `:derive [json/Decode]` and handwritten implementations.
+[Record decoding](.claude/skills/dx/references/standard-library/decoding.md) supports `:derive [json/Decode]` and handwritten implementations.
 The payments command decodes an entire batch before calculating its total.
 Derived decoders require every declared key, accept explicit null for options and reject packed fields at compile time.
 For configuration files, `json/decode-field-or-else` lets a handwritten decoder supply a lazy fallback for a missing key.
 Present values still pass through the decoder and retain their full error paths.
 
-[Custom JSON decoders](.claude/skills/dx/references/standard-library.md#custom-json-decoders) can return `Validation` with a reason when an otherwise valid input violates a domain rule.
+[Custom JSON decoders](.claude/skills/dx/references/standard-library/decoders.md) can return `Validation` with a reason when an otherwise valid input violates a domain rule.
 Combinators retain the field and index path.
 
-The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
+The default [resident checker](.claude/skills/dx/references/commands/check.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
 Editor requests can reuse independent checked bodies after additions, removals and replacements of `fn` and `fn/private` declarations.
@@ -3272,7 +3277,7 @@ Typed locals, block results, typed selections and direct function calls preserve
 Wasm imports and exports can exchange nullable and non-null continuations through functions and globals.
 The reader resolves concrete record and array types inside continuation globals and tables against the module’s declarations.
 Selecting a global retains the types used by its signature and any earlier globals used by its initializer.
-[Nested callback recovery](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) follows up to 16 function signatures along a chain of typed callbacks and continuations.
+[Nested callback recovery](.claude/skills/dx/references/wasm-reader/callbacks.md) follows up to 16 function signatures along a chain of typed callbacks and continuations.
 Each nested reference must point to an earlier type.
 The reader allows 4,096 expanded callback nodes and slots per enclosing signature, counting each use of a shared type.
 The reader reports `CallbackDepthLimit` or `CallbackSizeLimit` for an oversized exported signature and the recovery command prints the corresponding limit.
@@ -3298,24 +3303,24 @@ Recovery also supports `switch` with a typed outgoing continuation.
 Both the replies to the switch and the final results of the enclosing computation can independently contain zero, one or multiple values in declaration order.
 [Round trips](tests/continuation-recovery.mjs) check execution order, nullable defaults and traps on null or repeated resumption in Wasmtime.
 
-A pair pattern directly on [`cont/suspend`](.claude/skills/dx/references/wasm-interop.md#replying-to-a-suspension) or `cont/switch` binds native replies to locals.
+A pair pattern directly on [`cont/suspend`](.claude/skills/dx/references/wasm-interop/suspension.md#replying-to-a-suspension) or `cont/switch` binds native replies to locals.
 The compiler drops ignored replies and constructs only the pairs still needed as values.
 The [execution fixtures](tests/run-wasm.sh) cover complete and partial destructuring and a returned pair.
 The [command tests](tests/commands/proposals.sh) check that a switch with all replies ignored still executes once.
 
-[Closure casts](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) recover a callable value from `eq/T` with `ref/test`, `ref/cast` and `:is`.
+[Closure casts](.claude/skills/dx/references/types/casts.md) recover a callable value from `eq/T` with `ref/test`, `ref/cast` and `:is`.
 The original environment survives narrowing.
 A general struct pattern covers all closures.
 Direct host imports keep their existing type restrictions.
 
-[Checked callback casts](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) accept native functions that take or return dX closures.
+[Checked callback casts](.claude/skills/dx/references/types/casts.md) accept native functions that take or return dX closures.
 `ref/test`, `ref/cast` and `:is` require stable runtime identity throughout the signature.
 This also permits arrays of such closures across module boundaries.
 A local record without a package identity disqualifies a signature even inside a nested closure.
 
-A [generic native reference](.claude/skills/dx/references/wasm-interop.md#typed-callbacks) can specialize from the expected `FnRef` type, including through `cont/new` with a fully or partially known `cont/T` result.
+A [generic native reference](.claude/skills/dx/references/wasm-interop/callbacks.md) can specialize from the expected `FnRef` type, including through `cont/new` with a fully or partially known `cont/T` result.
 For `ref/values`, the compiler matches zero slots to `unit/T` and multiple slots to a right-nested pair.
-A [partially known result list](.claude/skills/dx/references/types.md#partially-known-callback-results) can specialize a zero-argument callback from a single slot.
+A [partially known result list](.claude/skills/dx/references/types/callback-choice.md#partially-known-callback-results) can specialize a zero-argument callback from a single slot.
 Immediate `apply` and `cont/resume` of a fresh `cont/new` can infer the specialization from positional arguments or the expected result.
 Trailing `:on` clauses are checked against the specialized continuation.
 When `cont/bind` consumes a fresh `cont/new`, its supplied arguments and the expected continuation signature jointly specialize the callback.
@@ -3339,38 +3344,38 @@ It can recover nullable array references in indirect call signatures when their 
 [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order.
 [Command tests](tests/command-result.mjs) check that a host failure propagates even when every result is ignored.
 
-The self-hosted compiler checks [conditional pattern bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) as a two-arm match.
+The self-hosted compiler checks [conditional pattern bindings](.claude/skills/dx/references/language/control.md) as a two-arm match.
 In `(if/let pattern value then else)`, the subject runs once and only the successful branch sees the new bindings.
 An optional `:when guard` after the value runs in the pattern scope only after a match.
 A false guard selects the fallback in the outer scope.
 The [boolean tests](tests/boolean.mjs) compare emitted bytes with explicit matches and check evaluation order.
 
-The self-hosted compiler lowers [pattern loops](.claude/skills/dx/references/language.md#pattern-loops) to a loop with a match and an implicit break.
+The self-hosted compiler lowers [pattern loops](.claude/skills/dx/references/language/expressions.md#pattern-loops) to a loop with a match and an implicit break.
 The [loop tests](tests/loop.mjs) compare emitted bytes and verify cursor reads through exhaustion, nested transfers and guard failure.
 
-The self-hosted [type and definition queries](.claude/skills/dx/references/commands.md#querying-types) cover native tags, tables, globals and linear memories at declarations, uses and export targets.
+The self-hosted [type and definition queries](.claude/skills/dx/references/commands/types.md) cover native tags, tables, globals and linear memories at declarations, uses and export targets.
 Signatures preserve payload and reply order, unsigned table limits and global mutability.
 Memory signatures show the address width, exact page limits, explicit page size and sharing.
 The [position tests](compiler/position.test.dx) distinguish both operands of a memory copy and separate memory names from data segment names.
 The [editor tests](tests/editor.mjs) change imported signatures without changing the client and compare fresh and resident replies.
 
-An [irrefutable alias](.claude/skills/dx/references/language.md#bindings-and-conditionals) binds a whole value alongside the parts selected by its pattern.
+An [irrefutable alias](.claude/skills/dx/references/language/control.md) binds a whole value alongside the parts selected by its pattern.
 The self-hosted compiler accepts `(:as pattern name)` in local bindings and parameter lists.
 The [call tests](tests/call.mjs) check identity, closure capture and single evaluation.
 
-The self-hosted compiler accepts [handler patterns](.claude/skills/dx/references/wasm-interop.md#handler-patterns) in `catch`, `catch/ref` and suspension handlers.
+The self-hosted compiler accepts [handler patterns](.claude/skills/dx/references/wasm-interop/exceptions.md#handler-patterns) in `catch`, `catch/ref` and suspension handlers.
 Each tag payload retains one Wasm slot and the handler projects fields before executing its body.
 [Exception tests](tests/exception.mjs) check captured field values, sibling inference and the identity of a rethrown exception.
 
-[Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`.
+[Fresh pair bindings](.claude/skills/dx/references/language/destructuring.md) can skip allocation for nested constructors, including `pair/make`.
 Pattern reads follow all initializers, so a later mutation is visible through an earlier reference.
 The [command tests](tests/aggregate.mjs) compare binaries and exercise effects, traps and identity.
 
-[Named record patterns](.claude/skills/dx/references/types.md#records) can bind fields directly from fresh constructors and copies.
+[Named record patterns](.claude/skills/dx/references/types/fields.md) can bind fields directly from fresh constructors and copies.
 The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility.
 [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
-[Recursive arrays](.claude/skills/dx/references/standard-library.md#arrays) have a WasmGC heap type that refers directly to itself.
+[Recursive arrays](.claude/skills/dx/references/standard-library/arrays.md) have a WasmGC heap type that refers directly to itself.
 The `recursive-array` namespace provides mutable slots and `immutable-recursive-array` provides immutable slots.
 In each namespace `T` permits null elements and `Required` requires every element to refer to an array of the same type.
 An empty `literal/required` creates a leaf while `repeat/required` builds a parent from one child.
@@ -3378,16 +3383,16 @@ Only nullable slots support default allocation.
 Both namespaces provide `from-elements` and `from-elements/required` to allocate from a passive segment.
 Use `array/init-elements` to overwrite a range in a mutable array.
 All four heap types differ from ordinary arrays containing those references.
-The [reader](.claude/skills/dx/references/wasm-reader.md#mutually-recursive-records-and-arrays) preserves this distinction when recovering an entire module or selected exports.
+The [reader](.claude/skills/dx/references/wasm-reader/recursive-data.md) preserves this distinction when recovering an entire module or selected exports.
 Ordinary type aliases still reject cycles.
 
 The self-hosted compiler represents immutable WasmGC arrays with `(immutable-array/T Element)`.
 Slot mutability is part of the type and does not affect objects referenced by those slots.
-[Constructors and accessors](.claude/skills/dx/references/standard-library.md#arrays) support fixed literals, repeated values, default initialization, passive segments and copying into a mutable destination.
+[Constructors and accessors](.claude/skills/dx/references/standard-library/arrays.md) support fixed literals, repeated values, default initialization, passive segments and copying into a mutable destination.
 The [recovery tests](tests/cli-recovery.mjs) exchange arrays between original and rebuilt modules, including recursive groups that contain both layouts for the same element type.
 
-[Array patterns](.claude/skills/dx/references/types.md#array-patterns) match exact lengths or a prefix ending in `:rest`.
-Use [`:bytes`](.claude/skills/dx/references/types.md#byte-patterns) and [`:u16`](.claude/skills/dx/references/types.md#raw-16-bit-patterns) for unsigned packed slots in mutable or immutable arrays.
+[Array patterns](.claude/skills/dx/references/types/patterns.md) match exact lengths or a prefix ending in `:rest`.
+Use [`:bytes`](.claude/skills/dx/references/types/patterns.md#byte-patterns) and [`:u16`](.claude/skills/dx/references/types/patterns.md#raw-16-bit-patterns) for unsigned packed slots in mutable or immutable arrays.
 Mutable arrays accept `(:array first :rest tail)`, `(:bytes tag :rest payload)` and `(:u16 word :rest remaining)` according to their storage type.
 A named suffix captures a fresh shallow copy of the subject's remaining elements before the guard runs.
 Bare `:rest` and `:rest _` ignore the same suffix without allocating.
@@ -3396,57 +3401,57 @@ The [hello script](app/hello.dx) handles empty and nonempty arrays exhaustively 
 The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards.
 The [copy command](app/copy.dx) handles zero, one and excess arguments this way.
 
-[Checked type patterns](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) test runtime identity before inspecting the contents of an erased reference.
+[Checked type patterns](.claude/skills/dx/references/types/casts.md) test runtime identity before inspecting the contents of an erased reference.
 In `(:is events/Count {valid true value n})`, an invalid count remains available to later arms, as do references of other types.
 [Executable tests](tests/checked-patterns.test.dx) cover aliases through mutable guards, identical record layouts and nested type tests.
 
-[Nullable patterns](.claude/skills/dx/references/types.md#nullable-values-and-reference-patterns) check the contents of present references separately from null.
+[Nullable patterns](.claude/skills/dx/references/types/nullable.md) check the contents of present references separately from null.
 For example, `(non-null {valid true value n})` binds a field only after the record passes both tests.
 [Executable examples](tests/nullable-patterns.test.dx) cover nested arrays, enum payloads and mutable guards.
 
-[Packed record patterns](.claude/skills/dx/references/types.md#packed-fields) check exhaustiveness and reachability over the field’s unsigned 8-bit or 16-bit range, including after guard mutations.
+[Packed record patterns](.claude/skills/dx/references/types/fields.md#packed-fields) check exhaustiveness and reachability over the field’s unsigned 8-bit or 16-bit range, including after guard mutations.
 Extracted values retain type `i32/T`.
 
-[Byte patterns](.claude/skills/dx/references/types.md#byte-patterns) support exact lengths, prefixes, guards and nested alternatives on `byte-array/T`.
+[Byte patterns](.claude/skills/dx/references/types/patterns.md#byte-patterns) support exact lengths, prefixes, guards and nested alternatives on `byte-array/T`.
 The checker restricts patterns to 0 through 255 and binds each byte as `i32/T`.
 The [Wasm reader](std/wasm.dx) and [WebSocket reader](std/websocket.dx) check headers directly on packed buffers.
 
-[Pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the opening delimiter of a mismatched pair or record pattern and show the actual type.
+[Pattern diagnostics](.claude/skills/dx/references/language/destructuring.md) point to the opening delimiter of a mismatched pair or record pattern and show the actual type.
 The [resident checker tests](tests/check-session.mjs) compare repeated patterns after edits with fresh checks.
 
-[Duplicate pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) distinguish a repeated field from a repeated variable and point to the second occurrence.
+[Duplicate pattern diagnostics](.claude/skills/dx/references/language/destructuring.md) distinguish a repeated field from a repeated variable and point to the second occurrence.
 The [discard tests](tests/discards.test.dx) cover repeated `_` and shadowing across separate bindings.
 
-[Malformed pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the incorrect pair or entry, including inside nested patterns in imported files.
+[Malformed pattern diagnostics](.claude/skills/dx/references/language/destructuring.md) point to the incorrect pair or entry, including inside nested patterns in imported files.
 A missing record binding shows both shorthand and explicit renaming.
 
-[Sequential binding diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) identify malformed `let/*` entries in source order before expansion.
+[Sequential binding diagnostics](.claude/skills/dx/references/language/destructuring.md) identify malformed `let/*` entries in source order before expansion.
 The compiler distinguishes a missing list, an incomplete entry and an invalid binder.
 The standalone checker reports the local name on initializer mismatches even when a nested binding or sequence supplies the value.
 
-[Whole-pattern annotations](.claude/skills/dx/references/types.md#partial-local-annotations) guide pair and record initializers in `let` and `let/*`.
+[Whole-pattern annotations](.claude/skills/dx/references/types/partial.md) guide pair and record initializers in `let` and `let/*`.
 Named locals, pattern annotations and `as` share inference for generic calls.
 A known component of the result can supply the element type of an empty array.
 
-[Nested generic calls](.claude/skills/dx/references/types.md#partial-local-annotations) carry partial result types through individual type parameters.
+[Nested generic calls](.claude/skills/dx/references/types/partial.md) carry partial result types through individual type parameters.
 Repeated occurrences of a parameter and explicit type arguments can fill complementary holes.
 The compiler checks the original constraints independently.
 
-[Compound arguments](.claude/skills/dx/references/types.md#partial-local-annotations) pass known components to generic calls in function arguments and record fields.
+[Compound arguments](.claude/skills/dx/references/types/partial.md) pass known components to generic calls in function arguments and record fields.
 `dx type` reports the inferred type at each underscore in an array literal’s element annotation.
 
-[Deferred generic calls](.claude/skills/dx/references/types.md#partial-local-annotations) can use type information from later arguments and record fields.
+[Deferred generic calls](.claude/skills/dx/references/types/partial.md) can use type information from later arguments and record fields.
 Two calls passed to the same function can supply complementary components.
 The runtime keeps written evaluation order and early exits.
 
-[Record field inference](.claude/skills/dx/references/types.md#partial-local-annotations) shares known type components between calls in separate fields, including named fields and reordered aliases.
+[Record field inference](.claude/skills/dx/references/types/partial.md) shares known type components between calls in separate fields, including named fields and reordered aliases.
 An empty array at the end of `do` can receive a type from a later operand.
 Earlier statements keep their own type context.
 
-[Array inference in branches](.claude/skills/dx/references/types.md#partial-local-annotations) lets an empty array in a local binding’s body, an `if` branch or a `match` arm use a sibling array or a later argument.
+[Array inference in branches](.claude/skills/dx/references/types/partial.md) lets an empty array in a local binding’s body, an `if` branch or a `match` arm use a sibling array or a later argument.
 The checker retains lexical scope and excludes values after unconditional exits.
 
-[Private helpers](.claude/skills/dx/references/language.md#inferred-private-results) infer array elements across explicit returns and the final expression for both `_` and `(array/T _)` results.
+[Private helpers](.claude/skills/dx/references/language/pipelines.md) infer array elements across explicit returns and the final expression for both `_` and `(array/T _)` results.
 When no exit determines an element type, the standalone checker points to the unresolved result hole.
 For a partial enum result it follows the written order of the holes through aliases and reports a conflicting fixed payload type before a missing type.
 
@@ -3456,7 +3461,7 @@ It follows dependencies on an explicit worklist so long chains of inferred resul
 A later argument can also type both empty operands of `select`.
 Its operands and condition still run in source order.
 
-[Lambda results](.claude/skills/dx/references/types.md#choosing-a-callback) infer array elements across explicit returns and the final expression.
+[Lambda results](.claude/skills/dx/references/types/callback-choice.md) infer array elements across explicit returns and the final expression.
 Sibling callbacks in a conditional or array can supply the element type.
 Captures and return destinations remain local to each lambda.
 For nested callbacks the standalone checker reports an unsolved input at the parameter or its written type hole.
@@ -3469,10 +3474,10 @@ An empty array or an unconditional exit can use the sibling’s result type.
 If both callbacks are valid but their types disagree, the diagnostic compares their signatures in source order.
 For `select`, a known first callback can constrain the second operand directly.
 
-[Generic callback results](.claude/skills/dx/references/types.md#partially-known-callback-results) can obtain array element types from later arguments, other callbacks and constructor fields.
+[Generic callback results](.claude/skills/dx/references/types/callback-choice.md#partially-known-callback-results) can obtain array element types from later arguments, other callbacks and constructor fields.
 This works when the signature names the entire array with a type parameter or spells out the array constructor.
 
-[Generic trait methods](.claude/skills/dx/references/types.md#generic-trait-methods) infer their own type arguments at each call.
+[Generic trait methods](.claude/skills/dx/references/types/traits.md#generic-trait-methods) infer their own type arguments at each call.
 Receiver arguments precede method arguments when specializing the implementation.
 The compiler checks method targets even when no call selects the implementation.
 A target can require fewer bounds on a method parameter than the trait declares.
@@ -3484,7 +3489,7 @@ Inherited methods and methods on a view remain accessible through `method`.
 Packing evaluates the receiver once and shares it across the stored closures.
 An inherited method keeps its original argument and result types even when the packing namespace has no direct import for those types.
 
-The self-hosted compiler supports [packed methods returning their own type](.claude/skills/dx/references/types.md#returning-a-packed-receiver) directly as `Self` or inside `(option/T Self)` or `(result/T Self E)`.
+The self-hosted compiler supports [packed methods returning their own type](.claude/skills/dx/references/types/views.md#returning-a-packed-receiver) directly as `Self` or inside `(option/T Self)` or `(result/T Self E)`.
 The generated closure packs the returned concrete value in the original view, including its type arguments and child methods.
 Each call runs once and preserves `None` or the original `Err` payload.
 The [packed view tests](tests/fixtures/packed-view.dx) exercise two implementations, inherited methods, defaults, typed errors and repeated calls.
@@ -3497,7 +3502,7 @@ The compiler preserves the item and error values and only packs a successor for 
 Only the standard option, result and pair declarations qualify, including through import aliases.
 Additional parameters, yielded items, error types and other nested results cannot contain `Self`.
 
-The self-hosted compiler supports [bound instance methods](.claude/skills/dx/references/types.md#binding-an-instance-method) with `(method/bind Trait label receiver)`.
+The self-hosted compiler supports [bound instance methods](.claude/skills/dx/references/types/methods.md#binding-an-instance-method) with `(method/bind Trait label receiver)`.
 It evaluates the receiver once and returns a closure over the remaining arguments.
 The receiver determines associated types and the expected callback signature can specialize generic methods.
 The [binding tests](tests/fixtures/bound-method.dx) cover shared cursor state, escaping callbacks, packed results and argument order.
@@ -3510,7 +3515,7 @@ The checker retains the receiver’s lexical scope while checking the arguments 
 Direct calls, `apply` and higher-order uses share one specialization across aliases.
 If the signature remains unresolved, the diagnostic points to the method label.
 
-The self-hosted compiler accepts [unbound method references](.claude/skills/dx/references/types.md#passing-a-method-as-a-callback) such as `(method/ref order/Ord compare i32/T)`.
+The self-hosted compiler accepts [unbound method references](.claude/skills/dx/references/types/methods.md) such as `(method/ref order/Ord compare i32/T)`.
 An instance callback takes the receiver first and a static callback takes only the declared parameters.
 The written type selects the implementation, including inherited and default methods.
 Immediate application emits a direct call and generic references share the inference rules of bound methods.
@@ -3522,34 +3527,34 @@ A static method can infer its implementation type from the expected callback or 
 The first argument of a static method is always an ordinary argument.
 Write the type explicitly when the result context leaves `Self` unknown.
 
-[Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
+[Associated types](.claude/skills/dx/references/types/traits.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
 Whole constructors use `:params [E]` to name their receiver arguments.
 The same fold contract works directly with `array/fold` and `list/fold`.
 Inside a bounded function the element stays abstract until specialization.
 
-[Associated type projections](.claude/skills/dx/references/types.md#naming-an-associated-type) use `(type/of Trait Member Receiver)` in function signatures and local annotations.
+[Associated type projections](.claude/skills/dx/references/types/traits.md#naming-an-associated-type) use `(type/of Trait Member Receiver)` in function signatures and local annotations.
 Private result inference preserves the receiver across arrays and callbacks.
 A caller must supply evidence for the receiver independently of the item type.
 
-[Associated type equalities](.claude/skills/dx/references/types.md#fixing-an-associated-type) on named functions and generic methods can fix an item to a concrete type.
+[Associated type equalities](.claude/skills/dx/references/types/item-types.md) on named functions and generic methods can fix an item to a concrete type.
 For example, `(T (Fold (Item i32/T)))` supports integer addition in a fold callback.
 The checker verifies the equality at calls and rejects implementations that strengthen the method contract.
 
-[Shared item types](.claude/skills/dx/references/types.md#sharing-an-item-type) use a projection on an earlier parameter.
+[Shared item types](.claude/skills/dx/references/types/item-types.md#sharing-an-item-type) use a projection on an earlier parameter.
 For example, `(T Source) (U (Sink (Item (type/of Source Item T))))` lets a function write to a sink using a value read from a different type.
 Generic methods can declare the same relation.
 The checker follows chains in declaration order and rejects self references and forward references.
 
-[Item parameter inference](.claude/skills/dx/references/types.md#inferring-an-item-parameter) lets `(fn (read-value E (T (Source (Item E)))) [(x T)] E ...)` infer `E` from the receiver.
+[Item parameter inference](.claude/skills/dx/references/types/item-types.md#inferring-an-item-parameter) lets `(fn (read-value E (T (Source (Item E)))) [(x T)] E ...)` infer `E` from the receiver.
 Generic methods, named callbacks and private result inference use the same relation.
 The compiler checks explicit arguments and other inferred types for agreement.
 Knowing the item alone cannot select a receiver.
 
-[Shared key lookup](.claude/skills/dx/references/standard-library.md#shared-key-lookup) infers `Key` and `Value` from a `lookup/Lookup` receiver.
+[Shared key lookup](.claude/skills/dx/references/standard-library/maps.md) infers `Key` and `Value` from a `lookup/Lookup` receiver.
 `lookup/get` uses the map’s hash index or returns the first equal key’s value in an array, list or vector of pairs.
 The returned option distinguishes missing keys from stored `None` values.
 
-[Layered lookup](.claude/skills/dx/references/standard-library.md#layered-lookup) uses `lookup/of` to pack sources as live `(lookup/T K V)` views.
+[Layered lookup](.claude/skills/dx/references/standard-library/maps.md#layered-lookup) uses `lookup/of` to pack sources as live `(lookup/T K V)` views.
 Arrays, lists and vectors of views implement `lookup/Lookup` and stop at the first hit.
 `vector/find-map` and `array/find-map` join the list and iterator operations for ordered searches that return a transformed value.
 
@@ -3560,7 +3565,7 @@ Appending a vector to itself duplicates its original contents once and preserves
 `array/find-index` and `vector/find-index` return the zero-based position of the first match or `None`.
 The compiler uses these operations to locate declaration parameters, detect duplicate bounds and check for overlapping implementations.
 
-[Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, queues, iterators, homogeneous pairs and user-defined collections.
+[Shared folds](.claude/skills/dx/references/standard-library/folds.md) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, queues, iterators, homogeneous pairs and user-defined collections.
 Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`.
 The command binary stays identical when the import is unused.
 
@@ -3604,20 +3609,20 @@ Use `fold/for-each` for code that works across collection types.
 Child traits can use inherited associated types in new method signatures.
 Two inheritance paths to the same declaration agree.
 Unrelated declarations of the same name are ambiguous when used.
-[Fallible folds](.claude/skills/dx/references/standard-library.md#shared-folds) use this in `fold/TryFold`, which extends `fold/Foldable`.
+[Fallible folds](.claude/skills/dx/references/standard-library/folds.md) use this in `fold/TryFold`, which extends `fold/Foldable`.
 Shared traversal stops on the first error and leaves any remaining iterator items available.
 
-[Mapped error propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) uses `(try/result value :map-error mapper)`.
+[Mapped error propagation](.claude/skills/dx/references/types/errors.md#translating-errors-during-propagation) uses `(try/result value :map-error mapper)`.
 Only the failure branch evaluates and calls the mapper.
 Direct lambda mappers in commands use local slots.
 The Wasm reader, JSON-RPC decoder and file operations use this form.
 
-[Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try/option value :error expression)` inside a result-returning function or lambda.
+[Lazy option errors](.claude/skills/dx/references/types/propagation.md#returning-an-error-for-a-missing-option) use `(try/option value :error expression)` inside a result-returning function or lambda.
 Only `None` evaluates the error expression.
 Command lookup uses this to compute spelling suggestions on demand.
 JSON-RPC decoding distinguishes missing fields from malformed values.
 
-[Lazy defaults](.claude/skills/dx/references/standard-library.md#option-and-result) use `option/value-or-else` with a zero-argument callback or `result/value-or-else` with an error handler.
+[Lazy defaults](.claude/skills/dx/references/standard-library/results.md) use `option/value-or-else` with a zero-argument callback or `result/value-or-else` with an error handler.
 Use `option/or-else` to try another optional lookup.
 It preserves a present option by identity and invokes the fallback once on absence.
 Use `result/or-else` for fallible recovery, including a change of error type.
@@ -3642,33 +3647,33 @@ Earlier operands still run in source order, including calls with reordered argum
 [Executable tests](tests/known-branch.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
 The compiler still checks the types of expressions following a known failure.
 
-[Compound item constraints](.claude/skills/dx/references/types.md#inferring-parameters-inside-an-item) infer earlier parameters inside a type such as `(Item (array/T E))` or `(Item (-> A B))`.
+[Compound item constraints](.claude/skills/dx/references/types/item-types.md#inferring-parameters-inside-an-item) infer earlier parameters inside a type such as `(Item (array/T E))` or `(Item (-> A B))`.
 Generic functions and methods can forward the same equality.
 Repeated parameters must agree and nested projections still require a known receiver.
 
-[Folding a collection of results](.claude/skills/dx/references/standard-library.md#shared-folds) uses `fold/try-values`.
+[Folding a collection of results](.claude/skills/dx/references/standard-library/folds.md) uses `fold/try-values`.
 A `fold/TryFold` receiver with item `(result/T A E)` supplies both the callback input and the error type.
 Traversal stops on the first input or callback error and leaves the rest of an iterator unread.
 
-[Receiver items in method bounds](.claude/skills/dx/references/types.md#using-the-receivers-item-in-a-method-bound) let a destination require a source with a matching item.
+[Receiver items in method bounds](.claude/skills/dx/references/types/item-types.md#using-the-receivers-item-in-a-method-bound) let a destination require a source with a matching item.
 In `(Source (Item Item))`, the right-hand side refers to the enclosing trait's item.
 This also works for inherited items, default methods and the whole receiver through `Self`.
 
-[Method projections](.claude/skills/dx/references/types.md#projecting-an-item-in-a-method-signature) support `(type/of Source Item S)` in trait method parameters and results.
+[Method projections](.claude/skills/dx/references/types/traits.md#projecting-an-item-in-a-method-signature) support `(type/of Source Item S)` in trait method parameters and results.
 A later argument can determine an earlier callback's input.
 Declaration checks also cover unused traits and projections on `Self` through a parent.
 
 `dx check` and `dx type` recognize standard library files by their `std/NAME.dx` path.
 They check the edited file in its own namespace, so a name such as `get` can coexist with field access.
 
-[Trait member queries](.claude/skills/dx/references/commands.md#querying-types) show symbolic method signatures and associated types at their declaration.
+[Trait member queries](.claude/skills/dx/references/commands/types.md) show symbolic method signatures and associated types at their declaration.
 On an implementation label, `dx type` substitutes the receiver and its item definitions while keeping method parameters distinct.
 
-[Fixed trait views](.claude/skills/dx/references/types.md#packing-a-view-with-fixed-associated-types) pack different receiver types into one opaque type.
+[Fixed trait views](.claude/skills/dx/references/types/views.md#packing-a-view-with-fixed-associated-types) pack different receiver types into one opaque type.
 A view such as `(trait/view IntSource :of (Source (Item i32/T)) :pack pack)` checks the equality at the pack call and supplies it to generic callers.
 Multiple items, inherited methods and nested callback types are supported.
 
-[Generic trait views](.claude/skills/dx/references/types.md#generic-trait-views) use `(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)`.
+[Generic trait views](.claude/skills/dx/references/types/views.md#generic-trait-views) use `(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)`.
 The receiver determines the item type, including through imported pack functions.
 Each specialization remains a distinct type.
 Unused specializations can disappear entirely from a command.
@@ -3684,22 +3689,22 @@ For example, a field of type `(array/T (Tree A))` can reuse the enclosing `(Tree
 A field of type `(Tree (array/T A))` would require a new specialization at every level.
 Transparent aliases can forward, wrap or discard parameters across namespace boundaries.
 
-[Mutable cursors](.claude/skills/dx/references/standard-library.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`.
+[Mutable cursors](.claude/skills/dx/references/standard-library/iterators.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`.
 CSV rows, decoded CLI input, streamed lines and words return optional items directly.
 Iterators and lookahead cursors share this contract.
 The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
 
-[Iterator batches](.claude/skills/dx/references/standard-library.md#iterators) collect consecutive items into independent arrays on demand with `iter/chunks`.
+[Iterator batches](.claude/skills/dx/references/standard-library/iterators.md) collect consecutive items into independent arrays on demand with `iter/chunks`.
 For overlapping runs, `iter/windows` yields complete windows and advances by one item between results.
 The [cursor tests](tests/cursor.test.dx) verify exact pull counts, early termination, nonpositive sizes and a short final batch.
 
-[Streaming UTF-8](.claude/skills/dx/references/standard-library.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
+[Streaming UTF-8](.claude/skills/dx/references/standard-library/encoding.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
 The CLI supplies the descriptor read and owns file cleanup.
 The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
 The [UTF-8 tests](tests/utf8.mjs) compare every first byte and every second byte after a legal multibyte lead with a strict streaming decoder.
 A malformed prefix fails immediately even when it is shorter than the indicated sequence length.
 
-[Native exports](.claude/skills/dx/references/wasm-interop.md) can return fresh right-nested pairs as separate Wasm results.
+[Native exports](.claude/skills/dx/references/wasm-interop/exports.md) can return fresh right-nested pairs as separate Wasm results.
 The standalone compiler emits the fields of positional `new pair/T` and `pair/make` in order through sequential bindings, explicit returns and final conditionals.
 An existing pair is evaluated once before the compiler reads its fields.
 The self-hosted compiler can destructure a conditional directly and return a different set of results from the binding body.
@@ -3709,7 +3714,7 @@ Conditions run once and preserve branch hints.
 Direct and indirect tail calls forward all results without extra field reads.
 [Command checks](tests/aggregate.mjs) cover reference identity, traps, effects and early returns.
 
-A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its inputs from other arguments or the expected call result.
+A [single-use local lambda](.claude/skills/dx/references/types/lambdas.md) passed to a generic function can infer its inputs from other arguments or the expected call result.
 Without a mapper, `try/result` uses the surrounding return type for errors and the expression context for successes.
 With `:map-error`, the surrounding error type guides the mapper’s output.
 The mapper’s input can then supply a missing error type for the operand.
@@ -3740,7 +3745,7 @@ The entry namespace supplies public monomorphic functions alongside explicit exp
 The standalone compiler builds these through `module-inputs` and caches them independently of commands.
 The compiler supports Wasm and WAT output for one-shot and resident module builds.
 
-[Build sessions](.claude/skills/dx/references/commands.md#build-sessions) keep the compiler loaded between edits.
+[Build sessions](.claude/skills/dx/references/commands/check.md#build-sessions) keep the compiler loaded between edits.
 Start `./dx build --stdio FILE` and send `build` on its own line after each save.
 A successful reply follows replacement of the Wasm or WAT output.
 
@@ -3753,19 +3758,19 @@ Callback inference shares the unconditional exit scan across nested initializers
 A lambda whose body only traps needs a result annotation or a contextual result type.
 The [command tests](tests/depth.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
-[Parameter](.claude/skills/dx/references/language.md#parameter-defaults) and [named field defaults](.claude/skills/dx/references/types.md#field-defaults) accept `(variant _ Case)` for cases without payloads.
+[Parameter](.claude/skills/dx/references/language/arguments.md#parameter-defaults) and [named field defaults](.claude/skills/dx/references/types/fields.md#field-defaults) accept `(variant _ Case)` for cases without payloads.
 Omission uses the declaring namespace’s constructor access.
 Explicit values use the caller’s access.
 Generic defaults require independent evidence for the type arguments.
 In a default, `dx type` shows the declared enum type at `_` and the constructor signature at the case name.
 
-[Enum values](.claude/skills/dx/references/standard-library.md#enumerating-cases) use `:derive [enum/Values]` on payload-free enums.
+[Enum values](.claude/skills/dx/references/standard-library/defaults.md#enumerating-cases) use `:derive [enum/Values]` on payload-free enums.
 `((enum/values Unit))` returns a fresh array in declaration order.
 The [measure command](app/measure.dx) uses these cases for parsing, help and completion while choosing its own spellings.
 
-[Defaulted choices](.claude/skills/dx/references/commands.md#typed-choices) use `(enum/alternatives fallback)` with `enum/Values` and `equal/Eq`.
+[Defaulted choices](.claude/skills/dx/references/commands/choices.md) use `(enum/alternatives fallback)` with `enum/Values` and `equal/Eq`.
 [Greet](app/greet.dx) supplies its fallback once and keeps the other cases in declaration order.
-[Array filtering](.claude/skills/dx/references/standard-library.md#array-traversal) evaluates the predicate once per slot and returns a fresh array.
+[Array filtering](.claude/skills/dx/references/standard-library/packed.md#array-traversal) evaluates the predicate once per slot and returns a fresh array.
 
 [Derived equality for payload-free enums](bench/README.md#derived-enum-operations) compares two case tags directly.
 The compiler retains the ordinary function call and evaluates both operands even for a single case.
@@ -3797,27 +3802,27 @@ Identical payloads can share segment storage.
 Each evaluation still creates a fresh mutable buffer.
 Command builds can fold constant signed and unsigned reads without retaining the segment.
 
-[Base64](.claude/skills/dx/references/standard-library.md#base64) supports canonical padded encoding and strict decoding in one call or incrementally.
+[Base64](.claude/skills/dx/references/standard-library/encoding.md) supports canonical padded encoding and strict decoding in one call or incrementally.
 The [command](app/base64.dx) encodes stdin without a newline.
 Use `-d` for all-or-nothing decoding or `-d --stream` to emit complete groups before the input ends.
 Base64 errors carry an absolute UTF-16 offset of type `i64/T`.
 Use `finish-encode` and `finish-decode` for the two stream directions.
 
-[Callback receiver patterns](.claude/skills/dx/references/types.md#function-patterns-in-trait-implementations) bind generic parameters inside `->`, `FnRef` and `cont/T` signatures.
-A signature can be the [receiver itself](.claude/skills/dx/references/types.md#implementing-a-trait-directly-on-a-function) or sit inside an array, struct or enum.
+[Callback receiver patterns](.claude/skills/dx/references/types/receiver-patterns.md#function-patterns-in-trait-implementations) bind generic parameters inside `->`, `FnRef` and `cont/T` signatures.
+A signature can be the [receiver itself](.claude/skills/dx/references/types/receiver-patterns.md#implementing-a-trait-directly-on-a-function) or sit inside an array, struct or enum.
 Inputs and results can supply associated types.
 Matching and overlap checks distinguish closures, native functions and continuations, count inputs and results separately and enforce repeated parameters.
 
-[Nullable receiver patterns](.claude/skills/dx/references/types.md#nullable-reference-patterns) bind parameters inside known reference constructors.
+[Nullable receiver patterns](.claude/skills/dx/references/types/receiver-patterns.md#nullable-reference-patterns) bind parameters inside known reference constructors.
 A nullable reference can be the receiver itself or part of a larger pattern.
 A nullable row and a non-null row can have separate implementations.
 This distinction survives alias expansion.
 
-[Monotonic timing](.claude/skills/dx/references/standard-library.md#durations-and-monotonic-time) separates pure signed durations from clock reads.
+[Monotonic timing](.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) separates pure signed durations from clock reads.
 `text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`.
 The [timing command](app/time.dx) measures a child process and checks an optional `--max` threshold after it exits.
-[Named and positional durations](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and repeated values without importing a clock.
-Scripts and native builds use an explicit [clock grant](.claude/skills/dx/references/commands.md#monotonic-clock).
+[Named and positional durations](.claude/skills/dx/references/commands/cli.md) support required, optional, defaulted and repeated values without importing a clock.
+Scripts and native builds use an explicit [clock grant](.claude/skills/dx/references/commands/grants.md#monotonic-clock).
 
 [CLI argument conversion](bench/README.md#cli-argument-conversion) is independent of argument position.
 Named and positional integers share bounds checking and conversion.
@@ -3825,23 +3830,23 @@ Each explicit occurrence is validated as it arrives.
 Typed storage is allocated on the first successful conversion, and defaults stay separate from explicit values.
 Commands without integer declarations can omit the signed integer parser.
 
-[Positional decimals](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and trailing values.
+[Positional decimals](.claude/skills/dx/references/commands/cli.md) support required, optional, defaulted and trailing values.
 Use `--` before negative positionals.
 Every value must be finite, including a default with an explicit override.
 
-[Repeated local calls](.claude/skills/dx/references/types.md#function-values) can infer a shared lambda signature from direct calls and `apply`.
+[Repeated local calls](.claude/skills/dx/references/types/forwarding.md) can infer a shared lambda signature from direct calls and `apply`.
 For example, `(let add (lambda [x] (+ x 1)) (+ (add 19) (add 21)))` evaluates to 42.
 Calls through plain immutable aliases contribute to the same signature.
 Rebinding a name hides only that name, including in a match arm.
 The checker validates each argument against the shared signature and keeps ordinary closure evaluation.
 
-[Repeated callback arguments](.claude/skills/dx/references/types.md#function-values) can infer lambda inputs from fixed and generic named functions.
+[Repeated callback arguments](.claude/skills/dx/references/types/receivers.md) can infer lambda inputs from fixed and generic named functions.
 Labeled arguments, explicit type arguments and immutable callback aliases work together.
 A lambda can also be called directly while computing an argument for a function that receives it.
 A concrete callback result guides the body even with annotated inputs or earlier direct calls.
 When the result stays open the checker uses the body.
 
-[Partial callback results](.claude/skills/dx/references/types.md#function-values) combine information from multiple uses of the same lambda.
+[Partial callback results](.claude/skills/dx/references/types/receivers.md) combine information from multiple uses of the same lambda.
 A receiver can fix the error type of `result/T` while the callback determines the success type.
 Receivers may also constrain complementary slots of a shared enum or record.
 Each call retains its own generic bindings.
@@ -3886,31 +3891,31 @@ Library suites also track the granted workspace, each manifest, the presence and
 For `--list` it returns test names and source ranges without generating Wasm.
 The runner filters after checking all test bodies and reports locations in Unicode scalar columns.
 
-[Producer metadata](.claude/skills/dx/references/wasm-reader.md#producer-metadata) is optional.
+[Producer metadata](.claude/skills/dx/references/wasm-reader/metadata.md#producer-metadata) is optional.
 `wasm/producers` reads ordered fields from all matching sections and `wasm/encode-producers` writes one complete custom section.
 Both preserve duplicate names and empty versions.
 
 `wasm/target-features` reads used and disallowed features in section order and `wasm/encode-target-features` emits a single section.
 These declarations preserve unfamiliar names and carry no authority to change the enabled Wasm proposals.
 
-[Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments.
+[Wasm debug names](.claude/skills/dx/references/wasm-reader/sections.md) now cover types, struct fields, control labels, element segments and data segments.
 The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
 
-[Segment recovery](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) preserves eligible data and passive element names across declarations, bulk operations, array construction and initialization and drops.
+[Segment recovery](.claude/skills/dx/references/wasm-reader/sections.md) preserves eligible data and passive element names across declarations, bulk operations, array construction and initialization and drops.
 Positional fallback labels retain the original segment indices.
 
-[Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types.
+[Struct field recovery](.claude/skills/dx/references/wasm-reader/aggregates.md) shares field labels across equivalent Wasm types.
 Debug names affect declarations and field accesses only after the reader determines structural identity.
 For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove ordinary membership by its parent chain.
 An exact target still requires dynamic identity.
 For a dynamic check using a structural layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
-Every named member of those groups must be a record or declared array with [checked immutable storage](.claude/skills/dx/references/types.md#records).
+Every named member of those groups must be a record or declared array with [checked immutable storage](.claude/skills/dx/references/types/subtyping.md).
 The reader preserves a trailing compact marker only when no retained code or declaration needs its callback type, including through an equivalent group.
 A record field may reference a standalone immutable packed array, retaining its width, nullability and exactness.
 Writable fields and mutable packed arrays remain excluded from the structural layout.
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
-A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a standalone packed or numeric array.
+A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader/groups.md#private-record-casts) when an immutable field references an earlier record or a standalone packed or numeric array.
 The earlier record can be a sibling in the same group, as in the tail field of a list link.
 Private records can also have writable i32, i64, f32 and f64 fields, including fields inherited from an open parent.
 A writable reference can hold a record from an earlier recursion group, such as the current phase of a Base64 decoder.
@@ -3927,7 +3932,7 @@ The reader checks every import and export even for single-export recovery.
 Only scalar functions and exported linear memory may cross this boundary.
 Fresh nominal records preserve the module's observable casts and traps without promising external linkage for those private types.
 
-[Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.
+[Records with recursive callbacks](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.
 The callback must refer to the last record in at least one parameter or result and may also refer to its ancestors.
 Other slots can carry numbers, vectors, supported abstract references, earlier records or arrays, standalone functions or continuations and the record itself.
 Resolve earlier aggregates before constructing the group and propagate visibility through the callback’s parameters and results.
@@ -3937,7 +3942,7 @@ The reader supports mutable and nullable callback fields, typed callback locals,
 A direct visitor parameter can be nullable and can use the callback type from an equivalent group.
 Exposing the visitor also exposes its record even when no other parameter mentions it.
 
-[Wasm record and array names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups.
+[Wasm record and array names](.claude/skills/dx/references/wasm-reader/aggregates.md) survive recovery for singleton groups.
 GC slot equality and recursive array checks use typed references independently of their source names.
 Booleans can now be map keys and participate in derived hashes.
 
@@ -3950,27 +3955,27 @@ The hash uses both halves of the integer, and `duration/T` keys retain nanosecon
 Both preserve ties and share the merge sort used by `array/sorted-by`, which still computes each key once.
 The [compiler](compiler/layout.dx) renders each recursive group member’s name once and sorts by UTF-16 length with code units breaking ties.
 
-[Binary search with a comparator](.claude/skills/dx/references/standard-library.md#arrays) accepts different item and key types.
+[Binary search with a comparator](.claude/skills/dx/references/standard-library/ordering.md) accepts different item and key types.
 `array/lower-bound-with`, `array/upper-bound-with` and `array/equal-range-with` share the logarithmic search used for natural and projected keys.
 A [bound generic method](tests/fixtures/bound-method.dx) can supply the same ordering to sorting and search.
 
 [File-based CLI checks](bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
 Diagnostics share one compiler build across four isolated projects.
 
-[Local name diagnostics](.claude/skills/dx/references/commands.md) suggest one unambiguous spelling in lexical scope.
+[Local name diagnostics](.claude/skills/dx/references/commands/check.md) suggest one unambiguous spelling in lexical scope.
 The compiler exposes the optional suggestion in the final field of `UnboundNameAt`.
 The original symbol and its source location stay intact.
 
-[Record field diagnostics](.claude/skills/dx/references/types.md#records) offer a unique one-edit suggestion in reads, writes, constructors, copies and patterns.
+[Record field diagnostics](.claude/skills/dx/references/types/records.md) offer a unique one-edit suggestion in reads, writes, constructors, copies and patterns.
 The final field of `UnknownFieldAt` carries the optional spelling.
 The checker considers only writable fields for `set` and excludes labels already supplied in braces.
 A write to an immutable field reports `ImmutableFieldAt` at the field label when source positions are available.
 
-[Enum diagnostics](.claude/skills/dx/references/types.md#enums-and-matching) suggest a visible case of the resolved enum for a unique one-edit match.
+[Enum diagnostics](.claude/skills/dx/references/types/enums.md) suggest a visible case of the resolved enum for a unique one-edit match.
 The optional suggestion is the final field of `UnknownCaseAt`.
 Parameter and record defaults consider only cases without payloads.
 
-[Local lambda inference](.claude/skills/dx/references/types.md#function-values) can use a direct call, `apply` or a callback parameter inside a larger expression or nested lambda.
+[Local lambda inference](.claude/skills/dx/references/types/inputs.md) can use a direct call, `apply` or a callback parameter inside a larger expression or nested lambda.
 A local function can supply a callback type through a known signature or a declared parameter, even when the function is bound later or written inline in `apply`.
 Plain aliases and captures share a signature.
 Local bindings hide outer declarations.
@@ -3989,41 +3994,41 @@ Each call infers its own type arguments.
 A second use can contribute result information, so the checker retains the full scan for those callbacks.
 At 128 independent callbacks the median warm check fell from 110.5 to 13.5 ms in a paired run.
 
-[Computed arguments](.claude/skills/dx/references/types.md#function-values) can supply a local lambda’s input type through integer and floating-point arithmetic, comparisons and scalar conversions.
+[Computed arguments](.claude/skills/dx/references/types/inputs.md) can supply a local lambda’s input type through integer and floating-point arithmetic, comparisons and scalar conversions.
 Namespace resolution follows ordinary calls.
 Operand validation and evaluation stay in source order.
 
-[Direct local calls](.claude/skills/dx/references/types.md#function-values) and `apply` share argument inference with generic callback receivers.
+[Direct local calls](.claude/skills/dx/references/types/inputs.md) and `apply` share argument inference with generic callback receivers.
 Conditional branches, match arms and sequence tails can supply input types.
 The [nested argument benchmark](bench/README.md#direct-local-calls-with-nested-arguments) exercises 1,024 initializers on the default stack.
 
-[Callback argument diagnostics](.claude/skills/dx/references/types.md#function-values) preserve the location of a branch mismatch when one arm is a computed expression.
+[Callback argument diagnostics](.claude/skills/dx/references/types/inputs.md) preserve the location of a branch mismatch when one arm is a computed expression.
 The checker follows early exits through strict operands and eager `select` candidates.
 A conditional arm that does return a value can still supply the input type.
 
-[Opaque host references](.claude/skills/dx/references/wasm-interop.md#opaque-host-references) preserve object identity across function imports, exports, globals and arrays.
+[Opaque host references](.claude/skills/dx/references/wasm-interop/references.md#opaque-host-references) preserve object identity across function imports, exports, globals and arrays.
 Use `extern/T` for a non-null value and `(Nullable extern/T)` when the host can supply null.
 Access to host operations requires explicit imports.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable and non-null external references in function signatures, locals, globals, struct fields and array elements.
 The original and recovered modules can exchange handles through imports and exports.
 
-[External reference tables](.claude/skills/dx/references/wasm-interop.md#external-reference-tables) share opaque handles with hosts.
+[External reference tables](.claude/skills/dx/references/wasm-interop/reference-tables.md#external-reference-tables) share opaque handles with hosts.
 Local and imported tables of either index width support reads, writes, growth, bulk transfers and element segments.
 A local non-null table needs an initial handle from an immutable imported global.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/tables.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports.
 It rejects indirect calls on external tables.
 
-[Active segment offsets](.claude/skills/dx/references/wasm-reader.md#active-segment-offsets) can use immutable local or imported globals and constant addition, subtraction and multiplication.
+[Active segment offsets](.claude/skills/dx/references/wasm-reader/tables.md#active-segment-offsets) can use immutable local or imported globals and constant addition, subtraction and multiplication.
 Wasm recovery preserves instance-specific placement, segment order and bounds traps for tables, Wasm32 memory and Memory64.
 
-[Function globals](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) retain their declared signature or erased `funcref` type, nullability and mutability during Wasm recovery.
+[Function globals](.claude/skills/dx/references/wasm-reader/elements.md) retain their declared signature or erased `funcref` type, nullability and mutability during Wasm recovery.
 Export aliases share a cell.
-Active and passive [function table segments](.claude/skills/dx/references/wasm-interop.md#function-tables-and-element-segments) can read immutable local or imported function globals with `(global/get seed)`.
+Active and passive [function table segments](.claude/skills/dx/references/wasm-interop/function-tables.md) can read immutable local or imported function globals with `(global/get seed)`.
 An unannotated passive segment containing such a read defaults to `funcref`.
 
-[Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions.
+[Local projections](.claude/skills/dx/references/types/lambdas.md) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions.
 The receiving parameter must declare a function type, possibly through a type alias.
 Plain aliases preserve the projection or receiver they name at binding time.
 For a projection with one direct call, `dx type` shows the concrete function type at its binding.
@@ -4031,45 +4036,45 @@ Multiple direct calls preserve the generic binding type such as `(-> T0 T1 T1)` 
 A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures.
 A lambda that escapes as a value still receives a single contextual signature.
 
-[Local field getters](.claude/skills/dx/references/types.md#function-values) such as `(lambda [(item (Box _))] (get item value))` can specialize at repeated direct calls, `apply` sites and callback arguments.
+[Local field getters](.claude/skills/dx/references/types/composition.md) such as `(lambda [(item (Box _))] (get item value))` can specialize at repeated direct calls, `apply` sites and callback arguments.
 The receiver annotation selects the record or an alias.
 Only type holes vary across calls.
 The getter checks field visibility and reads the current value on each invocation.
 
-[Local field setters](.claude/skills/dx/references/types.md#function-values) such as `(lambda [(item (Cell _)) x] (set item value x))` infer the value type from the mutable field and return `unit/T`.
+[Local field setters](.claude/skills/dx/references/types/composition.md) such as `(lambda [(item (Cell _)) x] (set item value x))` infer the value type from the mutable field and return `unit/T`.
 The value can precede the receiver.
 Direct calls, `apply` and typed callback arguments specialize independently and preserve caller evaluation order.
 
-[Local array operations](.claude/skills/dx/references/types.md#function-values) can specialize `array/length`, `array/get`, `array/set` and `array/fill` at multiple element types.
+[Local array operations](.claude/skills/dx/references/types/composition.md) can specialize `array/length`, `array/get`, `array/set` and `array/fill` at multiple element types.
 Only `array/length` needs a partial array annotation to distinguish it from abstract reference length.
 Indices and counts may be fixed `i32/T` literals or parameters.
 Calls and callbacks follow the lambda’s parameter order and preserve Wasm bounds traps.
 
-[Local array constructors](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (array/literal _ x))` and `(lambda [n x] (array/repeat x n))` can build arrays of several element types in one scope.
+[Local array constructors](.claude/skills/dx/references/types/composition.md) such as `(lambda [x] (array/literal _ x))` and `(lambda [n x] (array/repeat x n))` can build arrays of several element types in one scope.
 A literal may reorder and repeat inputs.
 Each call creates a fresh array.
 Repeating a reference shares the seed object across all slots.
 Repeated calls through a chain of local forwarding lambdas also specialize the original helper.
 
-[Local array copies](.claude/skills/dx/references/types.md#function-values) infer source and destination elements independently.
+[Local array copies](.claude/skills/dx/references/types/composition.md) infer source and destination elements independently.
 A reference may widen during the copy while both arrays retain their original types.
 The same array parameter can supply both operands for an overlapping copy.
 Direct calls, forwarding lambdas and callbacks check the element types even in unused generic bodies.
 
-[Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments.
+[Local constructor references](.claude/skills/dx/references/types/constructors.md) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments.
 A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use.
 An expected result can supply missing type arguments for a case with no payload.
 Direct calls avoid closure allocation.
 Callback identity is shared across aliases of one binding at the same concrete signature.
 
-[Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments.
+[Local enum constructor lambdas](.claude/skills/dx/references/types/constructor-inference.md) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments.
 Each input must occur at least once as a payload.
 Repeated positions share the same type and value.
 Each call can use its expected result to supply type arguments absent from the payloads, such as the error type of `Ok`.
 For example, `(lambda [x] (variant (result/T _ text/T) Ok x))` fixes the error type and infers the success type.
 Reordering inputs preserves caller evaluation order.
 
-[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors.
+[Local record constructor lambdas](.claude/skills/dx/references/types/constructor-inference.md) specialize like enum constructors.
 An expected record type can supply arguments absent from the fields, including the type of an omitted optional field.
 In `(new (Box _) x)`, each call can supply a different type for `x`.
 Written types, including enclosing generic parameters, stay fixed.
@@ -4079,19 +4084,19 @@ Positional construction, named fields and shorthand all preserve caller evaluati
 Each call creates a fresh record.
 In `(lambda [x] (new Twice x x))`, the caller evaluates the argument once and the constructor stores the same value in both fields.
 
-[Constructor lambdas](.claude/skills/dx/references/types.md#function-values) can infer type parameters through nested arrays, nominal applications, callback signatures and aliases.
+[Constructor lambdas](.claude/skills/dx/references/types/constructor-inference.md) can infer type parameters through nested arrays, nominal applications, callback signatures and aliases.
 A discarded alias argument or an associated type projection alone provides no evidence.
 Each call must resolve its own type arguments.
 A zero-argument constructor can take all of them from the expected result.
 A generic alias can also name the constructor itself.
 Its fixed and reordered arguments constrain every use, and the underlying record or enum retains its identity and visibility.
 
-[Local callback invocation](.claude/skills/dx/references/types.md#function-values) infers `(-> (-> T0 T1) T0 T1)` for `(lambda [f x] (apply f x))`.
+[Local callback invocation](.claude/skills/dx/references/types/lambdas.md) infers `(-> (-> T0 T1) T0 T1)` for `(lambda [f x] (apply f x))`.
 A callback may have zero or more arguments.
 Reordering or repeating inputs preserves caller evaluation order.
 A forwarding helper can move the callback slot and still accept a local projection at several types.
 
-[Callback composition](.claude/skills/dx/references/types.md#function-values) shares the type of each intermediate value across nested calls.
+[Callback composition](.claude/skills/dx/references/types/lambdas.md) shares the type of each intermediate value across nested calls.
 A local helper such as `(lambda [x f g] (g (f x)))` can specialize at several types.
 Each callback parameter has one signature per specialization.
 For multiple direct calls, `dx type` shows the shared type variables in the composition and concrete types at each call.
@@ -4099,11 +4104,11 @@ An incompatible callback or seed is diagnosed at the conflicting argument.
 Repeated calls execute independently.
 For example, `(lambda [f x] (f (f x)))` requires the input and result types of `f` to agree, while `(lambda [join f x y] (join (f x) (f y)))` only requires the types of `x` and `y` to agree.
 
-[Returned closures](.claude/skills/dx/references/types.md#function-values) can capture callbacks and delay their invocation.
+[Returned closures](.claude/skills/dx/references/types/composition.md) can capture callbacks and delay their invocation.
 The local helper `(lambda [g f] (lambda [x] (g (f x))))` infers independent input, intermediate and result types.
 Calls at the same signature share code and retain separate captures.
 
-[Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged at least once to a generic function, in any order.
+[Local forwarding lambdas](.claude/skills/dx/references/types/forwarding.md) can specialize independently when they pass each parameter unchanged at least once to a generic function, in any order.
 Repeated arguments share a value.
 The input type must satisfy every destination, including trait bounds on distinct type parameters.
 A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`.
@@ -4126,24 +4131,24 @@ The [directory tests](tests/commands/directory.sh) change the grant between runs
 
 Keep the 50 ms goal open and preserve compiler and source invalidation.
 
-[Packed integer tables](.claude/skills/dx/references/wasm-interop.md#packed-integer-tables) support `i31/T` and `(Nullable i31/T)` entries.
-The compiler and [Wasm reader](.claude/skills/dx/references/wasm-reader.md#packed-integer-tables) preserve limits, imports, packed initializers, active and passive segments, mutations and growth.
+[Packed integer tables](.claude/skills/dx/references/wasm-interop/reference-tables.md#packed-integer-tables) support `i31/T` and `(Nullable i31/T)` entries.
+The compiler and [Wasm reader](.claude/skills/dx/references/wasm-reader/tables.md#packed-integer-tables) preserve limits, imports, packed initializers, active and passive segments, mutations and growth.
 Null and packed zero remain distinct.
 
-[Equality reference tables](.claude/skills/dx/references/wasm-interop.md#equality-reference-tables) hold packed integers, structs and arrays.
-The compiler and [reader](.claude/skills/dx/references/wasm-reader.md#equality-reference-tables) support nullable and non-null `eq/T`, `structref` and `arrayref` slots.
+[Equality reference tables](.claude/skills/dx/references/wasm-interop/reference-tables.md#equality-reference-tables) hold packed integers, structs and arrays.
+The compiler and [reader](.claude/skills/dx/references/wasm-reader/tables.md#equality-reference-tables) support nullable and non-null `eq/T`, `structref` and `arrayref` slots.
 Bulk copies can widen entries while preserving object identity.
 Imports require the same element type and nullability.
 
-[Exception reference tables](.claude/skills/dx/references/wasm-interop.md#exception-reference-tables) let one module save a caught exception and another rethrow it with the original tag and payload.
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#exception-reference-tables) preserves table nullability, imports and segments.
+[Exception reference tables](.claude/skills/dx/references/wasm-interop/reference-tables.md) let one module save a caught exception and another rethrow it with the original tag and payload.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/tables.md#exception-reference-tables) preserves table nullability, imports and segments.
 Rethrowing a null entry traps.
 
-[Shell completion](.claude/skills/dx/references/commands.md#shell-completion) works in Bash, Zsh and Fish.
+[Shell completion](.claude/skills/dx/references/commands/completion.md) works in Bash, Zsh and Fish.
 The adapters pass arguments through the cursor to the same dX parser.
 The command exits after writing candidates and skips the handler.
 
-[Go to definition](.claude/skills/dx/references/commands.md#querying-types) follows function references across namespaces and imports.
+[Go to definition](.claude/skills/dx/references/commands/types.md) follows function references across namespaces and imports.
 Local uses resolve to their lexical bindings, including captured parameters, sequential bindings, pattern variables and inlined function aliases.
 Field labels and enum cases lead to declarations on the resolved type, including generic instances and imported aliases.
 Named type annotations lead to the written declaration, preserving aliases as separate steps and respecting type parameter shadowing.
@@ -4152,7 +4157,7 @@ Named type annotations lead to the written declaration, preserving aliases as se
 Trait references lead to the named trait.
 Method and associated type labels lead to their declaring trait’s member, even through inheritance.
 Implementation and default function references lead to the function body.
-See the [four targets in one implementation](.claude/skills/dx/references/commands.md#querying-types).
+See the [four targets in one implementation](.claude/skills/dx/references/commands/types.md).
 
 The standalone compiler supports position queries for functions, ordinary locals, record fields and enum cases.
 It preserves definition links for generic aliases and callbacks that disappear during specialization.
@@ -4176,14 +4181,14 @@ A surrounding read still checks the element type and index.
 A literal with an inferred element requires an array context or enough evidence from its elements.
 
 The standalone compiler supports `cont/T`, `cont/new`, `cont/bind` and direct `cont/resume`.
-Use `cont/type` or `cont/type/private` for a [named continuation](.claude/skills/dx/references/types.md#named-continuations) with a declared layout.
+Use `cont/type` or `cont/type/private` for a [named continuation](.claude/skills/dx/references/types/native.md#named-continuations) with a declared layout.
 The expected type can select that declaration for construction, binding or a suspension handler.
 A continuation can name an open parent with `:wasm/parent` if its callback matches or extends the parent callback.
 Use `as` to widen an existing continuation explicitly.
 A fresh generic callback can learn from the supplied arguments and the expected remaining signature.
 Bindings consume their input even when they bind no arguments.
 A destination signature may narrow the remaining parameter types and widen the native result types without changing either count.
-The [runtime requirements](.claude/skills/dx/references/commands.md#running-commands) depend on the host and the Wasm features used by the callback.
+The [runtime requirements](.claude/skills/dx/references/commands/targets.md) depend on the host and the Wasm features used by the callback.
 
 Suspension tags can carry a payload and return zero, one or several values.
 The standalone compiler supports `cont/suspend`, ordered `:on` handlers, `cont/resume-throw`, `cont/resume-throw-ref` and `cont/switch`.
@@ -4428,21 +4433,21 @@ The [file summary command](app/file-summary.dx) walks a granted directory and re
 It uses `path/extension` for the final suffix and `map/entries` for a snapshot in ascending key order.
 The pure traversal accepts a supplied reader so the same code can be tested without filesystem access.
 
-[Path patterns](.claude/skills/dx/references/standard-library.md#path-patterns) compile once with `glob/try-compile`.
+[Path patterns](.claude/skills/dx/references/standard-library/paths.md#path-patterns) compile once with `glob/try-compile`.
 The pure `glob/matches` function uses one row of prefix matches at each level to avoid recursive wildcard backtracking.
 The [file finder](tools/find-files.dx) accepts `--glob` alongside suffix filters and applies `--first` after both.
 
-[Semantic versions](.claude/skills/dx/references/standard-library.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
+[Semantic versions](.claude/skills/dx/references/standard-library/identity.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
 `semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
 The [latest command](app/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
 
 The [replace command](app/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
 It rejects a final symlink, skips unchanged files and requires both `--write` and a writable grant to change a file.
 `cli/replace-file` creates a sibling exclusively, closes it after writing and renames it over the destination.
-The [file access guide](.claude/skills/dx/references/commands.md#arguments-streams-and-file-access) describes cleanup errors, new permissions and the limits under concurrent access or a crash.
+The [file access guide](.claude/skills/dx/references/commands/streams.md) describes cleanup errors, new permissions and the limits under concurrent access or a crash.
 Run `tests/run-wasm.sh scoped-file` for injected I/O failures and `tests/commands.sh --native files` for directory grants.
 
-The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/references/language.md#host-access-bounds) on public and private named functions.
+The self-hosted compiler accepts [host-access bounds](.claude/skills/dx/references/language/host-access.md) on public and private named functions.
 `:effects []` requires host independence across helpers and recursive groups before tree shaking.
 A nonempty bound such as `:effects [read clock/read-nanoseconds]` permits calls to the listed `import/fn` or `import/values` declarations.
 Entries resolve in the declaring namespace and must be unique by declaration identity.
@@ -4704,7 +4709,7 @@ Use the same targets when resolving the unwrapped success in local bindings and 
 Charge the success callback to construction if invoked there and include its row in each case that returns it.
 Evaluating the operand and invoking an error mapper still count toward construction.
 
-For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](.claude/skills/dx/references/language.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
+For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
 Check every type argument, case payload and field in the factory’s namespace, including cases that the factory never constructs.
 For a generic factory, apply the rule after substituting the call’s type arguments into the opposite payload.
 Keep the declaration conservative when that payload is still unknown.
@@ -4737,7 +4742,7 @@ The ordinary effect walk still checks setup expressions and the match bodies.
 Fallbacks remain conservative when a nested summary would depend on another lambda’s symbolic inputs.
 The error expression still contributes its own effects during construction.
 Explicit callback bounds still determine the obligations for both present and absent paths.
-A returned lambda over [supported built-in values](.claude/skills/dx/references/language.md#values-in-callback-rows) can combine calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on those values and primitive operations.
+A returned lambda over [supported built-in values](.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows) can combine calls to named functions and captured callbacks using `do`, `if`, `let`, `let/*`, matches on those values and primitive operations.
 Calls in initializers, match subjects and guards contribute to invocation.
 A match on a captured enum can defer each arm’s calls when the subject is a local outside the lambda parameters and the arms select by tag alone.
 The effect pass preserves pattern binding identities and leaves setup outside the lambda in the construction row.
@@ -4772,10 +4777,10 @@ The bound does not change the Wasm signature, enforce termination or restrict lo
 
 ### Loopback TCP
 
-The Linux x86-64 embedded host supports [separate loopback grants](.claude/skills/dx/references/commands.md#loopback-tcp) for connecting and listening.
+The Linux x86-64 embedded host supports [separate loopback grants](.claude/skills/dx/references/commands/processes.md) for connecting and listening.
 The [TCP adapter](std/tcp.dx) transfers chunks of up to 64 KiB without exposing socket handles.
 The EOF-delimited client and server limit each message to 64 KiB.
-The [chunked input API](.claude/skills/dx/references/standard-library.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
+The [chunked input API](.claude/skills/dx/references/standard-library/tcp.md#reading-a-request-in-chunks) permits up to 1 MiB plus 16 KiB per direction.
 Its handler can reply before EOF and the host closes the connection after the last reply chunk.
 The [server](app/serve.dx) accepts a bounded number of requests in sequence and reuses the [shared JSON-RPC handler](app/shared/rpc.dx).
 Each accept has a timeout and the accepted peer has a separate exchange deadline.
@@ -4785,12 +4790,12 @@ Run `tests/commands.sh --native tcp listener` to exercise both dX commands, deni
 
 ### HTTP message framing
 
-The [incremental HTTP reader](.claude/skills/dx/references/standard-library.md#http-requests) consumes a bounded HTTP/1.1 request without host access.
+The [incremental HTTP reader](.claude/skills/dx/references/standard-library/http.md#http-requests) consumes a bounded HTTP/1.1 request without host access.
 It preserves field order and reports the first unconsumed offset in the final chunk.
 It accepts one decimal content length or no body and rejects repeated lengths and transfer coding.
 The request head allows up to 128 fields and 16 KiB in total.
 The server rejects Expect with a final 417 response before waiting for a request body.
-The [response writer](.claude/skills/dx/references/standard-library.md#http-responses) encodes one final reply with a calculated length and connection close.
+The [response writer](.claude/skills/dx/references/standard-library/http.md#http-responses) encodes one final reply with a calculated length and connection close.
 It checks the supplied fields, suppresses payloads for HEAD and rejects content for 204, 205 and 304.
 Run `./dx test tests/http.test.dx` for split points, framing and limits.
 Run `tests/commands.sh http` to check the [inspector and binary echo command](app/http.dx) with an open input pipe.
@@ -4799,21 +4804,21 @@ Run `tests/commands.sh --native listener` to exercise a 1 MiB HTTP request and r
 
 ### URL, UUID and hexadecimal codecs
 
-[URL components and query fields](.claude/skills/dx/references/standard-library.md#url-components-and-query-fields) use strict UTF-8 decoding and preserve source offsets on failure.
+[URL components and query fields](.claude/skills/dx/references/standard-library/http.md) use strict UTF-8 decoding and preserve source offsets on failure.
 The [query command](app/query.dx) and the HTTP server’s `/query` endpoint share form normalization.
 The [UUID command](app/uuid.dx) formats UUIDs in canonical or compact form.
-[Hexadecimal encoding](.claude/skills/dx/references/standard-library.md#hexadecimal-bytes) also supplies the compiler’s SHA-256 formatting.
+[Hexadecimal encoding](.claude/skills/dx/references/standard-library/bytes.md#hexadecimal-bytes) also supplies the compiler’s SHA-256 formatting.
 Run `tests/commands.sh codec` for command examples and `tests/commands.sh --native listener` for the endpoint.
 
 ### Embedded text extension
 
 The [text extension](app/extension.dx) applies a host-independent edit to a UTF-8 document.
-The [example host](app/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension).
+The [example host](app/extension-host.c) checks the import-free interface before instantiation and enforces the [buffer and execution limits](.claude/skills/dx/references/wasm-interop/components.md#embedded-text-extension).
 Run `tests/commands.sh --native extension` to exercise the host with dX and independently assembled Wasm modules.
 
 ### Checksums and compression
 
-The [binary library guide](.claude/skills/dx/references/standard-library.md#checksums-and-compressed-data) covers incremental IEEE CRC-32 and Adler-32, bounded raw DEFLATE and the gzip and zlib wrappers.
+The [binary library guide](.claude/skills/dx/references/standard-library/bytes.md#checksums-and-compressed-data) covers incremental IEEE CRC-32 and Adler-32, bounded raw DEFLATE and the gzip and zlib wrappers.
 The raw DEFLATE reader supports stored, fixed and dynamic blocks.
 The writer searches up to eight candidates per position in a 32 KiB window and emits a fixed Huffman block when it beats stored blocks.
 It splits stored blocks at 65,535 bytes.
@@ -4822,32 +4827,32 @@ Gzip validates optional header checksums, member lengths and CRC-32 across conca
 Zlib checks the advertised window and Adler-32 and reports unsupported preset dictionaries.
 Run `tests/commands.sh compression` to compare generated streams, check limits and verify that invalid input produces no partial output.
 
-[ZIP archives](.claude/skills/dx/references/standard-library.md#zip-archives) use named byte arrays and a separate limit for the number of entries.
+[ZIP archives](.claude/skills/dx/references/standard-library/bytes.md#zip-archives) use named byte arrays and a separate limit for the number of entries.
 The reader checks local records, central directory entries and optional trailing descriptors before decompressing any file.
 The deterministic writer stores each file directly or uses a smaller raw DEFLATE representation.
 Run `./dx test tests/zip-read.test.dx tests/zip-write.test.dx` to check both directions and their byte limits.
 
 ### Dates, instants and time zones
 
-The [calendar guide](.claude/skills/dx/references/standard-library.md#dates-and-instants) describes Gregorian dates, timestamps with nanosecond precision and offset lookup from TZif files.
+The [calendar guide](.claude/skills/dx/references/standard-library/time.md) describes Gregorian dates, timestamps with nanosecond precision and offset lookup from TZif files.
 Calendar days and instants are distinct types.
 The [log filter](app/log-filter.dx) compares instants across offsets and the [zone command](app/zone.dx) renders them with supplied zone rules.
 Local date-times carry no offset.
-[Zoned values](.claude/skills/dx/references/standard-library.md#local-and-zoned-date-times) keep the named zone and instant together and distinguish calendar days from elapsed durations.
+[Zoned values](.claude/skills/dx/references/standard-library/time.md#local-and-zoned-date-times) keep the named zone and instant together and distinguish calendar days from elapsed durations.
 A skipped or repeated time requires an explicit choice of earlier or later for successful conversion.
 Zone data stays separate from code and the caller chooses the database release.
-Run `tests/commands.sh calendar` for offline checks and [refresh the dataset](.claude/skills/dx/references/standard-library.md#refreshing-time-zone-data) independently.
+Run `tests/commands.sh calendar` for offline checks and [refresh the dataset](.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) independently.
 
 ### Persistent ordered collections
 
-The [ordered index and bag](.claude/skills/dx/references/standard-library.md#persistent-ordered-collections) share unchanged subtrees and cache occurrence counts.
+The [ordered index and bag](.claude/skills/dx/references/standard-library/ordered.md) share unchanged subtrees and cache occurrence counts.
 The [median command](app/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
 Run `tests/commands.sh median` for independent comparisons and `./dx test tests/rb-tree.test.dx tests/bag.test.dx` for model and snapshot checks.
 
 ### Sparse spans and sorted streams
 
-[Sparse ranges](.claude/skills/dx/references/standard-library.md#sparse-ranges) support membership and immutable set operations over half-open intervals.
-[Sorted comparison](.claude/skills/dx/references/standard-library.md#sorted-stream-comparison) pairs matching keys lazily and preserves duplicates.
+[Sparse ranges](.claude/skills/dx/references/standard-library/ordered.md#sparse-ranges) support membership and immutable set operations over half-open intervals.
+[Sorted comparison](.claude/skills/dx/references/standard-library/ordered.md#sorted-stream-comparison) pairs matching keys lazily and preserves duplicates.
 Run `./dx test --cases 1000 tests/diff.test.dx tests/range-set.test.dx` to check both against independent models.
 
 ### Callback verification
@@ -4900,26 +4905,26 @@ Run `node verify/effect.mjs --mutate` to catch a missing report entry and replay
 
 ### Typed parser combinators
 
-[Text grammars](.claude/skills/dx/references/standard-library.md#typed-parser-combinators) preserve distinct field types through nested pairs and destructuring.
+[Text grammars](.claude/skills/dx/references/standard-library/parsing.md#typed-parser-combinators) preserve distinct field types through nested pairs and destructuring.
 Use `parser/and-then` to select a parser from an earlier value, `parser/natural` for bounded decimal lengths, `parser/take` for scalar counts and `parser/repeat` for item counts.
 The [tagged tree query](tools/sexp-query.dx) combines a recursive grammar with the JSON string scanner.
 Run `./dx test tests/parser.test.dx tests/sexp.test.dx` for scanner comparisons, failure offsets and recursion limits.
 
 ### Property shrinking
 
-[Bounded shrinking](.claude/skills/dx/references/standard-library.md#shrinking-failing-inputs) reuses the test runner’s seed and equality diagnostics.
+[Bounded shrinking](.claude/skills/dx/references/standard-library/generation.md#shrinking-failing-inputs) reuses the test runner’s seed and equality diagnostics.
 Run `./dx test tests/shrink.test.dx` for search limits, replay and integer boundaries.
 The [runner checks](tests/dx-test.mjs) replay a byte round trip that reduces to a single out-of-range integer.
 
 ### Composable ordering
 
-Use `order/by`, `order/by-with`, `order/reverse` and `order/then` for [custom ordering](.claude/skills/dx/references/standard-library.md#arrays).
+Use `order/by`, `order/by-with`, `order/reverse` and `order/then` for [custom ordering](.claude/skills/dx/references/standard-library/ordering.md).
 The compiler orders recursive heap members by UTF-16 name length and then by code units.
 Run `./dx test tests/order.test.dx` to exercise the same comparator across sorting, searching and lazy alignment.
 
 ### Sorted array snapshots
 
-[Sorted arrays](.claude/skills/dx/references/standard-library.md#sorted-array-snapshots) cache projected keys for repeated probes.
+[Sorted arrays](.claude/skills/dx/references/standard-library/ordered.md#sorted-array-snapshots) cache projected keys for repeated probes.
 Insertion preserves equal-key order and merging rejects a change in key.
 `sorted-array/maybe-at` reads an item by its zero-based position and returns `None` outside the snapshot.
 It uses the stored order without calling the projection or comparator.
@@ -4927,26 +4932,26 @@ Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update 
 
 ### Typed validation
 
-[Validation rules](.claude/skills/dx/references/standard-library.md#typed-validation) support predicate checks and typed results with field and index paths.
+[Validation rules](.claude/skills/dx/references/standard-library/validation.md) support predicate checks and typed results with field and index paths.
 Independent checks share a limit on retained issues with alternatives.
 A later successful alternative discards its own earlier failures and restores the budget.
 Run `./dx test tests/validation.test.dx` for the pure API and `tests/commands.sh codec` for [configuration checks](app/check-config.dx).
 
 ### Reproducible array sampling
 
-[Array sampling](.claude/skills/dx/references/standard-library.md#sampling-and-shuffling) and shuffling share a deterministic stream and return the state after the last required draw.
+[Array sampling](.claude/skills/dx/references/standard-library/generation.md#sampling-and-shuffling) and shuffling share a deterministic stream and return the state after the last required draw.
 Run `tests/run-wasm.sh random` to compare sample prefixes and subsequent words against an independent model.
 Run `./dx test tests/random.test.dx tests/gen.test.dx` for input preservation, replay and generator composition.
 
 ### Lazy selections and stream composition
 
-[Combinations and permutations](.claude/skills/dx/references/standard-library.md#combinations-and-permutations) operate on array snapshots and emit independent rows in position order.
+[Combinations and permutations](.claude/skills/dx/references/standard-library/folds.md#combinations-and-permutations) operate on array snapshots and emit independent rows in position order.
 `iter/zip-all` and `iter/interleave` consume complete rounds from any number of same-typed streams.
 Run `./dx test tests/selection.test.dx` for cursor boundaries and `tests/run-wasm.sh iterators` for exhaustive small-domain comparisons.
 
 ### Stored text prefixes
 
-The [compressed radix trie](.claude/skills/dx/references/standard-library.md#stored-text-prefixes) supports exact membership and shortest, longest or all stored prefixes at a UTF-16 offset.
+The [compressed radix trie](.claude/skills/dx/references/standard-library/source.md) supports exact membership and shortest, longest or all stored prefixes at a UTF-16 offset.
 Run `./dx test --cases 1000 tests/radix-trie.test.dx` for model comparisons and `tests/run-wasm.sh text` for host-supplied surrogate boundaries.
 Use `node bench/prefix.mjs` to compare repeated lookups with a linear scan before changing an existing caller.
 
@@ -5058,14 +5063,14 @@ The [pairedStorage model](verify/README.md#host-access-through-callbacks) exerci
 The [optionalResultStorage model](verify/README.md#host-access-through-callbacks) repeats these writes through two standard options and checks the selected payload at runtime.
 The [compiler tests](compiler/program.test.dx) cover forwarding across imports, discarded writes, alias widening and immediate effects of inline error mappers.
 
-[Batch formatting](.claude/skills/dx/references/commands.md#formatting-and-checking) handles mixed source and Markdown inputs in argument order.
+[Batch formatting](.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
 The [editing checks](tests/select.mjs) cover failed batches and the [packaged launcher](tests/launcher.mjs) accepts paths containing spaces.
 
-[Delimiter repair](.claude/skills/dx/references/commands.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
+[Delimiter repair](.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
 The reader checks both the original and the proposed source.
 The [launcher regression](tests/local-compiler.mjs) repairs the compiler entry itself using the installed seed.
 
-[Source formatting](.claude/skills/dx/references/commands.md#formatting-and-checking) now uses dX for source files and documentation fragments.
+[Source formatting](.claude/skills/dx/references/commands/check.md) now uses dX for source files and documentation fragments.
 The [formatter tests](tests/formatter.test.dx) check original offsets, shebangs, mixed line endings, nested bindings, modifier ordering and idempotence.
 
 The [storageSetup model](verify/README.md#host-access-through-callbacks) compares inferred imports with host traces for immediate setup and delayed invocation.
@@ -5083,14 +5088,14 @@ It compares imported closure and native reference factories across explicit retu
 The [resultBounds model](verify/README.md#host-access-through-callbacks) checks fixed callback permissions on either case of a standard result parameter.
 It compares direct and aliased declarations, ignored arguments and setup calls against host traces.
 
-[Fixed callback contracts](.claude/skills/dx/references/language.md#host-access-bounds) now check every present payload beneath nested options.
+[Fixed callback contracts](.claude/skills/dx/references/language/callback-bounds.md) now check every present payload beneath nested options.
 The [nestedBounds model](verify/README.md#host-access-through-callbacks) compares imported helpers with inline and aliased contracts.
 The [program tests](compiler/program.test.dx) check discarded constructors, record updates, mutable assignments and returns.
 
-[Callback rows](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option) retain the original parameter slot across nested options.
+[Callback rows](.claude/skills/dx/references/language/forwarding.md#passing-a-callback-through-an-option) retain the original parameter slot across nested options.
 [Generated checks](verify/README.md#host-access-through-callbacks) compare inferred and written rows on imported helpers, including concrete host calls and setup effects.
 
-[Evaluation previews](.claude/skills/dx/references/commands.md#evaluating-expressions) now read packed arrays through unsigned WasmGC accessors.
+[Evaluation previews](.claude/skills/dx/references/commands/evaluate.md) now read packed arrays through unsigned WasmGC accessors.
 The [launcher checks](tests/launcher.mjs) cover empty results, truncation at the depth boundary and a fresh budget for the next request.
 The [pipeline checks](compiler/pipeline.test.dx) verify the packed type and accessor depth.
 
@@ -5135,7 +5140,7 @@ For a nonempty input the first offset is zero and the last is the input length i
 Use `grapheme/clusters` for the text between successive offsets and its original range.
 Each unpaired surrogate occupies a separate cluster.
 
-[Structural queries](.claude/skills/dx/references/commands.md#structural-editing) accept `any` at one step, including the scope of an enclosing query.
+[Structural queries](.claude/skills/dx/references/commands/select.md) accept `any` at one step, including the scope of an enclosing query.
 Use `./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx` to inspect related declarations together.
 A patch edits each matched span once and semantic queries accept alternatives that all return atoms.
 The [selector tests](tests/selector.test.dx) compare generated choices with independent queries and exercise deeply nested alternatives.
@@ -5156,28 +5161,28 @@ Both named and inline transforms in `iter/map` can build a stream under `:effect
 The [lazyPulls model](verify/README.md#host-access-through-callbacks) checks 80 programs with independent cursors, repeated pulls and exhaustion.
 Recursive field calls that keep creating fresh captures can yield an unresolved call.
 
-[Inline mappers](.claude/skills/dx/references/language.md#mapping-a-known-case) retain their effects through generic helpers and recursive forwarding.
+[Inline mappers](.claude/skills/dx/references/language/forwarding.md) retain their effects through generic helpers and recursive forwarding.
 The verifier compares skipped and active cases with repeated calls, reordered arguments and captured locals.
 
-[Known cases](.claude/skills/dx/references/language.md#mapping-a-known-case) refine callback effects through ordinary enum matches.
+[Known cases](.claude/skills/dx/references/language/forwarding.md) refine callback effects through ordinary enum matches.
 The [caseMappers model](verify/README.md#host-access-through-callbacks) compares 216 programs against the standard library.
 
-[Deferred matches](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) distinguish a captured value from a same-named argument through local copies.
+[Deferred matches](.claude/skills/dx/references/language/forwarding.md#forwarding-a-captured-callback) distinguish a captured value from a same-named argument through local copies.
 The [effect verifier](verify/README.md#host-access-through-callbacks) checks both paths and accepts repeated `--model` selections.
 
 [Emitter tests](compiler/pipeline.test.dx) compare callback aliases with direct calls and verify that nested captures share storage.
 A standalone `(fn forward [(f (-> i32/T))] i32/T (let run f (run)))` now matches the direct version at 65 bytes, down from 76.
 
-[Deferred callbacks](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) retain their inferred result case through local copies of the callback and its arguments.
+[Deferred callbacks](.claude/skills/dx/references/language/forwarding.md#forwarding-a-captured-callback) retain their inferred result case through local copies of the callback and its arguments.
 The verifier checks 96 additional pairs with local copies and a runtime choice of case.
 
 [Type queries](compiler/position.test.dx) infer independent result cases through aliases, deferred calls and higher-order helpers.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares the inferred and written forms at declarations and uses.
 
-[Higher-order helper contracts](.claude/skills/dx/references/language.md#checking-a-helper-against-one-result-case) support independent permissions for result callbacks.
+[Higher-order helper contracts](.claude/skills/dx/references/language/result-cases.md#checking-a-helper-against-one-result-case) support independent permissions for result callbacks.
 The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) compares named and positional contracts across 768 programs.
 
-[Returned callback contracts](.claude/skills/dx/references/language.md#forwarding-a-captured-callback) retain the selected result case across imports and edits.
+[Returned callback contracts](.claude/skills/dx/references/language/forwarding.md#forwarding-a-captured-callback) retain the selected result case across imports and edits.
 The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
 
 [Effect analysis](compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
@@ -5186,7 +5191,7 @@ The [deferredHelpers model](verify/README.md#host-access-through-callbacks) comp
 [Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
 The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.
 
-Direct functions can grant [separate callback rows](.claude/skills/dx/references/language.md#separate-permissions-for-result-cases) for `Ok` and `Err`.
+Direct functions can grant [separate callback rows](.claude/skills/dx/references/language/result-cases.md) for `Ok` and `Err`.
 The [distinctRows verifier](verify/README.md#host-access-through-callbacks) checks 56 programs and replays both outcomes of each.
 Granting both cases on a single permission produces an executable counterexample.
 
@@ -5241,7 +5246,7 @@ Both commands matched byte for byte.
 The measurement covers the two builds on an i9-9980HK with Node.js 26.15.0 and Wasmtime 48.0.11.
 Keep the standalone replay and self-hosting checks as integration gates.
 
-Both callback payloads of a required `result/T` can now [share a row](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result).
+Both callback payloads of a required `result/T` can now [share a row](.claude/skills/dx/references/language/result-arguments.md).
 The [paired row checks](verify/README.md) compare named and positional permissions for closures and native references across 576 programs.
 Higher-order helper contracts still require a shared row when both payloads bind names.
 
@@ -5260,7 +5265,7 @@ The [effect checks](verify/README.md) compare type queries and host calls for bo
 The CLI uses `selector/try-parse-request` to allow a shared file filter and JSON-RPC uses `selector/try-parse-patch` for a single document.
 Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.
 
-[Structural patches](.claude/skills/dx/references/commands.md#applying-a-patch) apply several edits to one original document.
+[Structural patches](.claude/skills/dx/references/commands/patch.md) apply several edits to one original document.
 The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
 `dx select` and its resident session preview the same edits in source order.
 
@@ -5668,10 +5673,10 @@ Aliases keep the same closure and [definition queries](compiler/position.test.dx
 If an earlier argument requires a number, the diagnostic identifies that argument with the resolved callback type.
 
 [Named calls](tests/lambda-inputs.test.dx) check supplied arguments in written order and keep their destination slots for emission.
-A generic call can infer an input through a [callback expression](.claude/skills/dx/references/types.md#passing-a-local-callback) while the callback body determines the result.
+A generic call can infer an input through a [callback expression](.claude/skills/dx/references/types/generic.md#passing-a-local-callback) while the callback body determines the result.
 [Diagnostic tests](compiler/body.test.dx) cover both label orders and the case where the same callback also appears in a scalar slot.
 
-[Partially annotated callback aliases](.claude/skills/dx/references/types.md#partial-local-annotations) can obtain an input type from a later call.
+[Partially annotated callback aliases](.claude/skills/dx/references/types/partial.md) can obtain an input type from a later call.
 The original binding and its aliases share the stored closure even when the first call used a direct projection.
 Wrong arity points to the alias name and conflicting type arguments point to the incompatible annotation.
 
@@ -5711,7 +5716,7 @@ A factory returning a callback inside `Err` can defer the callback’s host perm
 The inferred error row includes failures propagated through `try/result`, saved error mappers and the fallback in `try/option :error`.
 The [effect models](verify/README.md#host-access-through-callbacks) compare the rows with Wasm execution for both result cases.
 
-[Result inputs](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result) can delegate a callback row through `Err` when the success payload is data.
+[Result inputs](.claude/skills/dx/references/language/result-arguments.md) can delegate a callback row through `Err` when the success payload is data.
 The [effect models](verify/README.md#host-access-through-callbacks) check both cases with named and positional permissions, native callbacks, shared rows and returned closures.
 The checker accounts for host calls made while constructing the argument even when the receiving helper skips the callback.
 
@@ -5725,7 +5730,7 @@ The tests link original and rebuilt clients against selected and complete provid
 The linking tests pair each original and rebuilt provider with both clients.
 The standalone reader also preserves an array result when a continuation moves from a mutable global into a table before resumption.
 
-[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can receive and return a typed continuation.
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can receive and return a typed continuation.
 The [continuation tests](tests/continuation-recovery.mjs) resume values through required and nullable signatures across two rebuilds.
 A separate test passes a record to the resumed function and checks that selecting only the enclosing record keeps the parameter type visible.
 
@@ -5736,17 +5741,17 @@ The [summary tests](pkg/analysis/call.test.dx) require every arm to return the s
 Each shared initializer is expanded once per summary.
 The [flow tests](pkg/flow-lint.test.dx) exercise both rules on repeated calls with reordered arguments and leave different parameters or constants unknown.
 
-[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can receive and return earlier standalone typed function references.
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can receive and return earlier standalone typed function references.
 The [linking tests](tests/callback-recovery.mjs) preserve function identity and reject differences in inner parameter width or nullability.
 The callback field counts as level one and shares its 4,096 expansion units across nested signatures.
 
-[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can reference earlier records and arrays including members of recursive aggregate groups.
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can reference earlier records and arrays including members of recursive aggregate groups.
 The [linking tests](tests/gc-recovery.mjs) check equivalent groups at different indices, dependencies visible only through callback signatures and a layout mismatch in an earlier record.
 
-[Recursive callback recovery](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) now finds the record in any parameter or result, including the sole result of a zero-argument factory.
+[Recursive callback recovery](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) now finds the record in any parameter or result, including the sole result of a zero-argument factory.
 The [cross-module tests](tests/gc-recovery.mjs) exercise selected exports and repeated rebuilds while rejecting lookalike signatures outside the group.
 
-[Recursive record callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) now accept external references, other supported abstract references and additional arguments of the record type.
+[Recursive record callbacks](.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) now accept external references, other supported abstract references and additional arguments of the record type.
 The reader preserves zero and multiple results and distinguishes groups by every slot.
 The [linking tests](tests/gc-recovery.mjs) exchange host objects and records between original and rebuilt modules.
 
@@ -5754,19 +5759,19 @@ The [linking tests](tests/gc-recovery.mjs) exchange host objects and records bet
 Each arm starts with the declared input types even when the stack holds narrower operands.
 The [runtime checks](tests/wasm-sections.mjs) compare host call order, reference identity, loop backedges and implicit else results.
 
-A [returned lambda](.claude/skills/dx/references/language.md#host-access-bounds) can now match its own enum parameter with different callback payloads at each invocation.
+A [returned lambda](.claude/skills/dx/references/language/returned-callbacks.md) can now match its own enum parameter with different callback payloads at each invocation.
 The [enumParameters model](verify/README.md#host-access-through-callbacks) checks shadowed names, discarded closures and repeated calls with different tags.
 
-A [returned closure](.claude/skills/dx/references/language.md#host-access-bounds) can now match a captured user-defined enum and defer calls through the selected payload.
+A [returned closure](.claude/skills/dx/references/language/returned-callbacks.md) can now match a captured user-defined enum and defer calls through the selected payload.
 The [capturedEnums model](verify/README.md#host-access-through-callbacks) checks distinct callback slots with identical types in concrete and generic enums.
 
-A [returned closure](.claude/skills/dx/references/language.md#host-access-bounds) can match a captured result or optional callback without charging its invocation to construction.
+A [returned closure](.claude/skills/dx/references/language/returned-callbacks.md) can match a captured result or optional callback without charging its invocation to construction.
 The [capturedResults model](verify/README.md#host-access-through-callbacks) compares closure and native payloads across repeated invocations.
 
-[Named result parameters](.claude/skills/dx/references/language.md#sharing-a-host-row-with-a-result-parameter) can share a row with a direct callback in an immediate or returned bound.
+[Named result parameters](.claude/skills/dx/references/language/shared-rows.md#sharing-a-host-row-with-a-result-parameter) can share a row with a direct callback in an immediate or returned bound.
 The [namedResultRows model](verify/README.md#host-access-through-callbacks) compares each shared row with its individual permissions.
 
-[Helper effects](.claude/skills/dx/references/language.md#passing-a-callback-through-a-result) can now depend on the success callback in a standard result.
+[Helper effects](.claude/skills/dx/references/language/result-arguments.md) can now depend on the success callback in a standard result.
 The [resultHelperRows model](verify/README.md#host-access-through-callbacks) compares named helpers with inline lambdas and checks host calls during argument setup separately from invocation.
 
 [Return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
@@ -5789,11 +5794,11 @@ The [snapshot benchmark](bench/README.md#flow-rules) compares both rules togethe
 `dx calls` now resolves chains of immutable aliases to a named function or native reference by binder identity.
 A parameter or a conditional choice remains indirect even if it shadows a known alias.
 
-Written helper rows now support [native callbacks](.claude/skills/dx/references/language.md#native-callbacks-in-helper-rows) directly or in consecutive standard options.
+Written helper rows now support [native callbacks](.claude/skills/dx/references/language/shared-rows.md#native-callbacks-in-helper-rows) directly or in consecutive standard options.
 Written and inferred rows check each native result slot and type queries render zero slots as `[]`.
 The [directHelperRows and optionalHelperRows models](verify/README.md#host-access-through-callbacks) compare closures with native references returning zero, one or two values.
 
-Written helper rows now accept [closures in consecutive standard options](.claude/skills/dx/references/language.md#passing-a-callback-through-an-option).
+Written helper rows now accept [closures in consecutive standard options](.claude/skills/dx/references/language/forwarding.md#passing-a-callback-through-an-option).
 A shared name can bind direct and wrapped inputs together.
 The [optionalHelperRows model](verify/README.md#host-access-through-callbacks) checks named and inline helpers over present, absent and conditional callbacks.
 Inline matches resolve payloads in the scope of each invocation.
@@ -5826,7 +5831,7 @@ The [effect models](verify/README.md#host-access-through-callbacks) compare reco
 Typed arrays qualify for callback rows when their elements recursively resolve to supported built-in values.
 The [arrayRows model](verify/README.md#host-access-through-callbacks) checks mutation of the original array, immutable results and nested arrays through an imported alias.
 
-The checker accepts `v128/T` and `i31/T` in [callback rows](.claude/skills/dx/references/language.md#values-in-callback-rows).
+The checker accepts `v128/T` and `i31/T` in [callback rows](.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows).
 The [numericRows model](verify/README.md#host-access-through-callbacks) checks imported transforms at signed wraparound boundaries with scalar Wasm entry points.
 
 Host effect rows now accept text and mutable or immutable packed arrays at both element widths.
@@ -5844,86 +5849,86 @@ The [directChoices model](verify/README.md#host-access-through-callbacks) checks
 The self-hosted checker accepts local helper choices passed to parameters with [polymorphic host rows](#row-polymorphic-host-effects).
 The [helperChoices model](verify/README.md#host-access-through-callbacks) checks both inputs of 72 programs against actual host calls.
 
-The self-hosted compiler checks and emits [predicted indirect call targets](.claude/skills/dx/references/wasm-interop.md#predicted-call-targets).
+The self-hosted compiler checks and emits [predicted indirect call targets](.claude/skills/dx/references/wasm-interop/hints.md#predicted-call-targets).
 It assigns weights after reachability and import ordering, so metadata alone never keeps a function alive.
 Recovery preserves weights alongside frequencies on table calls and typed reference calls.
 
-The self-hosted compiler accepts [conditional frequencies](.claude/skills/dx/references/wasm-interop.md#conditional-frequency) independently of branch direction.
+The self-hosted compiler accepts [conditional frequencies](.claude/skills/dx/references/wasm-interop/hints.md#conditional-frequency) independently of branch direction.
 Both hints follow the final opcode through local insertion and disappear together when a literal condition folds.
 Expression recovery, declaration recovery and value flow analysis recognize the annotated forms.
 
-The self-hosted compiler emits and recovers [loop frequencies](.claude/skills/dx/references/wasm-interop.md#loop-frequency) on `while`.
+The self-hosted compiler emits and recovers [loop frequencies](.claude/skills/dx/references/wasm-interop/hints.md#loop-frequency) on `while`.
 Nested loops retain separate hints and transfers still resolve to the intended label.
 A hint on the block type following the opcode is ignored.
 
-The self-hosted compiler emits and recovers [call frequency hints](.claude/skills/dx/references/wasm-interop.md#call-frequency) for `call` and `return_call`.
+The self-hosted compiler emits and recovers [call frequency hints](.claude/skills/dx/references/wasm-interop/hints.md#call-frequency) for `call` and `return_call`.
 The same annotation covers `call_ref`, `return_call_ref`, `call_indirect` and `return_call_indirect`.
 It follows the invocation when recovery resolves a known callback to a direct call.
 The compiler computes offsets after emitting locals, argument spills and final indices.
 The checker preserves partial generic results through the annotation.
 
-The self-hosted compiler supports [function priorities](.claude/skills/dx/references/wasm-interop.md#function-priorities) on `fn` and `fn/private`.
+The self-hosted compiler supports [function priorities](.claude/skills/dx/references/wasm-interop/hints.md#function-priorities) on `fn` and `fn/private`.
 Recovery preserves both priority words and recomputes function indices after selection.
 Unreachable functions contribute no priority metadata.
 
-[Reference conversions](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) around new records and arrays now survive recovery of globals, table defaults and segment entries.
+[Reference conversions](.claude/skills/dx/references/wasm-reader/casts.md) around new records and arrays now survive recovery of globals, table defaults and segment entries.
 The reader distinguishes conversions inside a field from those wrapping the completed object.
 Tests check repeated host reads, cross-instance identity and invalid conversion directions.
 
-The self-hosted compiler and reader support [record and array allocation in tables](.claude/skills/dx/references/wasm-interop.md#allocating-table-entries).
+The self-hosted compiler and reader support [record and array allocation in tables](.claude/skills/dx/references/wasm-interop/reference-tables.md#allocating-table-entries).
 Each instance shares its default object across the initial slots.
 Active and passive segments allocate each constructor separately.
 The checker enforces global visibility inside nested constructors and rejects recursive reads of tables and segments.
 
-[Array global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) support literals, repetition and default values.
+[Array global initializers](.claude/skills/dx/references/wasm-interop/globals.md) support literals, repetition and default values.
 The reader preserves packed and immutable storage, empty arrays and shared references.
 Recovery follows callbacks in aggregate initializers and retains each reachable function and global once, including cycles.
 
-A [record global initializer](.claude/skills/dx/references/wasm-interop.md#module-globals) can allocate a fresh object with constant fields.
+A [record global initializer](.claude/skills/dx/references/wasm-interop/globals.md) can allocate a fresh object with constant fields.
 The self-hosted compiler places named fields in declaration order without local variables.
 Recovery preserves aliases, nested records and per-instance allocation for `struct.new` and `struct.new_default`.
 
-The self-hosted compiler and reader support [concrete record and array globals](.claude/skills/dx/references/wasm-reader.md#concrete-record-and-array-globals).
+The self-hosted compiler and reader support [concrete record and array globals](.claude/skills/dx/references/wasm-reader/tables.md).
 Immutable imports can supply global initializers and table defaults.
 An immutable record or array global can declare `(:wasm/exact T)` or `(Nullable (:wasm/exact T))` as its value type.
 The checker preserves that type on a read and rejects an ordinary reference as an exact initializer.
 Storage inside the referenced object can remain mutable.
 Widening a concrete reference to `structref` or `arrayref` preserves nullability and requires no runtime cast.
 
-The self-hosted compiler and reader support [concrete record and array tables](.claude/skills/dx/references/wasm-interop.md#concrete-record-and-array-tables).
+The self-hosted compiler and reader support [concrete record and array tables](.claude/skills/dx/references/wasm-interop/reference-tables.md#concrete-record-and-array-tables).
 A copied entry aliases the original object and retains its field or element mutability.
 The checker rejects transfers between distinct dX record types even when their fields match.
 
-The self-hosted compiler and reader support [typed continuation tables](.claude/skills/dx/references/wasm-interop.md#typed-continuation-tables).
+The self-hosted compiler and reader support [typed continuation tables](.claude/skills/dx/references/wasm-interop/continuations.md#typed-continuation-tables).
 A read retains the resumption signature and copied entries share the same one-shot state.
 Transfers into erased continuation tables preserve the value and hide its signature.
 
-The self-hosted compiler and reader support [erased continuation references](.claude/skills/dx/references/types.md#erased-continuation-references) in signatures, tables and globals.
+The self-hosted compiler and reader support [erased continuation references](.claude/skills/dx/references/types/nullable.md#erased-continuation-references) in signatures, tables and globals.
 A typed continuation widens to `contref/T` without being consumed.
 The erased value cannot be resumed or cast back to its original signature.
 
-The self-hosted compiler and reader preserve [null-only continuations](.claude/skills/dx/references/types.md#null-only-continuation-references) as `(Nullable nocont/T)`.
+The self-hosted compiler and reader preserve [null-only continuations](.claude/skills/dx/references/types/nullable.md#null-only-continuation-references) as `(Nullable nocont/T)`.
 Stack-switching tests check that typed widening preserves null and that binding or resuming null traps.
 
-The self-hosted compiler and reader preserve [null-only exception references](.claude/skills/dx/references/types.md#null-only-exception-references) as `(Nullable noexn/T)`.
+The self-hosted compiler and reader preserve [null-only exception references](.claude/skills/dx/references/types/nullable.md#null-only-exception-references) as `(Nullable noexn/T)`.
 Exception casts stay within the exception heap and throwing a null reference traps.
 
-The self-hosted compiler and reader preserve [null-only function references](.claude/skills/dx/references/types.md#null-only-function-references) as `(Nullable nofunc/T)`.
+The self-hosted compiler and reader preserve [null-only function references](.claude/skills/dx/references/types/nullable.md#null-only-function-references) as `(Nullable nofunc/T)`.
 Choosing between a native function and its null-only counterpart preserves the callback signature.
 The same nullable inference applies to internal values and host handles in their respective hierarchies.
 
-The self-hosted compiler and reader support [null-only external references](.claude/skills/dx/references/types.md#null-only-external-references).
+The self-hosted compiler and reader support [null-only external references](.claude/skills/dx/references/types/nullable.md#null-only-external-references).
 Wasm `nullexternref` round trips through `(Nullable noextern/T)` and accepts only null at the host boundary.
 
-The self-hosted compiler and reader support [null-only internal references](.claude/skills/dx/references/types.md#null-only-internal-references).
+The self-hosted compiler and reader support [null-only internal references](.claude/skills/dx/references/types/nullable.md#null-only-internal-references).
 Wasm `nullref` round trips through `(Nullable none/T)` and the uninhabited non-null form uses `none/T`.
 Coverage checking treats an unguarded null arm as exhaustive on the nullable form.
 
-The [UTF-16 library](.claude/skills/dx/references/standard-library.md#utf-16-code-units) validates packed code units before copying a buffer to text or text to a mutable buffer.
+The [UTF-16 library](.claude/skills/dx/references/standard-library/packed.md#utf-16-code-units) validates packed code units before copying a buffer to text or text to a mutable buffer.
 It reports unpaired surrogates in original slot coordinates.
-The [byte stream decoder](.claude/skills/dx/references/standard-library.md#utf-16-bytes-and-streams) accepts either byte order and reports absolute byte offsets across chunk boundaries.
+The [byte stream decoder](.claude/skills/dx/references/standard-library/packed.md#utf-16-bytes-and-streams) accepts either byte order and reports absolute byte offsets across chunk boundaries.
 
-The [16-bit array library](.claude/skills/dx/references/standard-library.md#packed-16-bit-arrays) supports checked reads, independent clones and checked slices in slot units.
+The [16-bit array library](.claude/skills/dx/references/standard-library/packed.md#packed-16-bit-arrays) supports checked reads, independent clones and checked slices in slot units.
 One import alias covers the type, built-in operations and library functions.
 
 When checked patterns view the same erased reference as text and a mutable 16-bit buffer, coverage compares the literal’s UTF-16 units against slot patterns.
@@ -5933,24 +5938,24 @@ Packed patterns read unsigned bytes and 16-bit slots from mutable and immutable 
 The checker uses the slot width for coverage and missing cases.
 Immutable packed slots retain their values across failed guards.
 
-[Checked patterns](.claude/skills/dx/references/types.md#general-internal-references) now narrow `any/T` and `(Nullable any/T)` to equality references, heap classes and concrete types.
+[Checked patterns](.claude/skills/dx/references/types/nullable.md#general-internal-references) now narrow `any/T` and `(Nullable any/T)` to equality references, heap classes and concrete types.
 Matching all equality classes still leaves a fallback for other host values.
 Reachability accounts for the common Wasm layout of text and mutable 16-bit buffers.
 
-The self-hosted compiler and reader implement [explicit host reference conversions](.claude/skills/dx/references/wasm-interop.md#converting-host-references).
+The self-hosted compiler and reader implement [explicit host reference conversions](.claude/skills/dx/references/wasm-interop/references.md#converting-host-references).
 The source type determines result nullability.
 Functions, global initializers, table defaults and element segments can cross the boundary.
 
-The self-hosted compiler and reader support [general internal references](.claude/skills/dx/references/types.md#general-internal-references).
+The self-hosted compiler and reader support [general internal references](.claude/skills/dx/references/types/nullable.md#general-internal-references).
 `any/of-ref` widens equality references without changing identity or nullability.
 A value of type `any/T` requires narrowing before comparison.
 The [CLI tests](tests/cli-recovery.mjs) exchange both host objects and WasmGC values across independently compiled modules.
 
-The compiler and reader support [immutable packed arrays](.claude/skills/dx/references/standard-library.md#immutable-packed-arrays) at both widths.
+The compiler and reader support [immutable packed arrays](.claude/skills/dx/references/standard-library/packed.md#immutable-packed-arrays) at both widths.
 Copies can read immutable storage and require a writable destination with matching slot width.
 The reader checks those conditions even for empty copies.
 
-The self-hosted compiler and Wasm reader support [mutable 16-bit arrays](.claude/skills/dx/references/standard-library.md#packed-16-bit-arrays).
+The self-hosted compiler and Wasm reader support [mutable 16-bit arrays](.claude/skills/dx/references/standard-library/packed.md#packed-16-bit-arrays).
 The checker distinguishes `u16-array/T` from `text/T` while both use the same WasmGC heap type.
 The [recovery tests](tests/cli-recovery.mjs) exchange arrays between original and rebuilt modules in both directions.
 
@@ -6107,7 +6112,7 @@ The [analysis library](pkg/analysis) verifies all referenced source revisions an
 The [unit checker](pkg/README.md#checking-unit-annotations) uses leading documentation to compare result and parameter labels.
 It reports unknown inputs separately and leaves the language’s type rules unchanged.
 
-[`dx calls FILE`](.claude/skills/dx/references/commands.md#call-snapshots) reports checked calls, declaration identities and result spans in the entry file.
+[`dx calls FILE`](.claude/skills/dx/references/commands/analysis.md#call-snapshots) reports checked calls, declaration identities and result spans in the entry file.
 Supplied arguments retain source order and carry their formal slots.
 Omitted slots have no caller span.
 The binding query stays independent of call extraction.
@@ -6120,25 +6125,25 @@ An unused name never justifies an automatic deletion of its initializer.
 The report includes the entry file revision and half-open UTF-16 spans.
 Ordinary builds skip the snapshot entirely.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
 The reply reports truncation throughout the tree and includes a length for outer arrays, vectors, ordered bags, hash maps, hash sets, ordered trees, range sets and range maps.
 Bag and tree lengths count occurrences including duplicates.
 The [launcher tests](tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 
-[`std/broadcast`](.claude/skills/dx/references/standard-library.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
+[`std/broadcast`](.claude/skills/dx/references/standard-library/channels.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
 A full queue rejects the event for all subscribers so a retry cannot duplicate a partial delivery.
 The [model tests](tests/broadcast.test.dx) compare reader histories against independent cursors on an append-only log.
 
-[`selector/path`](.claude/skills/dx/references/commands.md#structural-queries-in-dx) and `(path N)` return written forms from the root through the innermost form covering offset N.
-Use [`dx select --spans`](.claude/skills/dx/references/commands.md#structural-editing) to stream compact S-expressions without repeating nested source text.
+[`selector/path`](.claude/skills/dx/references/commands/selectors.md) and `(path N)` return written forms from the root through the innermost form covering offset N.
+Use [`dx select --spans`](.claude/skills/dx/references/commands/select.md) to stream compact S-expressions without repeating nested source text.
 The [selector tests](tests/select.mjs) compare multiple paths in one JSON-RPC request with individual lookups.
 
-[`selector/maybe-at`](.claude/skills/dx/references/commands.md#structural-queries-in-dx) and the [`(at N)` selector](.claude/skills/dx/references/commands.md#structural-editing) find the innermost written form at a zero-based UTF-16 offset.
+[`selector/maybe-at`](.claude/skills/dx/references/commands/selectors.md) and the [`(at N)` selector](.claude/skills/dx/references/commands/select.md) find the innermost written form at a zero-based UTF-16 offset.
 They reuse the closing order of the reader and the document’s parent links.
 Point queries compose with structural filters, enclosing queries and patch previews.
 Run `./dx test --cases 1000 tests/selector.test.dx` to compare every position in generated documents with a linear scan.
 
-[`std/range-map`](.claude/skills/dx/references/standard-library.md#labeling-ranges) associates values with half-open intervals in a persistent red-black tree.
+[`std/range-map`](.claude/skills/dx/references/standard-library/ordered.md#labeling-ranges) associates values with half-open intervals in a persistent red-black tree.
 New writes replace overlaps, retain unaffected fragments and join equal neighbors.
 Run `./dx test --cases 1000 tests/range-map.test.dx` to check replacements and removals against per-position labels and exercise UTF-16 token boundaries.
 Use `tests/commands.sh --compiler FILE.wasm command-references` to check unused standard library imports.
@@ -6244,18 +6249,18 @@ An imported helper taking a callback over `(result/T A B)` can specialize indepe
 [Resident tests](tests/check-session.mjs) invalidate the row when a library edit adds a closure-bearing case and check the denied import path after restoring the scalar cases.
 
 The [HTTP listener](app/http-server.dx) now continues after an accepted peer times out or disconnects while other slots remain.
-Both [TCP server functions](.claude/skills/dx/references/standard-library.md#serving-requests) expose opt-in recovery through `:on-peer-error`.
+Both [TCP server functions](.claude/skills/dx/references/standard-library/tcp.md#serving-requests) expose opt-in recovery through `:on-peer-error`.
 [Loopback tests](tests/listener.mjs) cover interrupted reads, late replies, connection resets, callback permissions and port reuse in one guest instance.
 
-The [HTTP header API](.claude/skills/dx/references/standard-library.md#http-requests) uses `http/Headers` for requests and responses.
+The [HTTP header API](.claude/skills/dx/references/standard-library/http.md#http-requests) uses `http/Headers` for requests and responses.
 The [JSON media-type check](app/shared/json-http.dx) instantiates the same generic function on both sides of the exchange.
 [Client tests](tests/tcp.mjs) separate framing errors, unexpected status, media-type failures and invalid JSON.
 
-The [request writer](.claude/skills/dx/references/standard-library.md#http-requests) validates typed requests and calculates framing before sending any bytes.
+The [request writer](.claude/skills/dx/references/standard-library/http.md#http-requests) validates typed requests and calculates framing before sending any bytes.
 Both writers use `http/WriteError`.
 The JSON-RPC client supplies Host and Content-Type while the loopback adapter enforces the separate 65,536-byte transport budget.
 
-The [response reader](.claude/skills/dx/references/standard-library.md#http-responses) accepts one complete fixed-length HTTP/1.1 reply.
+The [response reader](.claude/skills/dx/references/standard-library/http.md#http-responses) accepts one complete fixed-length HTTP/1.1 reply.
 The reader and writer count generated fields toward the same 128-field limit.
 The [typed client](app/request.dx) now accepts `--http` for a JSON-RPC call over the bounded loopback exchange.
 [Transport checks](tests/tcp.mjs) verify the byte count of a Unicode request and reject malformed replies before JSON decoding.
@@ -6277,7 +6282,7 @@ The self-host suite checks that the inferred host effect set of `route` is empty
 The checker specializes the declared callback signature and the helper result while keeping a bare type variable distinct from a callback.
 [Session tests](tests/check-session.mjs) check two scalar specializations across a library boundary and restore a denied permission after an edit.
 
-[Host effect queries](.claude/skills/dx/references/language.md#host-access-bounds) now connect a closure inside a standard option to the helper that calls it.
+[Host effect queries](.claude/skills/dx/references/language/queries.md) now connect a closure inside a standard option to the helper that calls it.
 The row uses the position of the enclosing argument and follows option aliases across imports.
 [Query tests](compiler/position.test.dx) check optional, required and defaulted options.
 [Resident checks](tests/check-session.mjs) cover edits to a dependency, denied host calls and unchanged Wasm bytes across queries.
@@ -6286,7 +6291,7 @@ The row uses the position of the enclosing argument and follows option aliases a
 Only the first waiter arms a refill timer and an early wakeup checks the remaining delay without spending credit.
 [Host checks](tests/supervise.mjs) cover simultaneous waiters, deadline ties, cancellation and failure while waiting.
 
-[Token buckets](.claude/skills/dx/references/standard-library.md#token-bucket-rate-limits) track fractional credit with integer arithmetic and return an exact whole-nanosecond wait.
+[Token buckets](.claude/skills/dx/references/standard-library/retries.md#token-bucket-rate-limits) track fractional credit with integer arithmetic and return an exact whole-nanosecond wait.
 A request can consume multiple tokens and a rejected request never reserves future capacity.
 [Rate tests](tests/token-bucket.test.dx) compare short request schedules with a tick-by-tick model and check the largest representable refill time.
 
@@ -6294,7 +6299,7 @@ A request can consume multiple tokens and a rejected request never reserves futu
 Waiting jobs retain their slots and yield to cancellation even for immediate retries.
 [Host tests](tests/supervise.mjs) cover early wakeups, exhausted budgets, synchronous failure, sibling cancellation and cleanup.
 
-[Retry policies](.claude/skills/dx/references/standard-library.md#retrying-transient-failures) cap exponential delays before addition can overflow.
+[Retry policies](.claude/skills/dx/references/standard-library/retries.md) cap exponential delays before addition can overflow.
 Each wakeup rechecks cancellation and requires enough time to start the next attempt before the deadline.
 [Schedule tests](tests/retry.test.dx) cover every initial delay through each cap from zero to 64 nanoseconds and signed boundary cases.
 Task groups and retry waits share the saturating `duration/remaining` calculation.
@@ -6309,34 +6314,34 @@ The native `claim` result returns the input index, opaque job and stop requests 
 The native `charge` result pairs the wait duration with any stop requests due at that instant.
 [Host checks](tests/supervise.mjs) exercise early and stale wakeups, synchronous launch failures and asynchronous cleanup with a real timer.
 
-[Task group deadlines](.claude/skills/dx/references/standard-library.md#task-group-deadlines) use a shared duration budget and caller-supplied elapsed time.
+[Task group deadlines](.claude/skills/dx/references/standard-library/tasks.md#task-group-deadlines) use a shared duration budget and caller-supplied elapsed time.
 A timeout requests cancellation once and waits for every acknowledgement before reporting `TimedOut`.
 At a tie the caller chooses whether to process the deadline or the completion first.
 [Clock integration](tests/commands/clock.sh) checks the final nanosecond and expiry with a controlled monotonic clock and verifies that pure checks need no host imports.
 
-[Bounded task groups](.claude/skills/dx/references/standard-library.md#bounded-task-groups) track independently completing workers and report stop requests on the first failure or cancellation.
+[Bounded task groups](.claude/skills/dx/references/standard-library/tasks.md#bounded-task-groups) track independently completing workers and report stop requests on the first failure or cancellation.
 Final outcomes wait for every worker to terminate.
 [Schedule tests](tests/task-group.test.dx) cover all three-worker completion orders and failure combinations with cancellation before, between or after completions.
 
-[Serial work](.claude/skills/dx/references/standard-library.md#serial-work) admits bounded waiting jobs and reserves one worker until termination.
+[Serial work](.claude/skills/dx/references/standard-library/tasks.md) admits bounded waiting jobs and reserves one worker until termination.
 Separate submission tickets and dispatch leases let callers remove queued work, request cancellation and ignore stale completions.
 [Lifecycle tests](tests/serial.test.dx) cover shutdown, replayed snapshots and repeated payloads.
 
-[Bounded channels](.claude/skills/dx/references/standard-library.md#bounded-channels) preserve rejected items and drain buffered values after closing.
+[Bounded channels](.claude/skills/dx/references/standard-library/channels.md) preserve rejected items and drain buffered values after closing.
 Circular selection leaves the inputs intact and lets callers rotate fairly across ready producers.
 [Model tests](tests/channel.test.dx) compare all eight-step send, receive and close schedules at capacities one through four against an array.
 
-The self-hosted compiler supports [boolean globals](.claude/skills/dx/references/wasm-interop.md#module-globals) including aliases, constant copies and shared host cells.
+The self-hosted compiler supports [boolean globals](.claude/skills/dx/references/wasm-interop/globals.md) including aliases, constant copies and shared host cells.
 The [host checks](tests/command-exports.mjs) exercise nonzero values supplied at startup or after instantiation and compare command bytes with and without an unused boolean cell.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews up to 16 scalar or text array elements and reports the original length and any truncation.
-It evaluates the expression once and uses [specialized accessors](.claude/skills/dx-compiler/references/tooling.md#evaluator-results) to read the visible prefix.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) previews up to 16 scalar or text array elements and reports the original length and any truncation.
+It evaluates the expression once and uses [specialized accessors](.claude/skills/dx-compiler/references/tooling/evaluation.md) to read the visible prefix.
 
-[`dx eval --timeout MS`](.claude/skills/dx/references/commands.md#execution-deadlines) bounds execution independently for each expression.
+[`dx eval --timeout MS`](.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) bounds execution independently for each expression.
 The [launcher tests](tests/launcher.mjs) verify that deadlines and terminal interrupts leave the next request usable.
 The [benchmark](bench/eval.mjs) accepts the same timeout flag.
 
-[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.
+[`dx eval`](.claude/skills/dx/references/commands/evaluate.md) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.
 The [reader tests](tests/reader.test.dx) distinguish incomplete groups from extra roots, invalid closers and unfinished strings.
 The launcher tests exercise pasted input, cancellation, EOF and strict JSON request boundaries.
 
@@ -6344,20 +6349,20 @@ The standalone [evaluator](tools/eval.mjs) displays typed scalar, text and array
 The [launcher checks](tests/launcher.mjs) exercise isolation, precision and recovery after errors and traps.
 Compare fresh and resident latency with [the evaluation benchmark](bench/README.md#expression-evaluation).
 
-[`diagnostic/process`](.claude/skills/dx/references/standard-library.md#structured-diagnostics) emits typed failures and progress snapshots independently of rendering.
+[`diagnostic/process`](.claude/skills/dx/references/standard-library/validation.md#structured-diagnostics) emits typed failures and progress snapshots independently of rendering.
 The [directory commands](app/README.md#directory-diagnostics-and-progress) share `--json` and `--progress` on stderr.
 Check interval boundaries, empty phases and early stopping with `./dx test tests/diagnostic.test.dx` and `tests/commands.sh codec`.
 
-[`json/try-format`](.claude/skills/dx/references/standard-library.md#formatting-json-source) changes whitespace without rewriting tokens.
+[`json/try-format`](.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
 [format-json](app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
 Each replacement is independent and requires an explicit write flag.
 Run `./dx test tests/json-format.test.dx` and `tests/commands.sh codec` for the pure operation and command checks.
 
-[`directory/read-files`](.claude/skills/dx/references/commands.md#walking-a-directory) pulls typed results for regular files and preserves listing and reader failures with their paths.
+[`directory/read-files`](.claude/skills/dx/references/commands/directories.md#walking-a-directory) pulls typed results for regular files and preserves listing and reader failures with their paths.
 [check-directory](app/check-directory.dx) reuses the server configuration validator and emits one JSON report per failing file.
 Run `tests/commands.sh codec` to exercise the complete command with a directory grant.
 
-[`shrink/trace`](.claude/skills/dx/references/standard-library.md#shrinking-operation-traces) reduces failing operation sequences with a fresh model per replay.
+[`shrink/trace`](.claude/skills/dx/references/standard-library/generation.md#shrinking-operation-traces) reduces failing operation sequences with a fresh model per replay.
 The [queue model](tests/shrink.test.dx) rejects invalid operations and distinguishes two failures.
 The [runner check](tests/dx-test.mjs) reproduces a lossy store and load with the reported seed.
 
@@ -6365,7 +6370,7 @@ The [runner check](tests/dx-test.mjs) reproduces a lossy store and load with the
 UUIDs, calendar dates, local date-times and timestamps support both JSON traits.
 The [latest event command](app/README.md#latest-event-per-uuid) groups JSON Lines by UUID and compares instants at nanosecond precision.
 
-The standalone compiler marks [validation assertions](.claude/skills/dx/references/commands.md#running-tests) for the test runner.
+The standalone compiler marks [validation assertions](.claude/skills/dx/references/commands/tests.md) for the test runner.
 `(text/= (validation/diagnostics rule value) "")` reports complete typed paths as JSON on failure.
 The runner reads the stored result without repeating the validation.
 
@@ -6374,7 +6379,7 @@ The runner reads the stored result without repeating the validation.
 `validation/of-json-error` preserves typed paths while omitting rejected tokens.
 
 `parser/take-bounded` reads a range of matching Unicode scalars without consuming the next field.
-The [library guide](.claude/skills/dx/references/standard-library.md#typed-parser-combinators) exercises adjacent fixed-width fields.
+The [library guide](.claude/skills/dx/references/standard-library/parsing.md#typed-parser-combinators) exercises adjacent fixed-width fields.
 `parser/label` names a recoverable expectation at the start of a parser while preserving deeper and fatal errors.
 The [tree reader](std/sexp.dx) diagnoses a bare record at its original offset even at the start of a batch.
 `parser/longest` chooses the longer successful alternative and honors fatal errors from either branch.
@@ -6413,7 +6418,7 @@ Use `node tests/check-session.mjs --compiler FILE.wasm --reuse` to compare mixed
 The [payment benchmark](bench/README.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
 One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.
 
-The self-hosted compiler supports [named commands](.claude/skills/dx/references/commands.md#named-commands) in the current directory's `dx.lib`.
+The self-hosted compiler supports [named commands](.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `dx.lib`.
 Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
 The compiler resolves the name to a sibling file and the launcher applies the ordinary library and workspace rules.
 Keep loose scripts and direct file builds working.
@@ -6425,7 +6430,7 @@ Each library owns its names and command paths are relative to the requested root
 The [motion example](wit/README.md#motion) wraps a core dX module in the `dx:motion/simulation@0.1.0` world with wasm-tools.
 The standalone component test checks scalar results against the core module and rejects unknown worlds, incorrect versions and mismatched export signatures.
 
-[Named components](.claude/skills/dx/references/commands.md#named-components) select one world from a local WIT package.
+[Named components](.claude/skills/dx/references/commands/targets.md#named-components) select one world from a local WIT package.
 List additional package directories explicitly on the world, including transitive dependencies.
 The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
@@ -6445,26 +6450,26 @@ The `inspect` export accepts arbitrary bytes as `list<u8>` and returns a scalar 
 An error result releases the page through the same post-return hook as a successful count.
 The [host test](tests/component-string.c) alternates all four exports on one instance and checks each allocation trap in a fresh store.
 
-The [enclosing selector](.claude/skills/dx/references/commands.md#structural-editing) returns the nearest matching group for each occurrence in source order.
+The [enclosing selector](.claude/skills/dx/references/commands/select.md) returns the nearest matching group for each occurrence in source order.
 It works on declarations, manifest targets and other written forms without resolving symbol identity.
 
-[Selector sessions](.claude/skills/dx/references/commands.md#selector-sessions) reuse the dX reader and unchanged source trees across queries and patch previews.
+[Selector sessions](.claude/skills/dx/references/commands/selectors.md#selector-sessions) reuse the dX reader and unchanged source trees across queries and patch previews.
 The [session checks](tests/select.mjs) compare fresh and resident results across edits, syntax errors, repairs and removals.
 
-[Structural queries in dX](.claude/skills/dx/references/commands.md#structural-queries-in-dx) reuse the compiler’s [reader](std/reader.dx).
+[Structural queries in dX](.claude/skills/dx/references/commands/selectors.md) reuse the compiler’s [reader](std/reader.dx).
 The [selector library](std/selector.dx) indexes a document once and returns written source spans for each compiled query.
 [Command comparisons](tests/select.mjs) check exact ranges against written forms and reconstruct edits from previews.
 
 The standalone command uses the same matcher for source queries, patch previews and replacement targets.
 It retains indexed documents in WasmGC across session requests.
-[Structural editing](.claude/skills/dx/references/commands.md#applying-a-patch) uses `selector/try-replace-many` to reject overlaps and check the boundaries of each edited range after reparsing.
+[Structural editing](.claude/skills/dx/references/commands/patch.md) uses `selector/try-replace-many` to reject overlaps and check the boundaries of each edited range after reparsing.
 The host handles file filters, permission checks, concurrent edits and atomic file replacement.
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
-[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds) now support `:effects [(call f)]` on higher-order helpers.
+[Host-access checks](.claude/skills/dx/references/language/helper-bounds.md#named-rows) now support `:effects [(call f)]` on higher-order helpers.
 The [effect model](verify/README.md#host-access-through-callbacks) checks concrete calls after checking the helper’s own declaration.
 
-[`dx effects FILE NAME`](.claude/skills/dx/references/commands.md#querying-host-access) and the checker session’s `effects NAME` return a sorted S-expression of reachable imports, callback dependencies and unresolved calls.
+[`dx effects FILE NAME`](.claude/skills/dx/references/commands/grants.md#querying-host-access) and the checker session’s `effects NAME` return a sorted S-expression of reachable imports, callback dependencies and unresolved calls.
 The report follows the same paths as explicit bounds before tree shaking.
 Use `dx inspect FILE.wasm` for the compiled module’s runtime requirements.
 
@@ -6483,7 +6488,7 @@ The session test checks two independent trees of 40 levels with shared children.
 It also checks `app/read-integers.dx`, where a line cursor holds the input iterator.
 The report resolves the pull callback and lists the same three imports as the compiled command.
 
-The [language guide](.claude/skills/dx/references/language.md#host-access-bounds) shows how a nested `(Use {run f})` pattern selects a callback.
+The [language guide](.claude/skills/dx/references/language/patterns.md) shows how a nested `(Use {run f})` pattern selects a callback.
 The [session test](tests/check-session.mjs) edits just the field in a pattern and verifies that the report follows local, imported and omitted optional callbacks.
 Dynamically selected argument specifications still lack a known constructor.
 
@@ -6749,7 +6754,7 @@ Treat this list as planned work and consult the [library guide](.claude/skills/d
 1. **Collections and text.**
    Keep Unicode case conversion separate from the existing ASCII protocol operations.
 2. **Parsing and validation.**
-   Use [XML paths](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) for direct child queries and tokens for other document consumers.
+   Use [XML paths](.claude/skills/dx/references/standard-library/markup.md#selecting-xml-elements) for direct child queries and tokens for other document consumers.
    Keep external resources disabled.
 3. **Testing and tools.**
    Extend bounded interactive previews to additional value types.
@@ -6846,7 +6851,7 @@ The checker rejects unknown names and duplicate permissions for the same callbac
 Rows cannot yet be quantified independently of callback parameters and there are no user-defined effect handlers.
 
 For a helper that logs and invokes a callback with host effect row `ε`, the inferred requirement is `{log} ∪ ε`.
-The [query notation](.claude/skills/dx/references/language.md#host-access-bounds) uses `(row 0)` for the first parameter and numbers subsequent positions from there.
+The [query notation](.claude/skills/dx/references/language/helper-bounds.md#named-rows) uses `(row 0)` for the first parameter and numbers subsequent positions from there.
 Repeated invocations share a slot and each invoked closure parameter contributes its own slot.
 The compiler derives this information on demand from the checked body and renders imports in the querying namespace.
 Unknown operations leave the type unrestricted.
@@ -6863,7 +6868,7 @@ The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
 For an `array/type` declaration, check the element in its declared storage type, including through aliases and nested arrays.
 Packed elements contain integers and mutable array elements follow the same data restriction as immutable ones.
-The four built-in [recursive arrays](.claude/skills/dx/references/standard-library.md#arrays) qualify because each non-null element has the same type as its array.
+The four built-in [recursive arrays](.claude/skills/dx/references/standard-library/arrays.md) qualify because each non-null element has the same type as its array.
 The proof needs no traversal of the stored values, even if a mutable array contains itself.
 The same data check applies to generic arguments after substitution.
 Check all type arguments, specialized fields and case payloads in the helper’s namespace.
@@ -7081,7 +7086,7 @@ Explore schema-driven import and export when another dataset needs them.
 For built core Wasm commands, require explicit grants for each host interface and separate resource limits for files, network destinations and processes.
 Native bindings have an independent host-controlled registry.
 Inspect and validate the full import set before loading guest-requested libraries or starting a guest.
-The [restricted runner](.claude/skills/dx/references/commands.md#restricted-wasm-commands) implements monotonic clock reads, scalar WASI randomness and SQLite version lookup.
+The [restricted runner](.claude/skills/dx/references/commands/grants.md) implements monotonic clock reads, scalar WASI randomness and SQLite version lookup.
 Keep grants for this runner separate from the embedded script host.
 
 Keep protocol rules and data transformations in pure dX modules.
@@ -7442,7 +7447,7 @@ The standalone compiler checks explicit local annotations in `let` and `let/*` a
 The [source range adapter](compiler/span.dx) reports written forms in closing order to the selector and bracket repair tool.
 It uses UTF-16 offsets so the host can slice the original source without translating byte offsets.
 The standalone reader passes ranges directly to structural editing tools.
-[Form output](.claude/skills/dx/references/commands.md#structural-editing) lets one query feed another or supply a batch of tagged records to `sexp/try-read-many`.
+[Form output](.claude/skills/dx/references/commands/select.md) lets one query feed another or supply a batch of tagged records to `sexp/try-read-many`.
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
 A second module exercises directory traversal with a simulated directory tree.
@@ -7465,7 +7470,7 @@ The loader receives paths and returns source text or a diagnostic.
 It determines which inputs are available to the compiler.
 
 The original bootstrap baseline was `3a70758`.
-The [reference snapshot](.claude/skills/dx-compiler/references/migration.md#reproducing-the-reference-checks) at `5b85825` on `bootstrap/moonbit` preserves the compiler, standard library and checks together.
+The [reference snapshot](.claude/skills/dx-compiler/references/migration/wasm.md#reproducing-the-reference-checks) at `5b85825` on `bootstrap/moonbit` preserves the compiler, standard library and checks together.
 Keep that branch available for independent bootstrap fixes.
 Develop on `main` and check that a fresh checkout can build with a compatible seed.
 When changing the compiler’s own syntax, verify a working bootstrap path before adopting it throughout the compiler.
@@ -7506,7 +7511,7 @@ Answers appear in argument order after every query succeeds.
 The [source loader](compiler/source.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once.
 With `--entry` and `--std` it follows standard library imports under the directory grant.
 Pass `--library` to the standalone command to resolve imports through `dx.lib` beside the entry file.
-See [lookup commands](.claude/skills/dx-compiler/references/lookup.md#looking-up-declarations).
+See [lookup commands](.claude/skills/dx-compiler/references/lookup/declarations.md).
 
 The [function checker](compiler/function.dx) uses [type resolution](compiler/signature.dx) to check written signatures, including generic parameters, callbacks, arrays, named types and aliases.
 It keeps the original use and declaration tokens and expands aliases in their defining scope.
@@ -7532,7 +7537,7 @@ Body annotations share the enclosing function’s generic binders and may use pr
 The [array checker](compiler/array-type.dx) and body checker handle literals, repetition, length, reads, writes, filling and copies between arrays of the same element type.
 An alias of `std/array` also qualifies the built-in array type and operations.
 
-A [body query](.claude/skills/dx-compiler/references/lookup.md#checking-one-function-body) checks the selected body against its declared result and uses only the signatures of functions it calls.
+A [body query](.claude/skills/dx-compiler/references/lookup/body.md) checks the selected body against its declared result and uses only the signatures of functions it calls.
 
 A nested call can use its enclosing result type or a later argument to resolve missing type arguments.
 A callback may know a record or enum declaration before its type arguments are known.
@@ -7773,12 +7778,12 @@ The standalone launcher preserves the `std/NAME` identity of a file checked dire
 A project directory also named `std` stays local to that project.
 The release check validates each standard module as an entry file so unused helpers receive the same checks as public functions.
 
-The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `adapter.dx`, `lookup.dx`, `dependency.dx` and `range.dx`.
+The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup/declarations.md#checking-a-local-import-graph) from `adapter.dx`, `lookup.dx`, `dependency.dx` and `range.dx`.
 It compares the resulting declarations with an independent scan of all non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 
-The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions.
+The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup/emission.md#emitting-an-executable-function) directly from checked functions.
 It queues all requested monomorphic exports before lowering any body.
 It specializes reachable direct calls by declaration identity and concrete type arguments so exports can share helpers.
 Finite nested arguments are allowed.
@@ -7813,7 +7818,7 @@ Use `eq/of-ref` to widen a GC reference without changing identity or nullability
 Use `ref/test` to check the target type and `ref/cast` to narrow the value or trap.
 Place `:wasm/exact` before a concrete record, array or native `FnRef` target to reject proper subtypes.
 A nullable exact target also accepts null.
-A successful exact cast returns `(:wasm/exact T)` for a [record or array](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) or [native function](.claude/skills/dx/references/wasm-interop.md#exact-function-references) of type `T` and retains any enclosing `Nullable`.
+A successful exact cast returns `(:wasm/exact T)` for a [record or array](.claude/skills/dx/references/wasm-interop/references.md) or [native function](.claude/skills/dx/references/wasm-interop/references.md#exact-function-references) of type `T` and retains any enclosing `Nullable`.
 An exact type can occur in parameters, results, local bindings, casts and checked patterns.
 It widens to its ordinary type.
 An explicit `as` or binding annotation can give a fresh record or array its exact type when the declared heap matches the allocation.
@@ -8059,4 +8064,4 @@ The [graph tests](tests/digraph.test.dx) compare every start set across all 512 
 Run `./dx run --read-dir compiler compiler/dependency.dx --component signature` to inspect the signature checker’s import cycle.
 For example, `./dx run --read-dir compiler compiler/dependency.dx --direct dependency` lists the tool’s own imports.
 The graph uses source spellings and does not resolve external libraries.
-See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
+See [directory and data queries](.claude/skills/dx/references/commands/search.md#directory-and-data-queries).

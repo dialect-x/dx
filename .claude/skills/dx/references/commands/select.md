@@ -1,0 +1,144 @@
+# Structural editing
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
+The compiler reader parses both the query and the files.
+The installed launcher can list matches and preview patches directly from a single source file or stdin.
+This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
+For short lists of regular source files the launcher can run the same dX command on each file in argument order.
+`--source` still requires one input.
+The launcher can also [search directories](search.md#directory-and-data-queries) directly for files, source forms and patch previews.
+It visits each requested directory in argument order, including repeated directories.
+A downstream reader can stop a listing early.
+If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
+Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
+For a file list the checkout reuses a command prepared by a previous single-input query and otherwise starts the live reader.
+Specifying a compiler selects the live reader.
+With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
+The bundled selector can also read a JSON file directly.
+An explicit compiler builds the live reader with the same JSON conversion.
+Use `./dx fix --compiler dx.wasm FILE` for a repair preview.
+Queries are data.
+Names match source spellings, including import aliases and modifiers.
+The matcher has no knowledge of binding identity or shadowing.
+
+| Query | What it selects |
+| --- | --- |
+| `(path 1)` | All written forms containing offset 1 from the root to the innermost form |
+| `(at 1)` | The innermost written form covering UTF-16 offset 1 |
+| `(form)` | Any written group, including brackets and braces |
+| `(form cli/println)` | Parenthesized forms headed by `cli/println` |
+| `(form fn main)` | Forms headed by `fn` with second item `main` or a generic name list starting with `main` |
+| `(atom cli/println)` | Exact unquoted tokens, including uses as values |
+| `(text)` | All quoted strings |
+| `(text "name")` | Strings whose decoded value equals `name` |
+| `(clause :effects [])` | Groups with the keyword immediately followed by an empty bracket group among their direct children |
+| `(any (form fn) (form fn/private))` | Public and private function declarations |
+| `(name (form fn))` | Public function name atoms, including generic names |
+| `(nth (form fn) 2)` | Parameter lists of public functions |
+| `(nth (form fn main) -1)` | Last child of each public `main` declaration |
+| `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
+| `(child (form fn main) (form let))` | Matching immediate children of the declaration |
+| `(enclosing (form fn) (atom cli/println))` | Nearest surrounding public function for each occurrence of `cli/println` |
+
+The query `(text "a")` matches both `"a"` and `"\u0061"`.
+With `--forms`, each match keeps its original quotes and escape spelling.
+
+A `clause` pattern matches its containing group once, even when the pair occurs more than once.
+The value comparison preserves delimiters, token spelling and order while ignoring comments, whitespace and commas.
+For example, `(clause :effects [read])` matches `:effects [ read ]` and excludes `:effects [read write]`.
+
+Use `any` with two or more patterns at a single step.
+Each alternative can be an `atom`, `text`, `clause`, `form`, `at`, `path` or another `any`.
+The query visits each matching occurrence once in source order.
+Use `inside` or `child` around the alternatives to constrain the relationship.
+
+```sh
+./dx select --forms '(any (form fn/private nested-use) (form fn/private stores-input))' compiler/effect.dx
+./dx select --forms '(enclosing (any (form fn) (form fn/private)) (atom closure-reads))' compiler/effect.dx
+./dx type app/hello.dx --select '(any (atom main) (atom cli/println))'
+```
+
+An enclosing scope requires only form alternatives.
+Semantic queries that require atoms accept atom alternatives at the final step or a `name` projection over groups.
+A replacement applies once per span even if several patterns match it.
+Distinct overlapping spans still reject the patch.
+
+Use `./dx select --forms '(at 1)' app/hello.dx` to print `import`.
+The offset is a zero-based decimal integer from 0 through 2147483647 and applies separately to each input.
+A delimiter selects its group.
+Whitespace and comments between children select the containing group, so preview the match before using `replace`.
+Top-level gaps and the end of the file produce no match.
+For example, `(enclosing (form import) (at 1))` selects the entire import declaration.
+Semantic commands that require an atom selector accept `--offset N` for a cursor position.
+
+Use `(enclosing (form ...) SELECTOR)` to return an enclosing group once even when several descendants match.
+The matched node itself never counts as its own ancestor.
+The inner selector can combine `at`, `path`, `atom`, `form`, `any`, `child` and `inside`.
+Place `enclosing` at the outer level of a source query or wrap it in `name`.
+A file filter goes outside both operations.
+For example, `./dx select --forms '(inside (file "dx.lib") (enclosing (form target) (form world)))' app` prints component targets together with their entry files and WIT paths.
+An enclosing patch replaces whole groups and rejects overlapping edits.
+
+Use `(name SELECTOR)` around a query that always selects groups.
+For each parenthesized form with a bare head, it selects the atom after the head or the first written atom of a grouped name.
+For example, `(fn (keep A) ...)` contributes only `keep`.
+It skips strings, missing names and names that would require another level of unwrapping.
+This is a structural operation, so restrict the inner query to the declaration kinds you want.
+A replacement changes the selected names only and leaves references untouched.
+
+```sh
+./dx type --with-definition std/option.dx --select '(name (form fn))'
+./dx select --forms '(name (enclosing (form fn) (atom text/format)))' pkg/catalog.dx
+```
+
+Use `(nth SELECTOR INDEX ...)` to extract one written child from each selected group.
+The first child is at index `0`, including the head of a call.
+Negative indices count back from the end, so `-1` selects the last child.
+Each further index descends one level.
+An empty group, an out-of-range index or an intermediate atom gives no match for that path.
+Indices are signed decimal 32-bit integers.
+The input selector must always return groups.
+The result can include groups, atoms and quoted strings, so it is suitable for structural edits and can be piped to another command with `--forms`.
+
+For example, the parameters in a function declaration follow the head and the function name.
+The next command reads the second parameter's name from the bracketed list in `array/filter-map`, yielding `transform`.
+The second command reads the last expression in the same function.
+
+```sh
+./dx select --forms '(nth (form fn filter-map) 2 1 0)' std/array.dx
+./dx select --forms '(nth (form fn filter-map) -1)' std/array.dx
+```
+
+Chain two or more selectors in `child` or `inside`.
+Nest them to mix relationships.
+For example, `(inside (form fn main) (child (form if) (atom true)))` finds a literal `true` directly in an `if` anywhere inside `main`.
+Brackets count as a level.
+The reader exposes no synthetic `list` or `map` tokens in the query tree.
+Comments and strings cannot introduce matches.
+
+Matches appear in source order.
+`--json` prints one object per line with path, one-based line and Unicode scalar column, zero-based half-open UTF-16 start and end offsets, exact source text and, for a patch, replacement text.
+Exit codes are 0 for matches, 1 for none and 2 for errors.
+
+Use `--spans` for a compact read-only stream of `(span "FILE" START END)` records without source text.
+It accepts source queries only and cannot be combined with `--write`, `--json` or `--forms`.
+For example, `./dx select --spans '(path 1)' app/hello.dx` prints the import declaration and its first token.
+
+```lisp
+(span "app/hello.dx" 0 16)
+(span "app/hello.dx" 1 7)
+```
+
+A path can contain overlapping ranges, so use `(at N)` or one enclosing form for a replacement.
+
+Use `--forms` for read-only pipelines.
+It prints the exact matched forms separated by newlines and quotes file paths as strings for metadata queries.
+A form can span several lines.
+Pipe arbitrary dX syntax into another selector on `-`.
+For tagged trees with string leaves, use [`sexp/try-read-many`](../standard-library/parsing.md#s-expression-adapters) to consume the batch in dX.
+Pipe the batch into `./dx run tools/sexp-query.dx --records TAG` to keep matching roots with their original source spelling.
+Each selected root gets one trailing LF.
+A malformed batch produces a diagnostic before any output.
+Patch previews and `--json` cannot be combined with `--forms`.

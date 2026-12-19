@@ -1,0 +1,59 @@
+# Source tools and library graphs
+
+[Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
+
+Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
+Use an absolute compiler path because the fixtures run outside the checkout.
+
+The standalone selector compiles [span.dx](../../../../../compiler/span.dx) once and passes each source and label through a fixed 64 KiB page.
+Build the whole module so its re-exported memory and transfer functions are available.
+Validate UTF-16 after the last page of each field because a surrogate pair can cross a page boundary.
+The adapter returns written forms in closing order for syntax inspection.
+For source queries it retains opaque WasmGC references to a compiled `selector/Request` and an indexed document.
+Use `query-info` for the file scope, required literal and original replacement strings.
+Check a file-scoped patch against both the selector library and the installed command after changing request handling.
+The reader renders complete `--spans` records in batches.
+For plain output and patch previews, call `preview-rows` only after validating the whole request and completing any requested check.
+The count advances by complete rows.
+A batch can end with one long match whose text the host inserts at the returned position from the original source.
+Both the insertion position and the half-open source range count UTF-16 units.
+Pass a callback to `run` to get one complete match per call, even when a match spans several lines.
+For `--forms` and written ranges it packs at most 8,192 pairs of little-endian UTF-16 offsets into the shared page.
+Consume the pairs before returning from the callback.
+Slice original source at those offsets so nested matches share overlapping input.
+The host flushes buffered rows before reading the next input.
+Detailed matches carry optional head and name ranges in source order.
+The patch adapter reports matches after validation and copies edited text only for writes, checks or `--source`.
+A source-only request returns the edit count without sending each original range.
+Copy at most 32,768 UTF-16 units per page and finish reading each result before reusing the page.
+The selector checks include an edit that grows beyond one page and a host-independent caller with `:effects []`.
+Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
+When timing repeated queries, alternate requests between two resident processes on the same files and compare the replies byte for byte.
+Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.
+Use [range.dx](../../../../../compiler/range.dx) for the separate stdin inspection command.
+
+## Checking local library graphs
+
+Run `node tests/deps.mjs --compiler dx.wasm` to compare local reports and diagnostics with the default launcher.
+Use `deps` or `deps-json` on the standalone command with the library directory in `--entry` relative to the workspace preopen.
+The launcher passes `-- --manifest-root DIR` after `target`, `deps` or `deps-json` to recognize duplicate WIT paths even when a relative path steps above the workspace and back into it.
+Use this root only when comparing paths and keep all loader paths relative to the preopen.
+Keep [manifest parsing](../../../../../compiler/manifest.dx) independent of file access.
+The [library graph](../../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
+Verify both a shared dependency reached through two branches and an edge back to an active ancestor.
+
+For program queries the launcher selects `--library` when `dx.lib` exists beside the entry.
+The graph supplies a resolver to `source/load-library`.
+Resolve each import and inline namespace in `module/bind` before consulting the loaded namespace cache.
+Keep the written alias and use the provider’s declared name for namespace identity.
+Exercise a private import from a later file after its provider has loaded the same namespace.
+The integration fixture in `tests/deps.mjs` checks shared opaque types, position queries and separate workspace and script grants.
+
+## Checking pinned libraries
+
+Run `./dx test tests/sha256.test.dx compiler/manifest.test.dx compiler/lock.test.dx` for pure checks.
+Use `node tests/git-libraries.mjs --compiler dx.wasm` and `node tests/git-graph.mjs --compiler dx.wasm` to exercise the standalone fetch adapter, offline builds and transitive grants.
+The adapter supplies an origin to `fetch-plan` or candidate lockfile text to `check-lock` on stdin.
+The [lock resolver](../../../../../compiler/lock.dx) checks every edge against the root grants and hashes each inventory before interpreting its manifest.
+Read pinned namespace contents from the verified snapshot.
+Test with a loader that counts reads and refuses access to files outside the inventory.

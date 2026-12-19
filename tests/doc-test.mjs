@@ -3,9 +3,10 @@ import {catalog as checkoutCatalog} from '../tools/checkout-catalog.mjs'
 import {catalogReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
 import {testCachePath} from '../tools/test-compiler.mjs'
+import {guidePages} from './guide.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -179,11 +180,11 @@ try {
 
   const guides = join(repo, '.claude/skills/dx/references')
   const docs = run(0, join(repo, 'tests/comment.test.dx'), join(repo, 'README.md'), join(plugin, 'skills/dx/SKILL.md'),
-    ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name)))
+    ...guidePages(guides).map(name => join(guides, name)))
   assert.match(docs.stdout, /comment\.test\.dx · /)
   assert.match(docs.stdout, /README\.md · /)
   assert.match(docs.stdout, /SKILL\.md · two rounds score six/)
-  assert.match(docs.stdout, /standard-library\.md · /)
+  assert.match(docs.stdout, /standard-library[/\\]arrays\.md · /)
 } finally {
   rmSync(cache(0, join(cwd, 'consumer/location.test.dx')), {force: true})
   rmSync(cache(0, join(cwd, 'guide/example.dx')), {force: true})

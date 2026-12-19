@@ -1,0 +1,110 @@
+# Checker sessions, caches and startup
+
+[Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
+
+For a saved file, `check-inputs` records the hashes of the exact sources seen by a successful check.
+Use a new private `DX_CACHE_DIR` to time a miss and repeat the command in the same cache to time a hit.
+Give each compiler its own cache for paired timings.
+Two explicit compilers can otherwise replace each other’s source map helper on alternating runs.
+For mapped builds, use matching output names and compare both Wasm and map bytes.
+When changing path handling, test both a linked source directory and a linked output directory.
+Use the resolved directory for cache keys and relative map URLs while checking the final file separately.
+Run `tests/commands.sh --compiler FILE.wasm local-compiler source-map dx-test doc-test` with a symlink to a private temporary directory as `TMPDIR`.
+Run `tests/commands.sh --compiler FILE.wasm local-compiler dx-test` to check invalidation on same-size edits, changed grants and a newly created lockfile.
+When measuring checkout startup, compare a seed that reproduces itself with one that builds a different compiler.
+Keep a verified digest with the bytes it describes and check for changes again before publishing results compiled from a file path.
+The [launcher tests](../../../../../tests/local-compiler.mjs) restore modification times after changing a compiler and a source file.
+
+On Linux a loose file with a previous record can use `check-inputs`, `build-inputs` or `module-inputs` with `-- --proof ROOT REPO CHECKSUMS` after an edit.
+The launcher verifies a private copy of the compiler and passes the seed checksum and any checkout inputs in `sha256sum` order.
+The compiler combines these with digests of the sources it read and returns the same record as `saveProof`.
+For a plain command or module the compiler emits the binary on stdout and its digest and record on stderr.
+Only a successful compiler process with the matching `dx-run-v1` or `dx-module-v1` digest header can supply the binary.
+The launcher validates and hashes its private copy before publishing the module and then the record.
+A concurrent edit can land before the launcher publishes the record.
+Never reopen source files to compute the digests of an earlier check or build.
+Use the `local-compiler` group to exercise an edit during publication, compare a fresh record and check cleanup on failure.
+
+For [selector sessions](../../../dx/references/commands/selectors.md#selector-sessions), measure both interactive requests and a continuous batch from launch to exit.
+Compare complete replies and peak memory as well as per-request time.
+Temporary buffers can improve individual queries while slowing sustained use.
+Run the `select` command group to cover late edits, invalid UTF-8, truncation and growth.
+
+For a batch of diagnostic probes, start one `./dx check --compiler FILE.wasm --stdio ENTRY.dx` process in an isolated test workspace.
+For entry edits, send `check-source ` followed by `JSON.stringify(source)` and a newline without writing the file.
+For an inspection, append a space and the query before the newline.
+Decode the source string before tokenizing the query so spaces and escapes inside the source cannot move the query boundary.
+Key cached answers by the query within the validated snapshot, excluding the source payload.
+Use an atom selector for rename anchors or pass the UTF-16 offset directly with `--offset`.
+Compare rename previews with the one-shot command and invalidate them when an import, manifest or lockfile changes.
+A structural patch can introduce imports that the original snapshot does not watch.
+Reuse validated text through the preview loader and bypass the answer cache on any extra read.
+Test a dependency moving into and back out of the original graph with an identical request.
+Keep preview documents and checking history separate so a speculative edit cannot replace the original baseline.
+For dependency edits, update the dependency on disk and resend the entry or use `check` for the saved entry.
+Read one JSON reply before the next edit.
+Run `node tests/check-session.mjs --compiler FILE.wasm --overlay` to check cache invalidation across these transitions.
+Close standard input and wait for the process before removing its workspace.
+Restart the checker when changing compiler binaries.
+Compare the full diagnostic including its path and position with a fresh `./dx check --compiler FILE.wasm ENTRY.dx` when investigating a discrepancy.
+See the [session helper](../../../../../tests/check-session.mjs) and run `node tests/check-session.mjs --compiler FILE.wasm --names` for standard library diagnostics.
+
+Keep concrete body reuse separate from symbolic success.
+A later body or data declaration can still fail.
+Check edits to same-named private functions across imports, multiple bodies and broken dependencies followed by repairs.
+Compare specialization order and structural type arguments per caller.
+Moving a request between callers can change its parent even when the combined queue looks identical.
+The retry must read the same source snapshot exactly once from the loader.
+
+Run `node tests/check-session.mjs --compiler FILE.wasm` to compare resident and one-shot checks across edits.
+The resident checker always uses the public launcher.
+With an explicit compiler, most loose references use a fresh WASI instance of a shared module.
+Use `compareLauncher` for filesystem errors and launcher behavior because WASI hosts can report different error numbers for the same read.
+Omit `--compiler` from the Node command to compare every revision through the public launcher.
+Use `--suggestions` for name suggestions across dependency edits.
+Use `--callbacks` during edits to lambda exits and callback inference.
+Use `--annotations` for partial locals, nested ascriptions and imported aliases.
+Use `--calls` for direct and indirect calls, constructor arguments and generic references across edits.
+For binding diagnostics, run `node tests/check-session.mjs --patterns` to check moved, repeated and repaired patterns quickly.
+Use `--propagation` for option, result and raise diagnostics.
+Use `--items` for associated type constraints and edits to imported implementations.
+
+Add repeated position assertions to the resident checker in `tests/type-query.mjs` so edits also test cache invalidation.
+When sharing imported signatures, test two call sites and a dependency whose annotations resolve back into the recorded file.
+Check that both calls retain their destinations and the annotations still produce reports.
+Keep one-shot commands for output formatting, exit codes and launcher diagnostics.
+Use `--growth` when changing specialization through trait defaults.
+Use `--derivations` for inherited requirements on derived implementations, including unused declarations and partially specialized receivers.
+Run `node tests/command-exports.mjs --compiler dx.wasm table-limits` to validate unsigned Wasm32 limits without allocating large tables.
+Use `--constructors` for generic binding and call queries after edits.
+Use `--bindings` for initializer diagnostics and the first malformed entry in a sequential binding list.
+With `--compiler dx.wasm --bindings`, renaming a shadowing local must change both the inferred callback parameter type and the selected definition in fresh and resident queries.
+Use `--results` to compare private return annotations across edits to helpers and their callers.
+The command suite already runs the session and reachability groups.
+Use `node bench/check-session.mjs` for first, unchanged, valid and invalid edit timings.
+Add `--wasm` for edits in a library-heavy tool or `--payments` for a script with derived decoders.
+After changing local imports in `tools/wasm-to-dx.dx` or `app/json-total.dx`, run the matching workload and check that its temporary project includes each dependency.
+Use `--large` to edit an imported compiler file while checking `lookup.dx`.
+Compare invalid edits separately from unchanged diagnostics and repairs.
+
+For Wasmtime guest sampling, build the command with `--source-map` to retain function names.
+Keep the profile in a private system temporary directory and check its size before parsing.
+Host call markers can make even a short profile several gigabytes.
+Read only the sample, stack, frame and function tables when possible.
+If host markers dominate, run the mapped command through `fixtureResult` in [the test host](../../../../../tests/fixture.mjs) under `node --cpu-prof --cpu-prof-dir="$work"`.
+Check that the bytes match Wasmtime and repeat the comparison there without instrumentation because profiling can change allocation costs.
+
+Keep the compiler host target separate from the dX output target.
+When changing host backends, verify stdout, stderr and status for successful and failing commands with `tests/commands.sh launcher`.
+
+When measuring script startup, include `node bench/warm-run.mjs --runs-only --grants 9` on Linux with the C SDK.
+Plain scripts and granted scripts use different hosts.
+Verify engine cache reuse across separate processes with different grants.
+Check module files in an isolated cache, since usage counters update asynchronously.
+Keep the baseline launcher’s C headers together when comparing revisions.
+Run `tests/commands.sh --native files directory clock process-host packaging` for binary stdin, grant changes and standalone execution.
+
+When caching parsed source metadata, run a check and a mapped command build on unchanged inputs in one session, then switch back.
+Include a user import.
+Verify both files retain their positions and plain compilation emits no markers.
+For repeated calls, compare [compiler snapshots](../../../../../bench/README.md#repeated-call-positions) with identical output options.

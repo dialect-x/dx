@@ -1,0 +1,115 @@
+# Querying types and definitions
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `./dx type FILE LINE COLUMN` to print a type.
+Lines and columns start at one.
+Columns count Unicode scalars.
+Place the cursor inside an identifier.
+
+For semantic queries on the current file, prefer `./dx type FILE --select QUERY` or `./dx definition FILE --select QUERY`.
+The self-hosted compiler matches atoms and checks their meanings against the same snapshot.
+Use an atom query such as `(atom files)` or constrain it with `(inside (form fn/private run) (atom files))`.
+Form and enclosing queries return groups and are rejected even when they would match nothing.
+The JSON array contains `start`, `end` and either `type` or `definition` for each match in source order.
+Each range is half-open and counts UTF-16 code units from zero.
+No matches produce `[]` while a matched atom without a semantic answer keeps its span and a `null` field.
+
+Use `./dx references FILE LINE COLUMN`, `--offset N` or `--select QUERY` to inspect one binding with the self-hosted compiler.
+The position must fall on a resolved symbol and a selector must match exactly one atom.
+The result lists `start`, `end` and `definition` for each same-spelling symbol in the entry file that resolves to the same declaration.
+It includes the declaration when written there and excludes shadowed bindings.
+It does not follow alternate spellings or search other files.
+
+To preview a local rename, use `./dx rename FILE LINE COLUMN NAME`, `./dx rename FILE --offset N NAME` or `./dx rename FILE --select QUERY NAME`.
+Use a required parameter or an explicit local binding and supply one unqualified symbol as the new name.
+For example, `./dx rename tools/find-files.dx --select '(inside (form iter/filter) (atom files))' paths` preserves the unrelated parameter named `files`.
+In `(let keep (lambda [x] x) (let alias keep (alias 42)))`, renaming `keep` changes the declaration and the initializer of `alias`.
+Renaming `alias` changes its binding and call while leaving `keep` intact.
+The command writes the entire revised source to stdout and preserves line endings and trailing whitespace.
+It never writes the file.
+A failure produces a diagnostic on stderr and no source.
+The compiler checks the revised program and compares local bindings for both names to catch capture even when the types agree.
+Expand record shorthand first and handle optional parameters, defaulted parameters and top-level names separately.
+
+In a resident `dx check --stdio FILE` session, omit the file argument and send `rename LINE COLUMN NAME`, `rename --offset N NAME` or `rename --select QUERY NAME`.
+Write the selector directly without shell quotes.
+For a structural edit, send `patch` followed by one or more `(replace QUERY FORM)` or `(remove QUERY)` clauses on the same line.
+Every clause matches the original entry and the compiler checks the combined result under that entry’s path.
+Use `:expect N` inside a clause to [require a match count](patch.md).
+An overlap, a count mismatch, zero matches across all clauses or a failed check returns a diagnostic without source.
+Use `rename` when the edit needs to preserve local bindings.
+
+The first request changes the parameter and its use to `amount`.
+The second updates two expressions in the same unsaved buffer independently of the first preview.
+
+```sh
+./dx check --stdio app/hello.dx <<'EOF'
+check-source "(fn add [(x i32/T)] i32/T (+ x 1))" rename --select (inside (form +) (atom x)) amount
+check-source "(fn add [(x i32/T)] i32/T (+ x 1))" patch (replace (atom +) -) (replace (atom 1) 2)
+EOF
+```
+
+The `source` field contains the complete revised entry on success.
+No request writes a file or installs its preview as the next revision.
+To inspect the result, send it back as the source string of a new request.
+
+With the self-hosted compiler, use `./dx type FILE --offset N` or `./dx definition FILE --offset N` to inspect a selector hit directly.
+Take the zero-based UTF-16 `start` of an atom from `dx select --json` against the same file revision.
+An enclosing form starts at a delimiter, so select its name when you need a symbol.
+CRLF counts as two units and supplementary characters count as two units.
+Splitting a surrogate pair or exceeding the source length is an error.
+The end of the source is a valid cursor with no answer.
+
+For multiple hits, use `./dx type FILE --offsets N ...` or `./dx definition FILE --offsets N ...` to check the graph once.
+Pass at least one offset.
+The output is a JSON array in the original order, including repeated positions and `null` for misses.
+An invalid offset fails the whole request without partial output.
+
+Use `dx type --with-definition FILE --offsets N ...` for a JSON array of paired answers from one checked snapshot.
+Use `dx type --with-definition FILE --select QUERY` for the same answers with original atom spans.
+Both forms accept `-` for stdin.
+
+Use `dx type --sexp FILE --select QUERY` to produce one form per atom in source order.
+For example, the following pipeline selects functions whose outer result is `bool/T`.
+
+```sh
+./dx type --sexp std/text.dx --select '(name (form fn))' |
+  ./dx select --forms '(child (clause :result bool/T) (text))' -
+```
+
+A row such as `(type "value" (span 4 9) :type (-> i32/T) :result i32/T)` keeps the original spelling quoted and the inferred type queryable.
+The half-open span counts UTF-16 units from zero in the original source.
+Only arrow types include `:result`, which excludes trailing effect bounds.
+An absent type prints as `:type ()` and no matches produce empty output.
+Add `--with-definition` to include `:definition "PATH:LINE:COLUMN"` or `:definition ()`.
+Pass `-` to read unsaved source from stdin.
+
+In a resident checker, send `type --sexp --select QUERY` or `type --sexp --with-definition --select QUERY`.
+The JSON reply contains the S-expression rows in a single `forms` string separated by newlines, with no trailing newline.
+No matches returns an empty string.
+For a `check-source` request the spans refer to the unsaved text and definitions retain the entry's file path.
+
+Read `type` and `definition` independently because an inferred type can have no declaration.
+For example, selecting `array/get` in `(|> flags (array/get 0))` with `flags` of type `(array/T bool/T)` gives `(-> (array/T bool/T) i32/T bool/T)` and a null definition.
+The same rule applies to ordinary calls, packed array reads and writes, text indexing and scalar arithmetic.
+Wide integer operations show a pair result with the low word first.
+Memory operations show the runtime arguments and result, excluding memory names, offsets, alignment and literal lane indices.
+Use `dx type FILE --select '(atom |>)'` to inspect the result of each written pipeline.
+An unconditional early exit leaves the pipeline without a result type.
+A function in a local namespace still points to its own declaration.
+
+With a trusted standalone compiler, try `./dx type --compiler dx.wasm app/hello.dx 5 5` and `./dx definition --compiler dx.wasm app/hello.dx 6 6`.
+This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
+It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
+On a method call, the standalone compiler follows the requested trait separately from the method’s declaring trait.
+On a method declaration, `type` shows the signature with `Self`.
+On its implementation, it substitutes the receiver and associated types while preserving the method’s generic parameters.
+For example, try the two commands below with a current standalone build.
+
+```sh
+./dx type --compiler dx.wasm std/fold.dx 18 5
+# (-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)
+./dx type --compiler dx.wasm std/fold.dx 20 51
+# (-> (array/T E) Acc (-> Acc E Acc) Acc)
+```

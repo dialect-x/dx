@@ -53,7 +53,7 @@ All three share a 30 millisecond budget.
 
 Expect `Timed out and waited for cleanup`.
 The host keeps one deadline timer for the batch and passes monotonic elapsed nanoseconds to Wasm.
-The [task group](../.claude/skills/dx/references/standard-library.md#task-group-deadlines) checks the deadline on wakeup, before each launch and before accepting a completion.
+The [task group](../.claude/skills/dx/references/standard-library/tasks.md#task-group-deadlines) checks the deadline on wakeup, before each launch and before accepting a completion.
 The adapter arms its timer before asking dX for the first input.
 If timer setup consumes the budget, no job starts.
 An early wakeup schedules another timer for the remaining duration rounded up to milliseconds.
@@ -97,7 +97,7 @@ Run `tests/commands.sh supervise` to exercise the real timer and deterministic c
 
 ### Pace launches and retries
 
-Use `rate` to share one [token bucket](../.claude/skills/dx/references/standard-library.md#token-bucket-rate-limits) across the batch.
+Use `rate` to share one [token bucket](../.claude/skills/dx/references/standard-library/retries.md#token-bucket-rate-limits) across the batch.
 This example permits four immediate launches and replenishes three tokens per second.
 
 ```js
@@ -121,7 +121,7 @@ Cancellation or failure wakes the queue without launching any remaining attempts
 ### Retry transient failures
 
 By default a job runs once.
-Enable [capped exponential retries](../.claude/skills/dx/references/standard-library.md#retrying-transient-failures) only for operations that are safe to repeat.
+Enable [capped exponential retries](../.claude/skills/dx/references/standard-library/retries.md) only for operations that are safe to repeat.
 This batch of reads retries a busy service up to three times after the initial call.
 
 ```js
@@ -154,7 +154,7 @@ If time has already expired when the worker reports back, the timeout wins.
 ## Relay file changes to local workers
 
 The [change feed](change-feed.dx) lets a file watcher notify a linter and a test runner over loopback HTTP.
-Each worker starts with its own one-slot [subscription](../.claude/skills/dx/references/standard-library.md#broadcasting-events).
+Each worker starts with its own one-slot [subscription](../.claude/skills/dx/references/standard-library/channels.md#broadcasting-events).
 Use it with trusted local clients because anyone who can reach the port can read, acknowledge or cancel either subscription.
 
 ```sh
@@ -231,7 +231,7 @@ Preview and write modes keep the proposed outputs in memory until the scan compl
 
 Use `--write` only in a trusted directory without concurrent writers.
 Unchanged files keep their inode.
-Each changed file gets a new inode with default permissions through [staged replacement](../.claude/skills/dx/references/commands.md#arguments-streams-and-file-access).
+Each changed file gets a new inode with default permissions through [staged replacement](../.claude/skills/dx/references/commands/streams.md).
 A replacement failure stops the command and leaves earlier successful replacements in place.
 
 ## Validate a directory of server configurations

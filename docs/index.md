@@ -1,0 +1,40 @@
+# dX documentation
+
+Start with the [quick start](../README.md#quick-start) to run a program or the [glossary](glossary.md) to look up a term and its implementation.
+Each subject index links to individual topics.
+
+## Write a program
+
+| Task | Subject index | Useful topics |
+| --- | --- | --- |
+| Define functions and modules | [Language](../.claude/skills/dx/references/language.md) | [Arguments](../.claude/skills/dx/references/language/arguments.md), [namespaces](../.claude/skills/dx/references/language/namespaces.md) and [documentation comments](../.claude/skills/dx/references/language/syntax.md#documentation-comments) |
+| Model data and behavior | [Types and patterns](../.claude/skills/dx/references/types.md) | [Records](../.claude/skills/dx/references/types/records.md), [matching](../.claude/skills/dx/references/types/match.md), [generics](../.claude/skills/dx/references/types/generic.md) and [traits](../.claude/skills/dx/references/types/traits.md) |
+| Limit host access | [Effect contracts](../.claude/skills/dx/references/language.md#host-access-and-callback-contracts) | [Host bounds](../.claude/skills/dx/references/language/host-access.md), [callback rows](../.claude/skills/dx/references/language/helper-bounds.md) and [runtime grants](../.claude/skills/dx/references/commands/grants.md) |
+| Choose an idiom | [Writing programs](../.claude/skills/dx/references/patterns.md) | [Errors](../.claude/skills/dx/references/types/propagation.md), [iterators](../.claude/skills/dx/references/standard-library/iterators.md) and [command programs](../.claude/skills/dx/references/patterns.md#command-programs) |
+| Find a library operation | [Standard library](../.claude/skills/dx/references/standard-library.md) | [Arrays](../.claude/skills/dx/references/standard-library/arrays.md), [Unicode](../.claude/skills/dx/references/standard-library/unicode.md#unicode-normalization), [UTF-8](../.claude/skills/dx/references/standard-library/encoding.md#streaming-utf-8), [JSON](../.claude/skills/dx/references/standard-library/json.md) and [HTTP](../.claude/skills/dx/references/standard-library/http.md) |
+| Work with numbers | [Numeric operations](../.claude/skills/dx/references/numerics.md) | [Scalars](../.claude/skills/dx/references/numerics/scalars.md) and [SIMD](../.claude/skills/dx/references/numerics/simd.md) |
+
+## Build, test and inspect
+
+- Follow the [editing workflow](../.claude/skills/dx/references/workflow.md) to check a change, [find a definition](../.claude/skills/dx/references/commands/types.md) and test an example.
+- Use the [command index](../.claude/skills/dx/references/commands.md) for [CLI arguments](../.claude/skills/dx/references/commands/cli.md), [tests](../.claude/skills/dx/references/commands/tests.md), [structural queries](../.claude/skills/dx/references/commands/select.md), [patches](../.claude/skills/dx/references/commands/patch.md) and [packaging](../.claude/skills/dx/references/commands/packaging.md).
+- Browse [example applications](../app/README.md) or [packages](../pkg/README.md) to [generate an API page](../pkg/README.md#generating-an-api-page) or [write a flow rule](../pkg/analysis/README.md#writing-a-flow-rule).
+- Use [Wasm interfaces](../.claude/skills/dx/references/wasm-interop.md) to [import host functions](../.claude/skills/dx/references/wasm-interop/imports.md), [call a typed callback](../.claude/skills/dx/references/wasm-interop/callbacks.md) or [build a component](../.claude/skills/dx/references/wasm-interop/components.md).
+- Use the [Wasm reader](../.claude/skills/dx/references/wasm-reader.md) to [inspect code](../.claude/skills/dx/references/wasm-reader/bodies.md), [recover a function](../.claude/skills/dx/references/wasm-reader/functions.md) or [map a backtrace](../.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace).
+
+## Work on the compiler
+
+Read the [current bootstrap](../spec.md#current-bootstrap) and [next milestone](../spec.md#next-small-milestone).
+Use the [compiler stages table](../.claude/skills/dx-compiler/references/migration/stages.md) to find the first test for a change.
+
+| Stage | Reference | Implementation |
+| --- | --- | --- |
+| Read forms and load dependencies | [Front end](../.claude/skills/dx-compiler/references/frontend.md) | [Reader](../std/reader.dx) and [source loader](../compiler/source.dx) |
+| Resolve names and check signatures | [Compiler inspection](../.claude/skills/dx-compiler/references/lookup.md) | [Symbols](../compiler/symbol.dx) and [signatures](../compiler/signature.dx) |
+| Infer types and check calls | [Type checking](../.claude/skills/dx-compiler/references/typing.md) | [Function bodies](../compiler/body.dx) and [inference](../compiler/inference.dx) |
+| Track host effects | [Effect inference](../.claude/skills/dx-compiler/references/migration.md#check-effect-inference) | [Demand](../compiler/demand.dx), [effects](../compiler/effect.dx) and [verification models](../verify/README.md#host-access-through-callbacks) |
+| Emit WasmGC | [Backend](../.claude/skills/dx-compiler/references/backend.md) | [Layout](../compiler/layout.dx), [emitter](../compiler/emit.dx) and [binary writer](../compiler/binary.dx) |
+| Debug an editor session | [Tooling](../.claude/skills/dx-compiler/references/tooling.md) | [Revisions](../compiler/revision.dx) and [positions](../compiler/position.dx) |
+| Check a self-build | [Compiler testing](../.claude/skills/dx-compiler/references/migration.md) | [Command](../compiler/lookup.dx), [adapter](../compiler/adapter.dx) and [bootstrap checks](../tests/bootstrap.mjs) |
+
+For agent workflows see [writing dX](../.claude/skills/dx/SKILL.md) and [developing the compiler](../.claude/skills/dx-compiler/SKILL.md).

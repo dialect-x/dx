@@ -1,0 +1,240 @@
+# Base64, source maps, LEB128 and UTF-8
+
+[Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
+
+`base64/maybe-digit` takes one UTF-16 code unit and returns its value from 0 through 63 in `Some`, or `None` for padding or any other character outside the alphabet.
+
+`base64/encode` converts `byte-array/T` to text using the standard alphabet with `+` and `/`.
+It pads the final group with `=` as needed and adds no line breaks.
+`base64/decode` returns `(result/T byte-array/T base64/Error)`.
+It requires canonical padding and rejects whitespace, the URL-safe alphabet and nonzero unused bits.
+
+```dx
+(import std/base64)
+
+(test "binary data survives Base64"
+  (let encoded (base64/encode (byte-array/literal 0 255))
+    (and (text/= encoded "AP8=")
+      (match (base64/decode encoded)
+        ((Ok data) (and (= (byte-array/get data 0) 0) (= (byte-array/get data 1) 255)))
+        ((Err _) false)))))
+```
+
+Errors carry a zero-based `i64/T` offset in UTF-16 code units from the start of the input.
+`InvalidCharacter` points to an unknown digit.
+`InvalidPadding` points to a misplaced `=`, a missing second `=` replaced by another character, or the first character after padding.
+`UnexpectedEnd` gives the input length when another character was required.
+`NonzeroBits` points to the digit containing bits that padding would discard.
+
+To encode a stream, create a `base64/encoder`, concatenate the text returned by each `base64/encode-chunk` call and append `base64/finish-encode`.
+The encoder copies up to two pending bytes so callers can reuse the input buffer.
+Finishing pads the final group and resets the encoder.
+
+```dx
+(import std/base64)
+
+(test "Base64 padding waits for the final chunk"
+  (let state (base64/encoder)
+    (and (text/= (base64/encode-chunk state (byte-array/literal 102)) "")
+      (text/= (base64/encode-chunk state (byte-array/literal 111 111 98)) "Zm9v")
+      (text/= (base64/finish-encode state) "Yg=="))))
+```
+
+For incremental decoding, pass each piece of text to `base64/decode-chunk` with the same `base64/decoder`.
+The decoder holds at most one incomplete group, even when the two padding characters arrive separately.
+Empty chunks are allowed.
+Call `base64/finish-decode` at end of input to check for an incomplete group.
+Success resets the state and offset for another stream.
+
+Each successful chunk returns the bytes from complete groups.
+On failure, `base64/ChunkError` contains the `error` and a `prefix` of complete groups from that call.
+Earlier chunks are never repeated.
+Further calls return the original error with an empty prefix.
+Create a new decoder after a failure.
+
+```dx
+(import std/base64)
+
+(test "two padding characters can arrive separately"
+  (let d (base64/decoder)
+    (and
+      (match (base64/decode-chunk d "Zg=")
+        ((Ok data) (= (byte-array/length data) 0))
+        (_ false))
+      (match (base64/decode-chunk d "=")
+        ((Ok data) (= (byte-array/get data 0) 102))
+        (_ false))
+      (match (base64/finish-decode d) ((Ok _) true) (_ false)))))
+```
+
+See the [stdin command](../../../../../app/base64.dx).
+Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.
+
+## Wasm source map segments
+
+Import [std/source-map](../../../../../std/source-map.dx) to build the `mappings` field of a Wasm source map.
+Start with `source-map/create`.
+Pass absolute positions to `try-map` in nondecreasing order of byte offset from the start of the module.
+The other three numbers are the index in the map’s `sources` array, the line and the UTF-16 column.
+All start at zero.
+
+```dx
+(import std/source-map :as sm)
+(import std/result)
+
+(test "map bytes 16 through 19 to the start of the second line"
+  (let m (sm/create)
+    (and
+      (result/is-ok (sm/try-map m 16 0 1 0))
+      (result/is-ok (sm/try-unmap m 20))
+      (text/= (sm/mappings m) "gBACA,I"))))
+```
+
+`try-unmap` begins a gap.
+The next mapped segment still encodes its original position relative to the preceding mapped segment.
+Both operations return `(result/T unit/T sm/Error)`.
+A negative or decreasing byte offset gives `InvalidOffset` with the previous and requested offsets.
+Negative source coordinates give `InvalidLocation` with the requested source index, line and column.
+Both failures leave the encoder unchanged.
+
+`mappings` returns a text snapshot.
+The [build tool](../../../../../tools/source-map.dx) uses this encoder for [source maps](../commands/wasm.md#source-maps).
+The host supplies the source paths and writes the JSON sidecar.
+
+Use `sm/try-decode` to build a reusable `sm/Index` from the mappings string.
+`sm/maybe-lookup` uses binary search and returns the last segment at or before the requested byte.
+An unmapped segment ends the previous mapping.
+Before the first segment, in a gap or on an empty map the result is `None`.
+
+```dx
+(import std/source-map :as sm)
+
+(test "look up a byte in a mapped range and the first byte after it"
+  (match (sm/try-decode "gBACA,I")
+    ((Ok index)
+      (and
+        (match (sm/maybe-lookup index 19)
+          ((Some {source 0 line 1 column 0}) true)
+          (_ false))
+        (match (sm/maybe-lookup index 20) ((None) true) (_ false))))
+    ((Err _) false)))
+```
+
+The decoder accepts the single generated line and one-field or four-field segments that dX emits.
+Coordinates range from 0 through 2147483647.
+`sm/DecodeError` gives the zero-based UTF-16 offset in the mappings string for a bad digit, incomplete or redundant encoding, overflow, decreasing byte offset or extra field.
+Resolve the source index against the sidecar’s `sources` array.
+See [the lookup command](../commands/wasm.md#looking-up-a-backtrace).
+
+## LEB128
+
+Import [std/leb128](../../../../../std/leb128.dx).
+Each reader takes `data at limit` and returns a result with either a record containing `value` and the next offset `end`, or a `leb128/Error`.
+Unsigned values use all bits of the carrier, so `-1` represents the largest unsigned value.
+Signed reads extend the sign to 64 bits.
+
+| Reader | Success record | Value | Maximum bytes | Allowed final byte at maximum length |
+| --- | --- | --- | --- | --- |
+| `read-u32` | `leb128/U32` | `i32/T` | 5 | 0–15 |
+| `read-u64` | `leb128/Word64` | `i64/T` | 10 | 0–1 |
+| `read-s32` | `leb128/Word64` | `i64/T` | 5 | 0–7 or 120–127 |
+| `read-s33` | `leb128/Word64` | `i64/T` | 5 | 0–15 or 112–127 |
+| `read-s64` | `leb128/Word64` | `i64/T` | 10 | 0 or 127 |
+
+Reads accept padding within the width.
+A continuation bit in the last permitted byte yields `TooLong`.
+An invalid terminating byte yields `Overflow`.
+Both carry the offending byte's absolute offset.
+
+For each of `u32`, `u64` and `s64`, use the corresponding suffix in these calls.
+
+| Call | Result |
+| --- | --- |
+| `(leb128/size-u32 value)` | Shortest encoded length. |
+| `(leb128/encode-u32 value)` | Fresh `byte-array/T` containing that encoding. |
+| `(leb128/write-u32 data at limit value)` | `(result/T i32/T leb128/Error)` containing the next byte offset. A failed write leaves the buffer unchanged. |
+
+Use the signed 64-bit writer for sign-extended s32 and s33 values.
+Check the narrower range before writing.
+Offsets are absolute and `limit` is exclusive.
+Supply `0 <= at <= limit <= (byte-array/length data)`.
+A bad range returns `InvalidRange at limit`.
+Missing input or output space returns `UnexpectedEnd limit`.
+
+```dx
+(import std/leb128)
+
+(test "three-byte integer"
+  (let data (leb128/encode-u32 624485)
+    (match (leb128/read-u32 data 0 (byte-array/length data))
+      ((Ok n) (and (= (get n value) 624485) (= (get n end) 3)))
+      (_ false))))
+```
+
+See the [consecutive fields example](../../../../../tests/leb128.test.dx) and [independent byte vectors](../../../../../tests/leb128.mjs).
+
+## UTF-8
+
+Import `std/utf8` to convert between UTF-16 text and packed `byte-array/T`.
+`(utf8/encoded-length value)` returns `(result/T i64/T i32/T)` without allocating an output buffer.
+The byte count can exceed the signed i32 length of a single packed array.
+`(utf8/encode value)` returns `(result/T byte-array/T i32/T)` and traps if the byte count exceeds the signed i32 range.
+`(utf8/decode data)` returns `(result/T text/T i32/T)`.
+`(utf8/scalar-count data)` validates the same bytes and returns `(result/T i32/T i32/T)` without building text.
+For example, the UTF-8 encoding of `"a🙂"` contains five bytes and two Unicode scalars.
+
+```dx
+(import std/utf8)
+
+(test "UTF-8 byte counts include the full supplementary scalar"
+  (match (utf8/encoded-length "a🙂")
+    ((Ok bytes) (i64/= bytes (i64/from-i32 5)))
+    (_ false)))
+```
+
+Encoding and measuring text report the zero-based UTF-16 offset of the first unpaired surrogate.
+dX text constructors already enforce surrogate pairing, but a Wasm host can supply malformed text.
+Strict decoding and counting scalars report the zero-based byte offset of the first malformed sequence, including a truncated final sequence.
+Use `utf8/decode-lossy` when replacement characters are acceptable.
+It replaces each maximal subpart of a malformed sequence with one U+FFFD and resumes at the next byte.
+Both decoders preserve a leading U+FEFF and embedded NULs.
+
+```dx
+(import std/text)
+(import std/utf8)
+
+(test "lossy decoding keeps the character after a truncated prefix"
+  (text/= (utf8/decode-lossy (byte-array/literal 226 130 65)) "�A"))
+```
+
+```lisp
+(import std/utf8)
+(match (utf8/encode "🙂")
+  ((Ok data) (byte-array/length data))
+  ((Err at) at))
+```
+
+This expression returns 4.
+Both directions validate and size the result before allocating its storage.
+[dX implementation](../../../../../std/utf8.dx)
+
+## Streaming UTF-8
+
+For a caller that feeds buffers directly, see [decoding UTF-8 chunks](../commands/streams.md#decoding-utf-8-chunks).
+For [Unicode normalization](unicode.md#unicode-normalization), collect the logical text first because a combining mark can arrive in the next chunk.
+
+Use `(utf8/try-chunks source)` to decode an `(iter/T (result/T byte-array/T E))`.
+Empty buffers may appear anywhere, even inside a scalar.
+Only iterator exhaustion signals EOF.
+For a synchronous reader, `(utf8/read-chunks read)` takes a callback of type `(-> (result/T byte-array/T E))`.
+Here an empty successful read signals EOF.
+The caller owns and closes the input.
+
+Both return `(iter/T (result/T text/T (utf8/ReadError E)))`.
+Construction is lazy.
+A pull reads until it has nonempty text, an error or EOF.
+A malformed sequence yields any valid prefix first, then one `InvalidUtf8` with the absolute i64 byte offset of the first invalid sequence.
+A truncated final scalar reports its starting offset.
+A source failure yields `Io` with the original error, even during a split scalar.
+After an error or EOF, further pulls return `None` without reading.
+See the [stream tests](../../../../../tests/utf8-stream.test.dx).

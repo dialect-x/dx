@@ -1,0 +1,131 @@
+# Typed tables, data queries and literal search
+
+[Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+A local immutable struct supplies a typed header.
+Keep positional constructors in a module and put computed views beside them.
+For example, [test-group.dx](../../../../../tools/test-group.dx) exposes `rows`, `in-areas` and `names`.
+Each call to `rows` returns a fresh iterator.
+The [report command](../../../../../tools/test-report.dx) imports the module, selects areas and uses `csv/write-row` to quote values.
+
+```sh
+./dx run tools/test-report.dx list
+./dx run tools/test-report.dx --format names list protocols
+./dx run tools/test-report.dx show csv -fcsv
+./dx select '(rows Row)' tools/test-group.dx
+./dx select '(where (rows Row) area (variant Area Protocols))' tools/test-group.dx
+./dx select '(column (where (rows Row) area (variant Area Protocols)) name)' tools/test-group.dx
+./dx select '(replace (column (where (rows Row) name "websocket") coverage) "WebSocket frames and streams")' tools/test-group.dx
+```
+
+- `(rows Row)` selects every written `(new Row ...)` in the file, including constructors in helper functions.
+  It needs a single top-level `struct Row` with immutable fields and positional constructors with the right field count.
+  Keep unrelated constructors in separate modules.
+- `(where ROWS FIELD VALUE)` selects matching rows.
+  Nest filters for conjunction.
+  It compares written tokens and delimiters, ignoring spacing, commas and comments.
+  A string and a symbol differ.
+  A computed expression such as `(+ 1 2)` differs from `3`.
+- `(column ROWS FIELD)` selects the field expression in each row.
+  Use it inside `replace` to preview individual cell changes.
+  Unknown columns and incompatible shapes fail before writing.
+
+A query resolves field positions separately for every document, so a reordered header still selects the named column.
+A patch can combine table projections and ordinary source selectors if their matches do not overlap.
+
+Source queries never run the module.
+They do not check cell types or resolve imported schemas.
+Use `./dx check tools/test-group.dx` to validate the table and `./dx run tools/test-report.dx list` to evaluate its views.
+
+## Directory and data queries
+
+```sh
+./dx select '(file)' std
+./dx select '(inside (file "digraph.dx") (form import))' std
+./dx run --read-dir std compiler/dependency.dx --prefix std std/digraph
+./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv
+./dx run --read-dir compiler compiler/dependency.dx --component signature
+./dx select '(inside (file "package.json") (form field "name"))' .
+```
+
+A directory query walks entries in sorted depth-first order.
+It skips hidden entries, `node_modules`, `_build` and links encountered while walking.
+`(file)` lists regular files without reading contents.
+`(file "NAME")` filters by exact basename.
+Place that filter first in `inside` to restrict which files are opened.
+Source selectors on directories read `.dx`, `.sexp` and `dx.lib` by default.
+The launcher grants each requested directory separately and opens files for reading.
+A single-file query still receives only that file's contents.
+An error stops the search and keeps the results from earlier files.
+Use `-` to read dX or S-expression text from stdin.
+A directory patch previews the matching edits in each source file without modifying it.
+Each `:expect` applies to each file selected by the file filter.
+An error in a later file preserves previews already printed for earlier files.
+For example, `./dx select '(replace (atom old-name) new-name)' app` shows each proposed replacement.
+Writes require one explicit regular source file.
+
+Directly naming a `.json` file or using its exact basename in a directory query creates a JSON view in the dX reader.
+A directory query applies the selector to the converted text, so `(form number)` can match even when the input contains only digits.
+This view is read-only.
+A path ending in `#sexp` identifies positions in the generated S-expression.
+`(form field "name")` matches a quoted string as the second item.
+JSON keys remain data even when they contain syntax.
+The generated view may occupy up to 64 MiB of UTF-8 including its final newline.
+Use the [JSON adapter](../../../../../tools/json-sexp.dx) directly to inspect the same rendering in a checkout.
+
+The JSON lines from `--json` include the written head and, when available, the name of a form.
+The [import report](../../../../../compiler/dependency.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../../std/reader.dx).
+It skips links, hidden entries, `_build` and `node_modules`.
+File IDs are relative paths without the extension.
+The optional `--prefix` prepends a namespace to file IDs, so a grant for `std` can be limited to that directory.
+Targets keep their source paths.
+No manifest resolution or type checking occurs.
+
+A file imports its inline namespaces.
+Each namespace owns the imports in its body.
+Supply one or more starting namespaces.
+The report visits the distinct starts in argument order and then traverses breadth first, printing each namespace once.
+Use `--reverse` to find namespaces that depend on any of the starts.
+Use `--direct` to list only immediate neighbors in either direction, preserving the first occurrence across all starts.
+A start appears in direct output only if it is also a neighbor.
+Use `--component` or `-c` to keep only names that can both reach and be reached from at least one start.
+The filter preserves the order of the ordinary, reverse or direct report.
+With several starts it includes their strongly connected components and skips one-way paths between them.
+An isolated start appears in its own component unless `--direct` excludes it.
+An unknown namespace or a read or import error stops the report before it prints any names.
+
+## Literal search
+
+`./dx search [-i] [-l] [--] TERM [PATH ...]` matches one nonempty UTF-8 literal per query.
+It prints each matching line once as path, one-based line number and text.
+It handles LF, CR and CRLF.
+Use `-l` for one path per matching file, `--` before a literal flag and `-` as a path to read stdin.
+Use `-i` or `--ignore-case` to match a substring of each line after Unicode full case folding.
+For example, `./dx search -i STRASSE` finds `Straße` and prints its original spelling.
+This mode replaces each maximal subpart of malformed UTF-8 with U+FFFD and leaves normalization unchanged.
+Literal search compares the original bytes, so searching for U+FFFD without `-i` finds only the encoded character.
+Exit codes are 0 for matches, 1 for none and 2 for errors.
+
+With no paths the command searches the current directory and then its `.claude/skills` if present.
+Pass `.` explicitly to search just the visible tree.
+Search and the file finder share `tools/repository.dx`.
+The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules` and symlinks.
+Explicit files bypass traversal filters.
+The command reads one file at a time and skips files containing NUL bytes.
+It does not interpret ignore files or regular expressions.
+
+An installation can search a short list of regular files, stdin, several directories or the default repository directly in dX.
+A directory list shares one matcher and grants each root separately in argument order.
+Repeated directories repeat their matches.
+A default search can reach the skills tree through the same grant.
+A later read error leaves matches from earlier files on stdout.
+Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
+The host shares one matcher across longer file lists, mixed inputs and queries with an explicit compiler.
+It also handles file lists in a checkout until a single-input search has prepared the dX command.
+Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
+The compiler receives the tool sources and standard library.
+The host supplies search input separately, including stdin for `-`.
+The host caches the compiled matcher in `_build/dx-modules-v2/` and reads fresh input on each invocation.
+The reader shared by `select` and `fix`, the source map helper and the Wasm reader use the same cache.
+Changing the compiler, a tool source, an import or the requested exports forces a fresh compilation.
+A build with `--source-map` still regenerates the command and its positions.

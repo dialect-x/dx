@@ -1,0 +1,143 @@
+# Forwarding a callback through cases, nulls and options
+
+[Documentation](../../../../../docs/index.md) · [Language and host effects](../language.md) · [Glossary](../../../../../docs/glossary.md)
+
+Passing a host callback to `result/map` needs no host permission when the input is definitely `Err`.
+The same rule applies to `result/map-error` on `Ok` and `option/map` on `None`.
+
+```dx
+(import std/result)
+(import/fn read "env" "read" [i32/T] i32/T)
+
+(fn skipped [] (result/T i32/T i32/T) :effects []
+  (result/map (variant _ Err 5) read))
+
+(fn adjust [(task (result/T i32/T i32/T)) (f (-> i32/T i32/T))] (result/T i32/T i32/T)
+  (result/map task f))
+
+(fn wrapped [] (result/T i32/T i32/T) :effects []
+  (adjust (variant _ Err 5) (lambda [x] (read x))))
+
+(fn possible [(input (result/T i32/T i32/T))] (result/T i32/T i32/T) :effects [read]
+  (result/map input read))
+```
+
+The helper’s general type still includes the callback row.
+In `wrapped` the checker follows the inline callback through `adjust` to the match in `result/map`.
+Changing `Err` to `Ok` requires permission for `read`.
+A wrapper that stores or returns the callback can require a conservative check of its body.
+At a call the checker can select one arm when the tag is known and no guard or payload pattern can reject the case.
+It still checks explicit callback contracts and the effects of evaluating both arguments.
+For example, replacing `read` in `skipped` with `(do (read 0) read)` requires permission for the immediate call.
+
+## Forwarding a captured callback
+
+A returned closure can pass a captured callback through a chain of named helpers.
+Each helper passes every parameter to the next helper until the last one calls its first parameter with the remaining data arguments.
+Labels may change the written order as long as each argument still reaches its original slot.
+The closure and its helpers can use `let` or `let/*` to copy the callback and its arguments before the call.
+
+```dx
+(import std/result)
+
+(fn forward [(f (-> i32/T))] i32/T (let run f (run)))
+(fn relay [(f (-> i32/T))] i32/T (forward f))
+
+(fn delay [(x i32/T) (task (result/T (-> i32/T :effects [(row E)]) (-> i32/T :effects [(row F)])))]
+  (-> i32/T :effects [(row F)]) :effects []
+  (lambda []
+    (let saved task
+      (match saved
+        ((Ok _) x)
+        ((Err f) (relay f))))))
+
+(test "a forwarded callback runs only for the selected case"
+  (and (= (apply (delay 5 (variant _ Ok (lambda [] (trap))))) 5)
+    (= (apply (delay 5 (variant _ Err (lambda [] 7)))) 7)))
+```
+
+Here `delay` constructs the closure without host access and the returned arrow depends only on `(row 1 Err)`.
+Omit the inner `:effects [(row F)]` to infer the same dependency.
+Copying the captured result into `saved` preserves its case.
+When a closure matches a copy of its own argument, the checker uses the case passed at each invocation.
+A written contract is an upper bound, so callers must allow the promised case even if the current implementation ignores it.
+Setup before the lambda still counts toward construction.
+The checker stops tracking the chain if it loops, performs extra work or receives computed arguments.
+
+## Passing a nullable callback
+
+A nullable closure or native function reference can supply a callback row.
+Use `(call f)` for the parameter or name the row on the callback inside `Nullable`.
+A match on `non-null` and an assertion with `ref/require-non-null` retain the dependency.
+The assertion can still trap on null.
+
+```dx
+(fn/private run [(f (Nullable (FnRef i32/T :effects [(row E)])))] i32/T
+  :effects [(row E)]
+  (match f
+    ((non-null task) (apply task))
+    (null 0)))
+
+(fn/private answer [] i32/T 42)
+
+(test "a nullable callback runs only when present"
+  (and (= (run (ref/null (FnRef i32/T))) 0)
+    (= (run (ref/nullable (ref/func answer))) 42)))
+```
+
+A standard option can wrap the nullable callback.
+`None` and `Some null` supply no invocation effects but can run different fallback code.
+The checker accounts for the host calls in each reachable fallback.
+
+## Passing a callback through an option
+
+A helper can receive a closure through one or more layers of the standard `option/T`.
+Write `(row 0)` for the first input or bind a name on the closure inside the option.
+The following helper accepts both an absent callback and one that calls `read`.
+
+```dx
+(import std/option)
+(import/fn read "env" "read" [] i32/T)
+
+(type/alias Helper
+  (-> (option/T (-> i32/T :effects [(row E)])) i32/T :effects [(row E)]))
+
+(fn/private invoke [(f (option/T (-> i32/T)))] i32/T
+  (match f
+    ((Some g) (g))
+    ((None) 3)))
+
+(fn/private offline [(k Helper)] i32/T :effects []
+  (k (variant _ None)))
+
+(fn/private online [(k Helper)] i32/T :effects [read]
+  (k (variant _ Some read)))
+
+(fn run [] i32/T :effects [read]
+  (+ (offline invoke) (online invoke)))
+```
+
+Here `offline` contributes no host imports and `online` calls `read` once.
+A host call made by the helper itself still needs a fixed permission even if the callback is absent.
+A shared row name can cover direct closures and option payloads in the same helper.
+The checker uses the standard option declaration, so an unrelated enum with a `Some` case cannot supply this row.
+
+With nested options a single row belongs to the parameter, regardless of the number of wrappers.
+A known `None` at any level contributes no invocation effects.
+Evaluating the argument and running the fallback still count toward the host bound.
+
+```dx
+(import std/option)
+
+(fn/private run [(hook (option/T (option/T (-> i32/T :effects [(row E)]))))] i32/T
+  :effects [(row E)]
+  (match hook
+    ((Some (Some f)) (f))
+    ((Some (None)) 1)
+    ((None) 0)))
+
+(test "nested options can distinguish disabled and unset hooks"
+  (and (= (run (variant _ None)) 0)
+    (= (run (variant _ Some (variant _ None))) 1)
+    (= (run (variant _ Some (variant _ Some (lambda [] 42)))) 42)))
+```

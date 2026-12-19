@@ -1,6 +1,6 @@
 # dX
 
-[Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases)
+[Documentation](docs/index.md) · [Glossary](docs/glossary.md) · [Public domain · CC0 1.0](#license) · [Source](https://github.com/dialect-x/dx) · [Releases](https://github.com/dialect-x/dx/releases)
 
 dX is a general-purpose, statically typed language that compiles S-expressions directly to WebAssembly GC (WasmGC).
 We want dX to feel natural for a one-off script or an everyday tool and to scale to reusable libraries, embedded plugins, production services and complex applications such as games.
@@ -61,12 +61,12 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 
 - **Static typing** with type inference, generics and traits in the style of Rust and MoonBit.
   Traits can declare associated types.
-- **[Host-access checks](.claude/skills/dx/references/language.md#host-access-bounds)** with `:effects []` for host independence, `:effects [read]` for an imported function and `:effects [(call f)]` for a callback parameter.
+- **[Host-access checks](.claude/skills/dx/references/language/helper-bounds.md#named-rows)** with `:effects []` for host independence, `:effects [read]` for an imported function and `:effects [(call f)]` for a callback parameter.
   The checker follows known callbacks and concrete trait implementations and shows the call path when a check fails.
-- **[Pipelines](.claude/skills/dx/references/language.md#first-argument-pipelines)** in the current checkout pass each result to the next function’s first argument.
+- **[Pipelines](.claude/skills/dx/references/language/pipelines.md#first-argument-pipelines)** in the current checkout pass each result to the next function’s first argument.
   For example, `(|> items iter/distinct (iter/take 5) array/of-iter)` collects the first five distinct items from an iterator.
 - **Pattern matching** that destructures records, enum variants and arrays, with exhaustiveness checks.
-- **[WebAssembly SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions)** with six lane layouts.
+- **[WebAssembly SIMD](.claude/skills/dx/references/numerics/simd.md)** with six lane layouts.
   The [replay example](app/README.md#replay) advances four points at once and prints a state checksum.
 - **[Scripting](#running-scripts)** with `#!/usr/bin/env dx`, argument parsing, generated help and explicit grants for host access.
 - **[Standard library](std)** with over 100 modules covering collections, parsing, compression, time zones and network protocols.
@@ -130,13 +130,13 @@ dx> (array/repeat (array/literal _ 1 2) 2)
 [[1 2] [1 2]] : (array/T (array/T i32/T))
 ```
 
-Use `./dx eval '(+ 20 22)'` for one expression or [`./dx eval --stdio`](.claude/skills/dx/references/commands.md#evaluating-expressions) for a stream of typed JSON replies.
+Use `./dx eval '(+ 20 22)'` for one expression or [`./dx eval --stdio`](.claude/skills/dx/references/commands/evaluate.md) for a stream of typed JSON replies.
 
 To inspect the generated code, [build a Wasm module and recover its dX source](#building-a-wasm-module).
 
 ## Namespaces
 
-Start with a small [inline namespace](.claude/skills/dx/references/language.md#namespaces).
+Start with a small [inline namespace](.claude/skills/dx/references/language/namespaces.md).
 
 ```dx
 (namespace math
@@ -147,12 +147,12 @@ Start with a small [inline namespace](.claude/skills/dx/references/language.md#n
 
 To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`.
 The test stays unchanged.
-To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language.md#local-libraries) in `dx.lib`.
+To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language/namespaces.md#local-libraries) in `dx.lib`.
 The [pkg directory](pkg) contains independently usable libraries developed alongside dX, including [static HTML views](pkg/html).
 The provider chooses which namespaces to expose.
 The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
-With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands.md#named-commands) in `dx.lib`.
+With the self-hosted compiler you can name a [command target](.claude/skills/dx/references/commands/targets.md#named-commands) in `dx.lib`.
 For example, put this manifest beside a copy of [hello.dx](app/hello.dx).
 
 ```lisp
@@ -162,10 +162,10 @@ For example, put this manifest beside a copy of [hello.dx](app/hello.dx).
 
 From that directory, run `dx run --target greet "Hello!"` or build it with `dx build --target greet -o greet.wasm`.
 
-Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) for a directory containing `dx.lib`.
+Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands/dependencies.md) for a directory containing `dx.lib`.
 Use `--json` before the directory to pipe it into another tool.
 
-Use a [pinned Git dependency](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) to share an exact revision.
+Use a [pinned Git dependency](.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) to share an exact revision.
 Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `dx.lib`.
 On a fresh checkout use `./dx fetch --locked DIR` to reproduce the complete graph.
 With the snapshots installed, dX can check, build and run the program offline.
@@ -197,9 +197,9 @@ Use `./dx test --jobs 1` for serial compilation and execution.
 Add a seed binder to run a property over 100 cases with fresh Wasm state.
 For example, `(test "double negation" [n] (= (- 0 (- 0 n)) n))`.
 Use `--seed` and `--cases` to replay or expand a run.
-The [generated array test](tests/random.test.dx) uses [std/gen](.claude/skills/dx/references/standard-library.md#typed-generators) to check binary search against a linear count.
+The [generated array test](tests/random.test.dx) uses [std/gen](.claude/skills/dx/references/standard-library/generation.md#typed-generators) to check binary search against a linear count.
 
-Pass a Markdown file explicitly to run [documentation tests](.claude/skills/dx/references/commands.md#testing-markdown).
+Pass a Markdown file explicitly to run [documentation tests](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Each fenced `dx` example with a named test runs independently.
 Directory runs discover `*.test.dx` recursively.
 Pass a file explicitly to run tests alongside library code.
@@ -208,7 +208,7 @@ Write the actual value first and the expected value second.
 Numeric and text equality report both.
 Use `equal/same` for collections and custom types with `text/Display` to see their values on failure.
 When a test ends in `and`, the first false operand supplies these details if it is a supported comparison.
-See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/argument.test.dx).
+See the [test reference](.claude/skills/dx/references/commands/tests.md) and the [CLI parser tests](tests/argument.test.dx).
 
 ## Generating a module reference
 
@@ -228,7 +228,7 @@ Run the [manual generator](pkg/README.md#generating-an-api-page) on a dX source 
 ```
 
 Open `comment.html` in a browser to read the module overview, navigate public signatures and follow documentation warnings.
-The generator reads [documentation comments](.claude/skills/dx/references/language.md#documentation-comments) and displays fenced examples without executing them.
+The generator reads [documentation comments](.claude/skills/dx/references/language/syntax.md#documentation-comments) and displays fenced examples without executing them.
 Run `./dx test std/comment.dx` separately to check its examples.
 
 ## Finding and editing code
@@ -246,7 +246,7 @@ To find public functions that return a boolean, pipe the checked types into a se
 This prints the names of functions such as `starts-with` and `contains`.
 A boolean parameter alone does not match.
 
-Run [`./dx effects app/hello.dx main`](.claude/skills/dx/references/commands.md#querying-host-access) to trace a function’s host imports without running it.
+Run [`./dx effects app/hello.dx main`](.claude/skills/dx/references/commands/grants.md#querying-host-access) to trace a function’s host imports without running it.
 Try `./dx effects app/serve.dx main respond` to compare the server with its host-independent request handler in one check.
 
 Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository/files` in `tools/repository.dx`.
@@ -254,7 +254,7 @@ Try `12 69` to trace `problem` back to the match pattern on line 11.
 Compare `12 78` and `13 39` to see which record declares each `path` field.
 
 Run `./dx type tools/find-files.dx 9 14` for the signature of `show`, `11 13` for the type of the pattern variable `problem` or `13 39` for the field `path`.
-For repeated [type queries](.claude/skills/dx/references/commands.md#querying-types), send `type LINE COLUMN` to `./dx check --stdio FILE`.
+For repeated [type queries](.claude/skills/dx/references/commands/types.md), send `type LINE COLUMN` to `./dx check --stdio FILE`.
 
 With the self-hosted compiler, pass the `start` of an atom from `dx select --json` directly to either command.
 For example, the following queries inspect `cli/println` in the same version of the file.
@@ -284,8 +284,8 @@ Here the compiler finds three occurrences of the local `files` and skips the par
 ```
 
 The search includes the declaration when present and covers only the same spelling in the current file.
-For a file-wide view, [`./dx bindings tools/find-files.dx`](.claude/skills/dx/references/commands.md#binding-snapshots) links local reads to their declarations before optimization.
-Use [`./dx calls tools/find-files.dx`](.claude/skills/dx/references/commands.md#call-snapshots) to see which function a call reaches and which parameter receives each argument.
+For a file-wide view, [`./dx bindings tools/find-files.dx`](.claude/skills/dx/references/commands/analysis.md#binding-snapshots) links local reads to their declarations before optimization.
+Use [`./dx calls tools/find-files.dx`](.claude/skills/dx/references/commands/analysis.md#call-snapshots) to see which function a call reaches and which parameter receives each argument.
 Add `--bindings` before the filename to [trace results through local names](pkg/README.md#checking-unit-annotations).
 For repeated analysis, start `./dx check --stdio FILE` and send `bindings`, `calls` or `calls --bindings` on separate lines.
 
@@ -320,7 +320,7 @@ A selector also returns the matching atom’s `start` and `end` offsets.
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.
 Use `./dx search -i STRASSE` to find spellings such as `Straße` and print the original lines.
 
-Use [structural editing](.claude/skills/dx/references/commands.md#structural-editing) to find calls and preview changes without matching comments or string contents.
+Use [structural editing](.claude/skills/dx/references/commands/select.md) to find calls and preview changes without matching comments or string contents.
 
 ```sh
 ./dx select '(inside (form fn main) (form cli/println))' app/hello.dx
@@ -357,7 +357,7 @@ Use `--source` to pipe the revised program into another command without changing
 Use `./dx select --spans '(path 1)' app/hello.dx` to see the enclosing declaration and token at UTF-16 offset 1.
 The output is a stream of `(span "FILE" START END)` records, so an editor can request context without copying the text of every ancestor.
 
-For [repeated lookups and previews](.claude/skills/dx/references/commands.md#selector-sessions), send one selector per line to `./dx select --stdio compiler std`.
+For [repeated lookups and previews](.claude/skills/dx/references/commands/selectors.md#selector-sessions), send one selector per line to `./dx select --stdio compiler std`.
 Each reply contains matching records or a diagnostic.
 The session notices file edits and reuses unchanged syntax trees.
 
@@ -383,7 +383,7 @@ To list the WIT directories used by application targets, pipe the matching manif
 ./dx select --forms '(inside (file "dx.lib") (form world))' app | ./dx run tools/sexp-query.dx path
 ```
 
-The [tagged tree reader](std/sexp.dx) uses [typed parser combinators](.claude/skills/dx/references/standard-library.md#typed-parser-combinators).
+The [tagged tree reader](std/sexp.dx) uses [typed parser combinators](.claude/skills/dx/references/standard-library/parsing.md#typed-parser-combinators).
 Pipe a tree into the [query command](tools/sexp-query.dx) to print every matching subtree in preorder.
 
 ```sh
@@ -396,7 +396,7 @@ Use `--records` to select only top-level records and preserve their exact spelli
 printf '%s\n' '(item  "a\u0062") (skip (item "nested"))' | ./dx run tools/sexp-query.dx --records item
 ```
 
-See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries) for the traversal rules and JSON adapter.
+See [directory and data queries](.claude/skills/dx/references/commands/search.md#directory-and-data-queries) for the traversal rules and JSON adapter.
 
 ## Typed tables and reports
 
@@ -425,9 +425,9 @@ To try completion, run the command for your shell from the repository root.
 Type `test-report show arg` and press Tab to complete the group name.
 Try `test-report --format=` followed by two Tabs for the available formats.
 This only configures the current shell.
-See [adding completion to your own command](.claude/skills/dx/references/commands.md#shell-completion).
+See [adding completion to your own command](.claude/skills/dx/references/commands/completion.md).
 
-See [typed tables](.claude/skills/dx/references/commands.md#typed-tables) for filtering and patching individual cells.
+See [typed tables](.claude/skills/dx/references/commands/search.md) for filtering and patching individual cells.
 
 ## Running scripts
 
@@ -475,7 +475,7 @@ From `app/motion`, run `../../dx build --workspace ../.. --target motion` with w
 wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
 ```
 
-On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands.md#restricted-wasm-commands) with explicit WASI and native grants.
+On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands/grants.md) with explicit WASI and native grants.
 The restricted linker currently accepts a monotonic clock read, a random-number operation and a SQLite version probe.
 Use the source runner above for Preview 1 scripts such as Hello World.
 
@@ -487,7 +487,7 @@ For repeated edits, keep `./dx build --stdio app/hello.dx -o hello.wasm` running
 For a library or plugin, keep `./dx build --module --stdio FILE.dx` running instead.
 Type `build` and press Enter after each save.
 Restart the session after changing the compiler itself.
-The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
+The [build session](.claude/skills/dx/references/commands/check.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
 
 The standalone launcher reuses compiled Wasm across runs and builds without source maps.
 It checks the compiler, workspace and source contents before each reuse.
@@ -500,7 +500,7 @@ A mapped run leaves no sidecar on disk.
 Put the flag before the script name so it goes to the launcher.
 
 Add `--source-map` to a portable build to map Wasm byte offsets back to dX.
-Copy the offsets from a runtime backtrace into [`dx locate`](.claude/skills/dx/references/commands.md#source-maps).
+Copy the offsets from a runtime backtrace into [`dx locate`](.claude/skills/dx/references/commands/wasm.md#source-maps).
 For example, if the first two frames report `0x2c0` and `0x7ab`, run `./dx locate 0x2c0 0x7ab < hello.wasm.map`.
 Use the map from the same build.
 Each output line gives a source path, line and column or `unmapped` for a frame without dX source.
@@ -537,7 +537,7 @@ When packaging, `./dx build --env LANG script.dx --format native` records the na
 
 ### Writing a CLI
 
-Use [typed argument declarations](.claude/skills/dx/references/commands.md#declaring-a-cli) to generate `-h` and `--help`, validate input and pass values directly to a handler.
+Use [typed argument declarations](.claude/skills/dx/references/commands/cli.md) to generate `-h` and `--help`, validate input and pass values directly to a handler.
 Use `cli/combine`, `cli/combine3` or `cli/combine4` for two, three or four inputs.
 
 Save this as `hello.dx`.
@@ -596,11 +596,11 @@ The [multilingual greeting](app/greet.dx) accepts typed language choices.
 Try `./dx run app/greet.dx -l -Lfr`.
 
 Try `./dx run app/greet.dx --version` to print `greet 1.0` and exit.
-For [subcommands](.claude/skills/dx/references/commands.md#subcommands), use `cli/run` with a handler per command.
+For [subcommands](.claude/skills/dx/references/commands/choices.md#subcommands), use `cli/run` with a handler per command.
 Try `./dx run tools/test-report.dx -h` and `./dx run tools/test-report.dx list -h`.
-See [declaring a CLI](.claude/skills/dx/references/commands.md#declaring-a-cli).
+See [declaring a CLI](.claude/skills/dx/references/commands/cli.md).
 
-Use [argument labels and defaults](.claude/skills/dx/references/language.md#parameter-defaults) to leave out routine settings.
+Use [argument labels and defaults](.claude/skills/dx/references/language/arguments.md#parameter-defaults) to leave out routine settings.
 For example, `(argument/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range.
 Add `:help "Worker count."` to describe it.
 Read the validated integer with `(argument/expect-number opts "jobs")`.
@@ -615,7 +615,7 @@ After parsing, `(argument/expect-value opts "output")` reads the supplied value.
 The [timing example](app/time.dx) measures a child process and writes the elapsed duration to stderr.
 On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo app/time.dx --max 250ms /bin/echo hello`.
 The optional limit checks elapsed time after the child exits and preserves child failures.
-See [clock permissions](.claude/skills/dx/references/commands.md#monotonic-clock).
+See [clock permissions](.claude/skills/dx/references/commands/grants.md#monotonic-clock).
 
 The [capture example](app/capture.dx) combines a checked integer option with a child command.
 On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf app/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
@@ -625,7 +625,7 @@ Try `./dx run --allow-run /bin/sh app/shell.dx 'hello world'` with the Linux x86
 Prefer `process/run` with an exact executable and argument array for ordinary tools.
 **Granting a shell permits arbitrary commands as the host user.**
 Child processes have host access beyond the script's directory grants.
-See [process grants](.claude/skills/dx/references/commands.md#child-processes).
+See [process grants](.claude/skills/dx/references/commands/processes.md#child-processes).
 
 On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory.
 The [cat script](app/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
@@ -646,23 +646,23 @@ To apply the edit, grant write access to the smallest trusted directory and pass
 
 The command rejects a final symlink and skips unchanged files.
 A changed file is replaced by renaming a fully written sibling with new permissions.
-Use a private directory without competing writers and review the [replacement guarantees](.claude/skills/dx/references/commands.md#arguments-streams-and-file-access) before editing sensitive files.
+Use a private directory without competing writers and review the [replacement guarantees](.claude/skills/dx/references/commands/streams.md) before editing sensitive files.
 
 Try `./dx run --read-dir . app/list-directory.dx std` to list the standard library.
 The [listing command](app/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
-See [directory listing](.claude/skills/dx/references/commands.md#listing-a-directory).
+See [directory listing](.claude/skills/dx/references/commands/directories.md).
 
 Run `./dx run --read-dir ./std app/file-summary.dx` to count regular files by extension.
 The [report](app/file-summary.dx) walks subdirectories, skips symlinks and writes CSV in extension order.
 A blank extension groups files such as `README` and `.env`.
 
 For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`.
-For a [path pattern](.claude/skills/dx/references/standard-library.md#path-patterns), try `./dx run --read-dir . tools/find-files.dx --glob 'std/**/g*.dx' std`.
+For a [path pattern](.claude/skills/dx/references/standard-library/paths.md#path-patterns), try `./dx run --read-dir . tools/find-files.dx --glob 'std/**/g*.dx' std`.
 Quote the pattern so the shell passes it through unchanged.
 Add `--first` to stop after the first matching file.
-The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, and `_build`.
+The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands/directories.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, and `_build`.
 
-To select the highest [semantic version](.claude/skills/dx/references/standard-library.md#semantic-versions) from a stream, pass one version per line to [latest](app/latest.dx).
+To select the highest [semantic version](.claude/skills/dx/references/standard-library/identity.md#semantic-versions) from a stream, pass one version per line to [latest](app/latest.dx).
 
 ```sh
 printf '%s\n' '1.2.0-rc.2' '1.2.0+linux' '1.2.0+mac' | ./dx run app/latest.dx
@@ -697,7 +697,7 @@ The [inflate command](app/inflate.dx) checks the entire gzip, zlib or raw DEFLAT
 Both compression commands buffer their input and output.
 The input and output limits default to 16 MiB and can be set independently up to 64 MiB.
 
-Use [`std/zip`](.claude/skills/dx/references/standard-library.md#zip-archives) to read and write bounded archives of named files in memory.
+Use [`std/zip`](.claude/skills/dx/references/standard-library/bytes.md#zip-archives) to read and write bounded archives of named files in memory.
 
 ```sh
 printf '123456789' | ./dx run app/checksum.dx crc32
@@ -718,7 +718,7 @@ A missing field becomes `null` and an empty field stays `""`.
 ```
 
 The [JSON-RPC command](app/jsonrpc.dx) reads one message per line.
-The [protocol library](.claude/skills/dx/references/standard-library.md#json-rpc) can also handle complete messages from other transports.
+The [protocol library](.claude/skills/dx/references/standard-library/jsonrpc.md) can also handle complete messages from other transports.
 
 ```sh
 printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run app/jsonrpc.dx
@@ -787,10 +787,10 @@ The client prints `hello` and the server exits after one request.
 Use `--count 3` after the server’s port to serve three connections in sequence.
 The flags before the source name grant separate permissions to listen and connect.
 The port after the source name tells the application which endpoint to use.
-See [TCP grants and limits](.claude/skills/dx/references/commands.md#loopback-tcp).
+See [TCP grants and limits](.claude/skills/dx/references/commands/processes.md).
 
 The [HTTP server](app/http-server.dx) handles JSON-RPC at `POST /rpc`, normalizes form fields at `/query` and echoes binary request bodies on other paths.
-It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-library.md#http-requests) as the [stdin example](app/http.dx).
+It uses the same [HTTP reader and writer](.claude/skills/dx/references/standard-library/http.md#http-requests) as the [stdin example](app/http.dx).
 Run `./dx test app/http-server.test.dx` to exercise the router without opening a socket.
 Use `./dx effects app/http-server.dx router/route` to check that routing needs no host permissions.
 
@@ -815,7 +815,7 @@ A timeout waiting for a connection ends the command.
 This example accepts one fixed-length HTTP/1.1 request per connection and rejects transfer coding.
 It returns 417 for requests with an Expect field.
 
-The `/query` endpoint and the [query command](app/query.dx) share the same [form codec](.claude/skills/dx/references/standard-library.md#url-components-and-query-fields).
+The `/query` endpoint and the [query command](app/query.dx) share the same [form codec](.claude/skills/dx/references/standard-library/http.md).
 Repeated keys keep their input order.
 
 ```sh
@@ -842,13 +842,13 @@ curl --json '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' http:/
 # {"jsonrpc":"2.0","id":1,"result":["hello"]}
 ```
 
-For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.
+For [typed JSON output](.claude/skills/dx/references/standard-library/json.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.
 A custom encoder can rename or omit fields.
-For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and call `((json/read-as Type) source)`.
+For [typed JSON input](.claude/skills/dx/references/standard-library/decoding.md), derive `json/Decode` and call `((json/read-as Type) source)`.
 Syntax errors carry an offset.
 Decoding errors preserve the field and array path.
 
-After decoding, [typed validation](.claude/skills/dx/references/standard-library.md#typed-validation) checks application rules.
+After decoding, [typed validation](.claude/skills/dx/references/standard-library/validation.md) checks application rules.
 The [configuration command](app/check-config.dx) checks independent fields together and reports up to eight issues in server order.
 Pass `--json` to get paths that a tool can follow without parsing diagnostic text.
 
@@ -895,7 +895,7 @@ printf '%s\n' '2026-10-25T02:30:00+02:00 first' '2026-10-25T02:30:00+01:00 secon
 
 The [zone converter](app/zone.dx) takes a single binary zone file on stdin.
 These two instants are an hour apart even though both clocks read 02:30 in Zurich.
-Use an installed TZif file or fetch the [pinned IANA data](.claude/skills/dx/references/standard-library.md#refreshing-time-zone-data) with Node.js, curl, tar and zic.
+Use an installed TZif file or fetch the [pinned IANA data](.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) with Node.js, curl, tar and zic.
 
 ```sh
 zones=$(node tools/tzdata.mjs)
@@ -915,7 +915,7 @@ Choose `earlier` or `later` to resolve those cases explicitly.
 
 Select a field from a stream of JSON objects with the [JSON Lines filter](app/json-field.dx).
 Use `./dx run app/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
-Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.
+Its handler uses [contextual variants](.claude/skills/dx/references/types/patterns.md#inferring-the-enum-name) to construct nested errors.
 
 ```sh
 printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run app/json-field.dx id
@@ -942,7 +942,7 @@ Both `null` and an empty string produce an empty cell.
 A missing key, array or object in a selected field stops the filter with the line number and field path on stderr.
 Rows already written remain in the output.
 
-The [rolling median](app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](.claude/skills/dx/references/standard-library.md#persistent-ordered-collections) for rank queries.
+The [rolling median](app/median.dx) keeps a queue for arrival order and a [persistent ordered bag](.claude/skills/dx/references/standard-library/ordered.md) for rank queries.
 It reads one signed integer per line and prints the lower median after each full window, counting duplicates.
 
 ```sh
@@ -1003,7 +1003,7 @@ Each replacement needs one extra byte.
 
 The compiler checks `:effects []` on the dX entry point.
 The host independently checks the compiled interface before instantiation and meters execution from startup through the call.
-See the [extension contract and limits](.claude/skills/dx/references/wasm-interop.md#embedded-text-extension) before adapting this example.
+See the [extension contract and limits](.claude/skills/dx/references/wasm-interop/components.md#embedded-text-extension) before adapting this example.
 
 ## Compiler usage
 
@@ -1100,7 +1100,7 @@ For the source above, column 5 is the start of `double`.
 Use `project.effects(path, names)` to inspect host dependencies for one name or a nonempty array of names.
 Multiple names produce a `(reports ...)` form in request order.
 Use `project.selectEffects('math.dx', '(form fn)')` to get a `(reports ...)` form in source order, even for a single match or an empty selection.
-Both methods return the same S-expressions as [`./dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) without running the program.
+Both methods return the same S-expressions as [`./dx effects`](.claude/skills/dx/references/commands/grants.md#querying-host-access) without running the program.
 
 Use `detailsAtOffsets` or `selectDetails` when an editor needs both the inferred type and the declaration.
 Both methods return immutable rows with workspace-relative locations.
@@ -1207,7 +1207,7 @@ Use a trusted compiler because Wasmtime gives it access to the source workspace 
 Scripts receive their own runtime grants separately.
 The standalone compiler resolves local library imports when `dx.lib` sits beside the entry file.
 The workspace defaults to the entry directory.
-For [sibling libraries](.claude/skills/dx/references/commands.md#inspecting-library-dependencies), grant their shared parent explicitly with `./dx run --compiler "$work/dx.wasm" --workspace . calculator/main.dx`.
+For [sibling libraries](.claude/skills/dx/references/commands/dependencies.md), grant their shared parent explicitly with `./dx run --compiler "$work/dx.wasm" --workspace . calculator/main.dx`.
 Use `./dx deps --compiler "$work/dx.wasm" --workspace . calculator` to inspect the same graph.
 For pinned Git libraries, run `./dx fetch --compiler "$work/dx.wasm" --locked calculator` to install an existing lockfile.
 Subsequent builds verify the cached sources offline.
@@ -1298,7 +1298,7 @@ You still need to trust the release publisher.
 Supply a trusted local seed as the second argument for an offline build or an older checkout.
 For a reproducible build, use the pinned seed from the [quick start](#quick-start).
 
-Use [the compiler guide](.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command) to compile a different entry or emit a library.
+Use [the compiler guide](.claude/skills/dx-compiler/references/lookup/command.md#building-a-wasi-command) to compile a different entry or emit a library.
 Run `node tests/signatures.mjs --emit` to compare the dX command with the rebuilt in-memory compiler across the emission suite.
 Run `tests/run-wasm.sh` from the checkout for the standalone module, CLI, runtime and ABI suites.
 
@@ -1319,7 +1319,7 @@ Use `tests/commands.sh --native --timings` for the full suite with native packag
 Both runners use the current dX sources and reuse the compiler until its inputs change.
 Pass `--compiler FILE.wasm` to select a particular build.
 Use `--jobs 1` to run serially.
-[Command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests)
+[Command test guide](.claude/skills/dx-compiler/references/tooling/commands.md)
 
 The `csv` test group uses Python 3’s standard CSV reader as an independent check.
 
@@ -1407,7 +1407,7 @@ echo '(import app/math) (fn answer [] i32/T (math/twice 21))' > "$project/main.d
 ```
 
 Imports resolve from the entry file’s directory.
-With [local libraries](.claude/skills/dx/references/language.md#local-libraries), each library resolves its own imports.
+With [local libraries](.claude/skills/dx/references/language/namespaces.md#local-libraries), each library resolves its own imports.
 Two libraries can use different nicknames for one dependency and exchange values of its types.
 A reader error points to the failing file, line and column.
 Bundled standard-library modules are available automatically when imported.

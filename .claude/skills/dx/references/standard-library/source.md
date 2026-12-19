@@ -1,0 +1,157 @@
+# Text prefixes, revisions, source positions and comments
+
+[Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
+
+Use `std/radix-trie` to find stored keys that start a query, such as routing prefixes or tokens.
+For example, a query for `"/api/v2/list"` can match the stored key `"/api/"`.
+A query for `"/ap"` cannot match that longer key.
+For a few keys, a linear scan with `text/starts-with` can be faster.
+
+```dx
+(import std/iter)
+(import std/radix-trie :as trie)
+
+(test "choose the most specific route"
+  (let routes (trie/of-iter (iter/of-array (array/literal _ "/" "/api/" "/api/v2/")))
+    (and
+      (! (trie/contains routes "/api/v2/list"))
+      (match (trie/maybe-longest-prefix routes "/api/v2/list")
+        ((Some "/api/v2/") true)
+        (_ false))
+      (match (trie/prefixes routes "GET /api/v2/list" :offset 4)
+        ((:array "/" "/api/" "/api/v2/") true)
+        (_ false)))))
+```
+
+Start with `trie/create` or consume a stream of keys with `trie/of-iter`.
+`trie/insert` mutates the index and returns true only when `trie/size` increases.
+`trie/contains` tests exact membership.
+`trie/maybe-shortest-prefix` and `trie/maybe-longest-prefix` return a stored key or `None`.
+`trie/prefixes` returns a fresh array ordered from shortest to longest.
+The empty key matches every valid starting position, including the end of the query.
+
+All four queries accept an optional zero-based UTF-16 offset.
+Matching starts at that position and exact membership checks the whole suffix.
+An offset outside the text or inside a surrogate pair produces no match.
+Matching is case-sensitive and performs no normalization.
+The [lookup benchmark](../../../../../bench/README.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
+
+## Reading source revisions
+
+Use [`reader/read`](../../../../../std/reader.dx) for a single parse.
+Use `reader/snapshot` when editing the same source repeatedly.
+Pass the last successful snapshot to the next call and inspect the result with `reader/document`.
+The document contains the root forms and the written occurrences in closing order, with offsets in UTF-16 code units.
+Treat the arrays and all nested forms as read-only because multiple snapshots can share them.
+A failed read leaves the old snapshot usable.
+
+```dx
+(import std/reader)
+
+(test "a repaired revision can reuse the last complete parse"
+  (match (reader/snapshot "(a)(b)(c)")
+    ((Ok old)
+      (and
+        (match (reader/snapshot "(a)(b (c)" :previous (variant _ Some old))
+          ((Err (Unclosed 3 41)) true)
+          (_ false))
+        (match (reader/snapshot "(a)(d)(c)" :previous (variant _ Some old))
+          ((Ok updated)
+            (match (get (reader/document updated) written)
+              ((:array _ _ {start 4 value (Symbol "d")} _ _ _) true)
+              (_ false)))
+          (_ false))))
+    (_ false)))
+```
+
+## Source formatting
+
+Use `formatter/try-format` to normalize a dX source string without file access.
+It aligns continuations with the opening line, puts sequential bindings and their body on separate lines and orders declaration modifiers.
+It keeps shebangs, comments, strings and existing line endings.
+Inserted lines use the first line ending in the source or LF when the source has none.
+
+Use `formatter/try-repair` to insert missing closing delimiters without reformatting.
+Readable input passes through unchanged.
+The reader verifies the proposed text before returning it.
+Review the [repair rules](../commands/patch.md#repairing-missing-closers) before applying a change.
+
+```dx
+(import std/formatter)
+(import std/result)
+(import std/text)
+
+(test "close an expression before its comment"
+  (match (formatter/try-repair "(+ 1 2 ; sum")
+    ((Ok source) (text/= source "(+ 1 2) ; sum"))
+    (_ false)))
+
+(test "format a compact sequential binding"
+  (match (formatter/try-format "(let/* [(x 1)] x)")
+    ((Ok source) (text/= source "(let/* [\n  (x 1)]\n  x)"))
+    (_ false)))
+```
+
+An error carries a zero-based UTF-16 `offset` and a `message`.
+Use `reader/diagnostic` with the original source to display a file name, line and Unicode scalar column.
+Pass `:strict false` for partial documentation examples that can contain unmatched delimiters.
+Formatting checks delimiter balance and quote termination but leaves escape validation and typing to the compiler.
+
+## Source positions
+
+For one column lookup, `(line-index/column-at source offset)` scans back to the start of the line and returns its one-based Unicode scalar column.
+For repeated queries on one text, build an index with `line-index/create` from [`std/line-index`](../../../../../std/line-index.dx).
+Use `line-index/position` to convert a UTF-16 offset to a one-based line and Unicode scalar column.
+Use `line-index/maybe-offset` for the reverse operation.
+Use `line-index/utf16-position` for source maps, where lines and columns start at zero and columns count UTF-16 code units.
+Use `line-index/maybe-utf16-offset` for editor positions at character boundaries within a line.
+It rejects positions inside CRLF or a surrogate pair and columns past the end of the line.
+In foreign text each unpaired surrogate occupies one column.
+
+Pass an array of [text changes](../../../../../std/text-change.dx) to `text-change/try-apply` to update a document.
+Each `Edit` replaces a half-open range between two zero-based `line-index/Position` values in the current text.
+A `Replace` changes the entire document.
+Edits preserve isolated surrogate units outside the changed range.
+When an edit joins two units into a pair, a subsequent edit must leave the pair intact or replace both units together.
+The first invalid edit returns its zero-based array index without publishing partial text.
+For example, the offset after a single emoji on the second line of `"a\r\n🙂"` is 5.
+The diagnostic position is line 2, column 2 and the source map position is line 1, column 2.
+
+## Module comments
+
+Use `comment/maybe-header` from `std/comment` to read a detached [module overview](../language/syntax.md#documentation-comments).
+The `markdown` field retains tags, fences and indentation after stripping the marker and one optional space from each comment.
+The `end` field points just past the last comment line in UTF-16 units.
+Use `comment/maybe-replace-header` to update an existing overview.
+It comments every replacement line and preserves the remaining source.
+An unchanged body preserves the exact original text.
+A missing or attached header returns `None`.
+
+Use `comment/declarations` to get top-level forms in source order.
+Each `Declaration` includes its delimiters in the half-open UTF-16 range `[start, end)`.
+The optional `leading` and `tail` blocks start on the first semicolon and exclude the last line ending.
+The scanner skips quoted delimiters and comments inside forms and stops at malformed top-level input.
+Use the compiler to validate syntax.
+
+Use `comment/fields` with the opening delimiter's UTF-16 offset to inspect the direct children of a grouped form.
+Each field spans a single atom, quoted string or nested group.
+The source reader skips separators and comments and returns an empty array for a mismatched group or invalid opening offset.
+Use `(comment/fields source start :limit 3)` to inspect a function's head, name and parameter list without rescanning the body.
+A limited read stops at the last requested child and leaves the suffix unchecked.
+Use the default when you need the entire group checked.
+
+Pass the opening semicolon's offset to `comment/maybe-replace-block`.
+It preserves the exact surrounding text, reuses indentation and keeps each existing line separator.
+An unrelated offset or multiline tail replacement returns `None`.
+Read fresh ranges after an edit.
+
+```dx
+(import std/comment)
+
+(test "rewrite a tail note without affecting the form"
+  (match (comment/maybe-replace-block "(x) ; Short." 4 "Longer.")
+    ((Some "(x) ; Longer.") true)
+    (_ false)))
+```
+
+The separate [documentation library](../../../../../pkg/documentation) locates Markdown fences, tags and executable examples.

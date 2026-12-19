@@ -10,16 +10,19 @@ Keep setup and current capabilities at the top of `spec.md` and put detailed imp
 Use [dx](../dx/SKILL.md) for source syntax and library APIs.
 Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 
+Open the [documentation index](../../../docs/index.md#work-on-the-compiler) for a compiler stage or the [glossary](../../../docs/glossary.md) for a term and its implementation.
+Choose a task from the linked reference and read only the relevant topic.
+
 ## Choose the implementation
 
 - **Self-hosting.**
   Work in `compiler/*.dx`.
   Check each change against its public behavior and the generated Wasm where relevant.
-  The dX compiler can rebuild both its [standalone command](references/lookup.md#building-a-wasi-command) and its in-memory `compile` entry point.
+  The dX compiler can rebuild both its [standalone command](references/lookup/command.md#building-a-wasi-command) and its in-memory `compile` entry point.
   Keep the [in-memory compiler](../../../README.md#compile-dx-in-memory) independent of CLI imports.
   Run `node tests/bootstrap.mjs lib/dx.wasm` after changes affecting compiler behavior.
   Add `--native` on Linux x86-64 for the standalone command and Wasm suites.
-  Use the [reference checkout](references/migration.md#reproducing-the-reference-checks) for independent comparisons.
+  Use the [reference checkout](references/migration/wasm.md#reproducing-the-reference-checks) for independent comparisons.
   Unset `DX_COMPILER` to exercise automatic rebuilds from `lib/dx.wasm`.
   Restart resident sessions after editing the compiler.
   Run compiler unit tests from the checkout containing the implementation under test.
@@ -43,7 +46,7 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 | Change | Reference |
 | --- | --- |
 | Checking a local import graph, declaration, signature or body in dX | [dX compiler queries](references/lookup.md) |
-| Command integration and test isolation | [Command tests](references/tooling.md#command-integration-tests) |
+| Command integration and test isolation | [Command tests](references/tooling/commands.md) |
 | Reader, namespaces, imports, diagnostics, editor queries | [Front end](references/frontend.md) |
 | Traits, generic inference, patterns, closures | [Type checking](references/typing.md) |
 | WasmGC lowering, layout, reachability, binary recovery | [Backend](references/backend.md) |

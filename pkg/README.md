@@ -11,7 +11,7 @@ Keep compiler internals in `compiler/`.
 Avoid relative imports into the rest of the repository.
 
 Run `./dx test pkg` from the repository root.
-To test extraction, copy one library outside this checkout and use it from a sibling [local library](../.claude/skills/dx/references/language.md#local-libraries).
+To test extraction, copy one library outside this checkout and use it from a sibling [local library](../.claude/skills/dx/references/language/namespaces.md#local-libraries).
 Pass their shared parent to `--workspace` when using a standalone compiler.
 
 - [Code analysis](analysis) checks local names and links nested results to parameter slots in compiler snapshots.
