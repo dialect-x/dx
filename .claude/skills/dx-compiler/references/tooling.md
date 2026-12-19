@@ -21,6 +21,8 @@ Measure both checkout and installed launchers before adjusting the cutoffs for s
 On Linux with `sha256sum`, a checkout can reuse the preview command after checking its seed and source hashes.
 Keep stdin untouched while building so the live reader can repair a broken preview tool.
 Check warm reuse and dependency edits in the `local-compiler` group.
+For a direct stdin path, start with its own empty cache and count Node launches on the first and second calls.
+Use distinct input on each call so replaying a cached result or consuming stdin twice fails the test.
 Compare file labels, invalid UTF-8, byte order marks and early pipe closure with the live reader in the `launcher` and `select` groups.
 Use the current compiler built from that seed for broader launcher and guide checks because they exercise newer syntax.
 When testing in a temporary archive, place a trusted seed at `lib/dx.wasm` even if the command runner has an explicit compiler.

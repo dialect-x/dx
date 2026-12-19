@@ -28,10 +28,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let the launcher compile one-shot Wasm and WAT streams directly with Wasmtime.
-Keep the existing validation, import grants and diagnostics when a compiler or host tool needs a fallback.
+Let a filtered test run omit host imports needed only by excluded tests.
+Check the entire suite and identify any unavailable import still needed for startup or a selected test.
 
 ## Bootstrap details
+
+The [launcher](dx) passes one-shot command and library streams directly to a selected Wasmtime compiler when wasm-tools is available.
+It validates the staged binary before writing an output and [retries validation](tools/standalone.mjs) without rereading stdin.
 
 The [launcher](dx) accepts command source on stdin with `dx build -`.
 [Command tests](tests/launcher.mjs) check the entry point, local import grants, unused host imports and output preservation.

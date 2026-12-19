@@ -686,16 +686,22 @@ exec "$ENGINE" "$@"`)
     writeFileSync(entry, piped)
     const scratch = mkdtempSync(join(work, 'stdin cache '))
     let serial = 0
-    const read = (expected, count) => {
+    const read = (expected, count, mode = 'check', cache = scratch) => {
       const input = expected ? 'live λ ' + ++serial : 'ok'
       writeFileSync(launches, '')
-      const child = spawnSync(dx, ['check', '-'], {
-        cwd: app, env: {...env, DX_CACHE_DIR: scratch}, encoding: 'utf8', input,
+      const child = spawnSync(dx, [mode, '-'], {
+        cwd: app, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8', input,
       })
       assert.equal(child.status, expected ? 1 : 0, child.stderr)
       assert.equal(child.stdout, '')
       assert.equal(child.stderr, expected ? '<stdin>:' + expected + ':' + input + '\n' : '')
       assert.equal(readFileSync(launches, 'utf8').split('\n').length - 1, count)
+    }
+    if (spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0) {
+      // A cold build must save the compiler proof even when the piped source is invalid.
+      const cold = mkdtempSync(join(work, 'build cache '))
+      read('first', 1, 'build', cold)
+      read('first', 0, 'build', cold)
     }
     read('first', 1)
     read('first', 0)

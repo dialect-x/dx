@@ -864,6 +864,33 @@ function checkEvaluationImports() {
 }
 
 // Test a distribution before the Node executable is available.
+function checkDirectBuilds() {
+  const validator = spawnSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'})
+  if (validator.status !== 0) return
+  const tool = join(bin, 'wasm-tools')
+  const helper = join(app, 'constant.dx')
+  const output = join(app, 'stream output.wasm')
+  symlinkSync(resolve(validator.stdout.trim()), tool)
+  writeFileSync(helper, '(fn get [] i32/T 42)', {flag: 'wx'})
+  try {
+    const input = '(import std/cli) (fn main [] unit/T ())'
+    const command = execFileSync(dx, ['build', '-'], {cwd: app, env: {...env, DX_COMPILER: ''}, input})
+    new WebAssembly.Instance(new WebAssembly.Module(command)).exports._start()
+    const local = '(import constant) (fn read [] i32/T (constant/get))'
+    const args = ['build', '--module', '-', '-o', output]
+    assert.equal(invoke(args, {input: local, status: 1}), '<stdin>:1:1: constant.dx: not found\n')
+    assert.equal(invoke(['build', '--compiler', compiler, '--workspace', '.', ...args.slice(1)],
+      {input: local, selected: 'invalid'}), '')
+    const saved = readFileSync(output)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(saved)).exports.read(), 42)
+    assert.match(invoke(['build', '-', '--format', 'wat'], {input}), /\(export "_start"/)
+    assert.match(invoke([...args, '--format', 'wat'], {input: '(', status: 1}), /^<stdin>:1:1:/)
+    assert.deepEqual(readFileSync(output), saved)
+  } finally {
+    for (const path of [tool, helper, output]) rmSync(path, {force: true})
+  }
+}
+
 function checkDirectTypes() {
   const args = ['eval', '--type']
   assert.equal(invoke([...args, '(lambda [(x i32/T)]\n  (i32// x 0))'], {selected: ''}), '(-> i32/T i32/T)\n')
@@ -1921,6 +1948,7 @@ async function checkLauncher() {
   checkJsonViews()
   checkDirectoryListings()
   checkDirectTypes()
+  checkDirectBuilds()
   checkDirectorySearch()
   symlinkSync(process.execPath, join(bin, 'node'))
   checkFormatRetry()
@@ -2049,6 +2077,22 @@ async function checkCommands() {
     assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(bare)), [{name: '_start', kind: 'function'}])
     // An unused host import must not add a command dependency.
     assert.deepEqual(execFileSync(dx, [...command, '-o', '-'], {cwd: app, env, input: '(import std/cli) ' + main}), bare)
+    // A validator missing a feature flag must not cause a second read of stdin.
+    const old = join(bin, 'wasm-tools')
+    writeFileSync(old, '#!/bin/bash\nexit 2\n', {flag: 'wx', mode: 0o755})
+    try {
+      assert.deepEqual(execFileSync(dx, command, {cwd: app, env, input: main}), bare)
+      const invalid = mkdtempSync(join(work, 'bad build '))
+      writeFileSync(join(invalid, 'wasmtime'), '#!/bin/bash\nprintf "(module)"\n', {flag: 'wx', mode: 0o755})
+      const failed = spawnSync(dx, [...command, '-o', 'stream.wasm'], {cwd: app, input: main, encoding: 'utf8',
+        env: {...env, PATH: invalid + ':' + env.PATH}})
+      assert.equal(failed.status, 1)
+      assert.equal(failed.stdout, '')
+      assert.equal(failed.stderr, 'Invalid standalone Wasm output\n')
+      assert.deepEqual(readFileSync(join(app, 'stream.wasm')), streamed)
+    } finally {
+      rmSync(old)
+    }
     const imported = '(import original) (fn main [] unit/T (if (= (original/answer) 42) () (trap)))'
     assert.match(invoke(command, {input: imported, status: 1}), /^<stdin>:1:1: original\.dx: not found/)
     invoke(['build', '--workspace', '.', '-', '-o', 'imported.wasm'], {input: imported})

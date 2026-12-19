@@ -389,6 +389,14 @@ if (import.meta.main) {
     const work = args[1]
     const {compiler, layout, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
     await mapCommand(compiler, layout, readFileSync(join(work, 'command.wasm')), positions, null, join(work, 'frames'))
+  } else if (args.length === 2 && args[0] === '--validate') {
+    try {
+      const bytes = readFileSync(args[1])
+      if (!WebAssembly.validate(bytes)) validateWithWasmtime(args[1], bytes)
+    } catch (error) {
+      console.error(error.stderr?.toString().trimEnd() || error.message)
+      process.exitCode = 1
+    }
   } else if (args.length === 4 && args[0] === '--source-error') {
     const [, root, file, fallback] = args
     const message = readFileSync(0, 'utf8').trimEnd()

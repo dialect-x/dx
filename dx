@@ -321,6 +321,10 @@ core_binary() {
   IFS= read -r -n 1 -d '' prefix && [[ -z $prefix ]] &&
     IFS= read -r -n 5 -d '' prefix && [[ $prefix == $'asm\1' ]]
 }
+validate_core() {
+  core_binary < "$1" &&
+    wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$1" </dev/null >/dev/null 2>&1
+}
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
   local proof=$1 actual
@@ -913,8 +917,7 @@ refresh_file() (
     if [[ $mode != check ]]; then
       # A command requiring a custom host has no run proof.
       [[ $message == "dx-$mode-v1 "* ]] &&
-        cp -- "$work/$result" "$run_module" 2>/dev/null && core_binary < "$run_module" &&
-        wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$run_module" </dev/null >/dev/null 2>&1 &&
+        cp -- "$work/$result" "$run_module" 2>/dev/null && validate_core "$run_module" &&
         key=$(sha256sum < "$run_module") && [[ ${message%%$'\n'*} == "dx-$mode-v1 ${key%% *}" ]] || exit 2
       printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
     fi
@@ -947,25 +950,35 @@ reuse_file() {
   fi
   return 1
 }
+# Select a compiler and both import roots before consuming a source stream.
+prepare_stdin() {
+  [[ $entry == - && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
+    stdin_workspace "$workspace" || return 1
+  if [[ -n $local_seed ]]; then
+    if ! cached_checkout "$work/dx.wasm" 2>/dev/null; then
+      rm -rf -- "$work"
+      trap - EXIT
+      return 1
+    fi
+    standalone=$work/dx.wasm
+  fi
+  case $standalone in /*) ;; *) standalone=$PWD/${standalone#./} ;; esac
+}
+query_stdin() {
+  local prefix
+  local -a args=("${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen "$1")
+  if "${args[@]}" >"$2" 2>"$work/error"; then return 0; fi
+  if IFS= read -r -n 8 prefix < "$work/error" && [[ $prefix == '<stdin>:' ]]; then
+    cat "$work/error" >&2
+  else
+    node "$repo/tools/standalone.mjs" --source-error "$root" '<stdin>' "Command failed: ${args[*]}" < "$work/error"
+  fi
+  exit 1
+}
 if [[ $mode == check ]]; then
   runner+=("" "$workspace" "$entry" "" "$format")
   if [[ $format == check ]] && reuse_file; then exit 0; fi
-  if [[ $entry == - && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
-     stdin_workspace "$workspace"; then
-    if [[ -n $local_seed ]]; then
-      if ! cached_checkout "$work/dx.wasm" 2>/dev/null; then node "${runner[@]}"; exit; fi
-      standalone=$work/dx.wasm
-    fi
-    case $standalone in /*) ;; *) standalone=$PWD/${standalone#./} ;; esac
-    args=("${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen check)
-    if "${args[@]}" >/dev/null 2>"$work/error"; then exit 0; fi
-    if IFS= read -r -n 8 prefix < "$work/error" && [[ $prefix == '<stdin>:' ]]; then
-      cat "$work/error" >&2
-    else
-      node "$repo/tools/standalone.mjs" --source-error "$root" '<stdin>' "Command failed: ${args[*]}" < "$work/error"
-    fi
-    exit 1
-  fi
+  if prepare_stdin; then query_stdin check /dev/null; exit; fi
   exec node "${runner[@]}"
 fi
 output=
@@ -1037,8 +1050,25 @@ fi
 if (( stdio )); then
   exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" ${module_flags[@]+"${module_flags[@]}"}
 fi
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+check_destination() {
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-compiler-v1 destination=$output alias
+  if [[ -n $local_seed && -n $destination ]]; then
+    # Leave possible aliases of a checkout compiler to the normal output check.
+    if [[ $destination != /* ]]; then destination=$PWD/$destination; fi
+    [[ ! -L $destination && ! ${destination%/*} -ef $cache ]] || return 1
+    if [[ -e $destination ]]; then
+      alias=$(find -L "$cache" -maxdepth 1 -samefile "$destination" -print -quit 2>/dev/null) && [[ -z $alias ]] || return 1
+    fi
+  fi
+}
+stream=0
+if [[ $entry == - && $format != native ]] && type -P wasm-tools >/dev/null &&
+   check_destination && prepare_stdin; then
+  stream=1
+else
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+fi
 set_host_flags() {
   host_flags=()
   needs_clock=0
@@ -1058,20 +1088,22 @@ if [[ $mode == build && $OSTYPE == linux* && $format == wasm && -z $workspace &&
   if (( ${#module_flags[@]} )); then compiler_format=module; fi
 fi
 reuse_wasm() {
-  local mode=$compiler_format cache=${DX_CACHE_DIR:-$repo/_build}/dx-compiler-v1 destination=$output alias
-  if [[ -n $local_seed && -n $destination ]]; then
-    # Leave possible aliases of a checkout compiler to the normal output check.
-    if [[ $destination != /* ]]; then destination=$PWD/$destination; fi
-    [[ ! -L $destination && ! ${destination%/*} -ef $cache ]] || return 1
-    if [[ -e $destination ]]; then
-      alias=$(find -L "$cache" -maxdepth 1 -samefile "$destination" -print -quit 2>/dev/null) && [[ -z $alias ]] || return 1
-    fi
-  fi
-  reuse_file
+  local mode=$compiler_format
+  check_destination && reuse_file
 }
 # Plain builds can reuse the same validated command as a run.
 # The embedded runner applies the current directory grant after validation.
-if [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
+if (( stream )); then
+  query=build
+  if (( ${#module_flags[@]} )); then query=module; fi
+  query_stdin "$query" "$run_module"
+  # Older validators can lack a feature flag, so retry only the staged binary.
+  validate_core "$run_module" || node "$repo/tools/standalone.mjs" --validate "$run_module" </dev/null
+  if [[ $format == wat ]]; then
+    wasm-tools print --name-unnamed "$run_module" -o "$work/command.wat" </dev/null
+  fi
+  imports='false false false'
+elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports='false false false'
 else
   if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi
