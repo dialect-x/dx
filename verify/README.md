@@ -338,7 +338,10 @@ In 128 programs the verifier repairs an incompatible contract before execution w
 Half of these repaired programs make no host calls.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
-Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forwardedErrors`, `libraryMappers`, `savedMappers` and `savedPropagation`.
+Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
+An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.

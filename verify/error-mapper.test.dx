@@ -1,0 +1,100 @@
+(import error-mapper :as mapper)
+(import std/array)
+(import std/bool)
+(import std/set)
+(import std/text)
+
+(fn/private families [] (array/T (array/T mapper/Case))
+  (array/literal _ (mapper/inline-mappers) (mapper/forwarded-errors) (mapper/library-mappers)
+    (mapper/saved-mappers) (mapper/saved-propagation)))
+
+(fn/private every [(check (-> mapper/Case bool/T))] bool/T
+  (array/all (families) (lambda [cases] (array/all cases check))))
+
+(test "error mapper variants cover distinct bounded sources and preserve the replay arguments"
+  (let sources ((set/create text/T))
+    (match (families)
+      ((:array direct forwarded library saved propagated)
+        (and (= (array/length direct) 48) (= (array/length forwarded) 48) (= (array/length library) 48)
+          (= (array/length saved) 96) (= (array/length propagated) 96)
+          (array/all forwarded (lambda [item] (text/contains (get item text) "(variant _ Err (lambda [] (g)))")))
+          (array/all saved (lambda [item] (text/contains (get item text) "(result/map-error ")))
+          (array/all propagated (lambda [item] (text/contains (get item text) "(try/result ")))
+          (every (lambda [item]
+            (and (set/insert sources (get item text))
+              (text/contains (get item text) "(fn root [(n i32/T)] i32/T :effects []")
+              (text/= (text/replace (get item text) " :effects []" "") (get item replay)))))))
+      (_ false))))
+
+(fn/private failure [(run mapper/Run) (code text/T) (eager bool/T) (read bool/T)] bool/T
+  (let/* [
+    (discard (text/contains code "((Err h) 0)"))
+    (result (if discard 0 (if read 7 3)))]
+    (and (= (get run result) result)
+      (= (get run calls) (+ (if eager 1 0) (if (= result 7) 1 0))))))
+
+(test "both error inputs count setup and invocation separately and success skips both"
+  (every (lambda [item]
+    (let/* [
+      (code (get item replay))
+      (source (text/contains code "(make n read "))
+      (capture (text/contains code " read) ((Ok x)"))
+      (eager (and source (text/contains code "(do (f) ")))
+      (saved (or (text/contains code "] h)") (text/contains code "(do (f) h)")))
+      (switch (text/contains code "(if (= n 0) f h)"))]
+      (match (get item runs)
+        ((:array first second {input 2 calls 0 result 1})
+          (and (= (get first input) 0) (= (get second input) 1)
+            (failure first code eager (if saved capture source))
+            (failure second code eager (if (or switch saved) capture source))))
+        (_ false))))))
+
+(test "the first direct read takes precedence over setup when choosing the witness"
+  (every (lambda [item]
+    (let/* [
+      (first (array/get (get item runs) 0))
+      (second (array/get (get item runs) 1))
+      (direct (or (= (get first result) 7) (= (get second result) 7)))
+      (library (text/contains (get item replay) "(result/map-error "))]
+      (and
+        (= (get item input) (if (and (!= (get first result) 7) (= (get second result) 7)) 1 0))
+        (bool/= (get item expected) (or (> (get first calls) 0) (> (get second calls) 0)))
+        (match (get item path)
+          ((None) (! (get item expected)))
+          ((Some (:array "root" "read")) direct)
+          ((Some (:array "root" "make" "read")) (and (! library) (! direct) (> (get first calls) 0)))
+          ((Some (:array "root" "make" "result/map-error" "read")) (and library (! direct) (> (get first calls) 0)))
+          (_ false)))))))
+
+(test "the named factory reports eager callback use independently of the root and its runs"
+  (every (lambda [item]
+    (let/* [
+      (code (get item replay))
+      (eager (text/contains code "(do (f) "))
+      (library (text/contains code "(result/map-error "))
+      (report (get (get item reports) make))]
+      (and
+        (text/= report (if eager (if library "(effects\n  (callback \"g\" (path \"make\" \"result/map-error\")))"
+          "(effects\n  (callback \"g\" (path \"make\")))") "(effects)"))
+        (match (get item queries)
+          ((:array (:array "4 5" type)) (text/ends-with type (if eager " :effects [(row 1)])" " :effects [])")))
+          (_ false)))))))
+
+(test "a local setup can have a callback row while a direct host invocation has an empty factory report"
+  (array/all (families) (lambda [cases]
+    (and
+      (array/any cases (lambda [item]
+        (match item
+          ({expected false path (None) reports {make report} queries (:array (:array "4 5" type))
+            runs (:array {calls 0 result 3} {calls 0 result 3} {calls 0 result 1})}
+            (and (text/contains report "(callback \"g\"")
+              (text/= type (text/format "(-> i32/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
+                "(result/T i32/T (-> i32/T :effects [(row 2)])) :effects [(row 1)])"))))
+          (_ false))))
+      (array/any cases (lambda [item]
+        (match item
+          ({input 1 path (Some (:array "root" "read")) reports {make "(effects)"}
+            queries (:array (:array "4 5" type)) runs (:array {calls 0 result 3} {calls 1 result 7} {calls 0 result 1})}
+            (text/= type (text/format "(-> i32/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
+              "(result/T i32/T (-> i32/T :effects [(row 1) (row 2)])) :effects [])")))
+          (_ false))))))))

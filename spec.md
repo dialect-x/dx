@@ -126,6 +126,9 @@ To check the runtime prediction of an incompatible contract, they widen the affe
 The [callback result models](verify/callback-result.dx) track returned functions through record fields, enum payloads and shared subtrees.
 They check both outcomes of a skipped payload and the effect of replacing it through a mutable alias.
 
+The [error mapper models](verify/error-mapper.dx) predict the effects of constructing and invoking an error callback separately.
+They compare the inferred factory type, its named effect report and three executions of the caller.
+
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.
 

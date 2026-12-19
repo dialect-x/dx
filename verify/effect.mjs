@@ -3771,6 +3771,11 @@ const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
 const nestedResults = new Delivery('nested-results', 'verify/callback-result.dx')
 const recordResults = new Delivery('record-results', 'verify/callback-result.dx')
 const caseResults = new Delivery('case-results', 'verify/callback-result.dx')
+const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
+const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
+const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
+const savedMappers = new Delivery('saved-mappers', 'verify/error-mapper.dx')
+const savedPropagation = new Delivery('saved-propagation', 'verify/error-mapper.dx')
 
 // The same lambda can capture different callbacks at successive calls.
 function* inlineFactories() {
@@ -4035,72 +4040,6 @@ function* propagatedResults() {
         }))
         yield {text, replay: text.replace(' :effects [tick]', ''), expected: runs[1].calls > 0,
           runs, queries, input: 1, slot: invoke ? 'direct' : 'relay'}
-      }
-    }
-  }
-}
-
-// Inputs zero and one select different error targets. Input two bypasses the mapper.
-function* inlineMappers() {
-  yield* mapperCases(false)
-}
-
-// Forwarding the error callback does not change when its mapper calls it.
-function* forwardedErrors() {
-  yield* mapperCases(false, undefined, '(lambda [] (g))')
-}
-
-function* libraryMappers() {
-  yield* mapperCases(true)
-}
-
-function* savedMappers() {
-  yield* mapperCases(true, 'saved')
-  yield* mapperCases(true, 'alias')
-}
-
-function* savedPropagation() {
-  yield* mapperCases(false, 'saved')
-  yield* mapperCases(false, 'alias')
-}
-
-function* mapperCases(library, binding, error = 'g') {
-  for (const source of ['local', 'read']) for (const capture of ['local', 'read']) {
-    for (const result of ['f', 'h', '(if (= n 0) f h)']) {
-      for (const eager of [false, true]) for (const use of [true, false]) {
-        const body = eager ? `(do (f) ${result})` : result
-        const value = `(if (= n 2) (variant (result/T i32/T (-> i32/T)) Ok 1) (variant _ Err ${error}))`
-        const mapper = binding ?? `(lambda [f] ${body})`
-        const call = library ? `(result/map-error ${value} ${mapper})`
-          : `(let x (try/result ${value} :map-error ${mapper}) (variant _ Ok x))`
-        const make = binding ? `(let/* [
-    (saved (lambda [(f (-> i32/T))] ${body}))${binding === 'alias' ? '\n    (alias saved)' : ''}]
-    ${call})` : call
-        const via = library ? ['result/map-error'] : []
-        const replay = `(import std/result)
-(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [(n i32/T) (g (-> i32/T)) (h (-> i32/T))] (result/T i32/T (-> i32/T))
-  ${make})
-(fn root [(n i32/T)] i32/T
-  (match (make n ${source} ${capture}) ((Ok x) x) ((Err h) ${use ? '(h)' : '0'})))`
-        const text = replay.replace('root [(n i32/T)] i32/T', 'root [(n i32/T)] i32/T :effects []')
-        const construction = eager && source === 'read'
-        const runs = [0, 1].map(input => {
-          const target = result === 'f' ? source : result === 'h' ? capture : input ? capture : source
-          const invocation = use && target === 'read'
-          return {input, calls: Number(construction) + Number(invocation), result: invocation ? 7 : use ? 3 : 0}
-        })
-        runs.push({input: 2, calls: 0, result: 1})
-        const hit = runs.find(run => run.result === 7)
-        const path = hit ? ['root', 'read'] : construction ? ['root', 'make', ...via, 'read'] : null
-        const g = eager || result !== 'h' ? ' :effects [(row 1)]' : ''
-        const h = result !== 'f' ? ' :effects [(row 2)]' : ''
-        const invocation = result === 'f' ? '(row 1)' : result === 'h' ? '(row 2)' : '(row 1) (row 2)'
-        const queries = [['4 5', `(-> i32/T (-> i32/T${g}) (-> i32/T${h}) (result/T i32/T (-> i32/T :effects [${invocation}])) :effects [${eager ? '(row 1)' : ''}])`]]
-        const route = ['make', ...via].map(name => JSON.stringify(name)).join(' ')
-        const reports = {make: eager ? `(effects\n  (callback "g" (path ${route})))` : '(effects)'}
-        yield {text, replay, runs, path, reports, queries, expected: !!path, input: hit?.input ?? 0}
       }
     }
   }

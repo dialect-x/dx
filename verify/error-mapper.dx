@@ -1,0 +1,114 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Describes both the eager reads and any later invocation of the returned error.
+(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Gives the effect report for the factory before its callback arguments are known.
+(struct Reports [(make text/T)] :derive [json/Encode])
+
+; Pairs a bounded root with unbounded replay, a read witness and the independent queries on its factory.
+(struct Case [(text text/T) (replay text/T) (runs (array/T Run))
+  (path (option/T (array/T text/T))) (reports Reports) (queries (array/T (array/T text/T)))
+  (expected bool/T) (input i32/T)] :derive [json/Encode])
+
+; Encodes the selected cases once before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(enum/private Binding (Inline) (Forwarded) (Saved) (Alias))
+(enum/private Output (Original) (Captured) (Choice))
+
+(fn/private target [(host bool/T)] text/T (if host "read" "local"))
+
+(fn/private report [(library bool/T) (eager bool/T)] Reports
+  (new Reports
+    (if eager (text/format "(effects\n  (callback \"g\" (path \"make\"" (if library " \"result/map-error\"" "") ")))")
+      "(effects)")))
+
+; A factory can return a callback without invoking it during construction.
+(fn/private inferred [(output Output) (eager bool/T)] text/T
+  (let/* [
+    (g (if (or eager (match output ((Captured) false) (_ true))) " :effects [(row 1)]" ""))
+    (h (match output ((Original) "") (_ " :effects [(row 2)]")))
+    (rows (match output ((Original) "(row 1)") ((Captured) "(row 2)") ((Choice) "(row 1) (row 2)")))]
+    (text/format "(-> i32/T (-> i32/T" g ") (-> i32/T" h ") (result/T i32/T (-> i32/T :effects ["
+      rows "])) :effects [" (if eager "(row 1)" "") "])")))
+
+(fn/private factory [(binding Binding) (library bool/T) (output Output) (eager bool/T)] text/T
+  (let/* [
+    (result (match output ((Original) "f") ((Captured) "h") ((Choice) "(if (= n 0) f h)")))
+    (body (if eager (text/format "(do (f) " result ")") result))
+    (error (match binding ((Forwarded) "(lambda [] (g))") (_ "g")))
+    (value (text/format "(if (= n 2) (variant (result/T i32/T (-> i32/T)) Ok 1) (variant _ Err " error "))"))
+    (mapper (match binding ((Saved) "saved") ((Alias) "alias") (_ (text/format "(lambda [f] " body ")"))))
+    (call (if library (text/format "(result/map-error " value " " mapper ")")
+      (text/format "(let x (try/result " value " :map-error " mapper ") (variant _ Ok x))")))]
+    (match binding
+      ((:or (Inline) (Forwarded)) call)
+      (_ (text/format "(let/* [\n    (saved (lambda [(f (-> i32/T))] " body "))"
+        (match binding ((Alias) "\n    (alias saved)") (_ "")) "]\n    " call ")")))))
+
+(fn/private failure [(input i32/T) (setup bool/T) (use bool/T) (host bool/T)] Run
+  (let called (and use host)
+    (new Run input (+ (if setup 1 0) (if called 1 0)) (if called 7 (if use 3 0)))))
+
+(fn/private example [(i i32/T) (binding Binding) (library bool/T)] Case
+  (let/* [
+    (source (>= i 24))
+    (capture (>= (i32/% i 24) 12))
+    (output (match (i32/% (i32// i 4) 3)
+      (0 (variant Output Original)) (1 (variant _ Captured)) (_ (variant _ Choice))))
+    (eager (>= (i32/% i 4) 2))
+    (use (= (i32/% i 2) 0))
+    (replay (text/format "(import std/result)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(fn make [(n i32/T) (g (-> i32/T)) (h (-> i32/T))] (result/T i32/T (-> i32/T))\n  "
+      (factory binding library output eager) ")\n"
+      "(fn root [(n i32/T)] i32/T\n"
+      "  (match (make n " (target source) " " (target capture) ") ((Ok x) x) ((Err h) " (if use "(h)" "0") ")))"))
+    (root "root [(n i32/T)] i32/T")
+    (bounded (text/replace replay root (text/format root " :effects []")))
+    (setup (and eager source))
+    (first (failure 0 setup use (match output ((Captured) capture) (_ source))))
+    (second (failure 1 setup use (match output ((Original) source) (_ capture))))
+    (runs (array/literal _ first second (new Run 2 0 1)))
+    ; Prefer the first direct invocation as the witness, even if construction also reads.
+    (invoked (or (= (get first result) 7) (= (get second result) 7)))
+    (input (if (and invoked (!= (get first result) 7)) 1 0))
+    (path (if invoked (variant (option/T (array/T text/T)) Some (array/literal _ "root" "read"))
+      (if setup (variant _ Some (if library (array/literal _ "root" "make" "result/map-error" "read")
+        (array/literal _ "root" "make" "read"))) (variant _ None))))
+    (queries (array/literal _ (array/literal _ "4 5" (inferred output eager))))]
+    (new Case bounded replay runs path (report library eager) queries (or setup invoked) input)))
+
+; Maps an error inline while propagating a result.
+(fn inline-mappers [] (array/T Case)
+  (array/init 48 (lambda [i] (example i (variant _ Inline) false))))
+
+; Wraps the original error in a forwarding closure before mapping.
+(fn forwarded-errors [] (array/T Case)
+  (array/init 48 (lambda [i] (example i (variant _ Forwarded) false))))
+
+; Uses the library mapper with the same captures and failure choices.
+(fn library-mappers [] (array/T Case)
+  (array/init 48 (lambda [i] (example i (variant _ Inline) true))))
+
+(fn/private saved [(library bool/T)] (array/T Case)
+  (array/init 96 (lambda [i] (example (i32/% i 48) (if (< i 48) (variant _ Saved) (variant _ Alias)) library))))
+
+; Passes a saved mapper or its alias to the library.
+(fn saved-mappers [] (array/T Case) (saved true))
+
+; Propagates an error through a saved mapper or its alias.
+(fn saved-propagation [] (array/T Case) (saved false))
