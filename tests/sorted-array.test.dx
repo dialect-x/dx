@@ -26,8 +26,24 @@
         (equal/same (s/values more) (array/literal _ d a b c))
         (= (s/size more) 4)
         (ref/same more (s/insert-if-absent more a))
+        (match (s/maybe-at more 2) ((Some found) (ref/same found b)) (_ false))
         (match (s/maybe-get more 4) ((Some found) (ref/same found a)) (_ false))
         (match (s/equal-range more 4) ([1 4] true) (_ false))))))
+
+(test "positional reads preserve stable ties without calling either callback"
+  (let/* [
+    (done (array/literal _ false))
+    (index (s/of-array-with (array/literal _ 2 3 4 1)
+      (lambda [x] (if (array/get done 0) (trap) (i32/& x 1)))
+      (lambda [a b] (if (array/get done 0) (trap) (order/compare b a)))))]
+    (do
+      (array/set done 0 true)
+      (and
+        (match (s/maybe-at index -1) ((None) true) (_ false))
+        (match (s/maybe-at index 0) ((Some 3) true) (_ false))
+        (match (s/maybe-at index 1) ((Some 1) true) (_ false))
+        (match (s/maybe-at index 3) ((Some 4) true) (_ false))
+        (match (s/maybe-at index 4) ((None) true) (_ false))))))
 
 (test "custom descending comparisons define both matching and replacement equivalence"
   (let/* [

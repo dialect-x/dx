@@ -16,7 +16,7 @@
 
 ; Describes the display type and the typed accessor group at each reachable container.
 (enum Shape
-  (Leaf text/T) (Items i32/T Shape) (Vector i32/T Shape) (Bag i32/T Shape) (Linked i32/T Shape)
+  (Leaf text/T) (Sequence text/T i32/T Shape) (Linked i32/T Shape)
   (Pair i32/T Shape Shape) (Indexed text/T i32/T (array/T Shape))
   (Record i32/T (array/T Member)) (Enum i32/T (array/T Constructor)) (Ancestor i32/T) (Cut))
 
@@ -30,9 +30,7 @@
 (fn encode [(shape Shape)] text/T
   (match shape
     ((Leaf name) (json/quote name))
-    ((Items id child) (text/format "[\"array\"," id "," (encode child) "]"))
-    ((Vector id child) (text/format "[\"vector\"," id "," (encode child) "]"))
-    ((Bag id child) (text/format "[\"bag\"," id "," (encode child) "]"))
+    ((Sequence kind id child) (text/format "[" (json/quote kind) "," id "," (encode child) "]"))
     ((Linked id child) (text/format "[\"list\"," id "," (encode child) "]"))
     ((Pair id first second) (text/format "[\"pair\"," id "," (encode first) "," (encode second) "]"))
     ((Indexed kind id fields)
@@ -96,24 +94,52 @@
   (let id (get state next)
     (do (set state next (+ id 1)) id)))
 
-(fn/private sequence [(state State) (id i32/T) (depth i32/T) (type text/T) (prefix text/T)
-  (item (option/T signature/Type) :optional) (size text/T :default "length") (checked (option/T text/T) :optional)] unit/T
-  (let arg (text/format "[(a " type ")")
+; Only the logical item type contributes to the preview.
+(fn/private sequence [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
+  (item (option/T signature/Type) :optional)] (result/T Shape text/T)
+  (let/* [
+    (id (group state))
+    (name (if (text/= (get layer name) "v128/T") "byte-array/T" (get layer name)))
+    (child (match item
+      ((Some type) (try/result (visit state type (+ depth 1))))
+      ((None) (variant Shape Leaf name))))
+    (shape (variant Shape Sequence kind id (if (< depth (limit)) child (variant _ Cut))))
+    (_ (if (> depth (limit)) (return (variant _ Ok shape)) ()))
+    (type (match item ((Some _) (signature/render-type layer)) ((None) name)))
+    (prefix (if (text/= name "immutable-array/T") "array/"
+      (text/slice name 0 (- (text/code-unit-length name) 1))))
+    (arg (text/format "[(a " type ")"))
+    (size (match kind ((:or "array" "vector") "length") (_ "size")))]
     (do
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix size " a)"))
       (if (< depth (limit))
-        (let read (match checked
-          ((Some method) (text/format "(match (" prefix method " a i) ((Some v) v) ((None) (trap)))"))
-          ((None) (text/format "(" prefix "get a i)")))
-          (let body (match item
+        (let/* [
+          (read (match kind
+            ("array" (text/format "(" prefix "get a i)"))
+            (_ (text/format "(match (" prefix (if (text/= kind "vector") "maybe-get" "maybe-at")
+              " a i) ((Some v) v) ((None) (trap)))"))))
+          (body (match item
             ((Some type) (payload type read))
-            ((None) (text/format "i32/T " read)))
-            (add state (text/format "item" id) (text/format arg " (i i32/T)] " body))))
-        ()))))
+            ((None) (text/format "i32/T " read))))]
+          (add state (text/format "item" id) (text/format arg " (i i32/T)] " body))) ())
+      (variant _ Ok shape))))
 
 (fn/private use-module [(state State) (name text/T)] unit/T
   (if (vector/any (get state modules) (lambda [known] (text/= known name))) ()
     (vector/push (get state modules) name)))
+
+(fn/private use-owner [(state State) (layer signature/Type)] unit/T
+  (match (get layer head)
+    ((Named {owner path}) :when (text/starts-with path "std/")
+      (use-module state (text/slice path 4 (text/code-unit-length path))))
+    (_ ())))
+
+; A hidden type still occurs in the accessor signature but needs no display shape.
+(fn/private use-hidden [(state State) (type signature/Type)] unit/T
+  (let layer (signature/underlying type)
+    (do
+      (use-owner state layer)
+      (array/for-each (get layer args) (lambda [arg] (use-hidden state arg))))))
 
 ; Hash collections provide a bounded snapshot independently of their total size.
 (fn/private snapshot [(state State) (id i32/T) (kind text/T) (prefix text/T) (arg text/T)
@@ -162,10 +188,7 @@
 (fn/private visit [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
   (let/* [
     (layer (signature/underlying type))
-    (_ (match (get layer head)
-      ((Named {owner path}) :when (text/starts-with path "std/")
-        (use-module state (text/slice path 4 (text/code-unit-length path))))
-      (_ ())))
+    (_ (use-owner state layer))
     (visible (<= depth (limit)))
     (next (+ depth 1))]
     (match layer
@@ -179,32 +202,17 @@
           (if visible (do (use-module state "text") (set state strings true)) ())
           (variant _ Ok (variant _ Leaf "text/T"))))
       ({head (Builtin) name (:or "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T" "v128/T")}
-        (let/* [
-          (id (group state))
-          (name (if (text/= (get layer name) "v128/T") "byte-array/T" (get layer name)))
-          (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))]
-          (do
-            (if visible (sequence state id depth name prefix) ())
-            (variant _ Ok (variant _ Items id (if (< depth (limit)) (variant _ Leaf name) (variant _ Cut)))))))
+        (sequence state layer depth "array"))
       ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)}
-        (let/* [
-          (id (group state))
-          (child (try/result (visit state item next)))]
-          (do
-            (if visible (sequence state id depth (signature/render-type layer) "array/" :item item) ())
-            (variant _ Ok (variant _ Items id (if (< depth (limit)) child (variant _ Cut)))))))
-      ({head (Named {owner (:as (:or "std/vector" "std/bag") owner) token {value (Symbol "T")}}) name name args (:array item)}
-        (let/* [
-          (id (group state))
-          (child (try/result (visit state item next)))
-          (shown (if (< depth (limit)) child (variant _ Cut)))
-          (bag (text/= owner "std/bag"))
-          (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))]
-          (do
-            (if visible
-              (sequence state id depth (signature/render-type layer) prefix :item item
-                :size (if bag "size" "length") :checked (if bag "maybe-at" "maybe-get")) ())
-            (variant _ Ok (if bag (variant _ Bag id shown) (variant _ Vector id shown))))))
+        (sequence state layer depth "array" :item item))
+      ({head (Named {owner "std/vector" token {value (Symbol "T")}}) args (:array item)}
+        (sequence state layer depth "vector" :item item))
+      ({head (Named {owner "std/bag" token {value (Symbol "T")}}) args (:array item)}
+        (sequence state layer depth "bag" :item item))
+      ({head (Named {owner "std/sorted-array" token {value (Symbol "T")}}) args (:array item key)}
+        (do
+          (use-hidden state key)
+          (sequence state layer depth "sorted-array" :item item)))
       ({head (Named {owner "std/list" token {value (Symbol "T")}}) args (:array item)}
         (let/* [
           (id (group state))

@@ -32,6 +32,11 @@
 (fn (size Item Key) [(index (T Item Key))] i32/T
   (array/length (get index entries)))
 
+; Reads an item by its zero-based position in sorted order without projecting or comparing keys.
+; Returns None when the position is outside the snapshot.
+(fn (maybe-at Item Key) [(index (T Item Key)) (at i32/T)] (option/T Item) :effects []
+  (option/map (array/maybe-get (get index entries) at) (lambda [entry] (get entry item))))
+
 ; Returns a fresh array of the stored items in key order.
 (fn (values Item Key) [(index (T Item Key))] (array/T Item)
   (array/map (get index entries) (lambda [entry] (get entry item))))

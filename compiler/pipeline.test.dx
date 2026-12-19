@@ -1696,7 +1696,7 @@
         (_ false))
       (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
         ((Ok (Compiled "(array/T (std/option/T i32/T))"
-          (Items 0 (Enum 1 (:array {name "Some" items (:array (Leaf "i32/T"))} {name "None" items (:array)}))) _)) true)
+          (Sequence "array" 0 (Enum 1 (:array {name "Some" items (:array (Leaf "i32/T"))} {name "None" items (:array)}))) _)) true)
         (_ false))
       (match (pipeline/evaluate "(demo/root)" :imports imports)
         ((Ok (Compiled _ (Enum 0 (:array
@@ -1769,7 +1769,7 @@
       (new pipeline/EvaluationImports (array/literal _ "std/demo" "std/other") load (pipeline/evaluation-cache))))]
     (and
       (match (pipeline/evaluate "(demo/get)" :imports imports)
-        ((Ok (Compiled "(std/vector/T i32/T)" (Vector 0 (Leaf "i32/T")) _)) true)
+        ((Ok (Compiled "(std/vector/T i32/T)" (Sequence "vector" 0 (Leaf "i32/T")) _)) true)
         (_ false))
       (match (pipeline/evaluate "(new (other/T i32/T) 1)" :imports imports)
         ((Ok (Compiled _ (Record 0 (:array {name "item" shape (Leaf "i32/T")})) _)) true)
@@ -1790,11 +1790,31 @@
       (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
     (and
       (match (pipeline/evaluate "(demo/get)" :imports imports)
-        ((Ok (Compiled "(std/bag/T i32/T)" (Bag 0 (Leaf "i32/T")) _)) true)
+        ((Ok (Compiled "(std/bag/T i32/T)" (Sequence "bag" 0 (Leaf "i32/T")) _)) true)
         (_ false))
       (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
-        ((Ok (Compiled _ (Items 0 (Bag 1 (Leaf "i32/T"))) _)) true)
+        ((Ok (Compiled _ (Sequence "array" 0 (Sequence "bag" 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
+
+(test "sorted array previews use only public item accessors and keep opaque key types hidden"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok (text/format
+          "(import std/sorted-array :as s) (import std/key :as k) "
+          "(fn get [] (s/T i32/T (array/T k/T)) (s/one 42 (array/literal k/T)))")))
+        ("std/key.dx" (variant _ Ok "(struct/opaque T [(hidden i32/T)])"))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ("std/sorted-array.dx" (variant _ Ok (text/format
+          "(import std/option) (struct/opaque (T A K) [(value A) (key K)]) "
+          "(fn (one A K) [(x A) (k K)] (T A K) (new T x k)) (fn (size A K) [(s (T A K))] i32/T 1) "
+          "(fn (maybe-at A K) [(s (T A K)) (i i32/T)] (option/T A) (variant _ Some (get s value)))")))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/demo") load (pipeline/evaluation-cache))))]
+    (match (pipeline/evaluate "(demo/get)" :imports imports)
+      ((Ok (Compiled "(std/sorted-array/T i32/T (array/T std/key/T))" (Sequence "sorted-array" 0 (Leaf "i32/T")) _)) true)
+      (_ false))))
 
 (test "list previews preserve transitive names and distinguish lookalike enums"
   (let/* [
@@ -1813,7 +1833,7 @@
         ((Ok (Compiled _ (Enum 0 (:array _ {name "Link" items (:array (Leaf "i32/T") (Ancestor 0))})) _)) true)
         (_ false))
       (match (pipeline/evaluate "(array/literal _ (demo/get))" :imports imports)
-        ((Ok (Compiled _ (Items 0 (Linked 1 (Leaf "i32/T"))) _)) true)
+        ((Ok (Compiled _ (Sequence "array" 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
 (test "record previews resolve transitive and recursive fields and reject opaque records"
@@ -1838,7 +1858,7 @@
         ((Err "cannot display evaluation result of type demo/Secret") true)
         (_ false))
       (match (run "(new demo/Node (array/literal demo/Node))")
-        ((Ok (Compiled _ (Record 0 (:array {shape (Items 1 (Ancestor 0))})) _)) true)
+        ((Ok (Compiled _ (Record 0 (:array {shape (Sequence "array" 1 (Ancestor 0))})) _)) true)
         (_ false)))))
 
 (test "record previews validate fields outside the slot budget"
@@ -1864,7 +1884,7 @@
     (run (lambda [expression] (pipeline/evaluate expression :imports imports)))]
     (and
       (match (run "(new pair/T (array/literal _ 1) (array/literal _ true))")
-        ((Ok (Compiled _ (Pair 0 (Items 1 (Leaf "i32/T")) (Items 2 (Leaf "bool/T"))) _)) true)
+        ((Ok (Compiled _ (Pair 0 (Sequence "array" 1 (Leaf "i32/T")) (Sequence "array" 2 (Leaf "bool/T"))) _)) true)
         (_ false))
       (match (run "(new pair/T 1 (lambda [(x i32/T)] x))")
         ((Err "cannot display evaluation result of type (pair/T i32/T (-> i32/T i32/T))") true)
@@ -1886,7 +1906,7 @@
     (and
       (match (run "(variant (demo/Choice (array/T i32/T)) Empty)")
         ((Ok (Compiled _ (Enum 0 (:array {name "Empty" items (:array)}
-          {name "Two" items (:array (Items 1 (Leaf "i32/T")) (Items 2 (Leaf "i32/T")))})) _)) true)
+          {name "Two" items (:array (Sequence "array" 1 (Leaf "i32/T")) (Sequence "array" 2 (Leaf "i32/T")))})) _)) true)
         (_ false))
       (match (run "(variant demo/Only Single 42)")
         ((Ok (Compiled _ (Enum 0 (:array {name "Single" items (:array (Leaf "i32/T"))})) _)) true)
@@ -1913,8 +1933,8 @@
     (and
       (match (run "(variant (result/T (array/T text/T) byte-array/T) Err (byte-array/literal))")
         ((Ok (Compiled _ (Enum 0 (:array
-          {name "Ok" items (:array (Items 1 (Leaf "text/T")))}
-          {name "Err" items (:array (Items 2 (Leaf "byte-array/T")))})) {strings true})) true)
+          {name "Ok" items (:array (Sequence "array" 1 (Leaf "text/T")))}
+          {name "Err" items (:array (Sequence "array" 2 (Leaf "byte-array/T")))})) {strings true})) true)
         (_ false))
       (match (run "(variant (result/T (-> i32/T i32/T) bool/T) Err false)")
         ((Err "cannot display evaluation result of type (result/T (-> i32/T i32/T) bool/T)") true)
@@ -1956,10 +1976,10 @@
 (test "packed evaluation results add one accessor level and preserve their storage type"
   (and
     (match (pipeline/evaluate "(byte-array/literal 0 128 255)")
-      ((Ok (Compiled "byte-array/T" (Items 0 (Leaf "byte-array/T")) _)) true)
+      ((Ok (Compiled "byte-array/T" (Sequence "array" 0 (Leaf "byte-array/T")) _)) true)
       (_ false))
     (match (pipeline/evaluate "(array/repeat (immutable-u16-array/literal 65535) 2)")
-      ((Ok (Compiled "(array/T immutable-u16-array/T)" (Items 0 (Items 1 (Leaf "immutable-u16-array/T"))) _)) true)
+      ((Ok (Compiled "(array/T immutable-u16-array/T)" (Sequence "array" 0 (Sequence "array" 1 (Leaf "immutable-u16-array/T"))) _)) true)
       (_ false))))
 
 (test "nullable evaluation preserves the type and counts only actual array layers"
@@ -1971,7 +1991,7 @@
       ((Ok (Compiled "(Nullable i31/T)" (Leaf "i31/T") _)) true)
       (_ false))
     (match (pipeline/evaluate "(ref/null (array/T (Nullable i31/T)))")
-      ((Ok (Compiled "(Nullable (array/T (Nullable i31/T)))" (Items 0 (Leaf "i31/T")) _)) true)
+      ((Ok (Compiled "(Nullable (array/T (Nullable i31/T)))" (Sequence "array" 0 (Leaf "i31/T")) _)) true)
       (_ false))
     (match (pipeline/evaluate "(ref/null (array/T eq/T))")
       ((Err "cannot display evaluation result of type (Nullable (array/T eq/T))") true)
@@ -1980,10 +2000,10 @@
 (test "SIMD evaluation preserves the result type and exposes only packed bytes at the leaf"
   (and
     (match (pipeline/evaluate "(i32x4/splat 42)")
-      ((Ok (Compiled "v128/T" (Items 0 (Leaf "byte-array/T")) _)) true)
+      ((Ok (Compiled "v128/T" (Sequence "array" 0 (Leaf "byte-array/T")) _)) true)
       (_ false))
     (match (pipeline/evaluate "(immutable-array/repeat (i8x16/splat -1) 2)")
-      ((Ok (Compiled "(immutable-array/T v128/T)" (Items 0 (Items 1 (Leaf "byte-array/T"))) _)) true)
+      ((Ok (Compiled "(immutable-array/T v128/T)" (Sequence "array" 0 (Sequence "array" 1 (Leaf "byte-array/T"))) _)) true)
       (_ false))))
 
 (test "evaluation stops before following a required recursive element forever"

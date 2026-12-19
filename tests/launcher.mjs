@@ -94,6 +94,7 @@ async function checkPreviews() {
   checkRecordPreviews()
   await checkVectorPreviews()
   checkBagPreviews()
+  checkSortedArrayPreviews()
   await checkHashPreviews()
   checkTreePreviews()
   checkRangePreviews()
@@ -506,6 +507,40 @@ function checkBagPreviews() {
     {ok: false, diagnostic: 'cannot display evaluation result of type ' +
       '(array/T '.repeat(16) + '(bag/T (-> i32/T))' + ')'.repeat(16)},
     {ok: true, type: '(bag/T text/T)', length: 1, value: '(bag "λ🙂")', truncated: false},
+  ])
+}
+
+function checkSortedArrayPreviews() {
+  const args = ['eval', '--import', 'std/sorted-array', '--import', 'std/order']
+  const type = '(sorted-array/T i32/T i32/T)'
+  const build = items => '(sorted-array/of-array ' + items + ' (lambda [x] x))'
+  const repeat = n => build('(array/repeat 7 ' + n + ')')
+  assert.equal(invoke([...args, build('(array/literal _ 3 1 2)')]), '(sorted-array 1 2 3) : ' + type + '\n')
+  // Neither callback can run after construction, including during result display.
+  const locked = '(let done (array/literal _ false) (let s (sorted-array/of-array-with (array/literal _ 2 3 4 1) ' +
+    '(lambda [x] (if (array/get done 0) (trap) (i32/& x 1))) ' +
+    '(lambda [a b] (if (array/get done 0) (trap) (order/compare b a)))) (do (array/set done 0 true) s)))'
+  const nested = '(sorted-array/of-array (array/repeat (array/repeat 2 14) 2) (lambda [_] 0))'
+  const hidden = '(sorted-array/of-array-with (array/literal _ 2 1) (lambda [x] (lambda [] i32/T x)) ' +
+    '(lambda [_ _] (variant order/T Equal)))'
+  const unsupported = '(sorted-array/of-array (array/literal (-> i32/T)) (lambda [_] 0))'
+  const functions = '(sorted-array/T (-> i32/T) i32/T)'
+  assert.equal(invoke([...args, '--type', unsupported]), functions + '\n')
+  const impure = '(sorted-array/of-array (array/literal _ 1) (lambda [x] (do (cli/println x) x)))'
+  assert.match(invoke([...args, '--import', 'std/cli', impure], {status: 1}), /cannot verify :effects \[\]: .*cli\/println/)
+  const input = [build('(array/literal i32/T)'), locked, repeat(16), repeat(19), nested, hidden, unsupported,
+    '(sorted-array/of-array (array/literal _ "λ🙂") (lambda [_] 0))'].join('\n')
+  const output = invoke([...args, '--stdio'], {input})
+  const snapshot = (length, value, truncated = false) => ({ok: true, type, length, value, truncated})
+  const prefix = '(sorted-array' + ' 7'.repeat(16)
+  assert.deepEqual(output.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    snapshot(0, '(sorted-array)'), snapshot(4, '(sorted-array 3 1 2 4)'),
+    snapshot(16, prefix + ')'), snapshot(19, prefix + ' … 3 more)', true),
+    {ok: true, type: '(sorted-array/T (array/T i32/T) i32/T)', length: 2, truncated: true,
+      value: '(sorted-array [2' + ' 2'.repeat(13) + '] [… 14 more])'},
+    {ok: true, type: '(sorted-array/T i32/T (-> i32/T))', length: 2, truncated: false, value: '(sorted-array 2 1)'},
+    {ok: false, diagnostic: 'cannot display evaluation result of type ' + functions},
+    {ok: true, type: '(sorted-array/T text/T i32/T)', length: 1, truncated: false, value: '(sorted-array "λ🙂")'},
   ])
 }
 

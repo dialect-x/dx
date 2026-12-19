@@ -384,6 +384,14 @@ $ ./dx eval --import std/vector --import std/iter '(vector/of-iter (iter/range 0
 (vector 0 1 2) : (vector/T i32/T)
 ```
 
+A [sorted array](standard-library.md#sorted-array-snapshots) shows one item per slot in snapshot order, including ties.
+The evaluator reads only the visible prefix without projecting keys or calling the comparator.
+
+```console
+$ ./dx eval --import std/sorted-array '(sorted-array/of-array (array/literal _ 3 1 2) (lambda [x] x))'
+(sorted-array 1 2 3) : (sorted-array/T i32/T i32/T)
+```
+
 An ordered bag shows one item per occurrence in ascending order.
 Each occurrence uses one slot before the evaluator visits its contents.
 The preview reports the exact number of omitted occurrences without expanding the whole bag.
@@ -481,7 +489,7 @@ Each text element shows up to 128 UTF-16 code units without splitting a surrogat
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
-Present arrays, vectors, bags, hash sets, hash maps, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+Present arrays, vectors, sorted arrays, bags, hash sets, hash maps, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 For bags and ordered trees, `length` counts occurrences including duplicates.
 
 ```sh

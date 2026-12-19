@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preview sorted snapshots in `dx eval` using the shared element budget.
-Keep the stored order without running the key projection or comparator and check both text and JSON replies.
+Track a callback read from a record field and passed to a matching exception handler.
+Check for earlier throws from the receiver and verify that mutable fields stay conservative.
 
 ## Bootstrap details
+
+[Evaluator previews](.claude/skills/dx/references/commands.md#evaluating-expressions) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
+Each visible item uses one of the 16 slots shared by the preview.
 
 [Exact record and array references](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) preserve a successful runtime check across module boundaries.
 The [reader](std/wasm.dx) keeps exact signatures and local types when recovering source.
@@ -4082,6 +4085,8 @@ Run `./dx test tests/order.test.dx` to exercise the same comparator across sorti
 
 [Sorted arrays](.claude/skills/dx/references/standard-library.md#sorted-array-snapshots) cache projected keys for repeated probes.
 Insertion preserves equal-key order and merging rejects a change in key.
+`sorted-array/maybe-at` reads an item by its zero-based position and returns `None` outside the snapshot.
+It uses the stored order without calling the projection or comparator.
 Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update with a linear model.
 
 ### Typed validation

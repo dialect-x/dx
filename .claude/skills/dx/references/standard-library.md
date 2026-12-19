@@ -817,12 +817,15 @@ Keep them stable while snapshots are in use.
       (with old {units (+ (get old units) (get incoming units))}))))]
     (and
       (match (index/maybe-get before "A") ((Some {units 2}) true) (_ false))
+      (match (index/maybe-at before 1) ((Some {sku "B"}) true) (_ false))
       (match after
         ((Ok updated) (match (index/maybe-get updated "A") ((Some {units 5}) true) (_ false)))
         (_ false)))))
 ```
 
-`maybe-get` finds the first matching item.
+`maybe-get` finds the first item with a matching key.
+`maybe-at` reads the item at a zero-based position in constant time without calling either the projection or comparator.
+It returns `None` outside the snapshot.
 `lower-bound`, `upper-bound` and `equal-range` return indices in comparator order.
 Searches take logarithmic time and use cached keys.
 `size` includes duplicates and `values` returns a fresh array in sorted order.
