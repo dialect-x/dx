@@ -215,10 +215,14 @@ The launcher preserves the expression as one argument and grants access to the b
 The [checkout tests](tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
 Interactive evaluation, `--stdio` and value execution continue to use the [session host](tools/eval.mjs).
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-independent-records-and-arrays) preserves functions grouped with independent records and arrays in any order.
+Selecting one function keeps every sibling that determines its type, including packed fields and parent links.
+The [linking tests](tests/callback-recovery.mjs) pass the recovered function to an independent client and reject a provider that changes a single field width.
+
 ## Next small milestone
 
-Preserve Wasm function identity when recovering an export from a recursion group that also contains arrays and records.
-Check the rebuilt export with a separately assembled consumer and reject unsupported groups before losing their type identity.
+Run binary recovery from a file or stdin as a dX script with the regular command cache.
+Preserve selected export names, failure diagnostics and the shared reader interface for WAT and in-memory callers.
 
 ## Bootstrap details
 

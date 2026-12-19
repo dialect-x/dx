@@ -16,6 +16,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSiblingBoundaries(compile, assemble, recover, recoverAll)
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
+  checkMixedFunctionGroups(compile, assemble, recover, recoverAll)
   checkFunctionCycles(compile, assemble, recover, recoverAll)
   checkGroupSubtypes(compile, assemble, recover, recoverAll)
   checkRecordGroupSubtypes(compile, assemble, recover, recoverAll)
@@ -164,7 +165,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   }
 
   const mixed = assemble(`(module ${types}
-    (rec (type $open (sub (func))) (type (array i32)))
+    (rec (type $open (sub (func))) (type (array (ref null $open))))
     (type $root (sub (struct)))
     (type $data (sub final $root (struct (field (ref null $open)))))
     (type $mid (func (param (ref $data))))
@@ -789,6 +790,12 @@ function checkGroupLimits(assemble, recover) {
     (func (export "run") (param ${'(ref $wide) '.repeat(count)})))`)
   assert.equal(recover(wide(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
   assert.equal(recover(wide(9), 'run'), 'size 4096')
+  // Eight copies cost 4096 including three declarations, the array element and 508 fields.
+  const mixed = count => assemble(`(module
+    (rec (type $f (func)) (type (array i32)) (type (struct (field ${'i32 '.repeat(508)}))))
+    (func (export "run") (param ${'(ref $f) '.repeat(count)})))`)
+  assert.equal(recover(mixed(8), 'run').match(/\(wasm\/rec /g)?.length, 1)
+  assert.equal(recover(mixed(9), 'run'), 'size 4096')
 }
 
 function checkSiblingBoundaries(compile, assemble, recover, recoverAll) {
@@ -910,11 +917,8 @@ function checkFunctionGroups(compile, assemble, recover, recoverAll) {
       (func (export "first") (type $first)))`)
     assert.ok(WebAssembly.validate(original))
     const selected = recover(original, 'first')
-    if (sibling === '(struct)') assert.equal(selected, 'signature')
-    else {
-      assert.equal(selected.match(/\(fn\/type /g)?.length, 3)
-      assert.ok(WebAssembly.validate(compile(selected)))
-    }
+    assert.equal(selected.match(/\(fn\/type /g)?.length, sibling === '(struct)' ? 2 : 3)
+    assert.ok(WebAssembly.validate(compile(selected)))
   }
   for (const [bytes, complete] of [[client, true], [compile(recoverAll(client)), true], [compile(recover(client, 'sum')), false]]) {
     const module = new WebAssembly.Module(bytes)
@@ -930,6 +934,73 @@ function checkFunctionGroups(compile, assemble, recover, recoverAll) {
         assert.throws(() => invoke(api.left), TypeError)
       }
     }
+  }
+}
+
+function checkMixedFunctionGroups(compile, assemble, recover, recoverAll) {
+  const group = `(rec
+    (type $buf (sub (array (mut i16))))
+    (type $read (sub (func (param i32) (result i32))))
+    (type $base (sub (struct (field (mut i8)))))
+    (type $entry (sub final $base (struct (field (mut i8)) (field i32))))
+    (type $data (sub final $buf (array (mut i16))))
+    (type $child (sub final $read (func (param i32) (result i32))))
+    (type $other (func (param i32) (result i32))))`
+  const provider = assemble(`(module ${group} ${group.replaceAll('$', '$copy')}
+    ${group.replaceAll('$', '$wide').replaceAll('i8', 'i16')}
+    (table 1 (ref null $entry))
+    (func (export "read") (type $copychild) local.get 0 i32.const 2 i32.add)
+    (func (export "other") (type $other) local.get 0)
+    (func (export "wide") (type $widechild) local.get 0)
+    (func (export "plain") (param i32) (result i32) local.get 0)
+    (func (export "make") (result anyref) i32.const 0 i32.const 42 struct.new $entry)
+    (func (export "data") (result anyref) i32.const 42 array.new_fixed $copydata 1))`)
+  const client = assemble(`(module ${group}
+    (import "api" "read" (func $f (type $read)))
+    (table 1 funcref) (elem (i32.const 0) func $f)
+    (func (export "run") (result i32) i32.const 40 i32.const 0 call_indirect (type $read))
+    (func (export "wrong") (result i32) i32.const 40 i32.const 0 call_indirect (type $other))
+    (func (export "field") (param anyref) (result i32) local.get 0 ref.cast (ref $entry) struct.get $entry 1)
+    (func (export "item") (param anyref) (result i32) local.get 0 ref.cast (ref $data) i32.const 0 array.get_u $data))`)
+  const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
+  const one = recover(provider, 'read')
+  assert.equal(one.match(/\(wasm\/rec /g)?.length, 1)
+  assert.match(one, /:wasm\/type /)
+  const whole = recoverAll(provider)
+  assert.equal(whole.match(/\(wasm\/rec /g)?.length, 2)
+  const rebuilt = compile(whole)
+  const selected = load(compile(one))
+  const run = compile(recover(client, 'run'))
+  const wrong = compile(recover(client, 'wrong'))
+  for (const bytes of [provider, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = load(bytes)
+    for (const module of [client, run]) {
+      const link = read => load(module, {api: {read}})
+      assert.equal(link(api.read).run(), 42)
+      assert.equal(link(selected.read).run(), 42)
+      for (const wrong of [api.other, api.wide, api.plain]) {
+        assert.throws(() => link(wrong), WebAssembly.LinkError)
+      }
+    }
+    for (const module of [client, wrong]) assert.throws(load(module, {api}).wrong, WebAssembly.RuntimeError)
+    const {field, item} = load(client, {api})
+    assert.equal(field(api.make()), 42)
+    assert.equal(item(api.data()), 42)
+  }
+
+  // A hidden sibling still contributes to the selected function's identity.
+  for (const [siblings, valid] of [
+    ['(type (array (ref null $f)))', true],
+    ['(type (func)) (type (struct (field (ref null $f))))', true],
+    ['(type $a (array i32)) (type (func (param (ref $a))))', true],
+    ['(type (sub final $outside (array i32)))', true],
+    ['(type $a (sub (array i32))) (type (sub final $a (array i64)))', false],
+    ['(type $a (struct)) (type (sub final $a (struct)))', false],
+  ]) {
+    const bytes = assemble(`(module (type $outside (sub (array i32)))
+      (rec (type $f (func)) ${siblings}) (func (export "f") (type $f)))`)
+    assert.equal(WebAssembly.validate(bytes), valid)
+    assert.equal(recover(bytes, 'f'), 'signature')
   }
 }
 

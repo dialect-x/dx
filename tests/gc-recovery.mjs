@@ -2528,7 +2528,7 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  const bad = assemble(`(module (rec (type $open (sub (func))) (type (array i32))) (type $root (sub (struct)))
+  const bad = assemble(`(module (rec (type $open (sub (func))) (type (array (ref null $open)))) (type $root (sub (struct)))
     (type $t (sub final $root (struct (field (ref null $open)))))
     (type $f (func (param (ref $t))))
     (func (export "run") (param (ref $f))))`)

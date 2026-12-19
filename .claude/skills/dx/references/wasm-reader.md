@@ -709,6 +709,19 @@ Equivalent groups share declarations by position.
 Two slots within one group stay distinct even if their parameters and results match.
 The [callback tests](../../../../tests/callback-recovery.mjs) link exports recovered together and separately, reject swapped providers and invoke the chosen type through both a function reference and a table.
 
+### Functions with independent records and arrays
+
+A function can share a recursion group with records and arrays in any order.
+The reader preserves the complete group when parameters, results, fields and array elements use numbers, vectors or supported abstract references.
+Fields and array elements can also use packed storage.
+Each parent must be an earlier member of the same group.
+For concrete references between members see [records with recursive callbacks](#records-with-recursive-callbacks).
+Other indexed fields or signatures in a mixed group prevent recovery.
+
+The reader names each member and lists the names in binary order in a single `wasm/rec`.
+Even an unused packed field affects whether another module can import a selected function.
+The [linking tests](../../../../tests/callback-recovery.mjs) change only its width and check that the import fails.
+
 ### Recursive functions and continuations
 
 A recursion group can contain functions and continuations.
@@ -956,8 +969,8 @@ When a singleton array would collide with a structural member of an earlier grou
 The [group tests](../../../../tests/gc-recovery.mjs) pass arrays between original and rebuilt modules and check that unrelated values still fail at the boundary.
 
 Check both whole-module and selected-export recovery.
-A named selection must retain the record in its signature to test whether the reader can reconstruct the group.
-A selected function with only abstract references can omit a disconnected record even when the original function type belonged to its group.
+A selected function must keep every sibling in its own recursion group even when its signature uses only abstract references.
+Link it to a consumer assembled with the original group so a missing sibling cannot go unnoticed.
 A selected export may lower a private subtype call to a direct call.
 Whole-module recovery must check every local function type, including unused definitions.
 When changing group recovery, test indices 9 and 10, equivalent groups at different offsets and groups that differ only in a later field.
@@ -1171,6 +1184,7 @@ The source compiler may inline unnamed values.
 Use `(wasm/all-declarations bytes)` to recover every local function and export.
 The reader schedules definitions in function-index order and writes each body once, including unused helpers.
 A local function can use a standalone function type with or without a parent, a member of a [group of function types](#groups-of-function-types), a [recursive continuation’s callback](#recursive-functions-and-continuations) or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
+It can also share a group with [independent records and arrays](#functions-with-independent-records-and-arrays).
 An unsupported body fails the whole request.
 Named export selections can omit an unrelated unsupported body.
 Recovered definitions are private, and multi-value modules declare `(module/exports explicit)` so `std/pair` dependencies do not add host exports.
@@ -1940,6 +1954,7 @@ At level 16, scalar and supported abstract reference slots still work.
 
 To bound the size of the inline types it emits, the reader allows 4,096 units of expansion per enclosing signature.
 Each nested function costs one unit plus one per parameter and result.
+A [record or array grouped with functions](#functions-with-independent-records-and-arrays) costs one unit plus one per field or element slot.
 A parameter or result that refers to another signature also incurs the cost of expanding that signature.
 Repeated uses count separately even when the binary shares one type index.
 For example, eight callbacks with 511 parameters and no results use exactly 4,096 units.

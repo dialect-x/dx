@@ -3021,9 +3021,10 @@
           (ordered-arrays types group start widths (+ at 1) child nullable writable))
         false))))
 
-(fn/private visit-group [(types TypeSection) (index i32/T) (is-array bool/T)
+(fn/private visit-group [(bindings DeclarationBindings) (index i32/T) (is-array bool/T)
   (rest (list/T AggregateTask)) (fail ExpressionError)] (result/T (list/T AggregateTask) ExpressionError)
   (let/* [
+    (types (get (get bindings interface) types))
     (group (try/result (result/of-option (type-group types index) fail)))
     (first (get group first))
     (count (get group count))
@@ -3035,6 +3036,15 @@
     (members (if has-callback (- count 1) count))
     (end (+ begin members))
     (_ (if (and (>= index begin) (< index end) (bool/= is-array (array-at types index))) () (return (variant _ Err fail))))
+    ; A table or a field can reach a mixed group before the first function does.
+    (_ (if (and (> count 1) (! has-callback))
+      (match (iter/find (iter/range first end) (lambda [i]
+        (match (get (array/get (get types types) i) composite) ((Function _) true) (_ false))))
+        ((Some target)
+          (do (try/result (function-member bindings group target 1 (signature-budget))
+            :map-error (lambda [error] (signature-failure error fail)))
+            (return (variant _ Ok rest))))
+        (_ ())) ()))
     (graph (if (= count 1) (variant (option/T (digraph/T i32/T)) None)
       (variant option/T Some ((digraph/create i32/T)))))
     (_ (match graph
@@ -3173,23 +3183,19 @@
         ((Continuation target) (in-group group target))
         (_ (has-continuation types group))))))
 
-; Classify larger groups by their first two slots.
-; The first use validates every member before any declaration is published.
+; A selected function must keep every sibling of its recursion group.
+(fn/private callback-group [(types TypeSection) (group RecGroup)] bool/T
+  (or (> (get group count) 1) (self-callback types (get group first))))
+
+; A record with a single visitor has a separate representation for inline signatures.
 (fn/private function-group [(types TypeSection) (group RecGroup)] bool/T
-  (if (= (get group count) 1) (self-callback types (get group first))
-    (iter/all (iter/range 0 2) (lambda [i]
-      (match (get (array/get (get types types) (+ (get group first) i)) composite)
-        ((:or (Function _) (Continuation _)) true)
-        (_ false))))))
+  (and (callback-group types group) (! (record-callback-group types group))))
 
 ; A function with a subtype header needs a named view when it widens to a parent.
 (fn/private declared-function [(types TypeSection) (index i32/T)] bool/T
   (match (array/maybe-get (get types types) index)
     ((Some (:as {composite (Function _)} ty)) (! (root-type ty)))
     (_ false)))
-
-(fn/private callback-group [(types TypeSection) (group RecGroup)] bool/T
-  (or (function-group types group) (record-callback-group types group)))
 
 (fn/private grouped-callback [(types TypeSection) (index i32/T)] bool/T
   (match (type-group types index)
@@ -3265,7 +3271,7 @@
           (match (map/get (get bindings aggregates) index)
             ((Some layout)
               (if (bool/= is-array (get layout is-array)) rest (return (variant _ Err fail))))
-            ((None) (try/result (visit-group (get (get bindings interface) types) index is-array rest fail))))))
+            ((None) (try/result (visit-group bindings index is-array rest fail))))))
         (resolve-aggregates bindings next seen fail)))))
 
 (fn/private declare-aggregate [(bindings DeclarationBindings) (index i32/T) (is-array bool/T) (fail ExpressionError)]
@@ -3320,13 +3326,14 @@
       (set visibility callback (variant _ Some (try/result (bind-visitor bindings group))))))
     ; Earlier members supply parent layouts before the whole group has a canonical identity.
     (prior ((vector/create AggregateLayout)))
+    (earlier (lambda [(i i32/T)] (vector/maybe-get prior (- i begin))))
     (_ (try/result (iter/try-for-each (iter/range 0 count)
       (lambda [(i i32/T)] (result/T unit/T ExpressionError)
         (let/* [
           (index (+ begin i))
           (is-array (array-at types index))
           (fields (try/result (member-fields types index is-array fail)))
-          (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields prior fail)))]
+          (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields earlier fail)))]
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
     ; The separator is outside the alphabet of generated field types.
@@ -3420,7 +3427,7 @@
 
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T) (positional bool/T)
-  (fields (list/T FieldType)) (prior (vector/T AggregateLayout)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
+  (fields (list/T FieldType)) (prior (-> i32/T (option/T AggregateLayout))) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
   (let/* [
     (layouts (get bindings aggregates))
     ; Packed slots share i32 operands but have distinct heap types.
@@ -3436,7 +3443,7 @@
       ((None) (variant (option/T AggregateLayout) None))
       ((Some i)
         (let base (try/result (result/of-option (if (in-group group i)
-          (vector/maybe-get prior (- i (get group first))) (map/get layouts i)) fail))
+          (prior i) (map/get layouts i)) fail))
           (if (and (text/= storage (get base storage)) (inherits-fields bindings base params writable widths)) (variant _ Some base)
             (return (raise fail)))))))
     (key (text/builder))
@@ -3747,7 +3754,7 @@
 (fn/private note-depth [(budget SignatureBudget) (depth i32/T)] unit/T
   (if (> depth (get budget deepest)) (set budget deepest depth) ()))
 
-(fn/private reserve-slots [(slots (list/T ValueType)) (left i32/T)] i32/T
+(fn/private (reserve-slots T) [(slots (list/T T)) (left i32/T)] i32/T
   (match slots
     ((Empty) left)
     ((Link _ rest) (if (<= left 0) -1 (reserve-slots rest (- left 1))))))
@@ -4939,9 +4946,6 @@
 (fn/private group-signatures [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)
   (mixed bool/T)] (result/T (array/T CallSignature) ExpressionError)
   (let/* [
-    ; Every member needs at least one node or slot.
-    (_ (if (> (get group count) (get budget left))
-      (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) ()))
     (path (signature-path group mixed))
     (first (get group first))
     (_ (if mixed (try/result (prepare-continuations bindings group (get path active) depth budget)) ()))
@@ -4965,7 +4969,54 @@
         (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit)))
         (variant _ Ok shapes)))))
 
-; Intern the complete ordered signature list and keep equal members distinct by position.
+(enum/private GroupMember (Callable CallSignature) (Storage AggregateLayout))
+
+; Independent members may inherit from earlier slots but cannot refer to another concrete type in a field or signature.
+(fn/private independent-value [(type ValueType)] bool/T
+  (match type
+    ((Reference {heap (:or (TypeIndex _) (Exact _))}) false)
+    (_ true)))
+
+(fn/private group-members [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)
+  (continuations bool/T)] (result/T (array/T GroupMember) ExpressionError)
+  (let/* [
+    (types (get (get bindings interface) types))
+    (first (get group first))
+    (count (get group count))
+    (_ (if (or continuations (= count 1)
+      (iter/all (iter/range first (+ first count)) (lambda [i]
+        (match (get (array/get (get types types) i) composite) ((Function _) true) (_ false)))))
+      (return (variant _ Ok (array/map (try/result (group-signatures bindings group depth budget continuations))
+        (lambda [shape] (variant _ Callable shape))))) ()))
+    (fail (variant ExpressionError UnsupportedSignature))
+    (path (signature-path group false))
+    (visibility (new Visibility true (variant _ None) (variant _ None)))
+    (layouts ((map/create i32/T AggregateLayout)))
+    (prior (lambda [(index i32/T)] (map/get layouts index)))]
+    (array/try-init count (lambda [(i i32/T)] (result/T GroupMember ExpressionError)
+      (let/* [
+        (index (+ first i))
+        (member (array/get (get types types) index))
+        (_ (match (get member supertype)
+          ((Some parent) :when (! (in-group group parent)) (raise fail))
+          (_ ())))]
+        (match (get member composite)
+          ((Function sig)
+            (if (and (list/all (get sig parameters) independent-value) (list/all (get sig results) independent-value))
+              (variant _ Ok (variant _ Callable (try/result (sibling-shape bindings group index path depth budget :root true))))
+              (raise fail)))
+          (_ (let/* [
+            (is-array (array-at types index))
+            (fields (try/result (member-fields types index is-array fail)))
+            (left (reserve-slots fields (- (get budget left) 1)))
+            (_ (if (< left 0) (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) (set budget left left)))
+            (_ (if (list/all fields (lambda [field]
+              (match (get field storage) ((Value value) (independent-value value)) (_ true)))) () (raise fail)))
+            (layout (try/result (resolve-aggregate bindings group visibility index is-array true fields prior fail)))]
+            (do (map/put layouts index layout)
+              (variant _ Ok (variant _ Storage layout)))))))))))
+
+; Intern the complete ordered group and keep equal members distinct by position.
 (fn/private function-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T)
   (depth i32/T) (budget SignatureBudget)]
   (result/T (pair/T i32/T CallSignature) ExpressionError)
@@ -4977,8 +5028,8 @@
     (types (get (get bindings interface) types))
     (fail (variant ExpressionError UnsupportedSignature))
     ; Resolve the whole record group even when only the function is referenced.
-    (_ (if (and (> count 1) (! (function-group types group)) (! (map/contains members target)))
-      (if (and (declared-function types target) (record-callback-group types group))
+    (_ (if (and (> count 1) (! (map/contains members target)) (record-callback-group types group))
+      (if (declared-function types target)
         (do (try/result (declare-aggregate bindings (visitor-record types group) false fail)) ())
         (return (raise fail))) ()))
     ; A cached group costs the same at every use, relative to its caller's depth.
@@ -4994,48 +5045,66 @@
             (set budget left (- (get budget left) size))
             (return (result/of-option (map/get members target) fail)))))
       (_ ())))
+    ; Every member costs at least one unit even when none of its fields or slots are referenced.
+    (_ (if (> count (get budget left))
+      (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) ()))
     (local (new SignatureBudget (get budget left) depth))
     (mixed (has-continuation types group))
-    (shapes (try/result (group-signatures bindings group depth local mixed)))
+    (shapes (try/result (group-members bindings group depth local mixed)))
     (stable (iter/all (iter/range 0 count) (lambda [i]
-      (stable-member bindings (+ first i) (array/get shapes i)))))
+      (match (array/get shapes i)
+        ((Callable shape) (stable-member bindings (+ first i) shape))
+        ((Storage _) true)))))
     (_ (map/put (get groups info) first
       (new FunctionGroupInfo (- (get budget left) (get local left)) (- (get local deepest) depth) stable mixed)))
     (_ (note-depth budget (get local deepest)))
     (_ (set budget left (get local left)))
     (key (text/builder))
     (_ (iter/for-each (iter/range 0 count) (lambda [i]
-      (do (write-function-options key bindings group (+ first i) true)
-        (match (get (array/get (get types types) (+ first i)) composite)
-          ((Continuation callback) (text/append key (text/format "(cont @" (- callback first) ")")))
-          (_ (write-function-key key group (array/get shapes i))))))))
+      (match (array/get shapes i)
+        ((Storage layout) (text/append key (text/format "|" (get layout shape) "|")))
+        ((Callable shape)
+          (do (write-function-options key bindings group (+ first i) true)
+            (match (get (array/get (get types types) (+ first i)) composite)
+              ((Continuation callback) (text/append key (text/format "(cont @" (- callback first) ")")))
+              (_ (write-function-key key group shape)))))))))
     (identity (text/of-builder key))
     (base (match (map/get (get groups canonical) identity)
       ((Some previous) previous)
       (_ (do (map/put (get groups canonical) identity first) first))))
     (out (get groups source))
-    (names (array/map shapes (lambda [shape] (get shape label))))]
+    (names (array/map shapes (lambda [member]
+      (match member ((Callable shape) (get shape label)) ((Storage layout) (get layout label))))))]
     (do
       (iter/for-each (iter/range 0 count) (lambda [i]
         (let index (+ first i)
-          (if (= first base)
-            (let shape (array/get shapes i)
-              (do (map/put members index (pair/make index shape))
-                (match (get (array/get (get types types) index) composite)
-                  ((Continuation callback)
-                    (do (match (get (array/get (get types types) index) supertype)
-                      ((Some parent)
-                        (map/put (get (get bindings continuations) parents) (get shape label) (array/get names (- parent first))))
-                      (_ ()))
-                      (text/append out (text/format "(cont/type " (get shape label) " " (array/get names (- callback first))))))
-                  (_ (do (text/append out (text/format "(fn/type " (get shape label) " "))
-                    (write-native-signature out "(FnRef " shape))))
-                (write-function-options out bindings group index false)
-                (text/append out ")\n")))
-            ; Reuse the complete shape so nested references also use canonical indices.
-            (match (map/get members (+ base i))
-              ((Some canonical) (map/put members index canonical))
-              (_ (trap)))))))
+          (match (array/get shapes i)
+            ((Storage layout)
+              (let layouts (get bindings aggregates)
+                (if (= first base)
+                  (do (map/put layouts index layout)
+                    (set bindings layouts (list/prepend layout (get bindings layouts))))
+                  (match (map/get layouts (+ base i))
+                    ((Some canonical) (map/put layouts index canonical))
+                    (_ (trap))))))
+            ((Callable shape)
+              (if (= first base)
+                (do (map/put members index (pair/make index shape))
+                  (match (get (array/get (get types types) index) composite)
+                    ((Continuation callback)
+                      (do (match (get (array/get (get types types) index) supertype)
+                        ((Some parent)
+                          (map/put (get (get bindings continuations) parents) (get shape label) (array/get names (- parent first))))
+                        (_ ()))
+                        (text/append out (text/format "(cont/type " (get shape label) " " (array/get names (- callback first))))))
+                    (_ (do (text/append out (text/format "(fn/type " (get shape label) " "))
+                      (write-native-signature out "(FnRef " shape))))
+                  (write-function-options out bindings group index false)
+                  (text/append out ")\n"))
+                ; Reuse the complete shape so nested references also use canonical indices.
+                (match (map/get members (+ base i))
+                  ((Some canonical) (map/put members index canonical))
+                  (_ (trap)))))))))
       (if (and (> count 1) (= first base)) (text/append out (text/format "(wasm/rec [" (text/join names " ") "])\n")) ())
       (result/of-option (map/get members target) fail))))
 
