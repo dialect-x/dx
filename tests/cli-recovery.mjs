@@ -1203,7 +1203,9 @@ for (const module of recoveredModules(namedSlots)) {
 }
 const slotSource = readFileSync(join(root, 'selected.dx'), 'utf8')
 assert.match(slotSource, /\(old arg\)/)
-assert.match(slotSource, /\(score \(array\/literal i32\/T 0\)\)/)
+assert.match(slotSource, /\(score \(array\/literal i32\/T 6\)\)/)
+assert.doesNotMatch(slotSource, /\(array\/set score 0 6\)/)
+assert.match(slotSource, /\(array\/set score 0 4\)/)
 assert.match(slotSource, /\(zero 0\)/)
 assert.match(slotSource, /\(wideZero /)
 assert.match(slotSource, /\(node \(ref\/null /)

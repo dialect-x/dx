@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep repeated Wasm recovery from adding boolean conversions to `select` and redundant zero writes to mutable locals.
-Preserve side effects, parameter values and resets inside branches and loops.
+Reduce the compiler stack needed for deeply nested control flow.
+Check the standalone command and the in-memory compiler on nested blocks, bindings and exception handlers while preserving the order of diagnostics.
 
 ## Bootstrap details
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md) avoids duplicating a nonzero test before `select` and initializes a fresh mutable local from its first literal at function scope.
+Parameter writes and resets inside branches and loops still occur at the original instruction.
 
 [Consecutive integer matches](.claude/skills/dx/references/types.md#match-dispatch) can branch straight to surrounding blocks with a shared constant.
 The [emission checks](tests/signatures.mjs) exercise every index of a 257-entry table, negative selectors and values above the last index.

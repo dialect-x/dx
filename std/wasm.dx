@@ -2898,19 +2898,20 @@
     (if (i32/less-unsigned index (get params count)) (variant _ Ok (parameter-type params index))
       (local-group-type ctx (get ctx locals) (- index (get params count)) index))))
 
-(fn/private local-value [(ctx Reconstructor) (index i32/T)] (result/T (pair/T SlotType Expression) ExpressionError)
-  (let/* [
-    (params (get ctx parameters))
-    (ty (try/result (local-type ctx index)))
-    (initial (if (i32/less-unsigned index (get params count)) (parameter-reference params index)
-      (local-default ty)))
-    (value (match (map/get (get ctx values) index)
-      ((Some saved) saved)
-      ((None) (match (local-cells ctx index)
-        ((Some cells) :when (get (get ctx branches) present)
-          (variant Expression ReadCell (bind-cell ctx cells index ty initial)))
-        (_ initial)))))]
-    (variant result/T Ok (pair/make ty value))))
+(fn/private local-initial [(ctx Reconstructor) (index i32/T) (ty SlotType)] Expression
+  (let params (get ctx parameters)
+    (if (i32/less-unsigned index (get params count)) (parameter-reference params index)
+      (local-default ty))))
+
+(fn/private local-value [(ctx Reconstructor) (index i32/T) (ty SlotType)] Expression
+  (match (map/get (get ctx values) index)
+    ((Some saved) saved)
+    ((None)
+      (let initial (local-initial ctx index ty)
+        (match (local-cells ctx index)
+          ((Some cells) :when (get (get ctx branches) present)
+            (variant Expression ReadCell (bind-cell ctx cells index ty initial)))
+          (_ initial))))))
 
 ; With writes, host calls or null-reference operands, bind computations in instruction order.
 ; Stack entries and local versions then refer to immutable values, so a later write cannot change either.
@@ -2940,7 +2941,7 @@
       (write-expression (list/prepend value (list/empty)) out)
       (text/append out ")") (variant Expression Fragment name))))
 
-(fn/private assign-local [(ctx Reconstructor) (position i32/T) (index i32/T) (ty SlotType) (initial Expression) (value Expression)] unit/T
+(fn/private assign-local [(ctx Reconstructor) (position i32/T) (index i32/T) (ty SlotType) (value Expression)] unit/T
   (match (local-cells ctx index)
     ((None)
       (let layout (get ctx parameters)
@@ -2951,7 +2952,15 @@
             (_ value)))))
     ((Some cells)
       (let/* [
-        (label (match initial ((ReadCell name) name) (_ (bind-cell ctx cells index ty initial))))
+        (label (match (map/get (get ctx values) index)
+          ((Some (ReadCell name)) name)
+          ; A first literal assignment at function scope can initialize the cell directly.
+          ; Assignments inside a branch or loop still have to run on every visit.
+          ((None) :when (and (i32/>= index (get (get ctx parameters) count))
+            (match (get ctx resume) ((Function) true) (_ false))
+            (match value ((:or (Constant _) (WideLiteral _) (VectorBytes _ _)) true) (_ false)))
+            (do (bind-cell ctx cells index ty value) (return ())))
+          (_ (bind-cell ctx cells index ty (local-initial ctx index ty)))))
         (stored (if (nondefault-local ctx index ty)
           (variant Expression Unary (variant Operator Numeric "(ref/nullable ") value) value))]
         (do (capture ctx position (variant Expression WriteCell label stored)) ())))))
@@ -7991,25 +8000,26 @@
                   (do (capture ctx position (variant Expression StoreGlobal (match (get ctx bindings) ((Some b) (source-global b i)) (_ (trap))) operand))
                     (reconstruct rest ctx (+ position 1) remaining)))))))
         ((LocalGet i)
-          (let [ty operand] (try/result (local-value ctx i))
-            (let/* [
-              (required (nondefault-local ctx i ty))
-              (_ (if (and required (! (initialized ctx i)))
-                (return (variant result/T Err (variant ExpressionError UninitializedLocal i))) ()))
-              (value (match operand
-                ((ReadCell _) (let read (if (descriptor-test-scope ctx) operand (capture ctx position operand))
-                  (if required (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") read) read)))
-                (_ operand)))
-              (typed (slot-value ty value))]
-              (reconstruct rest ctx (+ position 1) (list/prepend typed stack)))))
+          (let/* [
+            (ty (try/result (local-type ctx i)))
+            (operand (local-value ctx i ty))
+            (required (nondefault-local ctx i ty))
+            (_ (if (and required (! (initialized ctx i)))
+              (return (variant result/T Err (variant ExpressionError UninitializedLocal i))) ()))
+            (value (match operand
+              ((ReadCell _) (let read (if (descriptor-test-scope ctx) operand (capture ctx position operand))
+                (if required (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") read) read)))
+              (_ operand)))
+            (typed (slot-value ty value))]
+            (reconstruct rest ctx (+ position 1) (list/prepend typed stack))))
         ((:or (LocalSet i) (LocalTee i))
-          (let [ty initial] (try/result (local-value ctx i))
+          (let ty (try/result (local-type ctx i))
             (match stack
               ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
               ((Link value remaining)
                 (let stored (try/result (slot-operand ctx ty value position))
                   (do (if (nondefault-local ctx i ty) (do (set/insert (get ctx initialized) i) ()) ())
-                    (assign-local ctx position i ty initial stored)
+                    (assign-local ctx position i ty stored)
                     (reconstruct rest ctx (+ position 1) (match op
                       ((LocalTee _) (list/prepend (slot-value ty stored) remaining)) (_ remaining)))))))))
         ((RefFunc index)
@@ -8519,7 +8529,13 @@
         ((ArrayInitElem index _) (reconstruct-array op index "array.init_elem" rest ctx position stack))
         ((I32Eqz) (reconstruct-unary (variant SlotType Word) (variant Operator Predicate "(i32/is-zero ") rest ctx position stack))
         ((I32Eq) (reconstruct-binary (variant SlotType Word) (variant Operator Predicate "(= ") rest ctx position stack))
-        ((I32Ne) (reconstruct-binary (variant SlotType Word) (variant Operator Predicate "(!= ") rest ctx position stack))
+        ; Select already tests its condition against zero, including when its result has an explicit type.
+        ((I32Ne)
+          (match stack
+            ((Link (Constant 0) operands) :when (match rest ((Link (:or (Select) (TypedSelect _)) _) true) (_ false))
+              (do (try/result (i32-operands operands 1 position))
+                (reconstruct rest ctx (+ position 1) operands)))
+            (_ (reconstruct-binary (variant SlotType Word) (variant Operator Predicate "(!= ") rest ctx position stack))))
         ((I32LtS) (reconstruct-binary (variant SlotType Word) (variant Operator Predicate "(< ") rest ctx position stack))
         ((I32LtU) (reconstruct-binary (variant SlotType Word) (variant Operator Predicate "(i32/less-unsigned ") rest ctx position stack))
         ((I32GtS) (reconstruct-binary (variant SlotType Word) (variant Operator Predicate "(> ") rest ctx position stack))

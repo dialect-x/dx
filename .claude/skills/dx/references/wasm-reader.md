@@ -1511,6 +1511,8 @@ It requires exactly one type and reports an invalid count at the start of the en
 Untyped numeric `select` requires two candidates of the same scalar type.
 Typed numeric `select` requires both candidates to match its i32, i64, f32 or f64 annotation.
 Both forms require an i32 condition and reconstruct as `(select first second (!= condition 0))`.
+When the condition is already `x != 0`, recovery uses `x` directly in this test.
+It still checks the operands at the comparison and evaluates both candidates before the condition.
 A reference selection can declare eq, i31, struct or array as its heap type.
 Recovery widens each candidate to the declared type and preserves the selected object.
 An unselected operand that traps prevents the condition from running.
@@ -1599,6 +1601,8 @@ That scope includes the rest of its block, loop, protected body, legacy handler 
 On loop reentry the assignment executes again before any such read.
 For a local assigned inside control flow, a second write, an earlier read or a read outside the assignment’s scope requires a per-invocation cell.
 This check includes parameters and decoded instructions in unreachable code.
+An initial i32, i64 or v128 literal assigned at function scope can seed a fresh cell directly.
+A parameter, a cell already in use or a write nested inside control flow keeps its separate assignment.
 Non-null locals still require initialization on every path to a read.
 The reader handles local declarations as counted groups.
 Accessing a local with an unsupported type reports `UnsupportedLocalType`, and an out-of-range index reports `UnknownLocal`.

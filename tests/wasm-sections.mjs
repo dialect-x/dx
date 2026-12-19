@@ -6679,6 +6679,34 @@ export function checkFunctionInterface(compile, work) {
     const bad = assemble(`(module (func (export "bad") ${body}))`)
     assert.equal(recover(bad, 'bad'), error, body)
   }
+  const choices = assemble(`(module
+    (func (export "pick") (param i32) (result i32)
+      i32.const 42 i32.const 7 local.get 0 i32.const 0 i32.ne select)
+    (func (export "other") (param i32) (result i32)
+      i32.const 42 i32.const 7 local.get 0 i32.const 1 i32.ne select (result i32))
+    (func (export "save") (param i32) (result i32) (local i32)
+      i32.const 35 local.tee 1
+      local.get 0 if i32.const 7 local.set 1 end
+      local.get 1 i32.add)
+    (func (export "prior") (param i32) (result i32) (local i32)
+      local.get 1 i32.const 35 local.set 1
+      block local.get 0 br_if 0 i32.const 7 local.set 1 end
+      local.get 1 i32.add))`)
+  for (const [label, expected] of [
+    ['pick', [7, 42, 42]],
+    ['other', [42, 7, 42]],
+    ['save', [70, 42, 42]],
+    ['prior', [7, 35, 35]],
+  ]) {
+    const first = compile(recover(choices, label))
+    const second = compile(recover(first, label))
+    const third = compile(recover(second, label))
+    if (label === 'pick' || label === 'save') assert.deepEqual(third, second, label)
+    for (const binary of [choices, first, second, third]) {
+      const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+      assert.deepEqual([0, 1, -1].map(n => api[label](n)), expected, label)
+    }
+  }
   const localScopes = assemble(`(module
     (import "env" "visit" (func $visit (param i32) (result i32)))
     (func (export "lexical") (param $n i32) (result i32) (local $scratch i32)

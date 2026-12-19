@@ -1400,6 +1400,30 @@
         ((Ok source) (text/contains source "(array/literal i32/T 0)"))
         (_ false)))))
 
+(test "a select tests an i32 against zero once and keeps the comparison position for type errors"
+  (let/* [
+    (simple (byte-array/literal 0 65 42 65 7 65 127 65 0 71 27 11))
+    (typed (byte-array/literal 0 65 42 65 7 65 127 65 0 71 28 1 127 11))
+    (wide (byte-array/literal 0 65 42 65 7 66 0 65 0 71 27 11))
+    (missing (byte-array/literal 0 65 0 71 27 11))
+    (sig (new wasm/FunctionType (variant _ Empty) (variant _ Link (variant _ Numeric (variant _ I32)) (variant _ Empty))))]
+    (and
+      (match (wasm/expression simple (body simple) sig) ((Ok "(select 42 7 (!= -1 0))") true) (_ false))
+      (match (wasm/expression typed (body typed) sig) ((Ok "(select 42 7 (!= -1 0))") true) (_ false))
+      (match (wasm/expression wide (body wide) sig) ((Err (UnsupportedOperandType 4)) true) (_ false))
+      (match (wasm/expression missing (body missing) sig) ((Err (MissingOperand 1)) true) (_ false)))))
+
+(test "a literal tee initializes a fresh cell and keeps the operand across a later write"
+  (let/* [
+    (bytes (byte-array/literal 1 1 127 65 42 34 0 2 64 65 7 33 0 11 32 0 106 11))
+    (sig (new wasm/FunctionType (variant _ Empty) (variant _ Link (variant _ Numeric (variant _ I32)) (variant _ Empty))))]
+    (match (wasm/expression bytes (body bytes) sig)
+      ((Ok source)
+        (and (text/contains source "(array/literal i32/T 42)")
+          (text/contains source "(array/set l0 0 7)")
+          (text/contains source "(i32/+ 42 ")))
+      (_ false))))
+
 (test "a comparison absorbs a redundant one or zero conditional without renumbering the next instruction"
   (let/* [
     (normalized (byte-array/literal 0 65 10 69 4 127 65 1 5 65 0 11 11))
