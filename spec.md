@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce allocations while [reading dX forms](std/reader.dx) during source queries.
-Compare source locations, incomplete forms and diagnostics across reader entry points.
+Generate the [optional event callback cases](verify/README.md#host-access-through-callbacks) in dX.
+Match the inferred types, host calls and results of both observers and transformations.
 
 ## Bootstrap details
+
+The [source reader](std/reader.dx) reuses closed group frames during a parse.
+The [reader tests](tests/reader.test.dx) cover field labels, mismatched closers and source positions after indentation.
 
 The [effect verifier](verify/effect.mjs) compiles stale [generator modules](verify/README.md#host-access-through-callbacks) in one compiler process.
 Each module keeps its own source checks and cached Wasm.

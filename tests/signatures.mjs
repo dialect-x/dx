@@ -248,7 +248,7 @@ function compileInspector(input, name) {
 function checkReader(min, max, pack, read) {
   // Expose the private scanner functions without duplicating their rules.
   const file = 'std/reader.dx'
-  const source = readFile(file).replace('(enum/private Frame', '(enum Frame').replace('(struct/private Pending', '(struct Pending')
+  const source = readFile(file).replace('(struct/private Frame', '(struct Frame').replace('(struct/private Pending', '(struct Pending')
   const inspectors = `
 (fn failure [(index i32/T)] Error
   (match index
@@ -280,20 +280,22 @@ function checkReader(min, max, pack, read) {
 (fn roots [(s text/T)] (array/T Form)
   (match (read s) ((Ok doc) (get doc roots)) (_ (trap))))
 (fn parent [(s text/T)] Frame
-  (let n (array/length (roots s))
-    (if (= n 0) (variant _ Root) (variant _ Open (variant _ Root) n 0 41 false))))
+  (let/* [
+    (n (array/length (roots s)))
+    (root (new Frame (ref/null Frame) 0 0 0 false))]
+    (if (= n 0) root (new Frame (ref/nullable root) n 0 41 false))))
 (fn items [(s text/T)] Pending
-  (let forms (roots s) (new Pending forms (array/length forms))))
+  (let forms (roots s) (new Pending forms (array/length forms) (ref/null Frame))))
 (fn describe [(items Pending) (frame Frame)] text/T
-  (match frame
-    ((Root) (trap))
-    ((Open _ base at close fields)
-      (let n (- (get items size) base)
-        (text/format at "/" close "/" fields "/" n "/"
-          (if (= n 0) ""
-            (let x (array/get (get items data) base)
-              (text/format (get x start) "/" (get x end) "/"
-                (match (get x value) ((Keyword name) (text/format ":" name)) ((Symbol name) name) (_ "?"))))))))))
+  (if (ref/is-null (get frame parent)) (trap)
+    (let/* [
+      (base (get frame base))
+      (n (- (get items size) base))]
+      (text/format (get frame start) "/" (get frame close) "/" (get frame fields) "/" n "/"
+        (if (= n 0) ""
+          (let x (array/get (get items data) base)
+            (text/format (get x start) "/" (get x end) "/"
+              (match (get x value) ((Keyword name) (text/format ":" name)) ((Symbol name) name) (_ "?")))))))))
 (fn probe [(c i32/T)] bool/T (separator c))
 (fn unpack [(v (option/T i32/T))] f64/T
   (match v ((Some n) (f64/from-i32 n)) ((None) (f64/from-i32 0))))

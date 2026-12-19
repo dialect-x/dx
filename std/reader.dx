@@ -30,10 +30,13 @@
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
 
 ; Open groups share a stack of completed children.
-(struct/private Pending [(mut data (array/T Form)) (mut size i32/T)])
+(struct/private Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame))])
 
-; An open group remembers its parent, stack base, opener, expected closer and field context.
-(enum/private Frame (Root) (Open Frame i32/T i32/T i32/T bool/T))
+; The root of the active stack has no parent and starts at base zero.
+; An open group owns the pending children from its base until it closes.
+; A closed frame joins a separate stack using the same parent link.
+(struct/private Frame [(mut parent (Nullable Frame))
+  (mut base i32/T) (mut start i32/T) (mut close i32/T) (mut fields bool/T)])
 
 ; Reads an exact signed decimal argument to i64/literal.
 ; Accepts an optional leading plus without converting through floating point.
@@ -210,10 +213,6 @@
   (and (> (text/code-unit-length token) 0)
     (match (utf16/scalar-count (ref/cast u16-array/T token)) ((Ok _) (symbol-name token)) (_ false))))
 
-; Each frame owns the suffix starting at its base until the closer replaces it with the group.
-(fn/private base [(frame Frame)] i32/T
-  (match frame ((Root) 0) ((Open _ start _ _ _) start)))
-
 (fn/private push [(items Pending) (item Form)] unit/T
   (let/* [
     (data (get items data))
@@ -241,10 +240,10 @@
 
 ; A pipeline supplies the receiver before the first written update argument.
 (fn/private pipeline-stage [(items Pending) (frame Frame)] bool/T
-  (match frame
-    ((Open parent end _ _ _)
-      (let start (base parent)
-        (and (>= (- end start) 2)
+  (match (get frame parent)
+    ((non-null parent)
+      (let start (get parent base)
+        (and (>= (- (get frame base) start) 2)
           (match (get (array/get (get items data) start) value)
             ((Symbol "|>") true)
             (_ false)))))
@@ -252,7 +251,7 @@
 
 (fn/private field-context [(items Pending) (frame Frame)] bool/T
   (let/* [
-    (start (base frame))
+    (start (get frame base))
     (count (- (get items size) start))]
     (and (or (= count 1) (= count 2))
       (match (get (array/get (get items data) start) value)
@@ -261,9 +260,7 @@
         (_ false)))))
 
 (fn/private field-label [(items Pending) (frame Frame)] bool/T
-  (match frame
-    ((Open _ start _ _ true) (= (i32/& (- (get items size) start) 1) 1))
-    (_ false)))
+  (and (get frame fields) (= (i32/& (- (get items size) (get frame base)) 1) 1)))
 
 (fn/private closer [(c i32/T)] i32/T
   (match c (40 41) (91 93) (_ 125)))
@@ -279,7 +276,17 @@
         (let head (if fields (variant Value Keyword "fields")
           (variant Value Symbol (if (= c 91) "list" "map")))
           (push items (new Form at (+ at 1) head))))
-      (variant _ Open parent base at close fields))))
+      (match (get items spare)
+        (null (new Frame (ref/nullable parent) base at close fields))
+        ((non-null frame)
+          (do
+            (set items spare (get frame parent))
+            (set frame parent (ref/nullable parent))
+            (set frame base base)
+            (set frame start at)
+            (set frame close close)
+            (set frame fields fields)
+            frame))))))
 
 ; A shorthand label and its reference have distinct occurrences at one span.
 (fn/private add-field [(items Pending) (item Form) (name text/T)] unit/T
@@ -296,33 +303,41 @@
     ((Filter keep)
       (do
         ; Field shorthands inspect the first root and distinguish zero, one, two or more preceding roots.
-        (match frame
-          ((Root) :when (> (get items size) 3) (set items size 3))
-          (_ ()))
+        (if (and (ref/is-null (get frame parent)) (> (get items size) 3)) (set items size 3) ())
         (if (keep item) (vector/push out item) ())))
     (_ ())))
+
+; Skip the run of ASCII spaces that commonly follows a newline.
+(fn/private after-indent [(s text/T) (at i32/T)] i32/T
+  (if (and (< at (text/code-unit-length s)) (= (text/code-unit-at s at) 32))
+    (after-indent s (+ at 1))
+    at))
 
 (fn/private scan [(s text/T) (at i32/T) (items Pending) (frame Frame) (out (vector/T Form)) (mode Mode)]
   (result/T Document Error)
   (if (= at (text/code-unit-length s))
-    (match frame
-      ((Root) (variant _ Ok (new Document (children items 0) (array/of-vector out))))
-      ((Open _ _ start close _) (raise (variant Error Unclosed start close))))
+    (if (ref/is-null (get frame parent))
+      (variant _ Ok (new Document (children items 0) (array/of-vector out)))
+      (raise (variant Error Unclosed (get frame start) (get frame close))))
     (let c (text/code-unit-at s at)
       (match c
         (59 (scan s (comment-end s (+ at 1)) items frame out mode))
-        (_ :when (or (= c 32) (separator c)) (scan s (+ at 1) items frame out mode))
-        (_ :when (and (match mode ((Single) true) (_ false)) (> (get items size) 0) (match frame ((Root) true) (_ false)))
+        (32 (scan s (+ at 1) items frame out mode))
+        (_ :when (separator c) (scan s (after-indent s (+ at 1)) items frame out mode))
+        (_ :when (and (match mode ((Single) true) (_ false)) (> (get items size) 0) (ref/is-null (get frame parent)))
           (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
           (scan s (+ at 1) items (open-group items frame at c) out mode))
         ((:or 41 93 125)
-          (match frame
-            ((Open parent first start close _) :when (= c close)
+          (match (get frame parent)
+            ((non-null parent) :when (= c (get frame close))
               (let/* [
-                (group (variant Value Group (text/code-unit-at s start) (children items first)))
+                (start (get frame start))
+                (group (variant Value Group (text/code-unit-at s start) (children items (get frame base))))
                 (item (new Form start (+ at 1) group))]
                 (do
+                  (set frame parent (get items spare))
+                  (set items spare (ref/nullable frame))
                   (push items item)
                   (match mode ((Roots) ()) (_ (finish mode items parent out item)))
                   (scan s (+ at 1) items parent out mode))))
@@ -351,8 +366,8 @@
               (scan s (get item end) items frame out mode))))))))
 
 (fn/private parse [(source text/T) (mode Mode)] (result/T Document Error)
-  (scan source (source-start source) (new Pending (array/literal Form) 0) (variant _ Root)
-    ((vector/create Form)) mode))
+  (scan source (source-start source) (new Pending (array/literal Form) 0 (ref/null Frame))
+    (new Frame (ref/null Frame) 0 0 0 false) ((vector/create Form)) mode))
 
 ; Parses dX source.
 ; Rejects unpaired UTF-16 units in atoms and uses JSON decoding for quoted strings.

@@ -26,6 +26,22 @@
       ((Ok (Some {start 5 value (Group 91 (:array _ _ _))})) true)
       (_ false))))
 
+(test "long runs of spaces can end the source or precede a token"
+  (let spaces (text/from-code-units (array/repeat 32 65536) 0 65536)
+    (and
+      (match (reader/read-one (text/format "\r\n" spaces "\r" spaces "\u2028" spaces))
+        ((Ok (None)) true)
+        (_ false))
+      (match (reader/read-roots (text/format "\u2028" spaces "x"))
+        ((Ok (:array {start 65537 end 65538 value (Symbol "x")})) true)
+        (_ false)))))
+
+(test "line separators split atoms while only CR and LF end inline comments"
+  (match (reader/read "a;]\r\n   b;(\r    c\u2028     d; ]\u2028)\r\n  e")
+    ((Ok {roots (:array {start 0 value (Symbol "a")} {start 8 value (Symbol "b")}
+      {start 16 value (Symbol "c")} {start 23 value (Symbol "d")} {start 33 value (Symbol "e")})}) true)
+    (_ false)))
+
 (test "the second root fails at its first token even before its closing delimiter"
   (and
     (match (reader/read-one "\"🌱\"  (") ((Err (ExtraForm 6)) true) (_ false))
@@ -103,6 +119,21 @@
     (match (reader/try-validate "x (a [") ((Err (Unclosed 5 93)) true) (_ false))
     (match (reader/try-validate "([) :") ((Err (UnexpectedClose 2 41)) true) (_ false))
     (match (reader/try-validate " \"a\\q") ((Err (UnterminatedString 1)) true) (_ false))))
+
+(test "siblings after inline comments keep their field contexts and first diagnostic"
+  (let prefix "[a] {foo 1}; [ )\r\n     (new T {:x})\n   {:true"
+    (and
+      (match (reader/read-roots (text/format prefix "}"))
+        ((Ok (:array _ _
+          {start 23 value (Group 40 (:array _ _
+            {value (Group 123 (:array {value (Keyword "fields")} {value (Symbol "x")} {value (Symbol "x")}))}))}
+          {start 39 value (Group 123 (:array {value (Symbol "map")} {value (Keyword "true")}))})) true)
+        (_ false))
+      (match (reader/read prefix) ((Err (Unclosed 39 125)) true) (_ false))
+      (match (reader/read-filtered (text/format prefix "]") (lambda [_] false))
+        ((Err (UnexpectedClose 45 93)) true)
+        (_ false))
+      (match (reader/read-one "[a]; [ )\r\n     [") ((Err (ExtraForm 15)) true) (_ false)))))
 
 (test "completed siblings retain their children through growth and empty groups"
   (match (reader/read "(a) (b c d e f g h i) () z")
