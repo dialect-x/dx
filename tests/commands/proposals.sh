@@ -268,6 +268,22 @@ cat > descriptor.dx <<'DX'
 (fn stored-sum [] i32/T
   (+ (get (global/get stored) n) (get (ref/descriptor Row (global/get stored)) tag)))
 
+; Checks the metadata object identity through an ordinary parent type.
+(fn match-parent [(x (Nullable any/T)) (tag (Nullable Meta))] (Nullable Base)
+  (ref/cast (Nullable Base) (do (tick 1) x) :wasm/descriptor (do (tick 2) tag)))
+; Checks an exact child using its own descriptor.
+(fn match-child [(x (Nullable any/T)) (tag (:wasm/exact Tag))] (:wasm/exact Child)
+  (ref/cast :wasm/exact Child x :wasm/descriptor tag))
+; Preserves the comparison when the program ignores the narrowed result.
+(fn drop-cast [(x (Nullable any/T)) (tag Meta)] i32/T
+  (do (ref/cast Base x :wasm/descriptor tag) 42))
+; Evaluates the source before the descriptor can return.
+(fn exit-cast [] i32/T
+  (ref/cast Row (do (tick 1) (ref/null none/T)) :wasm/descriptor (return 17)))
+; Skips the descriptor when the source exits.
+(fn exit-source [] i32/T
+  (ref/cast Row (return 3) :wasm/descriptor (new Info (tick 2))))
+
 ; Reads a child through its parent type.
 (fn number [(x Base)] i32/T (get x n))
 ; Builds metadata for a child.
@@ -389,6 +405,28 @@ assert.throws(() => dx.attach(null), WebAssembly.RuntimeError)
 assert.deepEqual(events.splice(0), [1, 2, 3])
 assert.throws(() => dx.dropped(), WebAssembly.RuntimeError)
 assert.equal(dx['stored-sum'](), 42)
+const tag = dx['child-tag'](8)
+const other = dx['child-tag'](8)
+const item = dx.attach(tag)
+assert.deepEqual(events.splice(0), [1, 2, 3])
+assert.equal(dx['match-parent'](item, tag), item)
+assert.deepEqual(events.splice(0), [1, 2])
+assert.equal(dx['match-parent'](null, tag), null)
+assert.deepEqual(events.splice(0), [1, 2])
+for (const [value, info] of [[item, other], [item, null], [null, null], [42, tag]]) {
+  assert.throws(() => dx['match-parent'](value, info), WebAssembly.RuntimeError)
+  assert.deepEqual(events.splice(0), [1, 2])
+}
+assert.equal(dx['match-child'](item, tag), item)
+assert.equal(dx['drop-cast'](item, tag), 42)
+for (const name of ['match-child', 'drop-cast']) {
+  assert.throws(() => dx[name](item, other), WebAssembly.RuntimeError)
+  assert.throws(() => dx[name](null, tag), WebAssembly.RuntimeError)
+}
+assert.equal(dx['exit-cast'](), 17)
+assert.deepEqual(events.splice(0), [1])
+assert.equal(dx['exit-source'](), 3)
+assert.deepEqual(events, [])
 for (const site of ['global', 'table']) {
   const module = load('trap-' + site + '.wasm')
   assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)

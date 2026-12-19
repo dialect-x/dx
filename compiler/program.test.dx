@@ -2346,6 +2346,65 @@
         ((Err {message reason}) (text/contains reason "root -> read -> env.read"))
         (_ false)))))
 
+(test "descriptor casts use the exactness and nullability of their result"
+  (let/* [
+    (pre (text/format
+      "(struct A [] :wasm/open :wasm/descriptor D :wasm/structural) (struct D [] :wasm/open :wasm/structural) "
+      "(struct B [] :wasm/parent A :wasm/descriptor E :wasm/structural) (struct E [] :wasm/parent D :wasm/structural) "
+      "(wasm/rec [A D B E]) (type/alias Strict (:wasm/exact A)) "))
+    (valid (lambda [(target text/T) (arg text/T) (result text/T)]
+      (result/is-ok (check (text/format pre "(fn check-it [(x (Nullable any/T)) (d " arg ")] " result
+        " (ref/cast " target " x :wasm/descriptor d))") ""))))]
+    (and
+      (valid "A" "D" "A")
+      (valid "A" "E" "A")
+      (valid "A" "(Nullable (:wasm/exact E))" "A")
+      (valid "(Nullable A)" "D" "(Nullable A)")
+      (valid "Strict" "(:wasm/exact D)" "Strict")
+      (valid ":wasm/exact (Nullable A)" "(Nullable (:wasm/exact D))" "(Nullable Strict)")
+      (valid "Strict" "(Nullable none/T)" "Strict")
+      (! (valid "A" "D" "Strict"))
+      (! (valid "(Nullable A)" "D" "A"))
+      (! (valid "B" "D" "B"))
+      (! (valid "Strict" "D" "Strict"))
+      (! (valid "Strict" "(:wasm/exact E)" "Strict"))
+      (! (valid ":wasm/exact A" "(Nullable D)" "A"))
+      (! (valid "(Nullable Strict)" "(:wasm/exact E)" "(Nullable Strict)"))
+      (! (valid "D" "A" "D"))
+      (! (valid "any/T" "D" "any/T")))))
+
+(test "descriptor casts check both operands and require a castable record"
+  (let/* [
+    (dep "(struct A [] :wasm/descriptor D) (struct D []) (wasm/rec [A D]) ")
+    (accept (lambda [(code text/T)] (result/is-ok (check (text/format "(import dep) " code) dep))))]
+    (and
+      (accept "(fn run [] dep/A (ref/cast dep/A (i31/from-i32 7) :wasm/descriptor (new dep/D)))")
+      (accept "(fn run [] dep/A (ref/cast :wasm/exact dep/A (trap) :wasm/descriptor (new dep/D)))")
+      (accept "(fn run [] dep/A (ref/cast dep/A (ref/null none/T) :wasm/descriptor (ref/null none/T)))")
+      (! (accept "(fn run [] dep/A (ref/cast dep/A 4 :wasm/descriptor (new dep/D)))"))
+      (! (accept "(fn run [] dep/A (ref/cast dep/A (trap) :wasm/descriptor 0))"))
+      (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null-func) :wasm/descriptor (new dep/D)))"))
+      (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null none/T) :wasm/descriptor (ref/null nofunc/T)))"))
+      (! (accept "(fn run [] bool/T (ref/test dep/A (ref/null none/T) :wasm/descriptor (new dep/D)))"))
+      (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null none/T) :wasm/descriptor))"))
+      (! (accept "(fn run [] dep/A (ref/cast dep/A (ref/null none/T) (new dep/D)))"))
+      (! (result/is-ok (check (text/format dep "(fn down [(x any/T) (d D)] A (ref/cast A x :wasm/descriptor d))") ""))))))
+
+(test "a discarded descriptor cast retains both operand effects"
+  (let run (lambda [(effects text/T)]
+    (check (text/format
+      "(struct A [] :wasm/descriptor D :wasm/structural) (struct D [] :wasm/structural) (wasm/rec [A D]) "
+      "(import/fn first \"env\" \"first\" [] i32/T) (import/fn second \"env\" \"second\" [] i32/T) "
+      "(fn root [(x any/T) (d D)] i32/T :effects [" effects "] "
+      "(do (ref/cast A (do (first) x) :wasm/descriptor (do (second) d)) 0))") ""))
+    (and (result/is-ok (run "first second"))
+      (match (run "first")
+        ((Err {message reason}) (text/contains reason "root -> second -> env.second"))
+        (_ false))
+      (match (run "second")
+        ((Err {message reason}) (text/contains reason "root -> first -> env.first"))
+        (_ false)))))
+
 (test "descriptor chains carry checked callback fields through casts and host boundaries"
   (let/* [
     (run (lambda [(slot text/T) (body text/T)] (result/is-ok (check (text/format "(import dep) " body)
@@ -2354,9 +2413,11 @@
     (guarded "(-> i32/T :effects [])")
     (ordinary "(-> i32/T)")
     (cast "(fn down [(x any/T)] dep/A (ref/cast dep/A x))")
+    (attached "(fn/private down [(x any/T) (d dep/D)] dep/A (ref/cast dep/A x :wasm/descriptor d))")
     (host "(import/fn make \"env\" \"make\" [] dep/A)")
     (global "(import/global value \"env\" \"value\" dep/A)")]
     (and
+      (run ordinary attached) (! (run guarded attached))
       (run ordinary cast) (run ordinary host) (run ordinary global)
       (! (run guarded cast)) (! (run guarded host)) (! (run guarded global))
       (run guarded (text/format "(fn/private safe [(x dep/A)] i32/T :effects [] "

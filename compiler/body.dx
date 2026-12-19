@@ -73,6 +73,7 @@
   (Project i32/T (array/T Expr))
   (Cast bool/T bool/T signature/Type Expr)
   (Descriptor signature/Type Expr)
+  (CastDescriptor Expr Expr)
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (TableInit Table Passive (array/T Expr)) (DropElements Passive)
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table signature/Type (array/T Expr))
@@ -2848,7 +2849,11 @@
   (let/* [
     (exact (match items ((:array _ {value (Keyword "wasm/exact")} :rest) true) (_ false)))
     (start (if exact 2 1))
-    (_ (try/result (check-count scope items start name 2)))
+    (test-only (text/= name "ref/test"))
+    (attached (and (! test-only) (= (array/length items) (+ start 4))
+      (match (get (array/get items (+ start 2)) value)
+        ((Keyword "wasm/descriptor") true) (_ false))))
+    (_ (try/result (check-count scope items start name (if attached 4 2))))
     (annotation (array/get items start))
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
@@ -2867,11 +2872,29 @@
             "expected an exception reference" "expected a function reference")))))
       (if (reference/external heap) (try/result (external-operand scope site))
         (try/result (reference-operand scope site (try/result (infer scope site)) :allow-any true)))))
-    (test-only (text/= name "ref/test"))
     (result (if test-only (builtin scope form "bool/T")
       (if exact (signature/exact-reference target) target)))]
+    (if attached
+      (descriptor-cast scope form annotation arg result (array/get items (+ start 3)))
+      (variant _ Ok (if (signature/exits (get arg type)) arg
+        (new Expr form result (variant Op Cast test-only exact target arg)))))))
+
+; An exact alias carries the same descriptor requirement as an explicit exact cast.
+(fn/private descriptor-cast [(scope Scope) (form reader/Form) (annotation reader/Form) (arg Expr)
+  (result signature/Type) (site reader/Form)] (result/T Expr signature/Error)
+  (let/* [
+    (heap (reference/heap result))
+    (type (signature/ordinary-reference heap))
+    (descriptor (match (try/result (record/descriptor (get scope index) type))
+      ((Some info) info)
+      ((None) (raise (error scope annotation "ref/cast with :wasm/descriptor expects a described record")))))
+    (exact (match heap ({head (Builtin) name ":wasm/exact"} true) (_ false)))
+    (value (try/result (infer scope site (variant _ Some descriptor))))
+    (info (try/result (descriptor-operand scope (new Attachment site descriptor) value :exact exact)))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
-      (new Expr form result (variant Op Cast test-only exact target arg))))))
+      (if (signature/exits (get info type))
+        (new Expr form (get info type) (variant Op Interrupted result (array/literal Expr arg info)))
+        (new Expr form result (variant Op CastDescriptor arg info)))))))
 
 (fn/private same-reference [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
@@ -4378,19 +4401,21 @@
 
 ; A fresh allocation proves its own exact heap.
 ; An ordinary descriptor reference can denote a child, even if no child is declared in this module.
-(fn/private descriptor-operand [(scope Scope) (attachment Attachment) (input Expr)]
+(fn/private descriptor-operand [(scope Scope) (attachment Attachment) (input Expr) (exact bool/T :default true)]
   (result/T Expr signature/Error)
   (let/* [
     (descriptor (get attachment type))
-    (exact (signature/exact-reference descriptor))
-    (value (allocation-type exact input))
+    (target (if exact (signature/exact-reference descriptor) descriptor))
+    (value (allocation-type target input))
     (actual (get value type))
     (heap (reference/heap actual))]
-    (if (or (signature/exits actual) (signature/same exact heap)
-      (match heap ({head (Builtin) name "none/T"} true) (_ false)))
+    (if (or (signature/exits actual) (signature/same target heap)
+      (match heap ({head (Builtin) name "none/T"} true) (_ false))
+      (and (! exact) (try/result (record/widens (get scope context) descriptor heap))))
       (variant _ Ok value)
-      (raise (error scope (get attachment site) (text/format "expected an exact descriptor of type " (signature/render-type descriptor)
-        ", got " (signature/render-type actual)))))))
+      (raise (error scope (get attachment site) (text/format
+        (if exact "expected an exact descriptor of type " "expected a descriptor of type ")
+        (signature/render-type descriptor) ", got " (signature/render-type actual)))))))
 
 (fn/private finish-constructor [(scope Scope) (frame ConstructorFrame)] (result/T Expr signature/Error)
   (let/* [

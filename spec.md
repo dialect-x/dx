@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Support descriptor equality in `ref/cast`.
-Preserve exact and nullable targets, evaluate the source before the descriptor and trap on a null descriptor.
+Recover `ref.cast_desc_eq` with its selected target, exactness and nullability.
+Keep the descriptor comparison and its traps even for a dropped result or a statically null source.
 
 ## Bootstrap details
+
+A [descriptor cast](.claude/skills/dx/references/types.md#custom-descriptors) returns the source reference only when its metadata matches the supplied object or a nullable result allows a null source.
+A null descriptor always traps.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) preserves exact results and descriptor identity for both Wasm record constructors with descriptors.
 The reader supplies initial field values for `struct.new_default_desc`.
@@ -1684,6 +1687,13 @@ The result is non-null and has the descriptor type declared by `Base`.
 An exact `Base` operand or a reference with heap type `none/T` gives the exact descriptor type.
 An exact child read through `Base` gives the ordinary parent descriptor type.
 Null traps even when the result is discarded.
+
+The cast `(ref/cast Base value :wasm/descriptor info)` evaluates the source and then the descriptor.
+It compares object identity and accepts a descriptor of the named record or one of its subtypes.
+An exact result requires the exact descriptor of the selected type.
+A null source yields null for a nullable target and traps otherwise.
+A null descriptor traps in both cases.
+The usual [runtime identity restrictions](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) still apply.
 
 Recovery checks the reciprocal links of every descriptor group, including groups omitted by export selection.
 A selected member retains the complete ordered group, descriptor links and parent groups.

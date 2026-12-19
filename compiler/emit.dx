@@ -870,9 +870,10 @@
 
 ; Ordinary cast targets use signed heap types, including negative abstract heap codes.
 ; The exact heap prefix takes an unsigned concrete type index.
-(fn/private cast [(out (vector/T i32/T)) (test-only bool/T) (target binary/Value) (exact bool/T :default false)] unit/T
+(fn/private cast [(out (vector/T i32/T)) (test-only bool/T) (target binary/Value)
+  (exact bool/T :default false) (descriptor bool/T :default false)] unit/T
   (let/* [
-    (op (if test-only 20 22))
+    (op (if descriptor 35 (if test-only 20 22)))
     (_ (vector/push out 251))
     (index (match target
       ((Ref i) (do (vector/push out op) i))
@@ -3240,6 +3241,12 @@
           (match (try/result (layout state target))
             ((Ref index) (gc out 34 index))
             (_ (trap)))
+          (variant _ Ok (restore state))))
+      ((CastDescriptor arg info)
+        (do (try/result (expression state arg false))
+          (try/result (expression state info false))
+          (mark state out (get expr form))
+          (cast out false (try/result (layout state (get expr type))) :descriptor true)
           (variant _ Ok (restore state))))
       ((Cast test-only exact target arg)
         (do (try/result (expression state arg false))

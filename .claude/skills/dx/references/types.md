@@ -125,6 +125,26 @@ Reading an exact child through `Base` yields an ordinary `Meta`.
 Use the ordinary record type as the first argument even if the operand is nullable or exact.
 The [callback effect restrictions](language.md#host-access-bounds) also apply to fields reached through a descriptor chain.
 
+To check a record against a particular descriptor, end `ref/cast` with `:wasm/descriptor` and the descriptor expression.
+The cast evaluates the source first and then the descriptor.
+A successful cast returns the original reference.
+Two descriptors with identical fields are distinct if they come from different allocations.
+
+```dx
+; Accepts a child through its parent when the supplied metadata is the same object.
+(fn check-parent [(value any/T) (info Meta)] Base
+  (ref/cast Base value :wasm/descriptor info))
+
+; Preserves null and requires the exact child descriptor for a non-null value.
+(fn check-child [(value (Nullable any/T)) (info (:wasm/exact Tag))] (Nullable (:wasm/exact Child))
+  (ref/cast :wasm/exact (Nullable Child) value :wasm/descriptor info))
+```
+
+An ordinary target accepts the descriptor of the named record or a subtype.
+An [exact target](wasm-interop.md#exact-record-and-array-references) requires its own exact descriptor.
+A null source yields null for a nullable result and traps otherwise.
+A null descriptor always traps, even when the source is null or the result is discarded.
+
 ### Named native callbacks
 
 Use `fn/type` or `fn/type/private` when a native callback needs a specific position in a recursion group.
