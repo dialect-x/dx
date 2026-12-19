@@ -1,10 +1,9 @@
 import {dirname} from 'node:path'
 import {localCompiler} from './local-compiler.mjs'
-import {readFileSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {compilerArgs, sourceDiagnostic, standard, takeCompiler, withSourceLayout} from './standalone.mjs'
 
-const [status, mode, ...args] = process.argv.slice(2)
+const [mode, ...args] = process.argv.slice(2)
 const snapshot = mode === 'bindings' || mode === 'calls'
 const effects = mode === 'effects'
 const rename = mode === 'rename'
@@ -81,10 +80,8 @@ names.unshift(withBindings ? 'calls-with-bindings' : mode)
 
 function query(layout) {
   const parameters = ['--', layout.root, dirname(standard), layout.stdin ? '<stdin>' : file, ...names]
-  const result = status === '0'
-    ? spawnSync('wasmtime', compilerArgs(standalone, layout, 'inspect', parameters),
-      {stdio: [layout.stdin ? 'inherit' : 'ignore', 'inherit', 'pipe'], maxBuffer: 256 * 1024 * 1024})
-    : {status: Number(status), stderr: readFileSync(0)}
+  const result = spawnSync('wasmtime', compilerArgs(standalone, layout, 'inspect', parameters),
+    {stdio: [layout.stdin ? 'inherit' : 'ignore', 'inherit', 'pipe'], maxBuffer: 256 * 1024 * 1024})
   if (result.error) throw result.error
   if (result.status === 0) return
   const message = result.stderr.toString().trimEnd()
@@ -102,7 +99,7 @@ try {
   withSourceLayout(file, workspace, query)
 } catch (error) {
   // Usage errors take precedence over a missing or inaccessible workspace.
-  if (standalone && status === '0' &&
+  if (standalone &&
       spawnSync('wasmtime', compilerArgs(standalone, null, 'inspect', names), {stdio: 'ignore'}).status === 2) invalid()
   else {
     console.error(error.message)

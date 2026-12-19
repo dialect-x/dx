@@ -184,25 +184,38 @@ large_inspection() {
 }
 wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
 plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
-# Feed piped source to an empty preopen and keep host diagnostics in its private parent.
+# Give piped source only the requested workspace or an empty directory.
 stdin_workspace() {
-  local tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
+  local requested=$1 tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
+  if [[ -n $requested ]]; then
+    # Resolve from the caller even for a literal dash or a path ending in a newline.
+    [[ /$requested/ != */../* ]] || return 1
+    case $requested in /*) ;; *) requested=./$requested ;; esac
+    root=$(cd -P -- "$requested" 2>/dev/null && printf '%s/' "$PWD") || return 1
+    root=${root%/}
+    [[ $root != *::* ]] || return 1
+  fi
   [[ $repo != *::* && ! -L $repo/tools/standalone.mjs && $tmp == /* ]] &&
     type -P wasmtime mktemp cat rm >/dev/null &&
     work=$({ cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]] && cd -P -- "$tmp" &&
       [[ $PWD != *::* ]] && mktemp -d "${PWD%/}/dx-stdin-XXXXXXXX"; } 2>/dev/null) || return 1
-  if ! root=$(mktemp -d "$work/root.XXXXXXXX" 2>/dev/null); then
+  if [[ -z $requested ]] && ! root=$(mktemp -d "$work/root.XXXXXXXX" 2>/dev/null); then
     rm -rf -- "$work"
     return 1
   fi
   trap 'rm -rf -- "$work"' EXIT
 }
 inspect_source() {
-  local label entry dir compiler message status heap root
-  local -a original=("$@") query=("$mode") source=() forms
+  local label entry dir compiler message status heap root workspace=
+  local -a query=("$mode") source=() forms
   [[ ${1-} == --compiler && ${2-} == /* && -f $2 ]] || return 0
   compiler=$2
   shift 2
+  if [[ ${1-} == --workspace ]]; then
+    [[ $# -ge 3 && -n $2 ]] || return 0
+    workspace=$2
+    shift 2
+  fi
   # Locate the source and let the dX request validator check the query.
   if [[ $mode == calls && ${1-} == --bindings ]]; then
     query=(calls-with-bindings)
@@ -217,12 +230,13 @@ inspect_source() {
   [[ ${2-} != --sexp && ${2-} != --with-definition ]] || return 0
   label=${1-}
   if [[ $label == - ]]; then
-    [[ /$compiler != */../* && ! -L $repo/tools/type.mjs ]] && stdin_workspace || return 0
+    [[ /$compiler != */../* && ! -L $repo/tools/type.mjs ]] && stdin_workspace "$workspace" || return 0
     dir=$root
     label='<stdin>'
+    entry=$label
   else
     # Keep noncanonical paths, libraries and explicit workspaces in the layout helper.
-    [[ $label == *.dx && $label != -* ]] || return 0
+    [[ -z $workspace && $label == *.dx && $label != -* ]] || return 0
     case $label in /*) entry=$label ;; *) entry=$PWD/${label#./} ;; esac
     dir=${entry%/*}
     [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
@@ -267,8 +281,10 @@ inspect_source() {
     printf 'Usage: %s\n' "${forms[index]}" >&2
     exit 2
   fi
-  node "$repo/tools/type.mjs" "$status" "$mode" "${forms[@]}" "${original[@]}" <<< "$message"
-  exit
+  # A workspace link can change while the compiler runs.
+  # Resolve diagnostics against the directory passed to the compiler.
+  node "$repo/tools/standalone.mjs" --source-error "$dir" "${entry##*/}" "Standalone compiler exited with $status" <<< "$message"
+  exit 1
 }
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
@@ -336,7 +352,7 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     inspect_source "$@"
   fi
   inspection_forms "$mode"
-  exec node "$repo/tools/type.mjs" 0 "$mode" "${forms[@]}" "$@"
+  exec node "$repo/tools/type.mjs" "$mode" "${forms[@]}" "$@"
 fi
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
@@ -628,8 +644,8 @@ if [[ $mode == check ]]; then
   fi
   if [[ $format == check ]] && cached_inputs 2>/dev/null; then exit 0; fi
   runner+=("" "$workspace" "$entry" "" "$format")
-  if [[ $entry == - && -z $workspace && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
-     stdin_workspace; then
+  if [[ $entry == - && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
+     stdin_workspace "$workspace"; then
     if [[ -n $local_seed ]]; then
       if ! cached_checkout "$work/dx.wasm" 2>/dev/null; then node "${runner[@]}"; exit; fi
       standalone=$work/dx.wasm
@@ -640,7 +656,7 @@ if [[ $mode == check ]]; then
     if IFS= read -r -n 8 prefix < "$work/error" && [[ $prefix == '<stdin>:' ]]; then
       cat "$work/error" >&2
     else
-      node "$repo/tools/standalone.mjs" --stdin-error "$root" "${args[*]}" < "$work/error"
+      node "$repo/tools/standalone.mjs" --source-error "$root" '<stdin>' "Command failed: ${args[*]}" < "$work/error"
     fi
     exit 1
   fi

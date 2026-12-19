@@ -140,6 +140,9 @@ try {
   writeFileSync(join(app, 'app.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
   const shim = (name, script) => writeFileSync(join(bin, name), '#!/bin/bash\n' + script, {mode: 0o755, flag: 'wx'})
   shim('wasmtime', `if [[ -n $STOP_COMPILER ]]; then kill -TERM $$; fi
+if [[ -n $MOVE_WORKSPACE && $* == *' inspect -- '* ]]; then
+  mv "$MOVE_WORKSPACE" "$MOVE_WORKSPACE.old" || exit 1
+fi
 if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
 if [[ -n $NO_HELP && $* == *' --help' ]]; then
   echo "unrecognized compiler option" >&2
@@ -619,13 +622,15 @@ exec "$ENGINE" "$@"`)
       assert.equal(actual.stdout, expected.stdout)
       assert.equal(actual.stderr, expected.stderr)
     }
-    const expected = queries.map(query => lookup(query, '--compiler', local, '--workspace', '.'))
+    // The relative path keeps the reference replies on the layout helper.
+    const reference = query => lookup(query, '--compiler', relative(app, local), '--workspace', '.')
+    const expected = queries.map(reference)
     for (const reply of expected) assert.equal(reply.status, 0, reply.stderr)
     const rejectedQueries = [sample, '-'].flatMap(file => [
       ['type', file, '--offset', '-0'], ['type', '--with-definition', file, '--offsets'],
       ['type', '--with-definition', '--sexp', file, '--offsets', '0'], ['calls', '--bindings', file, 'extra'],
     ])
-    const rejectedReplies = rejectedQueries.map(query => lookup(query, '--compiler', local, '--workspace', '.'))
+    const rejectedReplies = rejectedQueries.map(reference)
     for (const reply of rejectedReplies) assert.equal(reply.status, 2, reply.stderr)
     // The first piped query saves the rebuilt command without consuming its input.
     compare(queries[0], expected[0])
@@ -648,13 +653,36 @@ exec "$ENGINE" "$@"`)
     const isolated = localQuery()
     assert.equal(isolated.status, 1)
     assert.match(isolated.stderr, /^<stdin>:1:1: inspection\.dx: not found/)
-    assert.equal(readFileSync(launches, 'utf8'), '')
     const granted = localQuery('--workspace', '.')
     assert.equal(granted.status, 0, granted.stderr)
     assert.equal(JSON.parse(granted.stdout)[0].type, '(-> i32/T i32/T)')
+    const grant = mkdtempSync(join(work, 'source grant '))
+    const files = join(grant, 'inputs\n')
+    mkdirSync(files)
+    symlinkSync(files, join(app, 'linked inputs'))
+    const dep = join(files, 'selected.dx')
+    const code = '(import selected) (fn read [] i32/T (selected/get))'
+    const checkGrant = () => inspect(code, 'check', '--workspace', 'linked inputs', '-')
+    writeFileSync(dep, '(fn get [] i32/T 42)', {flag: 'wx'})
+    assert.equal(checkGrant().status, 0)
+    const located = inspect(code, 'definition', '--workspace', files, '-', '--select', '(atom selected/get)')
+    assert.equal(located.status, 0, located.stderr)
+    assert.equal(JSON.parse(located.stdout)[0].definition, dep + ':1:5')
+    writeFileSync(dep, '(fn get [] bool/T true)')
+    const changed = checkGrant()
+    assert.equal(changed.status, 1)
+    assert.match(changed.stderr, /^<stdin>:.*expects i32\/T, got bool\/T/)
+    assert.equal(readFileSync(launches, 'utf8'), '')
+    // The error belongs to the directory selected before the workspace link moved.
+    writeFileSync(dep, '(fn bad [] unit/T false)')
+    const moved = spawnSync(dx, ['type', '--compiler', local, '--workspace', 'linked inputs', '-', '1', '5'],
+      {cwd: app, env: {...env, MOVE_WORKSPACE: 'linked inputs'}, input: code, encoding: 'utf8'})
+    assert.equal(moved.status, 1)
+    assert.equal(moved.stderr, dep + ':1:19: function result expects unit/T, got bool/T\n')
+    assert.equal(lstatSync(join(app, 'linked inputs.old')).isSymbolicLink(), true)
     for (const file of [sample, '-']) {
       const missing = ['type', file, '1', '1']
-      compare(missing, lookup(missing, '--compiler', local, '--workspace', '.'))
+      compare(missing, reference(missing))
     }
     // A relative compiler path still exercises cleanup in the workspace helper.
     const usage = lookup(['type', '-', '--offset', '-0'], '--compiler', relative(app, local))

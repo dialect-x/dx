@@ -941,6 +941,9 @@ function checkWarmInputs(mode) {
       assert.deepEqual(JSON.parse(invoke(['type', ...query], {input, selected: ''})), details)
       assert.deepEqual(JSON.parse(invoke(['type', '--compiler', compiler, ...query], {input, selected: 'invalid'})), details)
       assert.equal(invoke(['type', ...query], {input: '(import answer)', status: 1}), '<stdin>:1:1: answer.dx: not found\n')
+      const localInput = '(import answer) (fn main [] i32/T (answer/get))'
+      assert.equal(invoke(['check', '--workspace', '.', '-'], {input: localInput, selected: ''}), '')
+      assert.equal(invoke(['type', '--workspace', '.', '-', '1', '36'], {input: localInput}), '(-> i32/T)\n')
     }
     for (const path of [...records, compiler, join(app, 'main.dx'), join(app, 'answer.dx'), join(checkout, 'std/cli.dx')]) {
       const bytes = readFileSync(path)

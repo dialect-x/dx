@@ -184,11 +184,15 @@ The [launcher](dx) shares the syntax of the seven inspection commands with offli
 The [request validator](compiler/session-request.dx) rejects invalid queries before reading piped source.
 A direct inspection can print its usage without invoking Node.
 
+Piped checks and inspections can now use an explicit `--workspace` directly with a packaged, supplied or verified checkout compiler.
+The [launcher](dx) grants the resolved directory and the standard library.
+[Checkout tests](tests/local-compiler.mjs) cover local dependency edits and diagnostics when a workspace link moves during a query.
+
 ## Next small milestone
 
-Measure and streamline piped checks and inspections with an explicit workspace.
-Keep local imports inside the requested root, preserve standard imports and compare diagnostics on absent or linked roots.
-Test that omitting the workspace still prevents reads from the current directory.
+Keep evaluator failures attached to the source that produced them.
+An error in a standard module should identify the module and a generated display error should point inside the user expression.
+Exercise type and value requests followed by a successful query in the same session.
 
 ## Bootstrap details
 
