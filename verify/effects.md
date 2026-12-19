@@ -20,6 +20,11 @@ The verifier builds every mutation from the same source snapshot.
 It checks and replays the original programs through a standalone command.
 Choose one of `--adapter` and `--compiler` per run.
 
+The [command runner](../tests/commands.mjs) shares one adapter across all emission groups and effect mutations when the complete emission suite is selected.
+The full native bootstrap supplies the adapter it already compared with the launcher and in-memory compiler.
+For split runs with `--commands-only`, pass `--shared-adapter FILE.wasm` if the adapter was built with the same command and sources.
+The verifier still runs the selected command on the original programs before using the shared adapter for mutations.
+
 ## Select models
 
 Every effect model generates its programs and predictions in dX.

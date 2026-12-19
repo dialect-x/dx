@@ -25,6 +25,8 @@ Each request must name a sibling of the initial entry and checks all source dige
 
 The [command runner](../../tests/commands.mjs) can check all effect mutations in the same run as the ordinary models.
 Use `tests/commands.sh --mutate effect-model` for that group alone or add `--mutate` to [bootstrap](../../tests/bootstrap.mjs) with `--native` or `--commands-only`.
+The native bootstrap shares its verified adapter across the complete emission suite and effect mutations.
+With `--commands-only`, pass `--shared-adapter FILE.wasm` from the same build to reuse it while the selected command checks the original programs.
 
 The [effect verifier](../../verify/effects.md#compare-compiler-revisions) supplies the same sealed standard library texts to fresh [compiler adapters](../../tools/in-memory.mjs).
 Each checker and witness has its own memory, file table and workspace.

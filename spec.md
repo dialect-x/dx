@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse the verified [compiler adapter](compiler/adapter.dx) for the full emission suite and [effect mutations](verify/effects.md).
-Keep the standalone command checks and the ability to run either suite independently.
+Let [structural queries](.claude/skills/dx/references/commands/select.md) match a complete written form, including a call whose first child is another form.
+Reuse the comparison for clause values and preserve comments and whitespace outside each replacement.
 
 ## Bootstrap details
+
+The [native checks](docs/spec/verification.md) reuse the verified adapter for all emission groups and effect mutations.
+The standalone command still checks the original programs.
 
 The [dX link checker](pkg/README.md#checking-markdown-links) verifies that every public skill, specification and verification page is within two links of the [documentation index](docs/index.md).
 

@@ -16,6 +16,9 @@ For a cold run, set `XDG_CACHE_HOME` to a new, empty absolute directory.
 
 To include [effect mutations](../../../../../verify/mutations.md), run `tests/commands.sh --compiler FILE.wasm --mutate effect-model` or add `--mutate` to a full command run.
 The bootstrap accepts `--mutate` with `--native` or `--commands-only`.
+The full native run reuses the adapter verified during bootstrap.
+For split runs, add `--shared-adapter FILE.wasm` to `--commands-only` when a separate bootstrap checks the command and adapter against the same sources.
+Compare both files byte for byte with the independent outputs before accepting the result.
 The verifier checks ordinary programs once and reuses their predictions for the mutants.
 Keep separate compiler and adapter invocations when comparing the two entry points.
 

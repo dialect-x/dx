@@ -146,12 +146,27 @@ try {
   const focused = run(...selected, 'core-emission')
   assert.deepEqual(JSON.parse(focused.stdout.split('\n')[0]), ['--compiler', compiler, '--core'])
   assert.ok(!existsSync(join(cwd, 'built')))
-  const complete = run(...selected, '--jobs', '2', ...emissionGroups.map(name => name + '-emission'))
-  assert.equal(complete.status, 0, complete.stderr)
-  const calls = complete.stdout.split('\n').slice(0, emissionGroups.length).map(line => JSON.parse(line))
-  const adapter = calls[0].at(-1)
-  assert.deepEqual(calls, emissionGroups.map(name => ['--compiler', compiler, '--' + name, '--adapter', adapter]))
-  assert.ok(!existsSync(adapter))
+  const all = ['--jobs', '2', '--mutate', 'effect-model', ...emissionGroups.map(name => name + '-emission')]
+  function checkAdapter(...options) {
+    const result = run(...selected, ...options, ...all)
+    assert.equal(result.status, 0, result.stderr)
+    const calls = result.stdout.trim().split('\n').slice(0, -1).map(line => JSON.parse(line))
+    const adapter = calls[0].at(-1)
+    assert.deepEqual(calls, [
+      ['--compiler', compiler, '--mutate', '--shared-adapter', adapter],
+      ...emissionGroups.map(name => ['--compiler', compiler, '--' + name, '--adapter', adapter]),
+    ])
+    return adapter
+  }
+  assert.ok(!existsSync(checkAdapter()))
+  // A prebuilt adapter bypasses the exclusive bootstrap stub and remains owned by its caller.
+  const shared = join(cwd, 'shared adapter.wasm')
+  writeFileSync(shared, compiler, {flag: 'wx'})
+  const args = ['--shared-adapter', 'shared adapter.wasm']
+  assert.equal(checkAdapter(...args), shared)
+  assert.equal(readFileSync(shared, 'utf8'), compiler)
+  assert.equal(run(...args, 'paths').status, 2)
+  assert.equal(run(...selected, '--shared-adapter', 'missing.wasm', 'paths').status, 2)
 
   const direct = run(...selected, '--jobs', '2', 'environment', 'display')
   assert.equal(direct.status, 0, direct.stderr)

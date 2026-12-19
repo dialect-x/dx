@@ -11,10 +11,11 @@ import {moduleExamples} from './application.mjs'
 import {guidePages} from './guide.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
-const {values: {candidate, native, mutate, 'check-jobs': checkJobs, 'engine-cache': cache, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
+const {values: {candidate, native, mutate, 'check-jobs': checkJobs, 'engine-cache': cache, 'native-wasm': nativeWasm, 'commands-only': commandsOnly,
+  'shared-adapter': suppliedAdapter, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
     candidate: {type: 'boolean'}, native: {type: 'boolean'}, mutate: {type: 'boolean'}, 'native-wasm': {type: 'boolean'}, 'commands-only': {type: 'boolean'},
-    'check-jobs': {type: 'string'}, 'engine-cache': {type: 'string'}, 'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
+    'shared-adapter': {type: 'string'}, 'check-jobs': {type: 'string'}, 'engine-cache': {type: 'string'}, 'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
   },
 })
 const [seed, ...groups] = positionals
@@ -23,9 +24,9 @@ const includeNative = native || nativeWasm || commandsOnly
 const jobs = bootstrapJobs(checkJobs)
 const engine = bootstrapCache(cache)
 if (!seed || outputs.includes('') || (native && nativeWasm) ||
-    (mutate && !native && !commandsOnly) ||
+    (mutate && !native && !commandsOnly) || (suppliedAdapter !== undefined && (!commandsOnly || !suppliedAdapter)) ||
     (commandsOnly ? candidate || native || nativeWasm || outputs.length : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--engine-cache DIR] [--native [--mutate] | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--mutate] [--check-jobs N] [--engine-cache DIR] [GROUP ...]')
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--engine-cache DIR] [--native [--mutate] | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--shared-adapter FILE.wasm] [--mutate] [--check-jobs N] [--engine-cache DIR] [GROUP ...]')
 }
 
 if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) {
@@ -108,7 +109,7 @@ async function verify() {
   if (commandsOnly) {
     const compiler = resolve(seed)
     install(compiler)
-    return checkNative(compiler)
+    return checkNative(compiler, suppliedAdapter && resolve(suppliedAdapter))
   }
   const first = rebuild(resolve(seed), 'first')
   // An older seed may produce different bytes until the checkout's own emitter runs.
@@ -219,7 +220,7 @@ async function verify() {
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],
     ['frontend', 'node', 'tests/frontend.mjs', next],
   ], jobs, {cwd, env, work})
-  if (includeNative) checkNative(compiler)
+  if (includeNative) checkNative(compiler, adapter)
   if (keepAdapter) {
     writeFileSync(keepAdapter, readFileSync(adapter), {flag: 'wx'})
     console.log('Saved verified adapter to ' + keepAdapter)
@@ -229,7 +230,7 @@ async function verify() {
     console.log('Saved verified command to ' + saveCommand)
   }
 
-  function checkNative(compiler) {
+  function checkNative(compiler, shared) {
     // Only the native checks can see the system C toolchain.
     linkTool('wasm-tools')
     env.PATH += ':/usr/bin:/bin'
@@ -240,7 +241,7 @@ async function verify() {
       // Nested homes can reuse an explicit engine cache or the one populated in this checkout.
       if (process.platform === 'linux') env.XDG_CACHE_HOME ??= join(work, '.cache')
       run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs),
-        ...(mutate ? ['--mutate'] : []), ...groups)
+        ...(shared ? ['--shared-adapter', shared] : []), ...(mutate ? ['--mutate'] : []), ...groups)
     }
   }
 }

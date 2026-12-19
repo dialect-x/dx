@@ -14,13 +14,17 @@ import {compilerSession, withToolModules} from '../tools/standalone-session.mjs'
 import {compilerArgs, sourceDiagnostic, sourceLayout, workerHeap} from '../tools/standalone.mjs'
 import {transfer} from '../tools/transfer.mjs'
 
-const {values: {compiler, adapter, mutate, model, jobs}} = parseArgs({options: {
-  compiler: {type: 'string'}, adapter: {type: 'string'}, mutate: {type: 'boolean'}, model: {type: 'string', multiple: true}, jobs: {type: 'string'},
+const {values: {compiler, adapter, mutate, model, jobs, 'shared-adapter': shared}} = parseArgs({options: {
+  compiler: {type: 'string'}, adapter: {type: 'string'}, 'shared-adapter': {type: 'string'},
+  mutate: {type: 'boolean'}, model: {type: 'string', multiple: true}, jobs: {type: 'string'},
 }})
 const concurrency = jobs === undefined ? bootstrapJobs() : Number(jobs)
 if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('Expected --jobs to be a positive integer')
 if (adapter !== undefined && (!adapter || compiler !== undefined)) {
   throw new Error('Choose either --adapter SEED.wasm or --compiler COMMAND.wasm')
+}
+if (shared !== undefined && (!compiler || !mutate || !statSync(shared, {throwIfNoEntry: false})?.isFile())) {
+  throw new Error('--shared-adapter requires --compiler, --mutate and an adapter file')
 }
 
 const effectFile = 'compiler/effect.dx'
@@ -397,7 +401,8 @@ try {
   })
   console.log(`Verified ${programs} programs across ${chosen.length} models with ${executions} executions of ${modules} Wasm modules`)
   if (mutate) {
-    const compile = build || mutationBuilder(command)
+    // An adapter shared by the command suite only seeds mutations after the selected command passes.
+    const compile = build || (shared ? snapshotBuilder(shared) : mutationBuilder(command))
     const callbacks = chosen.find(source => source.probe === 'Report')
     const genericResults = chosen.find(source => source.probe === 'Cache')
     if (callbacks) {

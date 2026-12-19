@@ -11,12 +11,17 @@ import {parseArgs} from 'node:util'
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
   native: {type: 'boolean'}, mutate: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},
-  list: {type: 'boolean'}, compiler: {type: 'string'},
+  list: {type: 'boolean'}, compiler: {type: 'string'}, 'shared-adapter': {type: 'string'},
 }})
 const groups = new Map()
 if (values.compiler !== undefined &&
     !statSync(values.compiler, {throwIfNoEntry: false})?.isFile()) {
   console.error(`--compiler requires a standalone compiler file`)
+  process.exit(2)
+}
+const shared = values['shared-adapter']
+if (shared !== undefined && (!values.compiler || !statSync(shared, {throwIfNoEntry: false})?.isFile())) {
+  console.error('--shared-adapter requires --compiler and an adapter file')
   process.exit(2)
 }
 // Resolve the checkout compiler only after listing and argument validation.
@@ -134,14 +139,18 @@ async function worker() {
 }
 
 try {
-  // Share one adapter build across the complete emission suite.
-  // Focused checks keep the fast command-only path.
+  // The full bootstrap already compared its adapter with the launcher and the in-memory compiler.
+  // A standalone run only builds an adapter for the complete emission suite.
   const emissions = emissionGroups.map(name => name + '-emission')
+  let adapter = shared && resolve(shared)
   if (emissions.every(name => names.includes(name))) {
-    const adapter = join(work, 'adapter.wasm')
-    execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', adapter, env.DX_COMPILER], {cwd: repo, env})
+    if (!adapter) {
+      adapter = join(work, 'adapter.wasm')
+      execFileSync(process.execPath, ['tools/bootstrap.mjs', '--module', adapter, env.DX_COMPILER], {cwd: repo, env})
+    }
     for (const name of emissions) groups.get(name).push('--adapter', adapter)
   }
+  if (values.mutate && adapter) groups.get('effect-model').push('--shared-adapter', adapter)
   await Promise.all(Array.from({length: Math.min(jobs, names.length)}, worker))
   if (!values.timings) {
     for (const [index, result] of results.entries()) report(index, result)
