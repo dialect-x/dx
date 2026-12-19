@@ -5,6 +5,9 @@
 The [clean bootstrap](../../tests/bootstrap.mjs) chooses up to 16 workers based on available CPUs and a budget of one GiB of available memory per worker.
 Use `--check-jobs N` to override the limit for example and adapter builds, independent checks and native command groups.
 Each pool starts at most one worker per task.
+When the worker limit is at least twice the number of portable suites, the native bootstrap gives one worker to each suite and the rest to Wasm.
+With fewer workers, Wasm uses the full pool after the portable suites finish.
+Only the native checks see the system toolchain.
 Use `--check-jobs 1` to isolate failures within these pools.
 Each suite gets its own temporary directory and dX cache.
 

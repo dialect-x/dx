@@ -57,6 +57,12 @@ export function bootstrapJobs(requested, cpus = availableParallelism(), bytes = 
   return Number(requested)
 }
 
+/** Reserves one slot per portable check and returns zero when Wasm should run separately. */
+export function concurrentWasmJobs(jobs, checks) {
+  const spare = jobs - checks
+  return spare >= checks ? spare : 0
+}
+
 /** Stops taking work after a failure and drains active jobs before the caller removes their inputs. */
 export async function runPool(tasks, jobs, run) {
   if (!Number.isInteger(jobs) || jobs < 1) throw new RangeError('Expected a positive worker count')

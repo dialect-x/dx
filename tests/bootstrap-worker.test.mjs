@@ -3,7 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {test} from 'node:test'
-import {bootstrapCache, bootstrapJobs, engineCache, linkEngineCache, runChecks, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
+import {bootstrapCache, bootstrapJobs, concurrentWasmJobs, engineCache, linkEngineCache, runChecks, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 
 test('synthetic homes share only an existing absolute Linux engine cache', () => {
   const work = mkdtempSync(resolve(tmpdir(), 'dx test home '))
@@ -98,6 +98,14 @@ test('bootstrap concurrency respects CPU and memory limits unless explicitly cho
   assert.equal(bootstrapJobs('24', 32, 120 * gib), 24)
   for (const count of ['0', '-1', '', '3.5', '8x', '9007199254740992']) {
     assert.throws(() => bootstrapJobs(count, 32, 120 * gib), /positive integer/)
+  }
+})
+
+test('Wasm shares the pool only when it can match the portable checks without oversubscription', () => {
+  for (const n of [1, 3, 8, 10]) {
+    for (const jobs of [1, n, 2 * n - 1]) assert.equal(concurrentWasmJobs(jobs, n), 0)
+    assert.equal(concurrentWasmJobs(2 * n, n), n)
+    assert.equal(concurrentWasmJobs(2 * n + 3, n), n + 3)
   }
 })
 

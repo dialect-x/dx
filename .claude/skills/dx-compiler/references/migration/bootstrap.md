@@ -13,7 +13,10 @@ Build the standalone adapter alongside the first `hello.dx` build that warms the
 Use the warm launcher for the second adapter and the remaining examples.
 Drain both build pools before the failure check edits `compiler/adapter.dx` so every process sees a consistent source tree.
 Discovery, application suites, documentation and compiler checks run independently after source restoration and compiler reproduction.
-The builds, independent checks, Wasm fixtures and native command groups use separate pools with the same concurrency limit.
+The build, verification and native command phases share a concurrency limit.
+For `--native` or `--native-wasm`, the eight portable checks and the Wasm fixtures can run together with at least 16 slots.
+The Wasm runner uses the remaining slots and has its own path to the native tools.
+With fewer slots the bootstrap runs Wasm afterward using the full limit.
 The default uses up to 16 available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
 Pass `--check-jobs N` to select a positive limit or `--check-jobs 1` to run each pool serially.
 The nested `dx test` invocations retain their own scheduling.

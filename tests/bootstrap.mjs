@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
-import {bootstrapCache, bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
+import {bootstrapCache, bootstrapJobs, concurrentWasmJobs, runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
 import {guidePages} from './guide.mjs'
 import {copyForEdits} from './editable-copy.mjs'
@@ -88,9 +88,9 @@ async function verify() {
     assert.ok(existsSync(join(cwd, 'pkg', name)), 'Missing bootstrap input pkg/' + name)
   }
   symlinkSync(process.execPath, join(bin, 'node'))
-  function linkTool(tool) {
+  function linkTool(tool, directory = bin) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
-    symlinkSync(resolve(path), join(bin, tool))
+    symlinkSync(resolve(path), join(directory, tool))
   }
   for (const tool of ['bash', 'cp', 'mktemp', 'rm', 'wasmtime']) linkTool(tool)
   const env = {HOME: work, PATH: bin, ...engine}
@@ -109,7 +109,8 @@ async function verify() {
   if (commandsOnly) {
     const compiler = resolve(seed)
     install(compiler)
-    return checkNative(compiler, suppliedAdapter && resolve(suppliedAdapter))
+    enableNative()
+    return checkCommands(compiler, suppliedAdapter && resolve(suppliedAdapter))
   }
   const first = rebuild(resolve(seed), 'first')
   // An older seed may produce different bytes until the checkout's own emitter runs.
@@ -210,7 +211,7 @@ async function verify() {
   assert.equal(greeting, 'in memory 🙂\n')
   const docs = guidePages(join(cwd, guides)).map(name => join(guides, name))
   // Schedule the long suites first once the source mutation and compiler comparisons are complete.
-  await runChecks([
+  const checks = [
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
     ['dusk', './dx', 'test', '--workspace', '.', 'app/dusk/harbor.dx'],
     ['chart', './dx', 'test', '--workspace', '.', 'app/chart/sample.dx', 'app/chart/plot.dx', 'app/chart/view.dx'],
@@ -219,8 +220,21 @@ async function verify() {
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],
     ['frontend', 'node', 'tests/frontend.mjs', next],
-  ], jobs, {cwd, env, work})
-  if (includeNative) checkNative(compiler, adapter)
+  ]
+  // Overlap Wasm only when it has at least as many slots as the portable suites.
+  const overlap = includeNative ? concurrentWasmJobs(jobs, checks.length) : 0
+  const portable = {...env}
+  const wasm = ['tests/run-wasm.sh', '--compiler', compiler, '--jobs', String(overlap || jobs)]
+  if (overlap) {
+    enableNative()
+    checks.push(['wasm', '/usr/bin/env', `PATH=${env.PATH}`, `WASMTIME_C_API=${env.WASMTIME_C_API}`, ...wasm])
+  }
+  await runChecks(checks, jobs, {cwd, env: portable, work})
+  if (includeNative && !overlap) {
+    enableNative()
+    run(...wasm)
+  }
+  if (native) checkCommands(compiler, adapter)
   if (keepAdapter) {
     writeFileSync(keepAdapter, readFileSync(adapter), {flag: 'wx'})
     console.log('Saved verified adapter to ' + keepAdapter)
@@ -230,19 +244,21 @@ async function verify() {
     console.log('Saved verified command to ' + saveCommand)
   }
 
-  function checkNative(compiler, shared) {
-    // Only the native checks can see the system C toolchain.
-    linkTool('wasm-tools')
-    env.PATH += ':/usr/bin:/bin'
+  function enableNative() {
+    // Keep wasm-tools and the system toolchain outside the portable suites' PATH.
+    const tools = join(work, 'native')
+    mkdirSync(tools)
+    linkTool('wasm-tools', tools)
+    env.PATH += ':' + tools + ':/usr/bin:/bin'
     env.WASMTIME_C_API = resolve(process.env.WASMTIME_C_API ||
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
-    if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler, '--jobs', String(jobs))
-    if (!nativeWasm) {
-      // Nested homes can reuse an explicit engine cache or the one populated in this checkout.
-      if (process.platform === 'linux') env.XDG_CACHE_HOME ??= join(work, '.cache')
-      run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs),
-        ...(shared ? ['--shared-adapter', shared] : []), ...(mutate ? ['--mutate'] : []), ...groups)
-    }
+  }
+
+  function checkCommands(compiler, shared) {
+    // Nested homes can reuse an explicit engine cache or the one populated in this checkout.
+    if (process.platform === 'linux') env.XDG_CACHE_HOME ??= join(work, '.cache')
+    run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs),
+      ...(shared ? ['--shared-adapter', shared] : []), ...(mutate ? ['--mutate'] : []), ...groups)
   }
 }
 
