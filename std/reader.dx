@@ -109,7 +109,7 @@
     (let c (text/code-unit-at s at)
       (match c
         ((:range 97 122) (atom-limit s (+ at 1) check))
-        ((:or 40 41 91 93 123 125 34 59) at)
+        ((:or 32 40 41 91 93 123 125 34 59) at)
         ((:range 55296 57343) :when check
           (if (and (< c 56320) (< (+ at 1) (text/code-unit-length s))
             (i32/less-unsigned (- (text/code-unit-at s (+ at 1)) 56320) 1024))
@@ -324,7 +324,7 @@
                 (item (new Form start (+ at 1) group))]
                 (do
                   (push items item)
-                  (finish mode items parent out item)
+                  (match mode ((Roots) ()) (_ (finish mode items parent out item)))
                   (scan s (+ at 1) items parent out mode))))
             (_ (raise (variant Error UnexpectedClose at c)))))
         (_
@@ -334,7 +334,8 @@
                 ((Ok [value end]) (new Form at end (variant Value Text value)))
                 ((Err offset) (raise (string-error s at offset))))
               (let/* [
-                (end (atom-limit s at true))
+                ; A unit below the surrogate range already passed the delimiter and separator checks.
+                (end (atom-limit s (if (< c 55296) (+ at 1) at) true))
                 (_ (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end))) ()))
                 (keyword (= c 58))
                 (start (if keyword (+ at 1) at))
@@ -346,7 +347,7 @@
                 ((Keyword name) :when (field-label items frame)
                   (if (symbol-name name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
                 (_ (push items item)))
-              (finish mode items frame out item)
+              (match mode ((Roots) ()) (_ (finish mode items frame out item)))
               (scan s (get item end) items frame out mode))))))))
 
 (fn/private parse [(source text/T) (mode Mode)] (result/T Document Error)

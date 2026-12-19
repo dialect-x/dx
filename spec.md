@@ -320,10 +320,14 @@ The [dX compiler](compiler/lookup.dx) can refresh a loose module after an edit w
 The [launcher](dx) checks the module header and the validated binary against the digests returned for this compilation.
 [Integration tests](tests/local-compiler.mjs) edit an import during a build and compare the resulting record with a fresh compilation.
 
+The [source loader](compiler/source.dx) skips the occurrence index for dependencies in one-shot builds.
+The [reader](std/reader.dx) scans past an already checked initial character while retaining full validation for UTF-16 surrogate pairs.
+[Source tests](compiler/source.test.dx) check entry positions and promotion of a cached dependency to the entry file.
+
 ## Next small milestone
 
-Reduce source loading work for one-shot builds without losing locations for diagnostics or editor requests.
-Keep the full entry document and check that cached imports remain usable as entries.
+Keep flow analysis from treating an argument as an unchanged result when a helper can propagate an early error or absence.
+Distinguish a nested lambda’s return from the enclosing function’s result.
 
 ## Bootstrap details
 

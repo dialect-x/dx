@@ -107,6 +107,14 @@
     (variant _ Ok (new Registered (unit (get file entry)) doc (array/map (get file namespaces) unit)
       (match resolver ((Some _) false) (_ true))))))
 
+; The first registration is the entry and needs every written occurrence.
+; A cached dependency can become the entry on a later load.
+(fn/private parse [(state State) (text text/T)] (result/T reader/Document reader/Error)
+  (match (get state revision)
+    ((None) :when (> (vector/length (get state units)) 0)
+      (variant _ Ok (new reader/Document (try/result (reader/read-roots text)) (array/literal reader/Form))))
+    (_ (reader/read text))))
+
 (fn/private document [(state State) (input Source) (owner text/T)] (result/T Registered Error)
   (let/* [
     (resolver (get state resolver))
@@ -123,7 +131,7 @@
         (match (get state revision)
           ((Some {cache cache}) (set cache reads (+ 1 (get cache reads))))
           (_ ()))
-        (collect resolver owner input (try/result (reader/read (get input text))
+        (collect resolver owner input (try/result (parse state (get input text))
           :map-error (lambda [e] (variant Error Read input e)))))))))
 
 (fn/private add [(state State) (item Unit)] unit/T

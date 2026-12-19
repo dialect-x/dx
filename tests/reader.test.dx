@@ -245,10 +245,13 @@
 (test "malformed atoms fail at the unpaired unit while boundary scans keep their raw offsets"
   (iter/all (iter/range 55296 57344) (lambda [unit]
     (let/* [
+      (leading (foreign-unit "x " unit "next"))
       (token (foreign-unit "🙂" unit "x"))
       (keyword (foreign-unit ":" unit ""))
       (digits (foreign-unit "+1" unit ""))]
       (and
+        (= (reader/atom-end leading 0) 1)
+        (match (reader/read-roots leading) ((Err (UnpairedSurrogate 2)) true) (_ false))
         (= (reader/atom-end token 0) 4)
         (! (reader/is-symbol token))
         (! (reader/is-symbol keyword))

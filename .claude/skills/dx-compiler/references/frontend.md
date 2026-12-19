@@ -3,6 +3,9 @@
 ## Reader and namespaces
 
 The reader in [std/reader.dx](../../../../std/reader.dx) preserves the written forms and their source spans.
+Keep the full written occurrence list for the entry file and every document that can become an entry on a later load.
+For one-shot imports use `reader/read-roots` and check that malformed dependencies still report the first error at its original offset.
+[Source tests](../../../../compiler/source.test.dx) promote a cached dependency without parsing it again.
 For token rules, bindings, conditionals, source diagnostics and package names, read [dX syntax, expressions and source modules](../../dx/references/language.md).
 
 Use [namespaces](../../dx/references/language.md#namespaces) for source scopes and libraries for dependency units.

@@ -17,7 +17,18 @@
         ("std/text.dx" (variant _ Ok "(fn value [] i32/T 42)"))
         (_ (raise file)))))]
     (match (source/single entry :read load)
-      ((Ok {entry "" units (:array {source {path "<stdin>"}} {source {path "dep.dx"}} {source {path "std/text.dx"}})}) true)
+      ((Ok {entry "" document {written (:array {value (Symbol "import")} {value (Symbol "dep")} :rest)}
+        units (:array {source {path "<stdin>"}} {source {path "dep.dx"}} {source {path "std/text.dx"}})}) true)
+      (_ false))))
+
+(test "a dependency reports its first malformed delimiter after a complete root"
+  (let load (lambda [(file text/T)] (result/T text/T text/T)
+    (match file
+      ("main.dx" (variant _ Ok "(import dep)"))
+      ("dep.dx" (variant _ Ok "(fn value [] i32/T 1) ] ("))
+      (_ (raise file))))
+    (match (source/load "main.dx" load)
+      ((Err (Read {path "dep.dx"} (UnexpectedClose 22 93))) true)
       (_ false))))
 
 (test "an entry overlay keeps the module owner and reads only its dependencies"
@@ -174,6 +185,10 @@
     (and
       (match (get doc units) ((:array {body {owner ""}} _) true) (_ false))
       (ref/same (array/get (get app units) 1) (array/get (get dep units) 0))
+      (= (source/parse-count cache) 0)
+      (match (get (get dep document) written)
+        ((:array _ {start 4 end 7 value (Symbol "get")} :rest) true)
+        (_ false))
       (match (symbol/collect dep (variant _ Some index))
         ((Err (ReservedName {path "dep.dx"} 4 "get" _)) true)
         (_ false)))))
