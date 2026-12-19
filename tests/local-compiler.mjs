@@ -594,15 +594,21 @@ exec "$ENGINE" "$@"`)
     const piped = (source = input) => spawnSync(dx, ['check', '-'], {cwd: app, env, input: source, encoding: 'utf8'})
     checkListing()
     check(0, /^$/)
-    const queries = [
-      ['type', '1', '5'], ['definition', '2', '25'], ['references', '1', '10'],
-      ['rename', '1', '10', 'item'], ['effects', 'main'], ['calls'], ['bindings'],
-    ]
     const sample = 'inspection.dx'
-    writeFileSync(join(app, sample), `(fn id [(x i32/T)] i32/T x)
-(fn main [] unit/T (do (id 1) ()))`, {flag: 'wx'})
-    const lookup = ([mode, ...args], ...flags) =>
-      spawnSync(dx, [mode, ...flags, sample, ...args], {cwd: app, env, encoding: 'utf8'})
+    const source = `(fn id [(x i32/T)] i32/T x)
+(fn main [] unit/T (do (id 1) ()))`
+    writeFileSync(join(app, sample), source, {flag: 'wx'})
+    const queries = ['-', sample].flatMap(file => [
+      ['type', file, '1', '5'], ['definition', file, '2', '25'], ['references', file, '1', '10'],
+      ['rename', file, '1', '10', 'item'], ['effects', file, 'main'], ['calls', file], ['bindings', file],
+      ['calls', '--bindings', file], ['type', '--with-definition', file, '--offsets', '4', '25'],
+      ['type', '--sexp', '--with-definition', file, '--select', '(atom id)'],
+      ['type', '--with-definition', '--sexp', file, '--select', '(atom id)'],
+    ])
+    const scratch = mkdtempSync(join(work, 'inspection '))
+    const inspect = (input, ...args) => spawnSync(dx, args,
+      {cwd: app, env: {...env, TMPDIR: scratch}, input, encoding: 'utf8'})
+    const lookup = ([mode, ...args], ...flags) => inspect(source, mode, ...flags, ...args)
     const compare = (query, expected) => {
       const actual = lookup(query)
       assert.equal(actual.status, expected.status, actual.stderr)
@@ -611,7 +617,7 @@ exec "$ENGINE" "$@"`)
     }
     const expected = queries.map(query => lookup(query, '--compiler', local, '--workspace', '.'))
     for (const reply of expected) assert.equal(reply.status, 0, reply.stderr)
-    // An ordinary inspection makes the rebuilt command available to later inspections and piped checks.
+    // The first piped query saves the rebuilt command without consuming its input.
     compare(queries[0], expected[0])
     writeFileSync(launches, '')
     queries.forEach((query, i) => compare(query, expected[i]))
@@ -625,10 +631,21 @@ exec "$ENGINE" "$@"`)
     assert.equal(diagnostic.status, 1)
     assert.match(diagnostic.stderr, /^<stdin>:.*expects unit\/T, got bool\/T/)
     assert.equal(warm.status, 0, warm.stderr)
+    const localQuery = (...flags) => inspect('(import inspection)\n(fn inspect [] i32/T (inspection/id 2))',
+      'type', ...flags, '-', '--select', '(atom inspection/id)')
+    const isolated = localQuery()
+    assert.equal(isolated.status, 1)
+    assert.match(isolated.stderr, /^<stdin>:1:1: inspection\.dx: not found/)
     assert.equal(readFileSync(launches, 'utf8'), '')
-    for (const query of [['type', '1', '1'], ['type', '--offset', '-0']]) {
-      compare(query, lookup(query, '--compiler', local, '--workspace', '.'))
+    const granted = localQuery('--workspace', '.')
+    assert.equal(granted.status, 0, granted.stderr)
+    assert.equal(JSON.parse(granted.stdout)[0].type, '(-> i32/T i32/T)')
+    for (const file of [sample, '-']) {
+      for (const query of [['type', file, '1', '1'], ['type', file, '--offset', '-0']]) {
+        compare(query, lookup(query, '--compiler', local, '--workspace', '.'))
+      }
     }
+    assert.deepEqual(readdirSync(scratch), [])
     // A broken tool hands the original stream to the live reader.
     const listing = join(root, 'tools/select.dx')
     const original = readFileSync(listing)

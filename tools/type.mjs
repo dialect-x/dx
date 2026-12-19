@@ -70,11 +70,14 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
 }
 function invalid() {
   console.error(sexp ? sexpUsage : combined ? combinedUsage : usage)
-  process.exit(2)
+  process.exitCode = 2
 }
 
 if (workspace === '' || !file ||
-    (mode === 'type' && ['--with-definition', '--sexp'].includes(value))) invalid()
+    (mode === 'type' && ['--with-definition', '--sexp'].includes(value))) {
+  invalid()
+  process.exit()
+}
 
 const names = args.slice(1)
 if (combined) names.unshift('--with-definition')
@@ -90,7 +93,8 @@ function query(layout) {
   if (result.error) throw result.error
   if (result.status === 0) return
   const message = result.stderr.toString().trimEnd()
-  if (result.status === 2 && !message) invalid()
+  // Return through withSourceLayout so the empty stdin directory is removed.
+  if (result.status === 2 && !message) return invalid()
   const diagnostic = result.status === 3 ? message : sourceDiagnostic(message, layout)
   // Wasmtime can reject a preopen before the compiler starts.
   if (diagnostic.startsWith('Error: ')) throw new Error(diagnostic)
@@ -105,6 +109,8 @@ try {
   // Usage errors take precedence over a missing or inaccessible workspace.
   if (standalone && status === '0' &&
       spawnSync('wasmtime', compilerArgs(standalone, null, 'inspect', names), {stdio: 'ignore'}).status === 2) invalid()
-  console.error(error.message)
-  process.exitCode = 1
+  else {
+    console.error(error.message)
+    process.exitCode = 1
+  }
 }

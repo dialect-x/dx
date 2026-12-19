@@ -39,7 +39,9 @@ The [binary writer](compiler/binary.dx) combines a local store and its immediate
 A [source marker](compiler/binary.test.dx) or [branch hint](tests/branch-hint.mjs) between them keeps the read separate.
 
 Single source inspections now use the [dX request validator](compiler/session-request.dx) and [command renderer](compiler/lookup.dx).
-For a loose file the [launcher](dx) can return a successful query without starting Node when the compiler is explicit, packaged or verified in a Linux checkout.
+For a loose file or piped input the [launcher](dx) can return a successful query without starting Node when the compiler is explicit, packaged or verified in a Linux checkout.
+This includes `type --sexp --with-definition` and `calls --bindings`.
+Piped queries share the empty workspace used by `check -` unless the caller supplies `--workspace`.
 Queries on compiler files can use the bootstrap heap when Linux has enough available memory and the visible control groups impose no limit.
 The [launcher tests](tests/local-compiler.mjs) compare this path with explicit workspace selection.
 
