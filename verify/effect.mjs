@@ -4228,6 +4228,34 @@ function* orderedThrows(bind) {
 function* bindingThrows() { yield* orderedThrows(true) }
 function* sequenceThrows() { yield* orderedThrows(false) }
 
+// A tagged handler can see several deliveries, but only from its own local declaration.
+function* taggedThrows() {
+  for (const equal of [false, true]) for (const capture of [false, true]) {
+    const other = equal ? 'Job (FnRef i32/T)' : '(FnRef i32/T)'
+    const first = name => `(throw left (new Job (ref/func ${name})) (ref/func read))`
+    const second = name => `(throw right ${equal ? '(new Job (ref/func read)) ' : ''}(ref/func ${name}))`
+    for (const saved of [false, true]) for (const reverse of [false, true]) {
+      const arm = (tag, names) => `(${capture ? 'catch/ref' : 'catch'} ${tag} [${names}${capture ? ' e' : ''}] ${saved ? 'act' : '(act)'})`
+      const handlers = [arm('left', '{work act} _'), arm('right', equal ? '_ act' : 'act')]
+      if (reverse) handlers.reverse()
+      for (const a of targets) for (const b of targets) for (const c of targets) {
+        const body = `(match mode (0 ${first(a)}) (1 ${second(b)}) (_ ${first(c)}))`
+        const caught = `(try ${body} ${handlers.join(' ')})`
+        const text = `(import/fn read "env" "read" [] i32/T)
+(struct Job [(work (FnRef i32/T))])
+(tag left [Job (FnRef i32/T)])
+(tag right [${other}])
+(fn/private local [] i32/T 3)
+(fn root [(mode i32/T)] i32/T :effects [] ${saved ? `(let f ${caught} (f))` : caught})`
+        const names = [a, b, c]
+        const expected = names.includes('read')
+        yield {text, expected, path: expected ? ['root', 'read'] : null, input: names.indexOf('read'),
+          runs: names.map((name, input) => ({input, calls: Number(name === 'read'), result: name === 'read' ? 7 : 3}))}
+      }
+    }
+  }
+}
+
 // Either the protected expression or a completing handler can supply an aggregate.
 function* tryAggregates() {
   const run = (input, name) => ({input, calls: Number(name === 'read'), result: name === 'read' ? 7 : 3})
@@ -7235,6 +7263,7 @@ const models = [
     '(list/prepend result rest)'],
   [sequenceThrows, 48, '(delivery-steps steps 0 rest)',
     '(list/prepend (array/get steps (- (array/length steps) 1)) rest)'],
+  [taggedThrows, 128, '(vector/get sent (- count (+ j 1)))', '(vector/get sent 0)'],
   [tryAggregates, 96, '(array/init (+ 1 (array/length handlers)) (lambda [i]', '(array/init 1 (lambda [i]'],
   [tryResults, 140, '(union items (targets bindings scope (get handler body)))', 'items'],
   [nullableCalls, 104, '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))\n      (targets bindings scope value)',
@@ -7747,7 +7776,7 @@ try {
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, caughtCallbacks, caughtRecords, caughtCases, caughtOptionFields, conditionalThrows, interruptedThrows, matchedThrows, throwingSubjects, throwingGuards, bindingThrows, sequenceThrows, tryAggregates, tryResults, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, caughtCallbacks, caughtRecords, caughtCases, caughtOptionFields, conditionalThrows, interruptedThrows, matchedThrows, throwingSubjects, throwingGuards, bindingThrows, sequenceThrows, taggedThrows, tryAggregates, tryResults, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()

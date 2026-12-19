@@ -572,8 +572,10 @@ Run `node verify/effect.mjs --model caughtCallbacks --model caughtRecords --mode
 Use a separate ignored operand for the earlier throw so an unknown result from a computed callback cannot mask a broken guard.
 
 For a protected `if`, check every predicate and completing branch before trusting a visible throw.
-Combine possible arguments at each position before binding the handler pattern.
+Combine possible arguments at each position for each local tag before binding the handler pattern.
+Discard all collected deliveries if another operand or branch could throw an unknown payload.
 Distinct imported tags can alias at runtime, so inspect the effect report for unresolved calls even if the bound already fails on a tag import.
+Run `node verify/effect.mjs --model taggedThrows --mutate` for mixed arities and `tests/run-wasm.sh exceptions` for shared imported tags.
 Run `node verify/effect.mjs --model conditionalThrows --model interruptedThrows --mutate` for both delivered and interrupted payloads.
 For a protected `match`, check its input and every guard before collecting deliveries.
 Bind the pattern variables before resolving a payload from an arm.

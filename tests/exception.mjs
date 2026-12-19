@@ -43,6 +43,37 @@ export function checkExceptions(compile) {
     assert.equal(api.outward(), 31)
   }
 
+  // If both imports refer to the same tag, the first handler can invoke the second payload.
+  const provider = new WebAssembly.Module(compile(`
+(tag event [(FnRef i32/T)])
+(export "event" (tag event))`))
+  const consumer = new WebAssembly.Module(compile(`
+(import/fn read "env" "read" [] i32/T)
+(import/tag first "env" "first" [(FnRef i32/T)])
+(import/tag second "env" "second" [(FnRef i32/T)])
+(tag third [(FnRef i32/T)])
+(fn/private local [] i32/T 3)
+(fn run [(mode i32/T)] i32/T
+  (try (match mode
+    (0 (throw first (ref/func local)))
+    (1 (throw second (ref/func read)))
+    (_ (throw third (ref/func local))))
+    (catch first [act] (act))
+    (catch/ref second [_ e] 5)
+    (catch third [act] (act))))`))
+  const event = () => new WebAssembly.Instance(provider).exports.event
+  const firstEvent = event()
+  for (const other of [event(), firstEvent]) {
+    let calls = 0
+    const env = {first: firstEvent, second: other, read() {
+      calls++
+      return 7
+    }}
+    const {run} = new WebAssembly.Instance(consumer, {env}).exports
+    assert.deepEqual([0, 1, 2].map(run), [3, firstEvent === other ? 7 : 5, 3])
+    assert.equal(calls, Number(firstEvent === other))
+  }
+
   const fallbackModule = compile(`
 (import lib/fallback :as f)
 (import/fn foreign "host" "foreign" [] i32/T)

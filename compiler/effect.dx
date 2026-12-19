@@ -1647,7 +1647,15 @@
         ((New items) (direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work)))))
         (_ false)))))
 
-(struct/private Delivery [(tag body/Tag) (args (array/T body/Expr))])
+(struct/private Delivery [(item symbol/Definition) (args (array/T body/Expr))])
+(type/alias/private Deliveries (map/T (option/T Key) (vector/T Delivery)))
+
+; Each local declaration creates a fresh tag.
+; Imported tags share one group because their names need not identify distinct runtime tags.
+(fn/private delivery-key [(item symbol/Definition)] (option/T Key)
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol "tag")} :rest)) (variant _ Some (symbol/result-key item)))
+    (_ (variant _ None))))
 
 ; A sequence retains its checked suffix even when an earlier step cannot complete.
 (fn/private delivery-steps [(steps (array/T body/Expr)) (i i32/T) (pending (list/T body/Expr))]
@@ -1659,11 +1667,9 @@
       (if (signature/exits (get step type)) work (delivery-steps steps (+ i 1) work)))))
 
 ; A scrutinee, guard or completing branch can throw before any visible delivery.
-; Distinct imported tags may refer to the same runtime tag.
-(fn/private deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent (list/T Delivery))]
-  (list/T Delivery)
+(fn/private deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent Deliveries)] bool/T
   (match pending
-    ((Empty) sent)
+    ((Empty) true)
     ((Link value rest)
       (match (get value op)
         ((If test yes no) :when (direct-payloads (list/prepend test (list/empty)))
@@ -1685,39 +1691,51 @@
               (array/fold entries (list/prepend result rest) (lambda [work entry] (list/prepend (get entry value) work))) sent)))
         ((Do steps)
           (deliveries bindings scope (delivery-steps steps 0 rest) sent))
-        ((Throw tag args) :when (and (direct-payloads (list/of-array args))
-          (match sent
-            ((Link first _) (ref/same (get (get first tag) item) (get tag item)))
-            (_ true)))
-          (deliveries bindings scope rest (list/prepend (new Delivery tag args) sent)))
+        ((Throw tag args) :when (direct-payloads (list/of-array args))
+          (let item (get tag item)
+            (do
+              (map/push sent (delivery-key item) (new Delivery item args))
+              (deliveries bindings scope rest sent))))
         ((Trap) (deliveries bindings scope rest sent))
         (_ :when (direct-payloads (list/prepend value (list/empty))) (deliveries bindings scope rest sent))
-        (_ (list/empty))))))
+        (_ false)))))
 
 ; Merge matching positions before binding a pattern and leave the captured exception alone.
 (fn/private bind-deliveries [(bindings inference/T) (scope Scope) (binders (array/T reader/Form))
-  (first Delivery) (rest (list/T Delivery))] unit/T
-  (iter/for-each (iter/range 0 (array/length (get first args))) (lambda [i]
-    (let source (match rest
-      ((Empty) (known-value bindings scope (array/get (get first args) i)))
-      (_ (branches bindings scope (array/of-list (list/map (list/prepend first rest) (lambda [item]
-        (array/get (get item args) i)))) (ref/null Parent))))
-      (match source
-        ((Some known) (bind-pattern scope (array/get binders i) known))
-        (_ ()))))))
+  (sent (vector/T Delivery))] unit/T
+  (let/* [
+    (first (get (vector/get sent 0) args))
+    (count (vector/length sent))]
+    (iter/for-each (iter/range 0 (array/length first)) (lambda [i]
+      (let source (if (= count 1)
+        (known-value bindings scope (array/get first i))
+        ; The work list visits the last branch first.
+        (branches bindings scope (array/init count (lambda [j]
+          (array/get (get (vector/get sent (- count (+ j 1))) args) i))) (ref/null Parent)))
+        (match source
+          ((Some known) (bind-pattern scope (array/get binders i) known))
+          (_ ())))))))
+
+; Only trust an imported payload if every possible import uses this declaration.
+(fn/private caught-deliveries [(sent Deliveries) (tag (option/T body/Tag))] (option/T (vector/T Delivery))
+  (let/* [
+    (item (get (try/option tag) item))
+    (group (try/option (map/get sent (delivery-key item))))]
+    (if (vector/all group (lambda [entry] (ref/same item (get entry item))))
+      (variant _ Some group)
+      (variant _ None))))
 
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
   (match (get value op)
     ((:or (Throw _ _) (If _ _ _) (Match _ _) (Let _ _) (Do _))
-      (match (deliveries bindings scope (list/prepend value (list/empty)) (list/empty))
-        ((Link first rest)
+      (let sent ((map/create (option/T Key) (vector/T Delivery)))
+        (if (deliveries bindings scope (list/prepend value (list/empty)) sent)
           (array/for-each handlers (lambda [arm]
-            (match (get arm tag)
-              ((Some caught) :when (ref/same (get caught item) (get (get first tag) item))
-                (bind-deliveries bindings scope (get arm binders) first rest))
-              (_ ())))))
-        (_ ())))
+            (match (caught-deliveries sent (get arm tag))
+              ((Some items) (bind-deliveries bindings scope (get arm binders) items))
+              (_ ()))))
+          ())))
     (_ ())))
 
 ; A result can depend on local aliases before the ordinary walk reaches their bindings.

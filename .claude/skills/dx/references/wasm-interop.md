@@ -1799,7 +1799,9 @@ Use a typed callback in an exception payload with `(tag retry [(FnRef i32/T i32/
 After `(throw retry (ref/func step))`, a matching arm such as `(catch retry [resume] (resume 41))` can invoke the callback directly.
 The effect checker follows the reference through `catch` and `catch/ref` when the protected expression is a direct throw and the operands are simple values such as literals, local variables and function references.
 The checker also follows immutable fields and enum payloads constructed from these values, including optional fields.
-If an `if` or `match` chooses between throws of the same tag, the checker combines possible callbacks at each payload position.
+When an `if` or `match` chooses between throws, the checker combines possible callbacks at each position for each local tag separately.
+A local tag stays distinct even when another module declares the same name.
+Two imported tags can share one runtime tag, so the checker trusts an imported callback only when all possible imported throws use the handler’s declaration.
 A matching arm can pass a callback bound by its pattern.
 A branch that completes with a simple value can also supply the result of the `try`.
 A call in a predicate, match input, guard, completing branch or operand can throw first and supply different callbacks to the handler.

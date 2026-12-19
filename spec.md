@@ -381,10 +381,13 @@ The [editing benchmark](bench/check-session.mjs) includes the Wasm recovery help
 The [JSON Lines examples](.claude/skills/dx/references/standard-library.md#typed-json-decoding) report syntax errors in Unicode scalar columns.
 [Chunk tests](tests/json-lines.test.dx) check split text, UTF-8, CRLF and early termination after errors.
 
+The [effect checker](compiler/effect.dx) tracks callbacks delivered to each local exception tag, including equally named tags from different modules.
+[Execution checks](tests/exception.mjs) exercise two imported tags with distinct and shared identities.
+
 ## Next small milestone
 
-Track callbacks delivered to different local exception tags in one protected expression.
-Keep potentially aliased imported tags conservative and verify the paths against executed handlers.
+Preserve exact record and array references in WasmGC signatures and casts.
+Check canonical identity, widening and type inspection against independent modules.
 
 ## Bootstrap details
 
@@ -5887,7 +5890,8 @@ It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
 This also works through enum payloads and immutable record fields constructed from those values.
-When nested `if` or `match` expressions select throws of the same tag, the checker combines the possible values at each payload position.
+When `if` or `match` selects a throw, the checker combines possible values at each payload position separately for each local tag.
+Distinct imported tags can share one runtime tag, so a handler can rely on an imported payload only when all possible imported throws use its declaration.
 An arm can pass a callback from its pattern to the handler.
 A protected `let` can pass a locally bound callback and the checker includes throws from every initializer and every step of a `do` sequence up to the first definite exit.
 If a predicate, scrutinee, guard, completing branch or operand can itself throw, the handler may receive different callbacks and the target stays unresolved.

@@ -335,6 +335,11 @@ A throw after an unconditional exit must never supply a callback to the handler.
 Calling a helper that can throw in the same position must leave the handler unresolved.
 The mutations visit only the body of a binding or the last step of a sequence.
 
+Run `node verify/effect.mjs --model taggedThrows --mutate` for 128 programs and 384 executions.
+Check two local tags with equal or different payloads in both handler orders.
+An ignored field or slot carries a forbidden callback even in the accepted programs.
+The mutation reuses one delivery for every branch of the same tag and must allow a reachable host call.
+
 Run `node verify/effect.mjs --model tryAggregates --mutate` for 96 programs and 192 executions.
 Select a callback from a record, enum or immutable array supplied by a protected expression or its handler.
 Check saved and immediate results after a normal return, a throw and a rethrow.

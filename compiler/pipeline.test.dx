@@ -697,6 +697,37 @@
     ((Ok _) true)
     (_ false)))
 
+(test "equally named local tags in different modules keep their own callback slots"
+  (let/* [
+    (program (lambda [(a text/T) (b text/T)] (client (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) (tag retry [(FnRef i32/T)]) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (try (if flag (throw retry (ref/func " a ")) (throw dep/retry (ref/func read) (ref/func " b "))) "
+      "    (catch/ref dep/retry [_ act e] (act)) (catch retry [act] (act))))")
+      "(tag retry [(FnRef i32/T) (FnRef i32/T)])")))
+    (reject (lambda [(a text/T) (b text/T)]
+      (match (pipeline/check (apply program a b))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false))))]
+    (and
+      (match (pipeline/check (apply program "local" "local")) ((Ok _) true) (_ false))
+      (apply reject "local" "read")
+      (apply reject "read" "local"))))
+
+(test "a fresh local tag cannot alias an imported tag"
+  (let prepared (editor (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+    "(import/tag first \"env\" \"first\" [(FnRef i32/T)]) (tag second [(FnRef i32/T)]) "
+    "(fn run [(flag bool/T)] i32/T "
+    "  (try (if flag (throw first (ref/func read)) (throw second (ref/func local))) "
+    "    (catch/ref first [act e] (act)) (catch second [act] (act))))"))
+    (match (pipeline/effects prepared (get (get prepared graph) entry) (array/literal _ "run"))
+      ((Ok report) (text/= report (text/format "(effects\n"
+        "  (import/fn \"env\" \"read\" (path \"run\" \"read\"))\n"
+        "  (import/tag \"env\" \"first\" (path \"run\" \"first\")))")))
+      (_ false))))
+
 (test "another imported tag may share the handler at runtime"
   (let prepared (editor (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
