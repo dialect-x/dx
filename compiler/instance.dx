@@ -121,7 +121,8 @@
 (fn independent [(item body/Function)] bool/T
   (match item
     ({signature {variables (:array) generic-targets targets} body (Some expr)}
-      (or (= targets 0) (list/all (demand/references expr) (lambda [edge]
+      ; A saturated mask can also come from many standard references or preliminary inference.
+      (or (!= targets -1) (list/all (demand/references expr) (lambda [edge]
         (match (get edge op)
           ((:or (Function target _) (Native target _)) (text/starts-with (get target owner) "std/"))
           (_ false))))))

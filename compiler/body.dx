@@ -1447,8 +1447,10 @@
     (caller (get scope caller))]
     (do
       ; A native reference also starts as a checked function reference.
+      ; Mark every local specialization and keep the target mask for standard imports.
       (if (> (array/length instances) 0)
-        (set caller generic-targets (i32/| (get caller generic-targets) (function/target-bit target))) ())
+        (set caller generic-targets (if (text/starts-with (get target owner) "std/")
+          (i32/| (get caller generic-targets) (function/target-bit target)) -1)) ())
       (new Expr token type (variant Op Function target instances)))))
 
 ; Collects the parameter types followed by the result for a function reference.

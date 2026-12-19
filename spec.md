@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Retain independent dependencies when replacing a function declaration in an editor session.
-Recheck changed signatures and their importers before relying on a new header.
+Avoid unrelated specialization checks when a standard helper shares a declaration offset with a local generic function.
+Keep local and method calls conservative and check collisions against complete specialization graphs.
 
 ## Bootstrap details
+
+The [resident checker](compiler/revision.dx) can retain independent dependencies when one free function replaces another in the same declaration slot.
+The [editor](compiler/pipeline.dx) checks all affected callers and can verify later body edits against the new headers.
 
 The [test compiler](compiler/suite.dx) can emit only the selected test roots while checking every test body.
 The [runner](tools/test-compiler.mjs) retries a partial selection that needs an unavailable import and keeps its cache entry separate from the complete suite.
@@ -1736,13 +1739,14 @@ A failed load leaves the last complete graph available for recovery.
 Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
 When the plain source loader retains the entry document and every resolved unit, the [editor](compiler/pipeline.dx) can reuse that entire baseline.
 This avoids rechecking a program after an edit outside its import graph.
-Edits to function bodies across several files can reuse checked functions outside the changed files and their reverse imports.
+Replacements of free functions across several files can reuse checked functions outside the changed files and their reverse imports.
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.
 The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
-A change to a header or a body with an inferred result prevents checked body reuse.
+A changed header or an edit to a function with an inferred result requires ordinary checking of the affected units.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
-A changed signature requires a fresh check.
+After a successful recording the editor can retain one summary of changed headers, eligible declaration identities and entry specialization.
+This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.
 Plain module builds from related adapter snapshots use the same revision planner with a separate baseline.
 The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.
 The [snapshot benchmark](bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.
@@ -2837,12 +2841,12 @@ Combinators retain the field and index path.
 The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-Editor requests can reuse independent checked bodies when edits affect the bodies of `fn` or `fn/private` declarations or the comments and separators between declarations.
+Editor requests can reuse independent checked bodies when an `fn` or `fn/private` replaces another in the same slot or a comment or separator changes between declarations.
 The loader shares the original top-level forms across namespaces from each file.
 The planner compares them in written order, including every import and module directive.
-For an edited body, the complete header must stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.
+An isolated check requires the complete header to stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.
 The result may be a simple name, a type application or a callback type.
-Editing the body of a function with a written inference hole at any depth in the result requires a full check.
+An edit to a function with an inference hole at any depth in its result requires ordinary checking of its file and every importer.
 The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespaces, including cycles.
 It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
 Otherwise, effect analysis can reuse standard helper bodies checked in the independent baseline.

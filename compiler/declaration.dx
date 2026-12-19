@@ -49,7 +49,7 @@
 ; Groups the declaration with its bounds, parameters and result.
 ; The contracts flag records whether checking the body produced any callback obligations.
 ; The helpers flag enables local invocation analysis even in a body without contracts.
-; The generic-targets field summarizes direct generic references and possible method dispatches.
+; The generic-targets field masks standard references and sets all bits for local specializations and method dispatch.
 (struct Function [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
   (mut contracts bool/T) (mut helpers bool/T) (mut generic-targets i32/T) (priority (array/T i32/T)) (native (option/T signature/Type))])

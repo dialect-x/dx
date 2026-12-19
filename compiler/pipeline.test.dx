@@ -222,7 +222,7 @@
       (load files true 2)
       (load files true 0))))
 
-(test "snapshot checks share independent bodies across edits and abandon them on a signature change"
+(test "snapshot checks share independent bodies across body and signature edits"
   (let/* [
     (files (adapter/files))
     (library (adapter/files))
@@ -246,7 +246,8 @@
       (match query ((Ok "dep.dx:1:5") true) (_ false))
       (! (ref/same (array/get first 0) (array/get second 0)))
       (ref/same (array/get first 1) (array/get second 1))
-      (! (ref/same (array/get first 1) (array/get changed 1))))))
+      (! (ref/same (array/get first 0) (array/get changed 0)))
+      (ref/same (array/get first 1) (array/get changed 1)))))
 
 (test "an unchanged type declaration depends on the definitions in its imports"
   (let/* [

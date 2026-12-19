@@ -530,13 +530,12 @@
   (let pass (try/result (whole prepared)) (variant _ Ok (get pass functions))))
 
 ; Match the written forms by identity because offsets can move or coincide across namespaces.
-(fn/private valid-edit [(index symbol/T) (prior (array/T body/Function)) (edit revision/Edit)] bool/T
+(type/alias/private Eligible (-> reader/Form (option/T symbol/Definition)))
+
+(fn/private valid-edit [(index symbol/T) (prior Eligible) (edit revision/Edit)] bool/T
   (let/* [
-    (old (match (array/find prior (lambda [item]
-      (ref/same (get (get (get item signature) definition) form) (get edit before))))
-      ((Some item) :when (instance/independent item) item)
-      (_ (return false))))
-    ([owner name] (symbol/result-key (get (get old signature) definition)))
+    (old (match (apply prior (get edit before)) ((Some item) item) (_ (return false))))
+    ([owner name] (symbol/result-key old))
     (target (match (symbol/lookup index owner (variant _ Function) name)
       ((Ok item) :when (ref/same (get item form) (get edit after)) item)
       (_ (return false))))]
@@ -558,16 +557,16 @@
       (allowed (and safe (! (array/any (get prior tests) effect/requires-proof))))]
       (do (set prior isolated-edits (variant _ Some allowed)) allowed)))))
 
-; Written headers and resolution are unchanged after a revision plan.
+; An isolated check requires unchanged written headers and resolution.
 ; Exclude every proof that could observe another body and validate exports even after a position-only baseline.
-(fn/private valid-changes [(input source/Program) (symbols symbol/T) (prior position/Checked)
+(fn/private valid-changes [(input source/Program) (symbols symbol/T) (prior Eligible)
   (edits (array/T revision/Edit))] bool/T
-  (and (permits-isolation prior)
+  (and
     ; A position-only baseline can have invalid exports.
     ; Check them in their own silent pass before trying an edited body.
     (result/is-ok (explicit-exports input (symbol/for-pass symbols) false))
     (let index (symbol/for-pass symbols)
-      (array/all edits (lambda [edit] (valid-edit index (get prior functions) edit))))))
+      (array/all edits (lambda [edit] (valid-edit index prior edit))))))
 
 ; Checks an editor snapshot without returning bodies or retaining speculative state.
 ; Errors and builds use their ordinary pass while a later inspection can record the entry separately.
@@ -578,11 +577,50 @@
       (variant _ Ok ()))
     (_ (result/map (whole prepared) (lambda [_] ())))))
 
+; A header summary retains syntax and declaration identities without checked bodies or symbol indexes.
+(struct/private Header [(input source/Program) (eligible (array/T symbol/Definition)) (entry bool/T)])
+(struct/private HeaderCache [(mut current (option/T Header))])
+
+(fn/private remember [(cache HeaderCache) (input source/Program) (pass position/Checked)] unit/T
+  (if (permits-isolation pass)
+    (let eligible (array/filter-map (get pass functions) (lambda [item] (option/T symbol/Definition)
+      (if (instance/independent item) (variant _ Some (get (get item signature) definition)) (variant _ None))))
+      (set cache current (variant _ Some (new Header input eligible (position/independent pass)))))
+    ()))
+
+(fn/private eligible [(prior position/Checked) (form reader/Form)] (option/T symbol/Definition)
+  (match (array/find (get prior functions) (lambda [item]
+    (ref/same (get (get (get item signature) definition) form) form)))
+    ((Some item) :when (instance/independent item) (variant _ Some (get (get item signature) definition)))
+    (_ (variant _ None))))
+
+; Only matching headers can support another isolated check.
+; The original independent baseline still supplies every reused body.
+(fn/private follow-up [(cache HeaderCache) (input source/Program) (index symbol/T)] (option/T position/Revision)
+  (let/* [
+    (saved (try/option (get cache current)))
+    (plan (try/option (revision/plan (get saved input) input)))
+    (changes (try/option (get plan edits)))
+    (check (lambda [] (valid-changes input index (lambda [form]
+      (array/find (get saved eligible) (lambda [item] (ref/same (get item form) form)))) changes)))]
+    (variant _ Some (variant _ Verify check (variant _ Some (get saved entry))))))
+
+(fn/private editor-revision [(cache HeaderCache) (input source/Program) (index symbol/T) (prior position/Checked)
+  (edits (option/T (array/T revision/Edit)))] position/Revision
+  (match edits
+    ((Some changes)
+      (variant _ Verify (lambda []
+        (and (permits-isolation prior)
+          (valid-changes input index (lambda [form] (eligible prior form)) changes))) (variant _ None)))
+    ((None) (match (follow-up cache input index)
+      ((Some plan) plan)
+      (_ (variant _ Remember (lambda [pass] (remember cache input pass))))))))
+
 ; Keeps one independently prepared snapshot as the baseline for a session.
-(struct/opaque History [(mut baseline (option/T Prepared))])
+(struct/opaque History [(mut baseline (option/T Prepared)) (mut headers HeaderCache)])
 
 ; Starts an editor session without any reusable bodies.
-(fn history [] History (new History (variant _ None)))
+(fn history [] History (new History (variant _ None) (new HeaderCache (variant _ None))))
 
 (fn/private incremental [(history History) (expanded source/Program) (plain bool/T)] (option/T Prepared)
   (let/* [
@@ -598,12 +636,13 @@
     (input (get plan input))
     (index (try/option (option/of-result (symbol/collect input trait/resolve-item (variant _ Some previous)))))
     ; Only a check or a query that can use an entry recording needs this proof.
-    (proof (match (get (get old graph) resolver)
-      ((None) :when plain (option/map pass (lambda [prior]
-        (lambda [] (valid-changes input index prior (get plan edits))))))
-      (_ (variant _ None))))]
+    (positions (match pass
+      ((Some prior) :when (and plain (match (get (get old graph) resolver) ((None) true) (_ false)))
+        (position/cache input index pass
+          :revision (editor-revision (get history headers) input index prior (get plan edits))))
+      (_ (position/cache input index pass))))]
     (variant _ Some (new Prepared input index (variant _ None)
-      (variant _ Some (position/cache input index pass proof)) (variant _ None)
+      (variant _ Some positions) (variant _ None)
       relative (new Emission input index built)))))
 
 ; Prepares a coherent graph and symbol index before the first editor request of any kind.
@@ -617,7 +656,10 @@
         ; Share immutable scopes separately from checked bodies and resolution caches.
         (let prepared (try/result (resolve expanded label name true
           (option/map (get history baseline) (lambda [old] (get old index)))))
-          (do (set history baseline (variant _ Some prepared)) (variant _ Ok prepared)))))))
+          (do
+            (set history baseline (variant _ Some prepared))
+            (set history headers (new HeaderCache (variant _ None)))
+            (variant _ Ok prepared)))))))
 
 (fn/private entry-bodies [(prepared Prepared)] (result/T (pair/T (array/T body/Function) (array/T body/Function)) text/T)
   (match (option/and-then (get prepared positions) (lambda [state]
@@ -725,7 +767,7 @@
     (input (try/result (source/load-entry entry read standard (variant _ None)
       (get (get prepared graph) resolver) :reuse (variant _ Some (source/fork-cache documents))
       :overlay (variant _ Some code)) :map-error source/format-error))
-    (history (new History (variant _ Some prepared)))
+    (history (new History (variant _ Some prepared) (new HeaderCache (variant _ None))))
     (after (try/result (prepare-edit history input "function" "")))
     (_ (try/result (check after)))]
     (variant _ Ok code)))

@@ -42,15 +42,15 @@
           (b (array/get targets i))]
           (and (text/= (get a alias) (get b alias)) (text/= (get a target) (get b target)))))))))
 
-; A checked function ends in its body, after any effect or priority clauses.
-; Compare the entire header and closing syntax around the body.
-(fn/private function-body [(form reader/Form)] (option/T reader/Form)
+; A function ends in its body after any effect or priority clauses.
+(struct/private Body [(expression reader/Form) (result reader/Form)])
+
+(fn/private function-body [(form reader/Form)] (option/T Body)
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} _ _ result _ :rest) parts))
-      :when (! (signature/has-hole result))
       (let body (array/get parts (- (array/length parts) 1))
         (if (and (< (get form start) (get body start)) (< (get body end) (get form end)))
-          (variant _ Some body) (variant _ None))))
+          (variant _ Some (new Body body result)) (variant _ None))))
     (_ (variant _ None))))
 
 (fn/private common-prefix [(a text/T) (i i32/T) (b text/T) (j i32/T) (size i32/T) (width i32/T)] bool/T
@@ -64,34 +64,42 @@
 ; Pairs the written declarations surrounding one edit to a function body.
 (struct Edit [(before reader/Form) (after reader/Form)])
 
-; Retains both the graph for ordinary checking and the declarations whose bodies need validation.
-(struct Plan [(input source/Program) (edits (array/T Edit))])
+; Retains independent units and supplies edits only when their written headers still match.
+; A missing edit list requires ordinary checking of the changed units and all importers.
+(struct Plan [(input source/Program) (edits (option/T (array/T Edit)))])
+
+(struct/private Changes [(pairs (vector/T Edit)) (mut ordinary bool/T)])
 
 ; Compare written forms because generated packers can refer to sites outside their own declarations.
 ; The reader retains imports and module directives while excluding comments and separators between forms.
 ; Namespace members have their own gaps and may contain eligible function bodies.
 (fn/private same-form [(a reader/Form) (old text/T) (b reader/Form) (next text/T)
-  (edits (vector/T Edit))] bool/T
+  (changes Changes)] bool/T
   (or (same-span old (get a start) (get a end) next (get b start) (get b end))
     (match (get a value)
       ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) left))
         (match (get b value)
           ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) right))
-            (same-forms left old right next edits))
+            (same-forms left old right next changes))
           (_ false)))
       (_ (let/* [
         (x (match (function-body a) ((Some body) body) (_ (return false))))
         (y (match (function-body b) ((Some body) body) (_ (return false))))]
-        (and
-          (same-span old (get a start) (get x start) next (get b start) (get y start))
-          (same-span old (get x end) (get a end) next (get y end) (get b end))
-          (do (vector/push edits (new Edit a b)) true)))))))
+        ; A replacement keeps its slot even when its callers need new inference.
+        (do
+          (if (and (! (get changes ordinary))
+            (same-span old (get a start) (get (get x expression) start) next (get b start) (get (get y expression) start))
+            (same-span old (get (get x expression) end) (get a end) next (get (get y expression) end) (get b end))
+            (! (signature/has-hole (get x result))) (! (signature/has-hole (get y result))))
+            (vector/push (get changes pairs) (new Edit a b))
+            (set changes ordinary true))
+          true))))))
 
 (fn/private same-forms [(left (array/T reader/Form)) (old text/T) (right (array/T reader/Form)) (next text/T)
-  (edits (vector/T Edit))] bool/T
+  (changes Changes)] bool/T
   (and (= (array/length left) (array/length right))
     (iter/all (iter/range 0 (array/length left)) (lambda [i]
-      (same-form (array/get left i) old (array/get right i) next edits)))))
+      (same-form (array/get left i) old (array/get right i) next changes)))))
 
 ; The loader registers a file and its inline namespaces consecutively on one source.
 (fn/private file-end [(units (array/T source/Unit)) (file source/Source) (i i32/T)] i32/T
@@ -99,7 +107,7 @@
     (file-end units file (+ i 1))))
 
 (fn/private collect-edits [(left (array/T source/Unit)) (right (array/T source/Unit))
-  (i i32/T) (roots (vector/T text/T)) (edits (vector/T Edit))] bool/T
+  (i i32/T) (roots (vector/T text/T)) (changes Changes)] bool/T
   (if (= i (array/length left)) true
     (let/* [
       (a (array/get left i))
@@ -109,10 +117,10 @@
       (end (file-end left old (+ i 1)))
       (_ (if (!= end (file-end right next (+ i 1))) (return false) ()))
       (_ (if (text/= (get old text) (get next text)) ()
-        (if (same-forms (get a roots) (get old text) (get b roots) (get next text) edits)
+        (if (same-forms (get a roots) (get old text) (get b roots) (get next text) changes)
           (vector/push roots (get (get b body) owner))
           (return false))))]
-      (collect-edits left right end roots edits))))
+      (collect-edits left right end roots changes))))
 
 ; Keep all namespaces in a file on one source identity for cursor and call reports.
 ; Follow reverse imports through cycles, including the edited namespace itself.
@@ -144,6 +152,8 @@
             (_ false))))))))
 
 ; Selects the previous units whose complete import closure remains unchanged.
+; One free function can replace another in the same declaration slot.
+; A changed header or inferred result disables isolated checking for the entire revision.
 ; Returns no plan when global implementations can expose an affected namespace outside that closure.
 (fn plan [(before source/Program) (after source/Program)] (option/T Plan)
   (let/* [
@@ -155,8 +165,8 @@
     (_ (if (iter/all (iter/range 0 size) (lambda [i] (same-unit (array/get left i) (array/get right i)))) ()
       (return (variant _ None))))
     (roots ((vector/create text/T)))
-    (edits ((vector/create Edit)))
-    (_ (if (and (collect-edits left right 0 roots edits) (> (vector/length roots) 0)) ()
+    (changes (new Changes (vector/create) false))
+    (_ (if (and (collect-edits left right 0 roots changes) (> (vector/length roots) 0)) ()
       (return (variant _ None))))
     (changed (affected right (array/of-vector roots)))
     (_ (if (or (! (set/contains changed (get after entry))) (= (set/size changed) size)
@@ -166,5 +176,8 @@
       (let unit (array/get right i)
         (if (set/contains changed (get (get unit body) owner))
           (new source/Unit (get unit source) (get unit body) (get unit roots))
-          (array/get left i))))))]
-    (variant _ Some (new Plan (with after {units units}) (array/of-vector edits)))))
+          (array/get left i))))))
+    (edits (if (get changes ordinary)
+      (variant (option/T (array/T Edit)) None)
+      (variant _ Some (array/of-vector (get changes pairs)))))]
+    (variant _ Some (new Plan (with after {units units}) edits))))

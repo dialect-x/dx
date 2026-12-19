@@ -82,17 +82,18 @@ Before reusing an entire editor pass, check the entry document and every resolve
 An unchanged entry can still have a different transitive import.
 Run `./dx test --filter "retained documents" compiler/revision.test.dx` for the shared pass and the failing leaf edit.
 
-For edits to function bodies or gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
+For replacements of free functions or edits to gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
 The source loader registers inline namespaces consecutively with the same source identity and original reader roots.
 Compare the written forms in order, including imports and module directives, before any declaration expansion.
 Reject the entire plan if any changed file fails validation.
 Use `node bench/edit-query.mjs --files COMMAND.wasm BASELINE.wasm` to compare a pair of edits with overlapping importers.
 Ignore gaps only between reader forms at file scope or inside a namespace.
-Within an edited function compare every code unit before and after its body.
+A free function can replace another only in its existing declaration slot.
+Recheck the entire affected set if any replacement changes a code unit before or after the body.
 Run `node bench/edit-query.mjs --site gap COMMAND.wasm BASELINE.wasm` to compare a saved comment edit with fresh sessions.
 Run `node bench/edit-query.mjs --multiple COMMAND.wasm BASELINE.wasm` to check shifted declarations against fresh sessions.
 When changing a compiler function used as an edit fixture, search `bench/` for the old source fragment and verify each matching workload.
-Use `signature/has-hole` to veto a changed body whose result includes a nested inference hole.
+Use `signature/has-hole` to require ordinary checking when the result of an edited function contains an inference hole.
 When editing a public body, compare both a caller with a restrictive host bound and one with inferred effects against fresh checks.
 A fresh check can share declaration scopes for identical units under the same program entry.
 Reuse validated type declarations only after a successful revision plan.
@@ -113,7 +114,10 @@ A plain editor revision can validate the changed functions alone if their writte
 Keep the full pass for effect and callback proofs outside the unchanged standard closure and for generic roots inside it.
 Match both written declaration forms by identity because unrelated files can use the same offsets.
 Discard the isolated pass even after success and run the ordinary checker on any failure.
-Cache only decisions that depend entirely on the independently checked baseline.
+Keep the independent baseline as the only source of reused bodies.
+After recording a replacement with different headers, the [editor](../../../../compiler/pipeline.dx) can retain one summary of syntax, eligible declarations and entry specialization.
+Match those headers again before using the summary and never retain the later pass or its symbol index.
+Measure both the header edit and several later body edits because checking against the old headers forever can slow down every later request.
 Change the same name from plain to generic to effect-bounded and back, checking that each new baseline recomputes both decisions.
 Compare the first type, call and inferred effect reports after a successful edit with a fresh session.
 Request a type or call report before the explicit check as well.
@@ -694,10 +698,13 @@ Keep the checked signature and optional expression together in `body/Function`.
 Both `program` and `instance` consume it so the specialization checker can inspect a function without importing the program checker.
 Check `./dx check compiler/program.dx` as well as `./dx check compiler/lookup.dx` after moving a shared type.
 Keep both branches and unused lambda bodies in `demand/references` even when the emitter can discard them.
-When constructing a generic function or native reference, mark its declaration with `function/target-bit` in the caller’s `generic-targets`.
-Use `body/method-op` for checked methods because later specialization can select any implementation.
-Only skip a non-generic caller when its mask misses every checked generic declaration.
+For a standard generic function or native reference, mark its declaration with `function/target-bit` in the caller’s `generic-targets`.
+Set all bits for local generic references and use `body/method-op` for checked methods because later specialization can select any implementation.
+The specialization graph can skip a non-generic caller when its mask misses every checked generic declaration.
 A collision requires the full walk with declaration identity checks.
+For editor isolation, `instance/independent` can skip that walk unless all bits are set.
+Check saturated masks with `demand/references` because a caller of standard helpers alone can set every bit.
+Exercise same-offset local and standard targets and the saturated case in `compiler/revision.test.dx`.
 Exercise the direct, native and method paths with `./dx test --filter "non-generic caller" compiler/diagnostic.test.dx`.
 Normalize substituted receivers before resolving trait methods so aliases and substitutions retain the same dispatch as emitted calls.
 The types `i32/T`, `bool/T` and `unit/T` use Wasm `i32` storage.
