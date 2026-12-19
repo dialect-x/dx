@@ -577,8 +577,7 @@
   (inspect cache (variant _ None) (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) ""
     (lambda [prepared files]
       (let/* [
-        (bytes (try/result (if plain (pipeline/prepared-module prepared)
-          (pipeline/command (get prepared graph) (symbol/for-pass (get prepared index))))))
+        (bytes (try/result (pipeline/prepared-build prepared plain)))
         (paths (array/map files json/quote))]
         (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
           "\",\"sources\":[" (text/join paths ",") "]}"))))))
@@ -751,7 +750,7 @@
                   (if (text/= value "") "null" (json/quote value)) "}")))))))
       (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
-; Keeps one validated graph per session and emits fresh bytes for every build.
+; Keeps validated replies and checked bodies local to one session.
 (fn/private fresh-session [(input Input) (locate (-> text/T text/T))] SessionCache
   (new SessionCache input (variant _ None) (source/cache) (pipeline/history) (pipeline/evaluation-cache) ""
     (map/create) (map/create) locate))

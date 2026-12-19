@@ -123,7 +123,8 @@ Guards and bindings keep their original order and terminate each group.
 Immutable [record and array globals](.claude/skills/dx/references/wasm-interop.md#module-globals) can hold exact references, including nullable ones.
 Reads and copies retain the declared type and preserve object identity across module boundaries.
 
-A resident module build can reuse functions from a successful inspection on the same graph.
+[Resident builds](tests/build-session.mjs) can reuse checked functions after an inspection or a successful build.
+When an edit leaves a dependency unchanged, the compiler can reuse its checked bodies while rebuilding the output.
 The [effect verifier](verify/README.md#host-access-through-callbacks) keeps related inspections and executable checks together before applying each source bound.
 
 The [in-memory compiler](compiler/adapter.dx) reuses checked functions when rebuilding related module snapshots.
@@ -2596,9 +2597,13 @@ It can reuse a list of generic references and method calls only for the identica
 Every pass rebuilds the specialization graph and revalidates growth, exports and tests.
 Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
-A resident module build can reuse checked functions from the identical prepared graph after an inspection.
-A new symbol index, a different graph or call target predictions from either checking pass require fresh bodies.
-On a cache miss, the compiler emits a new binary and command builds check bodies afresh.
+A resident command or module build can reuse checked functions after an inspection of the same prepared graph and symbol index.
+A successful build of a multi-unit program can also supply one independent baseline for later edits.
+The [revision planner](compiler/revision.dx) identifies unchanged declarations before the compiler reuses a checked body.
+The baseline includes standard functions reached during lowering.
+If checking or lowering records call target predictions, the next build checks those bodies again to reproduce their metadata.
+The compiler limits the extra build baseline to 1,048,576 UTF-16 code units across the loaded source files.
+On a reply cache miss it checks exports and layout and emits a new binary.
 A repeated build of the same kind can reuse a successful reply after rechecking the inputs.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.

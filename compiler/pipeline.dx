@@ -36,11 +36,15 @@
     ((Unknown _) (text/format "unknown " label " " name))
     ((Private _) (text/format "private " label " " name))))
 
+(struct/private Built [(index symbol/T) (functions (array/T body/Function)) (dependencies graph/Dependencies)])
+; Shares a successful build with diagnostic path overrides on the same graph and symbol index.
+(struct/opaque Emission [(input source/Program) (index symbol/T) (mut saved (option/T Built))])
+
 ; Pairs an expanded source graph with its resolved symbols.
 ; The display function maps successful definition answers without changing cached source paths.
 (struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))
   (positions (option/T position/Cache)) (mut validation (option/T (result/T position/Checked text/T)))
-  (locate (-> text/T text/T))])
+  (locate (-> text/T text/T)) (emission Emission)])
 
 (fn/private relative [(answer text/T)] text/T answer)
 
@@ -54,7 +58,7 @@
   (previous (option/T symbol/T) :default (variant _ None))] (result/T Prepared text/T)
   (let index (try/result (symbol/collect input previous) :map-error (lambda [error] (explain label name error)))
     (variant _ Ok (new Prepared input index (variant _ None)
-      (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None) relative))))
+      (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None) relative (new Emission input index (variant _ None))))))
 
 ; Resolves the program after expanding packed traits when present.
 (fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
@@ -192,17 +196,52 @@
   (let items (try/result (graph/check input index) :map-error signature/format-error)
     (module-of input index items component)))
 
-; Builds the current source after an inspection with fresh symbols and emission state.
-(fn prepared-module [(prepared Prepared)] (result/T byte-array/T text/T)
+; Prefer source volume over file count because a single compiler module can dominate the live graph.
+; Count inline namespaces once and stop before subtracting from a negative balance.
+(fn/private fits-build-cache [(units (array/T source/Unit)) (i i32/T) (left i32/T)] bool/T
+  (if (< left 0) false
+    (if (= i (array/length units)) true
+      (let file (get (array/get units i) source)
+        (fits-build-cache units (+ i 1) (if (and (> i 0) (ref/same file (get (array/get units (- i 1)) source)))
+          left (- left (text/code-unit-length (get file text)))))))))
+
+; Builds a command or plain module with a fresh symbol pass, export checks and emission state.
+(fn prepared-build [(prepared Prepared) (plain bool/T)] (result/T byte-array/T text/T)
   (let/* [
     (input (get prepared graph))
-    (index (get prepared index))
-    (previous (match (get prepared positions)
-      ((Some cache) (position/for-emission cache input index))
+    (units (get input units))
+    (index (symbol/for-pass (get prepared index)))
+    (state (get prepared emission))
+    (prior (get state saved))
+    (inspected (match (get prepared positions)
+      ((Some cache) (position/for-emission cache input (get prepared index)))
       (_ (array/literal _))))
-    (symbols (symbol/for-pass index))
-    (items (try/result (graph/check input symbols :previous previous) :map-error signature/format-error))]
-    (module-of input symbols items false)))
+    ; Let a one-shot build release checked bodies as soon as lowering finishes.
+    (_ (if (or (! (ref/same input (get state input))) (! (ref/same (get prepared index) (get state index)))
+      (< (array/length units) 2) (! (fits-build-cache units 0 1048576)))
+      (return (if plain
+        (module-of input index (try/result (graph/check input index :previous inspected) :map-error signature/format-error) false)
+        (command input index))) ()))
+    (entry (if plain (variant (option/T Command) None) (variant _ Some (try/result (command-entry input index)))))
+    (previous (match prior
+      ((Some old) :when (= (array/length inspected) 0) (get old functions))
+      (_ inspected)))
+    ; Keep the baseline read-only during edits so new bodies cannot retain a chain of revisions.
+    (cache (graph/dependency-cache (option/map prior (lambda [old] (get old dependencies)))
+      :baseline-index (option/map prior (lambda [old] (get old index)))))
+    (dependencies (variant (option/T graph/Dependencies) Some cache))
+    (items (try/result (graph/check input index (option/map entry (lambda [item] (get item main)))
+      previous dependencies) :map-error signature/format-error))
+    (bytes (try/result (match entry
+      ((Some target) (command-of input index items target :dependencies dependencies))
+      (_ (module-of input index items false dependencies)))))]
+    (do
+      ; Lazy standard bodies can record predictions during emission.
+      (match prior
+        ((None) :when (! (symbol/has-predictions index))
+          (set state saved (variant _ Some (new Built index (get items functions) cache))))
+        (_ ()))
+      (variant _ Ok bytes))))
 
 ; Retain one independent module check separately from the editor's cursor recording.
 (struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))])
@@ -236,7 +275,8 @@
         (_ ()))
       (variant _ Ok bytes))))
 
-(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (component bool/T)]
+(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (component bool/T)
+  (dependencies (option/T graph/Dependencies) :default (variant _ None))]
   (result/T byte-array/T text/T)
   (let/* [
     (start (get input entry))
@@ -255,7 +295,7 @@
                 (_ (variant _ Ok ())))))))))
       (vector/append exports (get declared functions))
       (result/map-error (emit/module start index items (array/of-vector exports)
-        (if component (variant _ Component) (variant _ Plain)) (get declared externals))
+        (if component (variant _ Component) (variant _ Plain)) (get declared externals) :dependencies dependencies)
         signature/format-error))))
 
 ; Holds a compiled expression and records whether it can display text.
@@ -408,24 +448,37 @@
       (let bytes (try/result (emit/module owner index checked (array/of-vector exports)) :map-error report)
         (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings))))))))
 
-; Emits a WASI command with a wrapper around the entry namespace’s main function.
-; @param hosts Collects the module name of each retained function import.
-(fn command [(input source/Program) (index symbol/T)
-  (mapping (option/T line-map/T) :default (variant _ None))
-  (hosts (option/T (vector/T text/T)) :optional)] (result/T byte-array/T text/T)
+(struct/private Command [(main symbol/Definition) (declared Exports)])
+
+(fn/private command-entry [(input source/Program) (index symbol/T)] (result/T Command text/T)
   (let/* [
     (start (get input entry))
     (main (try/result (export-target index start "main")))
     (_ (match (get (get main form) value)
       ((Group _ (:array {value (Symbol "fn")} :rest)) ())
       (_ (raise "expected a local (fn main [] unit/T ...)"))))
-    (declared (try/result (explicit-exports input index true)))
-    (exports (get declared functions))
-    (items (try/result (graph/check input index (variant _ Some main)) :map-error signature/format-error))]
+    (declared (try/result (explicit-exports input index true)))]
     (do
-      (vector/push exports (new emit/Export "_start" main false))
-      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command hosts) (get declared externals) mapping)
-        signature/format-error))))
+      (vector/push (get declared functions) (new emit/Export "_start" main false))
+      (variant _ Ok (new Command main declared)))))
+
+(fn/private command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry Command)
+  (mapping (option/T line-map/T) :default (variant _ None))
+  (hosts (option/T (vector/T text/T)) :default (variant _ None))
+  (dependencies (option/T graph/Dependencies) :default (variant _ None))] (result/T byte-array/T text/T)
+  (let declared (get entry declared)
+    (result/map-error (emit/module (get input entry) index items (array/of-vector (get declared functions))
+      (variant _ Command hosts) (get declared externals) mapping dependencies) signature/format-error)))
+
+; Emits a WASI command with a wrapper around the entry namespace’s main function.
+; @param hosts Collects the module name of each retained function import.
+(fn command [(input source/Program) (index symbol/T)
+  (mapping (option/T line-map/T) :default (variant _ None))
+  (hosts (option/T (vector/T text/T)) :optional)] (result/T byte-array/T text/T)
+  (let/* [
+    (entry (try/result (command-entry input index)))
+    (items (try/result (graph/check input index (variant _ Some (get entry main))) :map-error signature/format-error))]
+    (command-of input index items entry mapping hosts)))
 
 (fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))
   (dependencies (option/T graph/Dependencies))]
@@ -483,11 +536,15 @@
     (old (try/option (get history baseline)))
     (_ (if (revision/unchanged (get old graph) expanded) (return (variant _ Some old)) ()))
     (cache (try/option (get old positions)))
-    (pass (try/option (position/saved cache)))
+    (pass (position/saved cache))
+    (built (get (get old emission) saved))
+    (previous (match pass
+      ((Some checked) (get checked index))
+      ((None) (get (try/option built) index))))
     (input (try/option (revision/plan (get old graph) expanded)))
-    (index (try/option (option/of-result (symbol/collect input (variant _ Some (get pass index))))))]
+    (index (try/option (option/of-result (symbol/collect input (variant _ Some previous)))))]
     (variant _ Some (new Prepared input index (variant _ None)
-      (variant _ Some (position/cache input index (variant _ Some pass))) (variant _ None) relative))))
+      (variant _ Some (position/cache input index pass)) (variant _ None) relative (new Emission input index built)))))
 
 ; Prepares a coherent graph and symbol index before the first editor request of any kind.
 ; Only independent snapshots replace the baseline so edits cannot retain a chain of past passes.

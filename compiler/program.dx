@@ -101,14 +101,14 @@
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new body/Function sig body))))
 
-; Retains checked standard bodies for effect analysis and optional editor specialization roots.
+; Retains checked standard bodies for effects, emission and optional editor specialization roots.
 (struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)
   (roots (option/T instance/Cache)) (baseline-index (option/T symbol/T))])
 
 (fn/private roots [(cache (option/T Dependencies))] (option/T instance/Cache)
   (match cache ((Some stored) (get stored roots)) (_ (variant _ None))))
 
-; Starts a fresh body cache or reads from an independent editor baseline.
+; Starts a fresh body cache or reads from an independent baseline.
 ; A new body holds its revision's symbol index, so never publish it into the baseline.
 ; Only the editor retains generic references for the next specialization check.
 ; @param baseline-index Identifies validated units after a successful revision plan.
@@ -119,8 +119,10 @@
       ((Some prior) (new Dependencies (get prior items) false reuse baseline-index))
       ((None) (new Dependencies (map/create) true reuse (variant _ None))))))
 
+; Checks a reachable definition or reuses its validated standard body.
+; @param cache Requires unchanged standard sources and imports across revisions.
 ; Callers still prove each bound against the current expression and its callback arguments.
-(fn/private dependency [(cache Dependencies) (index symbol/T) (item symbol/Definition)]
+(fn dependency [(cache Dependencies) (index symbol/T) (item symbol/Definition)]
   (result/T body/Function signature/Error)
   (if (! (text/starts-with (get item owner) "std/")) (check-definition index item)
     (let key (symbol/result-key item)

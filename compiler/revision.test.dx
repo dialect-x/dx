@@ -57,7 +57,7 @@
     (index (get prepared index))
     (functions (lambda [] (position/for-emission cache input index)))
     (cold (functions))
-    (expected (pipeline/prepared-module prepared))
+    (expected (pipeline/prepared-build prepared true))
     (items (match (pipeline/check prepared) ((Ok values) values) (_ (trap))))]
     (and
       (= (array/length cold) 0)
@@ -65,7 +65,7 @@
       (= (array/length (position/for-emission cache input (symbol/for-pass index))) 0)
       (= (array/length (position/for-emission cache (edit "(stable/id 2)") index)) 0)
       (result/is-ok expected)
-      (equal/same expected (pipeline/prepared-module prepared))
+      (equal/same expected (pipeline/prepared-build prepared true))
       (ref/same items (functions)))))
 
 (test "plain module edits refresh import cycles after failures and preserve independent specializations"
@@ -104,6 +104,25 @@
         ((Ok bytes) (match (pipeline/build-module (pipeline/builds) after)
           ((Ok fresh) (equal/same bytes fresh)) (_ false)))
         (_ false)))))
+
+(test "predictions recorded by lazy standard bodies survive repeated module edits"
+  (let/* [
+    (history (pipeline/history))
+    (build (lambda [(value text/T)]
+      (let/* [
+        (input (match (source/load-entry "app.dx" (lambda [path]
+          (match path
+            ("app.dx" (variant _ Ok (text/format "(import std/worker) "
+              "(fn run [(f (FnRef i32/T i32/T))] i32/T (+ (worker/use f) " value "))")))
+            ("std/worker.dx" (variant _ Ok (text/format "(fn/private inc [(n i32/T)] i32/T (+ n 1)) "
+              "(fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))")))
+            (_ (variant _ Err path)))) true (variant _ None) (variant _ None))
+          ((Ok graph) graph)
+          (_ (trap))))
+        (next (match (pipeline/prepare-edit history input "function" "") ((Ok ready) ready) (_ (trap))))
+        (bytes (pipeline/prepared-build next true))]
+        (and (result/is-ok bytes) (equal/same bytes (pipeline/build-module (pipeline/builds) input))))))]
+    (and (build "1") (build "2"))))
 
 (test "a private body edit rechecks the import cycle and reuses an independent generic function"
   (rechecks-cycle (edit "1") (edit "(stable/id 200)")))
@@ -270,6 +289,65 @@
   (match (pipeline/prepare-edit history (edit value) "check" "")
     ((Ok prepared) prepared)
     (_ (trap))))
+
+(test "resident module builds keep one independent baseline through failed edits without recording cursors"
+  (let/* [
+    (history (pipeline/history))
+    (first (editor history "(stable/id 1)"))
+    (bytes (pipeline/prepared-build first true))
+    (before (get (get first graph) units))
+    (same (lambda [(value text/T) (valid bool/T)]
+      (let/* [
+        (next (editor history value))
+        (input (get next graph))
+        (after (get input units))
+        (built (pipeline/prepared-build next true))]
+        (and
+          (ref/same (array/get before 3) (array/get after 3))
+          (! (ref/same (array/get before 1) (array/get after 1)))
+          (equal/same (result/is-ok built) valid)
+          (equal/same built (pipeline/build-module (pipeline/builds) input))))))]
+    (and
+      (result/is-ok bytes)
+      (match (get first positions)
+        ((Some cache) (match (position/saved cache) ((None) true) (_ false)))
+        (_ false))
+      (same "(stable/id false)" false)
+      (same "(stable/missing 1)" false)
+      (same "(stable/id 200)" true)
+      (equal/same bytes (pipeline/prepared-build (editor history "(stable/id 1)") true)))))
+
+(test "resident commands refresh lazy standard bodies after errors and import changes"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (same (lambda [(value text/T) (name text/T) (helper text/T) (valid bool/T)]
+      (let/* [
+        (input (match (source/load-entry "app.dx" (lambda [path]
+          (match path
+            ("app.dx" (variant _ Ok (text/format "(import std/worker) "
+              "(fn main [] unit/T (do (worker/read " value ") ())) (export \"probe\" worker/read)")))
+            ("std/worker.dx" (variant _ Ok (text/format "(import std/" name " :as h) "
+              "(fn read [(x i32/T)] i32/T (+ x (h/value)))")))
+            ("std/helper.dx" (variant _ Ok (text/format "(fn value [] i32/T " helper ")")))
+            ("std/other.dx" (variant _ Ok "(fn value [] i32/T 9)"))
+            (_ (variant _ Err path)))) true (variant _ None) (variant _ None) :reuse (variant _ Some documents))
+          ((Ok graph) graph)
+          (_ (trap))))
+        (next (match (pipeline/prepare-edit history input "function" "") ((Ok ready) ready) (_ (trap))))
+        (fresh (match (pipeline/prepare input "function" "") ((Ok ready) ready) (_ (trap))))
+        (built (pipeline/prepared-build next false))]
+        (and
+          (equal/same (result/is-ok built) valid)
+          (equal/same built (pipeline/command (get fresh graph) (get fresh index)))))))]
+    (and
+      (same "1" "helper" "2" true)
+      (same "3" "helper" "2" true)
+      (same "3" "helper" "false" false)
+      (same "4" "helper" "5" true)
+      (same "4" "other" "5" true)
+      (same "4" "helper" "5" true)
+      (same "7" "helper" "5" true))))
 
 (fn/private saved [(input pipeline/Prepared)] position/Checked
   (match (get input positions)

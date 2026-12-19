@@ -49,8 +49,14 @@ async function batchBuilds() {
     // A dependency's predictions can come from the baseline that supplied a checked body.
     writeFileSync(leaf, '(fn/private inc [(x i32/T)] i32/T (+ x 1))\n' +
       '(fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))')
+    const caller = value => writeFileSync(other, `(import leaf) (fn run [(f (FnRef i32/T i32/T))] i32/T (+ (leaf/use f) ${value}))`)
+    // Build twice before any inspection can supply the predictions.
+    for (const value of [11, 12]) {
+      caller(value)
+      await verify(other)
+    }
     for (const value of ['1', '2', 'false', '3']) {
-      writeFileSync(other, `(import leaf) (fn run [(f (FnRef i32/T i32/T))] i32/T (+ (leaf/use f) ${value}))`)
+      caller(value)
       const check = await session.request('check')
       if (value === 'false') {
         assert.equal(check.ok, false)

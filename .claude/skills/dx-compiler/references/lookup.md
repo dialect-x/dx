@@ -42,7 +42,11 @@ Clearing `_build` keeps the seed intact.
 
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
-After a successful inspection the internal `module` request can reuse functions from the identical prepared graph and symbol index.
+After a successful inspection the internal `build` and `module` requests can reuse functions from the identical prepared graph and symbol index.
+A successful build can also supply the next [revision plan](../../../../compiler/revision.dx) without recording editor cursors.
+Only retain a build after lowering because lazy standard bodies can add call target predictions.
+Limit this extra baseline to multi-unit programs with at most 1,048,576 UTF-16 code units across distinct files.
+Time the first edited request as well as warmed medians because retaining large graphs can force the engine to grow its heap.
 Check both the saved pass and its independent baseline for call target predictions before sharing a body with a fresh symbol table.
 Compare emitted bytes after an edit and a failed check with `tests/commands.sh build-session`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
@@ -119,7 +123,7 @@ Plain adapter builds can retain one independent successful check through `pipeli
 Use the same revision plan and declaration identity checks as the editor and rebuild the symbol index, layout checks, exports and Wasm for each module.
 Skip reuse when a baseline recorded `call/targets` predictions because the index stores them separately from the checked bodies.
 Compare metadata on an unchanged dependency with a fresh build after editing its caller.
-Selected exports and command builds still start with a fresh checking pass.
+Selected exports and one-shot command builds still start with a fresh checking pass.
 Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]`.
 Use `--site validate-offset` for a private compound result, `--site spelling-at` for a public one or `--site record` for a generic function.
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.
