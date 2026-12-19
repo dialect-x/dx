@@ -3984,153 +3984,10 @@ function prepareDeliveries(command) {
   for (const model of selected) model.cases = JSON.parse(readText(api.encode(api[model.entry]())))
 }
 
-// The two callback representations share the same presence and invocation rules.
-function* nullableCalls() {
-  for (const kind of ['->', 'FnRef']) {
-    const wrap = name => `(ref/nullable ${kind === '->' ? name : `(ref/func ${name})`})`
-    const absent = '(ref/null Item)'
-    for (const site of ['require', 'match', 'factory', 'field', 'ignore']) {
-      for (const target of ['read', 'local', null]) {
-        if (!target && (site === 'require' || site === 'ignore')) continue
-        const value = target ? wrap(target) : absent
-        const chosen = site === 'factory' ? '(make)' : value
-        const input = site === 'require' ? `(select ${chosen} ${wrap('local')} flag)` : `(if flag ${chosen} ${absent})`
-        const invoke = site === 'require' ? '(apply (ref/require-non-null f))'
-          : site === 'ignore' ? '3'
-          : site === 'field' ? '(match (new Box f) ({item (non-null g)} (apply g)) ({item null} 3))'
-          : '(match f ((non-null g) (apply g)) (null 3))'
-        for (const setup of [false, true]) for (const allow of [false, true]) {
-          const bound = allow ? ' :effects [read]' : ' :effects []'
-          const text = `(import/fn read "env" "read" [] i32/T)
-(type/alias Item (${kind} i32/T))
-(struct Box [(item (Nullable Item))])
-(fn/private local [] i32/T 5)
-(fn/private make [] (Nullable Item) ${value})
-(fn/private use [(f (Nullable Item))] i32/T ${invoke})
-(fn root [(flag bool/T)] i32/T${bound} (use ${setup ? `(do (read) ${input})` : input}))`
-          const runs = [0, 1].map(input => {
-            const called = site === 'ignore' ? null : input ? target : site === 'require' ? 'local' : null
-            return {input, calls: Number(setup) + Number(called === 'read'), result: called === 'read' ? 7 : called ? 5 : 3}
-          })
-          const path = setup ? ['root', 'read'] : runs[1].calls ? ['root', 'use', 'read'] : null
-          const expected = !!path && !allow
-          const unbounded = text.replace(bound, '')
-          yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
-        }
-      }
-    }
-  }
-}
-
-// Only the selected helper can invoke the callback, but constructing it always runs setup.
-function* unusedData() {
-  const point = '(data/Point i32/T)'
-  const event = '(data/Event i32/T)'
-  const make = x => `(new ${point} ${x})`
-  for (const record of [true, false]) {
-    const type = record ? point : event
-    const wrap = x => record ? make(x) : `(variant ${event} Move ${make(x)})`
-    const get = x => record ? `(get ${x} x)` : `(match ${x} ((Move p) (get p x)))`
-    const helper = body => `(lambda [(p ${type}) (f (-> ${type} ${type}))] ${body})`
-    const literal = `(lambda [(p ${type})] ${wrap(`(+ ${get('p')} (read))`)})`
-    for (const kind of ['named', 'local', 'inline', 'choice']) for (const invoke of [true, false]) {
-      const target = helper(invoke ? '(f p)' : 'p')
-      const named = invoke ? 'data/through' : 'data/skip'
-      for (const saved of [false, true]) for (const setup of [false, true]) for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const callback = saved ? 'saved' : literal
-        const arg = setup ? `(do (read) ${callback})` : callback
-        const input = wrap('35')
-        const call = kind === 'named' ? `(${named} :f ${arg} :x ${input})`
-          : kind === 'local' ? `(let h ${target} (h ${input} ${arg}))`
-          : kind === 'inline' ? `(apply ${target} ${input} ${arg})`
-          : `(apply (if flag ${target} ${helper('p')}) ${input} ${arg})`
-        const body = saved ? `(let saved ${literal} ${call})` : call
-        const text = `(import data)
-(import/fn read "env" "read" [] i32/T)
-(fn root [(flag bool/T)] i32/T${bound}
-  ${get(body)})`
-        const runs = [0, 1].map(input => {
-          const called = invoke && (kind !== 'choice' || input === 1)
-          return {input, calls: Number(setup) + Number(called), result: called ? 42 : 35}
-        })
-        const path = setup || invoke ? ['root', 'read'] : null
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
-      }
-    }
-  }
-}
-
-// All permutations have the same sum of callback locations.
-function* captureCollisions() {
-  const orders = ['abc', 'acb', 'bac', 'bca', 'cab', 'cba']
-  const call = order => `(pick ${[...order].join(' ')})`
-  for (const first of orders) for (const second of orders) {
-    for (const slot of [0, 1, 2]) {
-      const text = `(import/fn read "env" "read" [] i32/T)
-(fn root [] i32/T :effects []
-  (let/* [
-    (a (lambda [] 42))
-    (b (lambda [] 23))
-    (c read)
-    (pick (lambda [(x (-> i32/T)) (y (-> i32/T)) (z (-> i32/T))] (${'xyz'[slot]})))]
-    (do ${call(first)} ${call(second)})))`
-      const calls = Number(first[slot] === 'c') + Number(second[slot] === 'c')
-      const result = {a: 42, b: 23, c: 7}[second[slot]]
-      yield {text, expected: calls > 0, path: calls ? ['root', 'read'] : null, runs: [{calls, result}]}
-    }
-  }
-}
-
-function* ignoredInputs() {
-  yield* unusedSlots(false, ['if', 'select', 'match'])
-}
-
-function* namedInputs() {
-  yield* unusedSlots(true, ['direct', 'alias', 'if', 'select', 'match'])
-}
-
-// Only one callback slot can read and only the first helper can use that slot.
-function* unusedSlots(named, kinds) {
-  for (const kind of kinds) for (const slot of [0, 1]) {
-    for (const invoke of [true, false]) for (const boundLocal of [false, true]) {
-      const params = '[(x (-> i32/T)) (y (-> i32/T))]'
-      const host = slot ? '(y)' : '(x)'
-      const pure = slot ? '(x)' : '(y)'
-      const fixed = kind === 'direct' || kind === 'alias'
-      const choice = fixed ? 'first' : kind === 'if' ? '(if flag first second)'
-        : kind === 'match' ? '(match flag (true first) (false second))' : '(select first second flag)'
-      for (const setup of [false, true]) for (const allow of [false, true]) {
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const literal = '(lambda [] (read))'
-        const callback = boundLocal ? 'saved' : literal
-        const arg = setup ? `(do (read) ${callback})` : callback
-        const [x, y] = slot ? ['(lambda [] 3)', arg] : [arg, '(lambda [] 3)']
-        const send = kind === 'direct' ? `(first :y ${y} :x ${x})` : `(g ${x} ${y})`
-        const call = boundLocal ? `(let saved ${literal} ${send})` : send
-        const first = invoke ? host : pure
-        const body = kind === 'direct' ? call : kind === 'alias' ? `(let g first ${call})`
-          : `(let/* [
-    ${named ? '' : `(first (lambda ${params} ${first}))\n    `}(second (lambda ${params} ${pure}))
-    (g ${choice})]
-    ${call})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-${named ? `(fn/private first ${params} i32/T ${first})\n` : ''}(fn root [(flag bool/T)] i32/T${bound}
-  ${body})`
-        const runs = [0, 1].map(input => {
-          const reads = invoke && (fixed || input === 1)
-          return {input, calls: Number(setup) + Number(reads), result: reads ? 7 : 3}
-        })
-        const path = setup || invoke ? ['root', 'read'] : null
-        const expected = !!path && !allow
-        const unbounded = text.replace(bound, '')
-        yield {text, path, expected, unbounded, replay: expected ? unbounded : text, runs, input: 1}
-      }
-    }
-  }
-}
+// These delivery models also participate in row substitution checks.
+const unusedData = new Delivery('unused-data')
+const namedInputs = new Delivery('named-inputs')
+const ignoredInputs = new Delivery('ignored-inputs')
 
 // A selected local receives the direct callback independently of the checked receiver.
 function* directChoices() {
@@ -6933,13 +6790,13 @@ const models = [
     '(direct-payloads rest)'],
   [new Delivery('try-aggregates'), 96, '(array/init (+ 1 (array/length handlers)) (lambda [i]', '(array/init 1 (lambda [i]'],
   [new Delivery('try-results'), 140, '(union items (targets bindings scope (get handler body)))', 'items'],
-  [nullableCalls, 104, '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))\n      (return (collect-targets bindings scope value pending))',
+  [new Delivery('nullable-calls'), 104, '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))\n      (return (collect-targets bindings scope value pending))',
     '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value)) (list/empty)'],
   [unusedOptions, 96, '(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))',
     '(optional-callback (get expr type)) (list/empty)'],
   [unusedData, 128, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [namedInputs, 160, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
-  [captureCollisions, 108, '(same-callbacks (get entry args) actual)', 'true'],
+  [new Delivery('capture-collisions'), 108, '(same-callbacks (get entry args) actual)', 'true'],
   [ignoredInputs, 96, ':delay (variant _ Some delay)', ':delay (variant _ Some (lambda [_ _] true))'],
   [directChoices, 96, '(variant _ Captured value bindings scope)', '(variant _ Closure)'],
   [helperChoices, 72, '(invoke search work choices (list/empty))', '()'],
@@ -7452,7 +7309,7 @@ try {
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   prepareDeliveries(command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()

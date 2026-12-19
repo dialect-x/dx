@@ -1,4 +1,5 @@
 (import std/array)
+(import std/iter)
 (import std/json)
 (import std/option)
 (import std/text)
@@ -13,8 +14,10 @@
 
 ; Pairs a bounded program with its predicted effect path, witness input and unbounded runs.
 ; The verifier expects rejection when `expected` is true and an indirect call report when `unresolved` is true.
+; Models varying the grant supply both `unbounded` for effect queries and `replay` for execution.
 (struct Case [(text text/T) (expected bool/T) (unresolved bool/T)
-  (path (option/T (array/T text/T))) (input i32/T) (runs (array/T Run))] :derive [json/Encode])
+  (path (option/T (array/T text/T))) (input i32/T) (runs (array/T Run))
+  (unbounded (option/T text/T)) (replay (option/T text/T))] :derive [json/Encode])
 
 ; Enumerate a binary choice at each position, starting with the fastest changing choice.
 (fn/private bit [(n i32/T) (place i32/T)] bool/T
@@ -32,7 +35,7 @@
     (runs (array/init count (lambda [position]
       (let i (if reverse (- (- count 1) position) position)
         (if (array/get calls i) (new Run i 1 7) (new Run i 0 3))))))]
-    (new Case program expected unresolved path input runs)))
+    (new Case program expected unresolved path input runs (variant _ None) (variant _ None))))
 
 (fn/private invoke [(saved bool/T) (caught text/T)] text/T
   (if saved (text/format "(let f " caught " (f))") caught))
@@ -648,3 +651,200 @@
       (if (< n 32)
         (completed (variant _ Callable (bit n 4) nullable) saved n)
         (retry-result nullable saved (- n 32)))))))
+
+; All six permutations have the same sum of callback locations.
+(fn/private collision [(first (array/T text/T)) (second (array/T text/T)) (slot i32/T)] Case
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn root [] i32/T :effects []\n"
+      "  (let/* [\n"
+      "    (a (lambda [] 42))\n"
+      "    (b (lambda [] 23))\n"
+      "    (c read)\n"
+      "    (pick (lambda [(x (-> i32/T)) (y (-> i32/T)) (z (-> i32/T))] ("
+      (array/get (array/literal _ "x" "y" "z") slot) ")))]\n"
+      "    (do (pick " (text/join first " ") ") (pick " (text/join second " ") "))))"))
+    (selected (array/get second slot))
+    (count (reads (text/= (array/get first slot) "c") (text/= selected "c")))
+    (result (match selected ("a" 42) ("b" 23) (_ 7)))
+    (path (if (> count 0) (variant (option/T (array/T text/T)) Some (array/literal _ "root" "read")) (variant _ None)))]
+    (new Case source (> count 0) false path 0 (array/literal _ (new Run 0 count result))
+      (variant _ None) (variant _ None))))
+
+; Invokes the same slot with every ordered pair of permutations of three callbacks.
+(fn capture-collisions [] (array/T Case)
+  (let orders (array/literal (array/T text/T)
+    (array/literal _ "a" "b" "c") (array/literal _ "a" "c" "b")
+    (array/literal _ "b" "a" "c") (array/literal _ "b" "c" "a")
+    (array/literal _ "c" "a" "b") (array/literal _ "c" "b" "a"))
+    (array/init 108 (lambda [i]
+      (let pair (i32// i 3)
+        (collision (array/get orders (i32// pair 6)) (array/get orders (i32/% pair 6)) (i32/% i 3)))))))
+
+(fn/private reads [(first bool/T) (second bool/T)] i32/T
+  (+ (if first 1 0) (if second 1 0)))
+
+(fn/private permission [(allow bool/T)] text/T
+  (if allow " :effects [read]" " :effects []"))
+
+(fn/private argument [(setup bool/T) (value text/T)] text/T
+  (if setup (text/format "(do (read) " value ")") value))
+
+; The effect query always drops the bound while runtime checks retain every accepted bound.
+(fn/private bounded [(source text/T) (allow bool/T) (reached bool/T) (runs (array/T Run))
+  (through bool/T :default false)] Case
+  (let/* [
+    (path (if (! reached) (variant (option/T (array/T text/T)) None)
+      (variant _ Some (if through (array/literal _ "root" "use" "read") (array/literal _ "root" "read")))))
+    (expected (and reached (! allow)))
+    (unbounded (text/replace source (permission allow) ""))]
+    (new Case source expected false path 1 runs
+      (variant _ Some unbounded) (variant _ Some (if expected unbounded source)))))
+
+(enum/private Site (Require) (Branch) (Factory) (Field) (Ignore))
+
+(fn/private nullable-call [(native bool/T) (site Site) (n i32/T)] Case
+  (let/* [
+    (setup (bit n 1))
+    (allow (bit n 0))
+    (required (match site ((Require) true) (_ false)))
+    (ignored (match site ((Ignore) true) (_ false)))
+    (kind (variant Returned Callable native true))
+    (absent "(ref/null Item)")
+    (target (i32/>>> n 2))
+    (value (if (= target 2) absent (returned kind (= target 0))))
+    (chosen (match site ((Factory) "(make)") (_ value)))
+    (input (if required (text/format "(select " chosen " " (returned kind false) " flag)")
+      (text/format "(if flag " chosen " " absent ")")))
+    (invoke (match site
+      ((Require) "(apply (ref/require-non-null f))")
+      ((Ignore) "3")
+      ((Field) "(match (new Box f) ({item (non-null g)} (apply g)) ({item null} 3))")
+      (_ "(match f ((non-null g) (apply g)) (null 3))")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias Item (" (if native "FnRef" "->") " i32/T))\n"
+      "(struct Box [(item (Nullable Item))])\n"
+      "(fn/private local [] i32/T 5)\n"
+      "(fn/private make [] (Nullable Item) " value ")\n"
+      "(fn/private use [(f (Nullable Item))] i32/T " invoke ")\n"
+      "(fn root [(flag bool/T)] i32/T" (permission allow) " (use " (argument setup input) "))"))
+    (called (and (! ignored) (= target 0)))
+    (local (and (! ignored) (= target 1)))
+    (runs (array/literal Run
+      (new Run 0 (if setup 1 0) (if required 5 3))
+      (new Run 1 (reads setup called) (if called 7 (if local 5 3)))))]
+    (bounded source allow (or setup called) runs :through (! setup))))
+
+; Compares nullable closures and native references, including setup for discarded arguments.
+(fn nullable-calls [] (array/T Case)
+  (let sites (array/literal Site (variant _ Require) (variant _ Branch) (variant _ Factory) (variant _ Field) (variant _ Ignore))
+    (array/of-iter (iter/flat-map (iter/range 0 2) (lambda [native]
+      (iter/flat-map (iter/of-array sites) (lambda [site]
+        (let count (match site ((:or (Require) (Ignore)) 8) (_ 12))
+          (iter/map (iter/range 0 count) (lambda [i] (nullable-call (= native 1) site i)))))))))))
+
+; The helper decides whether to invoke the argument after setup has already run.
+(struct/private Input [(invoke bool/T) (saved bool/T) (setup bool/T) (allow bool/T)])
+
+(fn/private input [(n i32/T)] Input
+  (new Input (! (bit n 3)) (bit n 2) (bit n 1) (bit n 0)))
+
+(fn/private pass [(mode Input) (literal text/T)] text/T
+  (argument (get mode setup) (if (get mode saved) "saved" literal)))
+
+(fn/private save [(mode Input) (literal text/T) (call text/T)] text/T
+  (if (get mode saved) (text/format "(let saved " literal " " call ")") call))
+
+; A fixed target ignores the flag and a choice invokes the first target only on true.
+(fn/private supplied [(source text/T) (mode Input) (fixed bool/T) (yes i32/T) (no i32/T)] Case
+  (let runs (array/init 2 (lambda [i]
+    (let called (and (get mode invoke) (or fixed (= i 1)))
+      (new Run i (reads (get mode setup) called) (if called yes no)))))
+    (bounded source (get mode allow) (or (get mode setup) (get mode invoke)) runs)))
+
+(enum/private Helper (Direct) (Alias) (Conditional) (Select) (Match))
+
+(fn/private slot-case [(named bool/T) (kind Helper) (n i32/T)] Case
+  (let/* [
+    (mode (input n))
+    (second (bit n 4))
+    (params "[(x (-> i32/T)) (y (-> i32/T))]")
+    (host (if second "(y)" "(x)"))
+    (pure (if second "(x)" "(y)"))
+    (first (if (get mode invoke) host pure))
+    (literal "(lambda [] (read))")
+    (argument (pass mode literal))
+    (x (if second "(lambda [] 3)" argument))
+    (y (if second argument "(lambda [] 3)"))
+    (send (match kind
+      ((Direct) (text/format "(first :y " y " :x " x ")"))
+      (_ (text/format "(g " x " " y ")"))))
+    (call (save mode literal send))
+    (body (match kind
+      ((Direct) call)
+      ((Alias) (text/format "(let g first " call ")"))
+      (_ (text/format
+        "(let/* [\n    "
+        (if named "" (text/format "(first (lambda " params " " first "))\n    "))
+        "(second (lambda " params " " pure "))\n"
+        "    (g " (match kind
+          ((Conditional) "(if flag first second)")
+          ((Match) "(match flag (true first) (false second))")
+          (_ "(select first second flag)")) ")]\n"
+        "    " call ")"))))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      (if named (text/format "(fn/private first " params " i32/T " first ")\n") "")
+      "(fn root [(flag bool/T)] i32/T" (permission (get mode allow)) "\n  " body ")"))]
+    (supplied source mode (match kind ((:or (Direct) (Alias)) true) (_ false)) 7 3)))
+
+(fn/private slots [(named bool/T) (kinds (array/T Helper))] (array/T Case)
+  (array/init (* 32 (array/length kinds)) (lambda [i]
+    (slot-case named (array/get kinds (i32/>>> i 5)) i))))
+
+; Swaps the host and pure arguments of two local helpers selected by a flag.
+(fn ignored-inputs [] (array/T Case)
+  (slots false (array/literal _ (variant _ Conditional) (variant _ Select) (variant _ Match))))
+
+; Adds reordered direct calls and local aliases to choices between named and local helpers.
+(fn named-inputs [] (array/T Case)
+  (slots true (array/literal _ (variant _ Direct) (variant _ Alias) (variant _ Conditional) (variant _ Select) (variant _ Match))))
+
+(enum/private Forward (Named) (Local) (Inline) (Choice))
+
+(fn/private data-case [(kind Forward) (record bool/T) (mode Input)] Case
+  (let/* [
+    (point "(data/Point i32/T)")
+    (event "(data/Event i32/T)")
+    (type (if record point event))
+    (wrap (lambda [(value text/T)]
+      (let item (text/format "(new " point " " value ")")
+        (if record item (text/format "(variant " event " Move " item ")")))))
+    (project (lambda [(value text/T)]
+      (if record (text/format "(get " value " x)")
+        (text/format "(match " value " ((Move p) (get p x)))"))))
+    (helper (lambda [(body text/T)]
+      (text/format "(lambda [(p " type ") (f (-> " type " " type "))] " body ")")))
+    (target (helper (if (get mode invoke) "(f p)" "p")))
+    (literal (text/format "(lambda [(p " type ")] " (wrap (text/format "(+ " (project "p") " (read))")) ")"))
+    (argument (pass mode literal))
+    (value (wrap "35"))
+    (call (match kind
+      ((Named) (text/format "(data/" (if (get mode invoke) "through" "skip") " :f " argument " :x " value ")"))
+      ((Local) (text/format "(let h " target " (h " value " " argument "))"))
+      ((Inline) (text/format "(apply " target " " value " " argument ")"))
+      ((Choice) (text/format "(apply (if flag " target " " (helper "p") ") " value " " argument ")"))))
+    (source (text/format
+      "(import data)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn root [(flag bool/T)] i32/T" (permission (get mode allow)) "\n  "
+      (project (save mode literal call)) ")"))]
+    (supplied source mode (match kind ((Choice) false) (_ true)) 42 35)))
+
+; Passes callbacks over imported generic records and nested enum payloads.
+(fn unused-data [] (array/T Case)
+  (let kinds (array/literal Forward (variant _ Named) (variant _ Local) (variant _ Inline) (variant _ Choice))
+    (array/init 128 (lambda [i]
+      (data-case (array/get kinds (i32/& (i32/>>> i 4) 3)) (! (bit i 6)) (input i))))))

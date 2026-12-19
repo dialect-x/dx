@@ -100,3 +100,75 @@
     (and
       (matrix (array/filter cases flagged) 2 32 96 0)
       (matrix (array/filter cases (lambda [item] (! (flagged item)))) 1 4 4 4))))
+
+(test "both callback permutations contribute reads while the second slot supplies the result"
+  (let/* [
+    (cases (delivery/capture-collisions))
+    (sources ((set/create text/T)))]
+    (and
+      (= (array/length cases) 108)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 60)
+      (= (array/length (array/filter cases (lambda [item]
+        (match (get item runs) ((:array {calls 2}) true) (_ false))))) 12)
+      (array/all cases (lambda [item]
+        (and (set/insert sources (get item text))
+          (match item
+            ({input 0 expected false unresolved false path (None)
+              runs (:array {input 0 calls 0 result (:or 42 23)})} true)
+            ({input 0 expected true unresolved false path (Some (:array "root" "read"))
+              runs (:array {input 0 calls 1 result (:or 42 23 7)})} true)
+            ({input 0 expected true unresolved false path (Some (:array "root" "read"))
+              runs (:array {input 0 calls 2 result 7})} true)
+            (_ false))))))))
+
+; Setup consumes one read without changing the return value of the selected callback.
+(fn/private valid-run [(run delivery/Run) (setup bool/T) (data bool/T) (nullable bool/T)] bool/T
+  (let/* [
+    (value (get run result))
+    (called (= value (if data 42 7)))]
+    (and
+      (or called (= value (if data 35 3)) (and nullable (= value 5)))
+      (= (get run calls) (+ (if setup 1 0) (if called 1 0))))))
+
+(fn/private permitted [(item delivery/Case)] bool/T
+  (match item
+    ({text text input 1 unresolved false unbounded (Some unbounded) replay (Some replay)
+      runs (:array (:as {input 0} left) (:as {input 1} right))}
+      (let/* [
+        (allow (text/contains text " :effects [read]"))
+        (setup (text/contains text "(do (read) "))
+        (data (text/contains text "(import data)"))
+        (nullable (text/contains text "(Nullable Item)"))
+        (reached (> (get right calls) 0))
+        (reject (and reached (! allow)))]
+        (and
+          (if reject (get item expected) (! (get item expected)))
+          (text/= unbounded (text/replace text (if allow " :effects [read]" " :effects []") ""))
+          (text/= replay (if reject unbounded text))
+          (valid-run left setup data nullable)
+          (valid-run right setup data nullable)
+          (<= (get left calls) (get right calls))
+          (match (get item path)
+            ((None) (! reached))
+            ((Some (:array "root" "read")) (and reached (or setup (! nullable))))
+            ((Some (:array "root" "use" "read")) (and reached (! setup) nullable))
+            (_ false)))))
+    (_ false)))
+
+(fn/private grants [(cases (array/T delivery/Case)) (count i32/T) (denied i32/T)] bool/T
+  (let sources ((set/create text/T))
+    (and
+      (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+      (array/all cases (lambda [item] (and (set/insert sources (get item text)) (permitted item)))))))
+
+(test "nullable callback setup and invocation report different effect paths"
+  (grants (delivery/nullable-calls) 104 34))
+
+(test "generic record and enum helpers retain setup when they skip the callback"
+  (grants (delivery/unused-data) 128 48))
+
+(test "local and named helpers preserve both orders of the callback slots"
+  (and
+    (grants (delivery/named-inputs) 160 60)
+    (grants (delivery/ignored-inputs) 96 36)))
