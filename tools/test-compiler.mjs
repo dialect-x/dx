@@ -21,9 +21,8 @@ export function testCachePath(entry, index) {
   return join(cacheDir, hash('standalone\0' + standard + '\0' + key) + '.bin')
 }
 
-function cached(artifact, entry, compiler, list, block, layout, matchesFilter, imports) {
+async function cached(artifact, entry, compiler, list, block, layout, matchesFilter, imports, decode) {
   try {
-    if (!artifact) return
     const {metadata: suite, bytes} = artifact
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
         (!list && !bytes.length)) return
@@ -43,7 +42,7 @@ function cached(artifact, entry, compiler, list, block, layout, matchesFilter, i
     }
     // Check inputs first so a filter never hides a new test or a dependency error.
     const skip = list || !suite.tests.some(matchesFilter)
-    const module = skip ? null : new WebAssembly.Module(bytes)
+    const module = skip ? null : await decode(bytes)
     return {tests: suite.tests, module, moduleBytes: bytes.length}
   } catch {
     // Missing inputs need a fresh diagnostic.
@@ -217,13 +216,23 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
   const compiler = standalone.digest ?? hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
   const ready = new Set()
-  for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {
+  for (const inputs of batches(entries, jobs === 1 ? 1 : 32)) {
+    // Results and read errors belong to this pass even when callers reuse entries.
+    const batch = inputs.map(({file, block, error}) => ({file, block, error}))
     // Share import digests only during synchronous validation of this batch.
     // Entries can be different documentation blocks in the same file.
     const imports = new Map()
-    const queue = []
-    for (const item of batch) {
-      if (item.error !== undefined) continue
+    const decoders = []
+    function decode(bytes) {
+      if (batch.length === 1 || standalone.lowMemory) return new WebAssembly.Module(bytes)
+      // Reuse a slot after either a valid module or a damaged cache entry.
+      const start = () => WebAssembly.compile(bytes)
+      const next = decoders.length < jobs ? start() : decoders.shift().then(start, start)
+      decoders.push(next)
+      return next
+    }
+    const misses = await Promise.all(batch.map(async item => {
+      if (item.error !== undefined) return
       const {file, block} = item
       try {
         const layout = sourceLayout(file, standalone.workspace)
@@ -233,18 +242,18 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
         const record = readArtifact(path)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
-        if (record?.metadata?.selection === selection) {
-          item.result = cached(record, entry, compiler, list, block, layout, matchesFilter, imports)
+        if (record && record.metadata?.selection === selection) {
+          item.result = await cached(record, entry, compiler, list, block, layout, matchesFilter, imports, decode)
         }
         if (!item.result) {
           const source = block?.source ?? readFile(file)
           const {promise, resolve: finish} = Promise.withResolvers()
           item.result = promise
-          queue.push({entry, path, list, layout, block, source, finish, heap, selection})
+          return {entry, path, list, layout, block, source, finish, heap, selection}
         }
       } catch (error) { item.error = error.message }
-    }
-    const pending = groups(queue, jobs)
+    }))
+    const pending = groups(misses.filter(Boolean), jobs)
     if (jobs > 1 && pending.length) {
       await prepareWorkers(standalone.compiler, pending, ready, standalone.lowMemory ? 1 : jobs)
     }

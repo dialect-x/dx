@@ -505,6 +505,9 @@ The `dx.tests` section carries the four numbers as little-endian 32-bit words in
 The runner requests `tests -- --table` or `tests -- --table --batch FILE ...` to reduce repeated instance startup in larger suites.
 When present, `dx.test-list` contains the same JSON rows as the listing and the first test name exports a table in declaration order.
 Use each case's original ordinal after filtering and instantiate the module separately for every seed.
+Keep path and digest checks synchronous within each batch of at most 32 cache entries.
+Limit asynchronous `WebAssembly.compile` calls for matching cached modules to `--jobs` and keep singleton and low-memory batches synchronous.
+A rejected compilation must rebuild just that suite and preserve report order even when its neighbors complete first.
 When changing cached test metadata, give incompatible readers separate cache versions and exercise both launchers against the same compiler and source path.
 Keep the ordinary `tests` query's named function exports for standalone users.
 Use `suite/position` for one-based scalar coordinates in both queries and slice the reported UTF-16 range to recover the expression.

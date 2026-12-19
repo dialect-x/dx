@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce time to the first test result when several cached test modules are ready.
-Preserve the job limit, discovery order, source revalidation and recovery from a damaged cache entry.
+Avoid repeating the same failed declaration check when a position query and a whole check share an editor snapshot.
+Preserve cursor answers and the diagnostic order for invalid declarations, exports and tests.
 
 ## Bootstrap details
+
+The [test runner](tools/test-compiler.mjs) prepares cached modules in parallel up to the job limit.
+Its [command checks](tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
 
 The [variant reducer](verify/variant-law.dx) checks the option and result conversions and the success predicate with symbolic payloads.
 The [mutation tests](tests/commands/list-law.sh) type-check every edited module before verifying that its law fails.

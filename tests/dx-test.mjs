@@ -25,6 +25,37 @@ function runInput(status, input, ...args) {
   assert.equal(r.status, status, r.stdout + r.stderr)
   return r
 }
+async function checkCachedBatch(compiler, entries) {
+  // A valid digest does not guarantee that the current engine will accept the module.
+  const second = testCachePath(entries[1].file)
+  const prior = readArtifact(second)
+  writeFileSync(second, encodeArtifact(prior.metadata, Buffer.from([0])))
+  const compile = WebAssembly.compile
+  let active = 0, peak = 0
+  try {
+    WebAssembly.compile = async bytes => {
+      peak = Math.max(peak, ++active)
+      try { return await compile(bytes) }
+      finally { active-- }
+    }
+    const names = []
+    for await (const {result} of compileTests(entries, false, 2, {compiler})) {
+      assert.ok(result.module instanceof WebAssembly.Module)
+      names.push(result.tests[0][0])
+    }
+    assert.equal(peak, 2)
+    assert.deepEqual(names, ['case 0', 'case 2', 'case 3', 'case 4', 'case 5'])
+    assert.deepEqual(readArtifact(second).bytes, prior.bytes)
+    // Reusing a path after eviction must still rebuild its cache entry.
+    rmSync(second)
+    for await (const {result} of compileTests([entries[1]], false, 2, {compiler})) {
+      assert.equal(result.tests[0][0], 'case 2')
+    }
+    assert.deepEqual(readArtifact(second)?.bytes, prior.bytes)
+  } finally {
+    WebAssembly.compile = compile
+  }
+}
 function checkInput() {
   const source = `(test "skip" false)
 (test "probe" [seed] (= seed -2))`
@@ -669,10 +700,11 @@ ${many.join('\n')}`)
     assert.equal(mixed.stdout, serial.stdout)
     assert.equal(mixed.stderr, serial.stderr)
     if (process.env.DX_COMPILER) {
-      // Change the shared import while consuming a warm batch with no matching tests.
-      // The next batch must still diagnose the change.
       const compiler = resolve(process.env.DX_COMPILER)
       const entries = batch.filter(file => readArtifact(cache(file))).map(file => ({file: join(cwd, file)}))
+      await checkCachedBatch(compiler, entries.slice(0, 5))
+      // Change the shared import while consuming a warm batch with no matching tests.
+      // The next batch must still diagnose the change.
       const results = []
       for await (const {result} of compileTests(entries, false, 2, {compiler}, 'absent')) {
         if (!results.length) write('batch/shared.dx', '(fn ok [] bool/T 1234)')
