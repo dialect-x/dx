@@ -32,6 +32,9 @@ Preserve repeated paths, separate grants and progress across host retries.
 
 ## Bootstrap details
 
+The [command library](std/cli.dx) widens complete ASCII blocks directly when reading a whole file or standard input.
+The [input tests](tests/stdin-lines.mjs) cover partial UTF-8 sequences, absolute byte offsets and host read errors after skipped blocks.
+
 A [table call](.claude/skills/dx/references/wasm-interop.md) can request an anonymous Wasm signature with a literal `:wasm/type (FnRef ...)` on a typed or erased function table.
 The [reader](std/wasm.dx) uses this form to preserve runtime signature checks when an anonymous target differs from the stored type.
 

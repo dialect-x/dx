@@ -243,6 +243,23 @@ export function checkStdinLines(compile) {
     whole([Buffer.from('ok'), Buffer.from([0xff])], -102)
     whole([Buffer.from('ok'), Buffer.from([0xe2, 0x82]), eof], -102)
     whole([Buffer.from('ok'), 5], -5)
+    // Exercise every byte lane, the last short word and the entire ASCII range.
+    const ascii = Buffer.from(Array.from({length: 128}, (_, i) => i))
+    for (const n of [125, 126, 127, 128]) {
+      const block = ascii.subarray(0, n)
+      whole([block, eof], n, block.toString())
+      for (let i = n - 8; i < n; i++) {
+        const malformed = Buffer.from(block)
+        malformed[i] |= 0x80
+        whole([long, malformed], -100 - long.length - i)
+      }
+    }
+    // An ASCII block after a split lead must still reach the decoder.
+    const lead = Buffer.from([0xf0, 0x9f])
+    whole([long, lead, long], -100 - long.length)
+    whole([long, lead, Buffer.from([0x99, 0x82, 65]), ascii, lead, eof], -100 - long.length - 5 - ascii.length)
+    whole([Buffer.from('終.'), long, Buffer.from([0xff])], -104 - long.length)
+    whole([Buffer.from('🙂'), ascii, lead, 17], -17)
   }
   openError = 44
   whole([], -44)

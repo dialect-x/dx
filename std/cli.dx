@@ -458,16 +458,55 @@
 (fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
   (text-chunks 0))
 
-(fn/private collect-text [(chunks (iter/T Chunk))] (result/T text/T TextReadError)
-  (result/map
-    (iter/fold-results chunks (text/builder)
-      (lambda [out part] (do (text/append out part) out)))
-    text/of-builder))
+; The mask 0x80808080 checks the high bit of each byte before widening.
+(fn/private ascii-block [(at i32/T) (end i32/T)] bool/T
+  (if (< (- end at) 4)
+    (or (= at end) (and (< (memory/load-byte scratch at) 128) (ascii-block (+ at 1) end)))
+    (and (= (i32/& (memory/load-i32 scratch at) -2139062144) 0)
+      (ascii-block (+ at 4) end))))
+
+; The result owns the new code units and every byte has already passed the ASCII check.
+(fn/private widen-ascii [(units u16-array/T) (i i32/T)] text/T
+  (if (< (- (u16-array/length units) i) 4)
+    (if (= i (u16-array/length units)) (ref/cast text/T units)
+      (do (u16-array/set units i (memory/load-byte scratch (+ 16 i)))
+        (widen-ascii units (+ i 1))))
+    (let word (memory/load-i32 scratch (+ 16 i))
+      (do
+        (u16-array/set units i (i32/& word 127))
+        (u16-array/set units (+ i 1) (i32/& (i32/>>> word 8) 127))
+        (u16-array/set units (+ i 2) (i32/& (i32/>>> word 16) 127))
+        (u16-array/set units (+ i 3) (i32/>>> word 24))
+        (widen-ascii units (+ i 4))))))
+
+; Only skip the decoder after a known boundary, including an ASCII byte at the end of a mixed block.
+; Add skipped blocks back to the decoder's byte offsets for both errors and truncated input.
+(fn/private append-text [(fd i32/T) (out text/Builder) (decoder utf8/Decoder) (skipped i64/T) (ready bool/T)]
+  (result/T text/T TextReadError)
+  (let n (try/result (read-scratch fd 16 4096) :map-error (variant/fn TextReadError Io))
+    (if (= n 0)
+      (match (utf8/finish decoder)
+        ((Ok _) (variant _ Ok (text/of-builder out)))
+        ((Err at) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped at)))))
+      (if (and ready (ascii-block 16 (+ n 16)))
+        (do (text/append out (widen-ascii (u16-array/repeat 0 n) 0))
+          (append-text fd out decoder (i64/+ skipped (i64/from-i32 n)) true))
+        (let bytes (byte-array/repeat 0 n)
+          (do
+            (copy-from-memory bytes 16 0)
+            (match (utf8/decode-chunk decoder bytes)
+              ((Err problem) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped (get problem offset)))))
+              ((Ok fragment)
+                (do (text/append out fragment)
+                  (append-text fd out decoder skipped (< (byte-array/get bytes (- n 1)) 128)))))))))))
+
+(fn/private collect-text [(fd i32/T)] (result/T text/T TextReadError)
+  (append-text fd (text/builder) (utf8/decoder) (i64/from-i32 0) true))
 
 ; Collects all standard input as text.
 ; Decodes UTF-8 and reports any input or decoding error.
 (fn read-stdin-text [] (result/T text/T TextReadError)
-  (collect-text (stdin-chunks)))
+  (collect-text 0))
 
 ; Loads a complete text file.
 ; Reads and decodes the file as UTF-8 and closes it after use.
@@ -479,7 +518,7 @@
 ; @param directory WASI directory descriptor, typically 3 for the first grant.
 (fn read-file-text-at [(directory i32/T) (path text/T) (follow bool/T :default true)] (result/T text/T TextReadError)
   (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory) (lambda [(file File)] (result/T text/T TextReadError)
-    (collect-text (text-chunks (get file fd))))
+    (collect-text (get file fd)))
     (variant/fn TextReadError Io)))
 
 ; Identifies why line processing stopped.
