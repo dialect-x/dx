@@ -360,6 +360,9 @@ Their 296 programs check the effect path and the callback types at each use.
 They predict the complete diagnostic before repairing a rejected contract for execution.
 In 128 programs the verifier repairs an incompatible contract before execution while keeping the original callback arguments.
 Half of these repaired programs make no host calls.
+The same module generates 60 `genericHelperRows` and 640 `resultRows` programs.
+Each group compares equivalent contracts and checks how often the application reads from the host.
+The result cases also check that constructing a callback has an empty effect report, even when invoking it reads from the host.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.

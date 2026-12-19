@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the generic helper and result propagation checks in dX.
-Compare diagnostics, host reads and execution results with the existing verification trace.
+Omit the unit value and drop when an effectful expression completes and the caller discards its result.
+Keep consumed unit values, mapped instructions and raw data offsets intact.
 
 ## Bootstrap details
+
+The [generic helper and result models](verify/receiver.dx) check the host reads of a callback independently at each use.
+The [receiver tests](verify/receiver.test.dx) distinguish calling a callback inside a helper from applying it after the helper returns.
 
 On Linux, [bootstrap checks](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) accept `--engine-cache DIR` to share compiled Wasmtime code across runs.
 Each run retains a separate home and dX caches.

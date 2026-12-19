@@ -1,5 +1,6 @@
 (import receiver)
 (import std/array)
+(import std/bool)
 (import std/json)
 (import std/set)
 (import std/text)
@@ -139,3 +140,70 @@
           ((:array (:array "6 9" binder) (:array "7 5" original) (:array "8 6" call))
             (and (text/= binder call) (! (text/= binder original))))
           (_ false)))))))
+
+(fn/private application [(item receiver/Case) (calls i32/T) (result i32/T) (route text/T)] bool/T
+  (let/* [
+    (source (get item text))
+    (bound (if (text/contains source "i32/T :effects []") "i32/T :effects []" "i32/T :effects [read]"))
+    (expected (and (> calls 0) (text/contains source "i32/T :effects []")))
+    (repaired (text/replace source bound "i32/T"))]
+    (and
+      (= (get item calls) calls)
+      (= (get item result) result)
+      (bool/= (get item expected) expected)
+      (bool/= (get item sameAsPrevious) (or (text/contains source "(row E)") (text/contains source ")] (-> A) ")))
+      (text/= (get item unbounded) repaired)
+      (text/= (get item replay) (if expected repaired source))
+      (match (get item path)
+        ((None) (= calls 0))
+        ((Some path) (and (> calls 0) (text/= (text/join path " -> ") route))))
+      (if expected (reports item (text/format "cannot verify :effects []: " route " -> env.read"))
+        (= (array/length (get item diagnostics)) 0)))))
+
+(test "generic helper paths distinguish inline calls, named calls and applying returned callbacks"
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (receiver/generic-helper-rows))]
+    (and
+      (= (array/length cases) 60)
+      (array/all cases (lambda [item]
+        (let source (get item text)
+          (and
+            (set/insert seen source)
+            (match (get item reports) ((None) true) (_ false))
+            (if (text/contains source "(fn make")
+              (and (application item 1 7 "root -> read") (= (array/length (get item queries)) 0))
+              (let/* [
+                (named (text/contains source "((use i32/T) invoke "))
+                (first (or (text/contains source "(use invoke read)") (text/contains source "(use (lambda [f] (f)) read)")))
+                (second (text/contains source " read)))"))
+                (calls (+ (if first 1 0) (if second 1 0)))]
+                (and
+                  (application item calls (+ 1 (+ (if first 7 3) (if second 7 3)))
+                    (if named "root -> use -> invoke -> read" "root -> use -> read"))
+                  (match (get item queries)
+                    ((:array (:array "5 14" generic) (:array "7 11" flag) (:array "8 9" x) (:array "9 9" y))
+                      (and (text/= x y) (text/= x (text/replace generic " A" " i32/T"))
+                        (text/= flag (text/replace generic " A" " bool/T"))))
+                    (_ false))))))))))))
+
+(test "discarding a generic result skips its read even when a second use shares the alias"
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (receiver/result-rows))]
+    (and
+      (= (array/length cases) 640)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (discard (text/contains source "(let _ "))
+          (x (or (text/contains source "(apply (keep read))") (text/contains source "(apply (via read))")))
+          (y (text/contains source "i32/T) read)"))]
+          (and
+            (set/insert seen source)
+            (application item (+ (if x 1 0) (if y 1 0))
+              (+ (if discard 0 (if x 7 3)) (if y 7 3)) "root -> read")
+            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+            (match (get item queries)
+              ((:array (:array "3 14" "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])")) true)
+              (_ false)))))))))

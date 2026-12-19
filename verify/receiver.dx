@@ -8,11 +8,16 @@
 (export "units" transfer/unit-count) ; Counts output code units.
 (export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
+; Predicts the empty effect report of a producer that only returns a callback.
+(struct Reports [(keep text/T)] :derive [json/Encode])
+
 ; Predicts a receiver check, the repaired effect path, type queries and one execution.
 ; A null path requests an empty effect report and an empty diagnostic array predicts acceptance.
+; Equivalent spellings must compile to the same Wasm as the preceding case.
 (struct Case [(text text/T) (expected bool/T) (unbounded text/T) (replay text/T)
   (path (option/T (array/T text/T))) (queries (array/T (array/T text/T)))
-  (calls i32/T) (result i32/T) (diagnostics (array/T text/T))] :derive [json/Encode])
+  (calls i32/T) (result i32/T) (diagnostics (array/T text/T))
+  (sameAsPrevious bool/T) (reports (option/T Reports))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
 (fn encode [(cases (array/T Case))] text/T
@@ -21,7 +26,7 @@
     (_ (trap))))
 
 (enum/private Row (First) (Second) (Both))
-(enum/private Route (Direct) (Pass) (Relay))
+(enum/private Route (Direct) (Named) (Returned) (Pass) (Relay))
 
 (fn/private bit [(i i32/T) (place i32/T)] bool/T
   (!= (i32/& i (i32/<< 1 place)) 0))
@@ -84,18 +89,24 @@
       ((Some names) (text/format "cannot verify :effects []: " (text/join names " -> ") " -> env.read"))
       (_ (trap))))))
 
+(fn/private predict [(route Route) (source text/T) (unbounded text/T) (calls i32/T) (result i32/T) (allow bool/T)
+  (queries (array/T (array/T text/T))) (contract Contract :default (variant _ Valid))
+  (paired bool/T :default false) (reports (option/T Reports) :default (variant _ None))] Case
+  (let/* [
+    (expected (or (! (compatible contract)) (and (> calls 0) (! allow))))
+    (path (if (= calls 0) (variant (option/T (array/T text/T)) None)
+      (variant _ Some (match route
+        ((Returned) (array/literal _ "root" "read"))
+        ((Direct) (array/literal _ "root" "use" "read"))
+        ((Named) (array/literal _ "root" "use" "invoke" "read"))
+        ((Pass) (array/literal _ "root" "pass" "use" "read"))
+        ((Relay) (array/literal _ "root" "relay" "pass" "use" "read"))))))
+    (diagnostics (if expected (array/literal text/T (message contract path)) (array/literal _)))]
+    (new Case source expected unbounded (if expected unbounded source) path queries calls result diagnostics paired reports)))
+
 (fn/private check [(route Route) (source text/T) (unbounded text/T) (reads bool/T) (allow bool/T)
   (queries (array/T (array/T text/T))) (contract Contract :default (variant _ Valid))] Case
-  (let/* [
-    (expected (or (! (compatible contract)) (and reads (! allow))))
-    (path (if (! reads) (variant (option/T (array/T text/T)) None)
-      (variant _ Some (match route
-        ((Direct) (array/literal _ "root" "use" "read"))
-        ((Relay) (array/literal _ "root" "relay" "pass" "use" "read"))
-        (_ (array/literal _ "root" "pass" "use" "read"))))))
-    (diagnostics (if expected (array/literal text/T (message contract path)) (array/literal _)))]
-    (new Case source expected unbounded (if expected unbounded source) path queries
-      (if reads 1 0) (if reads 7 3) diagnostics)))
+  (predict route source unbounded (if reads 1 0) (if reads 7 3) allow queries contract))
 
 (fn/private combinations [(count i32/T) (make (-> i32/T i32/T i32/T Case))] (array/T Case)
   (array/init (* 4 count) (lambda [i]
@@ -181,3 +192,91 @@
 
 ; Narrows a receiver to one callback under a typed alias and replays a local or inline lambda.
 (fn alias-rows [] (array/T Case) (combinations 8 alias-row))
+
+; Replacing one local call by a read changes its contribution from three to seven.
+(fn/private application [(route Route) (prefix text/T) (body text/T) (allow bool/T) (calls i32/T) (local-result i32/T)
+  (queries (array/T (array/T text/T))) (spelling i32/T)
+  (suffix text/T :default "") (reports (option/T Reports) :default (variant _ None))] Case
+  (let render (lambda [(limit text/T)] (text/format prefix "\n(fn root [] i32/T" limit body ")" suffix))
+    (predict route (render (bound allow)) (render "") calls (+ local-result (* 4 calls)) allow queries
+      :paired (!= spelling 0) :reports reports)))
+
+(fn/private argument [(read bool/T)] text/T (if read "read" "local"))
+
+(fn/private reads [(first bool/T) (second bool/T)] i32/T
+  (+ (if first 1 0) (if second 1 0)))
+
+; The helper's first argument and the second argument of use share a row at each application.
+(fn/private use-type [(a text/T)] text/T
+  (text/format "(-> (-> (-> " a ") " a " :effects [(row 0)]) (-> " a " :effects [(row 1)]) " a " :effects [(row 1)])"))
+
+(fn/private generic-row [(index i32/T)] Case
+  (let/* [
+    (spelling (i32/% index 3))
+    (pair (i32// index 3))
+    (named (>= pair 10))
+    (i (i32/% pair 10))
+    (k (if named "invoke" "(lambda [f] (f))"))
+    (contract (match spelling
+      (0 "[(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A :effects [(call f)]")
+      (1 "[(k (-> (-> A :effects [(row E)]) A :effects [(row E)])) (f (-> A :effects [(row E)]))] A :effects [(row E)]")
+      (_ "[(k (Helper A)) (f (-> A))] A :effects [(call f)]")))
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn/private (invoke A) [(f (-> A))] A (f))\n"
+      "(fn local [] i32/T 3)\n"
+      "(fn yes [] bool/T true)\n"
+      "(fn/private (use A) " contract " (k f))"))
+    (suffix (if (= spelling 2)
+      "\n(type/alias (Helper Item) (-> (-> Item :effects [(row E)]) Item :effects [(row E)]))" ""))]
+    (if (< i 8)
+      (let/* [
+        (x (bit i 2))
+        (y (bit i 1))
+        (body (text/format "\n  (+ (if (use invoke yes) 1 0)\n"
+          "    (+ (use " k " " (argument x) ")\n      ((use i32/T) " k " " (argument y) ")))"))
+        (queries (array/literal _ (query "5 14" (use-type "A")) (query "7 11" (use-type "bool/T"))
+          (query "8 9" (use-type "i32/T")) (query "9 9" (use-type "i32/T"))))]
+        (application (if named (variant _ Named) (variant _ Direct)) prefix body (bit i 0)
+          (reads x y) 7 queries spelling suffix))
+      ; Applying the returned callback invokes read directly from the root.
+      (let use (if (= i 8) "use" "(use (-> i32/T))")
+        (application (variant _ Returned) (text/format prefix "\n(fn make [] (-> i32/T) read)")
+          (text/format " (apply (" use " " k " make))") false 1 3 (array/literal _) spelling suffix)))))
+
+; Compares positional, named and aliased row contracts for inline and named helpers.
+(fn generic-helper-rows [] (array/T Case) (array/init 60 generic-row))
+
+(fn/private result-row [(body text/T) (i i32/T) (spelling i32/T)] Case
+  (let/* [
+    (x (bit i 4))
+    (y (bit i 3))
+    (alias (bit i 2))
+    (discard (bit i 1))
+    (name (if alias "via" "keep"))
+    (first (text/format "(" name " " (argument x) ")"))
+    (second (text/format "(apply ((" name " i32/T) " (argument y) "))"))
+    (run (if discard (text/format "(let _ " first " " second ")")
+      (text/format "(+ (apply " first ") " second ")")))
+    (root (if alias (text/format "\n  (let via keep " run ")") (text/format "\n  " run)))
+    (contract (match spelling
+      (0 "[(f (-> A))] (-> A :effects [(call f)]) :effects []")
+      (1 "[(f (-> A :effects [(row E)]))] (-> A :effects [(row E)]) :effects []")
+      (_ "[(f (-> A))] (-> A)")))
+    (prefix (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n(fn/private (keep A) " contract " " body ")"))
+    (type "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])")]
+    (application (variant _ Returned) prefix root (bit i 0) (reads (and (! discard) x) y)
+      (if discard 3 6) (array/literal _ (query "3 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks that each result row is instantiated independently, including when an alias is reused.
+(fn result-rows [] (array/T Case)
+  (let bodies (array/literal _ "f" "(let g f g)" "(lambda [] (f))" "(let g f (lambda [] (g)))"
+    "(let h (lambda [] (f)) h)" "(let/* [(h (lambda [] (f))) (j h) (k j)] k)" "(do (return f) f)")
+    ; Each body has 32 combinations and three spellings, except the early return with no inferred spelling.
+    (array/init 640 (lambda [i]
+      (let/* [
+        (body (i32// i 96))
+        (count (if (= body 6) 2 3))
+        (slot (i32/% i 96))]
+        (result-row (array/get bodies body) (i32// slot count) (i32/% slot count)))))))

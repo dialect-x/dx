@@ -3022,6 +3022,8 @@ const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
 const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
 const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
 const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
+const genericHelperRows = new Delivery('generic-helper-rows', 'verify/receiver.dx')
+const resultRows = new Delivery('result-rows', 'verify/receiver.dx')
 const nestedResults = new Delivery('nested-results', 'verify/callback-result.dx')
 const recordResults = new Delivery('record-results', 'verify/callback-result.dx')
 const caseResults = new Delivery('case-results', 'verify/callback-result.dx')
@@ -3053,91 +3055,6 @@ const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
 const savedMappers = new Delivery('saved-mappers', 'verify/error-mapper.dx')
 const savedPropagation = new Delivery('saved-propagation', 'verify/error-mapper.dx')
-
-// The same arrow can have different host requirements at two sites in one proof.
-// The same spelling denotes slot zero inside the helper and slot one outside it.
-function* genericHelperRows() {
-  const named = code => code.replace('(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A :effects [(call f)]',
-    '(k (-> (-> A :effects [(row E)]) A :effects [(row E)])) (f (-> A :effects [(row E)]))] A :effects [(row E)]')
-  for (const example of positionalHelperRows()) {
-    yield example
-    const text = named(example.text)
-    assert.notEqual(text, example.text)
-    yield {...example, text, replay: named(example.replay), unbounded: named(example.unbounded ?? example.replay), sameAsPrevious: true}
-    const shared = code => code.replace('(k (-> (-> A) A :effects [(row 0)]))', '(k (Helper A))') +
-      '\n(type/alias (Helper Item) (-> (-> Item :effects [(row E)]) Item :effects [(row E)]))'
-    yield {...example, text: shared(example.text), replay: shared(example.replay),
-      unbounded: shared(example.unbounded ?? example.replay), sameAsPrevious: true}
-  }
-}
-
-function* positionalHelperRows() {
-  const prefix = `(import/fn read "env" "read" [] i32/T)
-(fn/private (invoke A) [(f (-> A))] A (f))
-(fn local [] i32/T 3)
-(fn yes [] bool/T true)
-(fn/private (use A) [(k (-> (-> A) A :effects [(row 0)])) (f (-> A))] A :effects [(call f)] (k f))`
-  const type = a => `(-> (-> (-> ${a}) ${a} :effects [(row 0)]) (-> ${a} :effects [(row 1)]) ${a} :effects [(row 1)])`
-  for (const k of ['(lambda [f] (f))', 'invoke']) {
-    for (const x of ['local', 'read']) for (const y of ['local', 'read']) {
-      for (const allow of [false, true]) {
-        const clause = allow ? ' :effects [read]' : ' :effects []'
-        const text = `${prefix}
-(fn root [] i32/T${clause}
-  (+ (if (use invoke yes) 1 0)
-    (+ (use ${k} ${x})
-      ((use i32/T) ${k} ${y}))))`
-        const queries = [['5 14', type('A')], ['7 11', type('bool/T')], ['8 9', type('i32/T')], ['9 9', type('i32/T')]]
-        const calls = Number(x === 'read') + Number(y === 'read')
-        const path = calls ? ['root', 'use', ...(k === 'invoke' ? ['invoke'] : []), 'read'] : null
-        const expected = calls > 0 && !allow
-        const unbounded = text.replace(clause, '')
-        yield {text, expected, queries, unbounded, path, replay: expected ? unbounded : text, calls, result: 7 + 4 * calls}
-      }
-    }
-    for (const use of ['use', '(use (-> i32/T))']) {
-      const text = `${prefix}
-(fn make [] (-> i32/T) read)
-(fn root [] i32/T :effects [] (apply (${use} ${k} make)))`
-      const replay = text.replace(' :effects []', '')
-      yield {text, expected: true, replay, path: ['root', 'read'], calls: 1, result: 7}
-    }
-  }
-}
-
-// A result row is instantiated anew even when an alias is reused at two calls.
-function* resultRows() {
-  for (const body of ['f', '(let g f g)', '(lambda [] (f))', '(let g f (lambda [] (g)))',
-    '(let h (lambda [] (f)) h)', '(let/* [(h (lambda [] (f))) (j h) (k j)] k)', '(do (return f) f)']) {
-    for (const x of ['local', 'read']) for (const y of ['local', 'read']) {
-      for (const alias of [false, true]) for (const discard of [false, true]) for (const allow of [false, true]) {
-        const name = alias ? 'via' : 'keep'
-        const first = `(${name} ${x})`
-        const second = `((${name} i32/T) ${y})`
-        const run = discard ? `(let _ ${first} (apply ${second}))` : `(+ (apply ${first}) (apply ${second}))`
-        const clause = allow ? ' :effects [read]' : ' :effects []'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private (keep A) [(f (-> A))] (-> A :effects [(call f)]) :effects [] ${body})
-(fn root [] i32/T${clause}
-  ${alias ? `(let via keep ${run})` : run})`
-        const calls = Number(!discard && x === 'read') + Number(y === 'read')
-        const expected = calls > 0 && !allow
-        const unbounded = text.replace('i32/T' + clause, 'i32/T')
-        const queries = [['3 14', '(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])']]
-        const example = {text, expected, path: calls ? ['root', 'read'] : null, calls, result: (discard ? 3 : 6) + 4 * calls,
-          unbounded, replay: expected ? unbounded : text, queries, reports: {keep: '(effects)'}}
-        yield example
-        const named = code => code.replace('(f (-> A))', '(f (-> A :effects [(row E)]))').replace('(call f)', '(row E)')
-        yield {...example, text: named(text), replay: named(example.replay), unbounded: named(unbounded), sameAsPrevious: true}
-        if (body !== '(do (return f) f)') {
-          const infer = code => code.replace(' :effects [(call f)]) :effects []', ')')
-          yield {...example, text: infer(text), replay: infer(example.replay), unbounded: infer(unbounded), sameAsPrevious: true}
-        }
-      }
-    }
-  }
-}
 
 // A failed operand runs the mapper and skips the remaining setup and all callback calls.
 function* propagatedResults() {
