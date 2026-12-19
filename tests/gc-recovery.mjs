@@ -3591,6 +3591,21 @@ function checkPrivateBytes(compile, recover, recoverAll) {
     assert.equal(api.probe(-1), -1)
   }
 
+  // Building the fixed Huffman table keeps the decoder inside the closed-module subset.
+  const inflate = compile(`(import std/byte-array)
+    (import std/deflate)
+    (fn inflate [(limit i32/T)] i32/T
+      (let data (byte-array/literal 75 76 74 78 28 69 196 33 0)
+        (match (deflate/decode data limit)
+          ((Ok bytes) (byte-array/get bytes 299))
+          ((Err (OutputLimit)) -1)
+          (_ -7))))`)
+  for (const bytes of [inflate, compile(recoverAll(inflate)), compile(recover(inflate, 'inflate'))]) {
+    const api = load(bytes)
+    assert.equal(api.inflate(300), 99)
+    assert.equal(api.inflate(299), -1)
+  }
+
   // A retained alias observes the replacement and the old array remains independent.
   const module = (extra = '') => assemble(`(module
     (type $bytes (array (mut i8)))

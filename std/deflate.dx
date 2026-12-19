@@ -153,7 +153,11 @@
 
 (fn/private fixed [] (result/T Codes Error)
   (let/* [
-    (literal (try/result (tree (variant Alphabet Literals) (array/init 288 fixed-width) 0 288)))
+    ; The two interior ranges override the eight-bit widths at both ends of the alphabet.
+    (widths (array/repeat 8 288))
+    (_ (array/fill widths 144 9 112))
+    (_ (array/fill widths 256 7 24))
+    (literal (try/result (tree (variant Alphabet Literals) widths 0 288)))
     (distance (try/result (tree (variant Alphabet Distances) (array/repeat 5 32) 0 32)))]
     (variant _ Ok (new Codes literal distance))))
 

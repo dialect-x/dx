@@ -32,6 +32,22 @@
       (match (raw/decode-range data 0 7 130 :window 1) ((Err (InvalidDistance)) true) (_ false))
       (match (raw/decode data 129) ((Err (OutputLimit)) true) (_ false)))))
 
+(test "DEFLATE fixed literal and length symbols cross both width boundaries"
+  ; The fixed block emits literals 0, 143, 144 and 255, then uses length codes 279, 280 and 285.
+  (let data (bytes "63e89ff09f0ec0710080d3280000")
+    (match (raw/decode data 478)
+      ((Ok out)
+        (and (= (byte-array/length out) 478)
+          (= (byte-array/get out 0) 0)
+          (= (byte-array/get out 1) 143)
+          (= (byte-array/get out 2) 144)
+          (= (byte-array/get out 3) 255)
+          (= (byte-array/get out 102) 255)
+          (= (byte-array/get out 103) 65)
+          (= (byte-array/get out 218) 65)
+          (repeated out 66 219)))
+      (_ false))))
+
 (test "DEFLATE dynamic blocks can expand to many times their compressed size"
   (let data (bytes "edc1010d000000c2a0e6cf6e0f0714000000d0b901")
     (and

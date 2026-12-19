@@ -34,6 +34,9 @@ Check narrowing of nullable parameters, captured bindings and the size of the co
 
 ## Bootstrap details
 
+The [DEFLATE decoder](std/deflate.dx) builds its fixed Huffman table with two array fills.
+[Boundary checks](tests/deflate.test.dx) exercise all four ranges of literal and length symbols and [recovery tests](tests/gc-recovery.mjs) round-trip the decoder and its output limit.
+
 The [Wasm reader](std/wasm.dx) recovers private records whose writable fields hold mutable byte arrays.
 [Tests](tests/gc-recovery.mjs) check that replacing a buffer preserves aliases to the old bytes.
 
