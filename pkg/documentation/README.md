@@ -42,6 +42,7 @@ Each block carries its one-based opening line relative to that input.
 
 - `Paragraph` holds inline content from consecutive prose lines.
   Blank lines separate paragraphs and soft line breaks become spaces.
+  Pass `:keep-breaks true` to preserve each soft break as LF for source line diagnostics.
 - `Heading` carries an ATX level from one to six and inline content.
   Use up to three spaces before the opening hashes and whitespace before an optional closing run.
 - `Pre` carries the language and literal code without the fence markers.
@@ -52,5 +53,17 @@ Backtick runs of the same length delimit a code span, so a longer run can quote 
 Unmatched runs remain plain text.
 A span with a space at both ends loses one space at each end unless all its contents are spaces.
 Escape both text and code when generating HTML.
+
+## Local links
+
+Use `link/read` with a page path and its Markdown text to collect heading IDs and outgoing links in source order.
+The reader recognizes single-line `[label](path#fragment)` links with bare destinations, including `#fragment` on the same page.
+It resolves paths relative to the page and leaves the filesystem check to the caller.
+Code spans can appear inside a label.
+Fences, code spans and external URLs contribute no links.
+
+For plain ATX headings the reader lowercases the text, keeps letters, decimal digits, hyphens and underscores and replaces spaces with hyphens.
+Repeated IDs receive the first unused numeric suffix starting at `-1`.
+Use `link/has-line` with a source string and a fragment such as `L12` to check a line reference.
 
 Run `dx test .` with the dX launcher on your path.

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check links in local Markdown files with dX.
-Report missing targets, unknown heading fragments and invalid source line references at the linking file and line.
+Index the [verification guide](verify/README.md) by task and split the large callback section into smaller topics.
+Check the documented selectors against the [model table](verify/model.dx).
 
 ## Bootstrap details
+
+The [dX link checker](pkg/README.md#checking-markdown-links) resolves local Markdown links, heading fragments and source lines.
+Run `tools/check-docs.sh --links` in a complete checkout or pass specific pages for a focused check.
 
 The [dX model table](verify/model.dx) selects effect generators and declares expected diagnostics, support files and compiler edits.
 The [verifier](verify/effect.mjs) checks every registered edit even when a focused run loads a single generator.

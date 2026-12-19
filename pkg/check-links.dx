@@ -1,0 +1,114 @@
+; @module
+; Checks local Markdown destinations under the granted repository directory.
+
+(import doc/link)
+(import std/array)
+(import std/cli)
+(import std/directory)
+(import std/iter)
+(import std/map)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+
+(struct/private State [
+  (files (set/T text/T))
+  (directories (set/T text/T))
+  (pages (map/T text/T link/Page))
+  (mut links i32/T)
+  (mut fragments i32/T)
+  (mut failed bool/T)])
+
+(fn/private fail [(state State) (message text/T)] unit/T
+  (do (set state failed true) (cli/eprintln message)))
+
+(fn/private descend [(item directory/Visit)] bool/T
+  (match (get item name)
+    ((:or ".claude" ".github") true)
+    ((:or "_build" "target" "node_modules" "__pycache__") false)
+    (_ (! (text/starts-with (get item name) ".")))))
+
+; Every source and target must occur in the inventory, which excludes symlinks.
+(fn/private inventory [(state State)] unit/T
+  (do
+    (set/insert (get state directories) ".")
+    (iter/for-each (directory/walk "." cli/read-directory :descend descend) (lambda [step]
+      (match step
+        ((Err problem) (fail state (text/format (get problem path) ": cannot list directory")))
+        ((Ok (:as {kind (Directory) :path} entry)) :when (descend entry)
+          (do (set/insert (get state directories) path) ()))
+        ((Ok {kind (File) :path}) (do (set/insert (get state files) path) ()))
+        (_ ()))))))
+
+(fn/private read [(state State) (file text/T)] (result/T text/T text/T)
+  (if (! (set/contains (get state files) file)) (raise (text/format "missing file " file))
+    (result/map-error (cli/read-file-text file :follow false) (lambda [_] (text/format "cannot read " file)))))
+
+(fn/private page [(state State) (file text/T)] (result/T link/Page text/T)
+  (match (map/get (get state pages) file)
+    ((Some cached) (variant _ Ok cached))
+    (_ (let parsed (link/read file (try/result (read state file)))
+      (do (map/put (get state pages) file parsed) (variant _ Ok parsed))))))
+
+(fn/private missing-heading [(file text/T) (doc link/Page) (fragment text/T)] text/T
+  (let candidates (array/filter (set/values (get doc headings)) (lambda [name] (text/one-edit-apart name fragment)))
+    (match candidates
+      ((:array name) (text/format "missing heading in " file " (did you mean #" name "?)"))
+      (_ (text/format "missing heading in " file)))))
+
+(fn/private check [(state State) (item link/T)] (result/T unit/T text/T)
+  (let/* [
+    (target (get item path))
+    (fragment (get item fragment))
+    (directory (set/contains (get state directories) target))]
+    (if (text/= fragment "")
+      (if (or directory (set/contains (get state files) target)) (variant _ Ok ())
+        (raise "missing file or directory"))
+      (let file (if directory (path/resolve target "README.md") target)
+        (do
+          (set state fragments (+ 1 (get state fragments)))
+          (if (text/ends-with file ".md")
+            (let doc (try/result (page state file))
+              (if (set/contains (get doc headings) fragment) (variant _ Ok ()) (raise (missing-heading file doc fragment))))
+            (if (link/has-line (try/result (read state file)) fragment) (variant _ Ok ()) (raise "invalid source line"))))))))
+
+(fn/private inspect [(state State) (file text/T)] unit/T
+  (match (page state file)
+    ((Err message) (fail state message))
+    ((Ok doc)
+      (array/for-each (get doc links) (lambda [item]
+        (do
+          (set state links (+ 1 (get state links)))
+          (match (check state item)
+            ((Err message) (fail state (text/format file ":" (get item line) ": " (get item destination) ": " message)))
+            (_ ()))))))))
+
+(fn/private select-pages [(state State) (paths (array/T text/T))] (array/T text/T)
+  (do
+    (array/for-each paths (lambda [name]
+      (if (or (set/contains (get state directories) name)
+        (and (text/ends-with name ".md") (set/contains (get state files) name))) ()
+        (fail state (text/format name ": expected a Markdown file or directory")))))
+    (array/filter (set/values (get state files)) (lambda [file]
+      (and (text/ends-with file ".md")
+        (or (= (array/length paths) 0)
+          (array/any paths (lambda [name]
+            (or (text/= name ".") (text/= name file) (text/starts-with file (text/format name "/")))))))))))
+
+(fn/private count [(n i32/T) (noun text/T)] text/T
+  (text/format n " " noun (if (= n 1) "" "s")))
+
+; Checks all Markdown pages by default or the supplied files and directories.
+(fn main [] unit/T
+  (let/* [
+    (args (cli/parse-as "check-links" "Check local Markdown links and fragments."
+      (cli/rest "path" "Markdown file or directory under the granted root.")))
+    (state (new State (set/create) (set/create) (map/create) 0 0 false))
+    (_ (inventory state))
+    (files (select-pages state (array/map args path/normalize)))]
+    (do
+      (array/for-each files (lambda [file] (inspect state file)))
+      (if (get state failed) (cli/exit 1)
+        (cli/println (text/format (count (get state links) "local link") ", " (count (get state fragments) "fragment")
+          " in " (count (array/length files) "Markdown file")))))))

@@ -258,7 +258,7 @@
             (if (< end next) (text/append out "\n") ())))))
       (text/of-builder out))))
 
-(struct/private Pending [(mut first i32/T) (mut body text/Builder)])
+(struct/private Pending [(mut first i32/T) (mut body text/Builder) (separator text/T)])
 
 (fn/private flush [(pending Pending) (out (vector/T Block))] unit/T
   (if (= (get pending first) 0) ()
@@ -279,15 +279,16 @@
           (do
             (if (= (get pending first) 0)
               (set pending first number)
-              (text/append (get pending body) " "))
+              (text/append (get pending body) (get pending separator)))
             (text/append (get pending body) content)))))))
 
 ; Groups prose into paragraphs and ATX headings and preserves fenced code with LF line endings.
 ; Soft line breaks become spaces and equal-width backtick runs delimit inline code.
-(fn blocks [(source text/T)] (array/T Block)
+; Set `keep-breaks` to preserve each soft break as LF for source line diagnostics.
+(fn blocks [(source text/T) (keep-breaks bool/T :default false)] (array/T Block)
   (let/* [
     (out ((vector/create Block)))
-    (pending (new Pending 0 (text/builder)))]
+    (pending (new Pending 0 (text/builder) (if keep-breaks "\n" " ")))]
     (do
       (scan source
         (lambda [number start end] (prose pending out number (text/slice-code-units source start end)))

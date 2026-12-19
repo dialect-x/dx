@@ -83,6 +83,23 @@ try {
   mkdirSync(join(cwd, 'guide'))
   const helper = join(cwd, 'guide/helper.dx')
   writeFileSync(helper, '(fn n [] i32/T 42)')
+  const index = join(cwd, 'index.md')
+  writeFileSync(index, '# Start\n[notes](guide/notes.md#tpoic)\n', {flag: 'wx'})
+  writeFileSync(entry, '# Topic\n[back](../index.md#start) and [gone](missing.md)\n', {flag: 'wx'})
+  const broken = check('--links')
+  assert.equal(broken.status, 1)
+  assert.equal(broken.stdout, '')
+  assert.equal(broken.stderr, 'guide/notes.md:2: missing.md: missing file or directory\n' +
+    'index.md:2: guide/notes.md#tpoic: missing heading in guide/notes.md (did you mean #topic?)\n')
+  writeFileSync(index, '# Start\n[bad](guide/helper.dx#L2)\n')
+  const bounds = check('--links', 'index.md')
+  assert.equal(bounds.status, 1)
+  assert.equal(bounds.stderr, 'index.md:2: guide/helper.dx#L2: invalid source line\n')
+  writeFileSync(index, '# Start\n[notes](guide/notes.md#topic)\n[source](guide/helper.dx#L1)\n')
+  const focused = check('--links', 'index.md')
+  assert.equal(focused.status, 0, focused.stderr)
+  assert.equal(focused.stdout, '2 local links, 2 fragments in 1 Markdown file\n')
+
   writeFileSync(entry, source)
   assert.match(run(1, 'guide').stderr, /No tests found/)
   assert.equal(run(0, '--jobs', '2', '--list', file).stdout,

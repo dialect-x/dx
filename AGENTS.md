@@ -28,9 +28,10 @@ Use `./dx fmt --check FILE.dx` for a single-file check and `./dx fmt FILE...` to
 Run `node tools/indent-dx.mjs` without paths to format the whole checkout or add `--check` to check it.
 
 Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone.
+Update that section alongside language changes.
 Start at the [documentation index](docs/index.md) for a task or the [glossary](docs/glossary.md) for a term.
 When a guide grows into a separate topic, link the new page from its subject index and update links to any moved headings.
-Update that section alongside language changes.
+Use `tools/check-docs.sh --links FILE.md` for outgoing links and `tools/check-docs.sh --links` in a complete checkout to find broken incoming links.
 Use [dx](.claude/skills/dx/SKILL.md) for writing and using dX and [dx-compiler](.claude/skills/dx-compiler/SKILL.md) for compiler development and self-hosting.
 Follow the links relevant to the task.
 

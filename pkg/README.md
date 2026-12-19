@@ -41,6 +41,24 @@ This command reads the source directly and stops at an unbalanced form.
 It does not resolve imports, infer omitted types, expand inline namespaces or run code.
 Use `./dx check FILE` for language diagnostics and `tools/check-docs.sh` to check the repository's summaries and tags.
 
+## Checking Markdown links
+
+Run the [link checker](check-links.dx) from a complete checkout after moving a page or renaming a heading.
+
+```sh
+tools/check-docs.sh --links
+tools/check-docs.sh --links pkg/README.md .claude/skills/dx
+```
+
+With no paths the command checks all `.md` files under the current directory.
+It skips symlinks, build directories and hidden directories except `.claude` and `.github`.
+With paths it checks outgoing links from just those files and directories.
+Targets outside the selection can still supply headings.
+
+The checker reports the source file, line and destination for every broken [local link](documentation/README.md#local-links) and exits with status 1.
+A directory fragment names a heading in its `README.md`.
+Use `#L12` to point to line 12 in a source file.
+
 ## Checking unit annotations
 
 The [flow checker](check-flow.dx) combines checked call sites with the [documentation tag reader](flow-tag.dx).

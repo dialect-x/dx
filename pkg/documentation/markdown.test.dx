@@ -8,6 +8,11 @@
       (Paragraph 6 (:array (Plain "Last")))) true)
     (_ false)))
 
+(test "soft breaks preserve source lines inside and outside code on request"
+  (match (markdown/blocks "A\r\n`one\rtwo`\nB" :keep-breaks true)
+    ((:array (Paragraph 1 (:array (Plain "A\n") (Code "one\ntwo") (Plain "\nB")))) true)
+    (_ false)))
+
 (test "ATX headings accept up to six hashes with an optional closing run"
   (match (markdown/blocks "   ######\t`x`! ### \n#\n## ##\n### abc#\n####### x\n#bad\n    # deep")
     ((:array (Heading 1 6 (:array (Code "x") (Plain "!")))

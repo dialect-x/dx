@@ -1,0 +1,47 @@
+(import link)
+(import std/set)
+(import std/text)
+
+(test "local destinations resolve from the containing page and keep their source line"
+  (let page (link/read "a/b/x.md" "[up](../go.md#start) and [here](#end)\r\n[next](./y.md)\r[dir](../)")
+    (match (get page links)
+      ((:array {line 1 path "a/go.md" fragment "start" destination "../go.md#start"}
+        {line 1 path "a/b/x.md" fragment "end"}
+        {line 2 path "a/b/y.md" fragment ""}
+        {line 3 path "a" fragment ""}) true)
+      (_ false))))
+
+(test "links skip fenced examples and backtick spans but allow code in labels"
+  (let/* [
+    (sample "```js\ninstance.exports[\"倍\"](21)\n# Fake\n```\n")
+    (prose "`[hidden](bad)` and ``one `\n[also](bad)`` [`(f [x])`](ok)\n")
+    (page (link/read "x.md" (text/format sample prose "~~~\n[unclosed](bad)")))]
+    (and (= (set/size (get page headings)) 0)
+      (match (get page links)
+        ((:array {line 6 path "ok"}) true)
+        (_ false)))))
+
+(test "links ignore external URLs, escaped labels and unmatched brackets"
+  (let page (link/read "x.md" "[web](https://example.com) [mail](mailto:a@b) [site](//host) \\[no](bad) ](bad) [ok](a(b).md)")
+    (match (get page links)
+      ((:array {line 1 path "a(b).md"}) true)
+      (_ false))))
+
+(test "a colon in a fragment keeps the destination local"
+  (let page (link/read "x.md" "[web](https://example.com/#title:) [here](#title:) [other](a.md#b:c)")
+    (match (get page links)
+      ((:array {path "x.md" fragment "title:"} {path "a.md" fragment "b:c"}) true)
+      (_ false))))
+
+(test "ATX fragments preserve code text and avoid collisions with numbered headings"
+  (let page (link/read "x.md" "# dX, `X_1`! ###\n## dX X_1-1\n### DX X_1\n#### dX X_1-1\n# Ça  marche")
+    (match (set/values (get page headings))
+      ((:array "dx-x_1" "dx-x_1-1" "dx-x_1-1-1" "dx-x_1-2" "ça--marche") true)
+      (_ false))))
+
+(test "source line fragments count a final unterminated line and exclude a trailing break"
+  (and (link/has-line "one\r\ntwo" "L2")
+    (! (link/has-line "one\r\ntwo\n" "L3"))
+    (! (link/has-line "one" "L0"))
+    (! (link/has-line "one" "L01"))
+    (! (link/has-line "one" "1"))))
