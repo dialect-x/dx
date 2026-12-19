@@ -58,7 +58,7 @@
 
 ; Describes Wasm storage.
 ; Distinguishes integer, floating-point and reference storage.
-(enum Value (I32) (I64) (F32) (F64) (V128) (Ref i32/T) (Nullable i32/T) :derive [equal/Eq])
+(enum Value (I32) (I64) (F32) (F64) (V128) (Ref i32/T) (Nullable i32/T) (ExactRef i32/T bool/T) :derive [equal/Eq])
 ; Submits a lowered function to the writer.
 ; Groups parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
@@ -148,8 +148,12 @@
 (fn int-array-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 127 1)))
 
+; Writes an exact heap type with its unsigned index.
+(fn exact-heap [(out (vector/T i32/T)) (index i32/T)] unit/T
+  (do (vector/push out 98) (unsigned out index)))
+
 ; Writes a parameter, local or block type.
-; Appends its Wasm encoding with signed heap indices for references.
+; Ordinary heap indices use signed encoding.
 (fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
@@ -157,6 +161,7 @@
     ((F32) (vector/push out 125))
     ((F64) (vector/push out 124))
     ((V128) (vector/push out 123))
+    ((ExactRef index nullable) (do (vector/push out (if nullable 99 100)) (exact-heap out index)))
     ((Nullable index) (do (vector/push out 99) (signed out index)))
     ((Ref index) (do (vector/push out 100) (signed out index)))))
 
@@ -835,7 +840,7 @@
 
 ; An exact function global uses an unsigned type index after the exact heap prefix.
 (fn/private exact-global [(out (vector/T i32/T)) (index i32/T)] unit/T
-  (do (vector/push out 100) (vector/push out 98) (unsigned out index) (vector/push out 0)))
+  (do (value out (variant _ ExactRef index false)) (vector/push out 0)))
 
 (fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (hosts (array/T i32/T))
   (first i32/T)] unit/T
@@ -1055,7 +1060,7 @@
   (do (label out name) (vector/push out kind) (unsigned out index)))
 
 (fn/private scalar [(value Value)] bool/T
-  (match value ((:or (Ref _) (Nullable _)) false) (_ true)))
+  (match value ((:or (Ref _) (Nullable _) (ExactRef _ _)) false) (_ true)))
 
 (fn/private private-markers [(heap Heap)] bool/T
   (and (bool/! (get heap scalar-sibling))

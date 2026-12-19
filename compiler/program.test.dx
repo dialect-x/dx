@@ -3707,7 +3707,72 @@
       ((Ok _) true)
       (_ false))))
 
-(test "exact tests and casts keep ordinary result types and require a stable indexed target"
+(test "exact native callback slots require evidence of the same type and recursion group position"
+  (let/* [
+    (pre (text/format
+      "(fn/type Step (FnRef i32/T i32/T) :wasm/open) "
+      "(fn/type Next (FnRef i32/T i32/T) :wasm/parent Step) "
+      "(type/alias Strict (:wasm/exact Step)) "))
+    (accept (lambda [body] (result/is-ok (check (text/format pre body) ""))))]
+    (and
+      (accept "(fn take [(x funcref)] Strict (let f (ref/cast :wasm/exact Step x) f))")
+      (accept "(fn maybe [(x funcref)] (Nullable Strict) (ref/cast :wasm/exact (Nullable Step) x))")
+      (accept "(fn test [(x funcref)] bool/T (ref/test Strict x))")
+      (accept "(fn take [(x funcref)] Strict (ref/cast Strict x))")
+      (accept "(fn take [(x funcref)] (Nullable Strict) (ref/cast (Nullable Strict) x))")
+      (accept "(fn take [(x funcref)] Strict (match x ((:is Strict f) f) (_ (trap))))")
+      (! (accept "(fn take [(x funcref)] Strict (match x ((:is Step f) f) (_ (trap))))"))
+      (! (accept "(fn take [(x funcref)] Strict (ref/cast :wasm/exact Strict x))"))
+      (accept "(fn wider [(x Strict)] (Nullable Step) x)")
+      (accept "(fn start-work [(x funcref)] (cont/T i32/T) (cont/new (ref/cast :wasm/exact (FnRef i32/T) x)))")
+      (accept (text/format
+        "(fn next [(n i32/T)] i32/T (+ n 1)) "
+        "(fn run [(f (:wasm/exact (FnRef i32/T i32/T)))] i32/T (call/targets [(next 100)] (apply f 41)))"))
+      (accept "(fn up [(x (:wasm/exact Next))] Step (as Step x))")
+      (accept "(fn (keep T) [(x T)] T x) (fn f [(x Strict)] Strict (keep x))")
+      (accept "(fn/type A (FnRef Strict Step) :wasm/open) (fn/type B (FnRef Step Strict) :wasm/parent A)")
+      (! (accept "(fn bad [(x Step)] Strict x)"))
+      (! (accept "(fn bad [(x funcref)] Strict (ref/cast Step x))"))
+      (! (accept "(fn bad [(x (:wasm/exact Next))] Strict (as Strict x))"))
+      (! (accept "(fn bad [(x (Nullable Strict))] Strict x)"))
+      (! (accept "(fn bad [(x (array/T Step))] (array/T Strict) x)"))
+      (! (accept "(fn bad [(x (Nullable Step))] (Nullable Strict) x)"))
+      (! (accept "(fn bad [(x Step)] Strict (do (return x) (trap)))"))
+      (! (accept "(fn/type A (FnRef Step Step) :wasm/open) (fn/type B (FnRef Strict Step) :wasm/parent A)"))
+      (! (accept "(fn/type A (FnRef Strict Strict) :wasm/open) (fn/type B (FnRef Step Step) :wasm/parent A)"))
+      (! (accept (text/format
+        "(fn/type A (FnRef i32/T)) (fn/type B (FnRef i32/T)) (wasm/rec [A B]) "
+        "(fn bad [(x (:wasm/exact A))] (:wasm/exact B) x)")))
+      (! (accept "(type/alias Bad (:wasm/exact Strict))"))
+      (! (accept "(type/alias Bad (:wasm/exact (Nullable Step)))"))
+      (! (accept "(type/alias Bad (:wasm/exact funcref))"))
+      (! (accept "(type/alias Bad (:wasm/exact (-> i32/T)))"))
+      (! (accept "(type/alias Bad (:wasm/exact (array/T i32/T)))"))
+      (! (accept "(global bad (Nullable Strict) (ref/null Strict))"))
+      (! (accept "(table bad (Nullable Strict) 1)")))))
+
+(test "an exact callback pattern leaves room for a subtype but the ordinary pattern includes both"
+  (let/* [
+    (probe (lambda [(first text/T) (second text/T)] (check (text/format
+      "(fn/type Step (FnRef i32/T i32/T) :wasm/open) (type/alias Strict (:wasm/exact Step)) "
+      "(fn rank [(x funcref)] i32/T (match x ((:is " first " _) 1) ((:is " second " _) 2) (_ 0)))") "")))]
+    (and (result/is-ok (apply probe "Strict" "Step"))
+      (match (apply probe "Step" "Strict")
+        ((Err {message "unreachable match pattern"}) true)
+        (_ false)))))
+
+(test "exact native callbacks still require permission to call their targets"
+  (let/* [
+    (pre "(type/alias Strict (:wasm/exact (FnRef i32/T))) ")
+    (accept (lambda [body] (result/is-ok (check (text/format pre body) ""))))]
+    (and (accept "(fn run [(f Strict)] i32/T :effects [(call f)] (apply f))")
+      (accept "(fn run [(f (Nullable Strict))] i32/T :effects [(call f)] (apply (ref/require-non-null f)))")
+      (! (accept "(fn run [(f Strict)] i32/T :effects [] (apply f))"))
+      (! (accept "(fn run [(v funcref)] i32/T :effects [] (match v ((:is Strict f) (f)) (_ 0)))"))
+      (! (accept "(fn run [(f (Nullable Strict))] i32/T :effects [] (apply (ref/require-non-null f)))"))
+      (! (accept "(fn run [(x funcref)] i32/T :effects [] (apply (ref/cast :wasm/exact (FnRef i32/T) x)))")))))
+
+(test "exact tests and casts accept ordinary result types and require a stable indexed target"
   (let/* [
     (model (text/format
       "(struct (Box T) [(item T)]) (enum Flag (Yes) (No)) "

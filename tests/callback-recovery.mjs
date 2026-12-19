@@ -187,6 +187,7 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
     (type $open (sub (array i8)))
     (type $packed (sub final $open (array i8)))
     (type $proc (func))
+    (rec (type $first (func (param i32) (result i32))) (type $second (func (param i32) (result i32))))
     (import "host" "empty" (func $empty (type $proc)))
     (elem declare func $empty)
     (func (export "zero") (result i32) ref.func $empty ref.test (ref (exact $proc)))
@@ -212,6 +213,18 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
         drop i32.const 0 return)
       drop i32.const 1)
     (func (export "array") (param anyref) (result i32) local.get 0 ref.test (ref (exact $bytes)))
+    (func (export "first") (type $first) local.get 0)
+    (func (export "second") (type $second) local.get 0)
+    (func (export "slot") (param funcref) (result (ref (exact $second)))
+      local.get 0 ref.cast (ref (exact $second)))
+    (func (export "checked") (param funcref) (result (ref (exact $step)))
+      local.get 0 ref.cast (ref (exact $step)))
+    (func (export "loose") (param funcref) (result (ref $step))
+      local.get 0 ref.cast (ref $step))
+    (func (export "invoke") (param (ref (exact $step))) (result i32)
+      i32.const 41 local.get 0 call_ref $step)
+    (func (export "pair") (param (ref null (exact $step))) (result (ref null (exact $step)) i32)
+      (local (ref null (exact $step))) local.get 0 local.set 1 local.get 1 i32.const 7)
     (func (export "call") (param funcref) (result i32)
       i32.const 41 local.get 0 ref.cast (ref (exact $step)) call_ref $step))`)
   const all = recoverAll(original)
@@ -225,6 +238,20 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   const blocked = assemble(`(module (type $open (sub (array (mut i8))))
     (func (export "test") (param anyref) (result i32) local.get 0 ref.test (ref (exact $open))))`)
   assert.equal(recover(blocked, 'test'), 'invalid')
+  const field = assemble(`(module
+    (rec (type $r (struct (field (ref (exact $s))))) (type $s (func)))
+    (func (export "bad") (param (ref $r)) (result (ref $s)) local.get 0 struct.get $r 0))`)
+  execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input: field})
+  assert.equal(recover(field, 'bad'), 'signature')
+  for (const body of [
+    '(func (export "bad") (param (ref $step)) (result (ref (exact $step))) local.get 0)',
+    '(func (export "bad") (param (ref (exact $child))) (result (ref (exact $step))) local.get 0)',
+    '(func (export "bad") (param (ref null (exact $step))) (result (ref (exact $step))) local.get 0)',
+    '(rec (type $a (func)) (type $b (func))) (func (export "bad") (param (ref (exact $a))) (result (ref (exact $b))) local.get 0)'
+  ]) {
+    const bad = assemble(`(module ${step} (type $child (sub $step (func (param i32) (result i32)))) ${body})`)
+    assert.equal(recover(bad, 'bad'), 'invalid', body)
+  }
   return clients
 }
 
@@ -303,6 +330,19 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
 
   const globals = checkExactGlobals(compile, assemble, recover, recoverAll, step)
   const targets = checkExactTargets(compile, assemble, recover, recoverAll, step)
+  const alias = compile(`
+    (fn/type Step (FnRef i32/T i32/T) :wasm/open)
+    (type/alias Strict (:wasm/exact Step))
+    (fn test [(x funcref)] bool/T (ref/test Strict x))
+    (fn rank [(x funcref)] i32/T (match x ((:is Strict _) 1) ((:is Step _) 2) (_ 0)))
+    (fn maybe [(x funcref)] (Nullable Strict) (ref/cast (Nullable Strict) x))
+    (fn run [(x funcref)] i32/T (match x ((:is Strict f) (f 41)) (_ 0)))`)
+  execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input: alias})
+  const contract = assemble(`(module ${step}
+    (import "host" "check" (func $check (param funcref) (result (ref (exact $step)))))
+    (import "host" "invoke" (func $invoke (param (ref (exact $step))) (result i32)))
+    (func (export "run") (param funcref) (result i32) local.get 0 call $check call $invoke))`)
+  execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input: contract})
   // A strict import checks the dynamic type even if all parameter and result slots match.
   const provider = assemble(`(module ${step}
     (type $child (sub $step (func (param i32) (result i32))))
@@ -321,9 +361,16 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
   }
   execFileSync(process.execPath, [...flags, '-e', `
     const assert = require('node:assert/strict')
-    const [[provider], clients, globals, targets] = JSON.parse(require('node:fs').readFileSync(0))
+    const [[provider, contract, alias], clients, globals, targets] = JSON.parse(require('node:fs').readFileSync(0))
       .map(group => group.map(data => new WebAssembly.Module(Buffer.from(data, 'base64'))))
     const {parent, child, split, base, unmarked, derived, empty} = new WebAssembly.Instance(provider).exports
+    const checked = new WebAssembly.Instance(alias).exports
+    assert.deepEqual([parent, child, null].map(checked.test), [1, 0, 0])
+    assert.deepEqual([parent, child, null].map(checked.rank), [1, 2, 0])
+    assert.equal(checked.maybe(parent), parent)
+    assert.equal(checked.maybe(null), null)
+    assert.throws(() => checked.maybe(child), WebAssembly.RuntimeError)
+    assert.deepEqual([parent, child, null].map(checked.run), [42, 0, 0])
     for (const [index, client] of clients.entries()) {
       const link = strict => new WebAssembly.Instance(client, {host: {strict, loose: child, split}}).exports
       assert.throws(() => link(child), WebAssembly.LinkError)
@@ -372,8 +419,18 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.deepEqual([sample.open(), sample.packed(), sample.bytes()].map(api['is-open']), [1, 0, 0])
       assert.equal(api.call(parent), 42)
       assert.throws(() => api.call(child), WebAssembly.RuntimeError)
+      assert.equal(api.slot(sample.second), sample.second)
+      assert.throws(() => api.slot(sample.first), WebAssembly.RuntimeError)
+      assert.equal(api.checked(parent), parent)
+      assert.deepEqual(api.pair(parent), [parent, 7])
+      assert.deepEqual(api.pair(null), [null, 7])
+      const strict = check => new WebAssembly.Instance(contract, {host: {check, invoke: api.invoke}}).exports
+      assert.throws(() => strict(api.loose), WebAssembly.LinkError)
+      const client = strict(api.checked)
+      assert.equal(client.run(parent), 42)
+      assert.throws(() => client.run(child), WebAssembly.RuntimeError)
     }
-  `], {input: JSON.stringify([[provider], clients, globals, targets].map(group =>
+  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
 }
 

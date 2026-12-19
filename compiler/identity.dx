@@ -72,6 +72,8 @@
             true)))
       ({head (Builtin) name "Nullable" args (:array item)}
         (do (vector/push out 32) (encode out entry (signature/underlying item) true)))
+      ({head (Builtin) name ":wasm/exact" args (:array item)}
+        (do (vector/push out 43) (encode out entry (signature/underlying item) true)))
       ({head (Builtin) name "immutable-array/T" args (:array item)}
         (do (vector/push out 40) (encode out entry (signature/underlying item) true)))
       ({head (Builtin) name "array/T" args (:array item)}

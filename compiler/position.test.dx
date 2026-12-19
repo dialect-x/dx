@@ -1276,6 +1276,19 @@
       (at code 2 13 "sample.dx:1:11")
       (at code 2 16 "(-> i32/T i32/T)" false))))
 
+(test "a checked native callback keeps its exact type when invoked"
+  (let/* [
+    (code (text/format
+      "(fn/type Step (FnRef i32/T i32/T) :wasm/open)\n"
+      "(fn run [(value funcref)] i32/T\n"
+      "  (let f (ref/cast :wasm/exact Step value)\n"
+      "    (f (apply f 1))))"))
+    (exact "(:wasm/exact Step)")]
+    (and (at code 3 8 exact false)
+      (at code 4 6 exact false)
+      (at code 4 15 exact false)
+      (at code 4 15 "sample.dx:3:8"))))
+
 (test "constrained aliases retain the original signature and navigate each link"
   (let/* [
     (code (text/format

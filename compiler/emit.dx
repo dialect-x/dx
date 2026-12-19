@@ -890,7 +890,7 @@
 ; The validator cannot infer definite assignment across a successful pattern branch.
 ; Conditional reference slots allow null until the matching path initializes them.
 (fn/private conditional [(type binary/Value)] binary/Value
-  (match type ((Ref i) (variant _ Nullable i)) (_ type)))
+  (match type ((Ref i) (variant _ Nullable i)) ((ExactRef i false) (variant _ ExactRef i true)) (_ type)))
 
 ; Loads the slot and reports whether a conditional local may require narrowing.
 ; Parameters precede the locals and already have their declared types.
@@ -900,7 +900,7 @@
     (i (- index (get state parameters)))]
     (do (load (get state out) index)
       (and (i32/less-unsigned i (vector/length locals))
-        (match (vector/get locals i) ((Nullable _) true) (_ false))))))
+        (match (vector/get locals i) ((:or (Nullable _) (ExactRef _ true)) true) (_ false))))))
 
 (fn/private read-slot [(state State) (index i32/T)] unit/T
   (if (load-slot state index) (vector/push (get state out) 212) ()))
@@ -1021,8 +1021,10 @@
     (index (match target
       ((Ref i) (do (vector/push out op) i))
       ((Nullable i) (do (vector/push out (+ op 1)) i))
+      ((ExactRef i nullable)
+        (return (do (vector/push out (if nullable (+ op 1) op)) (binary/exact-heap out i))))
       (_ (trap))))]
-    (if exact (do (vector/push out 98) (binary/unsigned out index)) (binary/signed out index))))
+    (if exact (binary/exact-heap out index) (binary/signed out index))))
 
 (fn/private predicate [(state State) (index i32/T) (pattern pattern/T)] (result/T unit/T signature/Error)
   (let out (get state out)
@@ -1118,7 +1120,7 @@
         ((Ok slots) (array/length slots))
         (_ 1)))
     ((Call callee _)
-      (let type (concrete state (get callee type))
+      (let type (signature/callback-view (concrete state (get callee type)))
         (if (text/= (get type name) "FnRef") (native-result-count (get type args)) 1)))
     ((:or (Primitive "cont/resume" args) (ResumeThrow _ args))
       (native-result-count (get (reference/heap (concrete state (get (array/get args 0) type))) args)))
@@ -2083,7 +2085,7 @@
           (load-closure-code plan out slot)))
       (array/for-each captures (lambda [item]
         (match (get item type)
-          ((Nullable _) (load out (get item outer)))
+          ((:or (Nullable _) (ExactRef _ true)) (load out (get item outer)))
           (_ (read-slot state (get item outer))))))
       (variant _ Ok (gc out 0 env)))))
 
@@ -2265,8 +2267,8 @@
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
-    (type (concrete state (get callee type)))
-    (native (text/= (get (signature/underlying type) name) "FnRef"))
+    (type (signature/callback-view (concrete state (get callee type))))
+    (native (text/= (get type name) "FnRef"))
     (multiple (and native (vector-result (get type args))))
     (base (try/result (callback-index state type)))
     (local (try/result (callee-slot state callee base)))]
@@ -2668,8 +2670,8 @@
           (_ (variant _ Ok (variant _ None)))))
       (_
         (let/* [
-          (type (concrete state (get callee type)))
-          (native (text/= (get (signature/underlying type) name) "FnRef"))
+          (type (signature/callback-view (concrete state (get callee type))))
+          (native (text/= (get type name) "FnRef"))
           (_ (if (and native (vector-result (get type args))) (return (variant _ Ok (variant _ None))) ()))
           (base (try/result (callback-index state type)))
           (local (try/result (callee-slot state callee base)))
@@ -3263,6 +3265,9 @@
             (_ 30))))))
       ((Primitive "ref/null" _)
         (match (try/result (layout state (get expr type)))
+          ((ExactRef index true)
+            (do (vector/push out 208)
+              (variant _ Ok (binary/exact-heap out index))))
           ((Nullable index)
             (do (vector/push out 208)
               (variant _ Ok (binary/signed out index))))

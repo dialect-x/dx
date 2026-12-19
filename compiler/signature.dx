@@ -390,9 +390,23 @@
   (match (underlying type)
     ({head (Named _)} true)
     ({head (Builtin) name label} :when (array-heap label) true)
-    ({head (Builtin) name (:or "->" "FnRef" "cont/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "structref"
+    ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact" "cont/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "structref"
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
+
+; Keeps the callback's exact runtime type separate from its ordinary signature.
+; An exact test on a nullable heap still permits null.
+(fn exact-callback [(type Type)] Type
+  (match (underlying type)
+    ((:as {head (Builtin) name "Nullable" args (:array inner)} base)
+      (with base {args (array/literal Type (exact-callback inner))}))
+    (_ (make (get type source) (get type token) ":wasm/exact" (variant _ Builtin) (array/literal Type type)))))
+
+; Reads the callable heap without changing the type of a stored reference.
+(fn callback-view [(type Type)] Type
+  (match (underlying type)
+    ({head (Builtin) name ":wasm/exact" args (:array inner)} (underlying inner))
+    ((:as _ base) base)))
 
 ; Wraps a non-null heap reference.
 ; Rejects scalar types and nested nullable types.
@@ -482,6 +496,11 @@
             (variant Head Variable form (array/literal Bound)) (array/literal Type))
             (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
     ((Symbol name) (make-type ctx form name (array/literal Type) contract))
+    ((Group 40 (:array {value (Keyword "wasm/exact")} target))
+      (let type (try/result (type-form ctx target holes))
+        (match (underlying type)
+          ({head (Builtin) name "FnRef"} (variant _ Ok (exact-callback type)))
+          (_ (raise (error ctx target ":wasm/exact type requires a non-null FnRef"))))))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) (:as {value (Symbol label)} target)
       (:as {value (Symbol name)} member) written))
       (let/* [
@@ -853,9 +872,10 @@
       (match (underlying expected)
         ({head (Builtin) name (:or "exception" "noexn/T")} true)
         (_ false)))
+    ({head (Builtin) name ":wasm/exact" args (:array inner)} (same expected inner))
     ({head (Builtin) name "nofunc/T"}
       (match (underlying expected)
-        ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref" "nofunc/T")} true)
+        ({head (Builtin) name (:or "FnRef" ":wasm/exact" "funcref" "non-null-funcref" "nofunc/T")} true)
         (_ false)))
     ({head (Builtin) name "noextern/T"}
       (match (underlying expected)
@@ -863,7 +883,7 @@
         (_ false)))
     ({head (Builtin) name "none/T"}
       (match (underlying expected)
-        ({head (Builtin) name (:or "FnRef" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T")} false)
+        ({head (Builtin) name (:or "FnRef" ":wasm/exact" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T")} false)
         (_ (reference expected))))
     (_ false)))
 
@@ -874,15 +894,15 @@
     (match (underlying expected)
       ({head (Builtin) name "funcref"}
         (match (underlying actual)
-          ({head (Builtin) name (:or "FnRef" "non-null-funcref")} true)
+          ({head (Builtin) name (:or "FnRef" ":wasm/exact" "non-null-funcref")} true)
           ({head (Builtin) name "Nullable" args (:array inner)}
-            (match (underlying inner) ({head (Builtin) name (:or "FnRef" "nofunc/T")} true) (_ false)))
+            (match (underlying inner) ({head (Builtin) name (:or "FnRef" ":wasm/exact" "nofunc/T")} true) (_ false)))
           (_ false)))
       ({head (Builtin) name "non-null-funcref"}
-        (match (underlying actual) ({head (Builtin) name "FnRef"} true) (_ false)))
+        (match (underlying actual) ({head (Builtin) name (:or "FnRef" ":wasm/exact")} true) (_ false)))
       ({head (Builtin) name "Nullable" args (:array inner)}
         (match (underlying actual)
-          ({head (Builtin) name (:or "FnRef" "cont/T")} (or (same inner actual) (heap-widens inner actual)))
+          ({head (Builtin) name (:or "FnRef" ":wasm/exact" "cont/T")} (or (same inner actual) (heap-widens inner actual)))
           ({head (Builtin) name "Nullable" args (:array source)} (heap-widens inner source))
           (_ (heap-widens inner actual))))
       (_ false))))

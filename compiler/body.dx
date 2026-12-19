@@ -1435,7 +1435,7 @@
       (match binding
         ((Known type)
           (match (signature/underlying type)
-            ({head (Builtin) name (:or "->" "FnRef")} true)
+            ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
             (_ false)))
         ((:or (Alias _) (Await _)) true)))))
 
@@ -1749,7 +1749,7 @@
           (if (or (function/helper-candidate type)
             (match params
               ((:array input) (match (signature/underlying (get input type))
-                ({head (Builtin) name (:or "->" "FnRef")} true)
+                ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
                 (_ false)))
               (_ false)))
             (set (get scope caller) helpers true) ())
@@ -2105,7 +2105,7 @@
 (fn/private invocation [(scope Scope) (form reader/Form) (target Expr) (args (array/T Expr))] Expr
   (let/* [
     (_ (if (function/helper-candidate (signature/underlying (get target type))) (set (get scope caller) helpers true) ()))
-    (types (get (signature/underlying (get target type)) args))
+    (types (get (signature/callback-view (get target type)) args))
     (count (array/length args))]
     (new Expr form (array/get types count) (variant Op Call target
       (array/init count (lambda [i]
@@ -2493,8 +2493,11 @@
   (name text/T) (start i32/T) (callee Expr)] (result/T Expr signature/Error)
   (let/* [
     (declared (signature/underlying (declared-type callee)))
-    (type (try/result (signature/native-shape (get scope index) declared)))
-    (target (if (ref/same declared type) callee (with callee {:type})))]
+    (view (signature/callback-view declared))
+    (type (try/result (signature/native-shape (get scope index) view)))
+    ; A call uses the ordinary signature but must keep the callee's exact type for inspection.
+    (target (if (ref/same view type) callee
+      (with callee {type (if (ref/same view declared) type (signature/exact-callback type))})))]
     (match type
       ({head (Builtin) name (:or "->" "FnRef") args types}
         (let/* [
@@ -2516,7 +2519,7 @@
   (match (get (array/get items 0) value) ((Symbol label) label) (_ (trap))))
 
 (fn/private native-heap [(scope Scope) (type signature/Type)] (result/T signature/Type signature/Error)
-  (signature/native-shape (get scope index) (reference/heap type)))
+  (signature/native-shape (get scope index) (signature/callback-view (reference/heap type))))
 
 (fn/private new-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
@@ -2725,7 +2728,7 @@
           (if (text/= name "ref/is-null") (builtin scope form "bool/T") inner))
         ({head (Builtin) name "funcref"}
           (if (text/= name "ref/is-null") (builtin scope form "bool/T") (reference/heap type)))
-        ({head (Builtin) name (:or "FnRef" "non-null-funcref")} :when (text/= name "ref/is-null") (builtin scope form "bool/T"))
+        ({head (Builtin) name (:or "FnRef" ":wasm/exact" "non-null-funcref")} :when (text/= name "ref/is-null") (builtin scope form "bool/T"))
         (_ (raise (error scope arg (text/format "expected a nullable reference, got " (signature/render-type type)))))))))]
     (variant _ Ok (new Expr form result (variant Op Primitive name (array/literal Expr value))))))
 
@@ -2792,7 +2795,8 @@
       (if (reference/external heap) (try/result (external-operand scope site))
         (try/result (reference-operand scope site (try/result (infer scope site)) :allow-any true)))))
     (test-only (text/= name "ref/test"))
-    (result (if test-only (builtin scope form "bool/T") target))]
+    (result (if test-only (builtin scope form "bool/T")
+      (if (and exact (text/= kind "funcref")) (signature/exact-callback target) target)))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
       (new Expr form result (variant Op Cast test-only exact target arg))))))
 
@@ -5092,7 +5096,7 @@
   (let/* [
     (callback (match (get value op)
       ((Indirect _ sig _) sig)
-      ((Call callee _) (signature/underlying (get callee type)))
+      ((Call callee _) (signature/callback-view (get callee type)))
       (_ (raise (error scope form "expected an indirect call")))))
     (parts (match callback
       ({head (Builtin) name "FnRef" args args} args)

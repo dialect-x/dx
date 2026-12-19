@@ -1791,9 +1791,11 @@ Use `(ref/test Target value)` for a boolean with the same target and nullability
 Use `(ref/test :wasm/exact Target value)` to require the exact dynamic heap type.
 For example, if `Child` extends `Base`, a `Child` passes `(ref/test Base value)` and fails `(ref/test :wasm/exact Base value)`.
 The check distinguishes types even when the parent and child have identical fields.
-`(ref/cast :wasm/exact Target value)` traps on a mismatch and returns the same reference with the ordinary dX type `Target` on success.
+`(ref/cast :wasm/exact Target value)` traps on a mismatch and returns the same reference on success.
 The modifier accepts concrete record, array and native `FnRef` targets that already support ordinary casts.
-A nullable target such as `(Nullable Step)` also accepts null.
+Record and array casts keep the ordinary dX result type.
+For a native function, the result type is [`(:wasm/exact Target)`](wasm-interop.md#exact-function-references).
+A nullable target such as `(Nullable Step)` also accepts null and gives `(Nullable (:wasm/exact Step))` for a native callback.
 The [custom descriptors proposal](wasm-interop.md#host-function-imports) is required to execute these checks.
 
 Package record and enum identity follows the declared name and package path across independent compilations.

@@ -27,7 +27,7 @@
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)}
       (match (signature/underlying inner)
-        ({head (Builtin) name (:or "->" "FnRef")} (variant _ Some inner))
+        ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} (variant _ Some inner))
         (_ (variant _ None))))
     (_ (payload type))))
 

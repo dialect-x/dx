@@ -165,7 +165,7 @@
   (let/* [
     (leaf (default/row-leaf type))
     (safe (lambda [(input signature/Type)] bool/T
-      (match (signature/underlying input)
+      (match (signature/callback-view input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args} (callback-data args accept))
         (_ false))))]
     (match (propagation/parts leaf)
@@ -188,7 +188,7 @@
 (fn array-input [(type signature/Type) (accept (option/T (-> signature/Type bool/T)) :optional)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name "immutable-array/T" args (:array element)}
-      (match (signature/underlying element)
+      (match (signature/callback-view element)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
           (match accept ((Some check) (callback-data args check)) (_ true)))
         (_ false)))
@@ -370,7 +370,7 @@
       (if (and (propagation/is-result type)
         (or (propagation/callback-pair type)
           (and (bool/= (text/= name "Err") (propagation/error-callback type))
-            (match (signature/underlying (row-input ctx type))
+            (match (signature/callback-view (row-input ctx type))
               ({head (Builtin) name (:or "->" "FnRef")} true)
               (_ false)))))
         (variant _ Ok name)
@@ -388,7 +388,7 @@
     (do
       (if (and (signature/bounded type) (or (text/= tag "") (! (text/= tag (open-case type)))))
         (raise (signature/error ctx token "a bounded callback needs no call permission")) ())
-      (match (signature/underlying (row-input ctx type))
+      (match (signature/callback-view (row-input ctx type))
         ({head (Builtin) name (:or "->" "FnRef")}
           (variant _ Ok (new signature/RowBinding slot (if (propagation/callback-pair leaf) tag ""))))
         (_ (raise (signature/error ctx token (text/format name " is not a callback parameter"))))))))
@@ -411,7 +411,7 @@
       ((Link (Field field _) _) (get field type))
       (_ type)))
     (item (match (signature/underlying receiver)
-      ({head (Builtin) name "immutable-array/T" args (:array item)} (signature/underlying item))
+      ({head (Builtin) name "immutable-array/T" args (:array item)} (signature/callback-view item))
       (_ (raise (signature/error ctx entry "expected an immutable array of callbacks")))))
     (_ (match item
       ({head (Builtin) name (:or "->" "FnRef") permissions (None)} ())
@@ -454,7 +454,7 @@
               (let/* [
                 (leaf (default/row-leaf (get field type)))
                 (tag (try/result (call-case ctx leaf entry "field")))]
-                (match (signature/underlying (row-input ctx leaf))
+                (match (signature/callback-view (row-input ctx leaf))
                   ({head (Builtin) name (:or "->" "FnRef")} (new signature/RowBinding slot tag))
                   (_ (raise (signature/error ctx site (text/format (get field name) " is not a callback field"))))))))))]
         (variant _ Ok (new signature/Dependency binding entry steps))))
@@ -942,7 +942,7 @@
     ({head (Builtin) name "unit/T"} output)
     ({head (Builtin) name "->"} false)
     ; Native signatures are passed directly, while arrays and records need stable identities.
-    ({head (Builtin) name (:or "FnRef" "cont/T")} true)
+    ({head (Builtin) name (:or "FnRef" ":wasm/exact" "cont/T")} true)
     (_ (reference/identifiable entry type))))
 
 (fn/private host-type [(ctx signature/Context) (written reader/Form) (output bool/T)]

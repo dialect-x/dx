@@ -26,6 +26,13 @@
           (and (equal/same (array/of-vector signed) (octets (leb128/encode-s64 (i64/from-i32 n))))
             (equal/same (array/of-vector unsigned) (octets (leb128/encode-u32 n)))))))))
 
+(test "exact callback slots encode unsigned indices and retain nullability"
+  (let out ((vector/create i32/T))
+    (do (binary/value out (variant _ Ref 64))
+      (binary/value out (variant _ ExactRef 64 false))
+      (binary/value out (variant _ ExactRef 128 true))
+      (equal/same (array/of-vector out) (array/literal i32/T 100 192 0 100 98 64 99 98 128 1)))))
+
 (fn/private scalar [(params i32/T) (locals i32/T) (body (array/T i32/T))] binary/Function
   (let number (variant binary/Value I32)
     (new binary/Function (array/repeat number params) number (array/repeat number locals) body)))

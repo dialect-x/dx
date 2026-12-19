@@ -690,6 +690,38 @@ For example, a consumer can receive a numeric pair from a predicate-controlled o
   (get (pick active 17) first))
 ```
 
+### Exact function references
+
+Write `(:wasm/exact Step)` to require the exact dynamic function type `Step` as a parameter, result or local.
+Use a named `fn/type` or a structural `FnRef` as the non-null inner type.
+Wrap the entire reference in `Nullable` when null is permitted.
+The same type can appear inside a callback signature or among multiple native results.
+
+```dx
+(fn/type Step (FnRef i32/T i32/T) :wasm/open)
+(type/alias Strict (:wasm/exact Step))
+
+(fn check [(value funcref)] Strict
+  (ref/cast Strict value))
+
+(fn use [(step Strict)] i32/T :effects [(call step)]
+  (apply step 41))
+
+(fn widen [(step Strict)] Step
+  step)
+```
+
+An exact type or its alias can be the target of `ref/test`, `ref/cast` and a checked pattern such as `(:is Strict f)`.
+Here `(ref/cast Strict value)` has the same effect as `(ref/cast :wasm/exact Step value)`.
+The cast checks the value once and preserves the function's identity.
+In a match, put `(:is Strict f)` before `(:is Step f)` to handle exact matches separately from proper subtypes.
+An exact reference widens to its ordinary type and can be passed to an ordinary callback parameter.
+An ordinary `Step`, a proper subtype and a different sibling of the same recursion group cannot supply `Strict` without a successful dynamic check.
+This also applies to a `ref/func`, a `ref/values` or a global read, even when the declaration has a trailing `:wasm/exact` linking requirement.
+Keep the existing trailing marker on [exact globals](#module-globals).
+Direct exact table element annotations are unsupported.
+Execution requires the same experimental runtime support as exact function imports.
+
 ### Internal references
 
 Use [`any/T`](types.md#general-internal-references) for a non-null Wasm internal reference and `(Nullable any/T)` for `anyref`.

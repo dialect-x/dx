@@ -201,6 +201,8 @@ cat > exact-target.dx <<'DX'
 (fn/type Step (FnRef i32/T i32/T) :wasm/open)
 (fn accepts [(f funcref)] bool/T (ref/test :wasm/exact Step f))
 (fn take [(f funcref)] (Nullable Step) (ref/cast :wasm/exact (Nullable Step) f))
+(fn checked [(f funcref)] (:wasm/exact Step) (ref/cast :wasm/exact Step f))
+(fn run [(f (:wasm/exact Step))] i32/T (apply f 41))
 DX
 "$repo/dx" build --module exact-target.dx -o exact-target.wasm
 printf 'build\n' | "$repo/dx" build --module --stdio exact-target.dx -o exact-target-session.wasm >target-reply
@@ -210,6 +212,8 @@ wasm-tools validate --features custom-descriptors exact-target.wasm
 wasm-tools print exact-target.wasm >exact-target.wat
 grep -Fq 'ref.test (ref (exact ' exact-target.wat
 grep -Fq 'ref.cast (ref null (exact ' exact-target.wat
+grep -Fq '(param (ref (exact ' exact-target.wat
+grep -Fq '(result (ref (exact ' exact-target.wat
 
 # Wasmtime can stop at the exact heap prefix before reaching the result type mismatch.
 wasm-tools parse - -o invalid-target.wasm <<'WAT'

@@ -1297,8 +1297,11 @@ Mutable or nullable exact globals and exact globals of other heap types remain u
 For a supported indexed target, the reader preserves an exact dynamic test or cast with `:wasm/exact` before the target type.
 The same check reconstructs the matching path of `br_on_cast` and `br_on_cast_fail`.
 A known proper subtype still needs the runtime test against its exact parent.
-Loaded globals and successful casts expose the ordinary dX reference type.
-Recovery still rejects exact function parameters and results, descriptor clauses and casts that lack a representable runtime identity.
+Successful exact function casts, parameters, results and locals keep [`(:wasm/exact Step)`](wasm-interop.md#exact-function-references), including nullability and group position.
+The reader also preserves exact slots inside supported callback signatures and native result vectors.
+Exact record and array casts, function constants and global reads expose the ordinary dX reference type.
+Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or `global.get`.
+Exact aggregate or continuation references in signatures, exact field and table types, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 

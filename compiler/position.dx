@@ -198,7 +198,7 @@
 
 (fn/private callback [(type signature/Type)] bool/T
   (match (signature/underlying (row-type type))
-    ({head (Builtin) name (:or "->" "FnRef")} true)
+    ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
     (_ false)))
 
 ; Display rows can follow only visible, immutable fields and immutable callback arrays.
@@ -247,7 +247,7 @@
   (let/* [
     (candidate (lambda [(input signature/Type)] bool/T
       (match (signature/underlying input)
-        ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
+        ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact") permissions (None)} true)
         (_ false))))
     (factory (callback result))
     (row-input (lambda [(input signature/Type)] bool/T

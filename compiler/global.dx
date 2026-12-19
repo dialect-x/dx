@@ -45,6 +45,10 @@
       (_ (raise (signature/error ctx header "invalid global declaration")))))
     (type (try/result (signature/annotation ctx annotation)))
     (exact (get parts exact))
+    (_ (match (reference/heap type)
+      ({head (Builtin) name ":wasm/exact"}
+        (raise (signature/error ctx annotation "use a trailing :wasm/exact on an immutable non-null FnRef global")))
+      (_ ())))
     (_ (if (and exact (or mutable (match (signature/underlying type)
       ({head (Builtin) name "FnRef"} false)
       (_ true))))

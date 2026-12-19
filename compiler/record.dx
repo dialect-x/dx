@@ -245,7 +245,7 @@
 (fn/private field-reference [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name (:or "extern/T" "noextern/T" "exception" "noexn/T"
-      "FnRef" "funcref" "non-null-funcref" "nofunc/T" "cont/T" "contref/T" "nocont/T")} true)
+      "FnRef" ":wasm/exact" "funcref" "non-null-funcref" "nofunc/T" "cont/T" "contref/T" "nocont/T")} true)
     (_ (data-reference type))))
 
 (fn/private nullable [(type signature/Type)] bool/T
@@ -258,7 +258,7 @@
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
   (result/T bool/T signature/Error)
   (let/* [
-    (source (field-heap actual))
+    (source (signature/callback-view (field-heap actual)))
     (target (field-heap expected))]
     (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
       (if (array-reference source) (signature/same source target)

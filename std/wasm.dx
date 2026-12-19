@@ -2341,7 +2341,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression i32/T) (TableSlot text/T Expression CallSignature AddressType))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallbackType) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2452,7 +2452,8 @@
           (do (write-callback-type out ty shape) (write-expression rest out)))
         ((NullContinuation shape) (do (text/append out "(ref/null ") (write-continuation-name out shape)
           (text/append out ")") (write-expression rest out)))
-        ((NullCallback shape) (do (text/append out "(ref/null ") (write-callback-name out shape)
+        ((NullCallback cb) (do (text/append out "(ref/null ")
+          (write-callback-type out (with (get cb type) {nullable false}) (get cb shape))
           (text/append out ")") (write-expression rest out)))
         ((StoreGlobal label value)
           (do (text/append out "(global/set ") (text/append out label) (text/append out " ")
@@ -2672,7 +2673,7 @@
     ((Erased _) (variant Expression Fragment "(ref/null-func)"))
     ((Gc _ label) (gc-null-expression label))
     ((Continuation cb) (variant Expression NullContinuation (get cb shape)))
-    ((Callback cb) (variant Expression NullCallback (get cb shape)))
+    ((Callback cb) (variant Expression NullCallback cb))
     ((Word) (variant Expression Constant 0))))
 
 (fn/private local-cells [(ctx Reconstructor) (index i32/T)] (option/T text/Builder)
@@ -3130,7 +3131,7 @@
 (fn/private callback-record [(value ValueType) (index i32/T)] bool/T
   (match value
     ((Reference ref)
-      (match (get ref heap) ((TypeIndex i) (= index i)) (_ false)))
+      (match (get ref heap) ((:or (TypeIndex i) (Exact i)) (= index i)) (_ false)))
     (_ false)))
 
 ; External dependencies must precede the entire group.
@@ -3579,7 +3580,7 @@
         ((Some layout) (get layout abi-stable))
         (_ false)))
     ; Named function groups check all siblings together, including recursive references.
-    ((Callback {type {heap (TypeIndex index)} :shape})
+    ((Callback {type {heap (:or (TypeIndex index) (Exact index))} :shape})
       (and (stable-group bindings index)
         (or (and (! (text/= (get shape label) ""))
           (! (record-callback-member (get (get bindings interface) types) index)))
@@ -3612,7 +3613,7 @@
 (fn/private expose-slot [(bindings DeclarationBindings) (slot SlotType)] unit/T
   (match slot
     ((Gc {heap (TypeIndex child)} _) (expose-aggregate bindings child))
-    ((Callback {type {heap (TypeIndex i)} :shape})
+    ((Callback {type {heap (:or (TypeIndex i) (Exact i))} :shape})
       (let types (get (get bindings interface) types)
         (match (type-group types i)
           ((Some group) :when (record-callback-group types group)
@@ -4167,8 +4168,7 @@
   (result/T SlotType ExpressionError)
   (reference-slot bindings ref (variant _ Exposed bindings false) fail))
 
-; Exact globals keep their linking constraints and exact casts check dynamic identity.
-; Both yield ordinary dX references after the check.
+; Exact globals retain the linking constraint but yield an ordinary reference on read.
 (fn/private ordinary-reference [(ref RefType)] RefType
   (match (get ref heap)
     ((Exact i) (new RefType (get ref nullable) (variant _ TypeIndex i)))
@@ -4193,6 +4193,8 @@
   (result/T SlotType ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
+    ; These storage declarations do not support exact fields or entries.
+    (_ (if (exact-reference ref) (return (raise fail)) ()))
     (scope (variant SignatureScope Direct types use (signature-budget)))]
     (result/map-error (signature-slot (variant _ Reference ref) scope)
       (lambda [error]
@@ -4234,7 +4236,8 @@
       ((:or (Erased _) (Callback _)) :when (match source ((Gc {heap (NoFunc)} _) true) (_ false)) true)
       ((Erased _) (match source ((:or (Callback _) (Erased _)) true) (_ false)))
       ((Callback dest) (match source
-        ((Callback src) (same-signature (get dest shape) (get src shape)))
+        ((Callback src) (and (or (! (exact-reference (get dest type))) (exact-reference (get src type)))
+          (same-signature (get dest shape) (get src shape))))
         (_ false)))
       (_ false))))
 
@@ -4806,9 +4809,20 @@
     (if (and boundary (! (stable-slot bindings slot))) (raise fail)
       (variant _ Ok slot))))
 
+; Resolve the ordinary reference first so aliases retain their canonical slot.
+; Exact aggregate and continuation slots need their own source types.
+(fn/private exact-slot [(slot SlotType) (fail ExpressionError)] (result/T SlotType ExpressionError)
+  (match slot
+    ((Callback (:as {type (:as {heap (TypeIndex i)} ref)} cb))
+      (variant _ Ok (variant SlotType Callback (with cb {type (with ref {heap (variant _ Exact i)})}))))
+    (_ (raise fail))))
+
 (fn/private signature-slot [(ty ValueType) (scope SignatureScope)] (result/T SlotType ExpressionError)
   (match ty
     ((Numeric ty) (variant result/T Ok (numeric-slot ty)))
+    ((Reference ref) :when (exact-reference ref)
+      (exact-slot (try/result (signature-slot (variant _ Reference (ordinary-reference ref)) scope))
+        (variant _ UnsupportedSignature)))
     ((Reference ref) :when (gc-slot-type ref) (variant result/T Ok (gc-slot ref)))
     ((Reference ref) :when (match (get ref heap) ((Func) true) (_ false))
       (variant result/T Ok (variant SlotType Erased (get ref nullable))))
@@ -4977,6 +4991,8 @@
     (slot (lambda [(value SlotType)] unit/T
       (do (text/append out " ")
         (match value
+          ((Callback {type {heap (Exact i) :nullable}}) :when (in-group group i)
+            (text/append out (text/format (if nullable "?!@" "!@") (- i (get group first)))))
           ((:or (Callback {type {heap (TypeIndex i) :nullable}}) (Continuation {type {heap (TypeIndex i) :nullable}})
             (Gc {heap (TypeIndex i) :nullable} _))
             :when (in-group group i)
@@ -5819,7 +5835,7 @@
                   ((Some group) :when (in-group group parent) (indexed-subtype types child parent))
                   (_ false))))
             (_ false)))
-        ((Callback {type {heap (TypeIndex child)}})
+        ((Callback {type {heap (:or (TypeIndex child) (Exact child))}})
           (match to
             ((Callback {type {heap (TypeIndex parent)}}) (indexed-subtype types child parent use))
             (_ false)))
@@ -5898,7 +5914,7 @@
     (types (get (get bindings interface) types))
     (shape (get cb shape))
     (dest (get cb type))
-    (target (match (get dest heap) ((TypeIndex i) i) (_ (trap))))
+    (target (match (get dest heap) ((:or (TypeIndex i) (Exact i)) i) (_ (trap))))
     (source (match value
       ((Reference (Null heap)) (new RefType true heap))
       ((Reference (Dynamic ty _)) ty)
@@ -5906,20 +5922,23 @@
       (_ (return (variant result/T Err failure)))))]
     (if (and (or (get dest nullable) (! (get source nullable))) (match (get source heap)
       ((NoFunc) true)
+      ((:or (TypeIndex i) (Exact i)) :when (exact-reference dest)
+        (and (match value ((Reference (Function _ _)) false) (_ true))
+          (callback-accepts-heap (body-aggregates ctx) types (get source heap) (get dest heap))))
       ((:or (TypeIndex i) (Exact i))
         (if (declared-function types target)
           (known-call-subtype (body-aggregates ctx) types i target (with shape {label ""}))
           (function-subtype (body-aggregates ctx) types i target shape)))
       (_ false)))
       (match value
-        ((Reference (Null _)) (variant result/T Ok (variant Expression NullCallback shape)))
+        ((Reference (Null _)) (variant result/T Ok (variant Expression NullCallback cb)))
         (_ (let/* [
           ([expr widen] (match value
             ((Reference (Dynamic ty expr)) (pair/make expr (! (get ty nullable))))
             ((Reference (Function i _)) (do (try/result (call-signature bindings i))
               (pair/make (named-callback shape (source-function bindings i)) true)))
             (_ (trap))))]
-          (variant result/T Ok (if (and (declared-function types target)
+          (variant result/T Ok (if (and (! (exact-reference dest)) (declared-function types target)
             (match (get source heap) ((:or (TypeIndex i) (Exact i)) (!= i target)) (_ false)))
             (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-annotation dest (get shape label)) " ")) expr)
             (if (and (get dest nullable) widen)
@@ -6496,7 +6515,7 @@
       ((Link (Reference (Dynamic ref value)) args)
         (let/* [
           (source (match (get ref heap)
-            ((TypeIndex ty) ty)
+            ((:or (TypeIndex ty) (Exact ty)) ty)
             (_ (raise (variant ExpressionError UnsupportedOperandType position)))))
           (callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value))
           (checked (if (and (!= source target) (declared-function types target))
@@ -6625,7 +6644,7 @@
             (_ (variant _ Unavailable))))]
           (match (try/result (function-slot use types target failure))
             ((Erased nullable) (runtime-cast target (variant Expression Fragment (erased-type nullable)) value))
-            ((Callback {:shape}) (runtime-cast target (variant Expression CallbackAnnotation target shape) value :exact exact))
+            ((Callback {:shape}) (runtime-cast requested (variant Expression CallbackAnnotation target shape) value :exact exact))
             (_ (raise failure)))))
       (_ (variant _ Err failure)))))
 
@@ -6725,6 +6744,8 @@
 
 (fn/private block-slot [(ctx Reconstructor) (ty ValueType) (budget SignatureBudget) (fail ExpressionError)] (result/T SlotType ExpressionError)
   (let scope (match ty
+    ((Reference ref) :when (exact-reference ref)
+      (return (exact-slot (try/result (block-slot ctx (variant _ Reference (ordinary-reference ref)) budget fail)) fail)))
     ((Reference ref)
       (match (get ref heap)
         ((TypeIndex index)
@@ -6972,8 +6993,9 @@
         (bool/= (get (get a type) nullable) (get (get b type) nullable))))
       (_ false)))
     ((Callback a) (match right
-      ((Callback b) (and (same-signature (get a shape) (get b shape))
-        (if (get (get a type) nullable) (get (get b type) nullable) (! (get (get b type) nullable)))))
+      ((Callback b) (and (bool/= (exact-reference (get a type)) (exact-reference (get b type)))
+        (bool/= (get (get a type) nullable) (get (get b type) nullable))
+        (same-signature (get a shape) (get b shape))))
       (_ false)))))
 
 ; Each destination may require a different widening of the same stack operands.
@@ -8886,7 +8908,9 @@
 
 (fn/private write-callback-type [(out text/Builder) (ty RefType) (shape CallSignature)] unit/T
   (do (if (get ty nullable) (text/append out "(Nullable ") ())
+    (if (exact-reference ty) (text/append out "(:wasm/exact ") ())
     (write-callback-name out shape)
+    (if (exact-reference ty) (text/append out ")") ())
     (if (get ty nullable) (text/append out ")") ())))
 
 ; Validate each initializer when emitting the dependency-ordered globals.

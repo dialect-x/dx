@@ -153,12 +153,17 @@
 
 ; Nullability changes the reference encoding but shares the underlying heap definition.
 (fn/private nullable [(type binary/Value)] binary/Value
-  (match type ((Ref index) (variant _ Nullable index)) (_ (trap))))
+  (match type
+    ((Ref index) (variant _ Nullable index))
+    ((ExactRef index false) (variant _ ExactRef index true))
+    (_ (trap))))
 
 (fn/private assigned [(state T) (input signature/Type)] binary/Value
   (let type (signature/underlying input)
     (do (match type
       ({head (Builtin) name "Nullable" args (:array inner)} (return (nullable (assigned state inner))))
+      ({head (Builtin) name ":wasm/exact" args (:array inner)}
+        (return (match (assigned state inner) ((Ref index) (variant _ ExactRef index false)) (_ (trap)))))
       (_ ()))
       (match (scalar state type)
         ((Some value) value)
@@ -318,8 +323,8 @@
         (walk state rest)))
     ((Link (:as {node parent pending (Link input remaining)} frame) _)
       (let type (match (signature/underlying input)
-        ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
-        ((:as _ base) base))
+        ({head (Builtin) name "Nullable" args (:array inner)} (signature/callback-view inner))
+        ((:as _ base) (signature/callback-view base)))
         (do
           (set frame pending remaining)
           (match (scalar state type)
@@ -350,6 +355,8 @@
   (match type
     ({head (Builtin) name "Nullable" args (:array inner)}
       (variant _ Ok (nullable (try/result (value state (signature/underlying inner))))))
+    ({head (Builtin) name ":wasm/exact" args (:array inner)}
+      (variant _ Ok (variant _ ExactRef (get (try/result (resolve state (signature/underlying inner))) index) false)))
     (_ (match (scalar state type)
       ((Some item) (variant _ Ok item))
       ((None) (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))))

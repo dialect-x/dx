@@ -350,7 +350,9 @@
       (let matching (list/filter-map rows (lambda [items]
         (match items
           ((Link (Any) _) (variant _ Some items))
-          ((Link (Checked other part) tail) :when (same-checked-heap target other)
+          ; An earlier ordinary callback test already includes its exact dynamic type.
+          ((Link (Checked other part) tail) :when (or (same-checked-heap target other)
+            (signature/heap-widens other target))
             (variant _ Some (list/prepend part tail)))
           (_ (variant _ None)))))
         (match matching

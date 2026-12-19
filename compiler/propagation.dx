@@ -22,7 +22,7 @@
 
 (fn/private callback [(type signature/Type)] bool/T
   (match (signature/underlying type)
-    ({head (Builtin) name (:or "->" "FnRef")} true)
+    ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
     (_ false)))
 
 ; Recognizes a standard result with a callback in either or both cases.
