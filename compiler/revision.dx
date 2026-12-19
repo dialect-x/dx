@@ -1,6 +1,7 @@
 (import signature)
 (import source)
 (import std/array)
+(import std/bool)
 (import std/digraph)
 (import std/iter)
 (import std/map)
@@ -10,11 +11,20 @@
 (import std/text)
 (import std/vector)
 
-; Checks whether a plain source load retained the complete document and every resolved unit.
-; The entry alone cannot reveal a changed transitive import.
+(fn/private attached [(input source/Program)] bool/T
+  (and (> (array/length (get input units)) 0)
+    (ref/same (get (get input document) roots) (get (array/get (get input units) 0) roots))))
+
+; Compare source text only once for a file with inline namespaces.
+(fn/private same-file-as-previous [(units (array/T source/Unit)) (i i32/T)] bool/T
+  (and (> i 0) (ref/same (get (array/get units i) source) (get (array/get units (- i 1)) source))))
+
+; Checks that a plain source load retained or exactly restored the entry and every dependency.
+; A reparsed file must match its previous text, path, namespace and resolved imports.
 (fn unchanged [(before source/Program) (after source/Program)] bool/T
   (and
-    (ref/same (get before document) (get after document))
+    (attached before)
+    (attached after)
     (match (get before resolver) ((None) true) (_ false))
     (match (get after resolver) ((None) true) (_ false))
     (text/= (get before entry) (get after entry))
@@ -23,7 +33,15 @@
       (right (get after units))
       (size (array/length left))]
       (and (= size (array/length right))
-        (iter/all (iter/range 0 size) (lambda [i] (ref/same (array/get left i) (array/get right i))))))))
+        (iter/all (iter/range 0 size) (lambda [i]
+          (let/* [
+            (a (array/get left i))
+            (b (array/get right i))
+            (inline (same-file-as-previous left i))]
+            (and (bool/= inline (same-file-as-previous right i))
+              (or (ref/same a b)
+                (and (same-unit a b)
+                  (or inline (text/= (get (get a source) text) (get (get b source) text)))))))))))))
 
 ; Require the same resolved imports even when the source itself did not change.
 (fn/private same-unit [(before source/Unit) (after source/Unit)] bool/T

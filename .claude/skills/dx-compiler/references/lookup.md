@@ -78,9 +78,12 @@ Share collected namespaces only when the owner matches and both loads omit a cus
 Rerun custom resolvers and check inline namespace conflicts on every load.
 Check object identity, changed bindings and entry names with `./dx test compiler/source.test.dx`.
 
-Before reusing an entire editor pass, check the entry document and every resolved unit by identity.
+Before reusing an entire editor pass, check the plain entry and every resolved unit.
 An unchanged entry can still have a different transitive import.
-Run `./dx test --filter "retained documents" compiler/revision.test.dx` for the shared pass and the failing leaf edit.
+For a reparsed file, compare its path and complete text once and check every namespace and resolved import in order.
+Require each entry document to share the roots of its own entry unit.
+Run `./dx test --filter restor compiler/revision.test.dx` after changing these checks.
+Exercise undo after a successful edit, a failed edit and a switch to a new independent baseline.
 
 For changes to free functions or edits to gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
 The source loader registers inline namespaces consecutively with the same source identity and original reader roots.

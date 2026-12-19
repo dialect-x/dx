@@ -625,7 +625,7 @@
 (fn/private incremental [(history History) (expanded source/Program) (plain bool/T)] (option/T Prepared)
   (let/* [
     (old (try/option (get history baseline)))
-    (_ (if (revision/unchanged (get old graph) expanded) (return (variant _ Some old)) ()))
+    (_ (if (and plain (revision/unchanged (get old graph) expanded)) (return (variant _ Some old)) ()))
     (cache (try/option (get old positions)))
     (pass (position/saved cache))
     (built (get (get old emission) saved))

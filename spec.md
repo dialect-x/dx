@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse a previously checked editor snapshot after an exact undo.
-Compare failed edits, successful edits and independent snapshots without retaining another graph.
+Avoid temporary strings and pairs when resolving a qualified member.
+Check aliases, nested names, shadowing and missing imports against the current compiler.
 
 ## Bootstrap details
+
+Undoing an edit can restore the [independently checked snapshot](compiler/revision.test.dx) even when the loader has reparsed a file.
+The [planner](compiler/revision.dx) checks the current entry and every dependency before reusing that snapshot.
 
 The [pattern emitter](compiler/emit.dx) checks each nonempty enum payload after matching its tag.
 The [emission checks](tests/signatures.mjs) exercise the same mismatched external value with ordered arms and with a branch table.
@@ -1769,6 +1772,8 @@ A failed load leaves the last complete graph available for recovery.
 Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
 When the plain source loader retains the entry document and every resolved unit, the [editor](compiler/pipeline.dx) can reuse that entire baseline.
 This avoids rechecking a program after an edit outside its import graph.
+After an undo, a reparsed file can also match the baseline by its path, exact text, namespaces and resolved imports.
+The editor keeps only the current independent baseline even when an older revision returns.
 Edits to free functions across several files can reuse checked functions outside the changed files and their reverse imports.
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.

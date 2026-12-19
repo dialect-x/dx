@@ -374,6 +374,7 @@
       (same "(stable/id false)" false)
       (same "(stable/missing 1)" false)
       (same "(stable/id 200)" true)
+      (ref/same first (editor history "(stable/id 1)"))
       (equal/same bytes (pipeline/prepared-build (editor history "(stable/id 1)") true)))))
 
 (test "resident commands refresh lazy standard bodies after errors and import changes"
@@ -910,6 +911,111 @@
       (result/is-ok (pipeline/check repaired))
       (! (ref/same first (saved repaired)))
       (ref/same first (saved original)))))
+
+(test "restoring an edited or broken dependency returns the current independent snapshot"
+  (let/* [
+    (history (pipeline/history))
+    (cache (source/cache))
+    (load (lambda [(body text/T) (other text/T)]
+      (graph (text/format "(fn/private helper [] i32/T " body ")") other
+        :documents cache)))
+    (prepare (lambda [(input source/Program)]
+      (match (pipeline/prepare-edit history input "check" "")
+        ((Ok value) value)
+        (_ (trap)))))
+    (initial (load "1" ""))
+    (first (prepare initial))
+    (_ (pipeline/check first))
+    (saved-first (saved first))
+    (edited (prepare (load "2" "(fn added [] i32/T 3)")))
+    (valid (pipeline/check edited))
+    (reparsed (load "1" ""))
+    (restored (prepare reparsed))
+    (broken (pipeline/check (prepare (load "missing" "(fn added [] i32/T 3)"))))
+    (repaired (prepare (load "1" "")))
+    (other "(struct Other [])")
+    (second (prepare (load "1" other)))
+    (_ (pipeline/check second))
+    (saved-second (saved second))
+    (bad (pipeline/check (prepare (load "false" other))))
+    (again (prepare (load "1" other)))
+    (last (prepare (load "1" "")))]
+    (and
+      (result/is-ok valid)
+      (! (ref/same (array/get (get initial units) 2) (array/get (get reparsed units) 2)))
+      (revision/unchanged initial reparsed)
+      (ref/same first restored)
+      (ref/same first repaired)
+      (ref/same saved-first (saved repaired))
+      (match broken ((Err issue) (text/contains issue "unbound name 'missing'")) (_ false))
+      (match bad ((Err _) true) (_ false))
+      (ref/same second again)
+      (ref/same saved-second (saved again))
+      (! (ref/same last second))
+      (! (ref/same last first))
+      (result/is-ok (pipeline/verify last))
+      (match (pipeline/query last 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false)))))
+
+(test "restoring an entry after a query alone still requires export validation"
+  (let/* [
+    (history (pipeline/history))
+    (entry "(fn run [] i32/T (apply (p/select))) (module/exports explicit) (export \"run\" missing)")
+    (first (callback-edit history entry "pure"))
+    (query (pipeline/query first 1 61 true))
+    (changed (callback-edit history (text/format entry " (fn extra [] i32/T 1)") "pure"))
+    (restored (callback-edit history entry "pure"))]
+    (and
+      (result/is-ok query)
+      (! (ref/same first changed))
+      (ref/same first restored)
+      (match (pipeline/verify restored)
+        ((Err message) (text/contains message "unknown function missing"))
+        (_ false)))))
+
+(test "a restored file keeps its inline namespaces on the same source"
+  (let/* [
+    (before (siblings "1" "2" "3"))
+    (fresh (siblings "1" "2" "3"))
+    (units (array/clone (get fresh units)))
+    (_ (array/set units 2 (array/get (get before units) 2)))
+    (split (with fresh {units units}))]
+    (and
+      (revision/unchanged before fresh)
+      (! (revision/unchanged before split))
+      (! (revision/unchanged split before))
+      (! (revision/unchanged fresh split))
+      (! (revision/unchanged split fresh))
+      (! (revision/unchanged before (siblings "1" "2" "4"))))))
+
+(test "a reparsed document cannot restore a different entry, dependency, resolver or source path"
+  (let/* [
+    (before (edit "1"))
+    (copy (edit "1"))
+    (units (get copy units))
+    (worker (array/get units 2))
+    (changed (array/clone units))
+    (entry (array/get units 0))
+    (body (get entry body))
+    (imports (array/clone (get body imports)))
+    (_ (array/set imports 0 (with (array/get imports 0) {target "elsewhere"})))
+    (redirected (array/clone units))
+    (_ (array/set redirected 0 (with entry {body (with body {imports imports})})))
+    (_ (array/set changed 2 (with worker {source (source/create "elsewhere.dx" (get (get worker source) text))})))
+    (resolver (new source/Resolver
+      (lambda [_ name _] (variant _ Ok name))
+      (lambda [name] (text/format name ".dx"))
+      (lambda [_ path load] (apply load path))))
+    (resolved (with copy {resolver (variant _ Some resolver)}))]
+    (and
+      (revision/unchanged before copy)
+      (! (revision/unchanged before (edit "2")))
+      (! (revision/unchanged before (with copy {entry "other"})))
+      (! (revision/unchanged before (with copy {units changed})))
+      (! (revision/unchanged before (with copy {units redirected})))
+      (! (revision/unchanged before (with copy {document (get before document)})))
+      (! (revision/unchanged before (with copy {units (array/literal _ (array/get units 0))})))
+      (! (revision/unchanged before resolved))
+      (! (revision/unchanged resolved copy)))))
 
 (test "a matching entry cannot hide a changed graph or a custom resolver"
   (let/* [
