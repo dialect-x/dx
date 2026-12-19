@@ -185,10 +185,129 @@
         (= (array/length (text/split report "\"env\" \"read\"")) (if read 2 1))
         (= (array/length (text/split report "\"env\" \"tick\"")) (if tick 2 1))
         (match (get item reports)
-          ((Some {use use pass pass})
+          ((Consumers use pass)
             (and
               (text/= pass (text/replace use "(path \"use\"" "(path \"pass\" \"use\""))
               (bool/= (text/contains use (text/format "(case \"" tag "\")")) (text/contains body "(apply h)"))
               (bool/= (text/contains use "\"env\" \"read\"") (= (get fixed calls) 1))
               (bool/= (text/contains use "\"env\" \"tick\"") tick)))
           (_ false)))))))
+
+(fn/private target [(source text/T) (tag text/T)] text/T
+  (let has (lambda [(name text/T)]
+    (or (text/contains source (text/format tag " " name ")"))
+      (text/contains source (text/format tag " (ref/func " name ")"))))
+    (if (has "read") "read" (if (has "tick") "tick" "local"))))
+
+(fn/private outcome [(run model/Run) (input i32/T) (target text/T)] bool/T
+  (and (= (get run input) input)
+    (match run
+      ({calls 1 ticks 0 result 7} (text/= target "read"))
+      ({calls 0 ticks 1 result 11} (text/= target "tick"))
+      ({calls 0 ticks 0 result 3} (text/= target "local"))
+      (_ false))))
+
+; Reconstruct every forbidden path from the two concrete cases and the grant on the root.
+(fn/private paths [(item model/Case)] bool/T
+  (let/* [
+    (root (array/get (text/lines (get item text)) 6))
+    (ok (target root "Ok"))
+    (err (target root "Err"))
+    (grant (array/get (text/split (array/get (text/split root ":effects [") 1) "]") 0))
+    (via (if (text/contains root "(apply (helper") "" "helper -> "))
+    (denied (get item denied))
+    (messages (get item diagnostics))]
+    (and
+      (match (get item runs)
+        ((:array first second) (and (outcome first 0 err) (outcome second 1 ok)))
+        (_ false))
+      (bool/= (get item expected) (> (array/length denied) 0))
+      (= (get item input) (if (and (! (text/= ok "local")) (! (text/contains grant ok))) 1 0))
+      (= (array/length messages) (array/length denied))
+      (array/all (array/literal _ "read" "tick") (lambda [name]
+        (let/* [
+          (present (or (text/= ok name) (text/= err name)))
+          (missing (and present (! (text/contains grant name))))
+          (failure (text/format "cannot verify :effects [" grant "]: root -> " via name " -> env." name))]
+          (and (bool/= missing (array/any denied (lambda [n] (text/= name n))))
+            (bool/= missing (array/any messages (lambda [m] (text/= failure m)))))))))))
+
+(test "a result reports both shortest paths when neither case is granted"
+  (let cases (model/paired-rows)
+    (and
+      (distinct cases 576 288)
+      (array/all cases paths)
+      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item diagnostics)) 2)))) 32))))
+
+(test "the shared name merges input rows while a delayed helper reports no callback of its own"
+  (let cases (model/paired-rows)
+    (iter/all (iter/range 0 576) (lambda [i]
+      (let/* [
+        (item (array/get cases i))
+        (source (get item text))
+        (named (text/contains source "(row E)"))
+        (delayed (text/contains source "(lambda []"))]
+        (and
+          (bool/= named (= (i32/% i 2) 1))
+          (bool/= (get item sameAsPrevious) named)
+          (match (get item queries)
+            ((:array (:array "5 5" declaration) (:array position call))
+              (and (text/= position (if delayed "7 40" "7 33")) (text/= call declaration)
+                (bool/= (text/contains declaration "(row 0 Ok)") (! named))
+                (bool/= (text/contains declaration "(row 0 Err)") (! named))))
+            (_ false))
+          (match (get item reports)
+            ((Helper value) (text/= value (if delayed "(effects)"
+              (text/format "(effects\n  (callback \"task\" (case \"Err\") (path \"helper\"))"
+                "\n  (callback \"task\" (case \"Ok\") (path \"helper\")))"))))
+            (_ false))))))))
+
+(fn/private fixed [(item model/Case)] bool/T
+  (let/* [
+    (lines (text/lines (get item text)))
+    (root (array/get lines 6))
+    (missing (! (text/contains root ":effects")))
+    (tick (text/contains (array/get lines 5) " tick"))
+    (swap (text/contains (array/get lines 4) "[(b "))
+    (deny-tick (and tick (! (text/contains root "[tick"))))
+    (denied (or deny-tick (! (text/contains root "read]"))))
+    (host (if deny-tick "tick" "read"))]
+    (and
+      (= (get item input) 1)
+      (bool/= (get item expected) denied)
+      (match (get item reports) ((RootOnly) true) (_ false))
+      (match (get item runs)
+        ((:array {input 0 calls 0 ticks 1 result 53} {input 1 calls 1 ticks 2 result 71}) tick)
+        ((:array {input 0 calls 0 ticks 0 result 84} {input 1 calls 1 ticks 0 result 133}) (! tick))
+        (_ false))
+      (match (get item diagnostics)
+        ((:array message)
+          (and denied
+            (match (get item denied) ((:array name) (text/= name host)) (_ false))
+            (text/= message (if missing
+              (text/format "callback argument 'k' exceeds its permitted effects: cannot verify :effects [(row "
+                (if swap "1" "0") ")]: root -> both -> tick -> env.tick")
+              (text/format "cannot verify :effects [" (if deny-tick "read" (if tick "tick" ""))
+                "]: root -> use -> both -> " host " -> env." host)))))
+        ((:array) (! denied))
+        (_ false)))))
+
+(test "the fixed callback can fail on the helper before either root permission is checked"
+  (let cases (model/fixed-helper-rows)
+    (and
+      (distinct cases 192 128)
+      (array/all cases fixed)
+      (iter/all (iter/range 0 96) (lambda [i]
+        (let/* [
+          (named (array/get cases (* 2 i)))
+          (positional (array/get cases (+ (* 2 i) 1)))]
+          (and
+            (! (get named sameAsPrevious))
+            (get positional sameAsPrevious)
+            (text/contains (get named text) "(row E)")
+            (! (text/contains (get positional text) "(row E)"))
+            (match (get named queries)
+              ((:array (:array "6 13" type)) (match (get positional queries)
+                ((:array (:array "6 13" other)) (text/= type other))
+                (_ false)))
+              (_ false)))))))))

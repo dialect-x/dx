@@ -284,6 +284,8 @@ Run `node verify/effect.mjs --model fixedHelperRows --mutate` for 192 programs a
 Pass a fixed callback and a delegated callback in both orders, using closures and native references.
 Call the same helper with a local function and a host import and compare the reported paths with the calls across both executions.
 Named and positional signatures must produce the same types and Wasm bytes.
+In 32 programs the fixed permission is missing on the helper argument itself.
+The diagnostic names `k` and the delegated input position even if the surrounding root has no explicit bound.
 Treating the fixed input as host-independent must let a helper execute an unauthorized import.
 
 Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 768 programs and 1,536 executions.
@@ -369,6 +371,8 @@ A fixed result case receives the opposite host callback as its argument so a mis
 Of the 1,600 executions, 480 exercise an absent option layer without calling either import.
 The same module generates 960 `mixedResultInputs` programs with a fixed permission on one case and a named dependency on the other.
 These programs check separate reports for the consumer, its forwarder and the root.
+The module also generates `pairedRows` and `fixedHelperRows` for 384 pairs of equivalent contract spellings.
+Each pair must emit identical Wasm and preserve the calls and results on both inputs.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.
@@ -1421,6 +1425,8 @@ Require separate callback cases in the immediate helper’s effect report for bo
 For delayed calls the report stays empty until the caller invokes the returned closure.
 Check closures and native references in both cases of a result input.
 Compare type queries, host bounds and Wasm bytes for immediate and delayed invocation.
+In 32 programs both imports are forbidden and their paths are equally short.
+Accept either complete path through the immediate helper or directly from the root when the callback is delayed.
 Run both outcomes and verify that dropping the success callback from the returned bound permits a forbidden host call.
 
 Run `node verify/effect.mjs --model namedResultRows --mutate` for 192 pairs of shared and individual permissions.

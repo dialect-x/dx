@@ -2721,85 +2721,6 @@ function wrapResult(head, depth, value) {
   return `(${head} `.repeat(depth) + value + ')'.repeat(depth)
 }
 
-// Compare an explicit shared binder with a whole-parameter permission on independent cases.
-function* pairedRows() {
-  const imports = ['read', 'tick']
-  const names = ['local', ...imports]
-  const kinds = ['->', 'FnRef']
-  const row = ' :effects [(row 0)]'
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const yes of kinds) for (const no of kinds) for (const delayed of [false, true]) {
-    const pair = (ok, err = ok) => `(r/T (${yes} i32/T${ok}) (${no} i32/T${err}))`
-    const split = pair(' :effects [(row 0 Ok)]', ' :effects [(row 0 Err)]')
-    for (const ok of names) for (const err of names) for (let mask = 0; mask < 4; mask++) {
-      const bound = imports.filter((_, i) => mask & (1 << i))
-      const denied = imports.filter(name => [ok, err].includes(name) && !bound.includes(name))
-      const runs = [err, ok].map((name, input) => ({
-        input, calls: Number(name === 'read'), ticks: Number(name === 'tick'),
-        result: name === 'read' ? 7 : name === 'tick' ? 11 : 3,
-      }))
-      const body = '(match task ((Ok f) (apply f)) ((Err g) (apply g)))'
-      const call = `(helper (if flag (variant _ Ok ${ref(yes, ok)}) (variant _ Err ${ref(no, err)})))`
-      for (const named of [false, true]) {
-        const mark = named ? ' :effects [(row E)]' : ''
-        const permission = named ? mark : ' :effects [(call task)]'
-        const result = delayed ? `(-> i32/T${row}) :effects []` : named ? `i32/T${row}` : 'i32/T :effects [(row 0 Ok) (row 0 Err)]'
-        const type = `(-> ${named ? pair(row) : split} ${result})`
-        const queries = [['5 5', type], [delayed ? '7 40' : '7 33', type]]
-        const output = delayed ? `(-> i32/T${permission}) :effects []` : `i32/T${permission}`
-        const replay = `(import std/result :as r)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn helper [(task ${pair(mark)})] ${output}
-  ${delayed ? `(lambda [] ${body})` : body})
-(fn root [(flag bool/T)] i32/T ${delayed ? `(apply ${call})` : call})`
-        const text = replay.replace('root [(flag bool/T)] i32/T', `root [(flag bool/T)] i32/T :effects [${bound.join(' ')}]`)
-        const reports = {helper: resultReport(['helper'], delayed ? [] : ['Ok', 'Err'], [])}
-        const report = resultReport(delayed ? ['root'] : ['root', 'helper'], [], [ok, err])
-        yield {text, replay, runs, queries, reports, report, unbounded: replay, bound, denied, expected: denied.length > 0,
-          input: Number(denied.includes(ok)), slot: delayed ? 'returned' : 'direct', sameAsPrevious: named}
-      }
-    }
-  }
-}
-
-// The fixed callback and the delegated callback can appear in either input position.
-// Each program uses the same helper twice with different concrete rows.
-function* fixedHelperRows() {
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const slot of [0, 1]) for (const open of ['->', 'FnRef']) for (const fixed of ['->', 'FnRef']) {
-    const pair = (a, b) => slot ? `${b} ${a}` : `${a} ${b}`
-    for (const grant of ['tick', '']) for (const alias of [false, true]) {
-      const closed = `(${fixed} i32/T :effects [${grant}])`
-      const task = row => `(${open} i32/T${row ? ` :effects [(row ${row})]` : ''})`
-      const effects = row => [grant, `(row ${row})`].filter(Boolean).join(' ')
-      const helper = named => `(-> ${pair(task(named ? 'E' : ''), closed)} i32/T :effects [${effects(named ? 'E' : slot)}])`
-      const type = `(-> ${helper(false)} ${task('1')} i32/T :effects [${effects('1')}])`
-      const runs = [0, 1].map(input => ({input, calls: input, ticks: grant ? 1 + input : 0,
-        result: 42 + input * 7 + (1 + input) * (grant ? 11 : 42)}))
-      const report = resultReport(['root', 'use', 'both'], [], ['read', grant])
-      for (const omit of grant ? ['helper', 'tick', 'read', ''] : ['read', '']) for (const named of [true, false]) {
-        const k = helper(named)
-        const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-${alias ? `(type/alias Handler ${k})` : ''}
-(fn/private both [${pair(`(a ${task('')})`, `(b (${fixed} i32/T))`)}] i32/T (+ (apply a) (apply b)))
-(fn/private use [(k ${alias ? 'Handler' : k}) (f ${task('F')})] i32/T :effects [${effects('F')}] (k ${pair('f', ref(fixed, grant || 'local'))}))
-(fn root [(flag bool/T)] i32/T (let h both (+ (use h ${ref(open, 'local')}) (if flag (use h ${ref(open, 'read')}) 0))))`
-        const missing = omit === 'helper'
-        const bound = missing ? [`(row ${slot})`] : [grant, 'read'].filter(name => name && name !== omit)
-        const text = missing ? replay.replace(k, k.replace('[tick (row', '[(row'))
-          : replay.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${bound.join(' ')}]`)
-        yield {text, replay, unbounded: replay, report, runs, input: 1, expected: !!omit, bound,
-          denied: [missing ? 'tick' : omit], via: missing ? 'both -> ' : 'use -> both -> ',
-          queries: [['6 13', type]], sameAsPrevious: !named}
-      }
-    }
-  }
-}
-
 // Keep the model selector used by the verifier and the corresponding dX export together.
 class Delivery {
   constructor(entry, module = 'verify/delivery.dx') {
@@ -2858,6 +2779,8 @@ const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
 const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
 const genericHelperRows = new Delivery('generic-helper-rows', 'verify/receiver.dx')
 const resultRows = new Delivery('result-rows', 'verify/receiver.dx')
+const pairedRows = new Delivery('paired-rows', 'verify/result-delegation.dx')
+const fixedHelperRows = new Delivery('fixed-helper-rows', 'verify/result-delegation.dx')
 const mixedResultInputs = new Delivery('mixed-result-inputs', 'verify/result-delegation.dx')
 const independentResults = new Delivery('independent-results', 'verify/result-delegation.dx')
 const optionalDelegation = new Delivery('optional-delegation', 'verify/result-delegation.dx')
@@ -5076,7 +4999,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === optionalSplit || source === nativeSplit || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (bound) {
-          const via = route ?? (source === pairedRows && slot === 'returned' ? '' : 'helper -> ')
+          const via = route ?? 'helper -> '
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${via}`
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)

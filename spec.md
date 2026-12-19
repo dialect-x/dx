@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate paired callback permissions and fixed helper checks in dX.
-Keep both equally short diagnostic paths and verify the order of permitted and forbidden calls.
+Avoid duplicating initial null stores when recovering mutable Wasm locals.
+Keep the operand type check, subsequent writes, conditional initialization and the value of a tee.
 
 ## Bootstrap details
+
+The [callback models](verify/result-delegation.dx) predict paired effect rows and the permissions required by a helper that has one fixed callback.
+The [tests](verify/result-delegation.test.dx) distinguish two equally short diagnostic paths and a permitted call preceding a forbidden one.
 
 The [emitter](compiler/emit.dx) lets a suspension branch directly to an enclosing block when every argument including the captured continuation reaches the matching native slot unchanged.
 [Continuation tests](tests/continuation-recovery.mjs) check direct transfers, computed handlers and switch clauses without labels.
