@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use the reader’s shared forms to skip repeated text comparisons in the revision planner.
-Verify that a declaration edit still invalidates uses in an unchanged test body.
+Check declared WasmGC arrays in generic callback effect rows.
+Follow the element type through aliases and reject callbacks hidden in nested arrays.
 
 ## Bootstrap details
+
+The [revision planner](compiler/revision.dx) skips a second scan of shared reader forms after checking file paths, namespace owners and resolved imports.
+A [revision test](compiler/revision.test.dx) renames a record field and checks the old shorthand inside a retained test body.
 
 The [list](std/list.dx) and [array](std/array.dx) modules traverse list spines directly for reversal, concatenation and copying into arrays.
 [Recovery tests](tests/gc-recovery.mjs) rebuild a program that combines these operations twice and check that the last group remains shared.

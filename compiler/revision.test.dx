@@ -141,6 +141,41 @@
       (ref/same (array/get (get before units) 1) (array/get (get after units) 1))
       (rechecks-cycle before after))))
 
+(test "a shared test checks its shorthand again after an adjacent declaration changes"
+  (let/* [
+    (documents (source/cache))
+    (history (pipeline/history))
+    (load (lambda [(field text/T) (value text/T)]
+      (match (source/load-entry "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok (text/format
+            "(import stable)\n(struct R [(" field " i32/T)])\n"
+            "(fn/private f [] i32/T " value ")\n"
+            "(test \"item\" (let item (f) (= item (get (new R {:item}) item))))")))
+          ("stable.dx" (variant _ Ok "(fn id [(x i32/T)] i32/T x)"))
+          (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
+        ((Ok graph) graph)
+        (_ (trap)))))
+    (verify (lambda [(graph source/Program)]
+      (match (pipeline/prepare-edit history graph "check" "")
+        ((Ok prepared) (pipeline/verify prepared))
+        (_ (trap)))))
+    (root (lambda [(graph source/Program) (i i32/T)] (array/get (get (get graph document) roots) i)))
+    (before (load "item" "1"))
+    (after (load "item" "2"))
+    (bad (load "data" "2"))]
+    (and
+      (ref/same (root before 1) (root after 1))
+      (ref/same (root before 3) (root bad 3))
+      (match (revision/plan before after)
+        ((Some {edits (Some (:array change))})
+          (and (ref/same (get change before) (root before 2)) (ref/same (get change after) (root after 2))))
+        (_ false))
+      (result/is-ok (verify before))
+      (result/is-ok (verify after))
+      (match (verify bad) ((Err message) (text/contains message "has no field 'item'")) (_ false))
+      (result/is-ok (verify (load "item" "3"))))))
+
 (test "a public body edit rechecks the import cycle and reuses an independent generic function"
   (rechecks-cycle (graph "(fn helper [] i32/T 1)") (graph "(fn helper [] i32/T (stable/id 200))")))
 

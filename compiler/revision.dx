@@ -113,7 +113,9 @@
 ; Namespace members have their own gaps and may contain eligible function bodies.
 (fn/private same-form [(a reader/Form) (old text/T) (b reader/Form) (next text/T)
   (changes Changes)] bool/T
-  (or (same-span old (get a start) (get a end) next (get b start) (get b end))
+  ; Reader snapshots share a form only when its entire written span is unchanged.
+  (or (ref/same a b)
+    (same-span old (get a start) (get a end) next (get b start) (get b end))
     (match (get a value)
       ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) left))
         (match (get b value)
