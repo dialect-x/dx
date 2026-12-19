@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the closure, native and optional callback producers into dX.
-Preserve the setup event and check that inline and aliased bounds give the same Wasm on both inputs.
+Reuse the same binding slots in flat enum alternatives with compatible fields.
+Keep the original field order when alternatives exchange names and preserve payload casts before evaluating a guard.
 
 ## Bootstrap details
+
+The [dX producer models](verify/producer.dx) compare 1,008 closure, native and optional callback programs.
+The [tests](verify/producer.test.dx) separate the constructor call from a later invocation and check both inputs of an optional result.
 
 The [test runner](tools/test-runtime.mjs) shares workers across ready suites that have no Wasm imports.
 The [command tests](tests/dx-test.mjs) compare ordered results across a missing host import, repeated test names and a property with a wrapping seed.

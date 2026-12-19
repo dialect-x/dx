@@ -25,53 +25,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 const targets = ['local', 'read']
 
 // Construction always ticks once, even when the consumer drops the returned callback.
-function* producers() {
-  yield* producerCases(false)
-}
-
-function* nativeProducers() {
-  yield* producerCases(true)
-}
-
-function* producerCases(native) {
-  for (const bound of [[], ['read']]) for (const early of [true, false]) {
-    for (const indirect of [true, false]) for (const used of [true, false]) {
-      for (const left of ['local', 'read', 'tick']) for (const right of ['local', 'read', 'tick']) {
-        const clause = ` :effects [${bound.join(' ')}]`
-        const wrap = name => {
-          const value = native ? `(ref/func ${name})` : name
-          if (!indirect) return value
-          return native ? `(let g ${value} g)` : `(let g ${value} (lambda [] (return (g))))`
-        }
-        const invoke = native ? '(apply f)' : '(f)'
-        const yes = early ? `(return ${wrap(left)})` : wrap(left)
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(fn/private make [(flag bool/T)] (${native ? 'FnRef' : '->'} i32/T${clause}) :effects [tick]
-  (do (tick) (if flag ${yes} ${wrap(right)})))
-(fn root [(flag bool/T)] i32/T (let f (make flag) ${used ? invoke : '0'}))`
-        const denied = [left, right].filter(name => name !== 'local' && !bound.includes(name))
-        const expected = denied.length > 0
-        const runs = [right, left].map((name, input) => ({
-          input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
-          forbidden: used && denied.includes(name),
-          result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0,
-        }))
-        const example = {text, expected, bound, denied, runs, setup: 'tick', input: Number(denied.includes(left)),
-          replay: expected ? text.replace(clause, '').replace(' :effects [tick]', '') : text}
-        yield example
-        const arrow = native ? 'FnRef' : '->'
-        const alias = code => code.replace(`(${arrow} i32/T${clause})`, '(Hook i32/T)') +
-          `\n(type/alias (Hook A) (${arrow} A${clause}))`
-        const shared = alias(text)
-        yield {...example, text: shared, sameAsPrevious: true,
-          replay: expected ? shared.replace(clause, '').replace(' :effects [tick]', '') : shared}
-      }
-    }
-  }
-}
-
 // The imported factory stays checked when replaying rejected forwarding functions.
 function* boundedResultFactories() {
   for (const tag of ['Err', 'Ok']) for (const kind of ['->', 'FnRef']) for (const name of ['tick', 'read']) {
@@ -169,51 +122,6 @@ function* resultProducers() {
 }
 
 // Only the present branch can invoke a callback, but both branches construct the option.
-function* optionalProducers() {
-  for (const bound of [[], ['read']]) for (const native of [false, true]) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    const type = `(option/T (${native ? 'FnRef' : '->'} i32/T${clause}))`
-    const invoke = native ? '(apply f)' : '(f)'
-    const match = value => `(match ${value} ((Some f) ${invoke}) ((None) 0))`
-    for (const early of [true, false]) for (const present of [true, false]) {
-      for (const mode of ['match', 'forward', 'discard']) for (const name of ['local', 'read', 'tick']) {
-        const payload = native ? `(ref/func ${name})` : `(lambda [] (${name}))`
-        const some = `(variant option/T Some ${payload})`
-        const none = '(variant option/T None)'
-        const yes = present ? some : none
-        const call = '(make flag)'
-        const body = mode === 'match' ? match(call) : mode === 'forward' ? `(use ${call})` : `(do ${call} 0)`
-        const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(fn/private make [(flag bool/T)] ${type} :effects [tick]
-  (do (tick) (if flag ${early ? `(return ${yes})` : yes} ${present ? none : some})))
-(fn/private use [(value ${type})] i32/T ${match('value')})
-(fn root [(flag bool/T)] i32/T ${body})`
-        const expected = name !== 'local' && !bound.includes(name)
-        const runs = [0, 1].map(input => {
-          const used = mode !== 'discard' && Boolean(input) === present
-          return {input, calls: Number(used && name === 'read'), ticks: 1 + Number(used && name === 'tick'),
-            forbidden: used && expected,
-            result: used ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}
-        })
-        const example = {text, expected, bound, denied: expected ? [name] : [], runs, setup: 'tick', input: Number(present),
-          replay: expected ? text.replaceAll(clause, '').replace(' :effects [tick]', '') : text}
-        yield example
-        const alias = `(type/alias (Hook A) (${native ? 'FnRef' : '->'} A${clause}))`
-        const hook = text.replaceAll(type, '(option/T (Hook i32/T))') + '\n' + alias
-        const whole = hook.replaceAll('(option/T (Hook i32/T))', '(Maybe i32/T)') +
-          '\n(type/alias (Maybe A) (option/T (Hook A)))'
-        for (const variant of [hook, whole]) {
-          yield {...example, text: variant, sameAsPrevious: true,
-            replay: expected ? variant.replace(clause, '').replace(' :effects [tick]', '') : variant}
-        }
-      }
-    }
-  }
-}
-
 // A returned function runs at the consumer while a capturing lambda is checked at its definition.
 function* returns() {
   const definitions = {
@@ -1476,6 +1384,9 @@ const inferredFields = new Delivery('inferred-fields', 'verify/field-result.dx')
 const delayedFields = new Delivery('delayed-fields', 'verify/field-result.dx')
 const resultFieldCases = new Delivery('result-field-cases', 'verify/field-result.dx')
 const resultFieldPaths = new Delivery('result-field-paths', 'verify/field-result.dx')
+const producers = new Delivery('producers', 'verify/producer.dx')
+const nativeProducers = new Delivery('native-producers', 'verify/producer.dx')
+const optionalProducers = new Delivery('optional-producers', 'verify/producer.dx')
 const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
 const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
@@ -3726,7 +3637,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         }
         accepted++
       } else {
-        const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
+        const producer = source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields ||
           source === resultWrites || (source === nullableBounds && slot === 'run')
         if (sample.diagnostics !== undefined) {

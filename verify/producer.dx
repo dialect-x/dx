@@ -1,0 +1,133 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Predicts the constructor tick and any additional call through a produced callback.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (forbidden bool/T) (result i32/T)] :derive [json/Encode])
+
+; Keeps the original bound and a separate replay for each aliased and inline signature.
+; The setup import must run before a mutation can expose a denied callback.
+(struct Case [(text text/T) (expected bool/T) (bound (array/T text/T)) (denied (array/T text/T))
+  (runs (array/T Run)) (input i32/T) (replay text/T) (sameAsPrevious bool/T)
+  (diagnostics (array/T text/T)) (setup text/T)] :derive [json/Encode])
+
+; Encodes the generated cases before any mutant is compiled.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(fn/private prelude [] text/T
+  (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+    "(fn local [] i32/T 42)\n"))
+
+(fn/private arrow [(native bool/T)] text/T (if native "FnRef" "->"))
+
+(fn/private clause [(grant bool/T)] text/T (if grant " :effects [read]" " :effects []"))
+
+(fn/private hook [(native bool/T) (grant bool/T)] text/T
+  (text/format "\n(type/alias (Hook A) (" (arrow native) " A" (clause grant) "))"))
+
+(fn/private call [(native bool/T)] text/T (if native "(apply f)" "(f)"))
+
+(fn/private target [(i i32/T)] text/T
+  (match (i32/% i 3) (0 "local") (1 "read") (_ "tick")))
+
+(fn/private denied [(name text/T) (grant bool/T)] bool/T
+  (or (text/= name "tick") (and (! grant) (text/= name "read"))))
+
+; An absent option and a discarded callback both leave the initial tick observable.
+(fn/private run [(input i32/T) (name text/T) (used bool/T) (grant bool/T)] Run
+  (if used
+    (match name
+      ("read" (new Run input 1 1 (! grant) 7))
+      ("tick" (new Run input 0 2 true 11))
+      ("local" (new Run input 0 1 false 42))
+      (_ (new Run input 0 1 false 0)))
+    (new Run input 0 1 false 0)))
+
+(fn/private predict [(source text/T) (named bool/T) (grant bool/T)
+  (left text/T) (right text/T) (used bool/T)] Case
+  (let/* [
+    (forbidden (array/filter (array/literal _ left right) (lambda [name] (denied name grant))))
+    (expected (> (array/length forbidden) 0))
+    (bound (if grant (array/literal text/T "read") (array/literal _)))
+    (reason (if grant "exceeds its permitted effects" "must be host-independent"))
+    (prefix (text/format "returned callback " reason ": cannot verify" (clause grant) ": make -> "))
+    (diagnostics (array/map forbidden (lambda [name] (text/format prefix name " -> env." name))))
+    (runs (array/literal _ (run 0 right used grant) (run 1 left used grant)))
+    (input (if (or (text/= right "") (denied left grant)) 1 0))
+    (replay (if expected (text/replace (text/replace source (clause grant) "") " :effects [tick]" "") source))]
+    (new Case source expected bound forbidden runs input replay named diagnostics "tick")))
+
+(fn/private branch [(early bool/T) (value text/T)] text/T
+  (if early (text/format "(return " value ")") value))
+
+(fn/private wrap [(name text/T) (native bool/T) (indirect bool/T)] text/T
+  (let callback (if native (text/format "(ref/func " name ")") name)
+    (if indirect (text/format "(let g " callback " " (if native "g" "(lambda [] (return (g)))") ")") callback)))
+
+(fn/private producer [(i i32/T) (native bool/T)] Case
+  (let/* [
+    (shape (i32// i 18))
+    (grant (bit shape 3))
+    (early (! (bit shape 2)))
+    (indirect (! (bit shape 1)))
+    (used (! (bit shape 0)))
+    (left (target (i32// i 6)))
+    (right (target (i32// i 2)))
+    (named (bit i 0))
+    (type (if named "(Hook i32/T)" (text/format "(" (arrow native) " i32/T" (clause grant) ")")))
+    (source (text/format (prelude)
+      "(fn/private make [(flag bool/T)] " type " :effects [tick]\n"
+      "  (do (tick) (if flag " (branch early (wrap left native indirect)) " " (wrap right native indirect) ")))\n"
+      "(fn root [(flag bool/T)] i32/T (let f (make flag) " (if used (call native) "0") "))"
+      (if named (hook native grant) "")))]
+    (predict source named grant left right used)))
+
+; Returns a closure with an inline permission list or a named callback type.
+(fn producers [] (array/T Case)
+  (array/init 288 (lambda [i] (producer i false))))
+
+; Returns the same targets through direct or aliased native references.
+(fn native-producers [] (array/T Case)
+  (array/init 288 (lambda [i] (producer i true))))
+
+(fn/private consume [(value text/T) (native bool/T)] text/T
+  (text/format "(match " value " ((Some f) " (call native) ") ((None) 0))"))
+
+(fn/private optional [(i i32/T)] Case
+  (let/* [
+    (shape (i32// i 27))
+    (grant (bit shape 3))
+    (native (bit shape 2))
+    (early (! (bit shape 1)))
+    (present (! (bit shape 0)))
+    (mode (i32/% (i32// i 9) 3))
+    (name (target (i32// i 3)))
+    (alias (i32/% i 3))
+    (type (match alias
+      (0 (text/format "(option/T (" (arrow native) " i32/T" (clause grant) "))"))
+      (1 "(option/T (Hook i32/T))")
+      (_ "(Maybe i32/T)")))
+    (payload (if native (text/format "(ref/func " name ")") (text/format "(lambda [] (" name "))")))
+    (some (text/format "(variant option/T Some " payload ")"))
+    (none "(variant option/T None)")
+    (body (match mode
+      (0 (consume "(make flag)" native))
+      (1 "(use (make flag))")
+      (_ "(do (make flag) 0)")))
+    (source (text/format
+      "(import std/option)\n" (prelude)
+      "(fn/private make [(flag bool/T)] " type " :effects [tick]\n"
+      "  (do (tick) (if flag " (branch early (if present some none)) " " (if present none some) ")))\n"
+      "(fn/private use [(value " type ")] i32/T " (consume "value" native) ")\n"
+      "(fn root [(flag bool/T)] i32/T " body ")"
+      (if (= alias 0) "" (hook native grant))
+      (if (= alias 2) "\n(type/alias (Maybe A) (option/T (Hook A)))" "")))]
+    (predict source (!= alias 0) grant (if present name "") (if present "" name) (!= mode 2))))
+
+; Returns an optional callback whose caller matches, forwards or discards it.
+(fn optional-producers [] (array/T Case) (array/init 432 optional))

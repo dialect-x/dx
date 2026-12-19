@@ -1237,6 +1237,7 @@ Run both flag values and check the result and host calls independently.
 Ignoring the second target lets a forbidden import run when the flag is false.
 
 Run `node verify/effect.mjs --model producers --mutate` for 144 pairs returning a closure with an inline or aliased permission list.
+The [dX generators](producer.dx) predict the bound on each return, the selected input and both call traces.
 Use both branches, named targets and captured aliases with or without an early return.
 Run `node verify/effect.mjs --model nativeProducers --mutate` for 144 matching pairs returning direct or aliased native references.
 Every construction calls `tick` once and only an invoked callback contributes another call.

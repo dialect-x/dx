@@ -1,0 +1,70 @@
+(import producer :as sample)
+(import std/array)
+(import std/bool)
+(import std/text)
+
+(fn/private execution [(item sample/Case) (input i32/T) (calls i32/T) (ticks i32/T) (forbidden bool/T)
+  (result i32/T)] bool/T
+  (let run (array/get (get item runs) input)
+    (and (= (get run input) input)
+      (= (get run calls) calls)
+      (= (get run ticks) ticks)
+      (bool/= (get run forbidden) forbidden)
+      (= (get run result) result))))
+
+; The first group returns a local callback on true and a host callback on false.
+(fn/private discarded [(items (array/T sample/Case))] bool/T
+  (let/* [
+    (used (array/get items 4))
+    (named (array/get items 5))
+    (ignored (array/get items 22))]
+    (and
+      (= (array/length items) 288)
+      (get used expected)
+      (get ignored expected)
+      (text/= (get used setup) "tick")
+      (text/= (get ignored setup) "tick")
+      (! (get used sameAsPrevious))
+      (get named sameAsPrevious)
+      (text/contains (get named text) "(type/alias (Hook A)")
+      (! (text/contains (get named replay) ":effects"))
+      (execution used 0 0 2 true 11)
+      (execution named 0 0 2 true 11)
+      (execution named 1 0 1 false 42)
+      (execution ignored 0 0 1 false 0)
+      (execution ignored 1 0 1 false 0))))
+
+(test "a constructor tick cannot witness a discarded closure or native callback"
+  (and (discarded (sample/producers)) (discarded (sample/native-producers))))
+
+(test "a read grant allows the false branch but keeps the tick on the true branch visible"
+  (let item (array/get (sample/producers) 158)
+    (and
+      (= (get item input) 1)
+      (match (get item denied) ((:array "tick") true) (_ false))
+      (match (get item diagnostics)
+        ((:array "returned callback exceeds its permitted effects: cannot verify :effects [read]: make -> tick -> env.tick") true)
+        (_ false))
+      (execution item 0 1 1 false 7)
+      (execution item 1 0 2 true 11))))
+
+(test "forwarding an optional callback preserves the extra tick only for the present case"
+  (let/* [
+    (items (sample/optional-producers))
+    (direct (array/get items 6))
+    (forwarded (array/get items 17))
+    (absent (array/get items 33))
+    (ignored (array/get items 26))]
+    (and
+      (= (array/length items) 432)
+      (get forwarded sameAsPrevious)
+      (text/contains (get forwarded text) "(type/alias (Maybe A)")
+      (text/contains (get forwarded text) "(use (make flag))")
+      (= (get direct input) 1)
+      (= (get absent input) 0)
+      (execution direct 1 0 2 true 11)
+      (execution forwarded 1 0 2 true 11)
+      (execution forwarded 0 0 1 false 0)
+      (execution absent 0 0 2 true 11)
+      (execution absent 1 0 1 false 0)
+      (execution ignored 1 0 1 false 0))))
