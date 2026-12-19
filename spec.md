@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Forward suspension handler payloads and their captured continuations directly to matching outer blocks.
-Keep the handler body when any argument, slot type or destination differs.
+Generate paired callback permissions and fixed helper checks in dX.
+Keep both equally short diagnostic paths and verify the order of permitted and forbidden calls.
 
 ## Bootstrap details
+
+The [emitter](compiler/emit.dx) lets a suspension branch directly to an enclosing block when every argument including the captured continuation reaches the matching native slot unchanged.
+[Continuation tests](tests/continuation-recovery.mjs) check direct transfers, computed handlers and switch clauses without labels.
 
 The [emitter](compiler/emit.dx) skips conversion of a unit result that cannot reach the native caller.
 The [pipeline tests](compiler/pipeline.test.dx) distinguish a tail call and a trap from a conditional with one normal return.

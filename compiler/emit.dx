@@ -1087,10 +1087,11 @@
         ((Call callee args) :when (and (> count 1) (= count (result-arity state expr)))
           (invoke state (get expr form) callee args tail :raw true))
         ((Resume call arms) :when (= count (result-arity state call))
-          (do (vector/push out 2)
-            (binary/block-results (get (get state plan) heap) out (get results slots))
-            (try/result (resume-arms (nested state) call arms (- (array/length arms) 1) 0 false results))
-            (variant _ Ok (vector/push out 11))))
+          (if (try/result (direct-resume state call arms true)) (variant _ Ok ())
+            (do (vector/push out 2)
+              (binary/block-results (get (get state plan) heap) out (get results slots))
+              (try/result (resume-arms (nested state) call arms (- (array/length arms) 1) 0 false results))
+              (variant _ Ok (vector/push out 11)))))
         ((:or (Primitive "cont/resume" args) (ResumeThrow _ args) (Switch _ _ args))
           :when (= count (result-arity state expr))
           (continuation state expr "cont/resume" args :raw true))
@@ -2321,7 +2322,8 @@
     (variant _ Ok (binary/unsigned (get state out) (try/result (tag-slot state tag 0))))))
 
 (fn/private continuation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
-  (arms (array/T body/Clause) :default (array/literal _)) (raw bool/T :default false)]
+  (arms (array/T body/Clause) :default (array/literal _)) (raw bool/T :default false)
+  (targets (array/T i32/T) :default (array/literal _))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
@@ -2362,7 +2364,7 @@
                 ((Handle handler)
                   (do (vector/push out 0)
                     (binary/unsigned out (try/result (tag-slot state (get handler tag) 0)))
-                    (binary/unsigned out i)
+                    (binary/unsigned out (if (= (array/length targets) 0) i (array/get targets i)))
                     (variant _ Ok (+ i 1))))))))
             (if (and (! raw) (vector-result parts))
               (pack-results state (concrete state (get expr type)) (array/length (get (array/get parts (- (array/length parts) 1)) args)))
@@ -2394,6 +2396,32 @@
             (binary/add-tag (get plan heap) index)
             (variant _ Ok i)))))))
 
+; The final argument of a suspension is the captured continuation.
+(fn/private suspension-values [(state State) (arm body/Suspension)]
+  (result/T (array/T binary/Value) signature/Error)
+  (let params (get (get arm tag) payload)
+    (array/try-init (array/length (get arm names)) (lambda [j]
+      (layout state (if (= j (array/length params)) (get arm rest) (array/get params j)))))))
+
+; A switch handler has no label and consumes no position in the target array.
+; Ordinary handlers can share the enclosing labels only if every payload passes through directly.
+(fn/private direct-resume [(state State) (call body/Expr) (arms (array/T body/Clause)) (raw bool/T)]
+  (result/T bool/T signature/Error)
+  (let/* [
+    (targets (array/repeat 0 (array/length arms)))
+    (count (try/result (array/try-fold arms 0 (lambda [(i i32/T) clause] (result/T i32/T signature/Error)
+      (match clause
+        ((Handle arm) :when (>= i 0)
+          (let depth (forward-depth state (get arm names) (get arm body) (try/result (suspension-values state arm)))
+            (variant _ Ok (if (< depth 0) -1 (do (array/set targets i depth) (+ i 1))))))
+        (_ (variant _ Ok i)))))))]
+    (if (< count 0) (variant _ Ok false)
+      (match (get call op)
+        ((:or (Primitive _ args) (ResumeThrow _ args))
+          (do (try/result (continuation state call "cont/resume" args arms raw targets))
+            (variant _ Ok true)))
+        (_ (trap))))))
+
 ; Only ordinary handlers introduce blocks, with the first handler innermost.
 ; Each normal path branches past all remaining handlers with the selected result layout.
 (fn/private resume-arms [(state State) (call body/Expr) (arms (array/T body/Clause)) (i i32/T)
@@ -2410,11 +2438,9 @@
         (arm (match (array/get arms i)
           ((Switch _) (return (resume-arms state call arms (- i 1) depth tail results)))
           ((Handle value) value)))
-        (params (get (get arm tag) payload))
         (names (get arm names))
         (count (array/length names))
-        (types (try/result (array/try-init count (lambda [j]
-          (layout state (if (= j (array/length params)) (get arm rest) (array/get params j)))))))]
+        (types (try/result (suspension-values state arm)))]
         (do (vector/push out 2)
           (binary/block-results (get (get state plan) heap) out types)
           (try/result (resume-arms (nested state) call arms (- i 1) (+ depth 1) tail results))
@@ -2468,26 +2494,33 @@
           (_ false)))
       (_ false))))
 
+; A negative depth keeps the handler body when an argument or its native slot differs.
+(fn/private forward-depth [(state State) (names (array/T reader/Form)) (body body/Expr)
+  (args (array/T binary/Value))] i32/T
+  (match (get body op)
+    ((Leave label operand) :when (forwards-payload names operand)
+      (let/* [
+        (labels (get state labels))
+        (depth (label-depth labels label 0))
+        (slots (get (get (label-at labels depth) results) slots))]
+        (if (and (= (array/length slots) (array/length args))
+          (iter/all (iter/range 0 (array/length slots))
+            (lambda [n] (equal/same (array/get slots n) (array/get args n)))))
+          depth -1)))
+    (_ -1)))
+
 ; A handler that only forwards its payload can let try_table branch straight to the enclosing block.
 ; Every arm must target a label with exactly the same native slots.
 (fn/private catch-targets [(state State) (arms (array/T (body/Handler body/Expr)))
   (values (array/T (array/T binary/Value)))] (option/T (array/T i32/T))
   (let/* [
-    (labels (get state labels))
     (count (array/length arms))
     (targets (array/repeat 0 count))
     (eligible (iter/all (iter/range 0 count) (lambda [i]
-      (match (array/get arms i)
-        ({binders names body {op (Leave label operand)}} :when (forwards-payload names operand)
-          (let/* [
-            (depth (label-depth labels label 0))
-            (slots (get (get (label-at labels depth) results) slots))
-            (args (array/get values i))]
-            (do (array/set targets i depth)
-              (and (= (array/length slots) (array/length args))
-                (iter/all (iter/range 0 (array/length slots))
-                  (lambda [n] (equal/same (array/get slots n) (array/get args n))))))))
-        (_ false)))))]
+      (let/* [
+        (arm (array/get arms i))
+        (depth (forward-depth state (get arm binders) (get arm body) (array/get values i)))]
+        (do (array/set targets i depth) (>= depth 0))))))]
     (if eligible (variant _ Some targets) (variant _ None))))
 
 ; Select all catch destinations before emitting the protected body.
@@ -3170,10 +3203,11 @@
             (if (= count 1) (variant _ Ok ())
               (pack-results state (concrete state (get expr type)) count)))))
       ((Resume call arms)
-        (do (vector/push out 2)
-          (binary/value out (try/result (layout state (get expr type))))
-          (try/result (resume-arms (nested state) call arms (- (array/length arms) 1) 0 tail (ordinary)))
-          (variant _ Ok (vector/push out 11))))
+        (if (try/result (direct-resume state call arms false)) (variant _ Ok ())
+          (do (vector/push out 2)
+            (binary/value out (try/result (layout state (get expr type))))
+            (try/result (resume-arms (nested state) call arms (- (array/length arms) 1) 0 tail (ordinary)))
+            (variant _ Ok (vector/push out 11)))))
       ((Throw tag args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (vector/push out 8)

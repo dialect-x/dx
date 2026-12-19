@@ -107,6 +107,10 @@ A discarded named unit block needs no result slots.
 Check the effect of a computed `leave` operand and keep a mixed unit and i32 branch table in the runtime tests.
 Run `tests/commands.sh --compiler dx.wasm patterns-emission` to check branch tables with empty and live result slots.
 
+For a direct suspension handler, include the captured continuation after the tag payload when comparing native slots.
+Interleave `:switch` with repeated tags and distinct target depths because switch clauses do not introduce labels.
+Check both direct and computed multi-result handlers with `tests/run-wasm.sh continuation-recovery` and `tests/commands.sh continuations-emission`.
+
 When adding an instruction, check whether it embeds expressions outside `CheckedExpr.operands`, as suspension handlers do.
 When rebuilding a body, test two distinct handlers and a normal result so a traversal order error cannot silently swap them.
 Test a use reachable only through that edge and a dead sibling.

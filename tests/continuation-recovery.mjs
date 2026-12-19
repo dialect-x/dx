@@ -1029,8 +1029,10 @@ export function checkContinuations(path, reverse, compile) {
   const rebuiltResults = compile(suspendedResults.stdout)
   const joins = handlersFor(rebuiltResults)
   assert.equal(joins.length, 3)
+  const resultBlock = /block (?:\$resumeDone|\(type \d+\)) \(result i32 i64\)/
   for (const body of joins) {
-    assert.match(body, /block (?:\$resumeDone|\(type \d+\)) \(result i32 i64\)/)
+    assert.match(body, /block (?:\$block\d+|\(type \d+\)) \(result i32 \(ref (?:\$cont)?\d+\)\)/)
+    assert.doesNotMatch(body, resultBlock)
     assert.doesNotMatch(body, /struct\.(new|get)/)
   }
   assemble(rebuiltResults)
@@ -1057,6 +1059,9 @@ export function checkContinuations(path, reverse, compile) {
       (let [a b] (cont/resume (cont/new (ref/values work))
         (:on pause [n _] (do (global/set calls 2) (return (- n (global/get calls))))))
         (+ a (i64/low-bits b))))`)
+  const computed = handlersFor(directHandlers)
+  assert.equal(computed.length, 3)
+  for (const body of computed) assert.match(body, resultBlock)
   assemble(directHandlers)
   validate()
   for (const name of ['replace', 'resume', 'exit']) assert.equal(run(name), '42')
@@ -2145,9 +2150,10 @@ export function checkContinuations(path, reverse, compile) {
   const switching = reverse('run')
   assert.equal(switching.status, 0, switching.stderr)
   assert.match(switching.stdout, /:switch/)
-  assemble(compile(switching.stdout))
+  const switched = compile(switching.stdout)
+  assert.doesNotMatch(inspect(switched), /\bblock\b/)
+  assemble(switched)
   validate()
-
   assert.equal(run('run'), '42')
 
   // The peer either finishes directly or resumes the stack that switched to it.

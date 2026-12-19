@@ -3772,6 +3772,33 @@ function checkContinuations() {
     assert.equal(wat.match(/struct\.new/g)?.length, pairs)
     assert.doesNotMatch(wat, /struct\.get/)
   }
+  // The switch clause takes no depth and the first matching handler wins.
+  const forwarded = run(`(tag first [])
+(tag second [])
+(tag hand [] i32/T)
+(fn/private work [] i32/T (do (cont/suspend first) 42))
+(fn f [] i32/T
+  (let next (block :done (cont/T i32/T)
+    (do
+      (block :skip (cont/T i32/T)
+        (do (cont/resume (cont/new (ref/func work))
+          (:on hand :switch)
+          (:on first [k] (leave :done k))
+          (:on second [k] (leave :skip k))
+          (:on first [k] (leave :skip k))) (trap)))
+      (trap)))
+    (cont/resume next)))`)
+  assert.match(print(forwarded), /\(on \d+ switch\) \(on \d+ 1\b.*\(on \d+ 0\b.*\(on \d+ 0\b/)
+  // An outer continuation with the same signature still needs the handler body.
+  run(`(tag pause [])
+(fn/private other [] i32/T 42)
+(fn/private work [] i32/T (do (cont/suspend pause) 0))
+(fn f [] i32/T
+  (let saved (cont/new (ref/func other))
+    (let next (block :done (cont/T i32/T)
+      (do (cont/resume (cont/new (ref/func work))
+        (:on pause [_] (leave :done saved))) (trap)))
+      (cont/resume next))))`)
   const namedReplies = run(`(import std/pair)
 (fn/type Request (FnRef i32/T [i32/T i64/T]))
 (tag ask :wasm/type Request)

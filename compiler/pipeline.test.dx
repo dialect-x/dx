@@ -1501,6 +1501,18 @@
     ((Ok items) (array/of-list items))
     (_ (trap))))
 
+(test "a switch-only resume uses the enclosing result stack"
+  (let bytes (output (editor (text/format
+    "(tag hand [] i32/T) "
+    "(fn f [(job (cont/T i32/T))] i32/T (cont/resume job (:on hand :switch)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array run))
+        (array/any (instructions bytes run) (lambda [op]
+          (match op
+            ((Resume _ (Link (OnSwitch _) (Empty))) true)
+            (_ false)))))
+      (_ false))))
+
 (test "explicit returns preserve tail calls and traps have no fallthrough"
   (let bytes (output (editor (text/format
     "(fn repeat [(x i64/T)] i64/T (do (return (repeat x)) x))\n"
