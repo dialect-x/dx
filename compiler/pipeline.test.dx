@@ -60,6 +60,30 @@
           (match (suite/position second) ({line 3 column 3} true) (_ false))))
       (_ false))))
 
+(test "a filtered suite retains only selected roots and checks excluded bodies"
+  (let/* [
+    (compile (lambda [(last text/T) (filter text/T)]
+      (let prepared (editor (text/format
+        "(import/fn pulse \"demo\" \"pulse\" [i32/T] i32/T)"
+        "(test \"one pure\" (= 5 (+ 2 3)))"
+        "(test \"one attached\" " last ")"))
+        (suite/compile (get prepared graph) (get prepared index) :filter filter))))
+    (call "(= (pulse 2) 3)")]
+    (and
+      (match (compile call "pure")
+        ((Ok bytes)
+          (and
+            (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false))
+            (match (wasm/exports bytes) ((Ok (Link {name "dx.test:one pure"} _)) true) (_ false))))
+        (_ false))
+      (match (compile call "attached")
+        ((Ok bytes) (match (wasm/imports bytes) ((Ok (Link {module "demo" name "pulse"} (Empty))) true) (_ false)))
+        (_ false))
+      (match (compile call "dx.test:")
+        ((Ok bytes) (match (wasm/exports bytes) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (compile "42" "pure") ((Err _) true) (_ false)))))
+
 (test "only comparisons that decide a conjunction add failure readers"
   (let prepared (editor (text/format
     "(test \"checks\" (let n 7 (and (= n 7)"

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a filtered test run omit host imports needed only by excluded tests.
-Check the entire suite and identify any unavailable import still needed for startup or a selected test.
+Retain independent dependencies when replacing a function declaration in an editor session.
+Recheck changed signatures and their importers before relying on a new header.
 
 ## Bootstrap details
+
+The [test compiler](compiler/suite.dx) can emit only the selected test roots while checking every test body.
+The [runner](tools/test-compiler.mjs) retries a partial selection that needs an unavailable import and keeps its cache entry separate from the complete suite.
 
 The [launcher](dx) passes one-shot command and library streams directly to a selected Wasmtime compiler when wasm-tools is available.
 It validates the staged binary before writing an output and [retries validation](tools/standalone.mjs) without rereading stdin.
@@ -1137,7 +1140,9 @@ The [binary writer](compiler/binary.dx) attaches test locations and source diges
 [Compiler checks](compiler/pipeline.test.dx) compare data segments in large test suites and standalone modules.
 
 The [test runner](tools/test-runtime.mjs) can run independent cases from a large import-free suite on spare workers.
-For suites of at least 32 tests the runner requests one function table and indexes it in declaration order, even after filtering.
+For at least 32 emitted tests the runner requests one function table and indexes it in declaration order.
+A filtered suite with an unavailable host function can omit the tests that require it.
+The narrowed table uses its own declaration order and keeps module initialization intact.
 Each case and property seed still gets a fresh instance.
 The ordinary standalone `tests` query keeps its named exports.
 The test cache uses `dx-tests-v3` to keep table indices separate from records consumed by older runners.
@@ -1772,6 +1777,9 @@ The [reversal model](verify/README.md#host-access-through-callbacks) checks ever
 
 The [test runner](tools/test-compiler.mjs) verifies cached inputs before filtering names.
 It skips Wasm decoding for a cached suite without matching tests.
+When excluded tests are the only users of a missing host function, the runner can cache one narrowed module per saved suite alongside the full record.
+The narrowed record must match the requested filter and pass the same input checks.
+An unresolved import still required by the selected tests or by startup reports its kind, module and symbol before instantiation.
 The [command tests](tests/dx-test.mjs) check that a matching run repairs a broken payload and that a filtered run still diagnoses missing dependencies.
 
 The host effect checker tracks optional callbacks returned by a search such as `list/find`.

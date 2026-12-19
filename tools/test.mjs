@@ -130,14 +130,14 @@ try {
   if (!standalone.compiler) Object.assign(standalone, localCommand())
   standalone.lowMemory = jobs > memoryJobs
   if (stdin) {
-    const suite = compileTestSource(stdin, readFile(0), list, standalone)
+    const suite = compileTestSource(stdin, readFile(0), list, standalone, filter)
     await run(stdin === '-' ? '<stdin>' : stdin, suite, standalone.lowMemory ? 1 : jobs)
   } else {
     for (const path of paths.length ? paths : ['.']) discover(path)
   }
   if (files.size) {
     const broken = new Set()
-    for await (const {file, result, error, workers} of compileTests(suites(), list, jobs, standalone, matchesFilter)) {
+    for await (const {file, result, error, workers} of compileTests(suites(), list, jobs, standalone, filter)) {
       let message = error ?? result.error
       if (message === undefined) {
         try { await run(file, result, workers) }

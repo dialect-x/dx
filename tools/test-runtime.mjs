@@ -1,8 +1,25 @@
-async function instantiateWasi(module) {
+async function wasiHost() {
   const {WASI} = await import('node:wasi')
   const host = new WASI({version: 'preview1', args: ['dx-test'], env: {}, preopens: {}, returnOnExit: true})
   const imports = host.getImportObject()
   imports.wasi_snapshot_preview1.proc_exit = code => { throw new Error('exit ' + code) }
+  return {host, imports}
+}
+
+/** Reports the first unsatisfied test import before instantiation can run any guest code. */
+export async function missingTestImport(imports) {
+  let wasi
+  for (const item of imports) {
+    if (item.module === 'wasi_snapshot_preview1' && item.kind === 'function') {
+      wasi ??= (await wasiHost()).imports.wasi_snapshot_preview1
+      if (Object.hasOwn(wasi, item.name) && typeof wasi[item.name] === 'function') continue
+    }
+    return `Missing test host ${item.kind} ${JSON.stringify(item.module)} ${JSON.stringify(item.name)}`
+  }
+}
+
+async function instantiateWasi(module) {
+  const {host, imports} = await wasiHost()
   const instance = new WebAssembly.Instance(module, imports)
   host.initialize(instance)
   return instance
@@ -105,10 +122,15 @@ export async function runTests(request, workers, report) {
     request = {...request, table: table.name}
   }
   const imports = WebAssembly.Module.imports(module)
+  if (imports.length) {
+    const missing = await missingTestImport(imports)
+    if (missing) throw new Error(missing)
+    return execute(request, true, report)
+  }
   // Small modules need more tests to recover the cost of starting another isolate.
   const minimum = request.moduleBytes < 128 * 1024 ? 256 : 128
-  if (workers < 2 || labels.length < minimum || imports.length || process.permission?.has('worker') === false) {
-    return execute(request, imports.some(i => i.module === 'wasi_snapshot_preview1'), report)
+  if (workers < 2 || labels.length < minimum || process.permission?.has('worker') === false) {
+    return execute(request, false, report)
   }
 
   const {Worker} = await import('node:worker_threads')

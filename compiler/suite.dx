@@ -30,13 +30,17 @@
             (+ at 16)))))
       data)))
 
+; Checks every test body even when only a subset will be emitted.
+(fn/private check-tests [(index symbol/T) (tests (array/T test-case/T))] (result/T unit/T signature/Error)
+  (array/try-for-each tests (lambda [(test test-case/T)] (result/T unit/T signature/Error)
+    (do (try/result (program/check-definition index (get test target)))
+      (variant _ Ok ())))))
+
 ; Checks the module and each entry-file test without lowering any Wasm instructions.
 (fn list [(input source/Program) (index symbol/T)] (result/T (array/T test-case/T) signature/Error)
   (let tests (try/result (test-case/declarations input))
     (do (try/result (program/check input index))
-      (try/result (array/try-for-each tests (lambda [(test test-case/T)] (result/T unit/T signature/Error)
-        (do (try/result (program/check-definition index (get test target)))
-          (variant _ Ok ())))))
+      (try/result (check-tests index tests))
       (variant _ Ok tests))))
 
 ; Lists export names and source locations in test declaration order.
@@ -52,10 +56,16 @@
 ; Builds the tests declared in the entry file.
 ; Each boolean check takes no arguments or one signed 32-bit seed.
 ; When requested, large suites share a table in the same order as a listing.
-(fn compile [(input source/Program) (index symbol/T) (table bool/T :default false)] (result/T byte-array/T signature/Error)
+; @param filter Limits emitted roots to tests whose source names contain this text.
+(fn compile [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")]
+  (result/T byte-array/T signature/Error)
   (let/* [
-    (tests (try/result (test-case/declarations input)))
+    (all (try/result (test-case/declarations input)))
     (items (try/result (program/check input index)))
+    (tests (if (text/= filter "") all
+      (do
+        (try/result (check-tests index all))
+        (array/filter all (lambda [test] (text/contains (get test label) filter))))))
     (compact (and table (>= (array/length tests) 32)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new emit/Export (get test name) (get test target) false)))

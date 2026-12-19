@@ -13,7 +13,8 @@
 (import std/vector)
 
 ; Identifies an entry-file test and the source expression used in failure reports.
-(struct T [(name text/T) (target symbol/Definition) (body reader/Form)])
+; The source label is independent of the exported function name.
+(struct T [(label text/T) (name text/T) (target symbol/Definition) (body reader/Form)])
 
 (fn/private blank [(name text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length name))
@@ -48,7 +49,7 @@
     (parts (array/literal reader/Form (symbol head "fn/private") token params (symbol head "bool/T") body))
     (target (new symbol/Definition source (get (get unit body) owner) token
       (with form {value (variant _ Group 40 parts)}) true))]
-    (variant _ Ok (new T name target body))))
+    (variant _ Ok (new T label name target body))))
 
 ; Collects named tests in source order and rejects duplicates before checking bodies.
 (fn declarations [(input source/Program)] (result/T (array/T T) signature/Error)

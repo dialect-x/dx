@@ -1552,7 +1552,10 @@ Other comparisons retain ordinary text diagnostics.
 The runner reserves the export prefix `dx.failure:` in test builds.
 
 The filter is a case-sensitive substring of the name.
-It selects execution after type checking.
+The compiler checks all tests, including those the filter skips.
+An excluded test can call a custom host function without requiring that function for a selected pure test.
+The module still retains imported globals, memories, tables and tags.
+If a selected test or module startup needs an unavailable import, the runner reports its kind, module and name before instantiation.
 `--list` reports the selected names with one-based expression locations and runs no tests.
 A false result or a trap prints the original expression and its location.
 Remaining tests continue.
@@ -1570,6 +1573,8 @@ Use separate host fixtures for custom imports and Wasm proposals beyond Node's s
 `_build/dx-tests-v3` holds compiled modules and test locations.
 When two installations share `DX_CACHE_DIR`, each standard library root gets its own entries for external tests and documentation examples.
 A listing-only record contains no executable bytes and can serve only another listing.
+If a saved suite needs an unavailable host, a filtered run can keep a separate compiled selection beside the complete suite.
+Changing the filter replaces only that selection.
 A cache hit checks the compiler, entry file, transitive file imports and saved record by content.
 Every selected test executes again.
 See [runner checks](../../../../tests/dx-test.mjs).

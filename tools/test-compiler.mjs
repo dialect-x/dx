@@ -10,6 +10,7 @@ import {
 } from './standalone.mjs'
 import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
+import {missingTestImport} from './test-runtime.mjs'
 
 const cacheDir = join(root, 'dx-tests-v3')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
@@ -81,12 +82,13 @@ function decodeSuite(list, source, bytes) {
 }
 
 /** Compiles one unsaved suite without reading or populating the saved suite cache. */
-export function compileTestSource(file, source, list, standalone) {
+export function compileTestSource(file, source, list, standalone, filter = '') {
   return withSourceLayout(file, standalone.workspace, layout => {
     // A named entry uses the same source override as a documentation example.
     try {
       const bytes = compileStandalone(standalone.compiler, file, list ? 'test-list' : 'tests', {
-        layout, source, block: !layout.stdin, heap: testHeap(file, true, standalone), names: list ? [] : ['--', '--table'],
+        layout, source, block: !layout.stdin, heap: testHeap(file, true, standalone),
+        names: list ? [] : ['--', '--table', ...(filter ? ['--filter', filter] : [])],
       })
       return decodeSuite(list, source, bytes)
     } catch (error) {
@@ -95,7 +97,7 @@ export function compileTestSource(file, source, list, standalone) {
   })
 }
 
-function standaloneSuite(digest, {entry, list, path, layout, source, heap}, bytes, current) {
+function standaloneSuite(digest, {entry, list, path, layout, source, heap, selection}, bytes, current) {
   const {module, tests, inputs: listed} = decodeSuite(list, source, bytes)
   const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
   const files = list ? listed : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
@@ -106,7 +108,7 @@ function standaloneSuite(digest, {entry, list, path, layout, source, heap}, byte
     const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
     // Do not pair old source locations or a replacement compiler with this module.
     if (complete && inputs[entry] === hash(source) && current()) {
-      publish(path, encodeArtifact({compiler: digest, heap, workspace, inputs, tests}, list ? Buffer.alloc(0) : bytes))
+      publish(path, encodeArtifact({compiler: digest, heap, workspace, inputs, tests, selection}, list ? Buffer.alloc(0) : bytes))
     }
   }
   return {module, tests, moduleBytes: bytes.length}
@@ -116,6 +118,7 @@ function standaloneSuite(digest, {entry, list, path, layout, source, heap}, byte
 function compile({compiler}, group) {
   const {layout, list, block, heap} = group[0]
   const names = group.length === 1 ? [] : ['--batch', ...group.slice(1).map(job => job.layout.file)]
+  if (group[0].selection) names.unshift('--filter', group[0].selection)
   if (!list) names.unshift('--table')
   if (names.length) names.unshift('--')
   const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block, heap})
@@ -225,7 +228,9 @@ async function prepareWorkers(compiler, groups, ready, jobs) {
  * Compiles test entries with bounded parallelism and reuses cached results.
  * @yields Individual results in input order.
  */
-export async function* compileTests(entries, list, jobs, standalone, matchesFilter) {
+export async function* compileTests(entries, list, jobs, standalone, filter = '', narrow = false) {
+  const matchesFilter = ([name]) => name.includes(filter)
+  const selection = narrow ? filter : undefined
   const compiler = standalone.digest ?? hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
   const ready = new Set()
@@ -240,17 +245,19 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
       try {
         const layout = sourceLayout(file, standalone.workspace)
         const entry = entryPath(layout)
-        const path = testCachePath(entry, block?.index)
+        const path = testCachePath(entry, block?.index) + (narrow ? '.selected' : '')
         const heap = testHeap(entry, block, standalone)
         const record = readArtifact(path)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
-        item.result = cached(record, entry, compiler, list, block, layout, matchesFilter, imports)
+        if (record?.metadata?.selection === selection) {
+          item.result = cached(record, entry, compiler, list, block, layout, matchesFilter, imports)
+        }
         if (!item.result) {
           const source = block?.source ?? readFile(file)
           const {promise, resolve: finish} = Promise.withResolvers()
           item.result = promise
-          queue.push({entry, path, list, layout, block, source, finish, heap})
+          queue.push({entry, path, list, layout, block, source, finish, heap, selection})
         }
       } catch (error) { item.error = error.message }
     }
@@ -269,6 +276,12 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
     try {
       for (const item of batch) {
         const result = await item.result
+        // Keep the full suite reusable across filters and narrow only an otherwise uninstantiable selection.
+        if (!narrow && filter && result?.module && result.tests.some(matchesFilter) && !result.tests.every(matchesFilter) &&
+            await missingTestImport(WebAssembly.Module.imports(result.module))) {
+          yield* compileTests([{file: item.file, block: item.block}], false, 1, standalone, filter, true)
+          continue
+        }
         const workers = standalone.lowMemory ? 1 : Math.max(1, idle)
         yield {file: item.file, error: item.error, result, workers}
       }

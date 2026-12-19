@@ -274,7 +274,8 @@
   (locate (option/T (-> text/T text/T)) :optional)
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
-  (raw-rename bool/T :default false)]
+  (raw-rename bool/T :default false)
+  (test-filter text/T :default "")]
   (result/T Output text/T)
   (let/* [
     (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
@@ -421,7 +422,7 @@
             (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}"))))))
       ((Tests)
         (let/* [
-          (bytes (try/result (suite/compile input index (get request table)) :map-error signature/format-error))
+          (bytes (try/result (suite/compile input index (get request table) test-filter) :map-error signature/format-error))
           (inputs (try/result (utf8/encode (try/result (source-inputs original files)))
             :map-error (lambda [_] "invalid test input metadata")))]
           (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
@@ -805,6 +806,8 @@
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
+    ((:array "--filter" filter) :when (match query ((Tests) true) (_ false))
+      (batch entry owner query (array/literal text/T) :test-filter filter))
     ((:array "--proof" root repo compiler) :when (and (get entry separate) (! (get entry library))
       (match query ((:or (CheckInputs) (BuildInputs) (ModuleInputs)) true) (_ false)))
       (match (get entry entry)
