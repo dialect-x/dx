@@ -1,0 +1,86 @@
+(import enum-callback :as sample)
+(import std/array)
+(import std/iter)
+(import std/text)
+
+(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (denied i32/T)] bool/T
+  (and (= (array/length cases) count)
+    (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+    (array/all cases (lambda [item]
+      (and
+        (text/= (text/replace (get item text) " :effects [tick]" "") (get item replay))
+        (match (get item runs)
+          ((:array {input 0} {input 1})
+            (if (get item expected)
+              (= (get (array/get (get item runs) (get item input)) calls) 1)
+              (array/all (get item runs) (lambda [run] (= (get run calls) 0)))))
+          (_ false)))))))
+
+(test "missing errors preserve setup before construction and count conversion separately"
+  (let/* [
+    (cases (sample/enum-results))
+    (missing (array/filter cases (lambda [item]
+      (text/contains (get item text) "(do (tick) (variant _ Missing))"))))]
+    (and (matrix cases 256 64)
+      (= (array/length missing) 64)
+      (array/all missing (lambda [item]
+        (let/* [
+          (code (get item text))
+          (mapped (text/contains code " :map-error convert"))
+          (used (text/contains code "(match value "))]
+          (match item
+            ({queries (:array (:array "7 5" make) (:array "9 5" relay))
+              runs (:array {calls 0 ticks ticks result result} {ticks 0})}
+              (and (text/ends-with make " :effects [tick])")
+                (text/ends-with relay " :effects [tick])")
+                (= ticks (if mapped 4 2))
+                (= result (if (and mapped used) 11 0))))
+            (_ false))))))))
+
+; Remove only the shadowing bindings and their closing delimiter from each alternate source.
+(fn/private pairs [(cases (array/T sample/Case))] bool/T
+  (iter/all (iter/range 0 256) (lambda [i]
+    (let/* [
+      (first (array/get cases (* 2 i)))
+      (second (array/get cases (+ 1 (* 2 i))))
+      (body (text/replace (get second text) "(let/* [(saved task) (task saved)] " ""))]
+      (and (! (get first sameAsPrevious)) (get second sameAsPrevious)
+        (text/= (text/replace body "code)))))\n" "code))))\n") (get first text)))))))
+
+(test "matching a captured or passed enum through copies preserves its original task"
+  (let/* [
+    (captured (sample/captured-enums))
+    (passed (sample/enum-parameters))]
+    (and (matrix captured 512 144) (matrix passed 512 224)
+      (pairs captured) (pairs passed))))
+
+(test "only the stopped call returns its code when no callback is selected"
+  (let/* [
+    (cases (sample/enum-parameters))
+    (stopped (array/filter cases (lambda [item]
+      (text/ends-with (get item text) "(run (variant _ Stopped 5))))"))))
+    (ignored (array/filter cases (lambda [item] (text/ends-with (get item text) ") 0))"))))]
+    (and
+      (= (array/length stopped) 64)
+      (= (array/length ignored) 64)
+      (array/all stopped (lambda [item]
+        (array/all (get item runs) (lambda [run] (and (= (get run calls) 0) (= (get run result) 5))))))
+      (array/all ignored (lambda [item]
+        (array/all (get item runs) (lambda [run] (and (= (get run calls) 0) (= (get run result) 0)))))))))
+
+(test "discarding the dispatcher result still calls the selected callback and runs setup once"
+  (let discarded (array/filter (sample/enum-parameters) (lambda [item]
+    (text/contains (get item text) "(do (run (if flag ")))
+    (and (matrix discarded 128 80)
+      (array/all discarded (lambda [item]
+        (let/* [
+          (source (text/replace (text/replace (get item text) "(ref/func read)" "read") "(ref/func local)" "local"))
+          ; The initial saved task can also be Right but the parameter shadows it.
+          (code (array/get (text/split source "(do (run (if flag ") 1))
+          (left (text/contains code "(variant _ Left read "))
+          (right (or (text/contains code ") (variant _ Right local read)") (text/contains code ") (variant _ Right read read)")))
+          (setup (if (text/contains source "(save (do (tick)") 1 0))]
+          (match (get item runs)
+            ((:array {calls no ticks a result 0} {calls yes ticks b result 0})
+              (and (= no (if right 1 0)) (= yes (if left 1 0)) (= a setup) (= b setup)))
+            (_ false))))))))

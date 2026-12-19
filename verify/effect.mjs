@@ -3742,7 +3742,11 @@ function prepareDeliveries(command) {
   for (const [module, models] of Map.groupBy(selected, model => model.module)) {
     const api = new WebAssembly.Instance(toolModule(command, module, undefined, workerHeap)).exports
     const {readText} = transfer(api)
-    for (const model of models) model.cases = JSON.parse(readText(api.encode(api[model.entry]())))
+    for (const model of models) {
+      model.cases = JSON.parse(readText(api.encode(api[model.entry]())))
+      const distinct = new Set(model.cases.map(sample => sample.text))
+      assert.equal(distinct.size, model.cases.length, 'Duplicate source in ' + model.name)
+    }
   }
 }
 
@@ -3775,6 +3779,9 @@ const inlineFactories = new Delivery('inline-factories', 'verify/callback-result
 const factoryInputs = new Delivery('factory-inputs', 'verify/callback-result.dx')
 const helperResults = new Delivery('helper-results', 'verify/callback-result.dx')
 const matchedInputs = new Delivery('matched-inputs', 'verify/callback-result.dx')
+const enumResults = new Delivery('enum-results', 'verify/enum-callback.dx')
+const capturedEnums = new Delivery('captured-enums', 'verify/enum-callback.dx')
+const enumParameters = new Delivery('enum-parameters', 'verify/enum-callback.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
@@ -4485,112 +4492,6 @@ function* genericResults() {
         // Checking the discarded scalar result after the callable error needs a fresh specialization.
         const cacheProbe = !wrapped && reverse && type === 'i32/T' && target === 'read' && mode === 'discard'
         yield {text, replay, queries, runs, path, expected: failureCall || host, input: Number(host), cacheProbe}
-      }
-    }
-  }
-}
-
-// Both error types are specialized enums. Mapping an error must preserve the successful callback.
-function* enumResults() {
-  const code = '(+ (tick) (match e ((Missing) 0) ((Status n) n)))'
-  const forms = [
-    [false, '(enum Failure (Failed i32/T))', '(match e ((Missing) 0) ((Status n) n))', `(variant _ Failed ${code})`],
-    [true, '(enum Failure (Failed i32/T))', '(match e ((Failed n) n))', `(variant _ Failed ${code})`],
-    [true, '(struct Failure [(code i32/T)])', '(get e code)', `(new Failure ${code})`],
-    [true, '(struct Failure [(cause (Error i32/T))])', '(match (get e cause) ((Missing) 0) ((Status n) n))',
-      `(new Failure (variant _ Status ${code}))`],
-  ]
-  for (const kind of ['->', 'FnRef']) for (const [mapped, declaration, failure, convert] of forms) {
-    const type = `(${kind} i32/T)`
-    const marked = `(${kind} i32/T :effects [(row 1)])`
-    const arg = name => kind === '->' ? name : `(ref/func ${name})`
-    const ok = kind === '->' ? '(lambda [] (f))' : 'f'
-    const error = mapped ? 'Failure' : '(Error i32/T)'
-    for (const missing of [false, true]) for (const setup of [false, true]) for (const early of [false, true]) {
-      const err = missing ? '(variant _ Missing)' : `(variant _ Status ${setup ? '(tick)' : '5'})`
-      const no = `(variant _ Err ${err})`
-      const effects = setup && !missing ? 'tick' : ''
-      const signature = (e, imports) => `(-> bool/T ${marked} (result/T ${marked} ${e}) :effects [${imports}])`
-      const queries = [['7 5', signature('(Error i32/T)', effects)], ['9 5', signature(error, mapped ? 'tick' : effects)]]
-      for (const target of ['local', 'read']) for (const invoke of [false, true]) {
-        const use = invoke ? `(match value ((Ok h) (apply h)) ((Err e) ${failure}))` : '0'
-        const text = `(import std/result)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(enum (Error A) (Missing) (Status A))
-${declaration}
-(fn local [] i32/T 3)
-(fn make [(flag bool/T) (f ${type})] (result/T ${type} (Error i32/T))
-  (if flag (variant _ Ok ${ok}) ${early ? `(return ${no})` : no}))
-(fn relay [(flag bool/T) (f ${type})] (result/T ${type} ${error})
-  (let h (try/result (make flag f)${mapped ? ' :map-error convert' : ''}) (variant _ Ok h)))
-(fn convert [(e (Error i32/T))] Failure
-  ${convert})
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (let/* [
-    (_ (relay flag ${arg('read')}))
-    (value (relay flag ${arg(target)}))]
-    ${use}))`
-        const calls = Number(invoke && target === 'read')
-        const ticks = 2 * (Number(mapped) + Number(!missing && setup))
-        const result = (missing ? 0 : setup ? 11 : 5) + (mapped ? 11 : 0)
-        const runs = [{input: 0, calls: 0, ticks, result: invoke ? result : 0},
-          {input: 1, calls, result: invoke ? 3 + 4 * calls : 0}]
-        yield {text, replay: text.replace(' :effects [tick]', ''), expected: calls > 0, runs, queries, input: 1}
-      }
-    }
-  }
-}
-
-// Identical payload types select different callback slots depending on the tag.
-function* capturedEnums() {
-  yield* enumClosures(false)
-}
-
-function* enumParameters() {
-  yield* enumClosures(true)
-}
-
-function* enumClosures(dispatch) {
-  for (const kind of ['->', 'FnRef']) for (const generic of [false, true]) {
-    const callback = `(${kind} i32/T)`
-    const task = generic ? `(Task ${callback})` : 'Task'
-    const payload = generic ? 'A' : callback
-    const ref = name => kind === '->' ? name : `(ref/func ${name})`
-    const parameter = dispatch ? `(task ${task})` : ''
-    const result = dispatch ? `(-> ${task} i32/T)` : '(-> i32/T)'
-    const queries = [['5 5', `(-> ${task} ${result} :effects [])`]]
-    for (const a of ['local', 'read']) for (const b of ['local', 'read']) {
-      const left = `(variant _ Left ${ref(a)} ${ref(b)})`
-      const right = `(variant _ Right ${ref(a)} ${ref(b)})`
-      const skip = '(variant _ Stopped 5)'
-      for (const [value, selected] of [
-        [left, [a, a]], [right, [b, b]], [`(if flag ${left} ${right})`, [b, a]], [`(if flag ${left} ${skip})`, [null, a]],
-      ]) for (const setup of [false, true]) for (const invoke of [false, true]) {
-        const initial = dispatch ? right : value
-        const arg = setup ? `(do (tick) ${initial})` : initial
-        // Surround the selected case with stopped calls so either traversal order needs distinct visits.
-        const call = dispatch ? `(do (run ${skip}) (let answer (run ${value}) (do (run ${skip}) answer)))` : '(run)'
-        const choice = `(match task
-      ((Left f _) (apply f))
-      ((Right _ f) (let task f (apply task)))
-      ((Stopped code) code))`
-        const program = body => `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(enum ${generic ? '(Task A)' : 'Task'} (Left ${payload} ${payload}) (Right ${payload} ${payload}) (Stopped i32/T))
-(fn local [] i32/T 3)
-(fn save [(task ${task})] ${result}
-  (lambda [${parameter}]
-    ${body}))
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (let run (save ${arg}) ${invoke ? call : '0'}))`
-        const runs = selected.map((name, input) => ({input, ticks: Number(setup),
-          calls: Number(invoke && name === 'read'), result: !invoke ? 0 : name === 'read' ? 7 : name ? 3 : 5}))
-        for (const copied of [false, true]) {
-          const text = program(copied ? `(let/* [(saved task) (task saved)] ${choice})` : choice)
-          yield {text, replay: text.replace(' :effects [tick]', ''), queries, runs, sameAsPrevious: copied,
-            input: Number(runs[1].calls), expected: runs.some(run => run.calls > 0)}
-        }
       }
     }
   }

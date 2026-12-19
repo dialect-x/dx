@@ -343,7 +343,9 @@ It also generates 160 distinct `matchedInputs` programs that select callbacks fr
 The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forwardedErrors`, `libraryMappers`, `savedMappers` and `savedPropagation`.
 Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
 An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
-Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums` and `enumParameters`.
+The verifier checks that every dX selector emits distinct source texts before it asks the compiler to check any program.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.
@@ -623,6 +625,8 @@ Run `node verify/effect.mjs --model enumResults --mutate` for 256 programs using
 Compare direct propagation with conversion from a specialized generic enum to another enum or an immutable error record.
 Read the converted error code both directly and through an enum stored in the record.
 Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
+When the error has no payload, setup can still call `tick` before constructing `Missing`.
+Both relay calls run setup even when the caller discards the first result.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
 Run `node verify/effect.mjs --model raisedErrors --mutate` for 72 programs raising a callback in a match arm.
@@ -688,7 +692,9 @@ The mutation must expose a forbidden call through the selected slot.
 Run `node verify/effect.mjs --model enumParameters --mutate` for 512 programs and 1,024 executions.
 The lambda parameter shadows a factory parameter of the same enum type.
 Both enum models require identical Wasm for matching the original input and matching a chain of copies.
-Pass a stopped task before and after the selected task.
+Pass a stopped task before and after the selected task when keeping the result.
+Compare an unused dispatcher with a stopped call that returns 5.
+The 128 programs that discard a dynamic call’s result still execute that call, reaching a denied read in 80 programs.
 The mutation ignores invocation arguments when reusing a previous visit and must miss a reachable host call.
 
 Run `node verify/effect.mjs --model resultSequences --mutate` for 128 programs returning a closure that calls two callbacks.
