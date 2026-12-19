@@ -507,7 +507,8 @@ Repeat with the sizes reversed to check sensitivity to host load and engine cach
 ### Test runner feedback
 
 Run `node bench/test-runner.mjs 3` with a trusted seed at `lib/dx.wasm`.
-The benchmark copies the sources into a temporary directory, builds once and alternates the order of one and four workers by default.
+The benchmark copies the sources into a temporary directory and checks that the copy includes the same test files as the checkout.
+It builds once and alternates the order of one and four workers by default.
 Append distinct worker counts to compare other configurations, for example `node bench/test-runner.mjs 3 4 8 12 16`.
 Use an odd sample count and keep other compiler jobs idle during the run.
 The benchmark changes a diagnostic in the checker to force a compiler rebuild and invalidate the test cache.

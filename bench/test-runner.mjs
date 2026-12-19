@@ -1,7 +1,7 @@
 // Compare identical suites without touching the checkout's sources or cache.
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {appendFileSync, cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -24,6 +24,10 @@ delete env.DX_COMPILER
 const rows = new Map(configurations.map(jobs => [jobs, [[], [], []]]))
 let expected
 
+function suites(cwd) {
+  return globSync('**/*.test.dx', {cwd, exclude: ['**/node_modules/**', '**/_build/**']}).sort()
+}
+
 function measure(jobs) {
   const start = performance.now()
   const {status, stdout, stderr} = spawnSync('./dx', ['test', '--jobs', String(jobs)], {
@@ -39,13 +43,15 @@ function measure(jobs) {
 
 try {
   mkdirSync(home)
-  for (const item of ['dx', 'std', 'tools', 'pkg', 'app']) {
+  for (const item of ['dx', 'std', 'tools', 'pkg', 'app', 'verify']) {
     cpSync(join(root, item), join(work, item), {recursive: true})
   }
   mkdirSync(join(work, 'lib'))
   writeFileSync(join(work, 'lib/dx.wasm'), readFileSync(join(root, 'lib/dx.wasm')), {flag: 'wx'})
   copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['lookup.dx'])
   copyForEdits(join(root, 'tests'), join(work, 'tests'), ['argument.test.dx'])
+  const files = suites(root)
+  assert.deepEqual(suites(work), files, 'Benchmark copy must include every discovered test file')
   const checker = join(work, 'compiler/lookup.dx')
   const source = readFileSync(checker, 'utf8')
   const marker = 'expected at least one name'
@@ -64,7 +70,7 @@ try {
     }
     configurations.reverse()
   }
-  console.log(expected.trimEnd().split('\n').at(-1))
+  console.log(expected.trimEnd().split('\n').at(-1), 'across', files.length, 'files')
   console.log('Median milliseconds over', samples, samples === 1 ? 'run' : 'runs')
   console.log('jobs  compiler-edit  unchanged  test-edit')
   for (const [jobs, phases] of rows) {
