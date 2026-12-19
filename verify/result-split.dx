@@ -2,24 +2,59 @@
 (import std/json)
 (import std/option)
 (import std/text)
+(import std/vector)
 
 ; Counts callback reads and setup effects separately for one input.
 (struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
+; Selects the observed factory and its diagnostic evidence.
+(enum Scenario (Split) (Intermediate) (Saved) (Forwarded) (Nested))
+
 ; Predicts the factory signature and the first input that calls a host callback.
-(struct Case [(text text/T) (runs (array/T Run)) (input (option/T i32/T)) (signature text/T)])
+(struct Case [(text text/T) (runs (array/T Run)) (input (option/T i32/T)) (signature text/T) (scenario Scenario)])
+
+(struct/private Outcome [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; A caller read has a shorter diagnostic path than a read during factory setup.
+(fn/private direct [(item Case)] bool/T
+  (array/any (get item runs) (lambda [run] (= (get run result) 7))))
+
+(fn/private path [(item Case)] (option/T (array/T text/T))
+  (match (get item input)
+    ((None) (variant _ None))
+    ((Some _) (variant _ Some (if (direct item) (array/literal _ "root" "read") (array/literal _ "root" "make" "read"))))))
+
+; Intermediate factories read directly during setup and have no separate tick counter.
+(fn/private encode-runs [(item Case)] json/T
+  (match (get item scenario)
+    ((Intermediate) (json/of (array/map (get item runs) (lambda [run]
+      (new Outcome (get run input) (get run calls) (get run result))))))
+    (_ (json/of (get item runs)))))
 
 ; Only cases with a read have a witness input.
 (fn/private encode-case [(item Case)] json/T
   (let/* [
-    (source (new json/Member "text" (json/of (get item text))))
-    (runs (new json/Member "runs" (json/of (get item runs))))
-    (queries (new json/Member "queries" (json/of (array/literal _ (array/literal _ "5 5" (get item signature))))))
-    (replay (new json/Member "replay" (json/of (text/replace (get item text) " :effects [tick]" ""))))]
-    (variant _ Object (match (get item input)
-      ((None) (array/literal _ source runs (new json/Member "expected" (json/of false)) queries replay))
-      ((Some n) (array/literal _ source runs (new json/Member "expected" (json/of true))
-        (new json/Member "input" (json/of n)) queries replay))))))
+    (scenario (get item scenario))
+    (fields (vector/single (new json/Member "text" (json/of (get item text)))))
+    (add (lambda [(key text/T) (value json/T)] (vector/push fields (new json/Member key value))))
+    (location (match scenario ((Intermediate) "4 5") ((Forwarded) "7 5") (_ "5 5")))
+    (bound (match scenario ((Intermediate) " :effects []") (_ " :effects [tick]")))
+    (queries (json/of (array/literal _ (array/literal _ location (get item signature)))))
+    (replay (json/of (text/replace (get item text) bound "")))]
+    (do
+      (add "runs" (encode-runs item))
+      (match (get item input)
+        ((None) (add "expected" (json/of false)))
+        ((Some n) (do (add "expected" (json/of true)) (add "input" (json/of n)))))
+      (match scenario
+        ((Intermediate) (add "path" (json/of (path item))))
+        ((Saved) (do (add "bound" (json/of (array/literal _ "tick"))) (add "via" (json/of (if (direct item) "" "make -> ")))))
+        ((Forwarded) (do (add "bound" (json/of (array/literal _ "tick"))) (add "via" (json/of ""))))
+        (_ ()))
+      (match scenario
+        ((Nested) (do (add "replay" replay) (add "queries" queries)))
+        (_ (do (add "queries" queries) (add "replay" replay))))
+      (variant _ Object (array/of-vector fields)))))
 
 ; Encodes the selected predictions before compiling any mutant.
 (fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
@@ -74,11 +109,16 @@
       (3 (new Choice (text/format "(do (match flag (true ()) (false " (early failure) ")) " success ")") (variant _ Failure)))
       (_ (new Choice (eager setup (text/format "(if flag " success " " failure ")")) (variant _ Both))))))
 
+; The outer constructor supplies the type of a saved binding.
+(fn/private typed [(layers i32/T) (type text/T) (value text/T)] text/T
+  (if (= layers 0) (text/format "(variant " type " " value ")")
+    (text/format "(variant " type " Some " (nest "variant _ Some" (- layers 1) (text/format "(variant _ " value ")")) ")")))
+
 ; Each absent layer has its own input and runs setup without calling either callback.
-(fn/private absent [(depth i32/T) (setup bool/T) (body text/T)] text/T
+(fn/private absent [(depth i32/T) (setup bool/T) (body text/T) (type text/T :default "_")] text/T
   (if (= depth 0) body
-    (text/format "(if (= n " (+ 1 depth) ") " (eager setup (nest "variant _ Some" (- depth 1) "(variant _ None)"))
-      " " (absent (- depth 1) setup body) ")")))
+    (text/format "(if (= n " (+ 1 depth) ") " (eager setup (typed (- depth 1) type "None"))
+      " " (absent (- depth 1) setup body type) ")")))
 
 (fn/private arm [(depth i32/T) (callback Callback) (ok bool/T) (arms Use)] text/T
   (let/* [
@@ -86,10 +126,13 @@
     (action (if (used arms ok) (if (get callback native) "(apply f)" "(f)") "0"))]
     (text/format "(" pattern " " action ")")))
 
-(fn/private sample [(source text/T) (runs (array/T Run)) (signature text/T)] Case
+(fn/private sample [(source text/T) (runs (array/T Run)) (signature text/T) (scenario Scenario :default (variant _ Split))] Case
   (let witness (array/find-map runs (lambda [run]
     (if (> (get run calls) 0) (variant (option/T i32/T) Some (get run input)) (variant _ None))))
-    (new Case source runs witness signature)))
+    (new Case source runs witness signature scenario)))
+
+(fn/private observe [(input i32/T) (host bool/T) (called bool/T) (setup i32/T) (ticks i32/T)] Run
+  (new Run input (+ setup (count (and called host))) ticks (if called (if host 7 3) 0)))
 
 (fn/private split [(i i32/T) (depth i32/T) (relay bool/T) (native-ok bool/T) (native-err bool/T)] Case
   (let/* [
@@ -127,9 +170,8 @@
         (let/* [
           (good (= input 1))
           (called (used arms good))
-          (reads (and called (get (if good ok err) host)))
           (ticks (and setup (used (get choice tick) good)))]
-          (new Run input (count reads) (count ticks) (if called (if reads 7 3) 0)))))))]
+          (observe input (get (if good ok err) host) called 0 (count ticks)))))))]
     (sample source runs signature)))
 
 ; Separates success and error callbacks across expressions and early exits.
@@ -151,3 +193,175 @@
       (relay (>= index 256))
       (depth (if (and (>= index 128) (! relay)) 2 0))]
       (split (if relay (- index 256) (i32/% index 128)) depth relay (!= pair 2) (!= pair 1))))))
+
+(fn/private common [] text/T
+  (text/format "(import std/result) (import std/option)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(import/fn tick \"env\" \"tick\" [] i32/T)\n(fn local [] i32/T 3)\n"))
+
+(fn/private plain [(host bool/T)] Callback (new Callback false host))
+
+(fn/private pair-type [(ok Callback)] text/T (text/format "(result/T (" (kind ok) " i32/T) (-> i32/T))"))
+
+(fn/private slots [(ok Callback) (err Callback) (forward bool/T)] text/T
+  (text/format (row ok forward 1) " " (row err forward 2)))
+
+(fn/private arguments [(ok Callback)] text/T
+  (text/format "[(n i32/T) (x (" (kind ok) " i32/T)) (y (-> i32/T))]"))
+
+(fn/private root [] text/T "(fn root [(n i32/T)] i32/T :effects [tick]\n  ")
+
+(enum/private Relay (Discard) (Call) (Forward) (CallAndForward) (ReturnOk) (ReturnErr))
+
+(fn/private mode [(i i32/T)] Relay
+  (match (i32/% (i32// i 16) 6)
+    (0 (variant _ Discard))
+    (1 (variant _ Call))
+    (2 (variant _ Forward))
+    (3 (variant _ CallAndForward))
+    (4 (variant _ ReturnOk))
+    (_ (variant _ ReturnErr))))
+
+; Returning the success payload in Err joins both error targets but invokes only one at runtime.
+(fn/private intermediate [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 96))
+    (ok (plain (bit group 1)))
+    (err (plain (bit group 0)))
+    (relay (mode i))
+    (invoke (match relay ((Call) true) ((CallAndForward) true) (_ false)))
+    (forward (match relay ((Forward) true) ((CallAndForward) true) (_ false)))
+    (as-error (match relay ((ReturnErr) true) (_ false)))
+    (arms (use (+ i 3)))
+    (yes (if (bit i 3) (payload ok (reference ok)) (reference ok)))
+    (no (if (bit i 2) (payload err (reference err)) (reference err)))
+    (type (pair-type ok))
+    (operand (text/format "(try/result (if flag (variant " type " Ok " yes ") (variant _ Err " no ")))"))
+    (output (if forward "(variant _ Ok f)" "(variant _ Ok local)"))
+    (body (match relay
+      ((ReturnOk) (text/format "(variant _ Ok " operand ")"))
+      ((ReturnErr) (text/format "(variant _ Err " operand ")"))
+      (_ (text/format "(let f " operand " " (if invoke (text/format "(do (f) " output ")") output) ")"))))
+    (source (text/format "(import std/result)\n(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(fn make [(flag bool/T)] " type "\n  " body ")\n(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (match (make flag) ((Ok h) " (if (used arms true) "(h)" "0") ") ((Err h) " (if (used arms false) "(h)" "0") ")))"))
+    (setup (and invoke (get ok host)))
+    (success (match relay ((ReturnOk) ok) (_ (if forward ok (plain false)))))
+    (failure (if (and as-error (get ok host)) ok err))
+    (signature (text/format "(-> bool/T (result/T " (slots success failure false) ") :effects [" (if setup "read" "") "])"))
+    (no-run (observe 0 (get err host) (used arms false) 0 0))
+    (yes-run (observe 1 (get (if as-error ok success) host) (used arms (! as-error)) (count setup) 0))]
+    (sample source (array/literal _ no-run yes-run) signature (variant _ Intermediate))))
+
+; Tests when a callback runs inside a factory, escapes to its caller or does both.
+(fn intermediate-results [] (array/T Case) (array/init 384 intermediate))
+
+(fn/private matches [(depth i32/T) (ok Callback) (err Callback) (source text/T) (arms Use)] text/T
+  (text/format "(match " source " " (arm depth ok true arms) " " (arm depth err false arms)
+    (if (= depth 0) "" " (_ 0)") ")"))
+
+; The factory and caller can independently invoke the same saved payload.
+(fn/private saved [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 12))
+    (depth (if (bit group 4) 2 0))
+    (ok (new Callback (bit group 3) (bit group 2)))
+    (err (plain (bit group 1)))
+    (early (! (bit group 0)))
+    (before (match (i32/% (i32// i 4) 3)
+      (0 (variant Use Success)) (1 (variant _ Failure)) (_ (variant _ Discard))))
+    (after (use (+ i 3)))
+    (type (nest "option/T" depth (pair-type ok)))
+    (first (typed depth type (text/format "Ok " (payload ok "x"))))
+    (bad (nest "variant _ Some" depth "(variant _ Err (lambda [] (y)))"))
+    (initial (absent depth false (text/format "(if (= n 1) " first " " bad ")") type))
+    (finish (if early "(do (if (= n 1) (return saved) ()) (tick) saved)" "(if (= n 1) saved alias)"))
+    (call (text/format "(make n " (reference ok) " " (reference err) ")"))
+    (source (text/format (common) "(fn make " (arguments ok) " " type "\n  (let/* [(saved (do (tick) " initial
+      ")) (alias saved) (saved alias)]\n    (do " (matches depth ok err "alias" before) " " finish ")))\n"
+      (root) (matches depth ok err call after) ")"))
+    (eager-row (match before ((Success) " (row 1)") ((Failure) " (row 2)") (_ "")))
+    (rows (slots ok err true))
+    (output (nest "option/T" depth (text/format "(result/T " rows ")")))
+    (signature (text/format "(-> i32/T " rows " " output " :effects [tick" eager-row "])"))
+    (runs (array/init (+ 2 depth) (lambda [input]
+      (let/* [
+        (good (= input 1))
+        (host (and (< input 2) (get (if good ok err) host)))
+        (called (and (< input 2) (used after good)))
+        (setup (and host (used before good)))]
+        (observe input host called (count setup) (+ 1 (count (and early (! good)))))))))]
+    (sample source runs signature (variant _ Saved))))
+
+; Predicts setup and consumption through aliases of a saved callback pair.
+(fn saved-split [] (array/T Case) (array/init 384 saved))
+
+; A saved relay ticks only if every requested option layer is present.
+(fn/private forwarded [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 60))
+    (ok (new Callback (bit group 2) (bit group 1)))
+    (err (plain (bit group 0)))
+    (layout (i32/% (i32// i 20) 3))
+    (depth (if (= layout 0) 1 2))
+    (unwrap (if (= layout 2) 2 1))
+    (missing (! (bit (i32// i 10) 0)))
+    (saved (bit (i32// i 5) 0))
+    (none (= (i32/% i 5) 4))
+    (arms (if none (variant Use Discard) (use (i32/% i 5))))
+    (choice (text/format "(if (= n 1) (variant _ Ok " (payload ok "x") ") (variant _ Err (lambda [] (y))))"))
+    (body (nest "variant _ Some" depth choice))
+    (value (nest "try/option" unwrap (if saved "alias" "(raw n x y)")))
+    (output (nest "variant _ Some" (count (= depth unwrap)) (if saved "last" value)))
+    (relay (if saved (text/format "(let/* [(via raw) (a (via n x y)) (alias a) (b " value
+      ") (last b)] (do (tick) " output "))") output))
+    (patterns (if (and none saved) "((None) (read)) (_ 0)"
+      (text/format (arm 1 ok true arms) " " (arm 1 err false arms) " ((None) " (if none "(read)" "0") ")")))
+    (source (text/format (common) "(fn raw " (arguments ok) " " (nest "option/T" depth (pair-type ok))
+      "\n  (do (tick) " (if missing (absent depth false body) body) "))\n"
+      "(fn make " (arguments ok) " (option/T " (pair-type ok) ")\n  " relay ")\n"
+      (root) "(match (make n " (reference ok) " " (reference err) ") " patterns "))"))
+    (rows (slots ok err true))
+    (signature (text/format "(-> i32/T " rows " (option/T (result/T " rows ")) :effects [tick])"))
+    (runs (array/init (+ 2 (if missing depth 0)) (lambda [input]
+      (if (< input 2)
+        (observe input (get (if (= input 1) ok err) host) (used arms (= input 1)) 0 (+ 1 (count saved)))
+        (observe input true none 0 (+ 1 (count (and saved (>= (- input 2) unwrap)))))))))]
+    (sample source runs signature (variant _ Forwarded))))
+
+; Unwraps one or two option layers and checks when a missing value bypasses the relay.
+(fn forwarded-options [] (array/T Case) (array/init 480 forwarded))
+
+; A failure inside the operand bypasses both the tick and the outer mapper.
+(fn/private nested [(i i32/T)] Case
+  (let/* [
+    (first (plain (bit i 7)))
+    (second (plain (bit i 6)))
+    (ok (plain (bit i 5)))
+    (option (bit i 4))
+    (callback (bit i 3))
+    (mapped (bit i 2))
+    (arms (use i))
+    (data "(result/T i32/T (-> i32/T))")
+    (pair (pair-type ok))
+    (error (payload first (reference first)))
+    (inner (if option
+      (text/format "(try/option (if (= n 0) (variant _ None) (variant (option/T i32/T) Some 1)) :error " error ")")
+      (text/format "(try/result (if (= n 0) (variant _ Err " error ") (variant " data " Ok 1)))")))
+    (success (payload ok (reference ok)))
+    (outer (text/format "(if (= n 1) (variant _ Err " (payload second (reference second))
+      ") (variant " (if callback pair data) " Ok " (if callback success "1") "))"))
+    (mapper (if mapped " :map-error (lambda [_] local)" ""))
+    (failure (and (! mapped) (get second host)))
+    (rows (slots ok (plain (or (get first host) failure)) false))
+    (signature (text/format "(-> i32/T (result/T " rows ") :effects [tick])"))
+    (source (text/format (common) "(fn make [(n i32/T)] " pair "\n  (let f (try/result (do " inner " (tick) " outer
+      ")" mapper ")\n    (variant _ Ok " (if callback "f" success) ")))\n"
+      (root) (matches 0 ok second "(make n)" arms) ")"))
+    (runs (array/literal _
+      (observe 0 (get first host) (used arms false) 0 0)
+      (observe 1 failure (used arms false) 0 1)
+      (observe 2 (get ok host) (used arms true) 0 1)))]
+    (sample source runs signature (variant _ Nested))))
+
+; Checks nested propagation from both options and results.
+(fn nested-propagation [] (array/T Case) (array/init 256 nested))

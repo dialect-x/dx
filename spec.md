@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate forwarded callback checks across intermediate results in dX.
-Trace independent success and failure effects through saved bindings and optional values.
+Generate the remaining callback failure cases in dX.
+Check all effect models against the host runner and preserve the probe for stale specializations.
 
 ## Bootstrap details
+
+The [result models](verify/result-split.dx) also predict 4,048 executions through saved and forwarded callbacks.
+Their [tests](verify/result-split.test.dx) distinguish reads in a factory from reads by its caller and track setup bypassed during propagation.
 
 The [Wasm reader](std/wasm.dx) recovers writable references to records from earlier recursion groups in closed modules.
 [Tests](tests/gc-recovery.mjs) replace decoder state through an alias and reject references exposed by other exports.

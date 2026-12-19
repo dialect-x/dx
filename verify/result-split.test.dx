@@ -1,5 +1,6 @@
 (import result-split :as model)
 (import std/array)
+(import std/json)
 (import std/text)
 
 (fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
@@ -65,4 +66,68 @@
       (match (array/get cases 1343)
         ({input (None) signature query runs (:array {ticks 1} {ticks 0})}
           (text/contains query "(result/T (-> i32/T :effects [(row 1)]) (FnRef i32/T :effects [(row 2)]))"))
+        (_ false)))))
+
+(fn/private encoded [(item model/Case)] json/T
+  (match (model/encode (array/literal _ item)) ((Array (:array value)) value) (_ (variant _ Null))))
+
+(test "an eager read in a factory loses diagnostic priority to a second call by its caller"
+  (let cases (model/intermediate-results)
+    (and
+      (matrix cases 384 176)
+      (match (json/field (encoded (array/get cases 240)) "path")
+        ((Some (Array (:array (String "root") (String "make") (String "read")))) true)
+        (_ false))
+      (match (json/field (encoded (array/get cases 241)) "path")
+        ((Some (Array (:array (String "root") (String "read")))) true)
+        (_ false))
+      (match (array/get cases 241)
+        ({input (Some 1) runs (:array {calls 0} {calls 2 result 7})} true)
+        (_ false)))))
+
+(test "moving a success into the error arm joins targets without calling both"
+  (let cases (model/intermediate-results)
+    (and
+      (match (array/get cases 274)
+        ({input (Some 1) runs (:array {calls 0 result 3} {calls 1 result 7}) signature query}
+          (text/contains query "(result/T (-> i32/T :effects []) (-> i32/T :effects [read]))"))
+        (_ false))
+      (match (json/field (encoded (array/get cases 0)) "input") ((None) true) (_ false))
+      (match (json/field (encoded (array/get cases 0)) "path") ((Some (Null)) true) (_ false)))))
+
+(test "a saved native callback can run twice even if the success arm returns before the second tick"
+  (let cases (model/saved-split)
+    (and
+      (matrix cases 384 216)
+      (match (json/field (encoded (array/get cases 144)) "via") ((Some (String "make -> ")) true) (_ false))
+      (match (json/field (encoded (array/get cases 145)) "via") ((Some (String "")) true) (_ false))
+      (match (array/get cases 145)
+        ({input (Some 1) runs (:array {ticks 2} {calls 2 ticks 1 result 7}) signature query}
+          (text/contains query " :effects [tick (row 1)]"))
+        (_ false))
+      (match (get (array/get cases 337) runs)
+        ((:array {ticks 2} {ticks 1} {ticks 2 calls 0} {ticks 2 calls 0}) true)
+        (_ false)))))
+
+(test "an absent inner layer reaches the final tick only when the relay unwraps one layer"
+  (let cases (model/forwarded-options)
+    (and
+      (matrix cases 480 216)
+      (match (array/get cases 29)
+        ({input (Some 2) runs (:array {ticks 2} {ticks 2} {calls 1 ticks 1} {calls 1 ticks 2})} true)
+        (_ false))
+      (match (get (array/get cases 49) runs)
+        ((:array {ticks 2} {ticks 2} {calls 1 ticks 1} {calls 1 ticks 1}) true)
+        (_ false))
+      (match (array/get cases 59) ({input (None) runs (:array {ticks 2} {ticks 2})} true) (_ false)))))
+
+(test "an inner error bypasses the outer mapper and the tick in its operand"
+  (let cases (model/nested-propagation)
+    (and
+      (matrix cases 256 124)
+      (match (array/get cases 69)
+        ({input (None) runs (:array {result 3} {calls 0 ticks 1 result 3} {result 0})} true)
+        (_ false))
+      (match (array/get cases 182)
+        ({input (Some 0) runs (:array {calls 1 ticks 0 result 7} {calls 0 ticks 1 result 3} {calls 1 ticks 1 result 7})} true)
         (_ false)))))

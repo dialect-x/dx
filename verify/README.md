@@ -665,6 +665,9 @@ The 2,240 executions include an absent branch at each depth.
 Compare both inferred invocation rows and the setup row with actual calls and results.
 Treating a reachable `Some` as absent must expose a forbidden host call.
 
+The [dX result models](result-split.dx) also follow saved callbacks, intermediate calls, forwarded options and nested propagation.
+Their [tests](result-split.test.dx) check when a direct read gives a shorter diagnostic than the first read in a factory.
+
 Run `node verify/effect.mjs --model savedSplit --mutate` for 384 factories that return a result through shadowed local aliases.
 The factory and caller choose independently which payload to invoke.
 The 1,152 executions count calls through the shared value and setup skipped after an early return.
