@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure whether launcher tests can reuse Wasmtime's default Linux cache in temporary home directories.
-Keep the compiler fixtures private and respect explicit cache settings.
+Skip a `while` body whose condition must be false when it completes.
+Keep calls, traps and exits in the condition and validate the complete body.
 
 ## Bootstrap details
+
+On Linux the [launcher tests](tests/bootstrap-worker.mjs) can share the caller's default Wasmtime cache across temporary home directories.
+The [worker checks](tests/bootstrap-worker.test.mjs) exercise configuration overrides, cache isolation and cleanup.
 
 The [task pattern generator](verify/task-pattern.dx) predicts callback choices, diagnostics and execution for 1,606 programs.
 Its [tests](verify/task-pattern.test.dx) check both task orders and distinguish a discarded callback from a call during setup.

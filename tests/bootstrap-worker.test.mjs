@@ -3,7 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {test} from 'node:test'
-import {bootstrapCache, bootstrapJobs, engineCache, runChecks, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
+import {bootstrapCache, bootstrapJobs, engineCache, linkEngineCache, runChecks, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 
 test('synthetic homes share only an existing absolute Linux engine cache', () => {
   const work = mkdtempSync(resolve(tmpdir(), 'dx test home '))
@@ -19,6 +19,47 @@ test('synthetic homes share only an existing absolute Linux engine cache', () =>
     mkdirSync(directory)
     assert.deepEqual(engineCache({...env, ...cache}), process.platform === 'linux' ? cache : {})
     assert.deepEqual(engineCache({XDG_CACHE_HOME: relative('.', work)}), {})
+  } finally {
+    rmSync(work, {recursive: true})
+  }
+})
+
+test('synthetic homes link only the existing default engine cache when XDG is unset', () => {
+  const work = mkdtempSync(resolve(tmpdir(), 'dx default cache '))
+  try {
+    const home = join(work, 'synthetic')
+    const cache = join(work, '.cache')
+    const local = join(home, '.cache')
+    mkdirSync(home)
+    linkEngineCache(home, {HOME: work})
+    assert.equal(existsSync(local), false)
+    mkdirSync(join(cache, 'wasmtime'), {recursive: true})
+    writeFileSync(join(cache, 'other'), 'private', {flag: 'wx'})
+    const proof = join(cache, 'wasmtime', 'previous')
+    writeFileSync(proof, 'reusable', {flag: 'wx'})
+    for (const env of [
+      {HOME: relative('.', work)}, {XDG_CACHE_HOME: ''}, {XDG_CACHE_HOME: cache},
+      {XDG_CACHE_HOME: 'relative'}, {XDG_CONFIG_HOME: cache}, {DX_NATIVE_CACHE: '0'},
+    ]) {
+      linkEngineCache(home, {HOME: work, ...env})
+      assert.equal(existsSync(local), false)
+    }
+    const config = join(work, '.config/wasmtime')
+    mkdirSync(config, {recursive: true})
+    writeFileSync(join(config, 'config.toml'), '[cache]', {flag: 'wx'})
+    linkEngineCache(home, {HOME: work})
+    assert.equal(existsSync(local), false)
+    rmSync(join(config, 'config.toml'))
+    linkEngineCache(home, {HOME: work})
+    if (process.platform === 'linux') {
+      assert.equal(readFileSync(join(local, 'wasmtime', 'previous'), 'utf8'), 'reusable')
+      assert.equal(existsSync(join(local, 'other')), false)
+    } else assert.equal(existsSync(local), false)
+    rmSync(home, {recursive: true})
+    assert.equal(readFileSync(proof, 'utf8'), 'reusable')
+    mkdirSync(local, {recursive: true})
+    linkEngineCache(home, {HOME: work})
+    assert.equal(existsSync(join(local, 'wasmtime')), false)
   } finally {
     rmSync(work, {recursive: true})
   }

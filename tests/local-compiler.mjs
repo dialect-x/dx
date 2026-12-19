@@ -6,7 +6,7 @@ import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
 import {bootstrapHeap, compilerArgs, compilerHeaps, largeTest} from '../tools/standalone.mjs'
-import {bootstrapJobs, engineCache, runWorkerCheck} from './bootstrap-worker.mjs'
+import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
 const [, , flag, seed] = process.argv
@@ -143,6 +143,7 @@ function checkSourcePreviews(launches) {
   assert.equal(readFileSync(tool, 'utf8'), input)
 }
 try {
+  if (!workerData) linkEngineCache(home)
   for (const dir of [root, bin, app, join(root, 'compiler'), join(root, 'lib')]) mkdirSync(dir)
   // The same project check and build share Wasmtime's code cache on either side of the size threshold.
   const saved = join(work, 'project.dx')

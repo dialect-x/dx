@@ -306,6 +306,11 @@ The bootstrap creates `DIR/wasmtime` and still gives each run a fresh home and s
 Record whether the cache already contains the command when timing these groups.
 Omit the option when checking cold startup.
 
+When run directly on Linux, the `local-compiler` and `launcher` groups can share the caller's existing writable `~/.cache/wasmtime` directory.
+Their temporary homes link only that directory and retain separate compiler fixtures.
+The link requires an absolute home, unset `XDG_CACHE_HOME` and `XDG_CONFIG_HOME`, no Wasmtime configuration file and `DX_NATIVE_CACHE` other than `0`.
+For a cold run, set `XDG_CACHE_HOME` to a new, empty absolute directory.
+
 To include [effect mutations](../../../../verify/README.md#host-access-through-callbacks), run `tests/commands.sh --compiler FILE.wasm --mutate effect-model` or add `--mutate` to a full command run.
 The bootstrap accepts `--mutate` with `--native` or `--commands-only`.
 The verifier checks ordinary programs once and reuses their predictions for the mutants.

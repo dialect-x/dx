@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {accessSync, closeSync, constants, mkdirSync, openSync, readFileSync, statSync} from 'node:fs'
+import {accessSync, closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, statSync, symlinkSync} from 'node:fs'
 import {availableParallelism} from 'node:os'
 import {join, resolve} from 'node:path'
 import {Worker} from 'node:worker_threads'
@@ -16,6 +16,24 @@ export function engineCache({XDG_CACHE_HOME: cache} = process.env) {
     return {XDG_CACHE_HOME: cache}
   } catch {
     return {}
+  }
+}
+
+/** Links only an existing default Wasmtime cache into a new synthetic home on Linux. */
+export function linkEngineCache(home, env = process.env) {
+  const caller = env.HOME
+  if (!caller?.startsWith('/') || env.XDG_CACHE_HOME !== undefined ||
+      env.XDG_CONFIG_HOME !== undefined || env.DX_NATIVE_CACHE === '0') return
+  const root = join(caller, '.cache')
+  if (!engineCache({XDG_CACHE_HOME: root}).XDG_CACHE_HOME) return
+  const local = join(home, '.cache')
+  try {
+    // The caller's configuration may redirect or disable the default cache.
+    if (lstatSync(join(caller, '.config/wasmtime/config.toml'), {throwIfNoEntry: false})) return
+    mkdirSync(local)
+    symlinkSync(join(root, 'wasmtime'), join(local, 'wasmtime'))
+  } catch {
+    // An unavailable link leaves Wasmtime on its private cache path.
   }
 }
 
