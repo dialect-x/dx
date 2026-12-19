@@ -10,9 +10,9 @@ import {bootstrapCache, bootstrapJobs, runChecks, runPool} from './bootstrap-wor
 import {moduleExamples} from './application.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
-const {values: {candidate, native, 'check-jobs': checkJobs, 'engine-cache': cache, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
+const {values: {candidate, native, mutate, 'check-jobs': checkJobs, 'engine-cache': cache, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
-    candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'native-wasm': {type: 'boolean'}, 'commands-only': {type: 'boolean'},
+    candidate: {type: 'boolean'}, native: {type: 'boolean'}, mutate: {type: 'boolean'}, 'native-wasm': {type: 'boolean'}, 'commands-only': {type: 'boolean'},
     'check-jobs': {type: 'string'}, 'engine-cache': {type: 'string'}, 'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
   },
 })
@@ -22,8 +22,9 @@ const includeNative = native || nativeWasm || commandsOnly
 const jobs = bootstrapJobs(checkJobs)
 const engine = bootstrapCache(cache)
 if (!seed || outputs.includes('') || (native && nativeWasm) ||
+    (mutate && !native && !commandsOnly) ||
     (commandsOnly ? candidate || native || nativeWasm || outputs.length : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--engine-cache DIR] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--check-jobs N] [--engine-cache DIR] [GROUP ...]')
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--engine-cache DIR] [--native [--mutate] | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--mutate] [--check-jobs N] [--engine-cache DIR] [GROUP ...]')
 }
 
 if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) {
@@ -237,7 +238,8 @@ async function verify() {
     if (!nativeWasm) {
       // Nested homes can reuse an explicit engine cache or the one populated in this checkout.
       if (process.platform === 'linux') env.XDG_CACHE_HOME ??= join(work, '.cache')
-      run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs), ...groups)
+      run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs),
+        ...(mutate ? ['--mutate'] : []), ...groups)
     }
   }
 }

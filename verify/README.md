@@ -1490,6 +1490,8 @@ For each pair of choices the model checks all four subsets of default methods th
 A host call is reachable only through a required field without a written case.
 
 Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.
+When running command checks too, pass `--mutate` to `tests/commands.sh` so the `effect-model` group uses the selected compiler and runs its ordinary cases once.
+The [bootstrap](../tests/bootstrap.mjs) accepts the same option with `--native` or `--commands-only`.
 Even without `--mutate`, the verifier checks that each mutation identifies exactly one location in the checker.
 A focused run reports all missing and ambiguous sites together before compiling any test programs.
 One reporting mutation drops reachable imports while leaving enforcement intact.

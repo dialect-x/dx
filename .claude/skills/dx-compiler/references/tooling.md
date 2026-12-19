@@ -304,6 +304,11 @@ The bootstrap creates `DIR/wasmtime` and still gives each run a fresh home and s
 Record whether the cache already contains the command when timing these groups.
 Omit the option when checking cold startup.
 
+To include [effect mutations](../../../../verify/README.md#host-access-through-callbacks), run `tests/commands.sh --compiler FILE.wasm --mutate effect-model` or add `--mutate` to a full command run.
+The bootstrap accepts `--mutate` with `--native` or `--commands-only`.
+The verifier checks ordinary programs once and reuses their predictions for the mutants.
+Keep separate compiler and adapter invocations when comparing the two entry points.
+
 After changing compiler selection, test the packaged archive with `tests/release.sh RELEASE_DIRECTORY` and the affected checkout groups with `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP ...`.
 
 Run `node tests/self-host-suite.mjs FILE.wasm "$work/suites"` from the checkout with a fresh directory name inside your temporary workspace.

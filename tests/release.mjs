@@ -48,4 +48,6 @@ rejectOutput(['--save-command', existing, '--keep-adapter', dir + '/./dx.wasm'],
 rejectOutput(['--commands-only', '--save-command', existing], /Usage:/)
 rejectOutput(['--commands-only', '--native-wasm'], /Usage:/)
 rejectOutput(['--native', '--native-wasm'], /Usage:/)
+rejectOutput(['--mutate'], /Usage:/)
+rejectOutput(['--native-wasm', '--mutate'], /Usage:/)
 assert.deepEqual(readFileSync(existing), seed)

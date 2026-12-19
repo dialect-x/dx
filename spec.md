@@ -34,6 +34,9 @@ Check aliases, nested names, shadowing and missing imports against the current c
 
 ## Bootstrap details
 
+The [command runner](tests/commands.mjs) can check all effect mutations in the same run as the ordinary models.
+Use `tests/commands.sh --mutate effect-model` for that group alone or add `--mutate` to [bootstrap](tests/bootstrap.mjs) with `--native` or `--commands-only`.
+
 Undoing an edit can restore the [independently checked snapshot](compiler/revision.test.dx) even when the loader has reparsed a file.
 The [planner](compiler/revision.dx) checks the current entry and every dependency before reusing that snapshot.
 

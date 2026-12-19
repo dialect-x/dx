@@ -10,7 +10,7 @@ import {parseArgs} from 'node:util'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
-  native: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},
+  native: {type: 'boolean'}, mutate: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},
   list: {type: 'boolean'}, compiler: {type: 'string'},
 }})
 const groups = new Map()
@@ -70,6 +70,13 @@ for (const name of names) {
     console.error(`Unknown command test group '${name}'. See tests/commands.sh --list.`)
     process.exit(2)
   }
+}
+if (values.mutate) {
+  if (!names.includes('effect-model')) {
+    console.error('--mutate requires the effect-model group')
+    process.exit(2)
+  }
+  groups.get('effect-model').push('--mutate')
 }
 const jobs = Number(values.jobs ?? bootstrapJobs())
 if (!Number.isSafeInteger(jobs) || jobs < 1) {

@@ -97,8 +97,20 @@ try {
     console.log(JSON.stringify([...process.argv.slice(3)]))
   `, {flag: 'wx'})
   assert.deepEqual(JSON.parse(wasm('--runtime').stdout), ['--compiler', compiler])
-  // Every ABI verifier must receive the optimization flag with either compiler selection.
   mkdirSync(join(cwd, 'verify'))
+  // A mutation run extends the selected model group without adding another ordinary run.
+  copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'verify/effect.mjs'), constants.COPYFILE_EXCL)
+  for (const options of [[], ['--mutate']]) {
+    const result = run(...selected, ...options, 'effect-model', 'effect-model')
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(result.stdout.trim().split('\n'), [
+      JSON.stringify(['--compiler', compiler, ...options]), 'dX command checks passed',
+    ])
+  }
+  const skipped = run('--mutate', 'paths')
+  assert.equal(skipped.status, 2)
+  assert.match(skipped.stderr, /--mutate requires the effect-model group/)
+  // Every ABI verifier must receive the optimization flag with either compiler selection.
   const abi = ['nominal-records', 'nominal-enums', 'generic-records', 'native-callbacks', 'scalar-arrays']
   for (const name of abi) copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'verify', name + '.mjs'), constants.COPYFILE_EXCL)
   for (const args of [[], selected]) {
