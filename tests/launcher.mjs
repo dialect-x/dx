@@ -5,7 +5,7 @@ import {PassThrough, Readable} from 'node:stream'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {promisify} from 'node:util'
 import {SourceMap} from 'node:module'
@@ -1027,6 +1027,26 @@ function checkWarmInputs(mode) {
       const localInput = '(import answer) (fn main [] i32/T (answer/get))'
       assert.equal(invoke(['check', '--workspace', '.', '-'], {input: localInput, selected: ''}), '')
       assert.equal(invoke(['type', '--workspace', '.', '-', '1', '36'], {input: localInput}), '(-> i32/T)\n')
+      // Inspect the installed standard namespace and a manifest dependency without a layout subprocess.
+      const equality = invoke(['type', join(checkout, 'std/bool.dx'), '--select', '(inside (form fn =) (atom =))'])
+      assert.deepEqual(JSON.parse(equality).map(hit => hit.type), ['(-> bool/T bool/T bool/T)'])
+      const project = mkdtempSync(join(cache, 'library '))
+      const dependency = join(project, 'provider')
+      const library = join(project, 'dx.lib')
+      const client = join(project, 'client.dx')
+      const target = join(dependency, 'sample.dx')
+      mkdirSync(dependency)
+      writeFileSync(library, '(library "application" (depend dep (path "provider")))', {flag: 'wx'})
+      writeFileSync(join(dependency, 'dx.lib'), '(library "provider" (expose sample))', {flag: 'wx'})
+      writeFileSync(target, '(fn answer [] i32/T 42)', {flag: 'wx'})
+      const call = '(fn main [] i32/T (sample/answer))'
+      writeFileSync(client, '(import dep/sample :as sample)\n' + call, {flag: 'wx'})
+      const locate = ['definition', client, '2', String(call.indexOf('sample/answer') + 1)]
+      assert.equal(invoke(locate), target + ':1:5\n')
+      const manifest = join(project, 'linked')
+      renameSync(library, manifest)
+      symlinkSync(manifest, library)
+      assert.equal(invoke(locate, {status: 91}), 'node fallback\n')
     }
     for (const path of [...records, compiler, join(app, 'main.dx'), join(app, 'answer.dx'), join(checkout, 'std/cli.dx')]) {
       const bytes = readFileSync(path)

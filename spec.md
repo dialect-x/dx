@@ -348,10 +348,13 @@ The [test runner](tools/test.mjs) uses the same Wasmtime heap to build the check
 The [dX supervisor](app/supervise.dx) checks the deadline when claiming a job and before each paced launch or retry.
 The [host adapter](app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
 
+The [launcher](dx) sends inspections of ordinary local library files and the installed standard library straight to dX.
+[Launcher checks](tests/launcher.mjs) exercise a manifest dependency and the standard namespace with Node blocked.
+
 ## Next small milestone
 
-Send inspections of local library and standard library files directly to the dX compiler.
-Keep namespace identity, source diagnostics and directory grants consistent with the layout helper.
+Shorten the command test for batches of files and documentation blocks.
+Retain independent expected results for each frame and compare the actual batch on Wasmtime.
 
 ## Bootstrap details
 

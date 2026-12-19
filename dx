@@ -260,16 +260,22 @@ inspect_source() {
     [[ /$compiler != */../* && ! -L $repo/tools/type.mjs ]] && stdin_workspace "$workspace" || return 0
     dir=$root
     label='<stdin>'
-    entry=$label
   else
-    # Keep noncanonical paths, libraries and explicit workspaces in the layout helper.
+    # Keep noncanonical paths and explicit workspaces in the layout helper.
     [[ -z $workspace && $label == *.dx && $label != -* ]] || return 0
     case $label in /*) entry=$label ;; *) entry=$PWD/${label#./} ;; esac
     dir=${entry%/*}
     [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
-       ! $dir -ef $repo/std && ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) &&
-       ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
+       ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
        $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 0
+    # Match the namespace selected by sourceLayout before allocating checkout scratch.
+    source=(--entry "${entry##*/}")
+    if [[ -e $dir/dx.lib ]]; then
+      [[ -f $dir/dx.lib ]] || return 0
+      source+=(--library)
+    elif [[ $dir -ef $repo/std ]]; then
+      source=(--entry "std/${entry##*/}")
+    fi
     if [[ -n $local_seed ]]; then
       work=$(mktemp -d 2>/dev/null) || return 0
       trap 'rm -rf -- "$work"' EXIT
@@ -277,7 +283,6 @@ inspect_source() {
     if large_inspection "$entry" 2>/dev/null; then
       plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
     fi
-    source=(--entry "${entry##*/}")
     exec </dev/null
   fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
@@ -302,7 +307,7 @@ inspect_source() {
   fi
   # A workspace link can change while the compiler runs.
   # Resolve diagnostics against the directory passed to the compiler.
-  node "$repo/tools/standalone.mjs" --source-error "$dir" "${entry##*/}" "Standalone compiler exited with $status" <<< "$message"
+  node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]-$label}" "Standalone compiler exited with $status" <<< "$message"
   exit 1
 }
 # wasm-tools also validates text and components, so check the core binary prefix first.
