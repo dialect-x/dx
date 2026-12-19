@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check whether saved file contents can speed up repeated evaluation with standard library imports.
-Retain live dependency edits, missing file errors and the final symlink restriction.
+Generate the verifier’s eight list callback models in dX.
+Check argument order, captured inputs, empty lists, repeated values and early termination independently of the list operations being tested.
 
 ## Bootstrap details
+
+The [REPL loader](compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.
+The [launcher tests](tests/launcher.mjs) edit a dependency without changing its length or timestamp and corrupt a UTF-8 character across a read boundary.
 
 The [Wasm reader](std/wasm.dx) can recover a list link that refers to the earlier list root in its own recursion group.
 [Tests](tests/gc-recovery.mjs) distinguish lists with identical item storage and preserve a shared tail.

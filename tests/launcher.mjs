@@ -804,6 +804,19 @@ async function checkEvaluationEdits() {
     const failure = {ok: false, diagnostic: 'std/leaf.dx:2:21: function result expects i32/T, got bool/T'}
     assert.deepEqual(await session.type(expression), failure)
     assert.deepEqual(await session.compile(expression), failure)
+    // A multibyte character straddles the first comparison block.
+    // Equal lengths and timestamps still require checking the rest of the file.
+    const prefix = '; ' + 'x'.repeat(4093) + 'π\n'
+    for (const n of [41, 42]) {
+      writeFileSync(file, prefix + text(n))
+      utimesSync(file, 123456789, 123456789)
+      assert.equal(await value(), n)
+    }
+    const malformed = Buffer.from(prefix + text(42))
+    malformed[4096] = 0xff
+    writeFileSync(file, malformed)
+    utimesSync(file, 123456789, 123456789)
+    assert.match((await session.type(expression)).diagnostic, /std\/leaf\.dx: invalid UTF-8 at byte 4095$/)
     writeFileSync(file, text(42))
     assert.equal(await value(), 42)
     rmSync(file)

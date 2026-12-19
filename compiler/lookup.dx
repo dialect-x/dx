@@ -464,10 +464,13 @@
 (fn/private encoded [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
 
+(fn/private saved-content [(value text/T)] cli/FileContent
+  (cli/file-content (encoded value)))
+
 (fn/private watch [(entry Input) (path text/T) (content (option/T text/T))] Watched
   (let/* [
     (std (and (get entry separate) (text/starts-with path "std/")))
-    (saved (option/map content (lambda [input] (cli/file-content (encoded input)))))]
+    (saved (option/map content saved-content))]
     (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved)
       (new Watched 3 path saved))))
 
@@ -586,7 +589,7 @@
         (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
           "\",\"sources\":[" (text/join paths ",") "]}"))))))
 
-(struct/private StandardFile [(content text/T) (bytes byte-array/T)])
+(struct/private StandardFile [(content text/T) (saved cli/FileContent)])
 
 ; Compare bytes before decoding and keep only files read for this request.
 ; Both paths reject symlinks even if the target has identical contents.
@@ -602,11 +605,11 @@
           (item (match (map/get current path)
             ((Some loaded) loaded)
             (_ (match (map/get previous path)
-              ((Some old) :when (match (cli/file-equals-at 3 path (get old bytes) :follow false)
+              ((Some old) :when (match (cli/file-matches-at 3 path (get old saved) :follow false)
                 ((Ok true) true)
                 (_ false)) old)
               (_ (let content (try/result (read false path :follow false))
-                (new StandardFile content (encoded content))))))))]
+                (new StandardFile content (saved-content content))))))))]
           (do
             (map/put current path item)
             (variant _ Ok (get item content))))))))
