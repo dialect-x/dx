@@ -822,8 +822,12 @@ Private globals can hold only immutable bindings to allocated packed arrays, inc
 Each record group must end with one or more unused compact marker functions.
 The compiler splits a long nominal identity into 32-byte chunks, as in the result type of `leb128/read-u32`.
 The reader compares every chunk in order when deciding which records share an identity.
-A retained use of any marker as a callback blocks this path, including uses through an equivalent group.
+A tag-only enum such as `utf16/Order` places its case count immediately before those markers.
+Its sole record must be an open root with one immutable i32 field.
+A parameterless function encodes the positive case count as base-four digits in its numeric results.
+A retained use of the count or any marker as a callback blocks this path, including uses through an equivalent group.
 Regular functions have singleton types.
+
 Immutable record fields can hold numbers and vectors.
 An immutable field can also hold an ordinary reference to an earlier record or a standalone final array.
 An earlier record can belong to the same recursion group.

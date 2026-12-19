@@ -2433,6 +2433,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkCompactMarkers(compile, recover, recoverAll)
   checkPrivateCasts(compile, recover, recoverAll)
   checkPrivateChunks(compile, recover, recoverAll)
+  checkPrivateTags(compile, recover, recoverAll)
   checkListCasts(compile, recover, recoverAll)
   checkPrivateNumericArrays(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
@@ -3557,6 +3558,44 @@ function checkCompactMarkers(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(both))
     assert.equal(recover(both, 'both'), error)
   }
+}
+
+function checkPrivateTags(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const original = compile(`(import std/byte-array)
+    (import std/utf16)
+    (fn first [(n i32/T)] i32/T
+      (let order (if (< n 0) (variant utf16/Order Little) (variant utf16/Order Big))
+        (match (utf16/encode-bytes "😀" order)
+          ((Ok bytes) (byte-array/get bytes 0))
+          (_ -1))))`)
+  const source = recover(original, 'first')
+  assert.match(source, /\(namespace recovered-layout/)
+  const rebuilt = compile(source)
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = load(bytes)
+    assert.equal(api.first(-1), 0x3d)
+    assert.equal(api.first(1), 0xd8)
+  }
+
+  // The two case counts differ only in the high digit.
+  const group = (name, digit) => `(rec (type $tag${name} (sub (struct (field i32))))
+    (type $count${name} (func (result i32 ${digit}))) (type (func (param f64 i64))))`
+  const module = (extra = '', after = '') => assemble(`(module
+    ${group('A', 'i64')} ${group('B', 'i64')} ${group('C', 'f32')} ${extra}
+    (func $make (result (ref $tagA)) i32.const 1 struct.new $tagA)
+    (func (export "probe") (result i32)
+      call $make ref.test (ref $tagC) i32.const 1 i32.shl
+      call $make ref.test (ref $tagB) i32.add ${after}))`)
+  const raw = module()
+  assert.equal(load(raw).probe(), 1)
+  assert.equal(load(compile(recoverAll(raw))).probe(), 1)
+  const hidden = module('(func (export "unused") (param (ref null $countB)))')
+  assert.ok(WebAssembly.validate(hidden))
+  assert.equal(recover(hidden, 'probe'), 'invalid')
+  const used = module('', 'ref.null $countB call_ref $countB drop drop')
+  assert.ok(WebAssembly.validate(used))
+  assert.equal(recover(used, 'probe'), 'signature')
 }
 
 function checkPrivateChunks(compile, recover, recoverAll) {

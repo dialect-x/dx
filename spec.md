@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private tag-only enums with a compact case count and nominal identity markers.
-Require an immutable tag and reject imports or exports that could expose private identities.
+Generate optional and result callback factory checks in dX.
+Predict the effects of creating and invoking each callback and verify intermediate types at the original source positions.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recognizes the case count in private enums represented by a single immutable tag.
+[Recovery tests](tests/gc-recovery.mjs) check nominal identities and reject any interface that could expose a count as a function.
 
 An [in-memory compiler](README.md#compile-dx-in-memory) snapshot reports host access by function name or structural selector.
 The [effect verifier](verify/effect.mjs) uses independent adapters for the reporting, specialization and collision checks while comparing row substitution in standalone commands.
@@ -3814,7 +3817,8 @@ A closed module can use [private record casts](.claude/skills/dx/references/wasm
 The earlier record can be a sibling in the same group, as in the tail field of a list link.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
 Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
-Every marker contributes to the group's identity and must remain unused as a callback.
+For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.
+Every marker and case count contributes to the group's identity and must remain unused as a callback.
 The reader checks every import and export even for single-export recovery.
 Only scalar functions and exported linear memory may cross this boundary.
 Fresh nominal records preserve the module's observable casts and traps without promising external linkage for those private types.

@@ -7192,14 +7192,25 @@
           (_ false)))))))
 
 ; Each 32-byte chunk of a nominal identity contributes a separate trailing marker.
-(fn/private local-marker-start [(entries (array/T Subtype)) (first i32/T) (end i32/T)] i32/T
+(fn/private local-marker-start [(entries (array/T Subtype)) (first i32/T) (end i32/T) (has-marker bool/T :default false)] i32/T
   (if (= first end) end
     (let i (- end 1)
       (match (array/get entries i)
-        ({final true supertype (None) descriptor (None) describes (None)
-          composite (Function {parameters (Link (Numeric (F64)) rest) results (Empty)})}
-          :when (local-marker-digits rest 0)
-          (local-marker-start entries first i))
+        ({final true supertype (None) descriptor (None) describes (None) composite (Function sig)}
+          (match sig
+            ({parameters (Link (Numeric (F64)) rest) results (Empty)}
+              :when (local-marker-digits rest 0)
+              (local-marker-start entries first i true))
+            ; A tag-only enum stores its case count as base-four results before the first marker.
+            ; The ordinary record check still excludes writable fields and descriptor links.
+            ({parameters (Empty) results digits}
+              :when (and has-marker (= i (+ first 1)) (local-marker-digits digits 0)
+                (match (array/get entries first)
+                  ({final false supertype (None)
+                    composite (Struct (Link {storage (Value (Numeric (I32)))} (Empty)))} true)
+                  (_ false)))
+              i)
+            (_ end)))
         (_ end)))))
 
 (fn/private local-layout-group [(types TypeSection) (group RecGroup)] bool/T
