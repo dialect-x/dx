@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep nominal markers intact when an imported scalar function exposes other types through its Wasm recursion group or parent.
-Link independent builds of the same declaration and reject an identical record layout from a different owner.
+Reduce the cost of compact JSON writing for small values and larger generated documents.
+Preserve member order, duplicate keys, exact number spelling, UTF-16 escaping and cycle diagnostics.
 
 ## Bootstrap details
+
+The [binary writer](compiler/binary.dx) checks the resolved type index of each imported function before shortening a command’s private markers.
+The [link tests](tests/command-reachability.mjs) cover scalar signatures with type dependencies through a sibling, a parent or a nested recursion group.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md) preserves floating-point bits when a literal initializes a mutable local at function scope.
 [Float tests](tests/recovery-fixtures.mjs) check that a later conditional write changes the local without changing an earlier read.
@@ -1219,6 +1222,8 @@ The self-hosted compiler uses direct loops for lexical lookup, heap layout looku
 The [binary writer](compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
 Commands can number distinct marker chunks locally when the entry point and any linear memories are their only exports.
 They must also import no globals, tags or tables and pass no references across function imports.
+An imported scalar function whose resolved type has siblings or a parent keeps full markers because its Wasm identity includes those types.
+[Command checks](tests/command-reachability.mjs) link callbacks through both direct and nested groups and reject a matching layout from a different owner.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 [Layout tests](compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.
 

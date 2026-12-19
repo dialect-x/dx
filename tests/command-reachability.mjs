@@ -257,6 +257,37 @@ function checkCommandMarkers(build) {
   run(build(`${types} ${report}
 (import/fn classify "host" "classify" [(Nullable eq/T)] i32/T)
 (fn main [] unit/T (report (classify (ref/nullable (eq/of-ref (new other/Check 41))))))`), [42], api)
+
+  // The scalar callback, its child and a second group all depend on the companion record.
+  // Two modules declare the same type names and layouts under different owners.
+  const group = `(struct Cell [(n i32/T)])
+(fn/type Source (FnRef i32/T) :wasm/open)
+(wasm/rec [Source Cell])
+(fn/type Child (FnRef i32/T) :wasm/parent Source)
+(fn/type Link (FnRef Source i32/T))
+(fn/type Indirect (FnRef i32/T))
+(wasm/rec [Indirect Link])`
+  const provider = owner => {
+    writeFileSync(join(dir, owner + '.dx'), group, {flag: 'wx'})
+    const bytes = build(`(import ${owner} :as data)
+(fn read [] i32/T :wasm/type data/Source 41)
+(fn next [] i32/T :wasm/type data/Child 42)
+(fn deep [] i32/T :wasm/type data/Indirect 43)`, true)
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  }
+  const matching = provider('input')
+  const different = provider('rival')
+  for (const [name, type, result] of [
+    ['read', 'Source', 41],
+    ['next', 'Child', 42],
+    ['deep', 'Indirect', 43],
+  ]) {
+    const bytes = build(`(import input) ${report}
+(import/fn get-value "host" "${name}" [] i32/T :wasm/type input/${type})
+(fn main [] unit/T (report (get-value)))`)
+    run(bytes, [result], matching)
+    assert.throws(() => run(bytes, [], different), WebAssembly.LinkError)
+  }
 }
 
 async function checkAliases(build) {

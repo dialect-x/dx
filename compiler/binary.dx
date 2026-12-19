@@ -95,9 +95,10 @@
   (imports (vector/T Import))
   (predictions (vector/T (-> (array/T Weighted))))
   (priorities (vector/T (pair/T i32/T (array/T i32/T))))
-  (mut scalar-sibling bool/T)
+  (mut fixed-markers bool/T)
   (mut grouped i32/T)
   (referenced-imports (set/T i32/T))
+  (linked-signatures (set/T i32/T))
   (callbacks (map/T i32/T Callback))
   (native-signatures (map/T text/T i32/T))
   (indices (map/T text/T i32/T))
@@ -107,7 +108,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    (vector/create) (vector/create) false 0 (set/create) (map/create) (map/create) (map/create) (vector/create)))
+    (vector/create) (vector/create) false 0 (set/create) (set/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
@@ -380,7 +381,10 @@
               (let start (vector/length out)
                 ; An explicit sibling could occupy the same position as a local marker.
                 (do (if (and (> (array/length members) 1) (= count (array/length parts)) (array/all parts scalar))
-                  (set heap scalar-sibling true) ())
+                  (set heap fixed-markers true) ())
+                  ; An import of this callback also exposes its siblings and parent types.
+                  (if (or (> (array/length members) 1) (match parent ((Some _) true) (_ false)))
+                    (set/insert (get heap linked-signatures) (next-index heap)) false)
                   (write-subtype out open parent)
                   (vector/push out 96)
                   (unsigned out count)
@@ -1021,12 +1025,15 @@
         ((Function i)
           (let/* [
             (item (array/get functions i))
-            (index (apply next 0))]
+            (index (apply next 0))
+            (signature (if (>= (get item signature) 0) (get item signature)
+              (type-index indices entries (function-type (get item parameters) (get item results)))))]
             (do (array/set hosts i index)
               (if (set/contains (get heap referenced-imports) i) (vector/push declared index) ())
               (apply header (get item owner) (get item name) (if (get item exact) 32 0))
-              (unsigned out (if (>= (get item signature) 0) (get item signature)
-                (type-index indices entries (function-type (get item parameters) (get item results))))))))
+              ; The resolved signature can be preassigned or interned to a recursive callback.
+              (if (set/contains (get heap linked-signatures) signature) (set heap fixed-markers true) ())
+              (unsigned out signature))))
         ((Global)
           (match (array/get slots (apply next 3))
             ((ImportedExact owner name index) (do (apply header owner name 3) (exact-global out index)))
@@ -1068,7 +1075,7 @@
   (match value ((:or (Ref _) (Nullable _) (ExactRef _ _)) false) (_ true)))
 
 (fn/private private-markers [(heap Heap)] bool/T
-  (and (bool/! (get heap scalar-sibling))
+  (and (bool/! (get heap fixed-markers))
     (= (vector/length (get heap tag-imports)) 0)
     (= (vector/length (get heap snapshots)) 0)
     (vector/all (get heap imports) (lambda [item]

@@ -192,6 +192,9 @@ A matching immutable layout permits reads while a surrounding array or function 
 With Binaryen 132 available, use `tests/run-wasm.sh --abi --compiler FILE.wasm --optimized` to check mixed links.
 Run `tests/commands.sh --compiler FILE.wasm command-references` to check which commands can shorten nominal markers.
 Use the final reachable imports and exports for that decision.
+Check the resolved signature index after interning.
+A scalar import can expose a nominal record through a sibling, a parent or a second callback group.
+Link the same declaration from independent builds and reject an identical layout from a different owner.
 A mixed recursion group can also contain an explicit function type in a marker position.
 Exercise that collision in the [binary tests](../../../../compiler/binary.test.dx).
 

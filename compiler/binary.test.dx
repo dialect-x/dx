@@ -492,12 +492,12 @@
 
 (fn/private marker-width [(heap binary/Heap)
   (slots (array/T binary/Global) :default (array/literal _))
-  (exports (array/T binary/External) :default (array/literal _))] i32/T
+  (exports (array/T binary/External) :default (array/literal _)) (index i32/T :default 1)] i32/T
   (let/* [
     (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))
     (bytes (binary/module (array/literal _ "_start") items heap slots :command true :externals exports))]
     (match (wasm/type-section bytes)
-      ((Ok {:types}) (list/length (parameters-at types 1)))
+      ((Ok {:types}) (list/length (parameters-at types index)))
       (_ (trap)))))
 
 (test "only scalar function imports permit local marker numbers"
@@ -515,6 +515,30 @@
       (= (marker-width (marked-heap)
         (array/literal _ (variant _ Scalar (variant _ I32) false (array/literal _ 65 0)))
         (array/literal _ (new binary/External "g" (variant _ Global) 0))) 128))))
+
+(test "a scalar import exposes the siblings of its assigned or interned function type"
+  (let/* [
+    (none (array/literal binary/Value))
+    (result (array/literal binary/Value (variant _ I32)))
+    (call (new binary/Member {shape (variant _ Native 0 result false (variant _ None)) marker (array/literal _)}))
+    (cell (new binary/Member {shape (variant _ Aggregate false (array/literal _) false (variant _ None))
+      marker (array/repeat 97 32)}))
+    (group (lambda [(register bool/T)] binary/Heap
+      (let heap (binary/heap)
+        (do (binary/group heap (array/literal _ call cell) :register-native register) heap))))
+    (local (apply group true))
+    (_ (binary/import-function local "h" "report" result none))
+    (plain (apply group true))
+    (_ (binary/import-function plain "h" "read" none result :signature (binary/structural-type plain none result)))
+    (named (apply group false))
+    (_ (binary/import-function named "h" "read" none result :signature 0))
+    (interned (apply group true))
+    (_ (binary/import-function interned "h" "read" none result))]
+    ; Two members and two delimiters precede the 32-byte marker.
+    (and (= (marker-width local :index 4) 2)
+      (= (marker-width plain :index 4) 2)
+      (= (marker-width named :index 4) 128)
+      (= (marker-width interned :index 4) 128))))
 
 (test "exported failure readers also keep full marker signatures"
   (let/* [
