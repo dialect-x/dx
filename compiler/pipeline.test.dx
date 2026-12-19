@@ -616,6 +616,61 @@
         ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"live\" \"route\" \"read\")))") true)
         (_ false)))))
 
+(test "a callback chosen inside a throw contributes both rows to the handler"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(tag send [(FnRef i32/T) i32/T]) "
+      "(fn route [(a (FnRef i32/T)) (b (FnRef i32/T)) (flag bool/T)] i32/T :effects [(call a) (call b)] "
+      "  (try (throw send (if flag a b) (select 1 2 flag)) (catch/ref send [act _ e] (act)))) "
+      "(fn local [] i32/T 3) "
+      "(fn run [(flag bool/T)] i32/T :effects [] (route (ref/func local) (ref/func local) flag)) "
+      "(fn external [(flag bool/T)] i32/T :effects [read] (route (ref/func local) (ref/func read) flag))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "route"))
+        ((Ok "(effects\n  (callback \"a\" (path \"route\"))\n  (callback \"b\" (path \"route\")))") true)
+        (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok "(effects)") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "external"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"external\" \"route\" \"read\")))") true)
+        (_ false)))))
+
+(test "deep callback choices in a throw preserve the innermost target on either side"
+  (let/* [
+    (left (text/join (array/repeat "(if a (select (ref/func local) " 2048) ""))
+    (right (text/join (array/repeat " b) (ref/func local))" 2048) ""))
+    (effects (lambda [(name text/T)]
+      (let prepared (editor (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(tag send [(FnRef i32/T)]) (fn run [(a bool/T) (b bool/T)] i32/T "
+        "(try (throw send " left "(ref/func " name ")" right ") (catch send [act] (act))))"))
+        (pipeline/effects prepared (get (get prepared graph) entry) (array/literal _ "run")))))]
+    (and
+      (match (apply effects "local") ((Ok "(effects)") true) (_ false))
+      (match (apply effects "read")
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\")))") true)
+        (_ false)))))
+
+(test "unselected operands of an eager choice can replace a thrown callback"
+  (let/* [
+    (program (lambda [(other text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(tag send [(FnRef i32/T) i32/T]) (fn stop [] i32/T (throw send (ref/func read) 0)) "
+      "(fn run [] i32/T :effects [] "
+      "  (try (throw send (select (ref/func local) (ref/func local) false) " other ") "
+      "    (catch send [act _] (act))))"))))
+    (reject (lambda [(other text/T)]
+      (match (pipeline/check (apply program other))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false))))]
+    (and
+      (match (pipeline/check (apply program "(if false 0 1)")) ((Ok _) true) (_ false))
+      (apply reject "(select (stop) 0 false)")
+      (apply reject "(select 0 (stop) true)"))))
+
 (test "array reads in a discarded throw operand check every initializer and the index"
   (let/* [
     (program (lambda [(extra text/T) (index text/T)] (editor (text/format

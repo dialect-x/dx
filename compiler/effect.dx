@@ -1641,6 +1641,9 @@
         ((:or (Local _) (Native _ _) (Function _ _) (Lambda _ _) (Unit) (Bool _)
           (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Text _)
           (Absent) (Primitive "ref/null" (:array))) (direct-payloads rest))
+        ; Only one callback is delivered, but an earlier throw can arise from any operand.
+        ((:or (If test yes no) (Primitive "select" (:array yes no test)))
+          (direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest)))))
         ; A field read can deliver an earlier exception only while evaluating its receiver.
         ((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))
         ((:or (Present value) (Primitive "ref/nullable" (:array value))) (direct-payloads (list/prepend value rest)))
@@ -1899,9 +1902,24 @@
         (_ (variant _ Closure))))
     (_ (variant _ Closure))))
 
+; Keep both sides of a choice off the call stack and preserve the grouping of each union.
+(enum/private TargetChoice (Right body/Expr (Nullable TargetChoice)) (Merge Targets (Nullable TargetChoice)))
+
+(fn/private finish-targets [(bindings inference/T) (scope Scope) (pending (Nullable TargetChoice)) (items Targets)] Targets
+  (match pending
+    (null items)
+    ((non-null (Right no rest))
+      (collect-targets bindings scope no (ref/nullable (variant TargetChoice Merge items rest))))
+    ((non-null (Merge left rest))
+      (finish-targets bindings scope rest (union left items)))))
+
 ; Specialize named targets once in their defining scope before forwarding the set.
 (fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
-  (match (get expr op)
+  (collect-targets bindings scope expr (ref/null TargetChoice)))
+
+(fn/private collect-targets [(bindings inference/T) (scope Scope) (expr body/Expr)
+  (pending (Nullable TargetChoice))] Targets
+  (let items (match (get expr op)
     ; Explicit returns are checked separately and a throw supplies no normal result.
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _)) (list/empty))
     ((:or (Function item types) (Native item types))
@@ -1912,10 +1930,10 @@
           delayed)
         (_ (single (if (get (get scope factory) capture) (variant _ Captured expr bindings scope) (eager-lambda bindings scope expr))))))
     ((Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))
-      (targets bindings scope value))
+      (return (collect-targets bindings scope value pending)))
     ((Primitive "ref/null" (:array)) :when (optional-callback (get expr type)) (list/empty))
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
-      :when (optional-callback (get expr type)) (targets bindings scope value))
+      :when (optional-callback (get expr type)) (return (collect-targets bindings scope value pending)))
     ((:or (Absent) (Variant _ {name "None"} (:array)))
       :when (optional-callback (get expr type)) (list/empty))
     ((Local token)
@@ -1930,7 +1948,7 @@
         (_ (single (variant _ Unknown)))))
     ; Eager evaluation visits all three operands but only the first two supply targets.
     ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-      (union (targets bindings scope yes) (targets bindings scope no)))
+      (return (collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
     ((Match _ arms) :when (> (array/length arms) 0)
       (let selected (match (get (reachable-match bindings scope expr) op)
@@ -1944,10 +1962,11 @@
         (catch-callbacks bindings scope value handlers)
         (array/fold handlers (targets bindings scope value) (lambda [items handler]
           (union items (targets bindings scope (get handler body)))))))
-    ((Let entries value) (do (learn bindings scope entries) (targets bindings scope value)))
+    ((Let entries value) (do (learn bindings scope entries) (return (collect-targets bindings scope value pending))))
     ((Do steps) :when (> (array/length steps) 0)
-      (targets bindings scope (array/get steps (- (array/length steps) 1))))
-    (_ (single (variant _ Unknown)))))
+      (return (collect-targets bindings scope (array/get steps (- (array/length steps) 1)) pending)))
+    (_ (single (variant _ Unknown))))
+    (finish-targets bindings scope pending items)))
 
 ; An absent binding already denotes an unknown target.
 (fn/private add-callback [(out Callbacks) (slot i32/T) (known (option/T Known))] Callbacks

@@ -577,6 +577,11 @@ Run `node verify/effect.mjs --model projectedThrows --mutate` to exercise a thro
 Run `node verify/effect.mjs --model caughtCallbacks --model caughtRecords --model caughtCases --model caughtOptionFields --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.
 Use a separate ignored operand for the earlier throw so an unknown result from a computed callback cannot mask a broken guard.
 
+For `if` or `select` inside a throw operand, merge the two possible values and check all three expressions for earlier throws.
+Exercise both losing operands of the eager choice with `node verify/effect.mjs --model choiceThrows --model leftThrows --model rightThrows --mutate`.
+After widening the supported payload expressions, test deeply nested choices through both the delivery check and callback resolution.
+Run `./dx test --filter 'deep callback choices' compiler/pipeline.test.dx` and keep the target unions in their original order.
+
 For a protected `if`, check every predicate and completing branch before trusting a visible throw.
 Combine possible arguments at each position for each local tag before binding the handler pattern.
 Discard all collected deliveries if another operand or branch could throw an unknown payload.

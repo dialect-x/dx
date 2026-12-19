@@ -32,7 +32,10 @@ Exercise nullable defaults, reads, writes and copies across local and imported t
 
 ## Bootstrap details
 
-Eleven [dX delivery models](verify/delivery.dx) generate callback programs, predicted effect paths and runtime witnesses for the effect verifier.
+The [effect checker](compiler/effect.dx) follows callbacks selected inside exception arguments.
+The [execution models](verify/README.md#host-access-through-callbacks) check for throws while evaluating the condition or an unselected operand.
+
+The [dX delivery models](verify/delivery.dx) generate callback programs, predicted effect paths and runtime witnesses for the effect verifier.
 They cover conditional and guarded branches, earlier throws and callbacks carried by records and arrays.
 Their [tests](verify/delivery.test.dx) check program uniqueness, complete input coverage and a witness for each rejected call.
 
@@ -5948,6 +5951,8 @@ The checker tracks callback dependencies by parameter name.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
 This also works through enum payloads and immutable record fields constructed from those values.
 A throw can read a callback through nested fields if evaluating the receiver cannot deliver another payload.
+An `if` or `select` inside an operand can supply either callback.
+The checker inspects the condition and both operands for earlier throws, including the discarded value of an eager `select`.
 An immutable array read retains the selected slot for a known index and combines the possible callbacks in a known array otherwise.
 The checker includes both the index and any array initializers when checking for earlier throws.
 When `if` or `match` selects a throw, the checker combines possible values at each payload position separately for each local tag.

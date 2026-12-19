@@ -35,6 +35,12 @@
               ((Some (:array "root")) (and (get item expected) (get item unresolved)))
               (_ false)))))))))
 
+(test "a conditional throw operand can be interrupted by its test or either value"
+  (and
+    (matrix (delivery/choice-throws) 2 16 48 64)
+    (matrix (delivery/left-throws) 2 0 0 64)
+    (matrix (delivery/right-throws) 2 0 0 64)))
+
 (test "conditional deliveries exercise both payload slots and ordinary completion"
   (matrix (delivery/conditional-throws) 2 24 72 0))
 

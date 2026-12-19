@@ -56,6 +56,44 @@
       ((Record) (text/format "(new Job " ref ")"))
       ((CaseValue) (text/format "(variant Task Run " ref ")")))))
 
+(enum/private Interruption (Clear) (Condition) (Left) (Right))
+
+(fn/private choice [(eager bool/T) (test text/T) (yes text/T) (no text/T)] text/T
+  (if eager
+    (text/format "(select " yes " " no " " test ")")
+    (text/format "(if " test " " yes " " no ")")))
+
+; In a select the losing operand can throw before the chosen callback is delivered.
+(fn/private selected [(mode Interruption) (n i32/T)] Case
+  (let/* [
+    (eager (bit n 5))
+    (record (bit n 4))
+    (saved (bit n 3))
+    (capture (bit n 2))
+    (first (bit n 1))
+    (last (bit n 0))
+    (shape (if record (variant Payload Record) (variant _ Callback)))
+    (callback (choice eager "flag" (payload shape first) (payload shape last)))
+    (test (match mode ((Condition) "(check flag)") (_ "flag")))
+    (yes (match mode ((Left) (if eager "(stop (! flag))" "(stop flag)")) (_ "1")))
+    (no (match mode ((Right) (if eager "(stop flag)" "(stop (! flag))")) (_ "0")))
+    (other (choice eager test yes no))
+    (raise-read (text/format "(throw retry " (payload shape true) " 0)"))
+    (catch-arm (arm capture saved "retry" (if record "{work act} _" "act _")))
+    (caught (text/format "(try (throw retry " callback " " other ") " catch-arm ")"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Job [(work (FnRef i32/T))])\n"
+      "(tag retry [" (payload-type shape) " i32/T])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private check [(flag bool/T)] bool/T (if flag " raise-read " false))\n"
+      "(fn/private stop [(now bool/T)] i32/T (if now " raise-read " 0))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] " (invoke saved caught) ")"))
+    (interrupted (match mode ((Clear) false) (_ true)))
+    (active (match mode ((Clear) first) ((Condition) true) ((Left) (! eager)) ((Right) eager)))
+    (calls (array/literal _ (or last (and interrupted (! active))) (or first active)))]
+    (forecast source interrupted (if active 1 0) calls)))
+
 ; The unselected slot deliberately disagrees with the selected one.
 (fn/private send [(shape Payload) (second bool/T) (read bool/T)] text/T
   (let left (if second (! read) read)
@@ -289,6 +327,16 @@
   (match (json/write cases)
     ((Ok line) line)
     (_ (trap))))
+
+; Compares direct choices with throws from their tests.
+(fn choice-throws [] (array/T Case)
+  (array/init 128 (lambda [i] (selected (if (< i 64) (variant _ Clear) (variant _ Condition)) i))))
+
+; Checks the first operand in selected and discarded positions.
+(fn left-throws [] (array/T Case) (array/init 64 (lambda [i] (selected (variant _ Left) i))))
+
+; Checks the second operand in selected and discarded positions.
+(fn right-throws [] (array/T Case) (array/init 64 (lambda [i] (selected (variant _ Right) i))))
 
 ; Generates direct and wrapped callbacks sent from if expressions.
 (fn conditional-throws [] (array/T Case) (array/init 96 conditional))
