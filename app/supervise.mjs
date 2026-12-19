@@ -71,15 +71,20 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
   const results = new Array(batch.length)
 
   let armed
+  function disarm() {
+    const token = armed
+    armed = undefined
+    if (token && Object.hasOwn(token, 'timer')) clock.clear(token.timer)
+  }
+
   function dispatch(ids) {
-    for (let index = 0; index < api.count(ids); index++) {
+    const count = api.count(ids)
+    for (let index = 0; index < count; index++) {
       workers.get(api.worker(ids, index))?.abort()
     }
     const left = api.remaining(session, elapsed())
-    if (left < 0n) {
-      if (armed) clock.clear(armed.timer)
-      armed = undefined
-    } else if (!armed) {
+    if (left < 0n) disarm()
+    else if (!armed) {
       // Round up to milliseconds and let dX recheck an early wakeup.
       const token = {}
       armed = token
@@ -88,15 +93,16 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
         armed = undefined
         dispatch(api.wake(session, elapsed()))
       })
+      // A stop during scheduling disarms the token before its timer exists.
+      if (armed !== token) clock.clear(token.timer)
     }
   }
 
   function claim() {
-    // A synchronous launch can consume the budget before the timer callback runs.
-    dispatch(api.wake(session, elapsed()))
-    const job = api.claim(session)
-    const index = api.index(job)
-    return index < 0 ? null : {job, index}
+    const [index, job, stops] = api.claim(session, elapsed())
+    if (job) return {job, index}
+    dispatch(stops)
+    return null
   }
 
   async function resume(error, decision, since, workerSignal) {
@@ -127,11 +133,10 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
     }
   }
 
-  function charge(workerSignal) {
-    const now = elapsed()
-    dispatch(api.wake(session, now))
-    workerSignal.throwIfAborted()
-    return api.charge(session, now)
+  function charge() {
+    const [delay, stops] = api.charge(session, elapsed())
+    if (delay < 0n) dispatch(stops)
+    return delay
   }
 
   async function run(first) {
@@ -144,18 +149,19 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
       try {
         const launch = batch[index]
         let decision = policy
-        for (;;) {
-          if (rate) {
-            const turn = join()
+        // The claim already authorized the first unpaced launch.
+        for (let firstAttempt = true; ; firstAttempt = false) {
+          if (rate || !firstAttempt) {
+            const turn = rate && join()
             try {
-              if (turn.previous) await turn.previous
-              let delay = charge(controller.signal)
+              if (turn?.previous) await turn.previous
+              let delay = charge()
               while (delay !== 0n) {
                 await wait(clock, delay, controller.signal)
-                delay = charge(controller.signal)
+                delay = charge()
               }
             } finally {
-              turn.leave()
+              turn?.leave()
             }
           }
           controller.signal.throwIfAborted()
@@ -171,7 +177,6 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
             decision = api.reconsider(session, decision, allowed, since)
             if (api.delay(decision) < 0n) throw error
             decision = await resume(error, decision, since, controller.signal)
-            dispatch(api.wake(session, elapsed()))
           }
         }
       } catch (error) {
@@ -190,13 +195,14 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
     // Setup can abort the signal before the first job is claimed.
     if (signal?.aborted) cancel()
     else if (signal) listener = addAbortListener(signal, cancel)
+    // The first timer must be armed before dX checks whether a launch still fits.
+    dispatch(api.wake(session, elapsed()))
     const running = []
     for (let next = claim(); next; next = claim()) running.push(run(next))
     await Promise.all(running)
   } finally {
     listener?.[Symbol.dispose]()
-    if (armed) clock.clear(armed.timer)
-    armed = undefined
+    disarm()
   }
   const status = api.status(session)
   if (status === -3) throw signal.reason

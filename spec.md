@@ -345,10 +345,13 @@ Declared [immutable numeric arrays](.claude/skills/dx/references/types.md#declar
 The [test runner](tools/test.mjs) uses the same Wasmtime heap to build the checkout documentation reader and compile its examples.
 [Launcher tests](tests/local-compiler.mjs) compare the effective settings at ordinary and constrained worker budgets.
 
+The [dX supervisor](app/supervise.dx) checks the deadline when claiming a job and before each paced launch or retry.
+The [host adapter](app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
+
 ## Next small milestone
 
-Make the dX supervisor check the deadline before committing each claim, paced launch and retry.
-Cover timer setup, a token that arrives exactly at the deadline and cleanup of running workers.
+Send inspections of local library and standard library files directly to the dX compiler.
+Keep namespace identity, source diagnostics and directory grants consistent with the layout helper.
 
 ## Bootstrap details
 
@@ -5381,7 +5384,9 @@ Each admission binds an input position to a new handle so delayed completions ca
 [Host checks](tests/supervise.mjs) measure peak concurrency and verify caller cancellation, ordered results and cleanup with work still queued.
 
 [Supervised host jobs](app/README.md#supervise-asynchronous-jobs) use a single host timer and opaque WasmGC handles.
-The dX supervisor checks elapsed time before accepting completions so a delayed timer cannot turn a timeout into success.
+The dX supervisor checks elapsed time before admission, paced attempts, retries and completion so a delayed timer cannot turn a timeout into success.
+The native `claim` result returns the input index, opaque job and stop requests from one clock reading.
+The native `charge` result pairs the wait duration with any stop requests due at that instant.
 [Host checks](tests/supervise.mjs) exercise early and stale wakeups, synchronous launch failures and asynchronous cleanup with a real timer.
 
 [Task group deadlines](.claude/skills/dx/references/standard-library.md#task-group-deadlines) use a shared duration budget and caller-supplied elapsed time.

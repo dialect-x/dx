@@ -210,7 +210,7 @@ async function verify() {
     ['discovery', 'node', 'tests/self-host-suite.mjs', compiler, join(work, 'suites')],
     ['dusk', './dx', 'test', '--workspace', '.', 'app/dusk/harbor.dx'],
     ['chart', './dx', 'test', '--workspace', '.', 'app/chart/sample.dx', 'app/chart/plot.dx', 'app/chart/view.dx'],
-    ['documentation', './dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'std/comment.dx'],
+    ['documentation', './dx', 'test', 'README.md', ...docs, 'app/in-range.dx', 'app/supervise.dx', 'std/comment.dx'],
     ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],

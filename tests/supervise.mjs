@@ -100,13 +100,41 @@ for (const ns of [1000000n, 1000001n]) {
   assert.ok(clock.timers[0].cleared)
 }
 
-// A long synchronous launch must not start more work after the deadline.
+// A stop while arming the batch timer must clear the returned timer without starting a job.
+for (const timeout of [false, true]) {
+  const clock = manual()
+  const controller = new AbortController()
+  const schedule = clock.schedule.bind(clock)
+  const cleared = []
+  clock.clear = timer => cleared.push(timer)
+  clock.schedule = (delay, wake) => {
+    const timer = schedule(delay, wake)
+    if (timeout) clock.time = 1000000n
+    else controller.abort()
+    return timer
+  }
+  let started = false
+  const run = supervise(api, [() => { started = true }], 1, {clock, signal: controller.signal})
+  await assert.rejects(run, {name: timeout ? 'TimeoutError' : 'AbortError'})
+  assert.equal(started, false)
+  assert.equal(clock.timers.length, 1)
+  assert.equal(cleared.length, 1)
+  assert.equal(cleared[0], clock.timers[0])
+}
+
+// A deadline crossed in the first job stops it on the next claim.
 {
   const clock = manual()
   let started = false
-  const run = supervise(api, [() => { clock.time = 2000000n }, () => { started = true }], 1, {clock})
+  let stops = 0
+  const slow = signal => {
+    signal.addEventListener('abort', () => stops++)
+    clock.time = 2000000n
+  }
+  const run = supervise(api, [slow, () => { started = true }], 1, {clock})
   await assert.rejects(run, {name: 'TimeoutError'})
   assert.equal(started, false)
+  assert.equal(stops, 1)
 }
 
 // A synchronous launch error stops a sibling and prevents later jobs from starting.
@@ -141,21 +169,25 @@ for (const ns of [1000000n, 1000001n]) {
 // Replaying a completion cannot release a slot now occupied by another job.
 {
   const session = api.create(3, 1, 10)
-  const first = api.claim(session)
-  assert.equal(api.index(first), 0)
-  assert.equal(api.index(api.claim(session)), -1)
+  function claim(expected, elapsed) {
+    const [index, job, stops] = api.claim(session, elapsed)
+    assert.equal(index, expected)
+    assert.equal(job === null, expected === -1)
+    assert.equal(api.count(stops), 0)
+    return job
+  }
+  const first = claim(0, 0n)
+  claim(-1, 0n)
   api.finish(session, first, false, 0n)
-  const second = api.claim(session)
-  assert.equal(api.index(second), 1)
+  const second = claim(1, 0n)
   assert.notEqual(api.handle(first), api.handle(second))
   assert.equal(api.count(api.finish(session, first, true, 1n)), 0)
-  assert.equal(api.index(api.claim(session)), -1)
+  claim(-1, 1n)
   api.finish(session, second, false, 2n)
-  const last = api.claim(session)
-  assert.equal(api.index(last), 2)
+  const last = claim(2, 2n)
   api.finish(session, last, false, 3n)
   assert.equal(api.status(session), 0)
-  assert.equal(api.index(api.claim(session)), -1)
+  claim(-1, 3n)
 }
 
 // Resolve the newest live job first and keep measuring the number actually running.
@@ -283,6 +315,36 @@ for (const elapsed of [0n, 1000000n]) {
 }
 
 const retry = {attempts: 4, initialMs: 2, capMs: 3, retryable: error => error.message === 'busy'}
+
+// Move the deadline to every clock read between startup and an immediate retry.
+for (const rate of [undefined, {burst: 2, refill: 1, periodMs: 1}]) {
+  async function trial(cutoff) {
+    const clock = manual()
+    const starts = []
+    let reads = 0
+    let lastLaunch
+    clock.now = () => {
+      if (++reads === cutoff) clock.time = 1000000n
+      return clock.time
+    }
+    const job = () => {
+      lastLaunch = reads
+      starts.push(clock.time)
+      if (starts.length === 1) throw new Error('busy')
+    }
+    const run = supervise(api, [job], 1, {clock, rate, retry: {...retry, initialMs: 0}})
+    if (cutoff) await assert.rejects(run, {name: 'TimeoutError'})
+    else {
+      await run
+      assert.equal(starts.length, 2)
+    }
+    assert.ok(starts.every(time => time === 0n))
+    return lastLaunch
+  }
+  // The first read defines elapsed time zero.
+  const last = await trial(0)
+  for (let cutoff = 2; cutoff <= last; cutoff++) await trial(cutoff)
+}
 
 // Early wakeups count from the original failure and cannot advance the attempt counter.
 {

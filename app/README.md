@@ -54,6 +54,8 @@ All three share a 30 millisecond budget.
 Expect `Timed out and waited for cleanup`.
 The host keeps one deadline timer for the batch and passes monotonic elapsed nanoseconds to Wasm.
 The [task group](../.claude/skills/dx/references/standard-library.md#task-group-deadlines) checks the deadline on wakeup, before each launch and before accepting a completion.
+The adapter arms its timer before asking dX for the first input.
+If timer setup consumes the budget, no job starts.
 An early wakeup schedules another timer for the remaining duration rounded up to milliseconds.
 A completion at the deadline counts as a timeout even if the timer callback is late.
 
@@ -85,7 +87,11 @@ A worker that ignores cancellation can delay cleanup indefinitely.
 Synchronous code can block the event loop until it returns.
 
 Worker handles remain opaque WasmGC references throughout the exchange.
-The host maps them to abort controllers and delivers each stop request once.
+The native `claim` result contains the zero-based index, opaque job and stop requests from one deadline check.
+When no input is admitted, the index is `-1` and the job is `null`.
+The adapter passes a fresh clock reading to `charge` before each paced attempt or retry.
+The result carries the delay and any stops due at that instant.
+The host maps worker handles to abort controllers and delivers each stop request once.
 The module imports no host functions.
 Run `tests/commands.sh supervise` to exercise the real timer and deterministic callback schedules.
 

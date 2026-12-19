@@ -5,6 +5,7 @@
 (import std/array)
 (import std/duration)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/retry)
 (import std/task-group :as group)
@@ -34,47 +35,50 @@
         ((None) false)))
     (_ false)))
 
-; Charges exactly one launch or returns a positive delay in nanoseconds.
-; Minus one means only a stop event can wake this worker before the deadline.
-(fn charge [(session Session) (elapsed i64/T)] i64/T
-  (let/* [
-    (zero (i64/from-i32 0))
-    (blocked (i64/from-i32 -1))
-    (left (remaining session elapsed))]
-    (if (i64/<= left zero) blocked
-      (match (get session bucket)
-        ((None) zero)
-        ((Some state)
-          (match (bucket/take state (duration/of-nanoseconds elapsed))
-            ((Granted next) (do (set session bucket (variant _ Some next)) zero))
-            ((Wait delay next)
-              (let ticks (duration/nanoseconds delay)
-                (do
-                  (set session bucket (variant _ Some next))
-                  (if (i64/< ticks left) ticks blocked))))
-            (_ (trap))))))))
+(fn/private reserve [(session Session) (elapsed i64/T) (left i64/T)] i64/T
+  (match (get session bucket)
+    ((None) (i64/from-i32 0))
+    ((Some state)
+      (match (bucket/take state (duration/of-nanoseconds elapsed))
+        ((Granted next) (do (set session bucket (variant _ Some next)) (i64/from-i32 0)))
+        ((Wait delay next)
+          (let ticks (duration/nanoseconds delay)
+            (do
+              (set session bucket (variant _ Some next))
+              (if (i64/< ticks left) ticks (i64/from-i32 -1)))))
+        (_ (trap))))))
 
-; Claims the next input only when a worker is available and admission remains open.
-; Closes the group when the final input is claimed so the last completion can finish it.
-(fn claim [(session Session)] (option/T Job)
-  (match (group/admit (get session state))
-    ((Admitted id next)
-      (let/* [
-        (index (get session cursor))
-        (cursor (+ index 1))]
-        (do
-          (set session cursor cursor)
-          (set session state (if (= cursor (get session total)) (group/close next) next))
-          (variant _ Some (new Job index id)))))
-    (_ (variant _ None))))
+(fn/private charge [(session Session) (elapsed i64/T)] (pair/T i64/T (array/T group/Handle))
+  (let left (remaining session elapsed)
+    (if (i64/<= left (i64/from-i32 0))
+      (new pair/T (i64/from-i32 -1) (wake session elapsed))
+      (new pair/T (reserve session elapsed left) (array/literal group/Handle)))))
 
-; Returns the zero-based input position or minus one when no job is available.
-(fn index [(job (option/T Job))] i32/T
-  (match job ((Some item) (get item index)) ((None) -1)))
+; Returns the delay before a launch and any stops due at this clock reading.
+; Zero permits one launch and minus one means only a stop request can wake the worker.
+(export/values "charge" charge)
+
+; Checks the deadline before reserving a slot and closes admission on the final input.
+(fn/private claim [(session Session) (elapsed i64/T)]
+  (pair/T i32/T (pair/T (Nullable Job) (array/T group/Handle)))
+  (let due (wake session elapsed)
+    (match (group/admit (get session state))
+      ((Admitted id next)
+        (let/* [
+          (index (get session cursor))
+          (cursor (+ index 1))]
+          (do
+            (set session cursor cursor)
+            (set session state (if (= cursor (get session total)) (group/close next) next))
+            (new pair/T index (new pair/T (as (Nullable Job) (new Job index id)) due)))))
+      (_ (new pair/T -1 (new pair/T (ref/null Job) due))))))
+
+; Returns the input index, opaque job and stop requests as one admission decision.
+; A missing job has index -1 and may carry stop requests for earlier workers.
+(export/values "claim" claim)
 
 ; Returns the stop request key for a successful claim.
-(fn handle [(job (option/T Job))] group/Handle
-  (match job ((Some item) (get item id)) ((None) (trap))))
+(fn handle [(job Job)] group/Handle (get job id))
 
 (fn/private commit [(session Session) (change (group/Update i32/T))] (array/T group/Handle)
   (match change
@@ -100,10 +104,10 @@
       due)))
 
 ; Acknowledges a worker and gives the deadline priority when both events are due.
-(fn finish [(session Session) (job (option/T Job)) (failed bool/T) (elapsed i64/T)] (array/T group/Handle)
+(fn finish [(session Session) (job Job) (failed bool/T) (elapsed i64/T)] (array/T group/Handle)
   (let/* [
     (due (wake session elapsed))
-    (result (if failed (variant (result/T unit/T i32/T) Err (+ (index job) 1)) (variant _ Ok ())))
+    (result (if failed (variant (result/T unit/T i32/T) Err (+ (get job index) 1)) (variant _ Ok ())))
     (stops (commit session (group/complete (get session state) (handle job) result)))]
     (if (= (array/length due) 0) stops due)))
 
@@ -153,3 +157,36 @@
     ((Wait left _) (duration/nanoseconds left))
     ((Ready _) (i64/from-i32 0))
     ((Stop _) (i64/from-i32 -1))))
+
+(test "a claim at the deadline stops the active job once and leaves the next input unclaimed"
+  (let/* [
+    (session (create 2 2 1))
+    (end (i64/from-i32 1000000))
+    ([index [job initial]] (claim session (i64/from-i32 999999)))
+    (first (ref/require-non-null job))
+    ([late [missing stops]] (claim session end))]
+    (and
+      (= index 0) (= (count initial) 0)
+      (= late -1) (ref/is-null missing)
+      (= (get session cursor) 1)
+      (= (count stops) 1) (ref/same (worker stops 0) (handle first))
+      (= (count (wake session end)) 0) (= (status session) -1)
+      (= (count (finish session first false end)) 0)
+      (= (status session) -2))))
+
+(test "a token due at the batch deadline cannot authorize another attempt"
+  (let/* [
+    (session (create 1 1 1))
+    (paced (pace session 1 1 1))
+    (start (i64/from-i32 0))
+    (end (i64/from-i32 1000000))
+    ([_ [job _]] (claim session start))
+    ([first _] (charge session start))
+    ([wait early] (charge session start))
+    ([late stops] (charge session end))]
+    (and
+      paced (i64/= first start)
+      (i64/= wait (i64/from-i32 -1)) (= (count early) 0)
+      (i64/= late wait) (= (count stops) 1)
+      (= (count (finish session (ref/require-non-null job) false end)) 0)
+      (= (status session) -2))))
