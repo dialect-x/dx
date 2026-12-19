@@ -718,23 +718,45 @@
 (test "dependency diagnostics follow the cycle before reporting the edited importer"
   (let/* [
     (history (pipeline/history))
-    (check (lambda [(session pipeline/History) (body text/T)]
-      (let input (graph (text/format "(fn/private helper [] i32/T " body ")") :read "missing")
-        (result/and-then (pipeline/prepare-edit session input "check" "") pipeline/check))))
+    (first (editor history "1"))
+    (_ (pipeline/check first))
+    (prior (saved first))
     (agrees (lambda [(body text/T) (path text/T)]
-      (match (check history body)
-        ((Err message)
-          (and (text/starts-with message path)
-            (match (check (pipeline/history) body)
-              ((Err expected) (text/= message expected))
-              (_ false))))
-        (_ false))))]
+      (let/* [
+        (input (graph (text/format "(fn/private helper [] i32/T " body ")") :read "missing" :doc "; 💡.\r\n"))
+        (broken (match (pipeline/prepare-edit history input "check" "") ((Ok prepared) prepared) (_ (trap))))
+        (fresh (match (pipeline/prepare input "check" "") ((Ok prepared) prepared) (_ (trap))))
+        (expected (pipeline/query fresh 1 36 false))]
+        (match (pipeline/check broken)
+          ((Err message) (and (text/starts-with message path)
+            (match (pipeline/check fresh) ((Err issue) (text/= issue message)) (_ false))
+            (equal/same expected (variant _ Err message))
+            (equal/same expected (pipeline/query broken 1 36 false))
+            (equal/same expected (pipeline/query-selector broken "(atom bridge/read)" true))
+            (! (complete broken))))
+          (_ false)))))]
     (and
-      (result/is-ok (pipeline/check (editor history "1")))
       (agrees "false" "worker.dx:")
-      (agrees "(stable/id 2)" "bridge.dx:")
+      (agrees "(stable/id 2)" "bridge.dx:2:")
       (agrees "absent" "worker.dx:")
-      (result/is-ok (pipeline/check (editor history "3"))))))
+      (ref/same prior (saved first))
+      (let repaired (editor history "(stable/id 3)")
+        (and (result/is-ok (pipeline/check repaired))
+          (match (pipeline/query repaired 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false))
+          (ref/same (array/get (get prior functions) 4) (array/get (get (saved repaired) functions) 4)))))))
+
+(test "a targeted retry for another source still visits its independent bodies"
+  (let/* [
+    (history (pipeline/history))
+    (_ (pipeline/check (editor history "1")))
+    (broken (editor history "missing"))
+    (input (get broken graph))
+    (file (get (array/get (get input units) 3) source))
+    (requests (position/cursors file (array/literal i32/T 21) true))
+    (answer (position/checked input (get broken index) requests (get broken positions)))]
+    (and (! (result/is-ok answer))
+      (text/= (get (array/get requests 0) answer) "stable.dx:1:14")
+      (! (complete broken)))))
 
 (test "query-first revisions share only independent functions and always record the current entry"
   (let/* [

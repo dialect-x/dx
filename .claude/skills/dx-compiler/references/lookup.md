@@ -130,6 +130,9 @@ Only an independently prepared snapshot can replace the baseline, so retained fu
 Keep the baseline’s [standard helper cache](../../../../compiler/program.dx) read-only during edits because each newly checked body retains its revision’s symbol index.
 Compare `node bench/check-session.mjs --position` and `--large` for the same error in the entry and in an import.
 The diagnostic walk can visit modules in a different order, so locate each module’s original functions before checking declaration identity.
+After a recording fails, retry the requested positions with fresh symbols and dependency state.
+Reuse independent bodies only when every cursor points into the entry source because the planner invalidates all its namespaces together.
+Request a definition inside a retained dependency to check that a cursor outside the entry still visits that body.
 To check retention, rotate calls through previously unused standard helpers and monitor resident memory across repeated passes.
 The adapter shares that baseline through `adapter/copy-files` and calls `pipeline/prepare-edit` for editor requests.
 Expand packed traits before planning reuse and collect the final index against the selected units once.

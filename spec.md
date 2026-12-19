@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse independent bodies when an editor request retries after a failed recording.
-Preserve diagnostics and visit any dependency containing a requested position.
+Predict the diagnostics for recursive callback programs in dX.
+Check recursive calls and method forwarding without executing programs that can loop.
 
 ## Bootstrap details
+
+After a failed recording, the [editor](compiler/position.dx) retries entry positions with fresh symbols and independent bodies from the last successful check.
+A [cursor in another source](compiler/revision.test.dx) still visits the requested body.
 
 Three [dX callback models](verify/contract.dx) check argument contracts, aliases and higher-order calls in 160 generated programs.
 The [tests](verify/contract.test.dx) include rejected callbacks that never call a host function.

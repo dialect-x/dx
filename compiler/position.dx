@@ -682,6 +682,12 @@
       (get pass functions))
     (_ (array/literal _))))
 
+; Each retry reads the last successful baseline through a fresh dependency cache.
+(fn/private dependencies [(previous (option/T Checked))] (option/T program/Dependencies)
+  (variant _ Some (program/dependency-cache
+    (match previous ((Some prior) (get prior dependencies)) (_ (variant _ None))) :editor true
+    :baseline-index (option/map previous (lambda [prior] (get prior index))))))
+
 ; Runs an editor check once and publishes its source reports only after success.
 (fn (record E) [(state Cache)
   (run (-> source/Program symbol/T (array/T body/Function) (option/T program/Dependencies) (result/T Checked E)))]
@@ -693,10 +699,7 @@
       (file (get (array/get (get input units) 0) source))
       (previous (get state previous))
       (functions (match previous ((Some prior) (get prior functions)) (_ (array/literal body/Function))))
-      (dependencies (program/dependency-cache
-        (match previous ((Some prior) (get prior dependencies)) (_ (variant _ None))) :editor true
-        :baseline-index (option/map previous (lambda [prior] (get prior index)))))
-      (pass (try/result (apply run input (symbol/recording (get state index) file) functions (variant _ Some dependencies))))]
+      (pass (try/result (apply run input (symbol/recording (get state index) file) functions (dependencies previous))))]
       (do
         (symbol/finish-recording (get pass index))
         (set state saved (variant _ Some pass))
@@ -780,15 +783,24 @@
     (variant _ Some (pair/make (get pass functions) (get pass tests)))))
 
 ; Reuses completed bodies only in their original snapshot.
-; A failed recording falls back to the requested positions for precise diagnostics.
+; After a failed recording, retry the requested positions with a fresh symbol pass.
 (fn checked [(input source/Program) (index symbol/T) (requests (array/T symbol/Cursor)) (cache (option/T Cache))]
   (result/T Checked signature/Error)
-  (match cache
-    ((Some state) :when (and (ref/same input (get state input)) (ref/same index (get state index)))
-      (match (record state check-bodies)
-        ((Ok pass) (do (symbol/replay (get pass index) requests) (variant _ Ok pass)))
-        (_ (check-bodies input (symbol/for-pass index requests) (array/literal _) (variant _ None)))))
-    (_ (check-bodies input (symbol/for-pass index requests) (array/literal _) (variant _ None)))))
+  (let/* [
+    (previous (match cache
+      ((Some state) :when (current input index state)
+        (match (record state check-bodies)
+          ((Ok pass) (do (symbol/replay (get pass index) requests) (return (variant _ Ok pass))))
+          (_ (get state previous))))
+      (_ (variant _ None))))
+    (targeted (symbol/for-pass index requests))]
+    (match previous
+      ; The planner invalidates every unit sharing the entry source.
+      ; A cursor elsewhere could need reports from an independent body.
+      ((Some prior) :when (let file (get (array/get (get input units) 0) source)
+        (array/all requests (lambda [cursor] (ref/same file (get cursor source)))))
+        (check-bodies input targeted (get prior functions) (dependencies previous)))
+      (_ (check-bodies input targeted (array/literal _) (variant _ None))))))
 
 (fn/private lookup [(input source/Program) (index symbol/T) (file source/Source)
   (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
