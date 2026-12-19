@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track a callback read from a record field and passed to a matching exception handler.
-Check for earlier throws from the receiver and verify that mutable fields stay conservative.
+Follow callbacks read from immutable arrays into exception handlers.
+Check the receiver, index and every element initializer and keep mutable reads conservative.
 
 ## Bootstrap details
+
+A thrown callback can come from a nested record field.
+The [effect model](verify/README.md#host-access-through-callbacks) checks that a receiver cannot hide a competing throw even when the handler ignores its field.
 
 [Evaluator previews](.claude/skills/dx/references/commands.md#evaluating-expressions) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
 Each visible item uses one of the 16 slots shared by the preview.
@@ -5910,6 +5913,7 @@ It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
 This also works through enum payloads and immutable record fields constructed from those values.
+A throw can read a callback through nested fields if evaluating the receiver cannot deliver another payload.
 When `if` or `match` selects a throw, the checker combines possible values at each payload position separately for each local tag.
 Distinct imported tags can share one runtime tag, so a handler can rely on an imported payload only when all possible imported throws use its declaration.
 An arm can pass a callback from its pattern to the handler.

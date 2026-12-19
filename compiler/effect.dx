@@ -1641,6 +1641,8 @@
         ((:or (Local _) (Native _ _) (Function _ _) (Lambda _ _) (Unit) (Bool _)
           (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Text _)
           (Absent) (Primitive "ref/null" (:array))) (direct-payloads rest))
+        ; A field read can deliver an earlier exception only while evaluating its receiver.
+        ((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))
         ((:or (Present value) (Primitive "ref/nullable" (:array value))) (direct-payloads (list/prepend value rest)))
         ; Even a discarded payload or mutable field can throw before construction finishes.
         ((Variant _ _ args) (direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work)))))

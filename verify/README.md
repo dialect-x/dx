@@ -340,6 +340,10 @@ Check two local tags with equal or different payloads in both handler orders.
 An ignored field or slot carries a forbidden callback even in the accepted programs.
 The mutation reuses one delivery for every branch of the same tag and must allow a reachable host call.
 
+Run `node verify/effect.mjs --model projectedThrows --mutate` for 64 programs and 128 executions.
+Check direct and nested field reads, mutation of a saved callback and an earlier throw from a receiver or an unused initializer.
+The mutation skips evaluation of the receiver when checking the visible throw and must allow a reachable host call.
+
 Run `node verify/effect.mjs --model tryAggregates --mutate` for 96 programs and 192 executions.
 Select a callback from a record, enum or immutable array supplied by a protected expression or its handler.
 Check saved and immediate results after a normal return, a throw and a rethrow.

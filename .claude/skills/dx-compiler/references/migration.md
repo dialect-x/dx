@@ -568,6 +568,8 @@ The final `catch/ref` binder holds the exception.
 Check every operand before using a known callback because evaluating another argument could throw the same tag first.
 Check every enum payload and record initializer for the same reason, including omitted or supplied option fields, mutable fields and fields the handler ignores.
 Bind the known value of the entire operand so handler patterns project immutable fields just like local patterns.
+For an operand that reads a field, check the entire receiver, including initializers for unselected fields.
+Run `node verify/effect.mjs --model projectedThrows --mutate` to exercise a throw from the receiver of an ignored slot.
 Run `node verify/effect.mjs --model caughtCallbacks --model caughtRecords --model caughtCases --model caughtOptionFields --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.
 Use a separate ignored operand for the earlier throw so an unknown result from a computed callback cannot mask a broken guard.
 

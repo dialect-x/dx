@@ -555,6 +555,41 @@
         ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"external\" \"route\" \"read\")))") true)
         (_ false)))))
 
+(test "a callback projected before a throw retains its input path through the handler"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Job [(work (FnRef i32/T))]) (struct State [(job Job) (id i32/T)]) "
+      "(tag pass [(FnRef i32/T) i32/T]) "
+      "(fn route [(x State)] i32/T (try (throw pass (get (get x job) work) (get x id)) "
+      "  (catch/ref pass [act _ e] (act)))) "
+      "(fn safe [] i32/T :effects [] (route (new State (new Job (ref/func local)) 0))) "
+      "(fn live [] i32/T :effects [read] (route (new State (new Job (ref/func read)) 0)))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "route"))
+        ((Ok "(effects\n  (callback \"x\" \"job\" \"work\" (path \"route\")))") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "safe"))
+        ((Ok "(effects)") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "live"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"live\" \"route\" \"read\")))") true)
+        (_ false)))))
+
+(test "a projected operand cannot hide a throw from its receiver"
+  (let/* [
+    (program (lambda [(receiver text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct State [(id i32/T)]) (tag pass [(FnRef i32/T) i32/T]) "
+      "(fn send [] State (throw pass (ref/func read) 0)) "
+      "(fn run [] i32/T :effects [] (try (throw pass (ref/func local) (get " receiver " id)) "
+      "  (catch pass [act _] (act))))"))))]
+    (and
+      (match (pipeline/check (program "(new State 1)")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "(send)"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false)))))
+
 (test "discarding a field in a handler cannot hide a throw in its initializer"
   (let/* [
     (program (lambda [(attempt text/T)] (editor (text/format
