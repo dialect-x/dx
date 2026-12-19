@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse checked functions outside the affected imports after a plain record's fields change.
-Recheck assignments, packed storage and callback permissions and keep a full check for explicit recursive groups.
+Exclude direct calls in an unreachable arm of an `if` from inferred host access.
+Keep the condition's evaluation order and preserve callback contracts, branch typing and eager `select` behavior.
 
 ## Bootstrap details
+
+The [revision planner](compiler/revision.dx) can retain independent functions after the fields of a plain record change.
+The [tests](compiler/revision.test.dx) reject an assignment when a field becomes immutable and compare a repaired packed layout with fresh emission.
 
 The [checker](compiler/demand.dx) and [command optimizer](compiler/fold.dx) skip a loop body when the completed condition must be false.
 The [command tests](tests/known-branch.mjs) preserve traps, returns and jumps to enclosing loops.
@@ -1931,11 +1934,14 @@ When the plain source loader retains the entry document and every resolved unit,
 This avoids rechecking a program after an edit outside its import graph.
 After an undo, a reparsed file can also match the baseline by its path, exact text, namespaces and resolved imports.
 The editor keeps only the current independent baseline even when an older revision returns.
-Edits to free functions and type aliases across several files can reuse checked functions outside the changed files and their reverse imports.
+Edits to free functions, type aliases and plain record fields across several files can reuse checked functions outside the changed files and their reverse imports.
+Field edits require an unchanged written record header without generic parameters or modifiers.
+If an affected namespace contains a `wasm/rec` group, a field edit requires independent preparation.
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.
 The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
-A changed declaration count, a changed header, a changed type alias or an edit to a function with an inferred result requires ordinary checking of the affected units.
+A changed declaration count, header, type alias or field list requires ordinary checking of the affected units.
+So does an edit to a function with an inferred result.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
 After a successful recording the editor can retain one summary of changed headers, eligible declaration identities and entry specialization.
 This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.

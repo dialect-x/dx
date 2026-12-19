@@ -86,11 +86,27 @@
 ; A missing edit list requires ordinary checking of the changed units and all importers.
 (struct Plan [(input source/Program) (edits (option/T (array/T Edit)))])
 
-(struct/private Changes [(pairs (vector/T Edit)) (mut ordinary bool/T)])
+(struct/private Changes [(pairs (vector/T Edit)) (mut ordinary bool/T) (mut records bool/T)])
 
 (fn/private type-alias [(form reader/Form)] bool/T
   (match (get form value)
     ((Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))} _ _)) true)
+    (_ false)))
+
+; Keep generic heads and record modifiers on the independent preparation path.
+(fn/private plain-fields [(form reader/Form)] (option/T reader/Form)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))}
+      {value (Symbol _)} (:as {value (Group 91 _)} fields)))
+      (variant _ Some fields))
+    (_ (variant _ None))))
+
+; Compare the header including the name and visibility before accepting changes inside the field list.
+(fn/private same-record [(a reader/Form) (old text/T) (b reader/Form) (next text/T)] bool/T
+  (match (plain-fields a)
+    ((Some left) (match (plain-fields b)
+      ((Some right) (same-span old (get a start) (get left start) next (get b start) (get right start)))
+      (_ false)))
     (_ false)))
 
 ; Compare written forms because generated packers can refer to sites outside their own declarations.
@@ -107,6 +123,8 @@
           (_ false)))
       (_ :when (and (type-alias a) (type-alias b))
         (do (set changes ordinary true) true))
+      (_ :when (same-record a old b next)
+        (do (set changes ordinary true) (set changes records true) true))
       (_ (let/* [
         (x (match (function-body a) ((Some body) body) (_ (return false))))
         (y (match (function-body b) ((Some body) body) (_ (return false))))]
@@ -178,18 +196,20 @@
             (do (digraph/connect graph name (get binding target)) ()))))))
       (set/of-iter (digraph/reverse-breadth-first-many graph roots)))))
 
-(fn/private global-change [(unit source/Unit) (changed (set/T text/T))] bool/T
+(fn/private global-change [(unit source/Unit) (changed (set/T text/T)) (records bool/T)] bool/T
   (let body (get unit body)
     (and (set/contains changed (get body owner))
       (or (text/starts-with (get body owner) "std/")
         (array/any (get body declarations) (lambda [form]
           (match (get form value)
             ((Group 40 (:array {value (Symbol "impl")} :rest)) true)
+            ((Group 40 (:array {value (Symbol "wasm/rec")} :rest)) records)
             (_ false))))))))
 
 ; Selects the previous units whose complete import closure remains unchanged.
 ; Free functions and type aliases can change, appear or disappear between unchanged declarations.
-; A changed header or inferred result disables isolated checking for the entire revision.
+; Fields can change in a plain record with an unchanged name and visibility outside explicit recursive groups.
+; A changed type, function header or inferred result disables isolated checking for the entire revision.
 ; Returns no plan when global implementations can expose an affected namespace outside that closure.
 (fn plan [(before source/Program) (after source/Program)] (option/T Plan)
   (let/* [
@@ -201,12 +221,12 @@
     (_ (if (iter/all (iter/range 0 size) (lambda [i] (same-unit (array/get left i) (array/get right i)))) ()
       (return (variant _ None))))
     (roots ((vector/create text/T)))
-    (changes (new Changes (vector/create) false))
+    (changes (new Changes (vector/create) false false))
     (_ (if (and (collect-edits left right 0 roots changes) (> (vector/length roots) 0)) ()
       (return (variant _ None))))
     (changed (affected right (array/of-vector roots)))
     (_ (if (or (! (set/contains changed (get after entry))) (= (set/size changed) size)
-      (array/any right (lambda [unit] (global-change unit changed))))
+      (array/any right (lambda [unit] (global-change unit changed (get changes records)))))
       (return (variant _ None)) ()))
     (units (array/init size (lambda [i]
       (let unit (array/get right i)

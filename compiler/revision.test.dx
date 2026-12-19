@@ -208,6 +208,86 @@
       (ordinary private plain)
       (ordinary private short))))
 
+(test "record field edits recheck a cycle while retaining independent functions"
+  (let/* [
+    (change (lambda [(form text/T)]
+      (graph (text/format form " (fn/private helper [] i32/T 1)"))))
+    (ordinary (lambda [(kind text/T)]
+      (let/* [
+        (before (change (text/format "(" kind " Item [(value i32/T)])")))
+        (after (change (text/format "(" kind " Item [(mut value bool/T) (n i32/T)])")))]
+        (match (revision/plan before after)
+          ((Some {edits (None)}) (rechecks-cycle before after))
+          (_ false)))))
+    (valid (lambda [(input source/Program)]
+      (match (pipeline/prepare input "check" "")
+        ((Ok ready) (result/is-ok (pipeline/check ready)))
+        (_ false))))
+    (rejects (lambda [(before text/T) (after text/T)]
+      (let/* [
+        (a (change before))
+        (b (change after))]
+        (and (valid a) (valid b) (match (revision/plan a b) ((None) true) (_ false))))))
+    (group (lambda [(form text/T)]
+      (text/format form " (struct Other []) (wasm/rec [Item Other])")))
+    (plain "(struct Item [(value i32/T)])")
+    (other "(struct Item [(value bool/T)])")]
+    (and
+      (ordinary "struct")
+      (ordinary "struct/private")
+      (ordinary "struct/opaque")
+      (rejects plain "(struct Flag [(value i32/T)])")
+      (rejects plain "(struct/private Item [(value i32/T)])")
+      (rejects plain "(struct Item [(value i32/T)] :wasm/open)")
+      (rejects "(struct (Item T) [(value T)])" "(struct (Item T) [(value bool/T)])")
+      (rejects (group plain) (group other)))))
+
+(test "a record edit rechecks assignments through an imported alias and emits the new layout"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(state pipeline/History) (field text/T) (gap text/T)]
+      (let input (match (source/load "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok (text/format
+            "(import bridge :as b) (import item :as i) (import stable) "
+            "(fn run [] i32/T (b/read (stable/id (new i/Item 1))))")))
+          ("bridge.dx" (variant _ Ok (text/format "(import item :as i) " gap
+            "(fn read [(x i/Alias)] i32/T (do (set x n 2) (get x n)))")))
+          ("item.dx" (variant _ Ok (text/format "(struct Item [" field "]) (type/alias Alias Item)")))
+          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+          (_ (variant _ Err path)))))
+        ((Ok graph) graph)
+        (_ (trap)))
+        (match (pipeline/prepare-edit state input "check" "") ((Ok ready) ready) (_ (trap))))))
+    (first (prepare history "(mut n i32/T)" ""))
+    (initial (pipeline/check first))
+    (original (build/prepared first true))
+    (invalid (prepare history "(n i32/T)" ""))
+    (control (prepare (pipeline/history) "(n i32/T)" ""))
+    (rejection (pipeline/verify invalid))
+    (repair (lambda [(state pipeline/History)] (prepare state "(mut n i32/T :packed 8)" "; moved 😀\r\n")))
+    (fixed (repair history))
+    (fresh (repair (pipeline/history)))
+    (report (lambda [(input pipeline/Prepared)] (pipeline/selector-details input "(atom b/read)")))
+    (current (report fixed))
+    (bytes (build/prepared fixed true))]
+    (and
+      (match rejection
+        ((Err issue) (match (pipeline/verify control) ((Err expected) (text/= issue expected)) (_ false)))
+        (_ false))
+      (equal/same (build/prepared invalid true) (build/prepared control true))
+      (result/is-ok current)
+      (equal/same current (report fresh))
+      (result/is-ok original)
+      (result/is-ok bytes)
+      (! (equal/same bytes original))
+      (equal/same bytes (build/prepared fresh true))
+      (match initial
+        ((Ok before) (match (pipeline/check fixed)
+          ((Ok after) (ref/same (array/get before 2) (array/get after 2)))
+          (_ false)))
+        (_ false)))))
+
 (test "an imported alias edit rechecks nominal arguments through a generic function"
   (let/* [
     (history (pipeline/history))
@@ -729,8 +809,8 @@
     (plain "(struct Token [(value i32/T)]) (fn/private id [(x i32/T)] i32/T x)")]
     (and
       (run plain true true)
-      (run "(struct Token [(value bool/T)]) (fn/private (id A) [(x A)] A x)" true false)
-      (run "(struct Token [(value f32/T)]) (fn/private id [(x i32/T)] i32/T :effects [] x)" false false)
+      (run "(struct Flag [(value bool/T)]) (fn/private (id A) [(x A)] A x)" true false)
+      (run "(struct Scalar [(value f32/T)]) (fn/private id [(x i32/T)] i32/T :effects [] x)" false false)
       (run plain true true))))
 
 (test "plain module builds recheck the whole import cycle after signature and inference edits"
