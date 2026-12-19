@@ -5754,7 +5754,10 @@ The resident checker reuses decoded text and parsed documents for unchanged file
 The [source tests](compiler/source.test.dx) exercise syntax identity, changed namespace resolution, eviction and repair.
 The [edit benchmark](bench/check-session.mjs) can compare two standalone sessions against fresh one-shot checks with `DX_BASELINE`.
 
-The self-hosted session now validates exact file bytes before reusing prepared declarations or replies.
+The self-hosted session validates exact file bytes before reusing prepared declarations or replies.
+The [file comparison](std/cli.dx) reads up to 4 KiB first and then fills the remaining scratch page on long matches.
+It stops on a mismatch and reads at most one byte beyond the expected length.
+[Scoped file tests](tests/scoped-file.mjs) cover short reads, a partial last group of bytes, an extra byte and read or close errors.
 The [query benchmark](bench/query-session.mjs) measures first visits and repeated requests separately.
 Use `node tests/check-session.mjs --compiler FILE.wasm --reuse` to compare mixed queries with fresh sessions across edits.
 

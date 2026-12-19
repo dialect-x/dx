@@ -37,6 +37,14 @@ export function checkScopedFile(compile) {
 (fn/private fill [(bytes byte-array/T) (i i32/T)] byte-array/T
   (if (= i (byte-array/length bytes)) bytes
     (do (byte-array/set bytes i i) (fill bytes (+ i 1)))))
+; Compares a byte pattern with the asset after an optional one-byte change.
+(fn compare [(size i32/T) (change i32/T)] i32/T
+  (let bytes (fill (byte-array/repeat 0 size) 0)
+    (do
+      (if (< change 0) () (byte-array/set bytes change (+ change 1)))
+      (match (cli/file-equals-at 9 "asset" bytes :follow false)
+        ((Ok same) (if same 1 0))
+        ((Err code) (- 0 code))))))
 (fn/private payload [] byte-array/T (fill (byte-array/repeat 0 ${total}) 0))
 (fn write [] i32/T
   (match (cli/write-file "file" (payload)) ((Ok _) 0) ((Err e) e)))
@@ -75,7 +83,7 @@ export function checkScopedFile(compile) {
   const events = []
   const reads = []
   const writes = []
-  let written = 0, scopedWrite = false, writeFlags = 9
+  let readAt = 0, written = 0, scopedWrite = false, writeFlags = 9
   const output = []
   const path = (ptr, size) => new TextDecoder().decode(new Uint8Array(api.memory.buffer, ptr, size))
   let renameError = 0, cleanupError = 0
@@ -94,7 +102,7 @@ export function checkScopedFile(compile) {
       events.push('open')
       if (writeFlags === 5 && !scopedWrite) {
         assert.deepEqual([dir, flags, path(ptr, len)], [3, 0, 'sub/δ.dx-stage'])
-      } else if (mode === 'exact') {
+      } else if (mode === 'exact' || mode === 'compare') {
         assert.deepEqual([dir, flags, path(ptr, len)], [9, 0, 'asset'])
       } else if (mode === 'whole') {
         assert.deepEqual([dir, flags, path(ptr, len)], [3, 1, 'file'])
@@ -112,7 +120,13 @@ export function checkScopedFile(compile) {
       const n = reads.shift()
       events.push('read')
       if (n < 0) return -n
-      new DataView(api.memory.buffer).setUint32(nread, n, true)
+      const view = new DataView(api.memory.buffer)
+      if (mode === 'compare') {
+        assert.ok(n <= view.getUint32(iov + 4, true))
+        const bytes = new Uint8Array(api.memory.buffer, view.getUint32(iov, true), n)
+        for (let i = 0; i < n; i++) bytes[i] = readAt++
+      }
+      view.setUint32(nread, n, true)
       return 0
     },
     fd_write(fd, iov, count, out) {
@@ -181,6 +195,37 @@ export function checkScopedFile(compile) {
   reads.push(4096, 1, 0)
   assert.equal(api.exact(), 4097)
   occurred('open', 'read', 'read', 'read', 'close')
+  mode = 'compare'
+  function compare(size, counts, expected, change = -1) {
+    readAt = 0
+    reads.push(...counts)
+    assert.equal(api.compare(size, change), expected)
+    occurred('open', ...counts.map(() => 'read'), 'close')
+  }
+  compare(0, [0], 1)
+  compare(0, [1], 0)
+  for (const n of [1, 2, 3, 4, 5, 7, 8, 9, 4095, 4096]) {
+    compare(n, [n, 0], 1)
+    compare(n, [n], 0, 0)
+    compare(n, [n], 0, n - 1)
+  }
+  for (let i = 1; i < 7; i++) compare(8, [8], 0, i)
+  // A short first read leaves an unaligned offset for the next complete scratch page.
+  compare(page, [1, page - 1, 0], 1)
+  compare(page + 1, [1, page, 0], 1)
+  compare(page + 1, [1, page], 0, page)
+  compare(page + 2, [1, page, 1, 0], 1)
+  compare(page + 2, [1, page, 1], 0, page + 1)
+  compare(4097, [4096, 1, 0], 1)
+  compare(4097, [4096, 1], 0, 4096)
+  compare(4097, [4096, 1, 1], 0)
+  compare(9, [1, 2, 3, 3, 0], 1)
+  compare(9, [3, 4], 0, 4)
+  compare(9, [3, 4, 0], 0)
+  closeError = 29
+  compare(9, [1, -5], -5)
+  compare(9, [9, 0], -29)
+  closeError = 0
   mode = 'whole'
   assert.equal(api.whole(-1), -1000)
   occurred()

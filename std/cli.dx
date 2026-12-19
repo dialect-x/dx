@@ -222,15 +222,28 @@
       ((Err _) value)
       ((Ok _) (match closed ((Ok _) value) ((Err e) (variant result/T Err (io-error e))))))))
 
-(fn/private matches-scratch [(bytes byte-array/T) (offset i32/T) (i i32/T) (count i32/T)] bool/T
-  (if (= i count) true
-    (if (= (byte-array/get bytes (+ offset i)) (memory/load-byte scratch (+ 16 i)))
-      (matches-scratch bytes offset (+ i 1) count) false)))
+; Compare four bytes per step and finish a short read without examining stale scratch bytes.
+(fn/private matches-scratch [(bytes byte-array/T) (at i32/T) (start i32/T) (left i32/T)] bool/T
+  (if (< left 4)
+    (or (= left 0)
+      (and (= (byte-array/get bytes at) (memory/load-byte scratch start))
+        (matches-scratch bytes (+ at 1) (+ start 1) (- left 1))))
+    (and
+      (= (byte-array/get bytes at) (memory/load-byte scratch start))
+      (= (byte-array/get bytes (+ at 1)) (memory/load-byte scratch (+ start 1)))
+      (= (byte-array/get bytes (+ at 2)) (memory/load-byte scratch (+ start 2)))
+      (= (byte-array/get bytes (+ at 3)) (memory/load-byte scratch (+ start 3)))
+      (matches-scratch bytes (+ at 4) (+ start 4) (- left 4)))))
 
+; Keep the first read small for early mismatches and allow later reads to fill the scratch page.
+; One extra byte suffices to detect a longer file.
 (fn/private matches-file [(fd i32/T) (bytes byte-array/T) (offset i32/T)] (result/T bool/T i32/T)
-  (let n (try/result (read-scratch fd 16 4096))
-    (if (= n 0) (variant _ Ok (= offset (byte-array/length bytes)))
-      (if (and (i32/<= n (- (byte-array/length bytes) offset)) (matches-scratch bytes offset 0 n))
+  (let/* [
+    (left (- (byte-array/length bytes) offset))
+    (limit (if (= offset 0) 4096 65520))
+    (n (try/result (read-scratch fd 16 (if (< left limit) (+ left 1) limit))))]
+    (if (= n 0) (variant _ Ok (= left 0))
+      (if (and (i32/<= n left) (matches-scratch bytes offset 16 n))
         (matches-file fd bytes (+ offset n))
         (variant _ Ok false)))))
 
