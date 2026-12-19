@@ -179,6 +179,26 @@
         ((Err (Expression (UnsupportedAggregate 1 _))) true)
         (_ false)))))
 
+(test "private byte array replacements preserve width and mutability"
+  (let read (lambda [(storage i32/T) (mutable i32/T)]
+    (wasm/declaration (binary (byte-array/literal
+      1 40 4 94 storage mutable
+      78 4 80 0 95 1 99 0 1 79 1 1 95 1 99 0 1 96 2 124 126 0 96 2 124 124 0
+      96 0 1 100 1 96 0 1 127
+      3 3 2 5 6
+      7 5 1 1 102 0 1
+      10 38 2 5 0 251 1 2 11 30 1 1 100 1 16 0 34 0 251 22 2
+      65 7 251 8 0 1 251 5 2 0 32 0 251 2 1 0 251 15 11)) "f"))
+    (and
+      (match (read 120 1)
+        ((Ok source)
+          (and (text/contains source "(type/alias R0000000000 byte-array/T)")
+            (text/contains source "(mut field0 (Nullable R0000000000))")))
+        (_ false))
+      (match (read 120 0) ((Err (Expression (UnsupportedOperandType 2))) true) (_ false))
+      (match (read 119 1) ((Err (Expression (UnsupportedOperandType 2))) true) (_ false))
+      (match (read 127 1) ((Err (Expression (UnsupportedOperandType 2))) true) (_ false)))))
+
 (test "private writable references require a record from an earlier group"
   ; The mutable cell names record zero and an unused final group varies the target of its last field.
   (let read (lambda [(target i32/T)]

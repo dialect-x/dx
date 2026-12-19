@@ -831,8 +831,9 @@ Regular functions have singleton types.
 Private records can have writable i32, i64, f32 and f64 fields.
 A child keeps the type and mutability of each inherited writable field so a write through one alias remains visible through another.
 An ordinary writable reference can hold a record from an earlier recursion group, as in the replaceable phase of a Base64 decoder.
-The reference can be nullable.
-Packed fields, vectors and references to arrays or to records in the same group must be immutable.
+A writable reference can also hold a standalone final array of mutable bytes, as in a UTF-8 decoder that replaces its pending bytes.
+Both forms accept nullable references.
+Packed fields, vectors and references to other arrays or to records in the same group must be immutable.
 An immutable field can also hold an ordinary reference to an earlier record or a standalone final array.
 An earlier record can belong to the same recursion group.
 For example, the tail of a list link points back to the preceding list root.

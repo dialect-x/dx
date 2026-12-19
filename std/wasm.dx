@@ -7150,7 +7150,7 @@
   (and (get group castable) (do (set group structural true) true)))
 
 ; A list link can refer to its earlier root in the same group without creating a declaration cycle.
-; A writable reference must point to a record in an earlier group.
+; A writable reference can point to an earlier record group or a standalone mutable byte array.
 (fn/private raw-data-slot [(types TypeSection) (before i32/T) (value ValueType) (writable bool/T :default false)] bool/T
   (match value
     ((Numeric _) true)
@@ -7159,6 +7159,7 @@
       (and (i32/less-unsigned index before)
         (match (get (array/get (get types types) index) composite)
           ((Struct _) true)
+          ((Array {mutable true storage (I8)}) true)
           ((Array _) (! writable))
           (_ false))))
     (_ false)))

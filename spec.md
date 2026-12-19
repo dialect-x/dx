@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private records with a replaceable byte array.
-Check a split UTF-8 input and reject mutable fields that expose array identity through the module boundary.
+Reuse an immutable local when it is already the subject of a match.
+Check narrowing of nullable parameters, captured bindings and the size of the compiler.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers private records whose writable fields hold mutable byte arrays.
+[Tests](tests/gc-recovery.mjs) check that replacing a buffer preserves aliases to the old bytes.
 
 All [effect models](verify/README.md#host-access-through-callbacks) generate programs and predictions in dX.
 The [result failure models](verify/result-failure.dx) also select the [discarded callback](verify/result-failure.test.dx) that detects reuse across different error types.
@@ -3859,6 +3862,7 @@ A closed module can use [private record casts](.claude/skills/dx/references/wasm
 The earlier record can be a sibling in the same group, as in the tail field of a list link.
 Private records can also have writable i32, i64, f32 and f64 fields, including fields inherited from an open parent.
 A writable reference can hold a record from an earlier recursion group, such as the current phase of a Base64 decoder.
+It can also hold a standalone final array of mutable bytes, as in the pending bytes of a UTF-8 decoder.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
 Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
 For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.

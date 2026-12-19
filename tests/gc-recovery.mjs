@@ -2436,6 +2436,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPrivateTags(compile, recover, recoverAll)
   checkPrivateStores(compile, recover, recoverAll)
   checkPrivateReferences(compile, recover, recoverAll)
+  checkPrivateBytes(compile, recover, recoverAll)
   checkListCasts(compile, recover, recoverAll)
   checkPrivateNumericArrays(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
@@ -3560,6 +3561,57 @@ function checkCompactMarkers(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(both))
     assert.equal(recover(both, 'both'), error)
   }
+}
+
+function checkPrivateBytes(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // The decoder retains its pending bytes when the caller reuses the source buffer.
+  const stream = compile(`(import std/byte-array)
+    (import std/text)
+    (import std/utf8)
+    (fn probe [(n i32/T)] i32/T
+      (let/* [
+        (d (utf8/decoder))
+        (alias d)
+        (head (byte-array/literal 65 240 159))
+        (first (utf8/decode-chunk d head))
+        (tail (byte-array/literal 152 (if (< n 0) 48 128)))]
+        (do
+          (byte-array/set head 1 32)
+          (match first
+            ((Ok prefix)
+              (match (utf8/decode-chunk alias tail)
+                ((Ok rest) (+ (text/code-unit-length prefix) (text/code-unit-at rest 1)))
+                ((Err e) (- 0 (i64/low-bits (get e offset))))))
+            (_ -7)))))`)
+  const decoded = compile(recover(stream, 'probe'))
+  for (const bytes of [stream, decoded, compile(recoverAll(decoded))]) {
+    const api = load(bytes)
+    assert.equal(api.probe(1), 0xde00 + 1)
+    assert.equal(api.probe(-1), -1)
+  }
+
+  // A retained alias observes the replacement and the old array remains independent.
+  const module = (extra = '') => assemble(`(module
+    (type $bytes (array (mut i8)))
+    (rec (type $box (sub (struct (field (mut (ref $bytes))))))
+      (type $sub (sub final $box (struct (field (mut (ref $bytes))))))
+      (type (func (param f64 i64))) (type (func (param f64 f64))))
+    (func $make (param (ref $bytes)) (result (ref $box)) local.get 0 struct.new $sub)
+    (func (export "probe") (result i32)
+      (local (ref $bytes) (ref $box))
+      i32.const 7 array.new_fixed $bytes 1 local.tee 0 call $make local.tee 1
+      ref.cast (ref $sub) i32.const 255 array.new_fixed $bytes 1 struct.set $sub 0
+      local.get 0 i32.const 0 i32.const 42 array.set $bytes
+      local.get 1 struct.get $box 0 i32.const 0 array.get_u $bytes)
+    ${extra})`)
+  const raw = module()
+  for (const bytes of [raw, compile(recoverAll(raw)), compile(recover(raw, 'probe'))]) {
+    assert.equal(load(bytes).probe(), 255)
+  }
+  const hidden = module('(func (export "unused") (param (ref null $bytes)))')
+  assert.ok(WebAssembly.validate(hidden))
+  assert.equal(recover(hidden, 'probe'), 'invalid')
 }
 
 function checkPrivateReferences(compile, recover, recoverAll) {
