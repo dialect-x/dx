@@ -90,3 +90,7 @@ reject_change '(recover error)' '(do (recover error) (recover error))' \
 reject_change '(recover (-> E (T Item F)))] (T Item F)' '(recover (-> E (T Item E)))] (T Item E)' \
   'missing, ambiguous or unsupported signature for or-else'
 check_revisions
+
+# Exercise the actual text definitions even on hosts without a solver.
+./dx check std/text.dx
+./dx run verify/text-prefix.dx < std/text.dx | grep -Fx '(check-sat)' >/dev/null

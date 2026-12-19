@@ -15,6 +15,10 @@ A body query checks one function against its declared result and only inspects c
 Compare both success and failure, including source positions when available.
 For example, check a generic function whose callback captures two outer parameters.
 
+When modeling a [library law](../../../../../verify/README.md#library-laws-and-integer-proofs) from source, resolve the calls or reject bindings that could change their meaning.
+Test a well-typed local operator and an import alias with unchanged call syntax.
+The [text prefix checker](../../../../../verify/text-prefix.md) tests both and replays counterexamples in Wasm.
+
 For syntax that should erase, compare the emitted bytes with an explicit equivalent and execute one version against an independent expected result.
 Pair a valid annotation with an invalid operand so stripping syntax too early cannot bypass validation.
 Run one group per invocation of `tests/signatures.mjs`, such as `--bindings` for constructor specialization or `--globals` for constant folding.

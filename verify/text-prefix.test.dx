@@ -1,0 +1,62 @@
+(import text-prefix)
+(import std/result)
+(import std/text)
+
+(fn/private module [(body text/T) (helper text/T :default "(+ i 1)")] text/T
+  (text/format
+    "(import std/text)\n"
+    "(fn/private next-symbol [(s text/T) (i i32/T)] i32/T " helper ")\n"
+    "(fn prefix-code-units [(s text/T) (i i32/T)] text/T " body ")"))
+
+(test "shadowed indices and helper arguments use the lexical value"
+  (match (text-prefix/counterexample (module
+    "(let i (- i 1) (slice-code-units s 0 (next-symbol s i)))"))
+    ((Ok script) (text/contains script "(define-fun size () I (bvadd (bvsub k (_ bv1 32)) (_ bv1 32)))"))
+    (_ false)))
+
+(test "an unused eager read contributes its bounds obligation"
+  (match (text-prefix/counterexample (module "(let unit (text/code-unit-at s i) s)"))
+    ((Ok script)
+      (and (text/contains script "(define-fun size () I n)") (text/contains script "(bvsle zero k) (bvslt k n)")))
+    (_ false)))
+
+(test "a range guard constrains only the matching branch"
+  (match (text-prefix/counterexample (module
+    "(match i ((:range 1 2) :when (> (text/code-unit-at s 0) 0) s) (_ \"\"))"))
+    ((Ok script) (text/contains script "(ite (and (bvsle (_ bv1 32) k) (bvsle k (_ bv2 32))) (and"))
+    (_ false)))
+
+(fn/private rejected [(query (result/T text/T text/T))] bool/T
+  (! (result/is-ok query)))
+
+(test "a nonzero slice offset or an unsupported text operation cannot become a prefix"
+  (and (rejected (text-prefix/counterexample (module "(slice-code-units s 1 i)")))
+    (rejected (text-prefix/counterexample (module "(trim s)")))))
+
+(test "recursive helpers and unbound names fail closed"
+  (and (match (text-prefix/counterexample (module "(slice-code-units s 0 (next-symbol s i))"
+    :helper "(next-symbol s i)"))
+    ((Err "recursive next-symbol") true)
+    (_ false))
+    (match (text-prefix/counterexample (module "(slice-code-units s 0 unknown)"))
+      ((Err "unbound name unknown") true)
+      (_ false))))
+
+(test "both signatures are unique and use the expected parameter types"
+  (let extra "(fn prefix-code-units [(s text/T) (i i32/T)] text/T s)"
+    (and (rejected (text-prefix/counterexample (text/format (module "s") extra)))
+      (rejected (text-prefix/counterexample (text/format
+        "(import std/text)\n(fn/private next-symbol [(s text/T) (i i64/T)] i64/T i)" extra))))))
+
+(test "a local arithmetic operator cannot masquerade as subtraction"
+  (and (rejected (text-prefix/counterexample (text/format (module "s")
+    "(fn/private - [(x i32/T) (y i32/T)] i32/T x)")))
+    (rejected (text-prefix/counterexample (text/format (module "s")
+      "(fn (+ A) [(x A) (y A)] A y)")))))
+
+(test "a namespace alias cannot supply the modeled text intrinsics"
+  (rejected (text-prefix/counterexample (text/format
+    "(import std/text :as t)\n"
+    "(namespace custom :as text (fn code-unit-length [(value text/T)] i32/T 0))\n"
+    "(fn/private next-symbol [(s text/T) (i i32/T)] i32/T i)\n"
+    "(fn prefix-code-units [(s text/T) (i i32/T)] text/T s)"))))

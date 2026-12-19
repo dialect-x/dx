@@ -356,6 +356,7 @@ A [trait view](../.claude/skills/dx/references/types/views.md) packages a receiv
 
 A [source offset](../std/text.dx) counts UTF-16 code units from zero.
 A character outside the basic multilingual plane occupies two units.
+The [prefix proof](../verify/text-prefix.md) checks that a length limit never splits a surrogate pair.
 
 ### UTF-8 decoder
 

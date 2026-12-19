@@ -1,0 +1,189 @@
+(import std/array)
+(import std/cli)
+(import std/equal)
+(import std/list)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/text)
+(import variant-law :as law)
+
+; Every supported text expression denotes a prefix of the same input.
+; Its length determines its contents, including any unpaired surrogates.
+(enum/private Sort (Prefix) (Index) (Flag) :derive [equal/Eq])
+(struct/private Term [(sort Sort) (value text/T) (safe text/T)])
+(struct/private Binding [(name text/T) (term Term)])
+(struct/private Body [(source text/T) (limit text/T) (expr reader/Form)])
+
+(fn/private standard-declaration [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "import")} {value (Symbol path)}))
+      (and (text/starts-with path "std/")
+        (! (text/contains (text/slice-code-units path 4 (text/code-unit-length path)) "/"))))
+    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))}
+      {value (:or (Symbol name) (Group 40 (:array {value (Symbol name)} :rest)))} :rest))
+      (match name
+        ((:or "+" "-" "<" ">" "<=" ">=" "if" "match" "let" "code-unit-at" "code-unit-length") false)
+        (_ (! (text/contains name "/")))))
+    ((Group 40 (:array {value (Symbol (:or "impl" "trait" "struct" "struct/private" "struct/opaque"
+      "type/alias/private"))} :rest)) true)
+    (_ false)))
+
+; Local operators can override arithmetic even in a well-typed standard module.
+; Only direct standard imports preserve the meaning of the qualified intrinsics here.
+(fn/private standard-scope [(forms (array/T reader/Form))] bool/T
+  (and (array/all forms standard-declaration)
+    (= (array/length (law/declarations forms "import" "std/text")) 1)
+    (= (array/length (law/declarations forms "fn" "next-symbol")) 0)
+    (= (array/length (law/declarations forms "fn/private" "prefix-code-units")) 0)))
+
+(fn/private definition [(forms (array/T reader/Form)) (kind text/T) (name text/T) (result text/T)]
+  (result/T Body text/T)
+  (match (law/declarations forms kind name)
+    ((:array {value (Group 40 (:array _ {value (Symbol _)} {value (Group 91 (:array _
+      {value (Group 40 (:array {value (Symbol source)} {value (Symbol "text/T")}))}
+      {value (Group 40 (:array {value (Symbol limit)} {value (Symbol "i32/T")}))}))}
+      {value (Symbol out)} expr))})
+      :when (and (text/= out result) (! (text/= source limit)))
+      (variant _ Ok (new Body source limit expr)))
+    (_ (raise (text/format "missing, ambiguous or unsupported signature for " name)))))
+
+(fn/private numeral [(form reader/Form)] (result/T text/T text/T)
+  (match (reader/maybe-i32-literal form)
+    ((Some n) :when (>= n 0) (variant _ Ok (text/format "(_ bv" n " 32)")))
+    (_ (raise "expected a nonnegative i32 literal"))))
+
+(fn/private bind [(name text/T) (term Term) (scope (list/T Binding))] (list/T Binding)
+  (list/prepend (new Binding name (new Term (get term sort) (get term value) "true")) scope))
+
+; Eager arguments must be safe even when the body ignores them.
+(fn/private after [(safe text/T) (term Term)] Term
+  (new Term (get term sort) (get term value) (text/format "(and " safe " " (get term safe) ")")))
+
+(fn/private invoke [(body Body) (source Term) (limit Term) (helper (option/T Body))] (result/T Term text/T)
+  (let scope (bind (get body limit) limit (bind (get body source) source ((list/empty Binding))))
+    (variant _ Ok (after (get source safe) (after (get limit safe)
+      (try/result (lower (get body expr) scope helper)))))))
+
+; Only the selected arm incurs its bounds checks.
+(fn/private branch [(test Term) (yes Term) (no Term)] (result/T Term text/T)
+  (if (and (equal/same (get test sort) (variant Sort Flag)) (equal/same (get yes sort) (get no sort)))
+    (let cond (get test value)
+      (variant _ Ok (new Term (get yes sort)
+        (text/format "(ite " cond " " (get yes value) " " (get no value) ")")
+        (text/format "(and " (get test safe) " (ite " cond " " (get yes safe) " " (get no safe) "))"))))
+    (raise "ill-typed conditional")))
+
+(fn/private binary [(op text/T) (x Term) (y Term) (helper (option/T Body))] (result/T Term text/T)
+  (let/* [
+    (a (get x value))
+    (b (get y value))
+    (safe (text/format "(and " (get x safe) " " (get y safe) ")"))
+    (_ (if (! (equal/same (get y sort) (variant Sort Index))) (raise "expected i32 argument") ()))]
+    (match (get x sort)
+      ((Index)
+        (let/* [
+          (name (match op
+            ("+" "bvadd") ("-" "bvsub") ("<" "bvslt") (">" "bvsgt") ("<=" "bvsle") (">=" "bvsge")
+            (_ (raise "unsupported integer operation"))))
+          (sort (if (or (text/= op "+") (text/= op "-")) (variant Sort Index) (variant Sort Flag)))]
+          (variant _ Ok (new Term sort (text/format "(" name " " a " " b ")") safe))))
+      ((Prefix)
+        (match op
+          ("text/code-unit-at"
+            (variant _ Ok (new Term (variant Sort Index) (text/format "((_ zero_extend 16) (select units " b "))")
+              (text/format "(and " safe " (bvsle zero " b ") (bvslt " b " " a "))"))))
+          ("next-symbol" (match helper
+            ((Some body) (invoke body x y (variant _ None)))
+            (_ (raise "recursive next-symbol"))))
+          (_ (raise "unsupported text operation"))))
+      (_ (raise "unsupported binary operation")))))
+
+(fn/private lower [(expr reader/Form) (scope (list/T Binding)) (helper (option/T Body))] (result/T Term text/T)
+  (match (get expr value)
+    ((Symbol name)
+      (match (list/find scope (lambda [b] (text/= (get b name) name)))
+        ((Some b) (variant _ Ok (get b term)))
+        (_ (raise (text/format "unbound name " name)))))
+    ((Text "") (variant _ Ok (new Term (variant Sort Prefix) "zero" "true")))
+    ((Boolean b) (variant _ Ok (new Term (variant Sort Flag) (if b "true" "false") "true")))
+    ((Number _ _) (variant _ Ok (new Term (variant Sort Index) (try/result (numeral expr)) "true")))
+    ((Group 40 (:array {value (Symbol "let")} {value (Symbol name)} value body))
+      (let term (try/result (lower value scope helper))
+        (variant _ Ok (after (get term safe) (try/result (lower body (bind name term scope) helper))))))
+    ((Group 40 (:array {value (Symbol "if")} test yes no))
+      (branch (try/result (lower test scope helper)) (try/result (lower yes scope helper))
+        (try/result (lower no scope helper))))
+    ((Group 40 (:array {value (Symbol "match")} value
+      {value (Group 40 (:array {value (Group 40 (:array {value (Keyword "range")} lo hi))} :rest arm))}
+      {value (Group 40 (:array {value (Symbol "_")} other))}))
+      (let/* [
+        (term (try/result (lower value scope helper)))
+        (_ (if (! (equal/same (get term sort) (variant Sort Index))) (raise "expected an i32 range") ()))
+        (test (new Term (variant Sort Flag)
+          (text/format "(and (bvsle " (try/result (numeral lo)) " " (get term value) ") (bvsle "
+            (get term value) " " (try/result (numeral hi)) "))") (get term safe)))
+        (no (try/result (lower other scope helper)))
+        (yes (match arm
+          ((:array body) (try/result (lower body scope helper)))
+          ((:array {value (Keyword "when")} guard body)
+            (try/result (branch (try/result (lower guard scope helper)) (try/result (lower body scope helper)) no)))
+          (_ (raise "unsupported range arm"))))]
+        (branch test yes no)))
+    ((Group 40 (:array {value (Symbol "text/code-unit-length")} source))
+      (let t (try/result (lower source scope helper))
+        (if (equal/same (get t sort) (variant Sort Prefix))
+          (variant _ Ok (new Term (variant Sort Index) (get t value) (get t safe)))
+          (raise "expected text for length"))))
+    ((Group 40 (:array {value (Symbol "slice-code-units")} source {value (Number "0" _)} end))
+      (let/* [
+        (s (try/result (lower source scope helper)))
+        (i (try/result (lower end scope helper)))
+        (b (get i value))]
+        (if (and (equal/same (get s sort) (variant Sort Prefix)) (equal/same (get i sort) (variant Sort Index)))
+          (variant _ Ok (new Term (variant Sort Prefix) b
+            (text/format "(and " (get s safe) " " (get i safe) " (bvsle zero " b ") (bvsle " b " " (get s value) "))")))
+          (raise "expected a prefix slice"))))
+    ((Group 40 (:array {value (Symbol op)} x y))
+      (binary op (try/result (lower x scope helper)) (try/result (lower y scope helper)) helper))
+    (_ (raise "unsupported text prefix expression"))))
+
+; The independent boundary predicate uses tag bits instead of the source's decimal ranges.
+; A free index j witnesses a longer valid prefix if one exists.
+(fn/private query [(term Term)] text/T
+  (text/format
+    "(set-logic QF_AUFBV)\n"
+    "(define-sort I () (_ BitVec 32))\n"
+    "(declare-const units (Array I (_ BitVec 16)))\n"
+    "(declare-const n I)\n(declare-const k I)\n(declare-const j I)\n"
+    "(define-fun zero () I #x00000000)\n(assert (bvsge n zero))\n"
+    "(define-fun cap () I (ite (bvsle k zero) zero (ite (bvslt n k) n k)))\n"
+    "(define-fun boundary ((i I)) Bool (not (and (bvslt zero i) (bvslt i n)\n"
+    "  (= (bvand (select units (bvsub i #x00000001)) #xfc00) #xd800)\n"
+    "  (= (bvand (select units i) #xfc00) #xdc00))))\n"
+    "(define-fun size () I " (get term value) ")\n"
+    "(define-fun safe () Bool " (get term safe) ")\n"
+    "(assert (not (and safe (bvsle zero size) (bvsle size cap) (boundary size)\n"
+    "  (not (and (bvslt size j) (bvsle j cap) (boundary j))))))\n"
+    "(check-sat)"))
+
+; Emits a counterexample query for the prefix and symbol helper in a checked text module.
+(fn counterexample [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (doc (try/result (reader/read source) :map-error (lambda [e] (reader/format-error "text.dx" source e))))
+    (forms (get doc roots))
+    (_ (if (! (standard-scope forms)) (raise "unsupported bindings in the text module") ()))
+    (helper (try/result (definition forms "fn/private" "next-symbol" "i32/T")))
+    (prefix (try/result (definition forms "fn" "prefix-code-units" "text/T")))
+    (value (try/result (invoke prefix (new Term (variant Sort Prefix) "n" "true")
+      (new Term (variant Sort Index) "k" "true") (variant _ Some helper))))]
+    (if (equal/same (get value sort) (variant Sort Prefix))
+      (variant _ Ok (query value)) (raise "expected a text result"))))
+
+; Writes SMT-LIB for the text module supplied on standard input.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok source) (match (counterexample source)
+      ((Ok script) (cli/println script))
+      ((Err reason) (do (cli/eprintln reason) (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read text module") (cli/exit 1)))))
