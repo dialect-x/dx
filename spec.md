@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover direct immutable numeric array slots on imports and indirect calls.
-Preserve packed storage, declared group identity and read-only access.
+Generate callback contract, alias and higher-order checks in dX.
+Keep argument-free execution and check the complete rejection paths.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) can preserve declared arrays with immutable numeric storage across direct imports and indirect calls.
+[Recovery tests](tests/gc-recovery.mjs) check packed fields, parent groups and mismatched siblings across a call boundary.
 
 The [editor](compiler/position.dx) can verify changed bodies on the first position request and share the result with a later check.
 The [revision tests](compiler/revision.test.dx) cover both request orders and invalid exports.

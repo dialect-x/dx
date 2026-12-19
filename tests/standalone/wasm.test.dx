@@ -194,6 +194,21 @@
         ((Err (Expression (UnsupportedSignature))) true)
         (_ false)))))
 
+(test "a direct declared array slot preserves packing and rejects writable storage"
+  (let module (lambda [mutable] (binary (byte-array/literal
+    1 13 2 80 0 94 120 mutable 96 1 99 0 1 100 0
+    2 7 1 1 97 1 102 0 1
+    7 5 1 1 102 0 0)))
+    (and
+      (match (wasm/declaration (module 0) "f")
+        ((Ok source) (and
+          (text/contains source "[(Nullable R0000000000)] R0000000000")
+          (text/contains source "(array/type R0000000000 immutable-byte-array/T :wasm/open :wasm/structural)")))
+        (_ false))
+      (match (wasm/declaration (module 1) "f")
+        ((Err (Expression (UnsupportedSignature))) true)
+        (_ false)))))
+
 (test "direct imports preserve descriptor roles and nullable exact results"
   (let/* [
     (single (binary (byte-array/literal

@@ -3793,7 +3793,7 @@
         ((Gc (:as {heap (:or (TypeIndex child) (Exact child))} ref) _) :when (! (in-group group child))
           (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0))))
         (_ false)))))
-    ; A descriptor link identifies a direct slot but cannot supply identity to an enclosing array.
+    ; A direct structural slot cannot supply identity to an enclosing array.
     (abi-stable (and is-array (! declared)
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
@@ -5187,11 +5187,11 @@
 ; A sibling may refer to this signature before its slots have been read.
 (struct/private CallSignature [(mut parameters ParameterLayout) (mut result ResultLayout) (label text/T)])
 
-; A direct record slot can opt its entire group into a checked structural layout.
+; A direct record or declared array slot can use a checked structural layout for its entire group.
 ; A separate cast or import must not relax identity checks inside callbacks.
 (fn/private abi-aggregate [(bindings DeclarationBindings) (layout AggregateLayout) (direct bool/T)] bool/T
   (or (get layout abi-stable)
-    (and direct (! (get layout is-array)) (structural-cast (get layout visibility)))
+    (and direct (structural-cast (get layout visibility)))
     ; Either side of a descriptor link already requires a complete structural group.
     (let types (get (get bindings interface) types)
       (match (array/get (get types types) (get layout index))

@@ -3491,9 +3491,10 @@ function checkStructuralGroups(compile, recover, recoverAll) {
 }
 
 function checkStructuralArrays(compile, recover, recoverAll) {
-  const original = assemble(`(module
-    (rec (type $shape (struct (field i8))) (type $root (sub (array i8))))
-    (rec (type $left (sub final $root (array i8))) (type $right (sub final $root (array i8))))
+  const types = `(rec (type $shape (struct (field i8))) (type $root (sub (array i8))))
+    (rec (type $left (sub final $root (array i8))) (type $right (sub final $root (array i8))))`
+  const original = assemble(`(module ${types}
+    (func (export "swap") (param i32) (result (ref $right)) local.get 0 array.new_fixed $right 1)
     (func (export "record") (result anyref) struct.new_default $shape)
     (func (export "make") (param i32) (result (ref $left)) local.get 0 array.new_fixed $left 1)
     (func (export "other") (result (ref $right)) i32.const 7 array.new_fixed $right 1)
@@ -3521,6 +3522,46 @@ function checkStructuralArrays(compile, recover, recoverAll) {
       assert.equal(use.read(left), -1)
     }
   }
+  const consumer = assemble(`(module ${types}
+    (type $read (func (param (ref $left)) (result i32)))
+    (import "api" "make" (func $make (param i32) (result (ref $left))))
+    (func $read (type $read) local.get 0 i32.const 0 array.get_s $left)
+    (table 1 funcref) (elem (i32.const 0) func $read)
+    (func (export "run") (param i32) (result i32)
+      local.get 0 call $make i32.const 0 call_indirect (type $read))
+    (func (export "pair") (param i32) (result (ref $left) i32)
+      local.get 0 call $make i32.const -1))`)
+  const clientSource = recover(consumer, 'run')
+  assert.equal(clientSource.match(/:wasm\/structural/g)?.length, 4)
+  const complete = compile(recoverAll(consumer))
+  for (const bytes of [consumer, compile(clientSource), complete, compile(recoverAll(complete))]) {
+    const module = new WebAssembly.Module(bytes)
+    for (const api of copies) {
+      const {run, pair} = new WebAssembly.Instance(module, {api}).exports
+      assert.equal(run(255), -1)
+      if (pair) {
+        const [value, tag] = pair(128)
+        assert.equal(api.read(value), -128)
+        assert.equal(tag, -1)
+      }
+      assert.throws(() => new WebAssembly.Instance(module, {api: {make: api.swap}}), WebAssembly.LinkError)
+    }
+  }
+
+  // The direct result does not make a callback or another array with the same element type stable.
+  for (const nested of ['(func (result (ref $a)))', '(array (ref $a))']) {
+    const raw = assemble(`(module (type $a (sub (array i8))) (type $outer ${nested})
+      (import "m" "read" (func $read (result (ref $a))))
+      (import "m" "use" (func $use (param (ref null $outer))))
+      (func (export "run") call $read drop ref.null $outer call $use))`)
+    assert.ok(WebAssembly.validate(raw))
+    assert.equal(recover(raw, 'run'), 'signature')
+  }
+  const write = assemble(`(module (type $a (sub (array i8)))
+    (import "m" "read" (func $read (result (ref $a))))
+    (func (export "run") call $read i32.const 0 i32.const 1 array.set $a))`)
+  assert.equal(WebAssembly.validate(write), false)
+  assert.equal(recover(write, 'run'), 'invalid')
 }
 
 function checkArrayGroups(compile, recover, recoverAll) {
