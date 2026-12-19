@@ -1547,6 +1547,7 @@ Run trusted code only.
 Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
 
 `_build/dx-tests-v3` holds compiled modules and test locations.
+When two installations share `DX_CACHE_DIR`, each standard library root gets its own entries for external tests and documentation examples.
 A listing-only record contains no executable bytes and can serve only another listing.
 A cache hit checks the compiler, entry file, transitive file imports and saved record by content.
 Every selected test executes again.

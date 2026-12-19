@@ -4,12 +4,18 @@ import {encodeArtifact, hash, publish, readArtifact} from './artifact.mjs'
 import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
-import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, entryPath, sourceLayout, testHeap} from './standalone.mjs'
+import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, entryPath, sourceLayout, standard, testHeap} from './standalone.mjs'
 import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
 const cacheDir = join(root, 'dx-tests-v3')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
+
+/** Separates test suites and documentation blocks by entry path and standard library root. */
+export function testCachePath(entry, index) {
+  const key = index === undefined ? entry : entry + '\0' + index
+  return join(cacheDir, hash('standalone\0' + standard + '\0' + key) + '.bin')
+}
 
 function cached(artifact, entry, compiler, list, block, layout, matchesFilter, imports) {
   try {
@@ -211,8 +217,7 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
       try {
         const layout = sourceLayout(file, standalone.workspace)
         const entry = entryPath(layout)
-        const key = block ? entry + '\0' + block.index : entry
-        const path = join(cacheDir, hash('standalone\0' + key) + '.bin')
+        const path = testCachePath(entry, block?.index)
         const heap = testHeap(entry, block, standalone)
         const record = readArtifact(path)
         // An earlier compile can warm the engine even if a source edit invalidates its result.

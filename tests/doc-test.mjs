@@ -2,10 +2,9 @@ import {builtins} from '../tools/builtin-help.mjs'
 import {catalog as checkoutCatalog} from '../tools/checkout-catalog.mjs'
 import {catalogReader} from '../tools/documentation.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
-import {cacheDir} from '../tools/cache-dir.mjs'
+import {testCachePath} from '../tools/test-compiler.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {createHash} from 'node:crypto'
 import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -16,8 +15,7 @@ const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx docs ')))
 const file = 'guide/notes.md'
 const entry = join(cwd, file)
 function cache(index, path = entry) {
-  const key = createHash('sha256').update('standalone\0' + path + '\0' + index).digest('hex')
-  return join(cacheDir, 'dx-tests-v3', key + '.bin')
+  return testCachePath(path, index)
 }
 function run(status, ...args) {
   const r = spawnSync(join(repo, 'dx'), ['test', ...args], {cwd, encoding: 'utf8'})

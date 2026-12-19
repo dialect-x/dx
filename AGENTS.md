@@ -125,6 +125,7 @@ Keep host-level checks for CLI output, process status, foreign interfaces and in
 Use a unique system temporary directory for disposable logs, builds, test copies and probes.
 Respect `TMPDIR` so each job can isolate its own files.
 For ad hoc jobs with temporary inputs, set `DX_CACHE_DIR` to an absolute path inside the job’s private temporary directory.
+When comparing checkouts, use separate caches unless the test exercises reuse and include a case that distinguishes the two versions.
 The command and Wasm test runners reuse the checkout compiler cache and isolate test artifacts in temporary directories.
 Keep disposable files out of `_build` and reserve it for reusable build products and dependency snapshots.
 When publishing an output by atomic rename, stage it beside its destination so the rename stays on one filesystem.

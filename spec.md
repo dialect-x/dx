@@ -981,6 +981,7 @@ For suites of at least 32 tests the runner requests one function table and index
 Each case and property seed still gets a fresh instance.
 The ordinary standalone `tests` query keeps its named exports.
 The test cache uses `dx-tests-v3` to keep table indices separate from records consumed by older runners.
+A compiled suite or documentation example belongs to its standard library root, even if two installations share the entry path, compiler and cache directory.
 [Runner checks](tests/dx-test.mjs) compare reports, property replay and fresh state across serial and concurrent execution.
 
 Wasm recovery uses the operand’s declared ancestry to reconstruct casts to a known record or array parent.
