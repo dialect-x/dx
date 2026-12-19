@@ -2,8 +2,6 @@ import {createContext, Script} from 'node:vm'
 import {parentPort} from 'node:worker_threads'
 import {transfer} from './transfer.mjs'
 
-const maxTextUnits = 128
-
 function instantiate(wasm) {
   const module = new WebAssembly.Module(Buffer.from(wasm, 'base64'))
   if (WebAssembly.Module.imports(module).length) throw new Error('expression requires host access')
@@ -12,7 +10,7 @@ function instantiate(wasm) {
 
 // Expression instances stay fresh while the worker reuses a fixed transfer page.
 let reader
-function display(type, wasm, value, preview) {
+function display(type, wasm, value, preview, maxTextUnits) {
   switch (type) {
     case 'unit/T': return '()'
     case 'byte-array/T':
@@ -28,12 +26,16 @@ function display(type, wasm, value, preview) {
         reader = {wasm, units: api.units, read: transfer(api).readText}
       }
       const size = reader.units(value)
-      const count = preview ? Math.min(size, maxTextUnits) : size
-      const text = reader.read(value, count)
-      if (count === size) return JSON.stringify(text)
+      if (!preview) return JSON.stringify(reader.read(value, size))
+      if (!Number.isSafeInteger(maxTextUnits) || maxTextUnits < 0) {
+        throw new Error('Missing evaluation text limit. Rebuild the dX compiler from this checkout.')
+      }
+      if (size <= maxTextUnits) return JSON.stringify(reader.read(value, size))
+      // One unit of lookahead distinguishes a split pair from an isolated high surrogate.
+      const text = reader.read(value, maxTextUnits + 1)
+      const end = text.codePointAt(maxTextUnits - 1) > 0xffff ? maxTextUnits - 1 : maxTextUnits
       preview.truncated = true
-      // A high surrogate at the boundary belongs to the omitted suffix.
-      return JSON.stringify(text.replace(/[\uD800-\uDBFF]$/, '')) + '…'
+      return JSON.stringify(text.slice(0, end)) + '…'
     }
     default: return Object.is(value, -0) ? '-0' : String(value)
   }
@@ -56,7 +58,7 @@ function render(reply, api, value) {
   }
   function visit(items, node) {
     if (items === null) return 'null'
-    if (typeof node === 'string') return display(node, reply.reader, items, preview)
+    if (typeof node === 'string') return display(node, reply.reader, items, preview, reply.textLimit)
     const [kind, id, child, other] = node
     if (kind === 'list') {
       const parts = ['list']

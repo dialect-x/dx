@@ -2,6 +2,10 @@
 
 [Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
 
+The [text library](../../std/text.dx) supplies `text/prefix-code-units` for a UTF-16 budget.
+It backs up one unit only when the cut would split a surrogate pair.
+[Text tests](../../tests/text.test.dx) cover isolated units, complete pairs and both extremes of the signed limit.
+
 The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
 The [file tests](../../tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 

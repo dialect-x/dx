@@ -190,6 +190,14 @@
           (_ next)))
       (_ next))))
 
+; Returns the longest prefix within a UTF-16 code unit budget without splitting a surrogate pair.
+; Preserves isolated units and returns empty text for a nonpositive limit.
+(fn prefix-code-units [(source text/T) (limit i32/T)] text/T
+  (if (<= limit 0) ""
+    (if (>= limit (text/code-unit-length source)) source
+      (let end (if (> (next-symbol source (- limit 1)) limit) (- limit 1) limit)
+        (slice-code-units source 0 end)))))
+
 (fn/private next-word [(c WordCursor)] (option/T Word)
   (let/* [
     (s (get c source))

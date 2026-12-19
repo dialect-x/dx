@@ -14,6 +14,9 @@
 ; Limits the total number of slots read while displaying one result.
 (fn limit [] i32/T 16)
 
+; Limits each nested text value in UTF-16 code units.
+(fn text-limit [] i32/T 128)
+
 ; Describes the display type and the typed accessor group at each reachable container.
 (enum Shape
   (Leaf text/T) (Sequence text/T i32/T Shape) (Linked i32/T Shape)
@@ -66,24 +69,33 @@
     (text/format "(i8x16/extract-lane v " i ")")))
     (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))
 
-; Only known standard types with fixed bounds on display work can supply a text leaf.
+; Only known standard types with bounded nested display work can supply a text leaf.
 (fn/private formatted [(layer signature/Type)] bool/T
   (match layer
     ({head (Builtin) name "Nullable" args (:array inner)} (formatted (signature/underlying inner)))
-    ({head (Named {owner (:or "std/date" "std/datetime" "std/duration" "std/timestamp" "std/uuid")
+    ({head (Named {owner (:or "std/date" "std/datetime" "std/duration" "std/semver" "std/timestamp" "std/uuid" "std/zoned")
       token {value (Symbol "T")} private false form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}})
       args (:array)} true)
     (_ false)))
 
+; A zone name can be arbitrarily long.
+; Read one extra scalar so the host can distinguish a complete value from a clipped prefix.
+(fn/private display [(layer signature/Type) (read text/T) (outer bool/T)] text/T
+  (match (get layer head)
+    ((Named {owner "std/zoned"}) :when (! outer)
+      (text/format "(std/zoned/format-prefix " read " " (+ (text-limit) 2) ")"))
+    (_ (text/format "(std/text/of " read ")"))))
+
 ; Convert only the requested leaf inside Wasm and preserve null across the text boundary.
-(fn/private payload [(type signature/Type) (read text/T)] text/T
+(fn/private payload [(type signature/Type) (read text/T) (outer bool/T :default false)] text/T
   (let layer (signature/underlying type)
     (if (formatted layer)
       (match layer
-        ({head (Builtin) name "Nullable"}
+        ({head (Builtin) name "Nullable" args (:array inner)}
           (text/format "(Nullable text/T) :effects [] (match " read
-            " (null (ref/null text/T)) ((non-null v) (ref/nullable (std/text/of v))))"))
-        (_ (text/format "text/T :effects [] (std/text/of " read ")")))
+            " (null (ref/null text/T)) ((non-null v) (ref/nullable "
+            (display (signature/underlying inner) "v" outer) ")))"))
+        (_ (text/format "text/T :effects [] " (display layer read outer))))
       (let name (signature/render-type type)
         (if (text/= name "v128/T")
           (text/format "byte-array/T " (vector-bytes read))
@@ -354,7 +366,7 @@
     (wrapped (or (text/= name "v128/T") (formatted (signature/underlying type))))
     (_ (if wrapped
       (vector/push (get state functions) (text/format "(fn " prefix "preview [] "
-        (payload type (text/format "(" prefix "value)")) ")")) ()))
+        (payload type (text/format "(" prefix "value)") :outer true) ")")) ()))
     (source (text/join (array/of-vector (get state functions)) "\n"))]
     (variant _ Ok (new Plan name shape (get state strings) wrapped (array/of-vector (get state names))
       (if (text/= source "") ""

@@ -109,7 +109,20 @@ async function checkPreviews() {
 async function checkOpaquePreviews() {
   const duration = '(duration/of-milliseconds 1500)'
   assert.equal(invoke(['eval', '--import', 'std/duration', duration]), '"1.5 s" : duration/T\n')
-  const names = ['std/duration', 'std/datetime', 'std/timestamp', 'std/uuid']
+  const names = ['std/duration', 'std/datetime', 'std/timestamp', 'std/uuid', 'std/semver', 'std/zoned', 'std/tzif']
+  // Use two TZif blocks with one UTC offset and no transitions.
+  const block = Array(51).fill(0)
+  block.splice(0, 5, 84, 90, 105, 102, 50)
+  block[39] = block[43] = 1
+  const data = [...block, ...block, 10, 10].join(' ')
+  const at = '2026-10-25T01:30:00'
+  const start = at + '+00:00['
+  const prefix = 'x'.repeat(127 - start.length)
+  const zone = name => '(let rules (match (tzif/try-parse (byte-array/literal ' + data + ')) ((Ok z) z) (_ (trap))) ' +
+    '(let at (match (timestamp/try-parse "' + at + 'Z") ((Ok t) t) (_ (trap))) ' +
+    '(match (zoned/maybe-of-timestamp (new zoned/Zone ' + JSON.stringify(name) + ' rules) at) ((Some z) z) (_ (trap)))))'
+  const long = zone(prefix + '🙂/Long')
+  const version = '1.2.3-rc.1+linux.42'
   const date = '(datetime/try-parse "0000-02-29T15:01:03.001090")'
   const nullable = '(Nullable duration/T)'
   const input = [
@@ -119,6 +132,9 @@ async function checkOpaquePreviews() {
     '(datetime/date (match ' + date + ' ((Ok x) x) ((Err _) (trap))))', date,
     '(timestamp/try-parse "2024-02-29T15:01:03.000000001+05:30")',
     '(uuid/try-parse "123E4567-E89B-12D3-A456-426614174000")', '(uuid/try-parse "missing")',
+    '(semver/try-parse "' + version + '")', '(semver/try-parse "01.2.3")', '(ref/null semver/T)',
+    long, '(array/literal _ (ref/null zoned/T) (ref/nullable ' + long + '))',
+    '(array/literal _ ' + zone(prefix) + ')', '(array/literal _ ' + zone(prefix + 'a🙂') + ')',
   ].join('\n')
   const lines = invoke(['eval', ...names.flatMap(name => ['--import', name]), '--stdio'], {input})
   const result = (name, value) => ({ok: true, type: '(std/result/T ' + name + '/T ' + name + '/Error)', value, truncated: false})
@@ -132,6 +148,12 @@ async function checkOpaquePreviews() {
     result('timestamp', '(Ok "2024-02-29T09:31:03.000000001Z")'),
     result('uuid', '(Ok "123e4567-e89b-12d3-a456-426614174000")'),
     result('uuid', '(Err (InvalidTextLength 7))'),
+    result('semver', '(Ok "' + version + '")'), result('semver', '(Err (LeadingZero 0))'),
+    {ok: true, type: '(Nullable semver/T)', value: 'null'},
+    {ok: true, type: 'zoned/T', value: '"' + start + prefix + '🙂/Long]"'},
+    {ok: true, type: '(array/T (Nullable zoned/T))', length: 2, value: '[null "' + start + prefix + '"…]', truncated: true},
+    {ok: true, type: '(array/T zoned/T)', length: 1, value: '["' + start + prefix + ']"]', truncated: false},
+    {ok: true, type: '(array/T zoned/T)', length: 1, value: '["' + start + prefix + 'a"…]', truncated: true},
   ])
   const session = evaluationSession(compiler, ['std/duration'])
   try {
@@ -198,6 +220,9 @@ async function checkTextPreviews(session) {
   assert.throws(() => memory.grow(1), RangeError)
   const nested = await session.compile('(array/literal _ "hi")')
   assert.equal(nested.reader, result.reader)
+  assert.equal(nested.textLimit, 128)
+  assert.match(execute({...nested, textLimit: undefined}).diagnostic, /Missing evaluation text limit/)
+  assert.equal(execute({...nested, textLimit: 1}).value, '["h"…]')
   assert.equal(execute(nested).value, '["hi"]')
   assert.deepEqual(execute(result), expected)
   assert.equal((await session.compile('42')).reader, undefined)
@@ -218,6 +243,8 @@ async function checkArrayPreviews() {
     ['(array/literal _ "π🌱" "a\\nb")', 'text/T', 2, '["π🌱" "a\\nb"]'],
     ['(array/literal _ "' + prefix + '!")', 'text/T', 1, '["' + prefix + '!"]'],
     ['(array/literal _ "' + prefix + '🌱")', 'text/T', 1, '["' + prefix + '"…]', true],
+    ['(array/literal _ (let xs (u16-array/repeat 120 129) (do (u16-array/set xs 127 55296) (ref/cast text/T xs))))',
+      'text/T', 1, '["' + prefix + '\\ud800"…]', true],
     ['(array/literal (array/T text/T))', '(array/T text/T)', 0, '[]'],
     ['(array/literal _ (array/literal _ 1 2) (array/literal i32/T))', arrays(1), 2, '[[1 2] []]'],
     ['(array/repeat (array/literal i32/T) 17)', arrays(1), 17, '[' + '[] '.repeat(16) + '… 1 more]', true],

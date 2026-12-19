@@ -2,10 +2,10 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
-[Evaluator previews](../../.claude/skills/dx/references/commands/evaluate.md) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
+[Evaluator previews](../../.claude/skills/dx/references/commands/previews.md) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
 Each visible item uses one of the 16 slots shared by the preview.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews hash maps and sets through `map/preview` and `set/preview`.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) previews hash maps and sets through `map/preview` and `set/preview`.
 Each key, value or member costs one slot in the shared budget of 16.
 The evaluator visits at most 64 buckets per table without hashing or comparing keys.
 A sparse table can display fewer entries than fit and still reports the exact omitted count.
@@ -13,9 +13,12 @@ A sparse table can display fewer entries than fit and still reports the exact om
 The [evaluator](../../compiler/evaluation.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
 [Session tests](../../tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) shows standard dates, local datetimes, UTC timestamps, durations and UUIDs as quoted text while preserving the inferred type.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) shows standard dates, local datetimes, UTC and zoned timestamps, durations, UUIDs and semantic versions as quoted text while preserving the inferred type.
 The [preview planner](../../compiler/preview.dx) calls the existing dX formatter inside a checked wrapper or an accessor for the selected leaf.
 A nested value uses one display slot and an absent nullable value stays `null`.
+A semantic version reuses its stored spelling.
+For a nested zoned timestamp the [prefix formatter](../../std/zoned.dx) copies only a bounded portion of the zone identifier.
+The [runtime](../../tools/eval-runtime.mjs) uses the compiler's text limit and one unit of lookahead to preserve an isolated high surrogate at the boundary.
 [Compiler tests](../../compiler/pipeline.test.dx) check formatter effects and reject unrelated opaque types even when they implement `text/Display`.
 
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
@@ -36,11 +39,11 @@ The [evaluation planner](../../compiler/preview.dx) uses the public dX enum decl
 It shares constructor order, recursive references and the preview budget with other enums.
 The [planner tests](../../compiler/pipeline.test.dx) exercise recursive aliases and the [launcher checks](../../tests/launcher.mjs) cover inactive branches and payloads hidden by the slot limit.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) shows persistent ordered trees in ascending key order.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) shows persistent ordered trees in ascending key order.
 The preview uses `rb-tree/size` and `rb-tree/maybe-at` so repeated keys contribute to the total without expanding the tree.
 Keys and values each consume one of the 16 shared slots before their nested contents.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews public record fields in declaration order and enum payloads in constructor order.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) previews public record fields in declaration order and enum payloads in constructor order.
 Recursive values reuse the enclosing type’s accessors, including nested JSON values and reader forms.
 Generated accessors share the 16-slot budget with nested containers.
 Opaque record and enum layouts remain hidden.
@@ -48,7 +51,7 @@ Opaque record and enum layouts remain hidden.
 `dx eval` previews growable vectors using `vector/length` and `vector/maybe-get`.
 The reported length counts appended elements and the shared display budget applies to nested vector elements.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) displays standard lists in order as `(list item ...)`.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays standard lists in order as `(list item ...)`.
 Each element shares the 16-slot budget with nested containers.
 The evaluator checks the next tag for truncation and omits the total length so it never scans the remaining tail.
 
@@ -81,7 +84,7 @@ The evaluator displays `i31/T` as a signed integer after truncating the source t
 Nullable integer references, text and arrays display `null` when absent, including inside nested arrays.
 An absent array has no length and the compiler still checks whether its element type can be displayed.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) displays `v128/T` as 16 hexadecimal bytes in lane order.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays `v128/T` as 16 hexadecimal bytes in lane order.
 The generated Wasm binds each vector once and packs its bytes before returning to the host.
 Vectors nested in arrays use the same 16-slot preview budget as packed byte arrays.
 
@@ -99,16 +102,16 @@ The launcher checks for imports and runs each result in a fresh instance.
 The optional [execution deadline](../../.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) covers only the call into the expression.
 Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
 
-[Evaluation previews](../../.claude/skills/dx/references/commands/evaluate.md) now read packed arrays through unsigned WasmGC accessors.
+[Evaluation previews](../../.claude/skills/dx/references/commands/previews.md) now read packed arrays through unsigned WasmGC accessors.
 The [launcher checks](../../tests/launcher.mjs) cover empty results, truncation at the depth boundary and a fresh budget for the next request.
 The [pipeline checks](../../compiler/pipeline.test.dx) verify the packed type and accessor depth.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
 The reply reports truncation throughout the tree and includes a length for outer arrays, vectors, ordered bags, hash maps, hash sets, ordered trees, range sets and range maps.
 Bag and tree lengths count occurrences including duplicates.
 The [launcher tests](../../tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews up to 16 scalar or text array elements and reports the original length and any truncation.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) previews up to 16 scalar or text array elements and reports the original length and any truncation.
 It evaluates the expression once and uses [specialized accessors](../../.claude/skills/dx-compiler/references/tooling/evaluation.md) to read the visible prefix.
 
 [`dx eval --timeout MS`](../../.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) bounds execution independently for each expression.

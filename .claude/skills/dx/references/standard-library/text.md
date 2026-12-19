@@ -46,6 +46,15 @@ It copies the same half-open range as `text/slice` and traps on invalid bounds.
 It preserves isolated surrogates and permits either end of the range to cut a pair.
 For example, `(text/slice-code-units "A🙂" 1 2)` contains just the leading surrogate.
 
+Use `(text/prefix-code-units source limit)` for the longest prefix within a UTF-16 budget that keeps valid surrogate pairs together.
+Isolated units remain intact.
+The result is empty for a nonpositive limit.
+
+```console
+$ ./dx eval --import std/text '(text/prefix-code-units "A🙂b" 2)'
+"A" : text/T
+```
+
 To exercise malformed host text directly in dX, use a fresh packed buffer such as `(ref/cast text/T (u16-array/literal 55296))` in a [reader test](../../../../../tests/reader.test.dx).
 For host integration tests, pass an unpaired surrogate through `foreignText(work)` from [the UTF-8 tests](../../../../../tests/utf8.mjs).
 

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Display semantic versions and zoned timestamps in [evaluation previews](docs/spec/evaluator.md) using their standard formatters.
-Check nested values, nullable results and the shared length and slot limits.
+Avoid building full syntax trees for files excluded by [structural queries](docs/spec/selector.md) and patch previews.
+Retain syntax errors, edit counts and fresh matches when a file changes without changing length.
 
 ## Bootstrap details
+
+[Evaluator previews](.claude/skills/dx/references/commands/previews.md) display semantic versions and zoned timestamps.
+Nested text keeps isolated UTF-16 units and ends before a surrogate pair that would cross the limit.
 
 The [in-memory compiler](docs/spec/embedding.md) can reuse checked standard library functions across related module edits.
 It checks callback effects against current arguments and emits a fresh module.
@@ -43,8 +46,6 @@ Shorthand fields occupy one child position and project to the written keyword.
 
 The [native checks](docs/spec/verification.md) reuse the verified adapter for all emission groups and effect mutations.
 The standalone command still checks the original programs.
-
-The [dX link checker](pkg/README.md#checking-markdown-links) verifies that every public skill, specification and verification page is within two links of the [documentation index](docs/index.md).
 
 The [verification guide](verify/README.md) groups compiler checks by task.
 Its [model index](verify/models.md) links each selector to the command, assumptions and expected result.

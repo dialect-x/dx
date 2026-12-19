@@ -16,6 +16,22 @@
       (text/= (text/slice-code-units source 4 4) "")
       (text/= (text/slice-code-units "" 0 0) ""))))
 
+(test "text prefixes respect a UTF-16 budget without breaking pairs or dropping isolated units"
+  (let/* [
+    (s "A🙂b")
+    (broken (ref/cast text/T (units/literal 56320 55296 66)))]
+    (and
+      (text/= (text/prefix-code-units "" 4) "")
+      (text/= (text/prefix-code-units s -2147483648) "")
+      (text/= (text/prefix-code-units s 0) "")
+      (text/= (text/prefix-code-units "🙂" 1) "")
+      (text/= (text/prefix-code-units s 1) "A")
+      (text/= (text/prefix-code-units s 2) "A")
+      (text/= (text/prefix-code-units s 3) "A🙂")
+      (text/= (text/prefix-code-units s 4) s)
+      (text/= (text/prefix-code-units s 2147483647) s)
+      (text/= (text/prefix-code-units broken 2) (ref/cast text/T (units/literal 56320 55296))))))
+
 (test "word boundaries count each unpaired UTF-16 unit once and keep valid pairs together"
   (iter/all (iter/range 0 1024) (lambda [i]
     (let/* [

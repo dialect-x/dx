@@ -32,7 +32,9 @@ Validate every leaf even when its branch is inactive or too deep to display.
 Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
 For a reachable text leaf, send the cached [reader](../../../../../compiler/text-op.dx) with each compiled reply so a replacement worker can read the next result after Ctrl-C.
 Reuse the reader instance only while its bytes match and instantiate the expression afresh for every evaluation.
-Use the [transfer bridge](../../../../../tools/transfer.mjs) to copy complete strings or at most 128 UTF-16 units of a nested preview through the fixed page.
+Use the [transfer bridge](../../../../../tools/transfer.mjs) to copy complete outer strings or a bounded prefix for a [nested preview](../../../dx/references/commands/previews.md#json-and-preview-limits).
+The compiler supplies `textLimit` with the text reader.
+Read one extra code unit when clipping to distinguish a split surrogate pair from an isolated high surrogate.
 Check for null before reading lengths or text units and charge the containing slot even when a child is absent.
 Use a strict null comparison to preserve zero, false and the unit result.
 The compiler sends a finite shape tree with references to enclosing shapes and a shared slot limit.
@@ -69,7 +71,9 @@ Plan the second field one slot deeper than the first because the host always vis
 Check the remaining budget again after visiting the first subtree.
 Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
-For fixed-size standard calendar, duration and UUID values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.
+For standard calendar, duration, UUID and semantic version values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.
+The semantic version formatter returns its stored text.
+Use `std/zoned/format-prefix` for a nested zoned timestamp with two extra units so the host can detect clipping even at a surrogate pair.
 Restrict this conversion to the selected opaque declarations because a general `Display` method can run arbitrary work.
 Return nullable text for a nullable value and request the text reader only when the leaf is reachable.
 Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.

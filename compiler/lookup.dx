@@ -657,7 +657,7 @@
 ; Cache its encoded bytes for the rest of the session.
 (fn/private text-reader [(cache SessionCache)] text/T
   (if (! (text/= (get cache text-reader) "")) (get cache text-reader)
-    (let field (text/format ",\"reader\":\"" (base64/encode (text-op/text-reader)) "\"")
+    (let field (text/format ",\"textLimit\":" (preview/text-limit) ",\"reader\":\"" (base64/encode (text-op/text-reader)) "\"")
       (do (set cache text-reader field) field))))
 
 (fn/private evaluation-imports [(cache SessionCache) (names (array/T text/T))]

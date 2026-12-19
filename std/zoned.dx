@@ -99,10 +99,20 @@
     (next (try/option (timestamp/maybe-of-unix-seconds seconds :nanosecond (- n (* carry 1000000000)))))]
     (maybe-of-timestamp (zone value) next)))
 
-; Displays the local timestamp with its numeric offset and bracketed zone identifier.
-(fn format [(value T)] text/T
+(fn/private render [(value T) (name text/T)] text/T
   (match (timestamp/maybe-format-offset (instant value) (offset-seconds value))
-    ((Some s) (text/format s "[" (get (zone value) name) "]"))
+    ((Some s) (text/format s "[" name "]"))
     ((None) (trap))))
+
+; Displays the local timestamp with its numeric offset and bracketed zone identifier.
+(fn format [(value T)] text/T (render value (get (zone value) name)))
+
+; Returns the longest prefix of the formatted timestamp within a UTF-16 code unit budget.
+; Avoids copying the rest of the zone name and keeps surrogate pairs together.
+; Returns empty text for a nonpositive limit.
+(fn format-prefix [(value T) (limit i32/T)] text/T
+  (if (<= limit 0) ""
+    (let name (text/prefix-code-units (get (zone value) name) limit)
+      (text/prefix-code-units (render value name) limit))))
 
 (impl text/Display T (display format))

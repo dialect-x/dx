@@ -1,6 +1,7 @@
 (import std/byte-array)
 (import std/datetime)
 (import std/duration)
+(import std/iter)
 (import std/text)
 (import std/timestamp)
 (import std/tzif)
@@ -70,6 +71,18 @@
               (text/= (timestamp/format (zoned/instant u)) "2026-10-25T01:30:00.000000001Z")))
             (_ false)))
         (_ false)))))
+
+(test "zoned prefixes agree with complete formatting at each UTF-16 boundary"
+  (let/* [
+    (original (at "2026-06-01T12:34:56.123"))
+    (named (with (zone) {name "Test/🙂🙂City"}))]
+    (match (zoned/maybe-of-timestamp named (zoned/instant original))
+      ((None) false)
+      ((Some t)
+        (let s (zoned/format t)
+          (and (text/= s "2026-06-01T12:34:56.123+02:00[Test/🙂🙂City]")
+            (iter/all (iter/range -1 (+ (text/code-unit-length s) 2)) (lambda [limit]
+              (text/= (zoned/format-prefix t limit) (text/prefix-code-units s limit))))))))))
 
 (test "elapsed nanoseconds carry and borrow across the Unix epoch"
   (let/* [

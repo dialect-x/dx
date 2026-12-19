@@ -9,6 +9,7 @@
 - [Running and distributing scripts](commands/scripts.md)
 - [Recovering source and mapping backtraces](commands/wasm.md)
 - [Evaluating expressions and setting deadlines](commands/evaluate.md)
+- [Evaluator previews and display limits](commands/previews.md)
 - [Formatting, checking and build sessions](commands/check.md)
 - [Running commands and components](commands/targets.md)
 - [Inspecting dependencies and fetching pinned libraries](commands/dependencies.md)

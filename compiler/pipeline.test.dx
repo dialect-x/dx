@@ -2379,6 +2379,31 @@
           ((Ok (Compiled "(Nullable std/duration/T)" (Leaf "text/T") {strings true})) true)
           (_ false))))))
 
+(test "nested zoned previews recheck the bounded formatter even behind a nullable alias"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok (text/format
+          "(import std/zoned :as z) (type/alias Local z/T) "
+          "(fn get [] (Nullable Local) (ref/nullable (z/make)))")))
+        ("std/text.dx" (variant _ Ok (text/format
+          "(trait Display (display [Self] text/T)) "
+          "(fn (of (A Display)) [(x A)] text/T (method Display display x))")))
+        ("std/zoned.dx" (variant _ Ok (text/format
+          "(import std/text) (struct/opaque T [(n i32/T)]) (fn make [] T (new T 42)) "
+          "(fn/private show [(x T)] text/T \"safe\") (impl text/Display T (display show)) "
+          "(import/fn poll \"host\" \"poll\" [] text/T) (fn format-prefix [(x T) (n i32/T)] text/T (poll))")))
+        (_ (trap)))))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
+    (and
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled _ (Leaf "text/T") {strings true})) true)
+        (_ false))
+      (match (evaluation/evaluate "(array/literal _ (demo/get))" :imports imports)
+        ((Err reason) (text/contains reason "cannot verify :effects []"))
+        (_ false)))))
+
 (test "option previews use declaration order and preserve transitive type names"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

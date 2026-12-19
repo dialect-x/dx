@@ -87,6 +87,12 @@ Adding a day to noon keeps noon when it exists, even if the clocks change overni
 Adding 24 hours can instead land at 11:00 or 13:00.
 Zero days preserves a chosen occurrence of a repeated time.
 
+Use `zoned/format` for the local timestamp with its numeric offset and bracketed zone name.
+Use `(zoned/format-prefix value limit)` for the longest prefix that fits in `limit` UTF-16 code units without splitting a surrogate pair.
+Formatting a short prefix avoids copying the rest of a long zone name.
+A nonpositive limit returns empty text.
+Run `./dx test --filter 'zoned prefixes' tests/zoned.test.dx` to compare every cut point in a sample timestamp.
+
 ## Refreshing time zone data
 
 Run `node tools/tzdata.mjs` from the repository root to download the pinned [IANA release](https://www.iana.org/time-zones), verify its SHA-256 and compile the named sources with `zic -b slim`.
