@@ -74,7 +74,8 @@
 (struct Resolver [(target module/Resolver) (file (-> text/T text/T))
   (read (-> text/T text/T Loader (result/T text/T text/T)))])
 
-(struct/private Registered [(unit Unit) (document reader/Document) (namespaces (array/T Unit)) (plain bool/T)])
+(struct/private Registered [(unit Unit) (document reader/Document) (namespaces (array/T Unit))
+  (plain bool/T) (snapshot (option/T reader/Snapshot))])
 
 ; Retains parsed documents from one successfully loaded graph.
 ; Plain files with the same owner can also share immutable namespaces.
@@ -98,22 +99,35 @@
 (fn/private new-state [(standard bool/T) (resolver (option/T Resolver)) (revision (option/T Revision))] State
   (new State resolver standard (map/create) (vector/create) revision))
 
-(fn/private collect [(resolver (option/T Resolver)) (owner text/T) (source Source) (doc reader/Document)]
+(fn/private collect [(resolver (option/T Resolver)) (owner text/T) (source Source) (doc reader/Document)
+  (snapshot (option/T reader/Snapshot))]
   (result/T Registered Error)
   (let/* [
     (file (try/result (module/collect owner (get doc roots) (option/map resolver (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
     (unit (lambda [(body module/T)] (new Unit source body (get doc roots))))]
     (variant _ Ok (new Registered (unit (get file entry)) doc (array/map (get file namespaces) unit)
-      (match resolver ((Some _) false) (_ true))))))
+      (match resolver ((Some _) false) (_ true)) snapshot))))
 
 ; The first registration is the entry and needs every written occurrence.
 ; A cached dependency can become the entry on a later load.
-(fn/private parse [(state State) (text text/T)] (result/T reader/Document reader/Error)
-  (match (get state revision)
-    ((None) :when (> (vector/length (get state units)) 0)
-      (variant _ Ok (new reader/Document (try/result (reader/read-roots text)) (array/literal reader/Form))))
-    (_ (reader/read text))))
+; A new revision shares syntax only and collects its own namespaces.
+(fn/private parse [(state State) (input Source) (owner text/T) (saved (option/T Registered))] (result/T Registered Error)
+  (let/* [
+    (resolver (get state resolver))
+    (text (get input text))
+    (error (lambda [(e reader/Error)] (variant Error Read input e)))]
+    (match (get state revision)
+      ((Some {cache cache})
+        (let/* [
+          (_ (set cache reads (+ 1 (get cache reads))))
+          (prior (option/and-then saved (lambda [file] (get file snapshot))))
+          (fresh (try/result (reader/snapshot text :previous prior) :map-error error))]
+          (collect resolver owner input (reader/document fresh) (variant _ Some fresh))))
+      (_ (let doc (if (> (vector/length (get state units)) 0)
+        (new reader/Document (try/result (reader/read-roots text) :map-error error) (array/literal reader/Form))
+        (try/result (reader/read text) :map-error error))
+        (collect resolver owner input doc (variant _ None)))))))
 
 (fn/private document [(state State) (input Source) (owner text/T)] (result/T Registered Error)
   (let/* [
@@ -126,13 +140,8 @@
         :when (text/= (get file text) (get input text))
         (match resolver
           ((None) :when (and plain (text/= owner previous)) (variant _ Ok old))
-          (_ (collect resolver owner file doc))))
-      (_ (do
-        (match (get state revision)
-          ((Some {cache cache}) (set cache reads (+ 1 (get cache reads))))
-          (_ ()))
-        (collect resolver owner input (try/result (parse state (get input text))
-          :map-error (lambda [e] (variant Error Read input e)))))))))
+          (_ (collect resolver owner file doc (get old snapshot)))))
+      (_ (parse state input owner saved)))))
 
 (fn/private add [(state State) (item Unit)] unit/T
   (do (map/put (get state by-name) (get (get item body) owner) item)

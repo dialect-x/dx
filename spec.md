@@ -29,10 +29,15 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse complete groups across source edits in the reader.
-Check spans and written occurrences against a fresh parse and collect new declarations for changed files.
+Allow nullable data in helper signatures with callback rows.
+Check null and present values and reject erased references or records carrying additional callbacks.
 
 ## Bootstrap details
+
+The [source loader](compiler/source.dx) resumes a [reader snapshot](std/reader.dx) after a complete group in an unchanged prefix.
+A replacement group that still ends at the same offset can share a matching suffix.
+The [reader tests](tests/reader.test.dx) check closing order, field shorthand and edits that cross a group boundary.
+The [source tests](compiler/source.test.dx) check that reused syntax still receives fresh declaration identities after a file changes.
 
 The [compiler](compiler/emit.dx) reuses an immutable local when a match reads its subject directly from that slot.
 [Instruction tests](compiler/pipeline.test.dx) check the load and [runtime tests](tests/standalone/pattern.test.dx) capture a narrowed reference across a failed guard.

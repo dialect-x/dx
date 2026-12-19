@@ -319,3 +319,55 @@
     (match (reader/read (foreign-unit "; " 55296 "\nok")) ((Ok {roots (:array {start 4})}) true) (_ false))
     (reader/has-test (foreign-unit "(tes" 55296 ") (test"))
     (! (reader/has-test (foreign-unit "\"" 55296 "\" (test")))))
+
+(fn/private revision [(old reader/Snapshot) (source text/T)] reader/Document
+  (match (reader/snapshot source :previous (variant _ Some old))
+    ((Ok next) (reader/document next))
+    (_ (trap))))
+
+(test "a replacement group shares complete neighbors and preserves written identities"
+  (match (reader/snapshot "(a)(x)(b)")
+    ((Ok old)
+      (match (reader/document old)
+        ({roots (:array first {value (Group 40 (:array {value (Symbol "x")}))} last)}
+          (match (revision old "(a)[y](b)")
+            ({roots (:array left (:as {value (Group 91 (:array _ arg))} group) right)
+              written (:array _ before (:as {start 4 end 5 value (Symbol "y")} token) middle _ after)}
+              (and (ref/same first left) (ref/same left before)
+                (ref/same group middle) (ref/same last right) (ref/same after right)
+                (ref/same arg token)))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
+(test "an edit can split one group or consume the next without reusing a stale suffix"
+  (match (reader/snapshot "(a)(xy)(b)")
+    ((Ok old) (and
+      (match (revision old "(a)()()(b)")
+        ({roots (:array _ {value (Group 40 (:array))} {value (Group 40 (:array))} {start 7})} true)
+        (_ false))
+      (match (reader/snapshot "(a)(xy (b)" :previous (variant _ Some old))
+        ((Err (Unclosed 3 41)) true)
+        (_ false))
+      (match (revision old "(a)(🙂!)(b)")
+        ({roots (:array _ _ {start 8 end 11})} true)
+        (_ false))))
+    (_ false)))
+
+(test "an edited shorthand keeps the enclosing root and pipeline positions"
+  (match (reader/snapshot "|> (f) (with {:x}) [z]")
+    ((Ok old)
+      (match (revision old "|> (f) (with {:y}) [z]")
+        ({roots (:array _ _ {value (Group 40 (:array _
+          {value (Group 123 (:array {value (Keyword "fields")} {value (Symbol "y")} {value (Symbol "y")}))}))} _)
+          written (:array _ _ _ _ {value (Keyword "y")} :rest)} true)
+        (_ false)))
+    (_ false)))
+
+(test "changing a separator can extend the preceding atom"
+  (match (reader/snapshot "[] a (b)")
+    ((Ok old)
+      (match (revision old "[] ab(b)")
+        ({roots (:array _ {value (Symbol "ab")} {start 5})} true)
+        (_ false)))
+    (_ false)))

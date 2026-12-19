@@ -375,6 +375,95 @@
 (fn read [(source text/T)] (result/T Document Error)
   (parse source (variant _ All)))
 
+(fn/private common-prefix [(a text/T) (b text/T) (i i32/T) (limit i32/T)] i32/T
+  (if (and (< i limit) (< i (text/code-unit-length b)) (= (text/code-unit-at a i) (text/code-unit-at b i)))
+    (common-prefix a b (+ i 1) limit) i))
+
+(fn/private same-suffix [(a text/T) (b text/T) (start i32/T) (i i32/T)] bool/T
+  (or (< i start)
+    (and (= (text/code-unit-at a i) (text/code-unit-at b i))
+      (same-suffix a b start (- i 1)))))
+
+; Roots and written occurrences both follow closing order.
+(fn/private through [(items (array/T Form)) (end i32/T)] i32/T
+  (array/upper-bound-by items end (lambda [item] (get item end))))
+
+(fn/private resume [(source text/T) (at i32/T) (roots (array/T Form)) (count i32/T) (out (vector/T Form))]
+  (result/T Document Error)
+  (scan source at (new Pending (array/clone roots) count (ref/null Frame))
+    (new Frame (ref/null Frame) 0 0 0 false) out (variant _ All)))
+
+; Reuse the suffix only when exactly one complete group still closes at the old boundary.
+; The same first root and count preserve field shorthand and pipeline context.
+(fn/private single-group [(source text/T) (previous text/T) (document Document) (at i32/T) (count i32/T)] (option/T Document)
+  (let/* [
+    (roots (get document roots))
+    (_ (if (or (!= (text/code-unit-length source) (text/code-unit-length previous))
+      (>= count (- (array/length roots) 1))) (return (variant _ None)) ()))
+    (stop (match (array/get roots count)
+      ({value (Group _ _) end boundary} boundary)
+      (_ (return (variant _ None)))))
+    (_ (if (! (same-suffix previous source stop (- (text/code-unit-length source) 1))) (return (variant _ None)) ()))
+    ; An error in the truncated input can disappear when the group extends into the suffix.
+    ; Leave diagnostics to the scan of the complete revision.
+    (partial (try/option (option/of-result
+      (resume (text/slice-code-units source 0 stop) at roots count (vector/create)))))
+    (_ (if (!= (array/length (get partial roots)) (+ count 1)) (return (variant _ None)) ()))
+    (item (array/get (get partial roots) count))
+    (_ (match item
+      ({value (Group _ _) end boundary} :when (= boundary stop) ())
+      (_ (return (variant _ None)))))
+    (updated (array/clone roots))
+    (written (get document written))
+    (first (through written at))
+    (last (through written stop))
+    (inserted (get partial written))
+    (next (+ first (array/length inserted)))
+    (remaining (- (array/length written) last))
+    ; Each occurrence closes at a distinct code unit in this source.
+    (out (array/repeat item (+ next remaining)))]
+    (do
+      (array/set updated count item)
+      (array/copy out 0 written 0 first)
+      (array/copy out first inserted 0 (array/length inserted))
+      (array/copy out next written last remaining)
+      (variant _ Some (new Document updated out)))))
+
+; A changed separator can extend an old atom, but it cannot extend a closed group.
+(fn/private reread [(source text/T) (previous text/T) (document Document)] (result/T Document Error)
+  (let/* [
+    (roots (get document roots))
+    (_ (if (= (array/length roots) 0) (return (read source)) ()))
+    (end (get (array/get roots (- (array/length roots) 1)) end))
+    (count (through roots (common-prefix previous source 0 end)))
+    (_ (if (= count 0) (return (read source)) ()))
+    (at (match (array/get roots (- count 1))
+      ({value (Group _ _) end stop} stop)
+      (_ (return (read source)))))
+    (_ (match (single-group source previous document at count)
+      ((Some doc) (return (variant _ Ok doc)))
+      (_ ())))
+    (out ((vector/create Form)))
+    (written (get document written))]
+    (do
+      (vector/append-range out written 0 (through written at))
+      (resume source at roots count out))))
+
+; Associates a full parse with the exact source it describes.
+(struct/opaque Snapshot [(source text/T) (document Document)])
+
+; Reads a new source revision and shares unchanged forms with the previous snapshot when available.
+; A failed read leaves the previous snapshot intact.
+(fn snapshot [(source text/T) (previous (option/T Snapshot) :default (variant _ None))] (result/T Snapshot Error)
+  (let doc (try/result (match previous
+    ((Some old) (reread source (get old source) (get old document)))
+    (_ (read source))))
+    (variant _ Ok (new Snapshot source doc))))
+
+; Returns the complete document of a snapshot.
+; Treat its arrays and nested forms as read-only because other revisions can share them.
+(fn document [(snapshot Snapshot)] Document (get snapshot document))
+
 ; Reads all top-level forms without indexing every occurrence.
 ; Preserves the nested forms, spans and first error of `read`.
 (fn read-roots [(source text/T)] (result/T (array/T Form) Error)

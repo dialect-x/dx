@@ -323,3 +323,30 @@
     (rejects-name "(module/name 1)" "1: invalid module name")
     (rejects-name "(module/name \"\")" "1: invalid module name")
     (rejects-name "(module/name \"x\") (module/name \"x\")" "19: duplicate module name")))
+
+(test "a changed dependency keeps unchanged syntax under fresh declarations and source locations"
+  (let/* [
+    (cache (source/cache))
+    (load (lambda [(value text/T)]
+      (match (revision cache "dep"
+        (text/format "(fn first [] i32/T 1) (fn value [] i32/T " value ") (fn last [] i32/T 3)"))
+        ((Ok graph) graph)
+        (_ (trap)))))
+    (first (load "2"))
+    (old (match (collect first) ((Ok table) table) (_ (trap))))
+    (next (load "7"))
+    (index (match (collect next (variant _ Some old)) ((Ok table) table) (_ (trap))))
+    (last (lambda [(table symbol/T)]
+      (match (symbol/lookup table "dep" (variant _ Function) "last")
+        ((Ok item) item)
+        (_ (trap)))))]
+    (match (get first units)
+      ((:array _ {source a roots (:array left middle right)})
+        (match (get next units)
+          ((:array _ {source b roots (:array x y z)})
+            (and (= (source/parse-count cache) 1)
+              (! (ref/same a b)) (ref/same left x) (! (ref/same middle y)) (ref/same right z)
+              (! (ref/same (last old) (last index)))
+              (ref/same a (get (last old) source)) (ref/same b (get (last index) source))))
+          (_ false)))
+      (_ false))))

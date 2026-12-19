@@ -2595,6 +2595,34 @@ An offset outside the text or inside a surrogate pair produces no match.
 Matching is case-sensitive and performs no normalization.
 The [lookup benchmark](../../../../bench/README.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
 
+## Reading source revisions
+
+Use [`reader/read`](../../../../std/reader.dx) for a single parse.
+Use `reader/snapshot` when editing the same source repeatedly.
+Pass the last successful snapshot to the next call and inspect the result with `reader/document`.
+The document contains the root forms and the written occurrences in closing order, with offsets in UTF-16 code units.
+Treat the arrays and all nested forms as read-only because multiple snapshots can share them.
+A failed read leaves the old snapshot usable.
+
+```dx
+(import std/reader)
+
+(test "a repaired revision can reuse the last complete parse"
+  (match (reader/snapshot "(a)(b)(c)")
+    ((Ok old)
+      (and
+        (match (reader/snapshot "(a)(b (c)" :previous (variant _ Some old))
+          ((Err (Unclosed 3 41)) true)
+          (_ false))
+        (match (reader/snapshot "(a)(d)(c)" :previous (variant _ Some old))
+          ((Ok updated)
+            (match (get (reader/document updated) written)
+              ((:array _ _ {start 4 value (Symbol "d")} _ _ _) true)
+              (_ false)))
+          (_ false))))
+    (_ false)))
+```
+
 ## Source formatting
 
 Use `formatter/try-format` to normalize a dX source string without file access.

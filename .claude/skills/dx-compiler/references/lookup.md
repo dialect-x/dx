@@ -86,7 +86,11 @@ Exercise edit recovery through `tests/launcher.mjs` with a rebuilt compiler.
 For resident inspections, record actual reads including manifests, pinned sources and the absence of an optional lockfile.
 An expanded namespace graph alone misses resolution inputs and can include synthetic sources.
 Keep only the last successfully loaded graph’s documents in `source/Cache`.
-Reuse a document by path and exact text.
+Reuse a complete document by path and exact text.
+On an edited file, `reader/snapshot` can preserve individual forms at unchanged offsets.
+Resolve declarations against the new source even when a form is shared.
+Compare roots, written occurrences and the first error with `reader/read` after insertions, changes to separators or strings and edits that move a closing delimiter.
+Use `text/builder` to assemble malformed UTF-16 test inputs because formatting several fragments validates the result.
 Share collected namespaces only when the owner matches and both loads omit a custom resolver.
 Rerun custom resolvers and check inline namespace conflicts on every load.
 Check object identity, changed bindings and entry names with `./dx test compiler/source.test.dx`.
