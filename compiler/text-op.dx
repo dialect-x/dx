@@ -55,7 +55,7 @@
         11 11                              ; end loop and block
         32 6 4 64 0 11                    ; trap on trailing high surrogate
         32 3))                             ; return result
-      (new binary/Function (array/literal binary/Value (variant _ Ref source) int int) text
+      (binary/single-result (array/literal binary/Value (variant _ Ref source) int int) text
         (array/literal binary/Value text int int int) (array/of-vector out)))))
 
 ; Emits text slicing support.
@@ -94,7 +94,7 @@
         12 0 11 11 65 0))               ; Repeat until the page is complete and return unit.
       (binary/module (array/literal text/T "units" "copy-text")
         (array/literal binary/Function (binary/text-length type)
-          (new binary/Function (array/literal binary/Value (variant _ Ref type) int int) int
+          (binary/single-result (array/literal binary/Value (variant _ Ref type) int int) int
             (array/literal binary/Value) (array/of-vector out)))
         heap :memories (array/literal binary/Memory page)))))
 
@@ -134,7 +134,7 @@
         (if prefix 32 65) (if prefix 3 0)  ; Return the index or false.
         15 11 32 3 65 1 106 33 3 12 0     ; Increment the index and repeat.
         11 0))                             ; end loop, unreachable
-      (new binary/Function
+      (binary/single-result
         (if prefix (array/literal binary/Value text text int) (array/literal binary/Value text text)) int
         (if prefix (array/literal binary/Value int) (array/literal binary/Value int int))
         (array/of-vector out)))))
@@ -158,7 +158,7 @@
       (append out (array/literal i32/T
         32 1 65 1 106 33 1 12 0 11 11     ; increment index and repeat
         32 3 4 64 0 11 32 0))             ; reject a trailing high surrogate
-      (new binary/Function (array/literal binary/Value text) text
+      (binary/single-result (array/literal binary/Value text) text
         (array/literal binary/Value int int int) (array/of-vector out)))))
 
 ; Test the full quotient before branching because a wide quotient can have zero low bits.
@@ -178,7 +178,7 @@
       3 64 32 1 65 1 106 33 1))
       (divide-ten out wide 0)
       (append out (array/literal i32/T 32 1))
-      (new binary/Function (array/literal binary/Value (if wide (variant _ I64) int)) int
+      (binary/single-result (array/literal binary/Value (if wide (variant _ I64) int)) int
         (array/literal binary/Value int) (array/of-vector out)))))
 
 ; Fills a measured decimal field.
@@ -207,7 +207,7 @@
         32 0 32 1 65 1 107 34 1 65 45))   ; output, --end, '-'
       (array-op out 14 type)
       (append out (array/literal i32/T 11 32 1))
-      (new binary/Function (array/literal binary/Value text int (if wide (variant _ I64) int)) int
+      (binary/single-result (array/literal binary/Value text int (if wide (variant _ I64) int)) int
         (array/literal binary/Value int) (array/of-vector out)))))
 
 ; Caches one text reference per index on first use in an instance.
@@ -239,5 +239,5 @@
       (append out (array/literal i32/T 34 3))
       (array-op out 14 cache)
       (append out (array/literal i32/T 32 3))
-      (new binary/Function (array/literal _ int int int) (variant _ Ref text)
+      (binary/single-result (array/literal _ int int int) (variant _ Ref text)
         (array/literal binary/Value (variant _ Ref text)) (array/of-vector out)))))

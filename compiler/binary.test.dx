@@ -35,7 +35,7 @@
 
 (fn/private scalar [(params i32/T) (locals i32/T) (body (array/T i32/T))] binary/Function
   (let number (variant binary/Value I32)
-    (new binary/Function (array/repeat number params) number (array/repeat number locals) body)))
+    (binary/single-result (array/repeat number params) number (array/repeat number locals) body)))
 
 (test "open and final record layouts have distinct stable heap indices"
   (let/* [
@@ -89,7 +89,7 @@
         (record (new binary/Member {shape (variant _ Aggregate false (array/literal _ field) false (variant _ None)) marker (array/literal _)}))
         (callback (new binary/Member {shape (variant _ Native 1 (array/literal _ node node) open (variant _ None)) marker (array/literal _)}))
         (_ (binary/group heap (if (= index 0) (array/literal _ callback record) (array/literal _ record callback))))
-        (item (new binary/Function (array/literal _ node) node (array/literal _) (array/literal _ 32 0)))
+        (item (binary/single-result (array/literal _ node) node (array/literal _) (array/literal _ 32 0)))
         (bytes (binary/module (array/literal _ "identity") (array/literal _ item) heap))]
         (match (wasm/function-type-indices bytes)
           ((Ok (:array slot)) (= slot (if open 2 index)))
@@ -264,10 +264,10 @@
     (first (array/literal i32/T 32 0))
     (second (array/literal i32/T 32 1))
     (items (array/literal binary/Function
-      (new binary/Function forward s (array/literal binary/Value i i s s i) first)
-      (new binary/Function reverse s none second)
-      (new binary/Function forward i none second)
-      (new binary/Function forward s none first)))]
+      (binary/single-result forward s (array/literal binary/Value i i s s i) first)
+      (binary/single-result reverse s none second)
+      (binary/single-result forward i none second)
+      (binary/single-result forward s none first)))]
     (equal/same (octets (binary/module (array/literal text/T "f") items heap))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 27 4 94 119 1
@@ -308,7 +308,7 @@
   (let/* [
     (heap (binary/heap))
     (none (array/literal binary/Value))
-    (item (new binary/Function none (variant _ Ref (binary/text-type heap)) none (array/literal i32/T 35 0)))]
+    (item (binary/single-result none (variant _ Ref (binary/text-type heap)) none (array/literal i32/T 35 0)))]
     (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap (array/literal binary/Global (variant _ Literal "A😀"))))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 12 3 94 119 1 96 0 1 100 0 96 0 0
@@ -343,7 +343,7 @@
   (let/* [
     (heap (binary/heap))
     (ints (variant binary/Value Ref (binary/int-array-type heap)))
-    (item (new binary/Function (array/literal binary/Value ints) (variant _ I32)
+    (item (binary/single-result (array/literal binary/Value ints) (variant _ I32)
       (array/literal binary/Value) (array/literal i32/T 32 0 251 15)))]
     (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap))
       (array/literal i32/T 0 97 115 109 1 0 0 0
@@ -357,7 +357,7 @@
     (heap (binary/heap))
     (ints (variant binary/Value Ref (binary/int-array-type heap)))
     (s (variant binary/Value Ref (binary/text-type heap)))
-    (item (new binary/Function (array/literal binary/Value ints) s
+    (item (binary/single-result (array/literal binary/Value ints) s
       (array/literal binary/Value) (array/literal i32/T 35 0)))]
     (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap (array/literal binary/Global (variant _ Literal "Aλ🙂"))))
       (array/literal i32/T 0 97 115 109 1 0 0 0
@@ -530,8 +530,8 @@
     (word (variant binary/Value I32))
     (empty (array/literal binary/Value))
     (_ (binary/import-function heap "host" "read" empty (array/literal _ word)))
-    (take (new binary/Function (array/literal _ (variant _ Ref 0)) word empty (array/literal _ 65 0)))
-    (give (new binary/Function empty (variant _ Nullable 0) empty (array/literal _ 208 0)))
+    (take (binary/single-result (array/literal _ (variant _ Ref 0)) word empty (array/literal _ 65 0)))
+    (give (binary/single-result empty (variant _ Nullable 0) empty (array/literal _ 208 0)))
     (items (array/literal _ take give (scalar 0 0 (array/literal _ 65 0))))
     (names (array/literal _ "first" "last"))
     (width (lambda [(a binary/FunctionSlot) (b binary/FunctionSlot)] i32/T
@@ -555,6 +555,25 @@
         :externals (array/literal _ (new binary/External "shared" kind 0))))))]
     (and (= (apply width (variant _ Table)) 128)
       (= (apply width (variant _ Tag)) 128))))
+
+(test "only closed unmarked scalar callbacks can supply a direct signature from a singleton group"
+  (let/* [
+    (word (variant binary/Value I32))
+    (none (array/literal binary/Value))
+    (results (array/literal _ word word))
+    (body (new binary/Function none results none (array/literal _ 65 1 65 2)))
+    (check (lambda [(open bool/T) (marker (array/T i32/T)) (expected i32/T)]
+      (let/* [
+        (heap (binary/heap))
+        (shape (variant binary/Shape Native 0 results open (variant _ None)))
+        (_ (binary/group heap (array/literal _ (new binary/Member {:shape :marker}))))
+        (bytes (binary/module (array/literal _ "pair") (array/literal _ body) heap))]
+        (match (wasm/function-type-indices bytes)
+          ((Ok (:array index)) (= expected index))
+          (_ false)))))]
+    (and (check false (array/literal _) 0)
+      (check true (array/literal _) 1)
+      (check false (array/literal _ 97) 2))))
 
 (test "a scalar import or export exposes the siblings of its assigned or interned function type"
   (let/* [

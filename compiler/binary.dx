@@ -60,9 +60,14 @@
 ; Distinguishes integer, floating-point and reference storage.
 (enum Value (I32) (I64) (F32) (F64) (V128) (Ref i32/T) (Nullable i32/T) (ExactRef i32/T bool/T) :derive [equal/Eq])
 ; Submits a lowered function to the writer.
-; Groups parameters, result and ordered locals with instructions that omit the final end opcode.
-(struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
+; Groups parameters, results and ordered locals with instructions that omit the final end opcode.
+(struct Function [(parameters (array/T Value)) (results (array/T Value)) (locals (array/T Value))
   (instructions (array/T i32/T))])
+
+; Builds a single-result function using the ordinary dX calling convention.
+(fn single-result [(parameters (array/T Value)) (result Value) (locals (array/T Value))
+  (instructions (array/T i32/T))] Function
+  (new Function parameters (array/literal _ result) locals instructions))
 
 ; Negative words reserve the high bit for function immediates.
 ; The upper half counts local slots down from -1 and the lower half counts host slots down from -1073741824.
@@ -100,6 +105,7 @@
   (referenced-imports (set/T i32/T))
   (linked-signatures (set/T i32/T))
   (callbacks (map/T i32/T Callback))
+  (scalar-signatures (map/T text/T i32/T))
   (native-signatures (map/T text/T i32/T))
   (indices (map/T text/T i32/T))
   (entries (vector/T (array/T i32/T)))])
@@ -108,7 +114,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    (vector/create) (vector/create) false 0 (set/create) (set/create) (map/create) (map/create) (map/create) (vector/create)))
+    (vector/create) (vector/create) false 0 (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
@@ -402,8 +408,12 @@
                   ; A recursive callback must retain its group identity when exported as a function.
                   ; Exclude the group header from the signature key and keep scalar markers distinct.
                   (let bytes (array/of-vector out)
-                    (do (if (and register-native (! open) (match parent ((None) true) (_ false)) (> (array/length members) 1) (= (array/length (get item marker)) 0))
-                      (map/put (get heap native-signatures) (text/from-code-units bytes start (array/length bytes)) (next-index heap)) ())
+                    (do (if (and register-native (! open) (match parent ((None) true) (_ false)) (= (array/length (get item marker)) 0))
+                      (if (> (array/length members) 1)
+                        (map/put (get heap native-signatures) (text/from-code-units bytes start (array/length bytes)) (next-index heap))
+                        ; A closed scalar signature in its own group also describes ordinary direct calls.
+                        (if (array/all parts scalar)
+                          (map/put (get heap scalar-signatures) (text/from-code-units bytes start (array/length bytes)) (next-index heap)) ())) ())
                       (vector/push entries bytes))))))
             ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
@@ -782,7 +792,7 @@
 
 ; Emits the text length reader shared by test snapshots and evaluator output.
 (fn text-length [(id i32/T)] Function
-  (new Function (array/literal Value (variant _ Ref id)) (variant _ I32) (array/literal Value)
+  (single-result (array/literal Value (variant _ Ref id)) (variant _ I32) (array/literal Value)
     (array/literal i32/T 32 0 251 15)))
 
 ; Build array.len and array.get_u with the same packed text type as the prefix reader.
@@ -794,7 +804,7 @@
     (unit ((vector/create i32/T)))
     (_ (vector/append-range unit (array/literal i32/T 32 0 32 1 251 13) 0 6))
     (_ (unsigned unit id))
-    (at (new Function (array/literal Value text int) int (array/literal Value) (array/of-vector unit)))]
+    (at (single-result (array/literal Value text int) int (array/literal Value) (array/of-vector unit)))]
     (do
       (vector/push items (new Snapshot "length" (variant _ Helper (text-length id))))
       (vector/push items (new Snapshot "unit" (variant _ Helper at)))
@@ -837,7 +847,7 @@
 (fn/private reader-type [(item Snapshot)] (array/T i32/T)
   (match (get item reader)
     ((Operands type _) (function-type (array/literal Value) (array/literal Value (variant _ I32) type type)))
-    ((Helper body) (function-type (get body parameters) (array/literal Value (get body result))))))
+    ((Helper body) (function-type (get body parameters) (get body results)))))
 
 (fn/private snapshot-reader [(out (vector/T i32/T)) (item Snapshot) (hosts (array/T i32/T)) (hints Hints)] unit/T
   (match (get item reader)
@@ -1109,7 +1119,7 @@
         (let item (array/get items index)
           (and (= (map/size (get heap native-signatures)) 0)
             (! (map/contains (get heap callbacks) index))
-            (scalar (get item result)) (array/all (get item parameters) scalar))))
+            (array/all (get item results) scalar) (array/all (get item parameters) scalar))))
         (scalar-exports heap items base (- count 1) slot) false))))
 
 ; Assign the same local number to each occurrence of the exact same chunk.
@@ -1214,8 +1224,10 @@
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/append entries (get heap entries))
-      (array/for-each (map/entries-unsorted (get heap native-signatures))
-        (lambda [item] (map/put indices (get item first) (get item second))))
+      ; Explicit recursive signatures retain precedence over an identical list of scalar slots.
+      (array/for-each (array/literal _ (get heap scalar-signatures) (get heap native-signatures)) (lambda [table]
+        (array/for-each (map/entries-unsorted table)
+          (lambda [item] (map/put indices (get item first) (get item second))))))
       (unsigned imports import-count)
       (if (and (!= (array/length order) 0) (!= (array/length order) import-count)) (trap) ())
       (write-imports imports heap hosts order declared slots memories imported table-imports memory-imports indices entries)
@@ -1225,12 +1237,10 @@
           ((Some code)
             (do (unsigned functions (get code signature))
               (if (get code declared) () (vector/push declared (+ base i)))))
-          ((None) :when (match startup ((Native (Local index)) (= i index)) (_ false))
-            (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0))))
           ((None)
             (let item (array/get items i)
               (unsigned functions (type-index indices entries
-                (function-type (get item parameters) (array/literal Value (get item result))))))))))
+                (function-type (get item parameters) (get item results)))))))))
       (vector/fold snapshots () (lambda [_ item]
         (unsigned functions (type-index indices entries (reader-type item)))))
       (iter/for-each (iter/range count total) (lambda [_]

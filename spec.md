@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Give lowered functions their actual Wasm result slots so a direct native call can avoid registering a callback.
-Keep reference identity, native signatures and cross-module links intact when a function also escapes as a value.
+Avoid adding a pair allocation on each recovery of a wide integer operation.
+Keep both i64 results on the stack for direct consumers and preserve their order and side effects.
 
 ## Bootstrap details
+
+The [writer](compiler/binary.dx) records the result slots of direct native calls and shares eligible closed scalar signatures.
+The [pipeline tests](compiler/pipeline.test.dx) check that a later reference still selects the same tail target.
 
 The [Wasm reader](std/wasm.dx) can initialize a local with its first unconditional null assignment after checking the source heap type.
 The [reader tests](tests/standalone/wasm.test.dx) preserve a tee result and a later reset inside a block.

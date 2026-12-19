@@ -1017,7 +1017,7 @@
 (fn/private native-call [(state State) (target symbol/Definition) (tail bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
-    (slot (try/result (export-slot (get state plan) target true)))]
+    (slot (try/result (export-slot (get state plan) target true :direct true)))]
     (do (vector/push out (if tail 18 16))
       (variant _ Ok (match slot
         ((Host i) (binary/host-index out i))
@@ -2088,7 +2088,7 @@
           (+ i 1))))
       (vector/append code (get inner out))
       (vector/push (get plan queue) (variant _ Callback
-        (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))
+        (binary/single-result params result (array/of-vector (get inner locals)) (array/of-vector code))
         (match (get plan mapping)
           ((None) "")
           ((Some _)
@@ -2713,7 +2713,7 @@
         (result (try/result (layout state (get body type))))
         (_ (mark inner (get inner out) (get body form)))
         (_ (try/result (expression inner body true)))
-        (code (new binary/Function (array/of-vector types) result (array/of-vector (get inner locals))
+        (code (binary/single-result (array/of-vector types) result (array/of-vector (get inner locals))
           (array/of-vector (get inner out))))
         (queue (get plan queue))
         (index (vector/length queue))]
@@ -3762,7 +3762,7 @@
     ((Some results) (emit-results state expr (ordinary results) :tail tail))))
 
 ; Add a typed loop only when at least one tail call branches back to this exact specialization.
-(fn/private function-code [(state State) (output binary/Value) (loop Recursion)] (array/T i32/T)
+(fn/private function-code [(state State) (output (array/T binary/Value)) (loop Recursion)] (array/T i32/T)
   (let body (array/of-vector (get state out))
     (if (! (get loop used)) body
       (let/* [
@@ -3771,7 +3771,7 @@
         (start (match (get (get state plan) mapping)
           ((Some _) (do (vector/push code (array/get body 0)) 1))
           (_ 0)))]
-        (do (vector/push code 3) (binary/value code output)
+        (do (vector/push code 3) (binary/block-results (get (get state plan) heap) code output)
           (vector/append-range code body start (array/length body))
           (vector/push code 11)
           (array/of-vector code))))))
@@ -3809,11 +3809,10 @@
     (loop (new Recursion (variant _ User instance callback) false))
     (state (initial-state local-plan instance source bindings slots (array/length params) :recursion loop))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
-    ; The declared callback signature replaces the single result field for native entries.
-    ; Compute the pair layout only if the body actually needs a pair object.
+    ; Direct calls use their native result slots even if the target never escapes as a reference.
     (output (match unpack
-      ((Some _) (variant binary/Value I32))
-      ((None) (try/result (layout state (get sig result))))))]
+      ((Some expected) (try/result (array/try-map (get expected args) (lambda [part] (layout state part)))))
+      ((None) (array/literal _ (try/result (layout state (get sig result)))))))]
     (do
       (match (get item body)
         ((Some body) :when (match unpack ((None) true) (_ false)) (mark state (get state out) (get body form)))
@@ -3839,9 +3838,7 @@
               (raise (signature/problem source token "specialization changed the native result slots"))))]
             (match (get item body)
               ((Some body)
-                (let/* [
-                  (slots (try/result (array/try-map (get expected args) (lambda [part] (layout state part)))))
-                  (native (with state {native-output (variant _ Some slots)}))]
+                (let native (with state {native-output (variant _ Some output)})
                   (do (mark native (get native out) (get body form))
                     (try/result (return-value native body true)))))
               ((None)
@@ -3988,7 +3985,7 @@
         (do (if hash (constant out 0) ())
           (try/result (derived-fields plan item out (get record index)
             (array/map (get record fields) (lambda [field] (get field type))) false (get record fields))))))
-      (variant _ Ok (new binary/Function params result locals (array/of-vector out))))))
+      (variant _ Ok (binary/single-result params result locals (array/of-vector out))))))
 
 (fn/private lower-generated [(plan Plan) (origin specialization/T) (receiver signature/Type)
   (input (option/T signature/Type)) (expr body/Expr)] (result/T binary/Function signature/Error)
@@ -4003,7 +4000,7 @@
     (state (initial-state (with plan {mapping (variant _ None)}) origin (get receiver source) bindings slots (array/length params)))
     (result (try/result (layout state (get expr type))))]
     (do (try/result (expression state expr true))
-      (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
+      (variant _ Ok (binary/single-result params result (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))
 
 ; Payload-free cases share one struct type, so the loop index is also the constructor tag.
@@ -4046,7 +4043,7 @@
         (vector/push out 11)
         (load out 0)
         (array/literal binary/Value result (variant _ I32)))))]
-    (variant _ Ok (new binary/Function (array/literal binary/Value) result locals (array/of-vector out)))))
+    (variant _ Ok (binary/single-result (array/literal binary/Value) result locals (array/of-vector out)))))
 
 (fn/private derive-method [(plan Plan) (origin specialization/T) (receiver signature/Type) (input signature/Type)
   (output signature/Type) (kind trait/Generated)] (result/T binary/Function signature/Error)
@@ -4145,11 +4142,11 @@
       (binary/declare-function heap slot type)
       (map/put (get plan adapters) key slot)
       (vector/push queue (variant _ Callback
-        (new binary/Function inputs (variant _ I32) (array/literal _) (array/of-vector code)) "component"))
+        (binary/single-result inputs (variant _ I32) (array/literal _) (array/of-vector code)) "component"))
       (variant _ Ok (variant _ Local slot)))))
 
 (fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T) (wrapper bool/T :default false)
-  (component bool/T :default false) (startup bool/T :default false)]
+  (component bool/T :default false) (direct bool/T :default false)]
   (result/T binary/FunctionSlot signature/Error)
   (let/* [
     (_ (match (try/result (direct-host plan target native :allow-empty true))
@@ -4181,8 +4178,10 @@
         (parts (try/result (signature/native-parts (body/arrow sig) "export/values")))
         (output (array/get parts (- (array/length parts) 1)))
         (index (enqueue plan (variant _ Unpack instance output)))
-        ; A start-only function needs no recursive callback type or element declaration.
-        (_ (if startup (return (variant _ Ok (variant _ Local index))) ()))
+        ; An anonymous direct target needs no recursive code signature or element declaration.
+        ; A later reference can still register both for the same slot.
+        (_ (if (and direct (match (get sig native) ((None) true) (_ false)))
+          (return (variant _ Ok (variant _ Local index))) ()))
         (type (match (get sig native)
           ((Some named) named)
           (_ (signature/make source token "FnRef" (variant _ Builtin) parts))))
@@ -4355,7 +4354,7 @@
               ((:or (User origin _) (Entry origin)) (ref/same target (get origin target)))
               (_ false))))
             ((Some index) (variant binary/Startup Unit index))
-            ((None) (variant _ Native (try/result (export-slot plan target true :startup true)))))))
+            ((None) (variant _ Native (try/result (export-slot plan target true :direct true)))))))
       ((None) (variant _ Absent))))
     (_ (try/result (reachable plan bodies)))
     (_ (finish-calls plan))

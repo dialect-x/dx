@@ -52,6 +52,11 @@ A dX boolean signature can have a marker sibling that makes it distinct from the
 Component targets use standalone function signatures for Boolean imports and forward marked exports through a structural entry.
 Keep the original entry for dX callback recovery and verify both paths with [component tests](../../../../tests/component.mjs) and [native callbacks](../../../../verify/native-callbacks.mjs).
 
+For a direct native call, inspect the target’s result slots and the declarative element segment separately.
+Exercise a second function that takes a reference to the same target after the direct call has selected its slot.
+Compare [closed scalar signatures](../../../../compiler/binary.test.dx) with open, marked and recursive signatures before sharing a type index.
+Run `tests/run-wasm.sh --abi --compiler FILE.wasm --optimized` to check independent links.
+
 For direct command emission, compare compiled bytes with an equivalent program stripped of unused declarations.
 Place a dead function before a live target and an unread binding before a live local.
 Check both a discarded pure call and a discarded trapping call.

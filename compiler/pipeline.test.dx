@@ -2369,6 +2369,36 @@
             (_ false)))
         (_ false)))))
 
+(test "a native tail target needs a declaration only when a later function takes its reference"
+  (let/* [
+    (source (text/format
+      "(fn/private split [(n i32/T)] (pair/T i32/T i32/T) (new pair/T n (+ n 1))) "
+      "(fn/private call [(n i32/T)] (pair/T i32/T i32/T) (split n)) "
+      "(export/values \"call\" call)"))
+    (direct (pair-module source))
+    (shared (pair-module (text/format source
+      " (fn/private take [] funcref (ref/values split)) (export \"take\" take)")))
+    (declares (lambda [(bytes byte-array/T) (index i32/T)]
+      (match (wasm/element-segments bytes)
+        ((Ok items)
+          (list/any items (lambda [item]
+            (match item
+              ({mode (Declarative) items (Functions indices)} (list/any indices (lambda [i] (= i index))))
+              (_ false)))))
+        (_ (trap)))))]
+    (and
+      (match (wasm/function-type-indices direct)
+        ((Ok (:array entry split)) (= entry split))
+        (_ false))
+      (! (declares direct 1))
+      (declares shared 2)
+      (match (wasm/defined-functions shared)
+        ((Ok (:array entry _ _))
+          (match (instructions shared entry)
+            ((:array (LocalGet 0) (ReturnCall _ 2) (End)) true)
+            (_ false)))
+        (_ false)))))
+
 (test "an explicit pair return forwards both native slots by tail call"
   (let bytes (pair-module (text/format
     "(import/values split \"host\" \"split\" [i32/T] (pair/T i32/T i32/T)) "
