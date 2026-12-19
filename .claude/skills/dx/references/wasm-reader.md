@@ -1393,6 +1393,21 @@ A Wasm `throw_ref` emits `rethrow`.
 A tagged `catch_ref` emits `catch/ref`, binding the payload first and the original exception last.
 A two-result block can receive different types, for example an i64 payload followed by a nullable exception reference.
 
+The body reader also decodes a legacy exception block as `(LegacyTry type body handlers)`.
+Each `wasm/LegacyCatch` holds an optional tag index and its instructions.
+A missing tag marks the final `catch_all`.
+Repeated tagged handlers retain source order.
+A handler starts with only its tag payload while the protected body starts with the block parameters.
+The body and handlers share the original result label at depth zero.
+An exception thrown by a handler skips the other handlers of that same try.
+A try without handlers behaves like a block.
+
+Recovery emits the ordinary dX `try` and `catch` forms, which compile to modern `try_table` instructions.
+A misplaced catch or a handler following a catch-all reports `InvalidCatchClause` at the delimiter.
+Recovery checks tag indices and rejects result-bearing tags even in skipped legacy catches.
+Selecting an export still drops imports used only in a skipped handler.
+Legacy `rethrow` and `delegate` remain unsupported.
+
 For `return_call`, `return_call_indirect` and `return_call_ref` under a handler, a labeled block carries the evaluated arguments and any dynamic target out of the protected expression.
 The call runs outside all handlers in the current function.
 An ordinary call followed by `return` still runs inside the handler.
@@ -1580,7 +1595,7 @@ An earlier stack operand keeps the value it had before reassignment, and a compu
 
 Top-level writes alone need no mutable cell.
 A single nested assignment also stays immutable when every read follows it within its scope.
-That scope includes the rest of its block, loop, `try_table` body or conditional arm and any nested bodies there.
+That scope includes the rest of its block, loop, protected body, legacy handler or conditional arm and any nested bodies there.
 On loop reentry the assignment executes again before any such read.
 For a local assigned inside control flow, a second write, an earlier read or a read outside the assignment’s scope requires a per-invocation cell.
 This check includes parameters and decoded instructions in unreachable code.

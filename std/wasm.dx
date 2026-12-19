@@ -1087,6 +1087,10 @@
 ; Identifies atomic transfers, updates, waits and notifications.
 (enum AtomicOp (Load) (Store) (Add) (Sub) (And) (Or) (Xor) (Exchange) (CompareExchange) (Notify) (Wait))
 
+; Describes one legacy exception handler in source order.
+; A missing tag denotes the final catch-all arm.
+(struct LegacyCatch [(tag (option/T i32/T)) (body (list/T Instruction))])
+
 ; Inspects decoded Wasm code structurally.
 ; Represents operations with their immediate operands and nested instruction sequences.
 (enum Instruction (TryTable BlockType (list/T CatchClause) (list/T Instruction)) (ContNew i32/T) (ContBind i32/T i32/T) (Suspend i32/T)
@@ -1146,7 +1150,8 @@
   (I32Extend8S) (I32Extend16S) (End)
   (BrOnCast i32/T i32/T RefType RefType) (BrOnCastFail i32/T i32/T RefType RefType)
   (BrOnCastDescEq i32/T i32/T RefType RefType) (BrOnCastDescEqFail i32/T i32/T RefType RefType)
-  (AnyConvertExtern) (ExternConvertAny) (RefI31) (I31GetS) (I31GetU) (ArrayLen))
+  (AnyConvertExtern) (ExternConvertAny) (RefI31) (I31GetS) (I31GetU) (ArrayLen)
+  (LegacyTry BlockType (list/T Instruction) (list/T LegacyCatch)))
 ; Locates an instruction decoding failure.
 ; Distinguishes malformed immediates, unsupported opcodes, invalid control syntax and body read errors.
 (enum InstructionError (InvalidCatchClause i32/T) (InvalidResumeHandler i32/T) (Locals LocalsError) (Read ReadError) (UnsupportedOpcode i32/T) (TrailingBytes i32/T)
@@ -1233,7 +1238,8 @@
             (if (i64/< (get n value) (i64/from-i32 0)) (variant result/T Err (variant InstructionError InvalidBlockType at))
               (variant result/T Ok (pair/make (variant BlockType TypeIndex (i64/low-bits (get n value))) (get n end))))))))))
 
-(enum/private FrameKind (Try (list/T CatchClause)) (Block) (Loop) (Then) (Else (list/T Instruction)))
+(enum/private FrameKind (Try (list/T CatchClause)) (Block) (Loop) (Then) (Else (list/T Instruction))
+  (Legacy) (Handling (list/T Instruction) (list/T LegacyCatch) (option/T i32/T)))
 (struct/private ControlFrame [(offset i32/T) (type BlockType) (parent (list/T Instruction)) (kind FrameKind)])
 
 (fn/private open-control [(bytes byte-array/T) (at i32/T) (end i32/T) (frames (list/T ControlFrame)) (parent (list/T Instruction)) (kind FrameKind)]
@@ -1609,6 +1615,26 @@
           (_ (return (variant _ Err (variant _ UnsupportedOpcode at)))))
           (variant _ Ok (pair/make op start)))))))
 
+; Each delimiter closes the previous body and starts a handler at the same label depth.
+(fn/private read-legacy-catch [(bytes byte-array/T) (at i32/T) (end i32/T) (frames (list/T ControlFrame)) (acc (list/T Instruction))]
+  (ReadStep (list/T Instruction) InstructionError)
+  (match frames
+    ((Link frame rest)
+      (let/* [
+        ([body handlers] (match (get frame kind)
+          ((Legacy) (pair/make (list/reverse acc) ((list/empty LegacyCatch))))
+          ((Handling body previous (Some tag))
+            (pair/make body (list/prepend (new LegacyCatch (variant _ Some tag) (list/reverse acc)) previous)))
+          (_ (raise (variant _ InvalidCatchClause at)))))
+        (next (+ at 1))
+        ([tag after] (if (= (byte-array/get bytes at) 25)
+          (pair/make (variant (option/T i32/T) None) next)
+          (let index (try/result (instruction-index bytes next end))
+            (pair/make (variant (option/T i32/T) Some (get index value)) (get index end)))))
+        (updated (with frame {kind (variant FrameKind Handling body handlers tag)}))]
+        (read-instructions bytes after end (list/prepend updated rest) (list/empty))))
+    (_ (raise (variant _ InvalidCatchClause at)))))
+
 (fn/private read-instructions [(bytes byte-array/T) (at i32/T) (end i32/T) (frames (list/T ControlFrame)) (acc (list/T Instruction))]
   (ReadStep (list/T Instruction) InstructionError)
   (if (= at end)
@@ -1622,6 +1648,8 @@
         (2 (open-control bytes next end frames acc (variant FrameKind Block)))
         (3 (open-control bytes next end frames acc (variant FrameKind Loop)))
         (4 (open-control bytes next end frames acc (variant FrameKind Then)))
+        (6 (open-control bytes next end frames acc (variant FrameKind Legacy)))
+        ((:or 7 25) (read-legacy-catch bytes at end frames acc))
         (31 (let/* [
           ([ty pos] (try/result (block-type bytes next end)))
           (count (try/result (instruction-index bytes pos end)))
@@ -1640,6 +1668,9 @@
               (arm (list/reverse acc))
               (op (match (get frame kind)
                 ((Try clauses) (variant Instruction TryTable (get frame type) clauses arm))
+                ((Legacy) (variant Instruction LegacyTry (get frame type) arm (list/empty)))
+                ((Handling body handlers tag)
+                  (variant Instruction LegacyTry (get frame type) body (list/reverse (list/prepend (new LegacyCatch tag arm) handlers))))
                 ((Block) (variant Instruction Block (get frame type) arm))
                 ((Loop) (variant Instruction Loop (get frame offset) (get frame type) arm))
                 ((Then) (variant Instruction If (get frame offset) (get frame type) arm (variant option/T None)))
@@ -2575,7 +2606,7 @@
 (struct/private ControlJoin [(parent Reconstructor) (loop-target bool/T) (results ResultLayout) (position i32/T)
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause))
-  (Body ControlJoin) (DescriptorTest ControlJoin bool/T))
+  (Body ControlJoin) (DescriptorTest ControlJoin bool/T) (Legacy ControlJoin bool/T (list/T LegacyCatch)))
 (struct/private InstructionHints [(directions (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T))])
 ; A pending continuation also marks the lifetime of the current block or conditional arm.
 (struct/private PendingBody [(next (list/T Instruction)) (mut closed bool/T)])
@@ -2695,6 +2726,21 @@
 (fn/private after-body [(next (list/T Instruction)) (pending (list/T PendingBody))] (list/T PendingBody)
   (list/prepend (new PendingBody next false) pending))
 
+(fn/private after-handlers [(handlers (list/T LegacyCatch)) (pending (list/T PendingBody)) (ctx Reconstructor) (position i32/T)]
+  (result/T (list/T PendingBody) ExpressionError)
+  (match handlers
+    ((Empty) (variant _ Ok pending))
+    ((Link arm rest)
+      ; A skipped handler still needs a valid exception tag but must not retain its import.
+      (do (match (get arm tag)
+        ((Some tag)
+          (let failure (variant ExpressionError UnsupportedControl position)
+            (match (get ctx bindings)
+              ((Some b) (do (try/result (exception-type b tag failure false)) ()))
+              (_ (raise failure)))))
+        (_ ()))
+        (after-handlers rest (after-body (get arm body) pending) ctx position)))))
+
 (fn/private scan-branches [(ops (list/T Instruction)) (pending (list/T PendingBody))
   (ctx Reconstructor) (position i32/T)] (result/T unit/T ExpressionError)
   (match ops
@@ -2743,6 +2789,9 @@
               (scan-branches rest pending ctx next)))
           ((:or (LocalSet i) (LocalTee i))
             (do (scan-local (get info local-uses) pending i true) (scan-branches rest pending ctx next)))
+          ((LegacyTry _ body handlers)
+            (let scopes (try/result (after-handlers (list/reverse handlers) (after-body rest pending) ctx position))
+              (scan-branches body scopes ctx next)))
           ((TryTable _ clauses body) (do (match clauses ((Empty) ()) (_ (set info present true)))
             (scan-branches body (after-body rest pending) ctx next)))
           ((:or (Block _ body) (Loop _ _ body)) (scan-branches body (after-body rest pending) ctx next))
@@ -2780,12 +2829,12 @@
       (Link (F32Load _) _) (Link (F64Load _) _) (Link (F32Store _) _) (Link (F64Store _) _)
       (Link (I64Load8S _) _) (Link (I64Load8U _) _) (Link (I64Load16S _) _) (Link (I64Load16U _) _) (Link (I64Load32S _) _) (Link (I64Load32U _) _) (Link (I64Store _) _)
       (Link (I64Store8 _) _) (Link (I64Store16 _) _) (Link (I64Store32 _) _) (Link (Br _) _) (Link (BrIf _ _) _) (Link (BrOnNull _ _) _) (Link (BrOnNonNull _ _) _) (Link (BrOnCast _ _ _ _) _) (Link (BrOnCastFail _ _ _ _) _)
-      (Link (BrOnCastDescEq _ _ _ _) _) (Link (BrOnCastDescEqFail _ _ _ _) _) (Link (BrTable _ _) _) (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _) (Link (LocalSet _) _) (Link (LocalTee _) _) (Link (GlobalSet _) _) (Link (Call _ _) _) (Link (ReturnCall _ _) _) (Link (CallRef _ _) _) (Link (ReturnCallRef _ _) _) (Link (CallIndirect _ _ _) _) (Link (ReturnCallIndirect _ _ _) _)) true)
+      (Link (BrOnCastDescEq _ _ _ _) _) (Link (BrOnCastDescEqFail _ _ _ _) _) (Link (BrTable _ _) _) (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (LegacyTry _ _ _) _) (Link (If _ _ _ _) _) (Link (LocalSet _) _) (Link (LocalTee _) _) (Link (GlobalSet _) _) (Link (Call _ _) _) (Link (ReturnCall _ _) _) (Link (CallRef _ _) _) (Link (ReturnCallRef _ _) _) (Link (CallIndirect _ _ _) _) (Link (ReturnCallIndirect _ _ _) _)) true)
     ((Link _ rest) (needs-bindings rest))))
 
 (fn/private has-control [(ops (list/T Instruction))] bool/T
   (match ops
-    ((:or (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (If _ _ _ _) _)) true)
+    ((:or (Link (Block _ _) _) (Link (Loop _ _ _) _) (Link (TryTable _ _ _) _) (Link (LegacyTry _ _ _) _) (Link (If _ _ _ _) _)) true)
     ((:or (Link (Return) _) (Link (ReturnCall _ _) _) (Link (ReturnCallRef _ _) _) (Link (Throw _) _) (Link (ThrowRef) _) (Link (Unreachable) _) (Empty)) false)
     ((Link _ rest) (has-control rest))))
 
@@ -2802,7 +2851,7 @@
   (if (set/contains (get ctx initialized) index) true
     (match (get ctx resume)
       ((Function) false)
-      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _))
+      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _) (Legacy join _ _))
         (initialized (get join parent) index)))))
 
 (fn/private nondefault-local [(ctx Reconstructor) (index i32/T) (ty SlotType)] bool/T
@@ -2932,6 +2981,7 @@
         ((Then join no)
           (do (set (get join parent) globals (get ctx globals)) (text/append out " ")
             (recover-body no join (variant Resume Else join))))
+        ((Legacy join handler rest) (resume-legacy ctx join handler rest))
         ((Try join clauses)
           (do (try/result (write-catches (get join parent) clauses (get join position)))
             (text/append out ")") (finish-control ctx join false)))
@@ -5952,6 +6002,7 @@
   (match (get ctx resume)
     ((Function) false)
     ((Try _ _) true)
+    ((Legacy join handler _) (or (! handler) (protected-call (get join parent))))
     ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join)) (protected-call (get join parent)))))
 
 (fn/private invocation [(target CallTarget) (args (list/T Expression)) (opening (option/T text/T))] Expression
@@ -6059,20 +6110,23 @@
     (call (variant Expression Invoke (variant CallTarget Suspend (source-tag bindings index)) args))]
     (capture-replies ctx position rest bindings call reply remaining)))
 
-(fn/private exception-payload [(ctx Reconstructor) (index i32/T)]
+(fn/private exception-type [(bindings DeclarationBindings) (index i32/T) (failure ExpressionError) (emit bool/T)]
+  (result/T FunctionType ExpressionError)
+  (let sig (try/result (declare-tag bindings index :emit emit) :map-error (lambda [_] failure))
+    (match (get sig results) ((Empty) (variant _ Ok sig)) (_ (raise failure)))))
+
+(fn/private exception-payload [(ctx Reconstructor) (index i32/T) (failure ExpressionError) (emit bool/T :default true)]
   (result/T (pair/T text/T ParameterLayout) ExpressionError)
   (let/* [
-    (failure (variant ExpressionError UnsupportedThrow index))
-    (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
-    (sig (try/result (declare-tag bindings index) :map-error (lambda [_] failure)))
-    (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
+    (bindings (match (get ctx bindings) ((Some b) b) (_ (raise failure))))
+    (sig (try/result (exception-type bindings index failure emit)))
     (layout (try/result (parameter-layout (get sig parameters) (tag-scope bindings) 0 (map/create))))]
     (variant _ Ok (pair/make (source-tag bindings index) layout))))
 
 (fn/private reconstruct-throw [(ctx Reconstructor) (index i32/T) (position i32/T) (stack (list/T Expression))]
   (result/T text/T ExpressionError)
   (let/* [
-    ([name layout] (try/result (exception-payload ctx index)))
+    ([name layout] (try/result (exception-payload ctx index (variant _ UnsupportedThrow index))))
     ([remaining args] (try/result (take-arguments ctx position stack (get layout count) (variant option/T Some layout) (list/empty))))]
     (finish-expression ctx (variant Expression Throw name args) remaining)))
 
@@ -6857,7 +6911,7 @@
           ([remaining args] (match op
             ((ResumeThrow _ tag _)
               (let/* [
-                ([name payload] (try/result (exception-payload ctx tag)))
+                ([name payload] (try/result (exception-payload ctx tag (variant _ UnsupportedThrow tag))))
                 ([tail values] (try/result (take-arguments ctx position inputs (get payload count) (variant option/T Some payload) clauses)))]
                 (pair/make tail (list/prepend (variant Expression Fragment name) values))))
             ((ResumeThrowRef _ _)
@@ -7240,7 +7294,7 @@
     (fail (variant ExpressionError UnsupportedOperandType position))
     (results (if explicit (get ctx result) (match (get ctx resume)
       ((Function) (get ctx result))
-      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _)) (get join results)))))
+      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _) (Legacy join _ _)) (get join results)))))
     (arity (branch-arity label))
     (start (- (get results count) arity))
     (_ (if (and (! explicit) (< start 0)) (raise (variant _ ResultArity)) ()))
@@ -7324,7 +7378,7 @@
   (match (get ctx resume)
     ((Function) (if (= depth 0) (variant result/T Ok (variant BranchTarget Function (get ctx result)))
       (variant result/T Err (variant ExpressionError UnknownLabel original))))
-    ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _))
+    ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _) (Legacy join _ _))
       (if (= depth 0) (variant result/T Ok (if (get join loop-target)
         (variant BranchTarget Loop (get join position) (get join layout))
         (variant BranchTarget Block (get join position) (get join results))))
@@ -7350,15 +7404,36 @@
   (result/T (list/T Expression) ExpressionError)
   (stack-arguments ctx target (branch-arity target) stack position (list/empty)))
 
-(fn/private write-catch-bindings [(out text/Builder) (layout ParameterLayout) (i i32/T) (args (list/T Expression))]
+(fn/private write-catch-bindings [(out text/Builder) (layout ParameterLayout) (i i32/T) (args (list/T Expression))
+  (prefix text/T :default "caught")]
   (list/T Expression)
   (if (= i (get layout count)) args
-    (let name (text/join (array/literal text/T "caught" (text/of-i32 i)) "")
+    (let name (text/format prefix i)
       (do (if (= i 0) () (text/append out " ")) (text/append out name)
-        (write-catch-bindings out layout (+ i 1) (list/prepend (slot-value (parameter-type layout i) (variant Expression Fragment name)) args))))))
+        (write-catch-bindings out layout (+ i 1) (list/prepend (slot-value (parameter-type layout i) (variant Expression Fragment name)) args) :prefix prefix)))))
 
 (fn/private caught-reference [] Expression
   (slot-value (gc-slot (new RefType false (variant HeapType Exn))) (variant Expression Fragment "caught")))
+
+; A legacy handler starts with its payload and sees the same branch target as the protected body.
+; Its own throws skip the other handlers of this try.
+(fn/private resume-legacy [(ctx Reconstructor) (join ControlJoin) (handler bool/T) (handlers (list/T LegacyCatch))]
+  (result/T text/T ExpressionError)
+  (let out (get ctx output)
+    (do
+      (if handler (text/append out ")") ())
+      (set (get join parent) globals (get ctx globals))
+      (match handlers
+        ((Empty) (do (text/append out ")") (finish-control ctx join false)))
+        ((Link arm rest)
+          (let inputs (match (get arm tag)
+            ((None) (do (text/append out " (catch/all ") ((list/empty Expression))))
+            ((Some tag)
+              (let [name layout] (try/result (exception-payload ctx tag (variant _ UnsupportedControl (get join position))))
+                (do (text/append out " (catch ") (text/append out name) (text/append out " [")
+                  (let values (write-catch-bindings out layout 0 (list/empty) :prefix (text/format "a" (get join position) "_"))
+                    (do (text/append out "] ") values))))))
+            (recover-body (get arm body) (with join {:inputs}) (variant Resume Legacy join true rest))))))))
 
 ; Wasm checks every clause even though the first catch-all handles every remaining exception.
 ; Discard unreachable source and retain only imports needed by the selected functions.
@@ -7374,14 +7449,10 @@
         (target (try/result (branch-target ctx depth depth)))
         (args (match clause
           ((:or (Catch tag _) (CatchRef tag _))
-            (let/* [
-              (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
-              (sig (try/result (declare-tag bindings tag :emit emit) :map-error (lambda [_] failure)))
-              (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
-              (layout (try/result (parameter-layout (get sig parameters) (tag-scope bindings) 0 (map/create))))]
+            (let [name layout] (try/result (exception-payload ctx tag failure :emit emit))
               (let capture (match clause ((CatchRef _ _) true) (_ false))
                 (do (if (= (+ (get layout count) (if capture 1 0)) (branch-arity target)) () (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))
-                  (text/append out (if capture " (catch/ref " " (catch ")) (text/append out (source-tag bindings tag)) (text/append out " [")
+                  (text/append out (if capture " (catch/ref " " (catch ")) (text/append out name) (text/append out " [")
                   (let values (write-catch-bindings out layout 0 (list/empty))
                     (if capture
                       (do (text/append out (if (= (get layout count) 0) "caught] " " caught] "))
@@ -7563,7 +7634,7 @@
       (set/contains (get info exact-allocations) number)
       (exact-result (get ctx result) index)
       (match (get ctx resume)
-        ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _)) (exact-result (get join results) index))
+        ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _) (Legacy join _ _)) (exact-result (get join results) index))
         ((Function) false))
       (match rest
         ((Link (:or (LocalSet i) (LocalTee i)) _)
@@ -7679,7 +7750,7 @@
   (result/T text/T ExpressionError)
   (match ops
     ((Empty) (match (get ctx resume)
-      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _))
+      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _) (Legacy join _ _))
         (scope-fallthrough ctx stack (get join results) position))
       ((Function) (variant result/T Err (variant ExpressionError ResultArity)))))
     ((Link op rest)
@@ -7804,13 +7875,15 @@
             (join (try/result (enter-control ctx false sig position tail stack 0 (list/empty))))]
             (do (open-binding ctx position)
               (recover-body inner join (variant Resume DescriptorTest join positive)))))
-        ((:or (Block ty body) (Loop _ ty body) (TryTable ty _ body))
+        ((:or (Block ty body) (Loop _ ty body) (TryTable ty _ body) (LegacyTry ty body _))
           (let/* [
             (sig (try/result (block-signature ctx ty position)))
             (loop-target (match op ((Loop _ _ _) true) (_ false)))
             (join (try/result (enter-control ctx loop-target sig position rest stack 0 ((list/empty Expression)))))]
             (do (open-scope join op)
               (match op
+                ((LegacyTry _ _ (:as (Link _ _) handlers))
+                  (do (text/append (get ctx output) "(try ") (recover-body body join (variant Resume Legacy join false handlers))))
                 ((TryTable _ clauses _) :when (match clauses ((Empty) false) (_ true)) (do (text/append (get ctx output) "(try ")
                   (recover-body body join (variant Resume Try join clauses))))
                 (_ (recover-body body join (variant Resume Body join)))))))

@@ -954,6 +954,59 @@
     ((Err (Expression (BranchTypeMismatch 0))) true)
     (_ false)))
 
+(test "legacy try keeps the body and ordered catch payloads separate"
+  (let/* [
+    (code (byte-array/literal 0 6 127 65 42 7 129 1 65 7 25 65 0 11 11))
+    (module (lambda [(tag i32/T)] byte-array/T
+      (binary (byte-array/literal
+        1 9 2 96 1 127 0 96 0 1 127
+        3 2 1 1
+        13 3 1 0 0
+        7 5 1 1 102 0 0
+        10 19 1 17 0 6 127 65 41 8 0 7 tag 65 1 106 25 65 0 11 11))))]
+    (and
+      (match (wasm/body-instructions code (body code))
+        ((Ok (Link (LegacyTry (Value (Numeric (I32))) (Link (I32Const 42) (Empty))
+          (Link {tag (Some 129) body (Link (I32Const 7) (Empty))}
+            (Link {tag (None) body (Link (I32Const 0) (Empty))} (Empty))))
+          (Link (End) (Empty)))) true)
+        (_ false))
+      (match (wasm/declaration (module 0) "f")
+        ((Ok source)
+          (and (text/contains source "(try (throw tag0 41)") (text/contains source "(catch tag0 [")
+            (text/contains source "(catch/all 0)")))
+        (_ false))
+      (match (wasm/declaration (module 1) "f")
+        ((Err (Expression (UnsupportedControl 0))) true)
+        (_ false)))))
+
+(test "a skipped legacy catch validates the tag without retaining its import"
+  (let module (lambda [(tag i32/T)] byte-array/T
+    (binary (byte-array/literal
+      1 4 1 96 0 0
+      2 13 1 4 104 111 115 116 3 116 97 103 4 0 0
+      3 2 1 0
+      7 5 1 1 102 0 0
+      10 10 1 8 0 0 6 64 7 tag 11 11)))
+    (and
+      (match (wasm/declaration (module 0) "f")
+        ((Ok source) (! (text/contains source "import/tag")))
+        (_ false))
+      (match (wasm/declaration (module 1) "f")
+        ((Err (Expression (UnsupportedControl 1))) true)
+        (_ false)))))
+
+(test "legacy catch delimiters require an open try and cannot follow a catch-all"
+  (let decode (lambda [(bytes byte-array/T)] (wasm/body-instructions bytes (body bytes)))
+    (and
+      (match (decode (byte-array/literal 0 7 0 11)) ((Err (InvalidCatchClause 1)) true) (_ false))
+      (match (decode (byte-array/literal 0 2 64 25 11 11)) ((Err (InvalidCatchClause 3)) true) (_ false))
+      (match (decode (byte-array/literal 0 6 64 25 7 0 11 11)) ((Err (InvalidCatchClause 4)) true) (_ false))
+      (match (decode (byte-array/literal 0 6 64 25 25 11 11)) ((Err (InvalidCatchClause 4)) true) (_ false))
+      (match (decode (byte-array/literal 0 6 64 7 128)) ((Err (Read (UnexpectedEnd 5))) true) (_ false))
+      (match (decode (byte-array/literal 0 6 64 25 9 0 11 11)) ((Err (UnsupportedOpcode 4)) true) (_ false))
+      (match (decode (byte-array/literal 0 6 64 24 0 11)) ((Err (UnsupportedOpcode 3)) true) (_ false)))))
+
 (test "a catch-all skips later handlers but still checks their labels"
   (let/* [
     (module (lambda [(depth i32/T)] byte-array/T

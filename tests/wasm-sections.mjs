@@ -1333,6 +1333,13 @@ export function checkFunctionSections(compile) {
 (fn/private report-instructions [(xs (list/T wasm/Instruction))] unit/T
   (list/fold xs () (lambda [acc op]
     (match op
+      ((LegacyTry ty body handlers)
+        (do (report-block-type 6 ty)
+          (report-instructions body)
+          (list/for-each handlers (lambda [handler]
+            (do (match (get handler tag) ((Some index) (group 7 index)) ((None) (group 25 0)))
+              (report-instructions (get handler body)))))
+          (group 11 0)))
       ((TryTable ty clauses body)
         (do (report-block-type 31 ty)
           (list/fold clauses () (lambda [_ clause] (match clause
@@ -1895,6 +1902,11 @@ export function checkFunctionSections(compile) {
     [[0, 4, 255, 127], [10, 3]], [[0, 4, 128, 128, 128, 128, 16], [3, 7]],
     [[0, 4, 64, 11, 11, 1], [6, 6]],
   ]) instructions(body, [], status)
+  instructions([0, 6, 127, 65, 42, 7, 129, 1, 1, 7, 3, 25, 6, 64, 11, 11, 11],
+    [[6, 127], [65, 42], [7, 129], [1, 0], [7, 3], [25, 0], [6, 64], [11, 0], [11, 0], [11, 0]])
+  instructions([0, 6, 64, 25, 7, 0, 11, 11], [], [14, 5])
+  instructions([0, 6, 64, 7, 129], [], [2, 6])
+  instructions([0, 6, 64, 24, 0, 11], [], [5, 4])
   instructions([0, 31, 64, 4, 0, 2, 0, 1, 3, 1, 2, 2, 3, 3, 1, 11, 11],
     [[31, 64], [0, 2], [0, 0], [1, 3], [1, 1], [2, 2], [3, 3], [1, 0], [11, 0], [11, 0]])
   instructions([0, 31, 64, 1, 4, 11], [], [14, 5])

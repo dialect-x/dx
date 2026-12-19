@@ -27,10 +27,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover legacy Wasm `try` blocks with ordered `catch` and `catch_all` handlers using modern exception handling.
-Preserve block arguments, tag payloads and branch depths and reject unsupported control transfers.
+Keep large zero-based integer matches compact when each arm leaves a surrounding block with the same constant.
+Check selector evaluation, label depths and the default for indices outside the table across repeated Wasm recovery.
 
 ## Bootstrap details
+
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers legacy `try` with ordered `catch` and `catch_all` handlers as ordinary dX exception handling.
+The [execution checks](tests/cli-recovery.mjs) cover block arguments, tag payloads and exceptions that escape a handler.
+Legacy `delegate` and `rethrow` remain unsupported.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) accepts `:custom-descriptors true` or `dx recover --custom-descriptors` for wider `br_on_cast` and `br_on_cast_fail` targets.
 The option keeps operand and label checks in both directions.
