@@ -243,6 +243,19 @@ cat > descriptor.dx <<'DX'
 (struct Info [(tag i32/T)] :wasm/structural)
 (wasm/rec [Row Info])
 
+(struct Base [(n i32/T)] :wasm/open :wasm/descriptor Meta :wasm/structural)
+(struct Meta [(id i32/T)] :wasm/open :wasm/structural)
+(wasm/rec [Base Meta])
+(struct Child [(n i32/T) (extra i32/T)] :wasm/parent Base :wasm/descriptor Tag :wasm/structural)
+(struct Tag [(id i32/T)] :wasm/parent Meta :wasm/structural)
+(wasm/rec [Child Tag])
+
+; Reads a child through its parent type.
+(fn number [(x Base)] i32/T (get x n))
+; Builds metadata for a child.
+(fn child-tag [(id i32/T)] (:wasm/exact Tag)
+  (as (:wasm/exact Tag) (new Tag id)))
+
 ; Reads an instance supplied by another module.
 (fn read [(row Row)] i32/T (get row n))
 ; Constructs the descriptor itself.
@@ -259,13 +272,24 @@ wasm-tools parse - -o descriptor-client.wasm <<'WAT'
   (rec
     (type $row (descriptor $info) (struct (field i32)))
     (type $info (describes $row) (struct (field i32))))
+  (rec
+    (type $base (sub (descriptor $meta) (struct (field i32))))
+    (type $meta (sub (describes $base) (struct (field i32)))))
+  (rec
+    (type $child (sub final $base (descriptor $tag) (struct (field i32 i32))))
+    (type $tag (sub final $meta (describes $child) (struct (field i32)))))
+  (import "dx" "number" (func $number (param (ref $base)) (result i32)))
+  (import "dx" "child-tag" (func $child-tag (param i32) (result (ref (exact $tag)))))
   (import "dx" "read" (func $read (param (ref $row)) (result i32)))
   (import "dx" "make" (func $make (param i32) (result (ref $info))))
+  (func (export "inherited") (result i32)
+    (call $number (struct.new_desc $child (i32.const 53) (i32.const 11) (call $child-tag (i32.const 8)))))
   (func (export "read") (result i32)
     (call $read (struct.new_desc $row (i32.const 42) (struct.new $info (i32.const 7)))))
   (func (export "tag") (result i32)
     (struct.get $info 0 (call $make (i32.const 17)))))
 WAT
+wasm-tools validate --features custom-descriptors descriptor-client.wasm
 wasm-tools parse - -o plain-client.wasm <<'WAT'
 (module
   (rec
@@ -286,6 +310,7 @@ const dx = new WebAssembly.Instance(load('descriptor.wasm')).exports
 const client = new WebAssembly.Instance(load('descriptor-client.wasm'), {dx}).exports
 assert.equal(client.read(), 42)
 assert.equal(client.tag(), 17)
+assert.equal(client.inherited(), 53)
 assert.equal(dx.empty(), null)
 assert.throws(() => new WebAssembly.Instance(load('plain-client.wasm'), {dx}), WebAssembly.LinkError)
 JS

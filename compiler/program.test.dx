@@ -2219,6 +2219,37 @@
       (! (accept (text/format pair "(type/alias Alias A) (fn bad [] Alias (new Alias 4))")))
       (! (accept (text/format pair "(fn bad [(x A)] A (with x {n 4}))"))))))
 
+(test "a descriptor pair can extend another pair in either legal group order"
+  (let/* [
+    (base "(struct A [] :wasm/open :wasm/descriptor D) (struct D [] :wasm/open) ")
+    (child "(struct B [(n i32/T)] :wasm/parent A :wasm/descriptor E) (struct E [] :wasm/parent D) ")
+    (valid (lambda [(extra text/T)] (result/is-ok (check (text/format child base extra) ""))))
+    (separate "(wasm/rec [B E]) (wasm/rec [A D]) ")]
+    (and
+      (valid "(wasm/rec [A D B E])")
+      (valid "(wasm/rec [A B D E])")
+      (valid (text/format separate "(fn make [] E (new E)) (fn read [(x B)] i32/T (get x n))"))
+      (! (valid (text/format separate "(fn make [] B (new B 0))")))
+      (! (valid (text/format separate "(fn copy [(x B)] B (with x {n 0}))")))
+      (! (valid (text/format separate "(fn make [] A (new A))"))))))
+
+(test "each descriptor role must follow the immediate parent even in unused groups"
+  (let/* [
+    (base "(struct A [] :wasm/open :wasm/descriptor D) (struct D [] :wasm/open) (wasm/rec [A D]) ")
+    (other "(struct O [] :wasm/open :wasm/descriptor P) (struct P [] :wasm/open) (wasm/rec [O P]) ")
+    (open "(struct B [] :wasm/open :wasm/parent A :wasm/descriptor E) (struct E [] :wasm/open :wasm/parent D) (wasm/rec [B E]) ")
+    (child "(struct C [] :wasm/parent B :wasm/descriptor F) (wasm/rec [C F]) ")
+    (valid (lambda [(extra text/T)] (result/is-ok (check (text/format base other open extra) ""))))]
+    (and
+      (valid (text/format child "(struct F [] :wasm/parent E)"))
+      (! (valid (text/format child "(struct F [] :wasm/parent D)")))
+      (! (valid (text/format child "(struct F [] :wasm/parent P)")))
+      (! (valid (text/format child "(struct F [])")))
+      (! (valid "(struct Plain [] :wasm/parent B)"))
+      (! (valid "(struct/opaque Plain [] :wasm/parent E)"))
+      (! (valid "(struct Plain [] :wasm/open) (struct C [] :wasm/parent Plain :wasm/descriptor F) (struct F []) (wasm/rec [C F])"))
+      (! (valid "(struct C [] :wasm/descriptor F) (struct F [] :wasm/parent E) (wasm/rec [C F])")))))
+
 (test "descriptor links reject malformed declarations before an export needs the types"
   (let accept (lambda [(definition text/T)]
     (result/is-ok (check (text/format definition " (struct D []) (wasm/rec [A D])") "")))

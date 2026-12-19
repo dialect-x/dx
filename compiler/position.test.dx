@@ -24,6 +24,13 @@
   (let code "(struct A [] :wasm/descriptor D)\n(struct D [])\n(wasm/rec [A D])"
     (and (at code 1 31 "sample.dx:2:9") (at code 3 14 "sample.dx:2:9"))))
 
+(test "a subtype links its parent and descriptor to different declarations"
+  (let code (text/format
+    "(struct A [] :wasm/open :wasm/descriptor D)\n(struct D [] :wasm/open)\n"
+    "(struct B [] :wasm/open :wasm/parent A :wasm/descriptor E)\n(struct E [] :wasm/open :wasm/parent D)\n"
+    "(wasm/rec [A B D E])")
+    (and (at code 3 38 "sample.dx:1:9") (at code 3 57 "sample.dx:4:9"))))
+
 (test "pipeline stages and input names keep their original positions inside a binding"
   (let code (text/format
     "(fn inc [(x i32/T)] i32/T (+ x 1))\n"

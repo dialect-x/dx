@@ -60,7 +60,8 @@ The compiler writes both the Wasm `descriptor` clause on the first type and the 
 (fn metadata [(tag i32/T)] Info (new Info tag))
 ```
 
-Both types must be concrete final records without parents.
+Both types must be concrete records.
+They must be either both final or both open.
 One descriptor can describe only one record, but it can have its own descriptor later in the group.
 The order rules out a cycle.
 Use `:wasm/structural` after the descriptor name when the external layout has no dX package markers.
@@ -71,6 +72,30 @@ The [linking checks](../../../../tests/commands/proposals.sh) use an external co
 Ordinary `new` and `with` cannot supply the descriptor required to allocate a `Row`.
 You can inspect an incoming `Row`, construct a plain `Info` and pass a typed null for either nullable type.
 Use an engine that supports Wasm custom descriptors for execution.
+
+To extend a described record, extend its descriptor at the same time.
+The immediate parents must themselves form a descriptor pair.
+Place `:wasm/descriptor` after any `:wasm/open` and `:wasm/parent` options and before `:wasm/structural`.
+
+```dx
+(struct Base [(n i32/T)] :wasm/open :wasm/descriptor Meta :wasm/structural)
+(struct Meta [(id i32/T)] :wasm/open :wasm/structural)
+(wasm/rec [Base Meta])
+(struct Child [(n i32/T) (extra i32/T)] :wasm/parent Base :wasm/descriptor Tag :wasm/structural)
+(struct Tag [(id i32/T)] :wasm/parent Meta :wasm/structural)
+(wasm/rec [Child Tag])
+
+; Supplies an exact descriptor to a client that allocates a child.
+(fn child-tag [(id i32/T)] (:wasm/exact Tag)
+  (as (:wasm/exact Tag) (new Tag id)))
+```
+
+The Wasm instruction `struct.new_desc` requires an [exact descriptor](wasm-interop.md#exact-record-and-array-references) even when `Tag` is final.
+Use `as` on the fresh allocation to retain that type at the function boundary.
+
+The pairs can also share a single group such as `(wasm/rec [Base Child Meta Tag])`.
+Each parent must come before its child and each record must come before its descriptor.
+A child cannot introduce or drop either role.
 
 ### Named native callbacks
 

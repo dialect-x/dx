@@ -32,12 +32,19 @@
       (! (text/= owner scope)))
     (_ false)))
 
+(fn/private descriptor-token [(type signature/Type)] (option/T reader/Form)
+  (match (signature/ordinary-reference type)
+    ({head (Named {form {value (Group 40 (:or
+      (:array _ _ _ {value (Keyword "wasm/descriptor")} target :rest)
+      (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/descriptor")} target :rest)
+      (:array _ _ _ {value (Keyword "wasm/parent")} _ {value (Keyword "wasm/descriptor")} target :rest)
+      (:array _ _ _ {value (Keyword "wasm/open")} {value (Keyword "wasm/parent")} _
+        {value (Keyword "wasm/descriptor")} target :rest)))}})} (variant _ Some target))
+    (_ (variant _ None))))
+
 ; Identifies a record whose instances require a custom descriptor at allocation.
 (fn described [(type signature/Type)] bool/T
-  (match (signature/ordinary-reference type)
-    ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "struct" "struct/private"))}
-      _ _ {value (Keyword "wasm/descriptor")} :rest))}})} true)
-    (_ false)))
+  (match (descriptor-token type) ((Some _) true) (_ false)))
 
 (fn/private check-options [(item symbol/Definition) (forms (array/T reader/Form)) (at i32/T) (is-array bool/T)]
   (result/T unit/T signature/Error)
@@ -51,16 +58,16 @@
           (match forms
             ((:array {value (Symbol (:or "struct" "struct/private" "array/type" "array/type/private"))} {value (Symbol _)} :rest) (variant _ Ok ()))
             (_ (raise (signature/problem (get item source) token ":wasm/structural requires a concrete record or array with visible storage")))))
-        ((Keyword "wasm/descriptor") :when (or is-array (!= at 3))
-          (raise (signature/problem (get item source) token "a custom descriptor requires a final root record")))
         ((Keyword "wasm/descriptor")
           (match forms
-            ((:array {value (Symbol (:or "struct" "struct/private"))} {value (Symbol _)} _ _
-              {value (Symbol _)} :rest more)
-              (match more
-                ((:or (:array) (:array {value (Keyword "wasm/structural")})) (variant _ Ok ()))
-                (_ (raise (signature/problem (get item source) (array/get more 0)
-                  "only :wasm/structural can follow a custom descriptor")))))
+            ((:array {value (Symbol (:or "struct" "struct/private"))} {value (Symbol _)} :rest)
+              :when (match (array/maybe-get forms (+ at 1)) ((Some {value (Symbol _)}) true) (_ false))
+              (if (or (= (+ at 2) (array/length forms))
+                (and (= (+ at 3) (array/length forms))
+                  (match (get (array/get forms (+ at 2)) value) ((Keyword "wasm/structural") true) (_ false))))
+                (variant _ Ok ())
+                (raise (signature/problem (get item source) (array/get forms (+ at 2))
+                  "only :wasm/structural can follow a custom descriptor"))))
             (_ (raise (signature/problem (get item source) token
               ":wasm/descriptor needs a concrete record and the name of its descriptor")))))
         ((Keyword "wasm/open") :when (= at 3) (check-options item forms (+ at 1) is-array))
@@ -69,7 +76,7 @@
             (raise (signature/problem (get item source) token "expected a type after :wasm/parent"))))
         (_ (raise (signature/problem (get item source) token (if is-array
           "expected :wasm/open, :wasm/parent Base or :wasm/structural in that order"
-          "expected :wasm/open, :wasm/parent Base, :wasm/structural or :derive [traits] in that order"))))))))
+          "expected :wasm/open, :wasm/parent Base, :wasm/descriptor Info, :wasm/structural or :derive [traits] in that order"))))))))
 
 ; Resolves the explicit WasmGC parent in the child’s declaring namespace.
 (fn parent [(ctx signature/Context) (type signature/Type)] (result/T (option/T signature/Type) signature/Error)
@@ -157,38 +164,26 @@
         (variant _ Ok (map/put groups key (new GroupMember members
           (array/get members (if (= (+ i 1) count) 0 (+ i 1))) i (variant _ None) (variant _ None)))))))))
 
-; Keeps a descriptor reference until all explicit recursion groups are known.
-(struct Descriptor [(file source/Source) (owner text/T) (head reader/Form) (target reader/Form)])
-
-; Links two local records in the same group and derives the reverse Wasm clause.
-(fn link-descriptor [(groups Groups) (index symbol/T) (link Descriptor)] (result/T unit/T signature/Error)
+(fn/private link-descriptor [(groups Groups) (index symbol/T) (subject signature/Type) (token reader/Form)]
+  (result/T unit/T signature/Error)
   (let/* [
-    (file (get link file))
-    (owner (get link owner))
-    (head (get link head))
-    (token (get link target))
+    (item (heap-declaration subject))
+    (file (get item source))
+    (owner (get item owner))
     (missing (signature/problem file token "a descriptor must follow its record in the same wasm/rec group"))
-    (key (lambda [(form reader/Form)] (result/T (pair/T text/T text/T) signature/Error)
-      (match (get form value)
-        ((Symbol name) (variant _ Ok (pair/make owner name)))
-        (_ (raise missing)))))
-    (source (try/result (key head)))
-    (target (try/result (key token)))
-    (member (match (map/get groups source) ((Some x) x) (_ (raise missing))))
+    (target (match (get token value) ((Symbol name) (pair/make owner name)) (_ (raise missing))))
+    (member (match (map/get groups (symbol/result-key item)) ((Some x) x) (_ (raise missing))))
     (other (match (map/get groups target)
       ((Some x) :when (and (ref/same (get x members) (get member members))
         (< (get member slot) (get x slot))) x)
       (_ (raise missing))))
-    (types (get member members))
-    (subject (array/get types (get member slot)))
-    (item (heap-declaration subject))
-    (ctx (try/result (signature/declaration-context (signature/context index item owner) item head (! (get item private)))))
+    (ctx (try/result (signature/declaration-context (signature/context index item owner) item (get item token) (! (get item private)))))
     (actual (try/result (signature/annotation ctx token)))
-    (descriptor (array/get types (get other slot)))
-    (_ (if (and (is-record descriptor) (signature/same actual descriptor)
-      (! (signature/open-layout descriptor))
-      (match (try/result (parent ctx descriptor)) ((None) true) (_ false))) ()
-      (raise (signature/problem file token "expected a final root record as the custom descriptor"))))
+    (descriptor (array/get (get other members) (get other slot)))
+    (_ (if (and (is-record descriptor) (signature/same actual descriptor)) ()
+      (raise (signature/problem file token "expected a record as the custom descriptor"))))
+    (_ (if (bool/= (signature/open-layout subject) (signature/open-layout descriptor)) ()
+      (raise (signature/problem file token "a record and its descriptor must both be open or both be final"))))
     (_ (match (get other describes)
       ((Some _) (raise (signature/problem file token "a descriptor can describe only one record")))
       ((None) ())))]
@@ -196,6 +191,48 @@
       (set member descriptor (variant _ Some descriptor))
       (set other describes (variant _ Some subject))
       (variant _ Ok ()))))
+
+; Follows one side of a reciprocal pair through an explicit recursion group.
+(fn/private related [(groups Groups) (type signature/Type) (forward bool/T)] (option/T signature/Type)
+  (match (map/get groups (symbol/result-key (heap-declaration type)))
+    ((Some group) (if forward (get group descriptor) (get group describes)))
+    ((None) (variant _ None))))
+
+; A child and its parent agree on each role and the corresponding types extend one another.
+(fn/private check-link [(groups Groups) (ctx signature/Context) (child signature/Type) (base signature/Type) (forward bool/T)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (subject (related groups child forward))
+    (target (related groups base forward))
+    (valid (match (pair/make subject target)
+      ({first (None) second (None)} true)
+      ({first (Some a) second (Some b)}
+        (match (try/result (parent ctx a)) ((Some p) (signature/same p b)) (_ false)))
+      (_ false)))]
+    (if valid (variant _ Ok ())
+      (raise (signature/problem (get (heap-declaration child) source) (get base token) (if forward
+        "child and parent must have matching custom descriptors with the same parent relation"
+        "child and parent must describe records with the same parent relation"))))))
+
+; Derives reverse links before checking the two sides of every declared parent relation.
+(fn link-descriptors [(groups Groups) (index symbol/T) (records (array/T signature/Type))]
+  (result/T unit/T signature/Error)
+  (do
+    (try/result (array/try-for-each records (lambda [type]
+      (match (descriptor-token type)
+        ((Some token) (link-descriptor groups index type token))
+        ((None) (variant _ Ok ()))))))
+    (if (= (map/size groups) 0) (variant _ Ok ())
+      (array/try-for-each records (lambda [type]
+        (let/* [
+          (item (heap-declaration type))
+          (ctx (signature/context index item (get item owner)))]
+          (match (try/result (parent ctx type))
+            ((None) (variant _ Ok ()))
+            ((Some base)
+              (do
+                (try/result (check-link groups ctx type base true))
+                (check-link groups ctx type base false))))))))))
 
 ; Follow resolved declarations so aliases cannot hide a cycle.
 (fn/private chain [(ctx signature/Context) (origin signature/Type) (type signature/Type)

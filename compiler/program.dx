@@ -39,7 +39,8 @@
       (_ (check-definition index item)))))
 
 ; Check declarations with their own type variables before any use can specialize them.
-(fn/private check-type [(layouts growth/T) (index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)]
+(fn/private check-type [(layouts growth/T) (index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)
+  (linked (option/T (vector/T signature/Type)) :default (variant _ None))]
   (result/T unit/T signature/Error)
   (let/* [
     (token (match (get head value) ((Group 40 (:array name :rest)) name) (_ head)))
@@ -61,6 +62,7 @@
             (trait/check-derivations index item type))))
       (_ (let fields (try/result (record/layout-fields ctx owner type file token))
         (do (array/for-each fields (lambda [field] (growth/observe layouts owner (get field type))))
+          (match linked ((Some items) (vector/push items type)) ((None) ()))
           (trait/check-derivations index item type)))))))
 
 ; Checks a single resolved function on demand.
@@ -266,7 +268,7 @@
     (out ((vector/create body/Function)))
     (layouts (growth/create))
     (rec-groups ((map/create (pair/T text/T text/T) record/GroupMember)))
-    (descriptors ((vector/create record/Descriptor)))
+    (linked ((vector/create signature/Type)))
     (groups ((map/create text/T Declarations)))
     (checked-traits ((vector/create symbol/Definition)))
     (expressions ((vector/create symbol/Definition)))
@@ -303,11 +305,9 @@
                       (variant _ Ok (match (get item body)
                         ((None) (vector/push imports (variant _ Host (get item signature))))
                         ((Some _) ()))))))
-                ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private") tag))}
-                  head _ {value (Keyword "wasm/descriptor")} target :rest))
-                  (do
-                    (try/result (check-type layouts index owner (get unit source) tag head))
-                    (variant _ Ok (vector/push descriptors (new record/Descriptor (get unit source) owner head target)))))
+                ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))}
+                  head _ {value (Keyword (:or "wasm/open" "wasm/parent" "wasm/descriptor"))} :rest))
+                  (check-type layouts index owner (get unit source) tag head :linked (variant _ Some linked)))
                 ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque"
                   "enum" "enum/private" "enum/opaque" "array/type" "array/type/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private") tag))} head :rest))
                   (if shared (variant _ Ok ()) (check-type layouts index owner (get unit source) tag head)))
@@ -371,8 +371,7 @@
                       (variant _ Ok (vector/push out (try/result (check-definition index target)))))))
                 (_ (raise (signature/problem (get unit source) form "expected a declaration")))))))))))
       (let/* [
-        (_ (try/result (array/try-for-each (array/of-vector descriptors)
-          (lambda [link] (record/link-descriptor rec-groups index link)))))
+        (_ (try/result (record/link-descriptors rec-groups index (array/of-vector linked))))
         (ordered (try/result (ordered-declarations (get input units) groups)))
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))

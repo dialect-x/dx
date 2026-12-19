@@ -1687,6 +1687,23 @@
           {composite (Function _)})}) true)
       (_ false))))
 
+(test "a descriptor-only export preserves both parent indices across recursion groups"
+  (let bytes (output (editor (text/format
+    "(struct A [] :wasm/open :wasm/descriptor D :wasm/structural) "
+    "(struct D [] :wasm/open :wasm/structural) (wasm/rec [A D]) "
+    "(struct B [] :wasm/parent A :wasm/descriptor E :wasm/structural) "
+    "(struct E [(tag i32/T)] :wasm/parent D :wasm/structural) (wasm/rec [B E]) "
+    "(fn build [] E (new E 9))")) false)
+    (match (wasm/type-section bytes)
+      ((Ok {groups (:array {explicit true count 2} {explicit true count 2} _)
+        types (:array
+          {final false supertype (None) descriptor (Some 1)}
+          {final false supertype (None) describes (Some 0)}
+          {final true supertype (Some 0) descriptor (Some 3)}
+          {final true supertype (Some 1) describes (Some 2)}
+          {composite (Function _)})}) true)
+      (_ false))))
+
 (test "a child-only export retains its open parent before the final record"
   (let bytes (output (editor (text/format
     "(struct Child [(a i32/T) (b i64/T)] :wasm/parent Base) "

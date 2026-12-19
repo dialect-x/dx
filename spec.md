@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow open records and declared parents on both sides of a custom descriptor pair.
-Check that the parent links agree even if a module exports no values of those types.
+Recover open descriptor records and parent links within one recursion group and across groups.
+Reject a missing or mismatched role even in a group that no export needs.
 
 ## Bootstrap details
+
+The [compiler](compiler/record.dx) checks parent links and matching finality for custom descriptor pairs.
+An [independent client](tests/commands/proposals.sh) uses an exact child descriptor from dX to allocate a record and passes it to a function expecting the parent.
 
 The [reader](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) recovers custom descriptor pairs and chains in final records with immutable numeric storage.
 The [callback checks](tests/callback-recovery.mjs) link an independent client against both the original and recovered exports.
@@ -1632,8 +1635,10 @@ Selecting a single export preserves its complete group, including members that h
 Ordinary dX declarations continue to use automatic grouping.
 
 For [custom descriptors](.claude/skills/dx/references/types.md#custom-descriptors), declare the forward link once with `:wasm/descriptor`.
-The compiler derives the reverse link and requires both members to be final records without parents.
+The compiler derives the reverse link and requires the pair to be either both open or both final.
 A descriptor can have its own descriptor later in the group.
+A parent and child must agree on each role and their corresponding members must have the same immediate parent relationship.
+Parent pairs can appear in the same recursion group as their children or in an earlier group.
 Records that require a descriptor can cross a module boundary, but ordinary `new` and `with` cannot allocate them.
 Use `:wasm/structural` throughout the group when linking against a client without dX package markers.
 
