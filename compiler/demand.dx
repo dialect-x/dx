@@ -16,24 +16,28 @@
 ; Describes a local lambda whose free variables can be passed as ordinary arguments.
 (struct Direct [(target body/Expr) (captures (array/T body/Expr)) (mut calls i32/T)])
 (struct/private Entry [(token reader/Form) (target (option/T body/Expr)) (mut read bool/T) (mut forward bool/T)
-  (direct (option/T Direct)) (mut cell i32/T)])
+  (direct (option/T Direct)) (mut cell i32/T) (prior (Nullable Entry))])
 
 ; Tracks local declarations whose values are read by the emitted program.
-(struct/opaque T [(entries (map/T i32/T (list/T Entry))) (forwarders bool/T) (command bool/T)])
+(struct/opaque T [(entries (map/T i32/T (Nullable Entry))) (forwarders bool/T) (command bool/T)])
 
 ; Generated bindings can share a source position while denoting distinct declarations.
+(fn/private find-entry [(items (Nullable Entry)) (token reader/Form)] (option/T Entry)
+  (match items
+    (null (variant _ None))
+    ((non-null item)
+      (if (ref/same (get item token) token) (variant _ Some item) (find-entry (get item prior) token)))))
+
 (fn/private lookup [(live T) (token reader/Form)] (option/T Entry)
-  (match (map/get (get live entries) (get token start))
-    ((Some items) (list/find items (lambda [item] (ref/same (get item token) token))))
-    (_ (variant _ None))))
+  (find-entry (map/get-or (get live entries) (get token start) (ref/null Entry)) token))
 
 (fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)
   (direct (option/T Direct) :default (variant _ None)) (cell i32/T :default 0)] unit/T
   (let/* [
     (table (get live entries))
     (start (get token start))
-    (prior (option/value-or (map/get table start) (list/empty)))]
-    (map/put table start (list/prepend (new Entry token target read forward direct cell) prior))))
+    (prior (map/get-or table start (ref/null Entry)))]
+    (map/put table start (ref/nullable (new Entry token target read forward direct cell prior)))))
 
 ; Tests whether the binding needs a runtime value.
 (fn reads [(live T) (token reader/Form)] bool/T

@@ -1020,6 +1020,20 @@
         (and (text/= (signature/render-type a) "(array/T i32/T)") (text/= (signature/render-type b) "(array/T bool/T)")))
       (_ false))))
 
+(test "generated bindings sharing a position retain independent reads"
+  (let index (index-of "(fn f [(x i32/T)] i32/T x)")
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Local first)} left))
+        (let/* [
+          (second (with first {start (get first start)}))
+          (absent (with first {start (get first start)}))
+          (right (with left {op (variant _ Local second)}))
+          (sum (with left {op (variant _ Primitive "+" (array/literal body/Expr left right))}))
+          (live (demand/analyze sum (lambda [_] false)))]
+          (and (! (ref/same first second))
+            (demand/reads live first) (demand/reads live second) (! (demand/reads live absent)))))
+      (_ false))))
+
 (test "discarding aliases preserves the declaration captured before shadowing"
   (let index (index-of "(fn f [] i32/T (let/* [(x 42) (alias x) (read (lambda [] i32/T alias)) (x 1) (dead x)] (do dead (read))))")
     (match (body/check index (signature index "f"))

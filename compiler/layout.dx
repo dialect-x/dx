@@ -25,12 +25,12 @@
   (Fields (array/T declaration/Field) (option/T signature/Type))
   (Cases (array/T declaration/Case)))
 (struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
-  (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T)])
+  (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T) (prior (Nullable Node))])
 
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
-  (nodes (map/T i32/T (list/T Node))) (mut count i32/T) (mut stack (list/T Node))])
+  (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
@@ -50,16 +50,15 @@
       :when (or (text/= (get base name) "FnRef") (signature/named-continuation base)) (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
-(fn/private find-node [(items (list/T Node)) (type signature/Type)] (Nullable Node)
+; Only the type key is shared within a bucket.
+(fn/private find-node [(items (Nullable Node)) (type signature/Type)] (Nullable Node)
   (match items
-    ((Empty) (ref/null Node))
-    ((Link node rest)
-      (if (signature/same (get node type) type) (ref/nullable node) (find-node rest type)))))
+    (null items)
+    ((non-null node)
+      (if (signature/same (get node type) type) items (find-node (get node prior) type)))))
 
 (fn/private known [(state T) (type signature/Type)] (Nullable Node)
-  (match (map/get (get state nodes) (signature/type-key type))
-    ((Some items) (find-node items type))
-    (_ (ref/null Node))))
+  (find-node (map/get-or (get state nodes) (signature/type-key type) (ref/null Node)) type))
 
 ; A null result requests further lowering, while a nullable Wasm reference has a concrete binary/Value.
 (fn/private scalar [(state T) (type signature/Type)] (Nullable binary/Value)
@@ -307,11 +306,11 @@
             (_ 127))))
           (if (array/any codes (lambda [code] (!= code 127))) codes (array/literal i32/T))))
       (_ (identity/marker (get state entry) type))))
-    (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _ _)) true) (_ false)) -1))]
+    (head (signature/type-key type))
+    (prior (map/get-or (get state nodes) head (ref/null Node)))
+    (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _ _)) true) (_ false)) -1 prior))]
     (do (set state count (+ order 1))
-      (let head (signature/type-key type)
-        (map/put (get state nodes) head (list/prepend node
-          (match (map/get (get state nodes) head) ((Some items) items) (_ (list/empty))))))
+      (map/put (get state nodes) head (ref/nullable node))
       (set state stack (list/prepend node (get state stack)))
       ; A ring of layout dependencies retains every declared peer even for a single selected export.
       (variant _ Ok (new Frame node next (match (group-member state type)

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations in Wasm type layout and local binding lookup.
-Check colliding type keys, generated bindings sharing a source location and emitted module identity.
+Move verification of callback factories and returned functions into dX.
+Preserve independent callback choices, diagnostic paths and the handoff of an opaque closure through the host.
 
 ## Bootstrap details
+
+The [layout pass](compiler/layout.dx) and [local binding analysis](compiler/demand.dx) keep collision links in their existing records.
+Lookups still compare the full type or the identity of the binding token.
 
 The [effect checker](compiler/effect.dx) can reuse a completed proof when inserting or removing a helper shifts unchanged functions with explicit host bounds.
 The [revision tests](compiler/revision.test.dx) exercise both directions and require a new proof when a bounded function changes.
