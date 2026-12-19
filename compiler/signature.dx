@@ -401,6 +401,13 @@
     (variant _ Ok (make src token "Nullable" (variant _ Builtin) (array/literal Type type)))
     (raise (problem src token (text/format "expected a GC reference, got " (render-type type))))))
 
+; Reuses one substitution when a recursive field forwards the same argument.
+; The enclosing type keeps the written token and the bound retains any alias.
+(fn substitution [(bound Type)] Head
+  (match (get bound head)
+    ((:as (Substitution _) existing) existing)
+    (_ (variant _ Substitution bound))))
+
 (fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
   (contract (option/T Contract))] (result/T Head Error)
   (let count (array/length args)
@@ -416,11 +423,7 @@
             ((Projection _ item label)
               (refer-member ctx token item label))
             (_ ()))
-          ; Reusing a type argument in a recursive payload must not grow a chain of substitutions.
-          ; Keep the written token on this use and retain the original type including any alias.
-          (variant _ Ok (match (get bound head)
-            ((:as (Substitution _) existing) existing)
-            (_ (variant Head Substitution bound))))))
+          (variant _ Ok (substitution bound))))
       ((None)
         (match name
           ((:or "->" "FnRef" "cont/T") (if (> count 0) (variant _ Ok (variant Head Builtin))

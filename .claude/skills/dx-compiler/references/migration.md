@@ -1091,6 +1091,11 @@ For bare record constructors, resolve the declaration by name before collecting 
 A caller’s type parameter can have the same spelling as the record.
 Compare two different instantiations in one body and check the field declaration token across `new` and `get`.
 
+For deep constructors, run `tests/run-wasm.sh depth cli-diagnostics` and repeat `depth` with the adapter.
+Put the recursive child inside `ref/nullable` and use a generic field in the same test.
+Keep the checker and emitter on their constructor stacks across this conversion.
+Reuse `signature/substitution` when forwarding an inferred argument so each field keeps its written token without adding a wrapper at every level.
+
 For named construction, test three orders separately.
 Declarations determine field indices.
 Source order determines evaluation.

@@ -435,6 +435,26 @@
           (text/= (signature/render-type b) "(Box bool/T)")))
       (_ false))))
 
+(test "a nullable constructor operand passes its expected type through an inferred case"
+  (let/* [
+    (check (lambda [(child text/T)]
+      (let index (index-of (text/format
+        "(enum (E T) (Empty)) (struct Job [(arg (Nullable (E i32/T)))]) "
+        "(fn f [] Job (new Job (ref/nullable " child ")))"))
+        (match (body/check index (signature index "f"))
+          ((Ok {op (New (:array {value {type outer op (Primitive "ref/nullable" (:array {type inner}))}}))})
+            (and (text/= (signature/render-type outer) "(Nullable (E i32/T))")
+              (text/= (signature/render-type inner) "(E i32/T)")))
+          (_ false)))))]
+    (and (check "(variant _ Empty)") (check "(apply (variant/fn _ Empty))"))))
+
+(test "a bad field inside a nullable constructor points to the initializer"
+  (reports (text/format
+    "(struct (Box T) [(field T)])\n"
+    "(struct Job [(arg (Nullable (Box i32/T)))])\n"
+    "(fn f [] Job (new Job (ref/nullable (new Box false))))")
+    "input.dx:3:46: field 'field' of record '(Box i32/T)' expects i32/T, got bool/T" true))
+
 (test "explicit initializers keep source order and omitted defaults follow them"
   (let index (index-of "(struct S [(n i32/T :default 1) (x bool/T) (y i32/T)]) (fn f [(x bool/T)] S (new S {y 2 :x}))")
     (match (body/check index (signature index "f"))

@@ -7,6 +7,7 @@ export function checkDepth(compile) {
   checkApplicationDepth(compile)
   checkAnnotations(compile)
   checkRecords(compile)
+  checkNullableDepth(compile)
 }
 
 function checkApplicationDepth(compile) {
@@ -151,6 +152,33 @@ ${aliases.join('\n')}
   seen.length = 0
   assert.equal(exports.ascribed(), 42)
   assert.deepEqual(seen, [42])
+}
+
+function checkNullableDepth(compile) {
+  const depth = 4096
+  const open = Array.from({length: depth}, (_, i) =>
+    `(ref/nullable (new Link {before (mark ${i}) tail `).join('')
+  const close = Array.from({length: depth}, (_, i) => ` after (mark ${depth + i})}))`).join('')
+  const bytes = compile(`(import/fn mark "test" "mark" [i32/T] i32/T)
+(struct (Link T) [(after T) (tail (Nullable (Link T))) (before T)])
+(fn/private count [(x (Nullable (Link i32/T))) (n i32/T)] i32/T
+  (match x
+    (null n)
+    ((non-null link)
+      (if (and (= (get link before) n) (= (get link after) (- ${2 * depth - 1} n)))
+        (count (get link tail) (+ n 1)) (trap)))))
+(fn run [(stop bool/T)] i32/T
+  (count ${open}(if stop (return -1) (ref/null (Link i32/T)))${close} 0))`)
+  const seen = []
+  const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+    test: {mark(n) { seen.push(n); return n }},
+  }).exports
+  const order = Array.from({length: 2 * depth}, (_, i) => i)
+  assert.equal(run(0), depth)
+  assert.deepEqual(seen, order)
+  seen.length = 0
+  assert.equal(run(1), -1)
+  assert.deepEqual(seen, order.slice(0, depth))
 }
 
 function checkRecords(compile) {

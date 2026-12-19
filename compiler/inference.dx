@@ -159,7 +159,7 @@
       (let/* [
         (head (match (get type head)
           ((Alias item value) (variant signature/Head Alias item (substitute state value)))
-          ((Substitution value) (variant signature/Head Substitution (substitute state value)))
+          ((Substitution value) (signature/substitution (substitute state value)))
           (_ (get type head))))
         ; Growth checks compare type identities, so share only the empty argument array.
         (items (get type args))

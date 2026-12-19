@@ -161,6 +161,18 @@
       (and (ref/same first binder) (= (get use start) 19)))
     (_ false)))
 
+(test "inferred arguments keep one substitution and the alias supplied by the caller"
+  (match (check "(type/alias Count i32/T) (fn (f T) [(x T) (n Count)] T x)")
+    ((Ok {variables binders parameters (:array {type argument} {type alias}) result result})
+      (let/* [
+        (first (inference/substitute (inference/of-arguments binders (array/literal _ alias)) argument))
+        (second (inference/substitute (inference/of-arguments binders (array/literal _ first)) result))]
+        (and (ref/same (get second token) (get result token))
+          (match (get second head)
+            ((Substitution (:as {head (Alias _ _)} bound)) (ref/same bound alias))
+            (_ false)))))
+    (_ false)))
+
 (test "only the forwarded argument counts as growth after substitution"
   (match (check "(fn (f T) [] (-> (array/T T) (array/T i32/T)) (trap))")
     ((Ok {variables binders result (:as {args (:array _ {args (:array item)})} callback)})

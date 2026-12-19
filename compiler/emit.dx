@@ -2941,6 +2941,8 @@
           (direct-order inputs temps slot (lambda [input] (match (get input label) ((None) true) (_ false)))))
           (field-args state entry (array/map temps (lambda [i] (array/get inputs i))) (array/literal i32/T) 0 stack)
           (field-args state entry inputs temps 0 stack))))
+    ; Widening a reference emits no instruction and needs no return frame.
+    ((Primitive "ref/nullable" (:array value)) (construct state value stack))
     ((Present value)
       (do (constant (get state out) 1)
         (construct state value (list/prepend (variant _ Wrap (get expr type)) stack))))

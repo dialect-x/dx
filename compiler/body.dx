@@ -2679,6 +2679,15 @@
     (result (try/result (continuation-result scope type count (text/= name "cont/bind") expected)))]
     (variant _ Ok (strict form result name args))))
 
+(fn/private nullable-inner [(type signature/Type)] (option/T signature/Type)
+  (match (signature/underlying type)
+    ({head (Builtin) name "Nullable" args (:array inner)} (variant _ Some inner))
+    (_ (variant _ None))))
+
+(fn/private nullable-guide [(guide (option/T signature/Constructor))] (option/T signature/Constructor)
+  (option/and-then guide (lambda [ctor]
+    (option/map (nullable-inner (get ctor type)) (lambda [inner] (with ctor {type inner}))))))
+
 (fn/private nullable-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
@@ -2693,20 +2702,18 @@
     (hint (match expected
       ((Some type)
         (match name
-          ("ref/nullable" (match (signature/underlying type)
-            ({head (Builtin) name "Nullable" args (:array inner)} (variant option/T Some inner))
-            (_ (variant _ None))))
+          ("ref/nullable" (nullable-inner type))
           ("ref/require-non-null" :when (signature/reference type)
             (variant _ Some (try/result (signature/nullable (get scope source) form type))))
           (_ (variant _ None))))
       (_ (variant _ None))))
-    (inner-guide (match guide
-      ((Some ctor) :when (text/= name "ref/nullable")
-        (match (signature/underlying (get ctor type))
-          ({head (Builtin) name "Nullable" args (:array inner)} (variant option/T Some (with ctor {type inner})))
-          (_ (variant _ None))))
-      (_ (variant _ None))))
-    (value (try/result (infer scope arg hint :guide inner-guide)))
+    (inner-guide (if (text/= name "ref/nullable") (nullable-guide guide) (variant _ None)))
+    (value (try/result (infer scope arg hint :guide inner-guide)))]
+    (nullable-result scope form arg name value)))
+
+(fn/private nullable-result [(scope Scope) (form reader/Form) (arg reader/Form) (name text/T) (value Expr)]
+  (result/T Expr signature/Error)
+  (let/* [
     (type (get value type))
     (_ (if (signature/exits type) (return (variant _ Ok value)) ()))
     (result (match name
@@ -4177,7 +4184,7 @@
 
 (struct/private ConstructorFrame [(form reader/Form) (head reader/Form) (ctor signature/Constructor)
   (state inference/T) (kind Construction) (operands (array/T Operand))])
-(struct/private ConstructorParent [(frame ConstructorFrame) (index i32/T)])
+(struct/private ConstructorParent [(frame ConstructorFrame) (index i32/T) (nullable bool/T)])
 
 (fn/private prepare-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
   (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
@@ -4282,13 +4289,16 @@
   (checked (result/T Expr signature/Error))] (result/T Expr signature/Error)
   (match parents
     ((Empty) checked)
-    ((Link {frame frame index i} rest)
+    ((Link {frame frame index i :nullable} rest)
       (let/* [
         (state (get frame state))
         (site (input-site (get frame kind) i))
         (pattern (input-pattern (get frame kind) i))
+        (input (match checked
+          ((Ok child) :when nullable (nullable-result scope site (get child form) "ref/nullable" child))
+          (_ checked)))
         (value (try/result (attempt state (inference/bound-count state)
-          (collect-input state pattern site checked))))]
+          (collect-input state pattern site input))))]
         (do (array/set (get frame operands) i value)
           (constructor-steps scope frame (+ i 1) rest))))))
 
@@ -4300,9 +4310,12 @@
   (let/* [
     (state (get frame state))
     (pattern (input-pattern (get frame kind) i))
-    (hint (inference/hint state pattern))
-    (guide (inference/partial state pattern))
-    (stack (list/prepend (new ConstructorParent frame i) parents))
+    (nullable (! (ref/same site (input-site (get frame kind) i))))
+    (expected (inference/hint state pattern))
+    (partial (inference/partial state pattern))
+    (hint (if nullable (option/and-then expected nullable-inner) expected))
+    (guide (if nullable (nullable-guide partial) partial))
+    (stack (list/prepend (new ConstructorParent frame i nullable) parents))
     (child (match child-head
       ((New) (prepare-record scope site items hint guide))
       ((Variant start head token name)
@@ -4318,7 +4331,14 @@
   (result/T Expr signature/Error)
   (if (= i (array/length (get frame operands)))
     (resume-constructor scope parents (finish-constructor scope frame))
-    (let site (input-site (get frame kind) i)
+    (let/* [
+      (original (input-site (get frame kind) i))
+      ; A nullable link in a recursive record still contains an ordinary constructor.
+      (site (match (get original value)
+        ((Group 40 (:array {value (Symbol "ref/nullable")} inner))
+          :when (match (symbol/scalar (get scope index) (get scope owner) "ref/nullable")
+            ((Some "ref/nullable") true) (_ false)) inner)
+        (_ original)))]
       (match (get site value)
         ((Group 40 (:as (:array {value (Symbol "new")} _ :rest) items))
           (descend-constructor scope frame i parents site items (variant _ New)))
@@ -4330,7 +4350,7 @@
         (_
           (let state (get frame state)
             (do
-              (if (needs-input scope state site (input-pattern (get frame kind) i)) ()
+              (if (needs-input scope state original (input-pattern (get frame kind) i)) ()
                 (array/set (get frame operands) i (try/result (attempt state (inference/bound-count state)
                   (constructor-input scope frame i)))))
               (constructor-steps scope frame (+ i 1) parents))))))))

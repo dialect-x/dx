@@ -272,10 +272,14 @@ The [effect checker](compiler/effect.dx) follows callbacks in immutable record f
 It checks all field initializers before using the record because an earlier throw can supply different values.
 The [record model](verify/README.md#host-access-through-callbacks) compares saved, fresh and forwarded records with actual host calls.
 
+The [constructor checker](compiler/body.dx) and [emitter](compiler/emit.dx) keep nested records and enum cases on their work lists through `ref/nullable`.
+[Inference](compiler/inference.dx) reuses a single substitution when a recursive field forwards the same type argument.
+The [depth checks](tests/depth.mjs) build 4,096 linked generic records and verify field order and early exits on the default stack.
+
 ## Next small milestone
 
-Keep nested record constructors inside `ref/nullable` on the existing constructor stacks in the checker and emitter.
-Check deeply nested values, diagnostics and evaluation order through both compiler entry points.
+Support dynamic casts to immutable numeric records in explicit Wasm recursion groups.
+Check every member and parent group and preserve type identity across module boundaries.
 
 ## Bootstrap details
 
