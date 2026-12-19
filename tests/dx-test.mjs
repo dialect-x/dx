@@ -207,11 +207,20 @@ try {
 (test "single" (f32/= (f32/literal "0.5") (f32/literal "1.5")))
 (test "double" (f64/= (f64/literal 2.5) (f64/literal 3.5)))
 (test "setup" (let/* [(x 30) (y (+ x 1))] (do (global/set n y) (= (global/get n) 32))))
+(test "nested conjunction"
+  (let/* [
+    (x (step 0))
+    (y (step 1))]
+    (do ()
+      (and (= x 1) (and (= y 2) (= (step 2) (step 3))) (trap)))))
+(test "later false" (and (= (step 0) 1) false))
+(test "hidden comparisons" (and (or (= 4 5) true) (! (text/= "a" "b")) false))
+(test "trap after success" (and (= (step 0) 1) (= (step 2) 3)))
 (test "ordinary" false)
 (test "trap operand" (= (step 1) 2))
 (test "pass" (text/= "🙂" "🙂"))`)
   const comparisons = run(1, 'a.test.dx')
-  assert.match(comparisons.stdout, /1 passed, 10 failed/)
+  assert.match(comparisons.stdout, /1 passed, 14 failed/)
   assert.match(comparisons.stderr, /FAIL order .*\n  \(= \(step 0\) \(step 1\)\)\n  expected: 2\n    actual: 1\n/)
   assert.match(comparisons.stderr, /expected: "a\\nb"\n    actual: "λ🙂"/)
   assert.match(comparisons.stderr, /expected: -1\n    actual: 9007199254740993/)
@@ -219,9 +228,13 @@ try {
   assert.match(comparisons.stderr, /expected: 3\.5\n    actual: 2\.5/)
   assert.match(comparisons.stderr, /FAIL trap operand .*unreachable/)
   assert.match(comparisons.stderr, /expected: 32\n    actual: 31/)
+  assert.match(comparisons.stderr, /FAIL nested conjunction \(returned false\)[^:]+expected: 4\n    actual: 3\n/)
+  assert.match(comparisons.stderr, /FAIL later false \(returned false\)/)
+  assert.match(comparisons.stderr, /FAIL hidden comparisons \(returned false\)/)
+  assert.match(comparisons.stderr, /FAIL trap after success .*unreachable/)
   assert.match(comparisons.stderr, /expected: …"🙂b{79}cd{78}🙂"…\n    actual: …"🙂b{79}"\n  first difference at UTF-16 offset 4177/)
   assert.match(comparisons.stderr, /expected: "a🙃"\n    actual: "a🙂"\n  first difference at UTF-16 offset 1/)
-  assert.equal(comparisons.stderr.match(/expected:/g).length, 8)
+  assert.equal(comparisons.stderr.match(/expected:/g).length, 9)
   assert.equal(run(1, 'a.test.dx').stderr, comparisons.stderr)
   {
     const key = 'left"\\\n🙂' + 'k'.repeat(180)
@@ -280,14 +293,18 @@ try {
   (let xs (array/literal _ (next 0) (next 1))
     (compare/same xs (array/literal _ (ticket/make 3) (ticket/make 4)))))
 (test "custom pass" (compare/same (ticket/make 0) (ticket/make 7)))
+(test "conjoined display"
+  (and (compare/same (ticket/make 0) (ticket/make 7))
+    (compare/same (ticket/make 5) (ticket/make 6))))
 (test "same display" (compare/same (ticket/make 1) (ticket/make 2)))
 (test "boolean" (compare/same true false))
 (test "array" (compare/same (array/literal _ 4 5) (array/literal _ 4 6)))
 (test "no display" (compare/same (new Key 1) (new Key 2)))`)
   const generic = run(1, 'a.test.dx')
   assert.match(generic.stdout, /ok a\.test\.dx · custom pass/, generic.stderr)
-  assert.match(generic.stdout, /2 passed, 5 failed/)
+  assert.match(generic.stdout, /2 passed, 6 failed/)
   assert.match(generic.stderr, /expected: "ticket 4"\n    actual: "ticket 3"/)
+  assert.match(generic.stderr, /expected: "ticket 6"\n    actual: "ticket 5"/)
   assert.match(generic.stderr, /both values display as "hidden"/)
   assert.match(generic.stderr, /expected: false\n    actual: true/)
   assert.match(generic.stderr, /expected: "\[4 6\]"\n    actual: "\[4 5\]"/)
@@ -320,7 +337,7 @@ ${fillers.join('\n')}
   const labels = Array.from({length: 32}, (_, i) => `"${'λ'.repeat(i)}"`)
   many[300] = `(test "comparison"
   (let values (array/literal text/T ${labels.join(' ')} "a🙂")
-    (text/= (array/get values 32) "a🚀")))`
+    (and (= (array/length values) 33) (text/= (array/get values 32) "a🚀"))))`
   many[389] = '(test "fresh 389" (table/call slots 0 [] bool/T))'
   write('a.test.dx', `(global (mut n) i32/T 0)
 (memory heap 1)

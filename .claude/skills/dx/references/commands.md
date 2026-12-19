@@ -1471,8 +1471,7 @@ Only entry-file tests run.
 The compiler checks entry-file test bodies with `./dx check FILE` and omits them from regular builds.
 Use `./dx type` and `./dx definition` inside tests to inspect expressions or follow references to a seed or helper.
 
-When the result is a direct `=`, `i32/=`, `i64/=`, `f32/=`, `f64/=` or `text/=` comparison, put the actual expression on the left and the expected expression on the right.
-Setup in `let`, `let/*` or `do` can precede it.
+For `=`, `i32/=`, `i64/=`, `f32/=`, `f64/=` and `text/=`, put the actual expression on the left and the expected expression on the right.
 The compiler evaluates each operand once, left to right.
 For example, `(test "sum" (= (+ 20 21) 42))` reports
 
@@ -1484,7 +1483,12 @@ For example, `(test "sum" (= (+ 20 21) 42))` reports
 
 Text failures show quoted excerpts around the first difference and its zero-based UTF-16 offset, adjusted to the start of the differing Unicode scalar.
 If one string is a prefix of the other, the offset is the end of the shorter string.
-Comparisons inside other boolean operations and traps retain the expression report.
+
+The runner shows comparison details for the test result and for the first false operand of a final `and`.
+This works through nested `and` expressions and the final values of `let`, `let/*` and `do`.
+For example, `(and (= 2 2) (= 3 4) (trap))` reports an expected value of 4 and an actual value of 3 without reaching the trap.
+Comparisons under `or` or `!` can fail in a passing test, so the runner omits their values.
+Other failed predicates and traps retain the expression report alone.
 
 Use `equal/same` to compare arrays, records and other types implementing `equal/Eq`.
 The compiler follows import aliases.
@@ -1525,7 +1529,7 @@ Changing the second port to zero gives this line on stderr with the standalone c
 ```
 
 The JSON includes the full path of each retained issue even when a key exceeds the normal text excerpt length.
-The final comparison must use `text/=` with the direct call on the left and the literal `""` on the right.
+The comparison must use `text/=` with the direct call on the left and the literal `""` on the right.
 Import aliases work and setup can use `let`, `let/*` or `do`.
 Other comparisons retain ordinary text diagnostics.
 

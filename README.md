@@ -207,6 +207,7 @@ A failed test reports the file, line, column and original expression.
 Write the actual value first and the expected value second.
 Numeric and text equality report both.
 Use `equal/same` for collections and custom types with `text/Display` to see their values on failure.
+When a test ends in `and`, the first false operand supplies these details if it is a supported comparison.
 See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/argument.test.dx).
 
 ## Generating a module reference

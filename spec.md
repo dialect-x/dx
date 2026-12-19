@@ -9,6 +9,7 @@ The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources a
 On a [fresh checkout](README.md#quick-start) without `lib/dx.wasm`, run `node tools/seed.mjs` from the repository root.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
+The [test runner](.claude/skills/dx/references/commands.md#running-tests) can report the values of the first failed comparison in a final `and`.
 
 The [type system](.claude/skills/dx/references/types.md) supports generic functions, traits, typed callbacks and pattern matching.
 The [effect checker](#typed-effects) follows host calls through known callbacks and checks explicit bounds.
@@ -1205,6 +1206,10 @@ The [diagnostic walk](compiler/program.dx) checks dependencies before reporting 
 On failure it finds the first function of each module in the independent snapshot and reuses a body only if the resolved declaration is identical.
 The [revision tests](compiler/revision.test.dx) compare fresh and edited diagnostics through an import cycle.
 Use the [editor benchmark](bench/README.md#editor-check-latency) with `--position` and `--large` to compare an error in the entry with the same error in a dependency.
+
+The [test emitter](compiler/emit.dx) follows the test result through setup forms and nested `and` operands.
+Short-circuit evaluation lets only the first false operand record comparison details.
+Comparisons inside `or` or `!` can fail without making the test fail, so they never record operands.
 
 The [test compiler](compiler/text-op.dx) shares the text equality loop with a prefix reader for failed comparisons.
 The [writer](compiler/binary.dx) emits one set of text readers per test module that captures text.
