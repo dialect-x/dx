@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep list reversal, concatenation and array construction recoverable in Wasm.
-Check tail calls on long lists and measure the size of the rebuilt compiler.
+Use the reader’s shared forms to skip repeated text comparisons in the revision planner.
+Verify that a declaration edit still invalidates uses in an unchanged test body.
 
 ## Bootstrap details
+
+The [list](std/list.dx) and [array](std/array.dx) modules traverse list spines directly for reversal, concatenation and copying into arrays.
+[Recovery tests](tests/gc-recovery.mjs) rebuild a program that combines these operations twice and check that the last group remains shared.
 
 The [Wasm reader](std/wasm.dx) recovers private storage for growable sequences of byte arrays.
 [Recovery tests](tests/gc-recovery.mjs) check the gzip output limit and verify that aliases observe a replacement while the old array stays independent.

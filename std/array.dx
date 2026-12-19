@@ -338,16 +338,18 @@
 (fn (try-of-iter Item E) [(items (iter/T (result/T Item E)))] (result/T (array/T Item) E)
   (result/map (vector/try-of-iter items) of-vector))
 
+(fn/private (copy-list-tail Item) [(items (list/T Item)) (out (array/T Item)) (at i32/T)] (array/T Item)
+  (match items
+    ((Empty) out)
+    ((Link first rest)
+      (do
+        (array/set out at first)
+        (copy-list-tail rest out (+ at 1))))))
+
 ; Accesses list elements by index.
 ; Copies the list into a fresh array starting with its head.
 (fn (of-list Item) [(items (list/T Item))] (array/T Item)
   (match items
     ((Empty) (array/literal Item))
     ((Link first rest)
-      (let/* [
-        (size (+ 1 (list/length rest)))
-        (out (array/repeat first size))]
-        (do
-          (list/fold rest 1 (lambda [i item]
-            (do (array/set out i item) (+ i 1))))
-          out)))))
+      (copy-list-tail rest (array/repeat first (+ 1 (list/length rest))) 1))))

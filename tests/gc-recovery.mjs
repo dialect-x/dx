@@ -3919,6 +3919,25 @@ function checkListCasts(compile, recover, recoverAll) {
     for (const n of [-1, 0, 1, 42]) assert.equal(api.probe(n), n)
   }
 
+  // A library conversion can retain its private list types through two recoveries.
+  const joined = compile(`(import std/list)
+    (import std/array)
+    (fn probe [(n i32/T)] i32/T
+      (let/* [
+        (left (list/prepend 3 (list/prepend n (list/empty))))
+        (right (list/prepend 7 (list/empty)))
+        (groups (list/prepend (list/reverse left) (list/prepend right (list/empty))))
+        (items (list/concat groups))
+        (out (array/of-list items))]
+        (if (and (ref/same (list/drop items 2) right) (= (array/length out) 3)
+          (= (array/get out 1) 3) (= (array/get out 2) 7))
+          (array/get out 0) -7)))`)
+  const converted = compile(recover(joined, 'probe'))
+  for (const bytes of [joined, converted, compile(recoverAll(converted))]) {
+    const api = load(bytes)
+    for (const n of [-1, 0, 1, 42]) assert.equal(api.probe(n), n)
+  }
+
   // An independent group can reuse the same parent and change just the marker.
   const group = (name, digit) => `(rec
     (type $key${name} (struct (field i32)))

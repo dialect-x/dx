@@ -101,7 +101,7 @@
     (let selected (if (< i count) (at i) (variant _ None))
       (vector/push out (single (program (head start i)) (evaluate selected)))))))
 
-; Compares reversal and a fold with an independent read from the opposite end.
+; Compares reversal and folds with named or inline steps against a read from the opposite end.
 (fn list-reverse [] (array/T Case)
   (let out ((vector/create Case))
     (do
@@ -112,7 +112,10 @@
           (prefix (text/format (header) (factory values)
             "(fn push [(rest (list/T (-> i32/T))) (item (-> i32/T))] (list/T (-> i32/T)) (list/prepend item rest))\n"
             "(fn root [] i32/T :effects []\n  "))]
-          (array/for-each (array/literal _ "(list/reverse (make))" "(list/fold (make) ((list/empty (-> i32/T))) push)")
+          (array/for-each (array/literal _
+            "(list/reverse (make))"
+            "(list/fold (make) ((list/empty (-> i32/T))) push)"
+            "(list/fold (make) ((list/empty (-> i32/T))) (lambda [rest item] (list/prepend item rest)))")
             (lambda [expr] (visit out n expr (lambda [i] (array/maybe-get values (- (- n 1) i)))
               (lambda [body] (text/format prefix body ")"))))))))
       (array/of-vector out))))

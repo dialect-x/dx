@@ -1,7 +1,23 @@
 (import std/array)
+(import std/list)
 (import std/option)
 (import std/result :as r)
 (import std/text)
+
+(test "list copies preserve row aliases without sharing array slots"
+  (let/* [
+    (row (array/literal _ 7))
+    (other (array/literal _ 8))
+    (rows (list/prepend row (list/prepend other (list/prepend row (list/empty)))))
+    (a (array/of-list rows))
+    (b (array/of-list rows))]
+    (do
+      (array/set a 1 row)
+      (array/set (array/get b 2) 0 9)
+      (and (= (array/get (array/get a 0) 0) 9)
+        (= (array/get (array/get a 1) 0) 9)
+        (= (array/get (array/get b 1) 0) 8)
+        (= (array/length (array/of-list ((list/empty i32/T)))) 0)))))
 
 (test "slices copy a half-open range and allow an empty suffix"
   (let items (array/literal _ 7 42 9)

@@ -301,7 +301,7 @@ const models = [
   [listFolds, 48, '(same-case tag item)', '(! (same-case tag item))'],
   [listSlices, 142, '(lambda [n] (< n limit))', '(lambda [n] (<= n limit))'],
   [listConcat, 78, '(= (get arg slot) (get slot value))', '(= (get arg slot) (get slot slot))'],
-  [listReverse, 48, '(variant _ Direct (mapped-targets items actual))', '(variant _ Direct (list/empty))'],
+  [listReverse, 72, '(variant _ Direct (mapped-targets items actual))', '(variant _ Direct (list/empty))'],
   [listTails, 68, '(same-case tag item)', '(! (same-case tag item))'],
   [lazyPulls, 80, '(stored-target scope bindings (get item value))', '(variant _ Some (variant _ Direct (single (variant _ Closure))))'],
   [caseMappers, 216, '(same-case tag item)', '(! (same-case tag item))'],

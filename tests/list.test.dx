@@ -36,6 +36,18 @@
       (match (list/compare-length xs 100000) ((Equal) true) (_ false))
       (match (list/compare-length xs 100001) ((Less) true) (_ false)))))
 
+(test "reverse preserves element identity without changing the input"
+  (let/* [
+    (first (new Item))
+    (last (new Item))
+    (items (list/prepend first (list/prepend last (list/empty))))
+    (copy (list/reverse items))]
+    (match copy
+      ((Link x (Link y (Empty)))
+        (and (ref/same x last) (ref/same y first)
+          (match (list/head items) ((Some h) (ref/same h first)) (_ false))))
+      (_ false))))
+
 (test "append shares the right list and reuses nonempty inputs"
   (let/* [
     (left (list/of-array (array/literal _ 1 2)))

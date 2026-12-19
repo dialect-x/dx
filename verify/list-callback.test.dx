@@ -21,14 +21,14 @@
     (reversed (model/list-reverse))]
     (and
       (matrix tails 68 49 116 66)
-      (matrix reversed 48 20 48 20)
+      (matrix reversed 72 30 72 30)
       (match (array/get tails 19)
         ({runs (:array {result 21 readInputs (:array 3 5 5)})} true) (_ false))
       (match (array/get tails 67)
         ({input (Selection 0) runs (:array {input (Factory 0) readInputs (:array 31)} {input (Factory 1) readInputs (:array 31)})} true)
         (_ false))
-      (match (array/get reversed 19) ({expected false runs (:array {result 4})} true) (_ false))
-      (match (array/get reversed 20) ({expected true runs (:array {result 7 readInputs (:array 2)})} true) (_ false)))))
+      (match (array/get reversed 30) ({expected false runs (:array {result 4})} true) (_ false))
+      (match (array/get reversed 31) ({expected true runs (:array {result 7 readInputs (:array 2)})} true) (_ false)))))
 
 (test "an empty slice preserves setup and repeated groups reuse their callback arguments"
   (let/* [

@@ -1491,8 +1491,9 @@ Compare `list/concat`, an append chain and a fold with reordered arguments again
 Include empty groups, repeated references to the same group and reads just past the end.
 The mutation ignores the lambda’s argument order and must expose a forbidden host call at runtime.
 
-Run `node verify/effect.mjs --model listReverse --mutate` for 48 selections from reversed lists.
-Compare the standard helper and a named fold step with an independent index into the original sequence.
+Run `node verify/effect.mjs --model listReverse --mutate` for 72 selections from reversed lists.
+Compare the standard helper and folds with named and inline steps against an independent index into the original sequence.
+Keep the inline case explicit so the mutation that drops callback targets still exercises it when the library uses a direct loop.
 Read every position and one past the end, checking the returned value and the exact arguments sent to the host.
 
 Run `node verify/effect.mjs --model listFolds --mutate` for 48 traversals over lists of callbacks.

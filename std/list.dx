@@ -76,12 +76,15 @@
     ((Empty) (variant _ Ok ()))
     ((Link head tail) (do (try/result (visit head)) (try-for-each tail visit)))))
 
+(fn/private (reverse-onto Item) [(items (T Item)) (out (T Item))] (T Item)
+  (match items
+    ((Empty) out)
+    ((Link head tail) (reverse-onto tail (prepend head out)))))
+
 ; Traverses a list in the opposite order.
 ; @returns a new list with the last item first.
 (fn (reverse Item) [(items (T Item))] (T Item)
-  (fold items (empty)
-    (lambda [rest item]
-      (prepend item rest))))
+  (reverse-onto items (empty)))
 
 ; Joins two lists by sharing the right tail.
 ; Returns the nonempty input unchanged when the other is empty.
@@ -93,20 +96,22 @@
         ((Empty) left)
         (_ (match rest
           ((Empty) (prepend first right))
-          (_ (fold (reverse left) right (lambda [tail item] (prepend item tail))))))))))
+          (_ (reverse-onto (reverse left) right))))))))
 
 ; Build from the right so each prefix is copied at most once into the final list.
-(fn/private (join-reversed Item) [(groups (T (T Item)))] (T Item)
-  (fold groups (empty) (lambda [tail group] (append group tail))))
+(fn/private (join-reversed Item) [(groups (T (T Item))) (out (T Item))] (T Item)
+  (match groups
+    ((Empty) out)
+    ((Link group rest) (join-reversed rest (append group out)))))
 
 ; Joins lists in order, sharing the last nonempty list as the result tail.
 (fn (concat Item) [(groups (T (T Item)))] (T Item)
-  (join-reversed (reverse groups)))
+  (join-reversed (reverse groups) (empty)))
 
 ; Expands each item once from left to right and joins the resulting lists in order.
 (fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
   (let groups (fold items ((empty (T B))) (lambda [acc item] (prepend (transform item) acc)))
-    (join-reversed groups)))
+    (join-reversed groups (empty))))
 
 ; Skips a fixed prefix.
 ; @returns the shared remaining tail or `Empty` if the count exceeds the length.
