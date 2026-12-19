@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse an immutable local when it is already the subject of a match.
-Check narrowing of nullable parameters, captured bindings and the size of the compiler.
+Reuse complete groups across source edits in the reader.
+Check spans and written occurrences against a fresh parse and collect new declarations for changed files.
 
 ## Bootstrap details
+
+The [compiler](compiler/emit.dx) reuses an immutable local when a match reads its subject directly from that slot.
+[Instruction tests](compiler/pipeline.test.dx) check the load and [runtime tests](tests/standalone/pattern.test.dx) capture a narrowed reference across a failed guard.
 
 The [DEFLATE decoder](std/deflate.dx) builds its fixed Huffman table with two array fills.
 [Boundary checks](tests/deflate.test.dx) exercise all four ranges of literal and length symbols and [recovery tests](tests/gc-recovery.mjs) round-trip the decoder and its output limit.

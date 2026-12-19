@@ -788,31 +788,34 @@
 (fn/private conditional [(type binary/Value)] binary/Value
   (match type ((Ref i) (variant _ Nullable i)) ((ExactRef i false) (variant _ ExactRef i true)) (_ type)))
 
-; Loads the slot and reports whether a conditional local may require narrowing.
 ; Parameters precede the locals and already have their declared types.
-(fn/private load-slot [(state State) (index i32/T)] bool/T
+(fn/private conditional-slot [(state State) (index i32/T)] bool/T
   (let/* [
     (locals (get state locals))
     (i (- index (get state parameters)))]
-    (do (load (get state out) index)
-      (and (i32/less-unsigned i (vector/length locals))
-        (match (vector/get locals i) ((:or (Nullable _) (ExactRef _ true)) true) (_ false))))))
+    (and (i32/less-unsigned i (vector/length locals))
+      (match (vector/get locals i) ((:or (Nullable _) (ExactRef _ true)) true) (_ false)))))
 
 (fn/private read-slot [(state State) (index i32/T)] unit/T
-  (if (load-slot state index) (vector/push (get state out) 212) ()))
+  (do (load (get state out) index)
+    (if (conditional-slot state index) (vector/push (get state out) 212) ())))
 
 (fn/private local-cell [(state State) (token reader/Form)] bool/T
   (match (get state live)
     ((Some live) (demand/local-cell live token))
     (_ false)))
 
+(fn/private accepts-null [(state State) (type signature/Type)] bool/T
+  (match (concrete state type)
+    ({head (Builtin) name (:or "Nullable" "funcref")} true)
+    (_ false)))
+
 (fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
   (let index (try/result (slot state token type))
-    (variant _ Ok (if (load-slot state index)
-      (match (concrete state type)
-        ({head (Builtin) name (:or "Nullable" "funcref")} ())
-        (_ (vector/push (get state out) 212)))
-      ()))))
+    (do (load (get state out) index)
+      (variant _ Ok (if (and (conditional-slot state index) (! (accepts-null state type)))
+        (vector/push (get state out) 212)
+        ())))))
 
 ; A direct binding captures the field before the guard without changing the accumulated test.
 ; The first predicate provides the test result directly.
@@ -1591,8 +1594,16 @@
     (arms (if (get (get state plan) command) (fold/candidates subject cases) cases))
     (_ (if (try/result (direct-results state subject arms tail results)) (return (variant _ Ok ())) ()))
     (_ (if (try/result (direct-leaves state subject arms)) (return (variant _ Ok ())) ()))
-    (_ (try/result (expression state subject false)))
-    (index (try/result (store state (get subject type))))
+    ; A conditional local may need a non-null check on each read.
+    ; Narrow it once and give nullable parameters a slot for the present branch.
+    (index (match (get subject op)
+      ((Local token) :when (! (accepts-null state (get subject type)))
+        (let index (try/result (slot state token (get subject type)))
+          (if (conditional-slot state index)
+            (do (read-slot state index) (try/result (store state (get subject type))))
+            index)))
+      (_ (do (try/result (expression state subject false))
+        (try/result (store state (get subject type)))))))
     (choice (presence arms))
     (inner (nested state))
     (fallback (fallback-index arms))]

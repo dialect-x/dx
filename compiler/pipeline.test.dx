@@ -1825,6 +1825,15 @@
       (check "((Pair _ y) y)" 1)
       (check "((:or (Pair _ y) (Single y)) y)" 2))))
 
+(test "a match reads its subject from the parameter without making a copy"
+  (let bytes (output (editor "(fn f [(x i32/T)] i32/T (match x (3 6) (_ 8)))") false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array f))
+        (match (instructions bytes f)
+          ((:array (Block _ (Link (LocalGet 0) _)) :rest) true)
+          (_ false)))
+      (_ false))))
+
 (test "ordered arms and jump tables fall through to the wildcard result"
   (let check (lambda [(arms text/T)]
     (let bytes (output (editor (text/format

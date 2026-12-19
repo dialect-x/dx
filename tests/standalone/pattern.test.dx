@@ -223,6 +223,22 @@
     (= (apply (reader (variant _ Payload (new Box 42) (i64/literal "1")))) 42)
     (= (apply (reader (variant _ Abort))) -1)))
 
+(fn/private later [(item (Nullable Message))] (-> i32/T)
+  (match item
+    (null (lambda [] -2))
+    ((non-null message)
+      (lambda []
+        (match message
+          ((Number n) :when (< n 0) (- 0 n))
+          ((:as _ original) (apply (reader original))))))))
+
+(test "a captured match subject stays non-null after a failed guard"
+  (and
+    (= (apply (later (ref/null Message))) -2)
+    (= (apply (later (ref/nullable (variant Message Number -4)))) 4)
+    (= (apply (later (ref/nullable (variant Message Number 7)))) 7)
+    (= (apply (later (ref/nullable (variant Message Skip)))) 0)))
+
 (fn/private wide [(n i64/T)] i32/T
   (match n
     ((:range (i64/literal "-9223372036854775808") (i64/literal "9007199254740992")) 1)
