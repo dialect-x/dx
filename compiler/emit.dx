@@ -551,26 +551,36 @@
         (if (omitted item) next
           (if (and (>= next 0) (>= index next)) (+ index 1) -1)))))) 0))
 
+; Ordinary argument lists need neither a permutation nor temporary slots.
+(fn/private ordered-arguments [(args (array/T body/Argument)) (i i32/T)] bool/T
+  (or (= i (array/length args))
+    (and (= i (get (array/get args i) slot)) (ordered-arguments args (+ i 1)))))
+
+(fn/private emit-arguments [(state State) (args (array/T body/Argument)) (i i32/T)]
+  (result/T bool/T signature/Error)
+  (if (= i (array/length args)) (variant _ Ok false)
+    (if (try/result (strict state (get (array/get args i) value) false)) (variant _ Ok true)
+      (emit-arguments state args (+ i 1)))))
+
 ; A failed argument skips later operands and the reload of any reordered arguments.
 (fn/private strict-arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))]
   (result/T bool/T signature/Error)
-  (let/* [
-    (temps (spill-slots args (lambda [arg] (get arg slot))))
-    (_ (if (and (> (array/length temps) 0)
-      (or (direct-order args temps (lambda [arg] (get arg slot)) (lambda [arg] (get arg omitted)))
-        (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false))))))
-      (return (array/try-fold temps false (lambda [(done bool/T) (i i32/T)] (result/T bool/T signature/Error)
-        (if done (variant _ Ok true) (strict state (get (array/get args i) value) false)))))
-      ()))
-    (out (get state out))
-    (stopped (try/result (array/try-fold args false (lambda [(done bool/T) (arg body/Argument)] (result/T bool/T signature/Error)
-      (if done (variant _ Ok true)
-        (let stop (try/result (strict state (get arg value) false))
-          (do (if (or stop (= (array/length temps) 0)) ()
-            (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot))))))
-            (variant _ Ok stop))))))))]
-    (do (if stopped () (array/for-each temps (lambda [index] (load out index))))
-      (variant _ Ok stopped))))
+  (if (ordered-arguments args 0) (emit-arguments state args 0)
+    (let/* [
+      (temps (array/repeat 0 (array/length args)))
+      (_ (if (or (direct-order args temps (lambda [arg] (get arg slot)) (lambda [arg] (get arg omitted)))
+        (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false)))))
+        (return (array/try-fold temps false (lambda [(done bool/T) (i i32/T)] (result/T bool/T signature/Error)
+          (if done (variant _ Ok true) (strict state (get (array/get args i) value) false)))))
+        ()))
+      (out (get state out))
+      (stopped (try/result (array/try-fold args false (lambda [(done bool/T) (arg body/Argument)] (result/T bool/T signature/Error)
+        (if (or done (try/result (strict state (get arg value) false))) (variant _ Ok true)
+          (do
+            (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot)))))
+            (variant _ Ok false)))))))]
+      (do (if stopped () (array/for-each temps (lambda [index] (load out index))))
+        (variant _ Ok stopped)))))
 
 ; The skipped path produces its own boolean.
 ; Only the final operand can pass a tail call through the surrounding conditionals.
@@ -2576,7 +2586,7 @@
       ((Lambda params body)
         (match (get (get target form) value)
           ((Group 40 (:array {value (Symbol "variant/fn")} _ _))
-            :when (= (array/length (spill-slots args (lambda [arg] (get arg slot)))) 0)
+            :when (ordered-arguments args 0)
             (match (get body op)
               ((Variant token case _)
                 (strict state (with expr {op (variant _ Variant token case (array/map args (lambda [arg] (get arg value))))}) tail))
@@ -2801,22 +2811,28 @@
 ; True means this operand already emitted an unconditional exit.
 ; Only strict parents may discard their remaining work on that evidence.
 (fn/private strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
-  (let stopped (try/result (if (get (get state plan) command)
-    (match (fold/scalar expr)
-      ((Some value) (do (constant (get state out) value) (variant (result/T bool/T signature/Error) Ok false)))
-      (_ (emit state expr tail)))
-    (emit state expr tail)))
+  (let emitted (match (get expr op)
+    ((Local token)
+      (do (try/result (read-binding state token (get expr type)))
+        (variant (result/T bool/T signature/Error) Ok false)))
+    (_ :when (get (get state plan) command)
+      (match (fold/scalar expr)
+        ((Some value) (do (constant (get state out) value) (variant _ Ok false)))
+        (_ (emit state expr tail))))
+    (_ (emit state expr tail)))
     (do
       ; Wasm resumes validation after the end of a nested block.
       ; Reassert that an expression with no normal continuation leaves no typed value.
-      (if (and (! stopped) (signature/exits (get expr type)))
-        (match (get expr op)
-          ((Trap)
-            (do (mark state (get state out) (get expr form))
-              (vector/push (get state out) 0)
-              (restore state)))
-          (_ (vector/push (get state out) 0))) ())
-      (variant _ Ok stopped))))
+      (match emitted
+        ((Ok false) :when (signature/exits (get expr type))
+          (match (get expr op)
+            ((Trap)
+              (do (mark state (get state out) (get expr form))
+                (vector/push (get state out) 0)
+                (restore state)))
+            (_ (vector/push (get state out) 0))))
+        (_ ()))
+      emitted)))
 
 (enum/private BranchStep
   (Open State body/Expr body/Expr body/Expr bool/T Results bool/T)
@@ -2986,7 +3002,9 @@
 
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
-    (expr (demand/simplify (direct-call state input) total))
+    (expr (match (get input op)
+      ((Call _ _) (demand/simplify (direct-call state input) total))
+      (_ input)))
     (out (get state out))]
     (let (emitted (result/T unit/T signature/Error)) (match (fold/control (get expr op) (get (get state plan) command))
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))

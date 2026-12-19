@@ -284,10 +284,13 @@ With `sha256sum` and `wasm-tools` on Linux an edited loose script can return dir
 The [emitter](compiler/emit.dx) reports the retained host functions and the [launcher](dx) validates the compiled bytes before running them.
 The [launcher tests](tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 
+The [emitter](compiler/emit.dx) reads local operands directly and emits arguments already in parameter order without allocating a permutation array.
+The [call tests](compiler/pipeline.test.dx) check that both ordered and reordered calls stop at an unconditional exit.
+
 ## Next small milestone
 
-Reduce per-argument work when emitting calls in declaration order.
-Verify evaluation order, early exits, diagnostics and byte identity for existing callers.
+Follow callback values through enum payloads and aggregate results of exception handlers.
+Verify that a throw during argument evaluation can replace the payload before the outer throw runs.
 
 ## Bootstrap details
 

@@ -1178,6 +1178,17 @@
             (_ false)))))
       (_ false))))
 
+(test "ordered and reordered calls skip operands after a return"
+  (let check (lambda [(prefix text/T)]
+    (let program (lambda [(last text/T)]
+      (editor (text/format
+        "(import/fn later \"test\" \"later\" [] i32/T)\n"
+        "(fn pick [(a i32/T) (b i32/T) (c i32/T)] i32/T c)\n"
+        "(fn run [(x i32/T)] i32/T (pick " prefix last "))\n"
+        "(fn main [] unit/T (do (run 1) ()))")))
+      (same-output (program "(later)") (program "0"))))
+    (and (check "x (return 7) ") (check ":c x :a (return 7) :b "))))
+
 (test "declarations at the same offset in different files emit separate bodies"
   (let/* [
     (prefix "(import dep) ")
