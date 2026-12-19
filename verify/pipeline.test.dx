@@ -1,0 +1,88 @@
+(import pipeline :as model)
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T) (calls i32/T)] bool/T
+  (and
+    (= (array/length cases) count)
+    (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+    (= calls (array/fold cases 0 (lambda [sum item]
+      (array/fold (get item runs) sum (lambda [n run] (+ n (get run calls)))))))
+    (array/all cases (lambda [item]
+      (and
+        (text/= (get item replay) (if (get item expected) (get item unbounded) (get item text)))
+        (array/all (get item runs) (lambda [run] (= (get run calls) (array/length (get run steps))))))))
+    (iter/all (iter/range 0 (i32// count 2)) (lambda [i]
+      (let/* [
+        (strict (array/get cases (* i 2)))
+        (allowed (array/get cases (+ (* i 2) 1)))]
+        (and
+          (! (get allowed expected))
+          (text/= (get strict unbounded) (get allowed unbounded))
+          (text/contains (get strict text) ":effects []")
+          (text/contains (get allowed text) ":effects [read]")))))))
+
+(test "the outer helper wins a diagnostic tie while host calls follow argument order"
+  (let cases (model/pipelines)
+    (and
+      (matrix cases 512 224 1536)
+      (match (array/get cases 8) ({path (Some (:array "root" "stage1" "read"))} true) (_ false))
+      (match (array/get cases 24)
+        ({path (Some (:array "root" "stage2" "read")) runs (:array
+          {steps (:array (:array -6 1) (:array -4 2)) result -1}
+          {steps (:array (:array 10 1) (:array 12 2)) result 15})} true)
+        (_ false))
+      (text/contains (get (array/get cases 24) text) "(|>")
+      (text/contains (get (array/get cases 26) text) "(stage2 (stage1 "))))
+
+(test "discarding the result of a stage still runs it before the next stage"
+  (let cases (model/pipelines)
+    (and
+      (match (array/get cases 388)
+        ({input (Some -3) runs (:array {steps (:array (:array -3 0)) result 444}
+          {steps (:array (:array 5 0)) result 444})} true)
+        (_ false))
+      (match (array/get cases 508)
+        ({path (Some (:array "root" "read")) runs (:array
+          {steps (:array (:array -3 0) (:array 37 1) (:array 37 2)) result 40} _)} true)
+        (_ false))
+      (text/contains (get (array/get cases 510) text) "(apply (lambda [_]"))))
+
+(test "apply constructs the callee before its optional argument and body"
+  (let cases (model/pipeline-apply)
+    (and
+      (matrix cases 48 20 128)
+      (match (array/get cases 12)
+        ({runs (:array {steps (:array (:array -3 0) (:array -2 2)) result 1} _)} true) (_ false))
+      (array/all (array/literal i32/T 44 46) (lambda [i]
+        (match (array/get cases i)
+          ({runs (:array {steps (:array (:array -3 0) (:array -3 1) (:array -3 2)) result 0}
+            {steps (:array (:array 5 0) (:array 5 1) (:array 13 2)) result 16})} true)
+          (_ false)))))))
+
+(test "error, missing and successful exits choose distinct witness inputs and only their own branch"
+  (let cases (model/pipeline-exits)
+    (and
+      (matrix cases 64 30 192)
+      (match (get (array/get cases 8) input) ((Some 0) true) (_ false))
+      (match (get (array/get cases 16) input) ((Some 1) true) (_ false))
+      (match (get (array/get cases 32) input) ((Some 2) true) (_ false))
+      (match (array/get cases 60)
+        ({path (Some (:array "root" "unpack" "read")) runs (:array
+          {steps (:array (:array 0 0) (:array 1 1)) result 3}
+          {steps (:array (:array 1 0) (:array 2 2)) result 5}
+          {steps (:array (:array 2 0) (:array 3 3)) result 107})} true)
+        (_ false)))))
+
+(test "a pure pipeline has a null path and omits the witness while a negative witness remains a number"
+  (let cases (model/pipeline-apply)
+    (match (model/encode (array/literal _ (array/get cases 0) (array/get cases 4)))
+      ((Array (:array pure effect))
+        (and
+          (match (json/field pure "path") ((Some (Null)) true) (_ false))
+          (match (json/field pure "input") ((None) true) (_ false))
+          (match (json/field effect "input") ((Some (Number "-3")) true) (_ false))))
+      (_ false))))

@@ -1,0 +1,153 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Records the value and stage number passed to the host before each operation returns.
+(struct Run [(input i32/T) (steps (array/T (array/T i32/T))) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Predicts the shortest diagnostic path and the first input that reaches a host call.
+(struct Case [(text text/T) (unbounded text/T) (expected bool/T) (path (option/T (array/T text/T)))
+  (runs (array/T Run)) (replay text/T) (input (option/T i32/T))])
+
+; A pure pipeline has a null path and no witness input.
+(fn/private encode-case [(item Case)] json/T
+  (let/* [
+    (source (new json/Member "text" (json/of (get item text))))
+    (unbounded (new json/Member "unbounded" (json/of (get item unbounded))))
+    (expected (new json/Member "expected" (json/of (get item expected))))
+    (path (new json/Member "path" (json/of (get item path))))
+    (runs (new json/Member "runs" (json/of (get item runs))))
+    (replay (new json/Member "replay" (json/of (get item replay))))]
+    (variant _ Object (match (get item input)
+      ((None) (array/literal _ source unbounded expected path runs replay))
+      ((Some n) (array/literal _ source unbounded expected path runs replay (new json/Member "input" (json/of n))))))))
+
+; Encodes the selected predictions before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+
+(enum/private Stage (Named) (Local) (Inline) (Discard))
+(enum/private Plan (Chain Stage Stage) (Apply bool/T) (Exit))
+
+(fn/private bit [(mask i32/T) (slot i32/T)] bool/T (!= (i32/& mask (i32/<< 1 slot)) 0))
+
+; The host returns its two arguments plus one.
+; A discarded argument is replaced only after evaluating the preceding stage.
+(fn/private execute [(plan Plan) (mask i32/T) (input i32/T)] Run
+  (let/* [
+    (steps ((vector/create (array/T i32/T))))
+    (read (lambda [(slot i32/T) (n i32/T)]
+      (if (bit mask slot) (do (vector/push steps (array/literal _ n slot)) (+ n (+ slot 1))) n)))
+    (scale (lambda [(slot i32/T) (n i32/T)]
+      (if (bit mask slot) (read slot n) (* n (+ slot 2)))))
+    (stage (lambda [(kind Stage) (slot i32/T) (n i32/T)]
+      (scale slot (match kind ((Discard) 37) (_ n)))))
+    (result (match plan
+      ((Chain first second) (stage second 2 (stage first 1 (scale 0 input))))
+      ((Apply unary)
+        (let n (read 0 input) (read 2 (if unary (+ n (read 1 input)) n))))
+      ((Exit)
+        (let n (read (+ input 1) (read 0 input)) (if (= input 2) (+ n 100) n)))))]
+    (new Run input (array/of-vector steps) (vector/length steps) result)))
+
+(fn/private direct [(stage Stage)] bool/T (match stage ((Named) false) (_ true)))
+
+; A direct read beats a call through a helper and the outer call wins a tie.
+(fn/private route [(plan Plan) (mask i32/T)] (option/T (array/T text/T))
+  (if (= mask 0) (variant _ None)
+    (let via (match plan
+      ((Apply _) "")
+      ((Exit) "unpack")
+      ((Chain first second)
+        (if (or (bit mask 0) (and (bit mask 1) (direct first)) (and (bit mask 2) (direct second))) ""
+          (if (bit mask 2) "stage2" "stage1"))))
+      (variant _ Some (if (text/= via "") (array/literal _ "root" "read") (array/literal _ "root" via "read"))))))
+
+(fn/private sample [(i i32/T) (plan Plan) (mask i32/T) (prefix text/T) (body text/T)] Case
+  (let/* [
+    (allow (bit i 0))
+    (source (lambda [(bound text/T)]
+      (text/format prefix "(fn root [(input i32/T)] i32/T" bound "\n  " body ")")))
+    (code (source (if allow " :effects [read]" " :effects []")))
+    (unbounded (source ""))
+    (expected (and (!= mask 0) (! allow)))
+    (inputs (match plan ((Exit) (array/literal i32/T 0 1 2)) (_ (array/literal _ -3 5))))
+    (runs (array/map inputs (lambda [input] (execute plan mask input))))
+    (witness (array/find-map runs (lambda [run]
+      (if (> (get run calls) 0) (variant (option/T i32/T) Some (get run input)) (variant _ None)))))]
+    (new Case code unbounded expected (route plan mask) runs (if expected unbounded code) witness)))
+
+(fn/private header [] text/T "(import/fn read \"env\" \"read\" [i32/T i32/T] i32/T)\n")
+
+(fn/private operation [(mask i32/T) (slot i32/T) (value text/T) (scale bool/T :default false)] text/T
+  (if (bit mask slot) (text/format "(read " value " " slot ")")
+    (if scale (text/format "(* " value " " (+ slot 2) ")") value)))
+
+(fn/private stage [(i i32/T)] Stage
+  (match (i32/% i 4) (0 (variant _ Named)) (1 (variant _ Local)) (2 (variant _ Inline)) (_ (variant _ Discard))))
+
+(fn/private chain [(i i32/T)] Case
+  (let/* [
+    (first (stage (i32// i 128)))
+    (second (stage (i32// i 32)))
+    (mask (i32/% (i32// i 4) 8))
+    (declarations (vector/single (header)))
+    (locals ((vector/create text/T)))
+    (render (lambda [(kind Stage) (slot i32/T)]
+      (let/* [
+        (name (text/format "stage" slot))
+        (body (operation mask slot "x" :scale true))]
+        (match kind
+          ((Named) (do (vector/push declarations (text/format "(fn " name " [(x i32/T)] i32/T " body ")\n")) name))
+          ((Local) (do (vector/push locals (text/format "(" name " (lambda [(x i32/T)] " body "))")) name))
+          ((Inline) (text/format "(lambda [x] " body ")"))
+          ((Discard) (text/format "(lambda [_] " (operation mask slot "37" :scale true) ")"))))))
+    (start (operation mask 0 "input" :scale true))
+    (left (render first 1))
+    (right (render second 2))
+    (call (lambda [(kind Stage) (name text/T) (value text/T)]
+      (text/format (match kind ((:or (Inline) (Discard)) "(apply ") (_ "(")) name " " value ")")))
+    (expr (if (bit i 1) (call second right (call first left start)) (text/format "(|> " start " " left " " right ")")))
+    (body (if (= (vector/length locals) 0) expr
+      (text/format "(let/* [\n    " (text/join (array/of-vector locals) "\n    ") "]\n    " expr ")")))]
+    (sample i (variant _ Chain first second) mask (text/join (array/of-vector declarations) "") body)))
+
+; Compares two pipeline stages with nested calls under both root permissions.
+(fn pipelines [] (array/T Case) (array/init 512 chain))
+
+(fn/private applied [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 4))
+    (unary (>= group 4))
+    (mask (if unary (- group 4) (array/get (array/literal _ 0 1 4 5) group)))
+    (start (operation mask 0 "input"))
+    (arg (if unary (text/format " " (operation mask 1 "input")) ""))
+    (body (operation mask 2 (if unary "(+ n x)" "n")))
+    (prefix (text/format (header) "(fn make [(n i32/T)] " (if unary "(-> i32/T i32/T)" "(-> i32/T)")
+      "\n  (lambda [" (if unary "x" "") "] " body "))\n"))
+    (expr (if (bit i 1) (text/format "(apply (make " start ")" arg ")")
+      (text/format "(|> " start " make " (if unary (text/format "(apply" arg ")") "apply") ")")))]
+    (sample i (variant _ Apply unary) mask prefix expr)))
+
+; Checks that the callee is constructed before the optional argument runs.
+(fn pipeline-apply [] (array/T Case) (array/init 48 applied))
+
+(fn/private exited [(i i32/T)] Case
+  (let/* [
+    (mask (i32// i 4))
+    (mapper (text/format ":map-error (lambda [x] " (operation mask 1 "x") ")"))
+    (missing (text/format ":error " (operation mask 2 "n")))
+    (success (text/format "(lambda [x] " (operation mask 3 "x") ")"))
+    (expr (if (bit i 1)
+      (text/format "(apply " success " (try/option (try/result value " mapper ") " missing "))")
+      (text/format "(|> value (try/result " mapper ") (try/option " missing ") " success ")")))
+    (prefix (text/format "(import std/result)\n(import std/option)\n" (header)
+      "(fn unpack [(input i32/T)] (result/T i32/T i32/T)\n  (let/* [\n    (n " (operation mask 0 "input") ")\n"
+      "    (value (if (= input 0)\n      (variant (result/T (option/T i32/T) i32/T) Err n)\n"
+      "      (variant _ Ok (if (= input 1) (variant _ None) (variant _ Some n)))))]\n"
+      "    (variant _ Ok " expr ")))\n"))]
+    (sample i (variant _ Exit) mask prefix "(match (unpack input) ((Ok x) (+ x 100)) ((Err x) x))")))
+
+; Checks that exactly one of the error mapper, missing-value fallback and success stage runs.
+(fn pipeline-exits [] (array/T Case) (array/init 64 exited))

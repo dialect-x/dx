@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate callback pipeline programs and their predicted host traces in dX.
-Check that eager setup, early exits and delayed invocation agree across the standalone compiler and the in-memory adapter.
+Generate iterator pull programs and their expected host call sequences in dX.
+Check the order and number of calls when an adapter delays, repeats or skips a pull.
 
 ## Bootstrap details
+
+The [dX pipeline models](verify/pipeline.dx) compare pipelines with nested calls in 624 programs over 1,312 executions.
+Their [tests](verify/pipeline.test.dx) check discarded arguments, evaluation order in `apply` and distinct exits through `try/result` and `try/option`.
 
 The [Wasm reader](std/wasm.dx) preserves private record identities with several compact markers in the same recursion group.
 [Recovery tests](tests/gc-recovery.mjs) distinguish changes to the first and last markers and round-trip a LEB128 reader.

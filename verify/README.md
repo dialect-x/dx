@@ -178,7 +178,9 @@ Run `node verify/effect.mjs --model pipelines --model pipelineApply --model pipe
 All three models check the full unbounded effect report and the verdict under each of `:effects []` and `:effects [read]`.
 For a denied program the runtime check removes only the root bound.
 Each host call records the incoming value and operation number before returning their sum plus one.
-The verifier compares the ordered pairs and final result against an independent calculation.
+The [dX pipeline models](pipeline.dx) predict the ordered pairs and final result independently.
+Their [tests](pipeline.test.dx) distinguish the order of calls from the shortest diagnostic path and check which input first reaches a read.
+A pure program omits that input and reports a null path.
 
 The `pipelines` model checks 512 programs on two inputs each.
 Each of two stages can be a named function, a local callback, an inline lambda or a lambda that discards its argument.
