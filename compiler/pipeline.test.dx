@@ -590,6 +590,48 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
         (_ false)))))
 
+(test "throwing an immutable array element preserves its index across helper calls"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) (tag send [(FnRef i32/T)]) "
+      "(fn route [(a (immutable-array/T (FnRef i32/T)))] i32/T "
+      "  (try (throw send (array/get a 1)) (catch/ref send [act e] (act)))) "
+      "(fn pick [(i i32/T)] i32/T (try "
+      "  (throw send (array/get (immutable-array/literal (FnRef i32/T) (ref/func read) (ref/func local)) i)) "
+      "  (catch send [act] (act)))) "
+      "(fn safe [] i32/T :effects [] "
+      "  (route (immutable-array/literal (FnRef i32/T) (ref/func read) (ref/func local)))) "
+      "(fn live [] i32/T :effects [read] (route (immutable-array/repeat (ref/func read) 2)))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "route"))
+        ((Ok "(effects\n  (callback \"a\" (index 1) (path \"route\")))") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "pick"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"pick\" \"read\")))") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "safe"))
+        ((Ok "(effects)") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "live"))
+        ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"live\" \"route\" \"read\")))") true)
+        (_ false)))))
+
+(test "array reads in a discarded throw operand check every initializer and the index"
+  (let/* [
+    (program (lambda [(extra text/T) (index text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(tag send [(FnRef i32/T) i32/T]) (fn stop [] i32/T (throw send (ref/func read) 0)) "
+      "(fn run [] i32/T :effects [] "
+      "  (try (throw send (ref/func local) (array/get (immutable-array/literal _ 1 " extra ") " index ")) "
+      "    (catch send [act _] (act))))"))))
+    (reject (lambda [(extra text/T) (index text/T)]
+      (match (pipeline/check (apply program extra index))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false))))]
+    (and
+      (match (pipeline/check (apply program "2" "0")) ((Ok _) true) (_ false))
+      (apply reject "(stop)" "0")
+      (apply reject "2" "(stop)"))))
+
 (test "discarding a field in a handler cannot hide a throw in its initializer"
   (let/* [
     (program (lambda [(attempt text/T)] (editor (text/format

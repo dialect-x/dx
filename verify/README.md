@@ -344,6 +344,11 @@ Run `node verify/effect.mjs --model projectedThrows --mutate` for 64 programs an
 Check direct and nested field reads, mutation of a saved callback and an earlier throw from a receiver or an unused initializer.
 The mutation skips evaluation of the receiver when checking the visible throw and must allow a reachable host call.
 
+Run `node verify/effect.mjs --model indexedThrows --model initializedThrows --mutate` for 128 programs and 256 executions.
+Check selected callbacks in immutable literals, saved arrays and repetitions alongside a mutable array that can change before the throw.
+A second operand can deliver an earlier callback from its receiver, index, repetition count or an unselected element.
+The mutations skip the index or all initializer checks and must admit a forbidden call.
+
 Run `node verify/effect.mjs --model tryAggregates --mutate` for 96 programs and 192 executions.
 Select a callback from a record, enum or immutable array supplied by a protected expression or its handler.
 Check saved and immediate results after a normal return, a throw and a rethrow.

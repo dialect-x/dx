@@ -1841,6 +1841,9 @@ The effect checker follows the reference through `catch` and `catch/ref` when th
 The checker also follows immutable fields and enum payloads constructed from these values, including optional fields.
 An operand can read a callback through nested fields, as in `(throw retry (get (get request job) work))`.
 The receiver must also be safe to evaluate before the throw.
+For an immutable array, `(throw retry (array/get jobs 1))` can retain the callback at index 1.
+An unknown index combines all possible callbacks in a known immutable array.
+The checker also examines the index and every array initializer for earlier throws.
 When an `if` or `match` chooses between throws, the checker combines possible callbacks at each position for each local tag separately.
 A local tag stays distinct even when another module declares the same name.
 Two imported tags can share one runtime tag, so the checker trusts an imported callback only when all possible imported throws use the handler’s declaration.

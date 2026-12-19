@@ -1644,8 +1644,11 @@
         ; A field read can deliver an earlier exception only while evaluating its receiver.
         ((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))
         ((:or (Present value) (Primitive "ref/nullable" (:array value))) (direct-payloads (list/prepend value rest)))
-        ; Even a discarded payload or mutable field can throw before construction finishes.
-        ((Variant _ _ args) (direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work)))))
+        ((Primitive "array/get" (:array receiver index))
+          (direct-payloads (list/prepend receiver (list/prepend index rest))))
+        ; Even a discarded payload, array element or mutable field can throw before construction finishes.
+        ((:or (Variant _ _ args) (Primitive (:or "array/literal" "array/repeat") args))
+          (direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work)))))
         ((New items) (direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work)))))
         (_ false)))))
 

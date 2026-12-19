@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow callbacks read from immutable arrays into exception handlers.
-Check the receiver, index and every element initializer and keep mutable reads conservative.
+Recognize an explicit exact type on a freshly allocated record or array without emitting a redundant cast.
+Keep ordinary stored values distinct and check large arrays and recovered modules against independent consumers.
 
 ## Bootstrap details
+
+The [effect checker](compiler/effect.dx) follows callbacks from immutable array reads into handlers.
+The [verification models](verify/README.md#host-access-through-callbacks) exercise mutable replacements and earlier throws while evaluating the array or index.
 
 A thrown callback can come from a nested record field.
 The [effect model](verify/README.md#host-access-through-callbacks) checks that a receiver cannot hide a competing throw even when the handler ignores its field.
@@ -5914,6 +5917,8 @@ The checker tracks callback dependencies by parameter name.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
 This also works through enum payloads and immutable record fields constructed from those values.
 A throw can read a callback through nested fields if evaluating the receiver cannot deliver another payload.
+An immutable array read retains the selected slot for a known index and combines the possible callbacks in a known array otherwise.
+The checker includes both the index and any array initializers when checking for earlier throws.
 When `if` or `match` selects a throw, the checker combines possible values at each payload position separately for each local tag.
 Distinct imported tags can share one runtime tag, so a handler can rely on an imported payload only when all possible imported throws use its declaration.
 An arm can pass a callback from its pattern to the handler.
