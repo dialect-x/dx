@@ -147,6 +147,26 @@
             (! (text/contains type "data/Batch"))))
         (_ false)))))
 
+(test "recursive array rows preserve cycles and distinguish skipped and executed updates"
+  (let items (sample/recursive-array-rows)
+    (and
+      (matrix items 192 64 72 transformed)
+      (match (array/get items 0)
+        ({text code expected true runs (:array {calls 1 result -4} {calls 1 result 49})}
+          (text/contains code "(ref/same child xs)"))
+        (_ false))
+      (match (array/get items 84)
+        ({text code runs (:array {calls 0 result -10} {calls 0 result 43})}
+          (text/contains code "(recursive-array/literal/required x)"))
+        (_ false))
+      (match (array/get items 104)
+        ({expected false runs (:array {calls 0 result -11} {calls 0 result 42})} true)
+        (_ false))
+      (match (array/get items 145)
+        ({queries (:array (:array _ type)) runs (:array {calls 1 result -4} {calls 1 result 49})}
+          (text/contains type "immutable-recursive-array/Required"))
+        (_ false)))))
+
 (test "declared array transforms observe aliases, replacements and packed overflow"
   (let items (sample/declared-array-rows)
     (and

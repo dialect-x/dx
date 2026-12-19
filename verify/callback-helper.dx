@@ -273,6 +273,32 @@
       initial (text/format "(if (< n 0) (ref/null " item ") " (wrap "n") ")")
       change (update "(read)") local (update "1") extract extract inputs (samples) result updated inline true})))
 
+; Observes a back edge through the original mutable array and a new parent through the immutable result.
+(fn recursive-array-rows [] (array/T Case)
+  (transformations (array/literal Transform
+    (new Transform {type "recursive-array/T" initial "xs" inputs (samples) result updated inline true
+      change "(do (read) (array/set x 0 (ref/nullable x)) x)"
+      local "(do (array/set x 0 (ref/nullable (recursive-array/literal))) x)"
+      extract (lambda [call] (text/format
+        "(let xs (recursive-array/new-default 1) (do " call
+        " (match (array/get xs 0) (null n) ((non-null child) (+ n (if (ref/same child xs) 7 1))))))"))})
+    (new Transform {type "recursive-array/Required" initial "xs" inputs (samples) result updated inline true
+      change "(do (read) (array/set x 0 x) x)"
+      local "(do (array/set x 0 (recursive-array/literal/required x)) x)"
+      extract (lambda [call] (text/format
+        "(let xs (recursive-array/literal/required (recursive-array/literal/required)) (do " call
+        " (let child (array/get xs 0) (+ n (if (ref/same child xs) 7 (array/length child))))))"))})
+    (new Transform {type "immutable-recursive-array/T" initial "(immutable-recursive-array/literal)"
+      inputs (samples) result updated inline true
+      change "(immutable-recursive-array/repeat (ref/nullable x) (read))"
+      local "(immutable-recursive-array/literal (ref/nullable x))"
+      extract (lambda [call] (text/format "(+ n (array/length " call "))"))})
+    (new Transform {type "immutable-recursive-array/Required" initial "(immutable-recursive-array/literal/required)"
+      inputs (samples) result updated inline true
+      change "(immutable-recursive-array/repeat/required x (read))"
+      local "(immutable-recursive-array/literal/required x)"
+      extract (lambda [call] (text/format "(+ n (array/length " call "))"))}))))
+
 ; Checks mutable aliases, immutable records and truncating stores in an imported packed subtype.
 (fn declared-array-rows [] (array/T Case)
   (transformations (array/literal Transform

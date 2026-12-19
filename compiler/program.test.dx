@@ -9761,6 +9761,22 @@
       (bad "(enum Job (End) (More (Nullable Job) (Nullable (-> i32/T))))")
       (bad "(struct Job [(data (array/T (Nullable (FnRef i32/T))))])"))))
 
+(test "recursive array types can cross a helper row without erasing their element type"
+  (let/* [
+    (source (text/format
+      "(type/alias Tree TYPE) "
+      "(type/alias Helper (-> Tree (-> Tree Tree) Tree :effects [(row 1)])) "
+      "(fn/private use [(k Helper) (x Tree) (f (-> Tree Tree))] Tree :effects [(call f)] (k x f))"))
+    (accepts (lambda [(name text/T)] (result/is-ok (check (text/replace source "TYPE" name) ""))))]
+    (and
+      (accepts "recursive-array/T")
+      (accepts "recursive-array/Required")
+      (accepts "immutable-recursive-array/T")
+      (accepts "immutable-recursive-array/Required")
+      (accepts "(array/T (Nullable immutable-recursive-array/Required))")
+      (! (accepts "(array/T (-> recursive-array/T))"))
+      (! (accepts "(immutable-array/T (FnRef immutable-recursive-array/Required))")))))
+
 (test "declared arrays in a callback row require data in every element position"
   (let/* [
     (alias "(type/alias Helper (-> Job (-> Job Job) Job :effects [(row 1)])) ")

@@ -1876,6 +1876,7 @@ The value inputs, helper result and each callback’s inputs and results can use
 Value positions can also contain immutable records, enums and typed arrays built from these types.
 An array declared with `array/type` qualifies if every element is data.
 This includes packed arrays and mutable arrays of data, such as `(array/type Points (array/T Point))`.
+All four [recursive array types](standard-library.md#arrays) qualify because their elements can only refer to arrays of the same type or, for nullable slots, hold null.
 A nullable reference qualifies when its non-null type qualifies as data.
 For example, a helper can transform `(Nullable Point)` when every field of `Point` contains data.
 A nullable callback remains a callback input.

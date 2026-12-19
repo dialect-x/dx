@@ -1057,11 +1057,13 @@
 
 ; Recognizes built-in values that cannot transport a callback across a call.
 ; Packed arrays contain only integer lanes even when the storage is mutable.
+; A self-referential array can only hold null or another array with the same storage.
 (fn row-value [(type Type)] bool/T
   (match (underlying type)
     ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable") args (:array element)} (row-value element))
     ({head (Builtin) name (:or "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "i31/T"
       "text/T" "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T")} true)
+    ({head (Builtin) name label} (name/recursive-array label))
     (_ false)))
 
 ; Finds the trailing effect clause on a closure or native callback before checking the bound.

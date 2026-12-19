@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Accept the four built-in recursive array types as data in callback effect rows.
-Check updates that create cycles and the difference between invoking and skipping a callback.
+Reduce indirect calls when a helper receives one known named function.
+Preserve closure identity and keep the indirect path if a later caller supplies a different function.
 
 ## Bootstrap details
+
+The [effect checker](compiler/signature.dx) treats the four built-in recursive array types as data in callback rows.
+The [recursive array model](verify/callback-helper.dx) compares 192 programs that mutate arrays, preserve cycles or return new immutable parents.
 
 The [symbol index](compiler/symbol.dx) groups implementations by trait token offset and checks declaration identity before accepting a match.
 It resolves bare receiver names in each program, including when a previous revision shares the implementation’s syntax.
@@ -6847,6 +6850,8 @@ The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
 For an `array/type` declaration, check the element in its declared storage type, including through aliases and nested arrays.
 Packed elements contain integers and mutable array elements follow the same data restriction as immutable ones.
+The four built-in [recursive arrays](.claude/skills/dx/references/standard-library.md#arrays) qualify because each non-null element has the same type as its array.
+The proof needs no traversal of the stored values, even if a mutable array contains itself.
 The same data check applies to generic arguments after substitution.
 Check all type arguments, specialized fields and case payloads in the helper’s namespace.
 Within one proof, visit each declaration with the same resolved arguments once.
