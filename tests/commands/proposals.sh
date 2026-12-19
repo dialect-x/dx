@@ -185,3 +185,15 @@ if ! grep -Fq '(exact (type ' exact-import.wat; then
   cat exact-import.wat >&2
   exit 1
 fi
+cat > exact-global.dx <<'DX'
+(fn/private answer [] i32/T 42)
+(global saved (FnRef i32/T) (ref/func answer) :wasm/exact)
+(export "saved" (global saved))
+DX
+"$repo/dx" build --module exact-global.dx -o exact-global.wasm
+printf 'build\n' | "$repo/dx" build --module --stdio exact-global.dx -o exact-global-session.wasm >global-reply
+printf '{"ok":true}\n' | diff -u - global-reply
+cmp exact-global.wasm exact-global-session.wasm
+wasm-tools validate --features custom-descriptors exact-global.wasm
+wasm-tools print exact-global.wasm >exact-global.wat
+grep -Fq '(ref (exact ' exact-global.wat

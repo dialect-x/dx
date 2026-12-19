@@ -207,7 +207,7 @@ Editing and navigation still use full documents.
 [Reader tests](tests/reader.test.dx) check multiple roots, shorthand fields and diagnostics after the first form.
 
 [Function imports](.claude/skills/dx/references/wasm-interop.md#host-function-imports) can end with `:wasm/exact` to require an exact dynamic type at link time.
-The [reader](std/wasm.dx) preserves this requirement through calls and re-exports.
+The [reader](std/wasm.dx) preserves this requirement through calls, global initializers and re-exports.
 [Linking tests](tests/callback-recovery.mjs) distinguish a function from a subtype with identical parameters and results.
 
 A single [expression type query](dx) can run directly in the standalone [dX command](compiler/lookup.dx).
@@ -294,10 +294,14 @@ The [execution models](verify/README.md#host-access-through-callbacks) check eve
 The [test runner](tools/test-compiler.mjs) shares a Wasmtime compiler configuration across ordinary listings and execution.
 The [launcher checks](tests/local-compiler.mjs) verify that switching after an edit can reuse compiled code while a smaller worker heap still gets its own warmup.
 
+An immutable non-null [function global](.claude/skills/dx/references/wasm-interop.md#module-globals) can require an exact function type at link time.
+The [reader](std/wasm.dx) preserves this requirement when recovering imports and exports.
+The [link tests](tests/callback-recovery.mjs) reject a proper subtype and a global with the same function but no exact type guarantee.
+
 ## Next small milestone
 
-Preserve exact function types across immutable Wasm global imports and exports.
-Check initializers, cross-module links and recovery without enabling experimental runtime features by default.
+Build and recover long chains of global references on the default Wasm stack.
+Preserve declaration order, the identity of the referenced function and the original initializer diagnostics.
 
 ## Bootstrap details
 
@@ -6852,6 +6856,10 @@ Commands retain reachable `import/fn` and `import/values` declarations.
 Plain modules retain all declared imports in order.
 References to one declaration share a slot and separate declarations keep distinct slots even when the host name and Wasm signature match.
 The optional final `:wasm/exact` marker selects the exact function import descriptor from the Wasm custom descriptors proposal.
+On an immutable non-null `FnRef` global the same marker requires the exact heap type in the global definition or import.
+A local initializer must reference a matching local function, exact function import or exact global.
+A read still has the ordinary dX function reference type.
+The launcher leaves experimental runtime features disabled.
 Host functions returning `unit/T` have no Wasm result and their dX callers receive zero.
 The adapter converts any nonzero host boolean result to one.
 For multiple results the standalone compiler packs the normalized slots into a dX pair for ordinary calls.

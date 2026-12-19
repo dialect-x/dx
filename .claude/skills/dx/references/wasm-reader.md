@@ -1280,7 +1280,10 @@ Imports can have zero, one or multiple results, including mixed scalar widths.
 Signature recovery for a re-export is independent of the instruction support for calls inside a recovered body.
 An [exact function import](wasm-interop.md#host-function-imports) retains `:wasm/exact` after any `:wasm/type` annotation.
 The named type preserves open declarations, parents and supported recursion groups.
-An exact reference type in a global or a cast still requires separate support.
+An immutable non-null [function global](wasm-interop.md#module-globals) with an exact heap type also retains `:wasm/exact` on its import or definition.
+Its initializer must supply the same exact type, including the position within a recursion group.
+The reader rejects a proper subtype even when the parameters and results match.
+Exact casts, mutable or nullable exact globals and exact globals of other heap types remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 

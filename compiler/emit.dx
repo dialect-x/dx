@@ -464,6 +464,10 @@
 (fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
   (variant _ Ok (load-global out (try/result (global-slot state target 0)))))
 
+; The checker permits exact globals only for non-null native functions.
+(fn/private exact-global-index [(layout binary/Value)] i32/T
+  (match layout ((Ref index) index) (_ (trap))))
+
 ; A mutable text cell starts with the shared reference but owns its subsequent writes.
 (fn/private global-value [(state State) (target cell/T) (expr body/Expr)] (result/T i32/T signature/Error)
   (let/* [
@@ -480,7 +484,9 @@
             ((GlobalGet source) (read-global state source code))
             (_ (expression (with state {out code initializer true}) expr false)))))
           (index (vector/length globals))]
-          (do (vector/push globals (variant _ Scalar layout (get target mutable) (array/of-vector code)))
+          (do (vector/push globals (if (get target exact)
+            (variant _ Exact (exact-global-index layout) (array/of-vector code))
+            (variant _ Scalar layout (get target mutable) (array/of-vector code))))
             (variant _ Ok index)))))))
 
 ; Wasm numbers all imported cells before local globals, including pooled literals.
@@ -492,7 +498,9 @@
         (globals (get plan globals))
         (binding (new Binding (get (get target item) token) (vector/length globals)))]
         (do (vector/push (get plan variables) binding)
-          (variant _ Ok (vector/push globals (variant _ Imported owner name layout (get target mutable)))))))
+          (variant _ Ok (vector/push globals (if (get target exact)
+            (variant _ ImportedExact owner name (exact-global-index layout))
+            (variant _ Imported owner name layout (get target mutable))))))))
     ((Local _) (trap))))
 
 ; Reserve dependencies before their users so global.get is valid in constant expressions.

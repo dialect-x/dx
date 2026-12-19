@@ -600,7 +600,10 @@ For example, `(import/fn step "host" "step" [i32/T] i32/T :wasm/type Step :wasm/
 An ordinary import of `Step` accepts that subtype.
 This marker affects linking and leaves the dX type of a reference to the import unchanged.
 Execution requires an engine with Wasm custom descriptors.
-The launcher can validate such builds with `wasm-tools` when Wasmtime lacks the proposal.
+When Wasmtime lacks the proposal, the launcher can validate these builds with `wasm-tools`.
+Use `wasm-tools validate --features custom-descriptors FILE.wasm` to check the experimental encoding independently.
+The launcher does not enable experimental runtime flags.
+On V8 releases with the proposal behind a flag, run the embedding script with `node --experimental-wasm-custom-descriptors`.
 
 Declare a host predicate as `(import/fn requested "search" "requested" [text/T] bool/T)`.
 Use the result directly in a condition or pass the predicate to a higher-order function, as in [search](../../../../tools/search.dx).
@@ -917,6 +920,14 @@ For example, `(global (mut handler) funcref (ref/func handle))` stores the curre
 Export it with `(export "handler" (global handler))`, then import it in a client with `(import/global (mut callback) "env" "handler" funcref)`.
 Writing `(global/set callback (ref/null-func))` clears the same cell in both instances.
 Access its current function or null from JavaScript via `.value`.
+
+Append `:wasm/exact` to an immutable non-null `FnRef` global to retain the exact dynamic function type across a module boundary.
+For example, `(import/global shared "env" "shared" Step :wasm/exact)` requires a global with the exact named function type `Step`.
+Copy it with `(global saved Step (global/get shared) :wasm/exact)` or use `(global saved Step (ref/func step) :wasm/exact)` with a local function or [exact function import](#host-function-imports) of type `Step`.
+For a native result list, use `ref/values` with the matching `FnRef` signature.
+An ordinary import, an ordinary global and a function of a proper subtype cannot initialize this exact global, even through `as`.
+A read with `global/get` has the ordinary dX callback type.
+This marker does not narrow the type of other references.
 
 Declare an immutable i32 global with `(global limit i32/T 42)` or a mutable one with `(global (mut count) i32/T 0)`.
 Read either with `(global/get name)`.

@@ -177,6 +177,54 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   assert.equal(recover(mixed, 'run'), 'signature')
 }
 
+function checkExactGlobals(compile, assemble, recover, recoverAll, step) {
+  // A selected call can inline its private immutable local and run without custom descriptors.
+  const local = assemble(`(module ${step}
+    (func $f (type $step) local.get 0 i32.const 1 i32.add)
+    (global $g (ref (exact $step)) ref.func $f)
+    (func (export "run") (param i32) (result i32) local.get 0 global.get $g call_ref $step))`)
+  const projected = recover(local, 'run')
+  assert.doesNotMatch(projected, /:wasm\/exact/)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(projected))).exports.run(41), 42)
+  assert.match(recoverAll(local), /:wasm\/exact/)
+
+  const original = assemble(`(module ${step}
+    ${step.replace('$step', '$alias')}
+    (import "host" "strict" (func $strict (exact (type $step))))
+    (import "host" "seed" (global $seed (ref (exact $step))))
+    (global $copy (export "copy") (ref (exact $alias)) global.get $seed)
+    (global (export "direct") (ref (exact $step)) ref.func $strict)
+    (func (export "call") (param i32) (result i32) local.get 0 global.get $copy call_ref $step))`)
+  const all = recoverAll(original)
+  const selected = recover(original, 'call')
+  assert.match(all, /\(import\/global .*"seed" .* :wasm\/exact\)/)
+  assert.match(all, /\(global .*\(ref\/func .* :wasm\/exact\)/)
+  assert.match(selected, /\(global .*\(global\/get .* :wasm\/exact\)/)
+  assert.doesNotMatch(selected, /"strict"/)
+  const rebuilt = compile(all)
+  const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
+  for (const [index, input] of clients.entries()) {
+    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+    const wat = execFileSync('wasm-tools', ['print', '--skeleton'], {input, encoding: 'utf8'})
+    assert.equal(wat.match(/\(ref \(exact /g).length, index === clients.length - 1 ? 2 : 3)
+  }
+
+  for (const declaration of [
+    '(import "host" "g" (global $bad (mut (ref (exact $step)))))',
+    '(import "host" "g" (global $bad (ref null (exact $step))))',
+    '(type $r (struct)) (import "host" "g" (global $bad (ref (exact $r))))',
+    '(import "host" "f" (func (type $step))) (global $bad (ref (exact $step)) ref.func 0)',
+    '(import "host" "g" (global (ref $step))) (global $bad (ref (exact $step)) global.get 0)',
+    '(type $sub (sub $step (func (param i32) (result i32)))) ' +
+      '(func (type $sub) local.get 0) (global $bad (ref (exact $step)) ref.func 0)'
+  ]) {
+    const bad = assemble(`(module ${step} ${declaration} (export "bad" (global $bad)))`)
+    assert.equal(recover(bad, 'bad'), 'unsupported global type', declaration)
+    assert.equal(recoverAll(bad), 'unsupported global type', declaration)
+  }
+  return clients
+}
+
 function checkExactImports(compile, assemble, recover, recoverAll) {
   const step = '(type $step (sub (func (param i32) (result i32))))'
   const original = assemble(`(module ${step}
@@ -202,22 +250,28 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     assert.equal(wat.match(/\(exact \(type /g).length, index === clients.length - 1 ? 1 : 2)
   }
 
+  const globals = checkExactGlobals(compile, assemble, recover, recoverAll, step)
   // A strict import checks the dynamic type even if all parameter and result slots match.
   const provider = assemble(`(module ${step}
     (type $child (sub $step (func (param i32) (result i32))))
-    (func (export "parent") (type $step) local.get 0 i32.const 1 i32.add)
-    (func (export "child") (type $child) local.get 0 i32.const 2 i32.add)
+    (func $parent (export "parent") (type $step) local.get 0 i32.const 1 i32.add)
+    (func $child-fn (export "child") (type $child) local.get 0 i32.const 2 i32.add)
+    (global (export "base") (ref (exact $step)) ref.func $parent)
+    (global (export "unmarked") (ref $step) ref.func $parent)
+    (global (export "derived") (ref (exact $child)) ref.func $child-fn)
     (func (export "split") (param i32) (result i32 i64) local.get 0 i64.const 9007199254740993))`)
-  const flags = WebAssembly.validate(original) ? [] : ['--experimental-wasm-custom-descriptors']
+  const flags = WebAssembly.validate(original) && WebAssembly.validate(globals[0])
+    ? [] : ['--experimental-wasm-custom-descriptors']
   if (flags.length && !execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'}).includes(flags[0])) {
-    console.warn('Validated exact function imports without execution (V8 lacks custom descriptors)')
+    console.warn('Validated exact function imports and globals without execution (V8 lacks custom descriptors)')
     return
   }
   execFileSync(process.execPath, [...flags, '-e', `
     const assert = require('node:assert/strict')
-    const [provider, ...clients] = JSON.parse(require('node:fs').readFileSync(0))
+    const [provider, ...modules] = JSON.parse(require('node:fs').readFileSync(0))
       .map(data => new WebAssembly.Module(Buffer.from(data, 'base64')))
-    const {parent, child, split} = new WebAssembly.Instance(provider).exports
+    const {parent, child, split, base, unmarked, derived} = new WebAssembly.Instance(provider).exports
+    const clients = modules.slice(0, ${clients.length})
     for (const [index, client] of clients.entries()) {
       const link = strict => new WebAssembly.Instance(client, {host: {strict, loose: child, split}}).exports
       assert.throws(() => link(child), WebAssembly.LinkError)
@@ -231,7 +285,21 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
         assert.deepEqual(api.split(7), [7, 9007199254740993n])
       }
     }
-  `], {input: JSON.stringify([provider, ...clients].map(bytes => Buffer.from(bytes).toString('base64')))})
+    const globals = modules.slice(clients.length)
+    assert.equal(unmarked.value, parent)
+    for (const [index, client] of globals.entries()) {
+      const link = seed => new WebAssembly.Instance(client, {host: {seed, strict: parent}}).exports
+      assert.throws(() => link(derived), WebAssembly.LinkError)
+      assert.throws(() => link(unmarked), WebAssembly.LinkError)
+      const api = link(base)
+      assert.equal(api.call(41), 42)
+      if (index === globals.length - 1) assert.deepEqual(Object.keys(api), ['call'])
+      else {
+        assert.equal(api.copy.value, parent)
+        assert.equal(api.direct.value, parent)
+      }
+    }
+  `], {input: JSON.stringify([provider, ...clients, ...globals].map(bytes => Buffer.from(bytes).toString('base64')))})
 }
 
 function checkErasedCasts(compile, assemble, recoverAll) {

@@ -2134,6 +2134,43 @@
       (! (accept "(import/fn read \"env\" \"read\" [] i32/T :wasm/exact :wasm/exact)"))
       (! (accept "(fn read [] i32/T :wasm/exact 42)")))))
 
+(test "exact globals require a matching immutable native function and a known exact initializer"
+  (let/* [
+    (base (text/format
+      "(fn/type Read (FnRef i32/T) :wasm/open) (fn/type Sub (FnRef i32/T) :wasm/parent Read) "
+      "(fn/private local [] i32/T :wasm/type Read 42) (fn child [] i32/T :wasm/type Sub 41) "
+      "(import/fn loose \"env\" \"read\" [] i32/T :wasm/type Read) "
+      "(import/fn strict \"env\" \"read\" [] i32/T :wasm/type Read :wasm/exact) "
+      "(import/global shared \"env\" \"shared\" Read :wasm/exact) "))
+    (check-global (lambda [source] (check (text/format base source) "")))
+    (multiple (lambda [marker] (result/is-ok (check (text/format
+      "(import std/pair) (import/values fetch \"env\" \"fetch\" [] (pair/T i32/T i64/T)" marker ") "
+      "(global saved (FnRef [i32/T i64/T]) (ref/values fetch) :wasm/exact)") ""))))
+    (reject-type (lambda [source] (match (check-global source)
+      ((Err {message ":wasm/exact requires an immutable non-null FnRef global"}) true)
+      (_ false))))
+    (reject-value (lambda [init]
+      (match (check-global (text/format "(global regular Read (ref/func strict)) (global g Read " init " :wasm/exact)"))
+        ((Err {message "an exact global requires a local function, exact function import or exact global"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (check-global (text/format
+        "(global f Read (ref/func local) :wasm/exact) (global h Read (ref/func strict) :wasm/exact) "
+        "(global g Read (global/get shared) :wasm/exact) (global copy Read (global/get g) :wasm/exact) "
+        "(fn saved [] Read (global/get f)) (fn run [] i32/T (apply (global/get copy)))")))
+      (multiple " :wasm/exact")
+      (! (multiple ""))
+      (reject-value "(ref/func loose)")
+      (reject-value "(as Read (ref/func loose))")
+      (reject-value "(as Read (ref/func child))")
+      (reject-value "(global/get regular)")
+      (reject-type "(import/global g \"env\" \"g\" (Nullable Read) :wasm/exact)")
+      (reject-type "(import/global (mut g) \"env\" \"g\" Read :wasm/exact)")
+      (reject-type "(global (mut g) Read (ref/func local) :wasm/exact)")
+      (reject-type "(global g funcref (ref/func local) :wasm/exact)")
+      (reject-type "(global g i32/T 42 :wasm/exact)")
+      (! (result/is-ok (check-global "(global g Read (ref/func local) :wasm/exact :wasm/exact)"))))))
+
 (test "named native functions check their declaration and preserve reference identity"
   (let accept (lambda [input]
     (result/is-ok (check (text/format "(fn/type Read (FnRef i32/T)) (struct Node [(read Read)]) "

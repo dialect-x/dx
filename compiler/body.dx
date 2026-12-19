@@ -3376,6 +3376,19 @@
       ((Empty) (variant _ Ok ()))
       ((Link next rest) (constant scope site next rest)))))
 
+; An ordinary function import may supply a proper subtype with the same signature.
+; Check the declaration behind any type ascription.
+(fn/private exact-initializer [(type signature/Type) (expr Expr)] bool/T
+  (and (signature/same type (get expr type))
+    (match (get expr op)
+      ((GlobalGet source) (get source exact))
+      ((Native item _) (match (get (get item form) value)
+        ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} :rest)) true)
+        ((Group 40 (:as (:array {value (Symbol (:or "import/fn" "import/values"))} :rest) items))
+          (function/exact-import items))
+        (_ false)))
+      (_ false))))
+
 ; Validates a global initializer in its declaration namespace.
 (fn global-initializer [(index symbol/T) (target cell/T)] (result/T Expr signature/Error)
   (check-initializer index target (variant _ None)))
@@ -3395,6 +3408,8 @@
     (value (try/result (infer scope form (variant _ Some type))))
     (expr (try/result (constant-bits scope value)))]
     (do (try/result (require-type scope type expr "global initializer"))
+      (if (and (get target exact) (! (exact-initializer type expr)))
+        (raise (error scope form "an exact global requires a local function, exact function import or exact global")) ())
       (try/result (constant scope (variant _ GlobalCell item path) expr (list/empty)))
       (variant _ Ok expr))))
 

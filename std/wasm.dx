@@ -3997,7 +3997,7 @@
                   (let/* [
                     (mutable (match value ((Callback _ flag _) flag) ((ImportedCallback entry _) (mutable-import entry)) (_ (trap))))
                     (expr (if (and (! store) mutable) (capture ctx position read) read))]
-                    (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic ty expr))))))
+                    (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic (global-view ty) expr))))))
               (_ (variant result/T Ok read)))))))))
 
 (fn/private same-parameters [(a ParameterLayout) (b ParameterLayout) (i i32/T)] bool/T
@@ -4078,7 +4078,7 @@
       ((:or (Allocation ref false _) (ConvertedGlobal ref false _) (GcAlias ref false _ _) (GcNull ref false) (PackedGlobal ref false _)) ref)
       ((Callback ref false _) :when (indexed-storage types ref) ref)
       ((Callback ref false init)
-        (do (try/result (check-callback-global reader bindings index ref init true) :map-error (lambda [_] fail))
+        (do (try/result (check-callback-global reader bindings index ref false init true) :map-error (lambda [_] fail))
           ref))
       (_ (return (variant _ Err fail)))))
     (source (try/result (storage-slot bindings ref fail)))
@@ -4167,6 +4167,25 @@
 (fn/private storage-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
   (reference-slot bindings ref (variant _ Exposed bindings false) fail))
+
+; A global keeps its exact heap type for initialization and linking.
+; A dX read can use its ordinary native function signature.
+(fn/private global-view [(ref RefType)] RefType
+  (match (get ref heap)
+    ((Exact i) (new RefType (get ref nullable) (variant _ TypeIndex i)))
+    (_ ref)))
+
+(fn/private exact-global [(ref RefType)] bool/T
+  (match (get ref heap) ((Exact _) true) (_ false)))
+
+(fn/private global-slot [(bindings DeclarationBindings) (ref RefType) (mutable bool/T) (fail ExpressionError)]
+  (result/T SlotType ExpressionError)
+  (if (exact-global ref)
+    (if (or mutable (get ref nullable)) (raise fail)
+      (match (try/result (storage-slot bindings (global-view ref) fail))
+        ((:as (Callback _) slot) (variant _ Ok slot))
+        (_ (raise fail))))
+    (storage-slot bindings ref fail)))
 
 (fn/private declared-callback [(types TypeSection) (ref RefType)] bool/T
   (match (get ref heap) ((TypeIndex i) (declared-function types i)) (_ false)))
@@ -5244,8 +5263,9 @@
       (text/append out "\" ")
       (match ty
         ((Reference ref)
-          (write-slot-type out (try/result (storage-slot bindings ref
-            (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))
+          (do (write-slot-type out (try/result (global-slot bindings ref mutable
+            (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))))
+            (if (exact-global ref) (text/append out " :wasm/exact") ())))
         (_ (try/result (write-import-type out (direct-scope bindings false) ty))))
       (text/append out ")\n")
       (variant result/T Ok ()))))
@@ -5953,10 +5973,11 @@
       ((:or (GcNull ref false) (GcAlias ref false _ _)) ref)
       ((Callback ref false _) ref)
       (_ (return (variant result/T Err failure)))))]
-    (if (and (or (get ty nullable) (! (get ref nullable)))
+    (if (and (or (! (exact-global ty)) (exact-global ref))
+      (or (get ty nullable) (! (get ref nullable)))
       (match slot
         ((:or (Erased _) (Callback _)) :when (match (get ref heap) ((NoFunc) true) (_ false)) true)
-        ((Erased _) (accepts-entry types slot (try/result (function-slot use types ref failure))))
+        ((Erased _) (accepts-entry types slot (try/result (function-slot use types (global-view ref) failure))))
         ((Callback _) (callback-accepts-heap use types (get ref heap) (get ty heap)))
         (_ false)))
       (variant result/T Ok (pair/make entry ref))
@@ -5967,7 +5988,7 @@
   (let/* [
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
     (types (try/result (recovery-types ctx failure)))
-    (slot (try/result (function-slot (body-aggregates ctx) types ty failure)))]
+    (slot (try/result (function-slot (body-aggregates ctx) types (global-view ty) failure)))]
     (match value
       ((ImportedCallback _ _) (match (get ctx bindings)
         ((Some _) (variant result/T Ok (variant CallbackInitializer Seed i)))
@@ -5992,6 +6013,7 @@
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
     (types (try/result (recovery-types ctx failure)))
     (target (get declared heap))
+    (_ (if (and (exact-global declared) (get declared nullable)) (raise failure) ()))
     ([source value] (match init
       ((Named index) (let ty (try/result (check-function-reference ctx index position))
         (pair/make ty (variant ReferenceValue Function index declared))))
@@ -6013,6 +6035,13 @@
         (match source
           ((NoFunc) true)
           ((Exact j) :when (= i j) true)
+          ; Equivalent slots can have different binary indices, but a proper subtype is never exact.
+          ((Exact j) :when (match target ((Exact _) true) (_ false))
+            (if (and (final-root-type types i) (final-root-type types j))
+              (match (callback-layout types i sig use)
+                ((Ok shape) (function-subtype use types j i shape))
+                (_ false))
+              (same-declaration use types i j)))
           ((:or (TypeIndex j) (Exact j)) :when (match target ((TypeIndex _) true) (_ false))
             (or (= i j)
               (match (callback-layout types i sig use)
@@ -8794,8 +8823,8 @@
     (do (match value
       ((:or (FloatGlobal _ _ (FromGlobal source _)) (GcAlias _ _ source _) (Callback _ _ (Seed source)))
         (need-global bindings source))
-      ((Callback ty _ (:as (Named _) init))
-        (try/result (check-callback-global reader bindings index ty init true)))
+      ((Callback ty mutable (:as (Named _) init))
+        (try/result (check-callback-global reader bindings index ty mutable init true)))
       ((Allocation _ _ ops)
         (try/result (list/try-for-each ops (lambda [(op Instruction)] (result/T unit/T ExpressionError)
           (do (match op
@@ -8911,7 +8940,7 @@
                 (try/result (write-indexed-global bindings reader i ty mutable init)))
               ((Callback ty mutable init)
                 (let/* [
-                  (slot (try/result (storage-slot bindings ty
+                  (slot (try/result (global-slot bindings ty mutable
                     (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))))
                   (expr (match init
                     ((Seed index) (global-reference reader index))
@@ -8922,11 +8951,12 @@
                   (do (write-global-head out "(global " (source-global bindings i) mutable)
                     (write-slot-type out slot) (text/append out " ")
                     (let value (match slot
-                      ((Callback {shape {label name}}) :when (and (declared-callback (get (get bindings interface) types) ty)
+                      ((Callback {shape {label name}}) :when (and (declared-callback (get (get bindings interface) types) (global-view ty))
                         (match init ((Null _) false) (_ true)))
                         (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-annotation ty name) " ")) expr))
                       (_ expr))
                       (write-expression (list/prepend value (list/empty)) out))
+                    (if (exact-global ty) (text/append out " :wasm/exact") ())
                     (text/append out ")\n"))))
               ((:or (ConvertedGlobal ty mutable _) (GcAlias ty mutable _ _) (GcNull ty mutable) (PackedGlobal ty mutable _))
                 (do (write-global-head out "(global " (source-global bindings i) mutable)
@@ -9078,18 +9108,18 @@
 (struct/private SelectedExport [(name text/T) (index i32/T) (target SelectedTarget)])
 
 (fn/private check-callback-global [(reader GlobalReader) (bindings DeclarationBindings) (index i32/T)
-  (ty RefType) (init CallbackInitializer) (selected bool/T)] (result/T unit/T ExpressionError)
+  (ty RefType) (mutable bool/T) (init CallbackInitializer) (selected bool/T)] (result/T unit/T ExpressionError)
   (let/* [
     (interface (get bindings interface))
     (types (get interface types))
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))
-    (slot (try/result (storage-slot bindings ty failure)))]
+    (slot (try/result (global-slot bindings ty mutable failure)))]
     (do
       (match init
         ((Seed seed)
           (let [entry ref] (try/result (callback-seed (variant _ Body bindings) reader index seed types ty slot failure))
             (match entry
-              ((Callback _ _ source) :when selected (try/result (check-callback-global reader bindings seed ref source true)))
+              ((Callback _ mutable source) :when selected (try/result (check-callback-global reader bindings seed ref mutable source true)))
               (_ ()))))
         ((Named target)
           (let source (try/result (function-reference-heap interface target failure))
@@ -9117,7 +9147,7 @@
           (match value
             ((OtherType) (return (variant result/T Err failure)))
             ((Callback ty _ _) :when (indexed-storage types ty) ())
-            ((Callback ty _ init) (try/result (check-callback-global reader bindings index ty init false)))
+            ((Callback ty mutable init) (try/result (check-callback-global reader bindings index ty mutable init false)))
             (_ ()))))
       (variant result/T Ok ()))))
 
@@ -9129,9 +9159,9 @@
     (do
       (match value
         ((:or (Callback ty _ _) (ImportedCallback _ ty)) :when (indexed-storage types ty) ())
-        ((Callback ty _ init) (try/result (check-callback-global reader bindings index ty init true)))
-        ((ImportedCallback _ ty)
-          (do (try/result (storage-slot bindings ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
+        ((Callback ty mutable init) (try/result (check-callback-global reader bindings index ty mutable init true)))
+        ((ImportedCallback entry ty)
+          (do (try/result (global-slot bindings ty (mutable-import entry) (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
         ((:or (Allocation _ _ _) (ConvertedGlobal _ _ _) (ImportedGc _ _) (GcNull _ _) (GcAlias _ _ _ _) (PackedGlobal _ _ _)) ())
         ((:or (Constant _) (External _) (Variable _) (Formula _ _) (WideGlobal _ _) (ImportedWide _) (ImportedFloat _ _) (ImportedVector _) (FloatGlobal _ _ _) (VectorLiteral _ _)) ())
         (_ (return (variant result/T Err (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))

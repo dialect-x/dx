@@ -8,11 +8,11 @@
 
 ; Distinguishes a local initializer from the host binding that supplies an imported cell.
 (enum Origin (Local reader/Form) (Host text/T text/T))
-(struct/private Header [(token reader/Form) (annotation reader/Form) (origin Origin)])
+(struct/private Header [(token reader/Form) (annotation reader/Form) (origin Origin) (exact bool/T)])
 
 ; Resolves a global before checking its initializer.
 ; Retains the declaration and its mutability across references from different functions.
-(struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (origin Origin)])
+(struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (origin Origin) (exact bool/T)])
 
 ; Reads a global declaration in its defining scope.
 ; Resolves type aliases and rejects unsupported value types.
@@ -27,9 +27,14 @@
     (ctx (signature/context index item (get item owner)))
     (parts (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol "global")} header annotation init))
-        (new Header header annotation (variant Origin Local init)))
+        (new Header header annotation (variant Origin Local init) false))
+      ((Group 40 (:array {value (Symbol "global")} header annotation init {value (Keyword "wasm/exact")}))
+        (new Header header annotation (variant Origin Local init) true))
       ((Group 40 (:array {value (Symbol "import/global")} header {value (Text module)} {value (Text field)} annotation))
-        (new Header header annotation (variant Origin Host module field)))
+        (new Header header annotation (variant Origin Host module field) false))
+      ((Group 40 (:array {value (Symbol "import/global")} header {value (Text module)} {value (Text field)}
+        annotation {value (Keyword "wasm/exact")}))
+        (new Header header annotation (variant Origin Host module field) true))
       (_ (raise (signature/error ctx (get item token) "invalid global declaration")))))
     (header (get parts token))
     (annotation (get parts annotation))
@@ -39,6 +44,11 @@
       ((Group 40 (:array {value (Symbol "mut")} {value (Symbol _)})) true)
       (_ (raise (signature/error ctx header "invalid global declaration")))))
     (type (try/result (signature/annotation ctx annotation)))
+    (exact (get parts exact))
+    (_ (if (and exact (or mutable (match (signature/underlying type)
+      ({head (Builtin) name "FnRef"} false)
+      (_ true))))
+      (raise (signature/error ctx annotation ":wasm/exact requires an immutable non-null FnRef global")) ()))
     (_ (if (reference/guarded ctx type)
       (raise (signature/error ctx annotation "global cannot contain checked callback fields or payloads")) ()))]
     (match (signature/underlying type)
@@ -52,9 +62,9 @@
             ((Some cursors)
               (let name (signature/render-in index owner type)
                 (symbol/report cursors (if mutable (text/format "(global (mut " name "))")
-                  (text/format "(global " name ")")))))
+                  (text/format "(global " name (if exact " :wasm/exact)" ")"))))))
             (_ ()))
-          (variant _ Ok (new T item type mutable origin))))
+          (variant _ Ok (new T item type mutable origin exact))))
       (_ (raise (signature/error ctx annotation "expected a scalar or reference global type"))))))
 
 ; Checks a global even when no reachable code accesses it.

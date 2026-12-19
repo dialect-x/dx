@@ -735,7 +735,8 @@
 
 ; Describes a reachable global.
 ; Imported cells precede local constants, literals and writable text copies.
-(enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
+(enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (Scalar Value bool/T (array/T i32/T))
+  (ImportedExact text/T text/T i32/T) (Exact i32/T (array/T i32/T)))
 
 ; Shares the immutable code reference across fresh closure environments.
 ; Its global initializer declares the function, so the element section need not repeat it.
@@ -832,13 +833,18 @@
         (+ i 1))))
       (array/of-vector out))))
 
+; An exact function global uses an unsigned type index after the exact heap prefix.
+(fn/private exact-global [(out (vector/T i32/T)) (index i32/T)] unit/T
+  (do (vector/push out 100) (vector/push out 98) (unsigned out index) (vector/push out 0)))
+
 (fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (hosts (array/T i32/T))
   (first i32/T)] unit/T
   (let fields ((vector/create i32/T))
     (do (unsigned fields (- (array/length slots) first))
       (iter/for-each (iter/range first (array/length slots)) (lambda [i]
         (do (match (array/get slots i)
-          ((Imported _ _ _ _) (trap))
+          ((:or (Imported _ _ _ _) (ImportedExact _ _ _)) (trap))
+          ((Exact index code) (do (exact-global fields index) (instructions fields code hosts)))
           ((Literal text)
             (do (value fields (variant _ Ref text-index))
               (vector/push fields 0)
@@ -1013,6 +1019,7 @@
                 (type-index indices entries (function-type (get item parameters) (get item results))))))))
         ((Global)
           (match (array/get slots (apply next 3))
+            ((ImportedExact owner name index) (do (apply header owner name 3) (exact-global out index)))
             ((Imported owner name type mutable)
               (do (apply header owner name 3) (value out type) (vector/push out (if mutable 1 0))))
             (_ (trap))))
@@ -1120,7 +1127,7 @@
     (table-imports (vector/fold (get heap tables) 0 (lambda [n item]
       (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
     (imported (array/fold slots 0 (lambda [count slot]
-      (match slot ((Imported _ _ _ _) (+ count 1)) (_ count)))))
+      (match slot ((:or (Imported _ _ _ _) (ImportedExact _ _ _)) (+ count 1)) (_ count)))))
     (memory-imports (array/fold memories 0 (lambda [n item]
       (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
     (import-count (+ (+ (+ base imported) memory-imports) (+ table-imports (vector/length (get heap tag-imports)))))
