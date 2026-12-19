@@ -1,3 +1,4 @@
+(import std/bool)
 (import std/equal)
 (import std/order)
 (import std/iter)
@@ -96,28 +97,28 @@
   (array/copy out start (get xs items) 0 (get xs size)))
 
 (fn/private (first-index Item)
-  [(items (array/T Item)) (i i32/T) (end i32/T) (test (-> Item bool/T)) (stop bool/T)] i32/T
+  [(items (array/T Item)) (i i32/T) (end i32/T) (stop bool/T) (test (-> Item bool/T))] i32/T
   (if (= i end) end
-    (if (equal/same (test (array/get items i)) stop) i
-      (first-index items (+ i 1) end test stop))))
+    (if (bool/= (test (array/get items i)) stop) i
+      (first-index items (+ i 1) end stop test))))
 
 ; Checks whether any original element passes the test.
 ; Stops at the first match and ignores later appends.
 (fn (any Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
   (let end (length xs)
-    (< (first-index (get xs items) 0 end test true) end)))
+    (< (first-index (get xs items) 0 end true test) end)))
 
 ; Checks whether every original element passes the test.
 ; Stops at the first failure and ignores later appends.
 (fn (all Item) [(xs (T Item)) (test (-> Item bool/T))] bool/T
   (let end (length xs)
-    (= (first-index (get xs items) 0 end test false) end)))
+    (= (first-index (get xs items) 0 end false test) end)))
 
 ; Returns the zero-based index of the first original match or `None`.
 (fn (find-index Item) [(xs (T Item)) (test (-> Item bool/T))] (option/T i32/T)
   (let/* [
     (end (length xs))
-    (i (first-index (get xs items) 0 end test true))]
+    (i (first-index (get xs items) 0 end true test))]
     (if (= i end) (variant _ None) (variant _ Some i))))
 
 ; Finds the first matching element among those present at the start.
@@ -125,7 +126,7 @@
   (let/* [
     (items (get xs items))
     (end (length xs))
-    (i (first-index items 0 end test true))]
+    (i (first-index items 0 end true test))]
     (if (= i end) (variant _ None) (variant _ Some (array/get items i)))))
 
 (fn/private (find-map-range A B)

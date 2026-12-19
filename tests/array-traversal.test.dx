@@ -117,6 +117,18 @@
       (array/all items (lambda [n] (> n 0)))
       (! (array/any items (lambda [n] (< n 0)))))))
 
+(test "array searches see changes to later elements and stop after one visit to the match"
+  (let/* [
+    (items (array/literal _ 1 2 3))
+    (seen (array/literal _ 0))
+    (hit (array/find-index items (lambda [n]
+      (do
+        (array/set seen 0 (+ (* 10 (array/get seen 0)) n))
+        (if (= n 1) (array/set items 1 4) ())
+        (= n 4)))))]
+    (and (= (array/get seen 0) 14)
+      (match hit ((Some 1) true) (_ false)))))
+
 (test "fallible traversal returns the first error and skips later effects"
   (let/* [
     (seen (array/literal _ 0))

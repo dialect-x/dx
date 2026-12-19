@@ -35,6 +35,9 @@ Check the documented selectors against the [model table](verify/model.dx).
 
 ## Bootstrap details
 
+The [array](std/array.dx) and [vector](std/vector.dx) search loops take the predicate last so the emitter can call a known predicate directly.
+A loop shared by different predicates still uses the callback supplied by each caller.
+
 The [dX link checker](pkg/README.md#checking-markdown-links) resolves local Markdown links, heading fragments and source lines.
 Run `tools/check-docs.sh --links` in a complete checkout or pass specific pages for a focused check.
 
