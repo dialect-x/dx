@@ -245,12 +245,12 @@ export function checkStdinLines(compile) {
     whole([Buffer.from('ok'), 5], -5)
     // Exercise every byte lane, the last short word and the entire ASCII range.
     const ascii = Buffer.from(Array.from({length: 128}, (_, i) => i))
-    for (const n of [125, 126, 127, 128]) {
+    for (let n = 113; n <= 128; n++) {
       const block = ascii.subarray(0, n)
       whole([block, eof], n, block.toString())
-      for (let i = n - 8; i < n; i++) {
+      for (let i = n - 32; i < n; i++) {
         const malformed = Buffer.from(block)
-        malformed[i] |= 0x80
+        malformed[i] = 0x80
         whole([long, malformed], -100 - long.length - i)
       }
     }

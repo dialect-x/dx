@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check long ASCII blocks sixteen bytes at a time before widening them to text.
-Keep byte offsets exact for malformed input in every lane and at the end of a short read.
+Keep the original UTF-8 bytes of watched files while decoding their text.
+Compare later reads with the saved bytes across arbitrary read boundaries.
 
 ## Bootstrap details
+
+A pair of 64-bit loads checks all sixteen high bits in each full [ASCII block](std/cli.dx).
+[Input checks](tests/stdin-lines.mjs) exercise both descriptors, every byte lane and all shorter suffixes.
 
 The [list callback models](verify/list-callback.dx) track argument order when a list or pair stores a delayed callback.
 [Tests](verify/list-callback.test.dx) cover discarded lists, repeated calls and reordered arguments.
@@ -329,7 +332,7 @@ The [tests](verify/bound.test.dx) include 56 cases that require a true flag and 
 The [launcher](dx) can search or select across several directories in one dX process with a separate grant for each path.
 The [directory traversal](tools/repository.dx) keeps repeated paths and remembers the last published file for a host retry.
 
-The [command library](std/cli.dx) widens complete ASCII blocks directly when reading a whole file or standard input.
+The [command library](std/cli.dx) checks 16 bytes at a time before widening complete ASCII blocks when reading a whole file or standard input.
 The [input tests](tests/stdin-lines.mjs) cover partial UTF-8 sequences, absolute byte offsets and host read errors after skipped blocks.
 
 A [table call](.claude/skills/dx/references/wasm-interop.md) can request an anonymous Wasm signature with a literal `:wasm/type (FnRef ...)` on a typed or erased function table.

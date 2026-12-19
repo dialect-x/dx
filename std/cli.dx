@@ -526,12 +526,13 @@
 (fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
   (text-chunks 0))
 
-; The mask 0x80808080 checks the high bit of each byte before widening.
+; The mask 0x8080808080808080 checks the high bit of each byte before widening.
 (fn/private ascii-block [(at i32/T) (end i32/T)] bool/T
-  (if (< (- end at) 4)
+  (if (< (- end at) 16)
     (or (= at end) (and (< (memory/load-byte scratch at) 128) (ascii-block (+ at 1) end)))
-    (and (= (i32/& (memory/load-i32 scratch at) -2139062144) 0)
-      (ascii-block (+ at 4) end))))
+    (let word (i64/| (memory/load-i64 scratch at) (memory/load-i64 scratch (+ at 8)))
+      (and (i64/= (i64/& word (i64/from-bits -2139062144 -2139062144)) (i64/from-i32 0))
+        (ascii-block (+ at 16) end)))))
 
 ; The result owns the new code units and every byte has already passed the ASCII check.
 (fn/private widen-ascii [(units u16-array/T) (i i32/T)] text/T
