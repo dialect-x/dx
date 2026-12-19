@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover compact, unused function signatures that distinguish otherwise identical groups of Wasm records.
-Preserve group order, exclude callable uses and verify identity across modules.
+Move the verifier’s callback field and payload contract cases from JavaScript to dX.
+Preserve generated source pairs, diagnostics and Wasm comparisons across direct and aliased contracts.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) preserves unused compact identity markers at the end of structural record groups.
+[Cross-module tests](tests/gc-recovery.mjs) distinguish identical record layouts and reject active callback slots.
 
 The [storage setup generator](verify/pattern.dx) predicts host calls for 210 programs that store callbacks in fields and enum payloads.
 The [tests](verify/pattern.test.dx) keep the callback contract when the verifier removes the root bound for replay.
@@ -2204,8 +2207,13 @@ Use `:wasm/open :wasm/parent Base` on an intermediate record.
 Use `:wasm/structural` after any parent options and before `:derive` to match an external Wasm layout without a package marker.
 A concrete `struct`, `struct/private`, `array/type` or `array/type/private` can opt in.
 An array takes the marker last and does not accept `:derive`.
-In an explicit `wasm/rec` group every member must opt in and its position contributes to the runtime identity.
-All fields and elements must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
+In an explicit `wasm/rec` group every named member must opt in and its position contributes to the runtime identity.
+At least two structural records without descriptors can share a trailing [compact identity marker](.claude/skills/dx/references/types.md#compact-identity-markers) such as `(FnRef f64/T i64/T [])`.
+This anonymous slot preserves the group layout without introducing a callable type.
+Emitting it keeps full package markers for other nominal types in the module.
+All fields and elements must be immutable.
+They can hold `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
+Record fields can also hold standalone immutable packed array references.
 Packed fields and array elements retain their storage widths.
 A structural child requires a structural parent.
 Distinct declarations retain their own dX types even when their layouts match.
@@ -3733,7 +3741,8 @@ Debug names affect declarations and field accesses only after the reader determi
 For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove ordinary membership by its parent chain.
 An exact target still requires dynamic identity.
 When the check needs a runtime layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
-Every member of those groups must be a record or declared array with [checked immutable storage](.claude/skills/dx/references/types.md#records).
+Every named member of those groups must be a record or declared array with [checked immutable storage](.claude/skills/dx/references/types.md#records).
+The reader preserves a trailing compact marker only when no retained code or declaration needs its callback type, including through an equivalent group.
 A record field may reference a standalone immutable packed array, retaining its width, nullability and exactness.
 Writable fields and mutable packed arrays remain excluded.
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.

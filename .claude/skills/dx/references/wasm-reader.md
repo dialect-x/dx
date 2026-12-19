@@ -796,9 +796,16 @@ A reference beyond the group or to a function from another group prevents recove
 The separate rules for [records with recursive callbacks](#records-with-recursive-callbacks) describe when a visitor can use an inline signature.
 A function import can still require an unavailable nominal type if a sibling signature mentions a record or declared array.
 
-The reader names each member and lists the names in binary order in a single `wasm/rec`.
+The reader normally names each member and lists the names in binary order in a single `wasm/rec`.
 Even an unused packed field affects whether another module can import a selected function.
 The [linking tests](../../../../tests/callback-recovery.mjs) change the field width, swap a record and an array or switch a callback to a same-shaped sibling and check that each incompatible import fails.
+
+If a cast or a direct external signature requires structural identity, the reader can preserve one trailing [compact identity marker](types.md#compact-identity-markers).
+An example is a module that uses `option/T` internally and exports only scalar functions.
+The reader checks all retained uses before emitting the marker.
+A reference to that callback through an equivalent group also prevents the conversion.
+When a structural layout is unnecessary, an eligible trailing signature reached through its records keeps its named declaration immediately after those records.
+The order inside `wasm/rec` stays the same in both cases.
 
 ### Recursive functions and continuations
 
@@ -1187,7 +1194,7 @@ The reader marks the complete layout `:wasm/structural` and preserves field pack
 Equivalent groups can share declarations, but equal-looking siblings remain distinct.
 A record field may reference a standalone final immutable array of packed bytes or 16-bit units.
 Recovery keeps the field's nullability and exactness and uses the corresponding immutable array alias.
-A mutable field, any other reference field or a callback sibling prevents this conversion for the whole group.
+A mutable field, any other reference field or a callback sibling other than an unused [compact marker](types.md#compact-identity-markers) prevents this conversion for the whole group.
 [Descriptor groups](#custom-descriptor-records) still require numeric fields.
 A declared array retains its element type, packed width and read-only operations.
 For example, an open immutable byte array becomes `(array/type Bytes immutable-byte-array/T :wasm/open :wasm/structural)`.

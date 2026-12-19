@@ -42,6 +42,26 @@ Each declaration can belong to only one explicit group.
 Place parents before children and include every member of a recursive cycle.
 Keep ordinary declarations ungrouped when automatic grouping already matches the intended layout.
 
+### Compact identity markers
+
+An external recursion group can end with a function type that serves only to distinguish otherwise identical layouts.
+For example, the [Wasm reader](wasm-reader.md#functions-with-records-and-arrays) can recover a private enum in a scalar module as these records.
+
+```dx
+(struct State [(tag i32/T)] :wasm/open :wasm/structural)
+(struct Missing [(tag i32/T)] :wasm/parent State :wasm/structural)
+(struct Found [(tag i32/T) (n i32/T)] :wasm/parent State :wasm/structural)
+(wasm/rec [State Missing Found (FnRef f64/T i64/T [])])
+```
+
+The last slot is anonymous.
+It contributes to every record’s runtime identity without declaring a callback or changing the identity of a standalone `FnRef`.
+Only groups of at least two structural records without descriptors can have this slot.
+The signature takes 2 to 17 parameters of type `i32/T`, `i64/T`, `f32/T` or `f64/T`.
+It starts with `f64/T`, ends with a parameter other than `i32/T` and has zero native results written as `[]`.
+Parameter counts divisible by four are reserved to keep full package markers distinct.
+Emitting the group preserves full markers for nominal declarations in the same module.
+
 ### Custom descriptors
 
 Use `:wasm/descriptor Info` after a record’s fields to name the record that carries its runtime metadata.
@@ -598,7 +618,8 @@ It leaves dX field visibility, construction and nominal type checking unchanged.
 For an external Wasm record with no dX package marker, use `(struct Sample [(n i32/T)] :wasm/structural)` to test its layout explicitly.
 Put `:wasm/structural` after any `:wasm/open` and `:wasm/parent Base` options and before `:derive`.
 The record must have visible fields and no type parameters.
-In an explicit `wasm/rec` group every member must be a record or a [declared array](#declared-wasmgc-arrays) with `:wasm/structural`.
+In an explicit `wasm/rec` group each named member must be a record or a [declared array](#declared-wasmgc-arrays) with `:wasm/structural`.
+A group of records can also carry a [compact identity marker](#compact-identity-markers).
 The entire group and the position of the record within it determine the runtime type.
 Every field must be immutable.
 Numeric fields accept `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T` and retain any packed width.

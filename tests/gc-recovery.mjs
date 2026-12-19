@@ -2430,6 +2430,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedRecords(compile, recover, recoverAll)
   checkPackedFields(compile, recover, recoverAll)
+  checkCompactMarkers(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   for (const type of [
@@ -3490,6 +3491,66 @@ function checkPackedFields(compile, recover, recoverAll) {
       (import "lib" "send" (func (param (ref 1)))) (export "send" (func 0)))`)
     assert.ok(WebAssembly.validate(raw))
     assert.equal(recover(raw, 'send'), 'signature')
+  }
+}
+
+function checkCompactMarkers(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // These enums differ only in a local identity assigned by the binary writer.
+  const original = compile(`(namespace values
+      (enum A (None) (Some i32/T))
+      (enum B (None) (Some i32/T)))
+    (fn/private left [(n i32/T)] values/A (variant _ Some n))
+    (fn probe [(n i32/T)] i32/T
+      (let v (left n)
+        (if (ref/test values/B (eq/of-ref v)) 0
+          (match v ((Some x) x) (_ -1)))))`)
+  const source = recover(original, 'probe')
+  assert.equal(source.match(/\(wasm\/rec .* \(FnRef f64\/T .* \[\]\)\]\)/g)?.length, 2)
+  assert.doesNotMatch(source, /\(fn\/type /)
+  const rebuilt = compile(source)
+  const again = compile(recoverAll(rebuilt))
+  assert.equal(recoverAll(again), recoverAll(rebuilt))
+  for (const bytes of [original, rebuilt, again]) {
+    const api = load(bytes)
+    assert.equal(api.probe(42), 42)
+    assert.equal(api.probe(-1), -1)
+  }
+
+  const pair = (parent, last = 'i64') => `(rec (type (sub (struct (field i32))))
+    (type (sub final ${parent} (struct (field i32 i32)))) (type (func (param f64 ${last}))))`
+  const make = assemble(`(module ${pair(0)}
+    (func (export "make") (result (ref 1)) i32.const 1 i32.const 42 struct.new 1))`)
+  const named = recoverAll(make)
+  assert.match(named, /\(struct R.*\n\(struct R.*\n\(fn\/type R.*\n\(wasm\/rec /)
+  const provider = compile(named)
+  assert.equal(recoverAll(provider), named)
+  const read = 'local.get 0 ref.cast (ref 1) struct.get 1 1'
+  for (const last of ['i64', 'f32']) {
+    const reader = assemble(`(module ${pair(0, last)}
+      (func (export "read") (param anyref) (result i32) ${read}))`)
+    for (const bytes of [reader, compile(recoverAll(reader))]) {
+      const cast = load(bytes)
+      for (const producer of [make, provider]) {
+        const value = load(producer).make()
+        if (last === 'i64') assert.equal(cast.read(value), 42)
+        else assert.throws(() => cast.read(value), WebAssembly.RuntimeError)
+      }
+    }
+  }
+
+  // A live reference to a duplicate signature occupies the same canonical slot.
+  const use = 'local.get 1 ref.test (ref 5)'
+  for (const [extra, ops, error] of [
+    ['', [read, use], 'signature'],
+    ['', [use, read], 'invalid'],
+    ['(type (sub final 0 (struct (field i32 i32 i32))))',
+      ['local.get 0 ref.cast (ref 6) struct.get 6 2', use], 'signature'],
+  ]) {
+    const both = assemble(`(module ${pair(0)} ${pair(3)} ${extra}
+      (func (export "both") (param anyref funcref) (result i32) ${ops.join(' ')} i32.add))`)
+    assert.ok(WebAssembly.validate(both))
+    assert.equal(recover(both, 'both'), error)
   }
 }
 

@@ -51,6 +51,31 @@
             (and (ref/same words units) (= (immutable-u16-array/get units 0) 65535))))
         (_ false)))))
 
+(namespace packet
+  (enum/private Status (Absent) (Ready i32/T))
+
+  ; Creates a private value with the same visible storage as the structural layout.
+  (fn make [(n i32/T)] eq/T (eq/of-ref (variant Status Ready n)))
+
+  ; Tests for the private type after erasure.
+  (fn accepts [(value eq/T)] bool/T (ref/test Status value)))
+
+(struct/private State [(tag i32/T)] :wasm/open :wasm/structural)
+(struct/private Absent [(tag i32/T)] :wasm/parent State :wasm/structural)
+(struct/private Ready [(tag i32/T) (value i32/T)] :wasm/parent State :wasm/structural)
+(wasm/rec [State Absent Ready (FnRef f64/T i64/T [])])
+
+(test "an explicit compact marker cannot impersonate a private enum in a scalar module"
+  (let/* [
+    (raw (eq/of-ref (new Ready 1 42)))
+    (hidden (packet/make 42))]
+    (and
+      (packet/accepts hidden)
+      (! (packet/accepts raw))
+      (! (ref/test State hidden))
+      (! (ref/test Ready hidden))
+      (= (get (ref/cast Ready raw) value) 42))))
+
 (struct/private Value [(n i32/T)] :wasm/structural)
 (struct/private Cell [(value i32/T)] :wasm/structural)
 (struct/private Short [(value i32/T :packed 16)] :wasm/structural)

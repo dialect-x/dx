@@ -1168,8 +1168,9 @@ A typed consumer can exchange the original array and mutate it across the import
 
 An explicitly [structural record or declared array](types.md#records) can occupy a direct parameter or result of `import/fn`, `import/values` or an indirect table call.
 Its checked immutable layout supplies the runtime identity.
-A record field referencing a read-only packed array preserves its element width, exactness and nullability.
 This includes the parent, packing, descriptor links and position in the recursion group.
+If the group has a trailing [compact identity marker](types.md#compact-identity-markers), the provider must match that signature too.
+A record field referencing a read-only packed array preserves its element width, exactness and nullability.
 A nullable or exact qualifier still applies to the slot.
 Wrapping the type in a separate array still requires a stable element identity.
 

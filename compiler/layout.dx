@@ -237,14 +237,24 @@
     (explicit (if (= (map/size (get state groups)) 0) (variant _ None)
       (array/find-map nodes (lambda [node] (group-member state (get node type))))))]
     (match explicit
-      ((Some {members types})
+      ((Some {members types :marker})
         (let/* [
           (first (array/get types 0))
           (_ (if (= (array/length types) (array/length nodes)) ()
             (raise (signature/problem (get first source) (get first token) "wasm/rec must contain the entire recursive component"))))
           (ordered (array/map types (lambda [type] (ref/require-non-null (known state type)))))
-          (_ (array/fold ordered (binary/next-index heap) reserve))]
-          (variant _ Ok (binary/group heap (array/map ordered (lambda [node] (member state node))) :register-native false))))
+          (_ (array/fold ordered (binary/next-index heap) reserve))
+          ; The anonymous marker occupies the last slot without joining native signature lookup.
+          (entries (match marker
+            ((None) (array/map ordered (lambda [node] (member state node))))
+            ((Some params)
+              (let count (array/length ordered)
+                (array/init (+ count 1) (lambda [i]
+                  (if (< i count) (member state (array/get ordered i))
+                    (let shape (variant binary/Shape Native (array/length params)
+                      (array/map params (lambda [param] (assigned state param))) false (variant _ None))
+                      (new binary/Member {:shape marker (array/literal i32/T)})))))))))]
+          (variant _ Ok (binary/group heap entries :register-native false))))
       ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
         (let item (member state root)
           (set root index (match (get item shape)

@@ -112,7 +112,9 @@
 
 ; Links a member to its successor, its optional descriptor and the record it describes.
 ; The slot is its position in the explicit group before assigning heap indices.
+; The group may end with an anonymous scalar signature outside this declaration cycle.
 (struct GroupMember [(members (array/T signature/Type)) (next signature/Type) (slot i32/T)
+  (marker (option/T (array/T signature/Type)))
   (mut describes (option/T signature/Type)) (mut descriptor (option/T signature/Type))])
 
 ; Maps local type declarations to explicit Wasm recursion groups.
@@ -138,11 +140,42 @@
         (variant _ Ok (variant _ Some (try/result (resolve-descriptor index item token))))))
     ((None) (variant _ Ok (variant _ None)))))
 
+; An anonymous final sibling preserves a local layout without introducing a callable type.
+; A compact marker has a leading f64 and up to sixteen base-four digits, low digit first.
+; Exclude lengths divisible by four because full nominal markers encode four parameters per byte.
+(fn/private inert-marker [(index symbol/T) (owner text/T) (file source/Source)
+  (members (array/T signature/Type)) (token reader/Form)] (result/T (array/T signature/Type) signature/Error)
+  (let/* [
+    (invalid (signature/problem file token "expected an anonymous compact marker after structural records"))
+    (_ (if (array/all members (lambda [type]
+      (and (is-record type) (signature/structural-layout type)
+        (match (descriptor-token type) ((Some _) false) (_ true))))) () (raise invalid)))
+    (ctx (signature/context index (heap-declaration (array/get members 0)) owner))
+    (type (try/result (signature/annotation ctx token)))
+    (_ (match type
+      ({head (Builtin) name "FnRef" native-id (None)} ())
+      (_ (raise invalid))))
+    (params (callback-slots type))
+    (n (array/length params))]
+    (if (and (= (+ n 1) (array/length (get type args)))
+      (>= n 2) (<= n 17) (!= (i32/& n 3) 0)
+      (text/= (get (array/get params 0) name) "f64/T")
+      (! (text/= (get (array/get params (- n 1)) name) "i32/T"))
+      (array/all params (lambda [param]
+        (match param
+          ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T")} true)
+          (_ false)))))
+      (variant _ Ok params)
+      (raise invalid))))
+
 ; Registers a group of concrete declarations in their written order.
 (fn register-group [(groups Groups) (index symbol/T) (owner text/T) (file source/Source)
   (form reader/Form) (items (array/T reader/Form))] (result/T unit/T signature/Error)
   (let/* [
-    (count (- (array/length items) 1))
+    (last (- (array/length items) 1))
+    (count (match (array/maybe-get items last)
+      ((Some {value (Group 40 (:array {value (Symbol "FnRef")} :rest))}) (- last 1))
+      (_ last)))
     (_ (if (< count 2) (raise (signature/problem file form "wasm/rec expects at least two types")) ()))
     (positions ((map/create (pair/T text/T text/T) i32/T)))
     (members (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
@@ -159,7 +192,9 @@
           ((:as {native-id (Some original)} native) :when (ref/same original item) (variant _ Ok native))
           (_ :when (or (is-record type) (signature/named-array type)) (variant _ Ok type))
           (_ (raise invalid))))))))
-    (structural (signature/structural-layout (array/get members 0)))]
+    (structural (signature/structural-layout (array/get members 0)))
+    (marker (if (= count last) (variant (option/T (array/T signature/Type)) None)
+      (variant _ Some (try/result (inert-marker index owner file members (array/get items last))))))]
     (iter/try-for-each (iter/range 0 count) (lambda [i]
       (let/* [
         (type (array/get members i))
@@ -178,7 +213,7 @@
               (_ ())))
           (_ ())))]
         (variant _ Ok (map/put groups key (new GroupMember members
-          (array/get members (if (= (+ i 1) count) 0 (+ i 1))) i (variant _ None) (variant _ None)))))))))
+          (array/get members (if (= (+ i 1) count) 0 (+ i 1))) i marker (variant _ None) (variant _ None)))))))))
 
 (fn/private link-descriptor [(groups Groups) (index symbol/T) (subject signature/Type) (token reader/Form)]
   (result/T unit/T signature/Error)

@@ -3895,7 +3895,7 @@
     (do (expose-slot bindings (parameter-type fields i))
       (expose-fields bindings fields (+ i 1)))))
 
-(fn/private write-aggregates [(bindings DeclarationBindings)] unit/T
+(fn/private write-aggregates [(bindings DeclarationBindings)] bool/T
   (let/* [
     (layouts (get bindings layouts))
     (out (get bindings source))]
@@ -3914,6 +3914,9 @@
                   ((Some shape) (expose-signature bindings shape))
                   (_ ()))
                   (expose-fields bindings (get layout fields) 0)) ())))))
+      ; A later callback use can invalidate a parent required only by a structural child.
+      (if (list/any layouts (lambda [item] (let group (get item visibility)
+        (and (get group structural) (! (get group castable)))))) (return false) ())
       (iter/for-each (iter/of-list (list/reverse layouts))
         (lambda [layout]
           (let is-array (get layout is-array)
@@ -3941,9 +3944,9 @@
               (match (get (get layout visibility) explicit)
                 ((Some group) :when (or (= (+ (get layout index) 1) (+ (get group first) (get group count)))
                   (and (= (get layout index) (visitor-record (get (get bindings interface) types) group))
-                    (record-callback-group (get (get bindings interface) types) group)))
+                    (match (layout-callback layout) ((Some _) true) (_ false))))
                   (do (match (layout-callback layout)
-                    ((Some shape) :when (! (text/= (get shape label) ""))
+                    ((Some shape) :when (and (! (get (get layout visibility) structural)) (! (text/= (get shape label) "")))
                       (do (text/append out (if (get (get layout visibility) exposed) "(fn/type " "(fn/type/private "))
                         (text/append out (get shape label))
                         (write-native-signature out " (FnRef " shape)
@@ -3953,9 +3956,13 @@
                     (text/append out "(wasm/rec [")
                     (iter/for-each (iter/range 0 (get group count)) (lambda [i]
                       (do (if (= i 0) () (text/append out " "))
-                        (text/append out (source-aggregate bindings (+ (get group first) i))))))
+                        (match (layout-callback layout)
+                          ((Some shape) :when (and (get (get layout visibility) structural) (= (+ i 1) (get group count)))
+                            (write-native-signature out "(FnRef " shape))
+                          (_ (text/append out (source-aggregate bindings (+ (get group first) i))))))))
                     (text/append out "])\n")))
-                (_ ())))))))))
+                (_ ()))))))
+      true)))
 
 (fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (callback (-> i32/T (result/T CallSignature ExpressionError)))
   (fields (list/T FieldType)) (is-array bool/T)
@@ -5573,6 +5580,41 @@
             (do (map/put layouts index layout)
               (variant _ Ok (variant _ Storage layout)))))))))))
 
+; Delay a possible compact marker until all references to the group are known.
+; Match compiler/record.dx and keep full package markers out by parameter count.
+(fn/private defer-marker [(bindings DeclarationBindings) (group RecGroup) (shapes (array/T GroupMember))] bool/T
+  (let/* [
+    (last (- (get group count) 1))
+    (_ (if (< last 2) (return false) ()))
+    (info (match (array/get shapes 0) ((Storage layout) (get layout visibility)) (_ (return false))))
+    (marker (match (array/get shapes last) ((Callable shape) shape) (_ (return false))))
+    (types (get (get bindings interface) types))
+    (params (get marker parameters))
+    (n (get params count))]
+    (and (root-type (array/get (get types types) (+ (get group first) last)))
+      (= (get (get marker result) count) 0) (>= n 2) (<= n 17) (!= (i32/& n 3) 0)
+      (match (parameter-type params 0) ((Float true) true) (_ false))
+      (match (parameter-type params (- n 1)) ((Word) false) (_ true))
+      (iter/all (iter/range 0 n) (lambda [i]
+        (match (parameter-type params i) ((:or (Word) (Wide) (Float _)) true) (_ false))))
+      (iter/all (iter/range 0 last) (lambda [i]
+        (match (array/get shapes i)
+          ((Storage layout) (and (! (get layout is-array)) (structural-member bindings layout)))
+          (_ false))))
+      (do (set info castable true)
+        (set info explicit (variant _ Some group))
+        (set info callback (variant _ Some marker))
+        true))))
+
+; A callback use through an equivalent recursion group consumes the same canonical slot.
+(fn/private signature-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T) (reserved bool/T)]
+  (result/T (pair/T i32/T CallSignature) ExpressionError)
+  (do (if (or reserved (< (get group count) 3)) ()
+    (match (map/get (get bindings aggregates) (get group first))
+      ((Some layout) (set (get layout visibility) castable false))
+      (_ ())))
+    (result/of-option (map/get (get (get bindings functions) members) target) (variant _ UnsupportedSignature))))
+
 ; Intern the complete ordered group and keep equal members distinct by position.
 (fn/private function-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T)
   (depth i32/T) (budget SignatureBudget) (ready bool/T :default false)]
@@ -5600,7 +5642,7 @@
               (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit)))) ())
             (note-depth budget deepest)
             (set budget left (- (get budget left) size))
-            (return (result/of-option (map/get members target) fail)))))
+            (return (signature-member bindings group target ready)))))
       (_ ())))
     ; Every member costs at least one unit even when none of its fields or slots are referenced.
     (_ (if (> count (get budget left))
@@ -5629,6 +5671,7 @@
     (base (match (map/get (get groups canonical) identity)
       ((Some previous) previous)
       (_ (do (map/put (get groups canonical) identity first) first))))
+    (marker (and ready (= first base) (defer-marker bindings group shapes)))
     (out (get groups source))
     (names (array/map shapes (lambda [member]
       (match member ((Callable shape) (get shape label)) ((Storage layout) (get layout label))))))]
@@ -5644,6 +5687,7 @@
                   (match (map/get layouts (+ base i))
                     ((Some canonical) (map/put layouts index canonical))
                     (_ (trap))))))
+            ((Callable shape) :when marker (map/put members index (pair/make index shape)))
             ((Callable shape)
               (if (= first base)
                 (do (map/put members index (pair/make index shape))
@@ -5662,8 +5706,8 @@
                 (match (map/get members (+ base i))
                   ((Some canonical) (map/put members index canonical))
                   (_ (trap)))))))))
-      (if (and (> count 1) (= first base)) (text/append out (text/format "(wasm/rec [" (text/join names " ") "])\n")) ())
-      (result/of-option (map/get members target) fail))))
+      (if (and (! marker) (> count 1) (= first base)) (text/append out (text/format "(wasm/rec [" (text/join names " ") "])\n")) ())
+      (signature-member bindings group target ready))))
 
 ; Resolve the canonical group even when only a function mentions its named callback.
 (fn/private native-annotation [(bindings DeclarationBindings) (index i32/T) (sig FunctionType)]
@@ -10205,7 +10249,7 @@
                 (return (recover-declarations bytes selection custom-descriptors (variant _ Some (get bindings retained)))))
               (_ ()))
             (text/append out (text/of-builder (get (get bindings functions) source)))
-            (write-aggregates bindings)
+            (if (write-aggregates bindings) () (raise (variant DeclarationError Expression (variant _ UnsupportedSignature))))
             (write-continuations bindings)
             (write-selected-exports bindings selected)
             (variant result/T Ok (text/of-builder out))))))))

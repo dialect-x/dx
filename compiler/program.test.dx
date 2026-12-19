@@ -4440,6 +4440,28 @@
         ((Err {message actual}) (text/= actual expected))
         (_ false))))))
 
+(test "only a compact anonymous identity can follow structural records in a recursion group"
+  (let/* [
+    (pair "(struct A [] :wasm/structural) (struct B [] :wasm/structural) ")
+    (group (lambda [tail] (text/format "(wasm/rec [A B " tail "])")))
+    (accept (lambda [source] (result/is-ok (check source ""))))
+    (slot (lambda [tail] (accept (text/format pair (group tail)))))
+    (marker "(FnRef f64/T i64/T [])")]
+    (and
+      (slot marker)
+      (slot "(FnRef f64/T i32/T f32/T [])")
+      (array/all (array/literal text/T "f64/T" "(FnRef [])" "(FnRef f64/T [])" "(FnRef i32/T i64/T [])"
+        "(FnRef f64/T i32/T [])" "(FnRef f64/T bool/T [])" "(FnRef f64/T i64/T unit/T)"
+        "(FnRef f64/T i64/T i64/T i64/T [])" "(FnRef f64/T i64/T []) (FnRef f64/T i64/T [])")
+        (lambda [tail] (! (slot tail))))
+      (! (accept (text/format pair "(fn/type C " marker ") " (group "C"))))
+      (! (accept (text/format pair "(wasm/rec [A " marker " B])")))
+      (! (accept (text/format "(struct A []) (struct B []) " (group marker))))
+      (! (accept (text/format "(struct A [] :wasm/descriptor B :wasm/structural) "
+        "(struct B [] :wasm/structural) " (group marker))))
+      (! (accept (text/format "(struct A [] :wasm/structural) "
+        "(array/type B immutable-byte-array/T :wasm/structural) " (group marker)))))))
+
 (test "structural layouts exclude unchecked representations and unrelated type groups"
   (let reject (lambda [(code text/T)] (! (result/is-ok (check code ""))))
     (and

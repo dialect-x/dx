@@ -210,6 +210,27 @@
       (match (read 1 0) ((Err (Expression (UnsupportedSignature))) true) (_ false))
       (match (read 0 1) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
 
+(test "a used callback slot cannot serve as a structural record marker"
+  (let module (binary (byte-array/literal
+    1 24 2 78 3 80 0 95 0 79 1 0 95 1 127 0 96 2 124 126 0 96 0 1 100 1
+    2 13 2 1 109 1 102 0 3 1 109 1 103 0 2
+    7 9 2 1 102 0 0 1 103 0 1))
+    (and
+      (match (wasm/declaration module "f")
+        ((Ok source) (and
+          (text/contains source "(wasm/rec [R0000000000 R0000000001 (FnRef f64/T i64/T [])])")
+          (! (text/contains source "(fn/type "))))
+        (_ false))
+      (match (wasm/declaration module "g")
+        ((Ok source) (text/contains source "(fn/type R0000000002 (FnRef f64/T i64/T []))"))
+        (_ false))
+      (match (wasm/all-declarations module)
+        ((Err (Expression (UnsupportedSignature))) true)
+        (_ false))
+      (match (wasm/declarations module (array/literal text/T "g" "f"))
+        ((Err (Expression (UnsupportedSignature))) true)
+        (_ false)))))
+
 (test "a direct declared array slot preserves packing and rejects writable storage"
   (let module (lambda [mutable] (binary (byte-array/literal
     1 13 2 80 0 94 120 mutable 96 1 99 0 1 100 0
