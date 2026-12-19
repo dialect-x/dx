@@ -5558,6 +5558,8 @@ Generic type aliases can name callback contracts on function parameters.
 The [program tests](compiler/program.test.dx) check a second namespace forwarding an alias and two distinct declarations of the same host field.
 The [position tests](compiler/position.test.dx) check generic and specialized displays.
 The [helper models](verify/README.md) compare permissions, host calls and Wasm output with inline contracts.
+The [generic transform models](verify/callback-helper.dx) compare eager reads and callback invocations for packed values, signed integers, vectors, arrays, records and enums.
+An inline helper can require a read grant even when it returns the input unchanged.
 
 Named rows can include a required callback and a callback inside a standard option.
 The [program tests](compiler/program.test.dx) check cross-library calls, aliases and effects in fallback branches.

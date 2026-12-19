@@ -3098,61 +3098,6 @@ function* substitutions() {
   }
 }
 
-// A packed value can cross the library boundary without carrying another callback.
-function* packedRows() {
-  for (const name of ['text', 'byte-array', 'immutable-byte-array', 'u16-array', 'immutable-u16-array']) {
-    const type = name + '/T'
-    const literal = n => name === 'text' ? (n === 7 ? '"🙂"' : '"dx"') : `(${name}/literal ${n})`
-    const extract = name === 'text' ? 'text/code-unit-at' : name + '/get'
-    yield* transformRows({
-      type, initial: literal(3), change: `(do (read) ${literal(7)})`, extract: call => `(${extract} ${call} 0)`,
-      result: (_, changed) => name === 'text' ? (changed ? 0xd83d : 100) : (changed ? 7 : 3),
-    })
-  }
-}
-
-// Keep vectors and tagged integers inside Wasm and test signed wraparound at both widths.
-function* numericRows() {
-  yield* transformRows({
-    type: 'v128/T', param: '(n i32/T)', samples: [-9, 2147483647],
-    initial: '(i32x4/replace-lane (i32x4/splat 11) 2 n)',
-    change: '(i32x4/+ x (i32x4/splat (read)))', extract: call => `(i32x4/extract-lane ${call} 2)`,
-    result: (n, changed) => (n + (changed ? 7 : 0)) | 0,
-  })
-  yield* transformRows({
-    type: 'i31/T', param: '(n i32/T)', samples: [-9, 1073741823],
-    initial: '(i31/from-i32 n)', change: '(i31/from-i32 (+ (i32/from-i31 x) (read)))',
-    extract: call => `(i32/from-i31 ${call})`,
-    result: (n, changed) => (n + (changed ? 7 : 0)) << 1 >> 1,
-  })
-}
-
-// Read the original mutable array after the call so a copy cannot hide a missing write.
-function* arrayRows() {
-  const common = {
-    param: '(n i32/T)', samples: [-11, 42],
-    result: (n, changed, invoked) => n + (changed ? 7 : Number(invoked)),
-  }
-  yield* transformRows({
-    ...common, type: '(array/T i32/T)', initial: 'xs',
-    change: '(do (array/set x 0 (+ (array/get x 0) (read))) x)',
-    local: '(do (array/set x 0 (+ (array/get x 0) 1)) x)',
-    extract: call => `(let xs (array/literal i32/T n) (do ${call} (array/get xs 0)))`,
-  })
-  yield* transformRows({
-    ...common, type: '(immutable-array/T i32/T)', initial: '(immutable-array/literal i32/T n)',
-    change: '(immutable-array/literal i32/T (+ (array/get x 0) (read)))',
-    local: '(immutable-array/literal i32/T (+ (array/get x 0) 1))',
-    extract: call => `(array/get ${call} 0)`,
-  })
-  yield* transformRows({
-    ...common, type: '(data/Batch i32/T)', inferred: '(array/T (immutable-array/T i32/T))', initial: 'xs',
-    change: '(do (array/set x 0 (immutable-array/literal i32/T (+ (array/get (array/get x 0) 0) (read)))) x)',
-    local: '(do (array/set x 0 (immutable-array/literal i32/T (+ (array/get (array/get x 0) 0) 1))) x)',
-    extract: call => `(let xs (array/literal (immutable-array/T i32/T) (immutable-array/literal i32/T n)) (do ${call} (array/get (array/get xs 0) 0)))`,
-  })
-}
-
 // The fixed callback and the delegated callback can appear in either input position.
 // Each program uses the same helper twice with different concrete rows.
 function* fixedHelperRows() {
@@ -3263,57 +3208,6 @@ ${alias ? `(type/alias Handler ${contract})` : ''}
   }
 }
 
-function* aggregateRows() {
-  const common = {param: '(n i32/T)', samples: [-11, 42], inline: true,
-    result: (n, changed, invoked) => n + (changed ? 7 : Number(invoked))}
-  const point = '(data/Point i32/T)'
-  const event = '(data/Event i32/T)'
-  const make = x => `(new ${point} ${x})`
-  const wrap = x => `(variant ${event} Move ${make(x)})`
-  const unpack = e => `(match ${e} ((Move p) (get p x)))`
-  yield* transformRows({
-    ...common, type: point, initial: make('n'), extract: call => `(get ${call} x)`,
-    change: make('(+ (get x x) (read))'), local: make('(+ (get x x) 1)'),
-  })
-  yield* transformRows({
-    ...common, type: event, initial: wrap('n'), extract: unpack,
-    change: wrap(`(+ ${unpack('x')} (read))`), local: wrap(`(+ ${unpack('x')} 1)`),
-  })
-}
-
-function* transformRows({type, inferred = type, initial, change, extract, result, local = 'x', param = '', samples = [0], inline = false}) {
-  const modes = inline ? ['direct', 'relay', 'lambda'] : ['direct', 'relay']
-  for (const mode of modes) for (const invoke of [true, false]) {
-    const relay = mode !== 'direct'
-    const lambda = mode === 'lambda'
-    const target = lambda ? `(lambda [y g] ${invoke ? '(g y)' : 'y'})` : invoke ? 'data/through' : 'data/skip'
-    const mark = invoke ? ' :effects [(row 1)]' : ''
-    const signature = `(-> ${inferred} (-> ${inferred} ${inferred}${mark}) ${inferred}${mark || ' :effects []'})`
-    for (const host of [true, false]) for (const setup of [false, true]) for (const allow of [false, true]) {
-      const bound = allow ? ' :effects [read]' : ' :effects []'
-      const callback = host ? 'change' : 'local'
-      const arg = setup ? `(do (read) ${callback})` : callback
-      const call = `(${relay ? 'use ' : ''}${target} ${initial} ${arg})`
-      const text = `(import data)
-(import/fn read "env" "read" [] i32/T)
-(fn/private change [(x ${type})] ${type} ${change})
-(fn/private local [(x ${type})] ${type} ${local})
-(fn/private use [(k (-> ${type} (-> ${type} ${type}) ${type} :effects [(row 1)])) (x ${type}) (f (-> ${type} ${type}))] ${type} :effects [(call f)] (k x f))
-(fn root [${param}] i32/T${bound}
-  ${extract(call)})`
-      const changed = host && invoke
-      // The receiver must allow the full declared row for an inline helper, even if it ignores g.
-      const path = setup ? ['root', 'read'] : host && lambda ? ['root', 'use', 'change', 'read']
-        : changed ? ['root', ...(relay ? ['use'] : []), target, 'change', 'read'] : null
-      const expected = !!path && !allow
-      const unbounded = text.replace(bound, '')
-      const runs = samples.map(input => ({input, calls: Number(setup) + Number(changed), result: result(input, changed, invoke)}))
-      const queries = lambda ? [] : [['7 ' + (text.split('\n')[6].indexOf(target) + 1), signature]]
-      yield {text, path, expected, unbounded, replay: expected ? unbounded : text, queries, runs}
-    }
-  }
-}
-
 // Keep the model selector used by the verifier and the corresponding dX export together.
 class Delivery {
   constructor(entry, module = 'verify/delivery.dx') {
@@ -3376,6 +3270,10 @@ const capturedResults = new Delivery('captured-results', 'verify/enum-callback.d
 const directHelperRows = new Delivery('direct-helper-rows', 'verify/callback-helper.dx')
 const optionalHelperRows = new Delivery('optional-helper-rows', 'verify/callback-helper.dx')
 const resultHelperRows = new Delivery('result-helper-rows', 'verify/callback-helper.dx')
+const packedRows = new Delivery('packed-rows', 'verify/callback-helper.dx')
+const numericRows = new Delivery('numeric-rows', 'verify/callback-helper.dx')
+const arrayRows = new Delivery('array-rows', 'verify/callback-helper.dx')
+const aggregateRows = new Delivery('aggregate-rows', 'verify/callback-helper.dx')
 const nestedCases = new Delivery('nested-cases', 'verify/pattern.dx')
 const partialPatterns = new Delivery('partial-patterns', 'verify/pattern.dx')
 const orderedAlternatives = new Delivery('ordered-alternatives', 'verify/pattern.dx')

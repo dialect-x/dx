@@ -1,4 +1,5 @@
 (import std/array)
+(import std/iter)
 (import std/json)
 (import std/option)
 (import std/text)
@@ -155,3 +156,133 @@
 (fn result-helper-rows [] (array/T Case)
   (array/init 768 (lambda [i]
     (helper (i32/% i 384) (if (< i 384) (variant _ Success) (variant _ Failure))))))
+
+; A transform keeps its value inside Wasm and exposes a scalar result that the host can check.
+(struct/private Transform [(type text/T) (initial text/T) (change text/T) (extract (-> text/T text/T))
+  (result (-> i32/T bool/T bool/T i32/T)) (inputs (array/T i32/T))
+  (parameter text/T :default "(n i32/T)") (local text/T :default "x")
+  (inferred text/T :default "") (inline bool/T :default false)])
+
+; The inline helper carries its declared row even if its body returns the input unchanged.
+(fn/private transform-path [(setup bool/T) (host bool/T) (inline bool/T) (relay bool/T) (invoke bool/T)]
+  (option/T (array/T text/T))
+  (if setup (variant _ Some (array/literal _ "root" "read"))
+    (if (and host inline) (variant _ Some (array/literal _ "root" "use" "change" "read"))
+      (if (and host invoke) (variant _ Some
+        (if relay (array/literal _ "root" "use" "data/through" "change" "read")
+          (array/literal _ "root" "data/through" "change" "read")))
+        (variant _ None)))))
+
+; The expression starts after two spaces on the seventh line.
+(fn/private transform-query [(body text/T) (target text/T) (type text/T) (invoke bool/T)] (array/T text/T)
+  (let/* [
+    (start (match (text/index-of body target) ((Some i) (+ i 3)) (_ (trap))))
+    (row (if invoke " :effects [(row 1)]" ""))
+    (signature (text/format "(-> " type " (-> " type " " type row ") " type
+      (if invoke row " :effects []") ")"))]
+    (array/literal _ (text/format "7 " start) signature)))
+
+; Each helper form occupies 16 entries with invocation, host target, setup and grant as independent choices.
+(fn/private transform [(sample Transform) (i i32/T)] Case
+  (let/* [
+    ({:type :initial :change :extract :local :inferred :inputs :parameter :result} sample)
+    (relay (>= i 16))
+    (inline (>= i 32))
+    (invoke (! (bit i 3)))
+    (host (! (bit i 2)))
+    (setup (bit i 1))
+    (allow (bit i 0))
+    (target (if inline (if invoke "(lambda [y g] (g y))" "(lambda [y g] y)")
+      (if invoke "data/through" "data/skip")))
+    (bound (if allow " :effects [read]" " :effects []"))
+    (arg (if host "change" "local"))
+    (call (text/format "(" (if relay "use " "") target " " initial " "
+      (if setup (text/format "(do (read) " arg ")") arg) ")"))
+    (body (extract call))
+    (source (text/format "(import data)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn/private change [(x " type ")] " type " " change ")\n"
+      "(fn/private local [(x " type ")] " type " " local ")\n"
+      "(fn/private use [(k (-> " type " (-> " type " " type ") " type " :effects [(row 1)])) (x "
+      type ") (f (-> " type " " type "))] " type " :effects [(call f)] (k x f))\n"
+      "(fn root [" parameter "] i32/T" bound "\n  " body ")"))
+    (unbounded (text/replace source bound ""))
+    (changed (and host invoke))
+    (path (transform-path setup host inline relay invoke))
+    (expected (and (! allow) (or setup changed (and host inline))))
+    (calls (+ (if setup 1 0) (if changed 1 0)))
+    (runs (array/map inputs (lambda [n] (new Run n calls (result n changed invoke)))))
+    (queries (if inline (array/literal (array/T text/T))
+      (array/literal _ (transform-query body target (if (text/= inferred "") type inferred) invoke))))]
+    ; The mutation uses zero because the input changes the result but never selects the callback.
+    (new Case source path expected unbounded (if expected unbounded source) runs 0 queries)))
+
+(fn/private transformations [(items (array/T Transform))] (array/T Case)
+  (array/of-iter (iter/flat-map (iter/of-array items) (lambda [item]
+    (iter/map (iter/range 0 (if (get item inline) 48 32)) (lambda [i] (transform item i)))))))
+
+; Reads the first code unit or packed element after applying or skipping a transform.
+(fn packed-rows [] (array/T Case)
+  (let names (array/literal text/T "text" "byte-array" "immutable-byte-array" "u16-array" "immutable-u16-array")
+    (transformations (array/map names (lambda [name]
+      (let/* [
+        (string (text/= name "text"))
+        (literal (lambda [(changed bool/T)]
+          (if string (if changed "\"🙂\"" "\"dx\"") (text/format "(" name "/literal " (if changed 7 3) ")"))))
+        (read (if string "text/code-unit-at" (text/format name "/get")))]
+        (new Transform {type (text/format name "/T") initial (literal false)
+          change (text/format "(do (read) " (literal true) ")") parameter "" inputs (array/literal _ 0)
+          extract (lambda [call] (text/format "(" read " " call " 0)"))
+          result (lambda [_ changed _]
+            (if string (text/code-unit-at (if changed "🙂" "dx") 0) (if changed 7 3)))})))))))
+
+; Checks signed wraparound in one vector lane and in the low 31 bits of a tagged value.
+(fn numeric-rows [] (array/T Case)
+  (transformations (array/literal Transform
+    (new Transform {type "v128/T" inputs (array/literal _ -9 2147483647)
+      initial "(i32x4/replace-lane (i32x4/splat 11) 2 n)" change "(i32x4/+ x (i32x4/splat (read)))"
+      extract (lambda [call] (text/format "(i32x4/extract-lane " call " 2)"))
+      result (lambda [n changed _] (+ n (if changed 7 0)))})
+    (new Transform {type "i31/T" inputs (array/literal _ -9 1073741823)
+      initial "(i31/from-i32 n)" change "(i31/from-i32 (+ (i32/from-i31 x) (read)))"
+      extract (lambda [call] (text/format "(i32/from-i31 " call ")"))
+      result (lambda [n changed _] (i32/>> (i32/<< (+ n (if changed 7 0)) 1) 1))}))))
+
+(fn/private samples [] (array/T i32/T) (array/literal _ -11 42))
+
+(fn/private updated [(n i32/T) (host bool/T) (invoked bool/T)] i32/T
+  (+ n (if host 7 (if invoked 1 0))))
+
+; Reads the original mutable array so a replacement cannot mask a missing update.
+(fn array-rows [] (array/T Case)
+  (transformations (array/literal Transform
+    (new Transform {type "(array/T i32/T)" initial "xs" inputs (samples) result updated
+      change "(do (array/set x 0 (+ (array/get x 0) (read))) x)"
+      local "(do (array/set x 0 (+ (array/get x 0) 1)) x)"
+      extract (lambda [call] (text/format "(let xs (array/literal i32/T n) (do " call " (array/get xs 0)))"))})
+    (new Transform {type "(immutable-array/T i32/T)" initial "(immutable-array/literal i32/T n)" inputs (samples) result updated
+      change "(immutable-array/literal i32/T (+ (array/get x 0) (read)))"
+      local "(immutable-array/literal i32/T (+ (array/get x 0) 1))"
+      extract (lambda [call] (text/format "(array/get " call " 0)"))})
+    (new Transform {type "(data/Batch i32/T)" inferred "(array/T (immutable-array/T i32/T))" initial "xs" inputs (samples) result updated
+      change "(do (array/set x 0 (immutable-array/literal i32/T (+ (array/get (array/get x 0) 0) (read)))) x)"
+      local "(do (array/set x 0 (immutable-array/literal i32/T (+ (array/get (array/get x 0) 0) 1))) x)"
+      extract (lambda [call] (text/format
+        "(let xs (array/literal (immutable-array/T i32/T) (immutable-array/literal i32/T n)) (do "
+        call " (array/get (array/get xs 0) 0)))"))}))))
+
+; Compares direct, forwarded and inline helpers on a generic record and an enum carrying that record.
+(fn aggregate-rows [] (array/T Case)
+  (let/* [
+    (point "(data/Point i32/T)")
+    (event "(data/Event i32/T)")
+    (make (lambda [(x text/T)] (text/format "(new " point " " x ")")))
+    (wrap (lambda [(x text/T)] (text/format "(variant " event " Move " (make x) ")")))
+    (unpack (lambda [(x text/T)] (text/format "(match " x " ((Move p) (get p x)))")))]
+    (transformations (array/literal Transform
+      (new Transform {type point initial (make "n") inputs (samples) result updated inline true
+        change (make "(+ (get x x) (read))") local (make "(+ (get x x) 1)")
+        extract (lambda [call] (text/format "(get " call " x)"))})
+      (new Transform {type event initial (wrap "n") inputs (samples) result updated inline true
+        change (wrap (text/format "(+ " (unpack "x") " (read))"))
+        local (wrap (text/format "(+ " (unpack "x") " 1)")) extract unpack})))))

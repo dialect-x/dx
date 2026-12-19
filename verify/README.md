@@ -302,6 +302,8 @@ Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 
 Pass an imported generic record or an enum containing that record through a helper with a written callback row.
 Compare direct calls, calls through a receiver and inline helpers that use or ignore the callback.
 The receiver must cover the declared row of an inline helper even when it returns the original input.
+Four of these programs report a read even though neither input invokes the callback.
+Two grant the read and two reject it.
 Check host reads in argument setup separately from calls made by the transform.
 
 Run `node verify/effect.mjs --model arrayRows --mutate` for 96 programs and 192 executions.
@@ -357,6 +359,8 @@ An eager mapper can invoke a local callback without reading the host, while a ma
 The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
 The [dX callback helper models](callback-helper.dx) generate `directHelperRows`, `optionalHelperRows` and `resultHelperRows`.
 Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
+The same module generates `packedRows`, `numericRows`, `arrayRows` and `aggregateRows` with a common model of generic transforms.
+These 416 programs compare 384 inferred types and 672 executions and request an effect report even when its expected path is empty.
 The [dX pattern models](pattern.dx) generate `nestedCases`, `partialPatterns` and `orderedAlternatives`.
 These 670 programs distinguish 280 forbidden reads from 188 local calls and 202 discarded callbacks.
 The same module generates `armPrefixes`, `splitArms`, `coveredCases` and `remainingCases` for 1,088 programs where a helper selects the callback.
