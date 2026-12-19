@@ -378,10 +378,13 @@ The [dX inspector](tools/wasm-features.dx) lists the declarations from stdin wit
 Small interactive checks can [reuse compiled code](bench/README.md#compiler-heap-sizing) from ordinary queries on Linux hosts with ample memory.
 The [editing benchmark](bench/check-session.mjs) includes the Wasm recovery helper when building a temporary project.
 
+The [JSON Lines examples](.claude/skills/dx/references/standard-library.md#typed-json-decoding) report syntax errors in Unicode scalar columns.
+[Chunk tests](tests/json-lines.test.dx) check split text, UTF-8, CRLF and early termination after errors.
+
 ## Next small milestone
 
-Report one-based source columns for JSON Lines syntax errors while preserving their parser offsets and causes.
-Check malformed records across text and byte boundaries and keep successful reads free of extra indexing.
+Track callbacks delivered to different local exception tags in one protected expression.
+Keep potentially aliased imported tags conservative and verify the paths against executed handlers.
 
 ## Bootstrap details
 
@@ -2376,6 +2379,9 @@ It distinguishes syntax positions from paths through parsed values and reports t
 
 `json/read-with` applies a supplied decoder to a complete document.
 `json/try-lines` applies it to each line of a fallible text stream and stops at the first input, syntax or decoding error.
+`Syntax` carries a one-based line and Unicode scalar column alongside the original zero-based UTF-16 offset within that line.
+`Input` and `Decode` retain the line number and the original cause.
+Use `json/line-position` for the same coordinates when reading a single line.
 The [JSON Lines to CSV filter](app/json-csv.dx) uses `json/decode-fields` to select required keys in order.
 It writes null as an empty cell and reports missing or non-scalar fields by line and path.
 

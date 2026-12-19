@@ -110,7 +110,7 @@ check_json_field() {
   printf '%s\r\n%s\n%s\n%s' '{"k":null}' '{}' '{"k":1,"\u006b":2}' '{"k": [true, 9007199254740993]}' |
     "$@" k > out
   printf 'null\n1\n[true,9007199254740993]\n' | cmp - out
-  printf '{"k":false}\n{"🙂":}\n{"k":true}' | "$@" k > out 2> err || status=$?
+  printf '{"k":false}\n{"🙂🍋":}\n{"k":true}' | "$@" k > out 2> err || status=$?
   [[ $status == 1 ]]
   printf 'false\n' | cmp - out
   printf 'line 2, column 7: invalid JSON\n' | cmp - err
@@ -148,7 +148,7 @@ check_json_csv() {
   status=0
   printf '%s\n' '{"🙂":}' | "$@" x > out 2> err || status=$?
   [[ $status == 1 ]]
-  printf 'line 1, column 7: invalid JSON\n' | cmp - err
+  printf 'line 1, column 6: invalid JSON\n' | cmp - err
   status=0
   printf '{"x":false}\n\377' | "$@" x > out 2> err || status=$?
   [[ $status == 1 ]]
@@ -192,7 +192,7 @@ check_json_total() {
   status=0
   printf '%s\n' '{"🙂":}' | "$@" > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]
-  printf 'line 1, column 7: invalid JSON\n' | cmp - err
+  printf 'line 1, column 6: invalid JSON\n' | cmp - err
   status=0
   printf '%s\n' '{"payments":[{"paid":false}]}' | "$@" > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]

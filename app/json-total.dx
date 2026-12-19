@@ -16,7 +16,7 @@
 (fn/private process-line [(previous i64/T) (line text/T)] (result/T i64/T text/T)
   (let number (i64/+ previous (i64/literal "1"))
     (match ((json/read-as Batch) line)
-      ((Err (Syntax at)) (raise (text/format "line " number ", column " (+ at 1) ": invalid JSON")))
+      ((Err (Syntax at)) (raise (text/format (json/line-position number line at) ": invalid JSON")))
       ((Err (Decode error)) (raise (text/format "line " number ", " error)))
       ((Ok batch) (do (cli/println (total batch)) (variant _ Ok number))))))
 

@@ -2624,6 +2624,7 @@ Formatting checks delimiter balance and quote termination but leaves escape vali
 
 ## Source positions
 
+For one column lookup, `(line-index/column-at source offset)` scans back to the start of the line and returns its one-based Unicode scalar column.
 For repeated queries on one text, build an index with `line-index/create` from [`std/line-index`](../../../../std/line-index.dx).
 Use `line-index/position` to convert a UTF-16 offset to a one-based line and Unicode scalar column.
 Use `line-index/maybe-offset` for the reverse operation.
@@ -4002,8 +4003,12 @@ For a custom decoder use `(json/read-with source decoder)` on one document or `(
 The iterator accepts LF, CR and CRLF across chunks and reads a final unterminated line.
 A blank line is a syntax error.
 Iteration stops after yielding the first error.
-Match `(Input line cause)` for an upstream failure or `(Record line cause)` for a `json/ReadError`.
-Line numbers start at one.
+Match `(Input line cause)` for an upstream failure or `(Decode line cause)` for a decoder error.
+Both keep the original cause and count lines from one.
+A syntax error yields `(Syntax position)` with a `json/LinePosition`.
+Its `line` and Unicode scalar `column` start at one and its `offset` counts UTF-16 units from zero in the original line.
+For example, the closing brace in `{"🙂🍋":}` is at column 7 and offset 8.
+To display an offset from `json/read` or `json/read-with` on a single line, use `(json/line-position number source offset)`.
 
 `(json/decode-fields keys decoder)` requires an object and applies the decoder to each requested field in order.
 It preserves repeated selections, uses the first occurrence of each key and passes explicit nulls to the decoder.
@@ -4022,7 +4027,7 @@ See the [streaming CSV example](../../../../app/json-csv.dx).
       (variant _ Ok "{\"id\":42}\n{}\n{\"id\":43}"))))
     (decode (json/decode-fields (array/literal _ "id") json/decode-i32))]
     (match (array/of-iter (json/try-lines chunks decode))
-      ((:array (Ok (:array 42)) (Err (Record line (Decode (MissingField "id")))))
+      ((:array (Ok (:array 42)) (Err (Decode line (MissingField "id"))))
         (i64/= line (i64/literal "2")))
       (_ false))))
 ```
@@ -4266,7 +4271,7 @@ Integer diagnostics quote the original token so an invalid spelling remains visi
 ```
 
 The [JSON Lines totals command](../../../../app/json-total.dx) adds the one-based line number.
-Syntax errors carry a one-based UTF-16 column instead of a path.
+Syntax errors show a one-based Unicode scalar column and decoding errors show a path.
 The command stops on the first failure and preserves output from earlier lines.
 
 ## Typed validation

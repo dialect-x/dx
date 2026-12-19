@@ -65,6 +65,7 @@ const first = {id: nil, at: '1970-01-01T00:00:00Z', data: false}
 const lines = [event, latest, first, tie, event].map(x => JSON.stringify(x)).join('\r\n')
 check('latest-event', [], JSON.stringify(first) + '\n' + JSON.stringify(latest) + '\n', '', lines)
 check('latest-event', [], '', '', '')
+check('latest-event', [], '', 'line 6, column 7: invalid JSON\n', lines + '\n{"🙂🍋":}')
 check('latest-event', [], '', 'line 6, $["id"]: validation failed: "expected a hyphen at offset 8"\n',
   lines + '\n' + JSON.stringify({...event, id: id.replace('-', '_')}))
 check('latest-event', [], '', 'line 2, $["at"]: expected string, got number\n',

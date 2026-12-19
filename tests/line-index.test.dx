@@ -16,6 +16,7 @@
         (inside (or (and (>= previous 55296) (<= previous 56319) (>= next 56320) (<= next 57343))
           (and (= next 10) (= previous 13))))]
         (and
+          (= column (line-index/column-at s at))
           (text/= (text/format "test:" line ":" column) (reader/location "test" s at))
           (match (line-index/maybe-offset index line column)
             ((Some actual) (= actual (if inside (+ at 1) at)))

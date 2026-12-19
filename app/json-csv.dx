@@ -26,8 +26,8 @@
             ((Err error)
               (do
                 (cli/eprintln (match error
-                  ((Record n (Syntax at)) (text/format "line " n ", column " (+ at 1) ": invalid JSON"))
-                  ((Record n (Decode cause)) (text/format "line " n ", " cause))
+                  ((Syntax at) (text/format at ": invalid JSON"))
+                  ((Decode n cause) (text/format "line " n ", " cause))
                   ((Input n (InvalidUtf8 at)) (text/format "line " n ": invalid UTF-8 at byte " at))
                   ((Input n (Io code)) (text/format "line " n ": stdin error " code))))
                 (cli/exit 1)))))))))

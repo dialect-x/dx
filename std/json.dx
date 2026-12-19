@@ -4,6 +4,7 @@
 (import std/f32)
 (import std/f64)
 (import std/iter)
+(import std/line-index)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -750,9 +751,24 @@
 (fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
   (read-with source decode))
 
-; Identifies a failing JSON line by its one-based number.
-; Keeps upstream errors separate from syntax and decoding failures.
-(enum (LineError E) (Input i64/T E) (Record i64/T ReadError))
+; Gives a one-based line and Unicode scalar column for a JSON Lines syntax error.
+; Preserves the original zero-based UTF-16 offset within that line.
+(struct LinePosition [(line i64/T) (column i32/T) (offset i32/T)])
+
+; Locates a syntax error returned by `read` or `read-with` on a single JSON line.
+; @param number One-based line number.
+; @param offset Zero-based UTF-16 offset in the original line, including the end of the line.
+(fn line-position [(number i64/T) (source text/T) (offset i32/T)] LinePosition
+  (new LinePosition number (line-index/column-at source offset) offset))
+
+(fn/private display-line-position [(at LinePosition)] text/T
+  (text/format "line " (get at line) ", column " (get at column)))
+
+(impl text/Display LinePosition (display display-line-position))
+
+; Identifies the first failed JSON line and preserves upstream and decoder errors.
+; `Input` and `Decode` carry a one-based line number and `Syntax` carries the full position.
+(enum (LineError E) (Input i64/T E) (Syntax LinePosition) (Decode i64/T DecodeError))
 
 ; Decodes one JSON document per line from a fallible stream of text chunks.
 ; Stops after the first failure and accepts a final line without a terminator.
@@ -766,7 +782,8 @@
           ((Some (Err error)) (raise (variant _ Input number error)))
           ((Some (Ok line))
             (match (read-with line decode)
-              ((Err error) (raise (variant _ Record number error)))
+              ((Err (Syntax offset)) (raise (variant _ Syntax (line-position number line offset))))
+              ((Err (Decode cause)) (raise (variant _ Decode number cause)))
               ((Ok item) (variant _ Ok (variant _ Some (pair/make item (i64/+ number (i64/literal "1")))))))))))))
 
 (fn/private display-read-error [(error ReadError)] text/T

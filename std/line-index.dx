@@ -16,6 +16,19 @@
     (i32/less-unsigned (- (text/code-unit-at s at) 56320) 1024)
     (i32/less-unsigned (- (text/code-unit-at s (- at 1)) 55296) 1024)))
 
+(fn/private column-before [(s text/T) (end i32/T) (column i32/T)] i32/T
+  (if (= end 0) column
+    (let at (- end 1)
+      (match (text/code-unit-at s at)
+        ((:or 10 13) column)
+        (_ (column-before s (if (paired-low s at) (- at 1) at) (+ column 1)))))))
+
+; Returns the one-based Unicode scalar column without building an index.
+; Scans back to the start of the line and counts each unpaired surrogate once.
+; @param at UTF-16 offset from zero through the length of the text.
+(fn column-at [(source text/T) (at i32/T)] i32/T
+  (column-before source at 1))
+
 (fn/private scan [(s text/T) (i i32/T) (starts (vector/T i32/T)) (low (vector/T i32/T))] unit/T
   (if (>= i (text/code-unit-length s)) ()
     (let next (+ i 1)

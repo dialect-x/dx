@@ -14,6 +14,60 @@
 
 (fn/private chunk [(s text/T)] Chunk (variant _ Ok s))
 
+(fn/private split-bytes [(data byte-array/T) (at i32/T)] (iter/T (result/T text/T (utf8/ReadError unit/T)))
+  (let part (lambda [(lo i32/T) (hi i32/T)] (result/T byte-array/T unit/T)
+    (match (byte-array/slice data lo hi)
+      ((Some bytes) (variant _ Ok bytes))
+      (_ (trap))))
+    (utf8/try-chunks (iter/of-array (array/literal _ (part 0 at) (part at (byte-array/length data)))))))
+
+(fn/private (located E) [(chunks (iter/T (result/T text/T E)))] bool/T
+  (match (array/of-iter (json/try-lines chunks json/decode-text))
+    ((:array (Ok "🙂") (Err (Syntax {line n column 7 offset 8}))) (i64/= n (i64/literal "2")))
+    (_ false)))
+
+(test "a malformed record after CRLF keeps both coordinates at every UTF-16 and UTF-8 split"
+  (let/* [
+    (s "\"🙂\"\r\n{\"🙂🍋\":}\n\"later\"")
+    (end (text/code-unit-length s))
+    (bytes (match (utf8/encode s) ((Ok data) data) (_ (trap))))]
+    (and
+      (iter/all (iter/range 0 (+ end 1)) (lambda [i]
+        (located (iter/of-array (array/literal _
+          (chunk (text/slice-code-units s 0 i)) (chunk "") (chunk (text/slice-code-units s i end)))))))
+      (iter/all (iter/range 0 (+ (byte-array/length bytes) 1)) (lambda [i]
+        (located (split-bytes bytes i)))))))
+
+(test "an unfinished string counts raw escapes and combining marks in the source column"
+  (let s "\"🙂🍋\\uD83D\\uDE42e\u0301"
+    (match (json/read s)
+      ((Err at)
+        (let pos (json/line-position (i64/literal "4294967297") s at)
+          (and (= at 19) (= (get pos offset) at) (= (get pos column) 18)
+            (text/= (text/of pos) "line 4294967297, column 18"))))
+      (_ false))))
+
+(test "invalid UTF-8 keeps its absolute byte offset across every input split"
+  (let bytes (byte-array/literal 49 13 10 34 240 159 120)
+    (iter/all (iter/range 0 (+ (byte-array/length bytes) 1)) (lambda [i]
+      (match (array/of-iter (json/try-lines (split-bytes bytes i) json/decode-i32))
+        ((:array (Ok 1) (Err (Input n (InvalidUtf8 at))))
+          (and (i64/= n (i64/literal "2")) (i64/= at (i64/literal "4"))))
+        (_ false))))))
+
+(test "the decoder's original error stops the stream before the next chunk"
+  (let/* [
+    (cause (variant json/DecodeError Validation "rejected"))
+    (decode (lambda [(_ json/T)] (result/T unit/T json/DecodeError) (raise cause)))
+    (chunks (iter/of-array (array/literal _ (chunk "\"🙂\"\r") (chunk "\n42"))))
+    (rows (json/try-lines chunks decode))]
+    (and
+      (match (iter/next rows)
+        ((Some (Err (Decode n error))) (and (i64/= n (i64/literal "1")) (ref/same cause error)))
+        (_ false))
+      (match (iter/next rows) ((None) true) (_ false))
+      (match (iter/next chunks) ((Some (Ok "\n42")) true) (_ false)))))
+
 (test "a split CRLF separates records and the last line needs no newline"
   (let/* [
     (source (iter/of-array (array/literal _ (chunk "4") (chunk "2\r") (chunk "") (chunk "\n-3"))))
@@ -30,7 +84,7 @@
     (and
       (match (iter/next rows) ((Some (Ok 1)) true) (_ false))
       (match (iter/next rows)
-        ((Some (Err (Record line (Syntax 0)))) (i64/= line (i64/literal "2")))
+        ((Some (Err (Syntax {line n column 1 offset 0}))) (i64/= n (i64/literal "2")))
         (_ false))
       (match (iter/next rows) ((None) true) (_ false))
       (match (iter/next source) ((Some (Ok "2")) true) (_ false)))))
@@ -71,11 +125,7 @@
     (bytes (match (utf8/encode line) ((Ok data) data) (_ (trap))))
     (end (byte-array/length bytes))
     (split (gen/sample (gen/below (+ end 1)) seed))
-    (part (lambda [(lo i32/T) (hi i32/T)] (result/T byte-array/T unit/T)
-      (match (byte-array/slice bytes lo hi)
-        ((Some data) (variant _ Ok data))
-        (_ (trap)))))
-    (source (utf8/try-chunks (iter/of-array (array/literal _ (part 0 split) (part split end)))))
+    (source (split-bytes bytes split))
     (rows (json/try-lines source (json/decode-fields (array/literal _ "b" "a") json/decode-text)))]
     (match (iter/next rows)
       ((Some (Ok fields))
