@@ -3,7 +3,8 @@ import {parentPort, Worker, workerData} from 'node:worker_threads'
 import {runPool} from '../tests/bootstrap-worker.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 
-function build(baseline, {file, text}) {
+/** Builds one import-free compiler revision from a source snapshot. */
+export function buildMutant(baseline, {file, text}) {
   const {bytes, error} = baseline.withChanges(file, [{text}]).compile('compiler/adapter.dx')
   if (error) throw new Error(error)
   return new WebAssembly.Module(bytes)
@@ -12,13 +13,13 @@ function build(baseline, {file, text}) {
 if (import.meta.main && parentPort) {
   const {seed, standard, sources} = workerData
   const baseline = createCompiler(seed, standard).snapshot(sources)
-  parentPort.on('message', edit => parentPort.postMessage(build(baseline, edit)))
+  parentPort.on('message', edit => parentPort.postMessage(buildMutant(baseline, edit)))
 }
 
 /** Builds independent compiler revisions and checks each one before reusing its worker. */
 export async function runMutants(baseline, input, edits, jobs, check) {
   if (jobs === 1 || edits.length === 1) {
-    for (const edit of edits) await check(build(baseline, edit), edit.members)
+    for (const edit of edits) await check(buildMutant(baseline, edit), edit.members)
     return
   }
   const idle = []

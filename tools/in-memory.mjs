@@ -67,11 +67,11 @@ function instantiate(module, standardLibrary, prepared) {
   const library = host.files()
   for (const [path, source] of texts) host.put(library, path, source)
   const empty = host.files()
-  function select(path, name, loader, standard) {
+  function packNames(name) {
     const requested = Array.isArray(name) ? name : [name]
     const names = host.names(requested.length)
     requested.forEach((value, i) => host.name(names, i, pack(value)))
-    return host.compile(path, loader, names, standard)
+    return names
   }
 
   function output(result) {
@@ -119,6 +119,9 @@ function instantiate(module, standardLibrary, prepared) {
       return host.rename(input, enabled, target, second, name)
     }
     if (field === 'check') return host.check(input)
+    if (field === 'effects') return typeof position[0] === 'string'
+      ? host['effect-selector'](input, pack(position[0]))
+      : host.effects(input, packNames(position[0]))
     if (field === 'references') {
       if (typeof position[0] === 'string') return host['references-selector'](input, pack(position[0]))
       if (position.length === 1) return host['references-offset'](input, position[0])
@@ -196,6 +199,17 @@ function instantiate(module, standardLibrary, prepared) {
       check(path, standard = standardLibrary !== undefined) {
         return query('check', path, standard)
       },
+      /** Reports host dependencies for a function or a nonempty array of function names. */
+      effects(path, names, standard = standardLibrary !== undefined) {
+        const list = Array.isArray(names) ? Array.from(names) : [names]
+        if (!list.length || list.some(name => typeof name !== 'string')) throw new TypeError('Expected one or more function names')
+        return query('effects', path, standard, list)
+      },
+      /** Reports the selected functions in source order, including an empty selection. */
+      selectEffects(path, selector, standard = standardLibrary !== undefined) {
+        if (typeof selector !== 'string') throw new TypeError('Expected a selector string')
+        return query('effects', path, standard, selector)
+      },
       typeAt(path, line, column, standard = standardLibrary !== undefined) {
         return query('type', path, standard, coordinate(line), coordinate(column))
       },
@@ -252,7 +266,7 @@ function instantiate(module, standardLibrary, prepared) {
       compile(path, names, standard = standardLibrary !== undefined) {
         return output(names === undefined
           ? host['compile-module'](pack(path), loader(standard), Number(standard))
-          : select(pack(path), names, loader(standard), Number(standard)))
+          : host.compile(pack(path), loader(standard), packNames(names), Number(standard)))
       },
       buildCommand(path, standard = standardLibrary !== undefined) {
         return output(host['build-command'](pack(path), loader(standard), Number(standard)))
@@ -270,6 +284,14 @@ function instantiate(module, standardLibrary, prepared) {
     },
     check(sources, path, standard) {
       return snapshot(sources).check(path, standard)
+    },
+    /** Reports host dependencies for named functions in a fresh snapshot. */
+    effects(sources, path, names, standard) {
+      return snapshot(sources).effects(path, names, standard)
+    },
+    /** Reports host dependencies for functions selected in a fresh snapshot. */
+    selectEffects(sources, path, selector, standard) {
+      return snapshot(sources).selectEffects(path, selector, standard)
     },
     typeAt(sources, path, line, column, standard) {
       return snapshot(sources).typeAt(path, line, column, standard)

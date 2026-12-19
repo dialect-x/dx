@@ -40,6 +40,20 @@ assert.deepEqual(original.typeAt(entry, 0, 5), {ok: false, diagnostic: 'expected
 assert.deepEqual(original.typeAt('helper.dx', 1, 5), {ok: true, type: '(-> i32/T)'})
 assert.deepEqual(original.definitionAt('helper.dx', 1, 5), {ok: true, definition: 'helper.dx:1:5'})
 assert.deepEqual(original.definitionAt(entry, 1, 21), {ok: true, definition: 'app.dx:1:21'})
+const report = original.effects(entry, 'answer')
+assert.deepEqual(report, {ok: true, effects: '(effects)'})
+assert.ok(Object.isFrozen(report))
+assert.equal(original.effects(entry, ['answer']), report)
+assert.deepEqual(compiler.effects(files, entry, 'answer'), report)
+const declaration = '(form fn answer)'
+assert.deepEqual(compiler.selectEffects(files, entry, declaration), {
+  ok: true, effects: '(reports\n  (report "answer" (effects)))',
+})
+assert.deepEqual(original.selectEffects(entry, '(form fn absent)'), {ok: true, effects: '(reports)'})
+assert.deepEqual(original.effects(entry, declaration), {ok: false, diagnostic: 'unknown function ' + declaration})
+assert.throws(() => original.selectEffects(entry, [declaration]), TypeError)
+for (const names of [[], new Array(1), ['answer', null], 1]) assert.throws(() => original.effects(entry, names), TypeError)
+
 const line = '(fn run [] i32/T (do "🙂" (helper/value)))'
 const column = [...line.slice(0, line.indexOf('helper/value'))].length + 1
 const edited = {...files, [entry]: '(import helper)\r\n' + line}

@@ -38,6 +38,15 @@
 (fn check [(input (result/T pipeline/Prepared text/T))] (result/T text/T text/T)
   (result/map (pipeline/verify (try/result input)) (lambda [_] "")))
 
+; Reports host access for entry functions and qualified imports in request order.
+(fn effects [(input (result/T pipeline/Prepared text/T)) (names (array/T text/T))] (result/T text/T text/T)
+  (let prepared (try/result input)
+    (pipeline/effects prepared (get (get prepared graph) entry) names)))
+
+; Reports host access for matching top-level functions in source order.
+(fn effect-selector [(input (result/T pipeline/Prepared text/T)) (expression text/T)] (result/T text/T text/T)
+  (pipeline/effect-selector (try/result input) expression))
+
 ; Queries an entry token and returns empty text when there is no answer.
 (fn query [(input (result/T pipeline/Prepared text/T))
   (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T text/T)

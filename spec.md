@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Report host access directly from an in-memory compiler snapshot.
-Compare the reports with the resident checker and measure the cost of verifying deliberate changes to effect analysis.
+Recover private tag-only enums with a compact case count and nominal identity markers.
+Require an immutable tag and reject imports or exports that could expose private identities.
 
 ## Bootstrap details
+
+An [in-memory compiler](README.md#compile-dx-in-memory) snapshot reports host access by function name or structural selector.
+The [effect verifier](verify/effect.mjs) uses independent adapters for the reporting, specialization and collision checks while comparing row substitution in standalone commands.
 
 The [iterator models](verify/iterator-pull.dx) predict the host calls of 480 programs with two independently consumed iterators.
 Their [tests](verify/iterator-pull.test.dx) cover setup, interleaving, exhaustion and the order of arguments passed to saved callbacks.

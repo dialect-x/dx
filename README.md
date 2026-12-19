@@ -1085,6 +1085,7 @@ For the source above, column 5 is the start of `double`.
 | Call | Reply |
 | --- | --- |
 | `project.check('math.dx')` | `{ok: true}` |
+| `project.effects('math.dx', 'double')` | `{ok: true, effects: '(effects)'}` |
 | `project.typeAt('math.dx', 1, 5)` | `{ok: true, type: '(-> i32/T i32/T)'}` |
 | `project.definitionAt('math.dx', 1, 5)` | `{ok: true, definition: 'math.dx:1:5'}` |
 | `project.typeAtOffset('math.dx', 4)` | `{ok: true, type: '(-> i32/T i32/T)'}` |
@@ -1095,6 +1096,11 @@ For the source above, column 5 is the start of `double`.
 | `project.selectDefinitions('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, definition: 'math.dx:1:5'}]}` |
 | `project.detailsAtOffsets('math.dx', [4])` | `{ok: true, matches: [{type: '(-> i32/T i32/T)', definition: 'math.dx:1:5'}]}` |
 | `project.selectDetails('math.dx', '(atom double)')` | `{ok: true, matches: [{start: 4, end: 10, type: '(-> i32/T i32/T)', definition: 'math.dx:1:5'}]}` |
+
+Use `project.effects(path, names)` to inspect host dependencies for one name or a nonempty array of names.
+Multiple names produce a `(reports ...)` form in request order.
+Use `project.selectEffects('math.dx', '(form fn)')` to get a `(reports ...)` form in source order, even for a single match or an empty selection.
+Both methods return the same S-expressions as [`./dx effects`](.claude/skills/dx/references/commands.md#querying-host-access) without running the program.
 
 Use `detailsAtOffsets` or `selectDetails` when an editor needs both the inferred type and the declaration.
 Both methods return immutable rows with workspace-relative locations.

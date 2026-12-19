@@ -111,9 +111,11 @@ The verifier reads newly emitted modules directly from compiler replies.
 Progress lines from different models can interleave.
 
 Mutation checks start after the selected models pass.
-The report mutation and the row substitution comparison each use a separate standalone command.
+The row substitution comparison uses a second standalone command.
 The comparison runs the selected row models through fresh sessions and compares the original reply lines and Wasm modules byte for byte.
 
+The reporting mutation, stale type argument check and collision checks each use a fresh import-free adapter.
+The verifier queries effects directly on the snapshot containing the unbounded program before checking its bounded counterpart.
 For bound mutations, the verifier groups identical edits of the same file and builds one import-free compiler adapter per revision.
 The [revision workers](effect-mutant.mjs) use the same job limit and recheck available memory before starting when no limit was supplied.
 A single job or a single revision needs no worker threads.

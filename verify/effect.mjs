@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {basename, isAbsolute, join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {bootstrapJobs} from '../tests/bootstrap-worker.mjs'
-import {runMutants} from './effect-mutant.mjs'
+import {buildMutant, runMutants} from './effect-mutant.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {localCompiler} from '../tools/local-compiler.mjs'
@@ -1706,23 +1706,17 @@ const batch = ['--', '--batch', ...Array.from(inputs.values(), file => basename(
 
 async function withSession(command, file, worker, run) {
   const layout = sourceLayout(file)
-  const session = worker?.session ?? compilerSession(compilerArgs(command, layout, 'session', worker ? batch : []))
-  if (worker?.session) assert.deepEqual(await session.request('entry ' + layout.file), {ok: true}, file)
-  else if (worker) worker.session = session
-  async function request(line, evidence) {
-    const reply = await session.request(line, evidence && (raw => evidence.replies.push(raw)))
-    if (worker?.firstReply) {
+  if (worker.session) assert.deepEqual(await worker.session.request('entry ' + layout.file), {ok: true}, file)
+  else worker.session = compilerSession(compilerArgs(command, layout, 'session', batch))
+  return run(async (line, evidence) => {
+    const reply = await worker.session.request(line, evidence && (raw => evidence.replies.push(raw)))
+    if (worker.firstReply) {
       worker.firstReply()
       worker.firstReply = null
     }
     if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
     return reply
-  }
-  try {
-    return await run(request)
-  } finally {
-    if (!worker) await session.finish()
-  }
+  })
 }
 
 // A producer can call the same import while constructing and invoking its result.
@@ -1785,7 +1779,8 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
   const file = inputs.get(source)
   const runtime = execute && {modules: 0, executions: 0, evidence}
   let accepted = 0, denied = 0
-  const layout = mutation === 'bound' && sourceLayout(file)
+  // Baseline and row comparisons use the command, while individual mutations get fresh in-memory sessions.
+  const layout = typeof command === 'function' && sourceLayout(file)
   const checker = layout && command()
   if (checker) return run()
   return withSession(command, file, worker, run)
@@ -1800,14 +1795,22 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
       let current
       function select(program) {
         assert.equal(typeof program, 'string')
-        current = JSON.stringify(program)
+        current = checker ? checker.snapshot({...fixtures, [layout.file]: program}) : JSON.stringify(program)
+      }
+      function typeAt(position, evidence) {
+        if (!checker) return request('type ' + position, evidence)
+        const [line, column] = position.split(' ').map(Number)
+        return current.typeAt(layout.file, line, column)
+      }
+      function effectsFor(name) {
+        return checker ? current.effects(layout.file, name) : request('effects ' + name)
       }
       function request(line, evidence) {
         return send(line === 'module' ? 'module-source ' + current : 'check-source ' + current + ' ' + line, evidence)
       }
       if ((path !== undefined || report !== null) && mutation !== 'bound') {
         select(unbounded ?? text.replace(' :effects []', ''))
-        const answer = await request('effects root')
+        const answer = await effectsFor('root')
         const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
         const effects = path
           ? `(effects\n  (${finding} (path ${path.map(name => JSON.stringify(name)).join(' ')})))`
@@ -1819,18 +1822,18 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         }
         assert.deepEqual(answer, {ok: true, effects: report ?? effects}, text)
         if (helperType) {
-          assert.deepEqual(await request('type 3 5'), {ok: true, type: helperType}, text)
+          assert.deepEqual(await typeAt('3 5'), {ok: true, type: helperType}, text)
         }
         if (reports) {
           for (const [name, report] of Object.entries(reports)) {
-            assert.deepEqual(await request('effects ' + name), {ok: true, effects: report}, text)
+            assert.deepEqual(await effectsFor(name), {ok: true, effects: report}, text)
           }
         }
       }
       if (queries && !mutation) {
         select(replay)
         for (const [position, answer] of queries) {
-          assert.deepEqual(await request('type ' + position, evidence), {ok: true, type: answer}, text)
+          assert.deepEqual(await typeAt(position, evidence), {ok: true, type: answer}, text)
         }
       }
       if (runtime) {
@@ -1842,7 +1845,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
       const {ok, diagnostic: message} = checker ? checker.check(files, layout.file) : await request('check', evidence)
       const diagnostic = checker && message ? sourceDiagnostic(message, layout) : message
       if (ok) {
-        if (checker && expected) {
+        if (mutation === 'bound' && expected) {
           // Emit the witness in an independent instance of the same mutated compiler.
           const {bytes, error} = command().compile(files, layout.file)
           assert.equal(error, undefined, text + '\n' + error)
@@ -1953,7 +1956,14 @@ function snapshotBuilder(path) {
   const sources = moduleSnapshot('compiler')
   for (const [file, content] of originals) assert.equal(sources[file], content)
   const baseline = host.snapshot(sources)
+  function isolated(module) {
+    assert.deepEqual(WebAssembly.Module.imports(module), [])
+    return () => host.withAdapter(module)
+  }
   return {
+    checker(text) {
+      return isolated(buildMutant(baseline, {file: effectFile, text}))
+    },
     command(source, output) {
       const input = source === original ? baseline : baseline.withChanges(effectFile, [{text: source}])
       const result = input.buildCommand('compiler/lookup.dx')
@@ -1964,8 +1974,7 @@ function snapshotBuilder(path) {
       // Recheck available memory after collecting the full baseline and comparison evidence.
       const limit = jobs === undefined ? bootstrapJobs(undefined, concurrency) : concurrency
       return runMutants(baseline, {seed, standard, sources}, edits, limit, async (module, members) => {
-        assert.deepEqual(WebAssembly.Module.imports(module), [])
-        const create = () => host.withAdapter(module)
+        const create = isolated(module)
         for (const [source, count] of members) await verify(create, source, count, {mutation: 'bound'})
       })
     },
@@ -2026,22 +2035,17 @@ try {
       // A report can lose an import even if the checker still enforces the bound.
       const missing = original.replace(reporting, '()')
       assert.notEqual(missing, original)
-      const silent = join(work, 'silent.wasm')
-      compile.command(missing, silent)
-      await verify(silent, callbacks, 784, {mutation: 'report'})
+      await verify(compile.checker(missing), callbacks, 784, {mutation: 'report'})
     }
     if (inputs.has(genericResults)) {
       // Sharing one view across type arguments can now reject safe code even when propagation retains the error.
-      const stale = join(work, 'stale.wasm')
-      compile.command(original.replace(specialization, 'true'), stale)
-      const file = inputs.get(genericResults)
+      const stale = compile.checker(original.replace(specialization, 'true'))()
+      const file = sourceLayout(inputs.get(genericResults)).file
       const probe = Array.from(genericResults()).find(item => item.cacheProbe)
       assert.ok(!probe.expected && probe.runs.every(run => run.calls === 0))
-      await withSession(stale, file, null, async request => {
-        const answer = await request('check-source ' + JSON.stringify(probe.text))
-        assert.equal(answer.ok, false)
-        assert.ok(answer.diagnostic.endsWith('cannot verify :effects []: root -> make -> read -> env.read'), answer.diagnostic)
-      })
+      const answer = stale.check({...fixtures, [file]: probe.text}, file)
+      assert.equal(answer.ok, false)
+      assert.ok(answer.diagnostic.endsWith('cannot verify :effects []: root -> make -> read -> env.read'), answer.diagnostic)
       console.log('Mutation rejected a safe discarded callback after changing the error type')
     }
     if (substituted.size) {
@@ -2062,9 +2066,8 @@ try {
     const collisions = original.replace(shapeKey, '0')
     const probes = chosen.filter(([source]) => collisionModels.has(source))
     if (probes.length) {
-      const path = join(work, 'collisions.wasm')
-      compile.command(collisions, path)
-      for (const [source, count] of probes) await verify(path, source, count)
+      const checker = compile.checker(collisions)
+      for (const [source, count] of probes) await verify(checker, source, count)
     }
     // Compile identical edits only once but still check and execute a witness for every model.
     const edits = []

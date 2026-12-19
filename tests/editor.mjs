@@ -35,6 +35,9 @@ async function request(line = 'check') {
   }
   const query = snapshot => {
     if (mode === 'check') return snapshot.check(entry)
+    if (mode === 'effects') return row === '--select'
+      ? snapshot.selectEffects(entry, line.slice('effects --select '.length))
+      : snapshot.effects(entry, line.split(' ').slice(1))
     if (row === '--with-definition') {
       if (col === '--select') return snapshot.selectDetails(entry, line.slice('type --with-definition --select '.length))
       assert.equal(col, '--offsets')
@@ -1031,6 +1034,15 @@ ${use}
   assert.deepEqual(await request('type 1 5'), {ok: true, type: '(-> i32/T)'})
   await compare(false)
   await checkCallbackEdits(file, dep, compare, request)
+  // The same snapshot can serve single, repeated and structurally selected roots.
+  writeFileSync(file, '(import dep) (fn run [] i32/T (dep/read)) (fn local [] i32/T 3)')
+  for (const body of ['(import/fn read "env" "read" [] i32/T)', '(fn read [] i32/T 1)', '(fn read [] i32/T missing)']) {
+    writeFileSync(dep, body)
+    for (const line of ['effects run', 'effects dep/read', 'effects local run local', 'effects missing',
+      'effects --select (form fn)', 'effects --select (form fn local)', 'effects --select (form fn absent)',
+      'effects --select (form import)', 'effects --select (atom local)', 'effects run']) await request(line)
+  }
+  rmSync(dep)
   await checkProjectionEdits()
   await checkSimdSignatures()
   await checkArraySignatures()

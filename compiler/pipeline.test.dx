@@ -180,6 +180,27 @@
         (_ false))
       (match (saved prepared) ((Some pass) (ref/same initial pass)) (_ false)))))
 
+(test "an adapter snapshot reports named and selected functions after an imported body changes"
+  (let/* [
+    (files (adapter/files))
+    (_ (adapter/put files "app.dx" "(import dep) (fn value [] i32/T (dep/read))"))
+    (_ (adapter/put files "dep.dx" "(import/fn read \"env\" \"read\" [] i32/T)"))
+    (open (lambda [(source adapter/Files)] (adapter/open "app.dx" (adapter/loader source (adapter/files)) false)))
+    (before (open files))
+    (changed (adapter/copy-files files))
+    (_ (adapter/put changed "dep.dx" "(fn read [] i32/T 42)"))
+    (after (open changed))
+    (reads (lambda []
+      (match (adapter/effects before (array/literal _ "value"))
+        ((Ok answer) (text/contains answer "\"value\" \"dep/read\""))
+        (_ false))))]
+    (and
+      (reads)
+      (match (adapter/effect-selector after "(form fn)")
+        ((Ok "(reports\n  (report \"value\" (effects)))") true)
+        (_ false))
+      (reads))))
+
 (test "adapter input validates surrogate pairs across separate page transfers"
   (let input (transfer/text-buffer 3)
     (do
