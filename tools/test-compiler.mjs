@@ -283,7 +283,9 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
           continue
         }
         const workers = standalone.lowMemory ? 1 : Math.max(1, idle)
-        yield {file: item.file, error: item.error, result, workers}
+        // Never wait for another compiler or open the next validation batch to fill a test group.
+        const more = idle === jobs && item !== batch.at(-1)
+        yield {file: item.file, error: item.error, result, workers, more}
       }
     } finally {
       await Promise.all(active)

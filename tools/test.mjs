@@ -5,7 +5,7 @@ import {isTestFile, readFile} from './check-source.mjs'
 import {catalogReader} from './documentation.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests, compileTestSource} from './test-compiler.mjs'
-import {runTests} from './test-runtime.mjs'
+import {testRunner} from './test-runtime.mjs'
 import {largeTest, testHeap} from './standalone.mjs'
 
 const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx]'
@@ -74,6 +74,7 @@ function discover(path) {
   }
 }
 
+const runner = testRunner()
 let selected = 0
 let failed = 0
 let errors = 0
@@ -89,7 +90,7 @@ async function run(file, {module, tests, moduleBytes}, workers) {
   }
   let index = 0
   const labels = matches.map(([, label]) => label)
-  await runTests({module, moduleBytes, labels, firstSeed, cases}, workers, result => {
+  return runner.run({module, moduleBytes, labels, firstSeed, cases}, workers, result => {
     const [name, , line, column, expression] = matches[index++]
     selected++
     if (result.ok) {
@@ -131,18 +132,18 @@ try {
   standalone.lowMemory = jobs > memoryJobs
   if (stdin) {
     const suite = compileTestSource(stdin, readFile(0), list, standalone, filter)
-    await run(stdin === '-' ? '<stdin>' : stdin, suite, standalone.lowMemory ? 1 : jobs)
+    const message = await run(stdin === '-' ? '<stdin>' : stdin, suite, standalone.lowMemory ? 1 : jobs)
+    if (message !== undefined) throw new Error(message)
+    await runner.flush()
   } else {
     for (const path of paths.length ? paths : ['.']) discover(path)
   }
   if (files.size) {
     const broken = new Set()
-    for await (const {file, result, error, workers} of compileTests(suites(), list, jobs, standalone, filter)) {
-      let message = error ?? result.error
-      if (message === undefined) {
-        try { await run(file, result, workers) }
-        catch (err) { message = err.message }
-      }
+    for await (const {file, result, error, workers, more} of compileTests(suites(), list, jobs, standalone, filter)) {
+      // Suite errors belong to this file, while the worker pool can fail on an earlier suite.
+      const message = error ?? result.error ?? await run(file, result, workers)
+      if (!more || message !== undefined) await runner.flush()
       if (message !== undefined) {
         broken.add(file)
         console.error(message.includes(file) ? message : file + ": " + message)
@@ -159,4 +160,6 @@ try {
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1
+} finally {
+  await runner.close()
 }

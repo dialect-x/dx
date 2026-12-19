@@ -278,6 +278,8 @@ When checking startup probes, count independent compiler groups per heap.
 Give each file a worker slot or use distinct source roots to keep adjacent files from sharing a process.
 The [launcher tests](../../../../tests/local-compiler.mjs) check cold and warm probes with separate compiler and project heaps.
 Check failing output order with `tests/commands.sh dx-test doc-test`.
+For execution workers, measure wall time, CPU time and peak memory on a warm full run and a single filtered test.
+Keep imported suites on the main thread and finish queued results before moving to the next validation batch.
 Keep the import digest map local to one synchronous validation batch.
 The [batch tests](../../../../tests/dx-test.mjs) change a shared import between batches and present conflicting digests within one batch.
 Compare each Wasmtime batch with a fresh WASI instance per expected frame, including failing diagnostics and repeated documentation paths.

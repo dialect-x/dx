@@ -1472,7 +1472,8 @@ Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive
 The runner prepares at most 32 suites at a time.
 Up to four uncached loose files in one directory can share a compiler invocation.
 A serial run compiles each file independently.
-Large selections from a suite without Wasm imports can run independent tests in parallel using spare workers.
+Spare workers can run independent tests from several ready suites without Wasm imports.
+A small selection runs on the main thread.
 Suites with imports, including WASI, execute in discovery order.
 Each property checks seeds in order and stops at its first failure.
 If a worker exhausts its smaller stack, the main thread retries from the affected seed.

@@ -469,15 +469,24 @@ ${fillers.join('\n')}
       (global/set n (+ 1 (global/get n)))
       (and (= value 0) (= (global/get n) 42)))))
 ${many.join('\n')}`)
-  const cases = ['--cases', '3', '--seed', '2147483647', 'a.test.dx']
+  // Keep the report for each table with its own file across a host error and worker reuse.
+  const neighbors = [
+    ['next.dx', '(test "same" [seed] (= seed 0))'],
+    ['host.dx', '(import/fn probe "none" "probe" [] bool/T) (test "host" (probe))'],
+    ['left.dx', fillers.slice(0, 128).join('\n') + '\n(test "same" (trap))'],
+    ['right.dx', fillers.slice(128).join('\n') + '\n(test "same" false)'],
+  ]
+  for (const [file, body] of neighbors) writeFileSync(join(cwd, file), body, {flag: 'wx'})
+  const cases = ['--cases', '3', '--seed', '2147483647', 'a.test.dx', ...neighbors.map(([file]) => file)]
   const sequential = run(1, '--jobs', '1', ...cases)
   const compact = readArtifact(record)
   assert.deepEqual(compact.metadata.tests.map(([, label]) => label), many.map((_, i) => i))
   const table = WebAssembly.Module.exports(new WebAssembly.Module(compact.bytes)).filter(e => e.kind === 'table')
   assert.deepEqual(table, [{name: 'dx.test:fresh 🙂', kind: 'table'}])
-  assert.match(sequential.stdout, /fresh cases \(3 cases\).*fresh 389.*386 passed, 4 failed, 0 file errors/s)
+  assert.match(sequential.stdout, /fresh cases \(3 cases\).*fresh 389.*filler 0.*filler 255.*642 passed, 7 failed, 1 file error/s)
   assert.match(sequential.stderr, /FAIL wrap.*case 2 of 3, replay with --seed -2147483648 --cases 1.*FAIL recursion.*case 2 of 3.*FAIL trap 🙂.*FAIL comparison.*UTF-16 offset 1/s)
   assert.match(sequential.stderr, /expected: "a🚀"\n    actual: "a🙂"/)
+  assert.match(sequential.stderr, /FAIL comparison.*next\.dx.*FAIL same.*Missing test host.*left\.dx.*FAIL same.*right\.dx.*FAIL same/s)
   utimesSync(record, 100, 100)
   const grouped = run(1, '--jobs', '3', ...cases)
   assert.equal(grouped.stdout, sequential.stdout)

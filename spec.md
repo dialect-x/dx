@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten cached test runs by sharing execution workers across independent suites.
-Keep a fresh instance per case, ordered reports, serial host calls and the existing cache checks.
+Move the closure, native and optional callback producers into dX.
+Preserve the setup event and check that inline and aliased bounds give the same Wasm on both inputs.
 
 ## Bootstrap details
+
+The [test runner](tools/test-runtime.mjs) shares workers across ready suites that have no Wasm imports.
+The [command tests](tests/dx-test.mjs) compare ordered results across a missing host import, repeated test names and a property with a wrapping seed.
 
 The [effect verifier](verify/effect.mjs) checks a producer’s setup call separately from the callback it returns.
 The [replays](verify/README.md#host-access-through-callbacks) check the distinction even when both calls use the same import.
@@ -3559,7 +3562,8 @@ The compiler builds an independent source graph per suite and returns its module
 The [command tests](tests/dx-test.mjs) compare the framed bytes with individual compilations across an intervening failure.
 The runner gives each case a fresh instance and reports results in discovery order.
 Imported suites run serially.
-For large suites without Wasm imports, spare workers can execute groups of tests independently.
+The runner shares workers across ready suites without Wasm imports.
+It splits large selections at test boundaries and drains pending results before a host call, a file error or the next validation batch.
 All seeds of a property run in order and stop at the first failure.
 If a worker runs out of stack space, the main thread retries the affected case.
 A host that forbids worker threads runs tests serially.

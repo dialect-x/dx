@@ -108,56 +108,97 @@ async function execute(request, wasi, report) {
 }
 
 if (import.meta.main) {
-  const {workerData, parentPort} = await import('node:worker_threads')
-  await execute(workerData, false, result => parentPort.postMessage(result))
+  const {parentPort} = await import('node:worker_threads')
+  parentPort.on('message', async request => {
+    await execute(request, false, result => parentPort.postMessage(result))
+  })
 }
 
-/** Executes import-free test groups concurrently and reports in declaration order. */
-export async function runTests(request, workers, report) {
-  const {module, labels} = request
-  if (typeof labels[0] === 'number') {
-    // The table's label belongs to the first declaration, even when a filter skips it.
-    const table = WebAssembly.Module.exports(module).find(e => e.kind === 'table' && e.name.startsWith('dx.test:'))
-    if (!table) throw new Error('Missing test table. Rebuild the standalone compiler from this checkout.')
-    request = {...request, table: table.name}
-  }
-  const imports = WebAssembly.Module.imports(module)
-  if (imports.length) {
-    const missing = await missingTestImport(imports)
-    if (missing) throw new Error(missing)
-    return execute(request, true, report)
-  }
-  // Small modules need more tests to recover the cost of starting another isolate.
-  const minimum = request.moduleBytes < 128 * 1024 ? 256 : 128
-  if (workers < 2 || labels.length < minimum || process.permission?.has('worker') === false) {
-    return execute(request, false, report)
+/** Runs independent test suites on the available workers and reports in discovery order. */
+export function testRunner() {
+  const pool = []
+  let queue = []
+  let limit = 1
+
+  async function run(request, workers, report) {
+    const {module, labels} = request
+    if (typeof labels[0] === 'number') {
+      // The table's label belongs to the first declaration, even when a filter skips it.
+      const table = WebAssembly.Module.exports(module).find(e => e.kind === 'table' && e.name.startsWith('dx.test:'))
+      if (!table) return 'Missing test table. Rebuild the standalone compiler from this checkout.'
+      request = {...request, table: table.name}
+    }
+    const imports = WebAssembly.Module.imports(module)
+    if (imports.length) {
+      await flush()
+      const missing = await missingTestImport(imports).catch(error => error.message)
+      if (missing) return missing
+      return execute(request, true, report)
+    }
+    if (workers < 2 || process.permission?.has('worker') === false) {
+      await flush()
+      return execute(request, false, report)
+    }
+    limit = workers
+    queue.push({request, report})
   }
 
-  const {Worker} = await import('node:worker_threads')
-  const {on} = await import('node:events')
-  // Bound the number of live instances and keep enough work in each group.
-  const count = Math.min(workers, Math.max(2, Math.ceil(labels.length / 192)))
-  const size = Math.ceil(labels.length / count)
-  const groups = []
-  try {
-    for (let at = size; at < labels.length; at += size) {
-      const workerData = {...request, labels: labels.slice(at, at + size)}
-      // Node's default worker stack is larger than the main stack.
-      // Bound it here and let the main thread decide any stack failures.
-      const worker = new Worker(new URL(import.meta.url), {workerData, execArgv: [], resourceLimits: {stackSizeMb: 1}})
-      const events = on(worker, 'message', {close: ['exit']})
-      groups.push({worker, events, count: workerData.labels.length})
+  async function flush() {
+    if (!queue.length) return
+    const batch = queue
+    queue = []
+    const labels = batch.reduce((n, item) => n + item.request.labels.length, 0)
+    const bytes = batch.reduce((n, item) => n + item.request.moduleBytes, 0)
+    // Small selections need to recover the cost of starting another isolate.
+    if (labels < (bytes < 128 * 1024 ? 256 : 128)) {
+      for (const {request, report} of batch) await execute(request, false, report)
+      return
     }
-    // Run the first group here and drain each worker in turn, even if a later one finished first.
-    await execute({...request, labels: labels.slice(0, size)}, false, report)
-    for (const group of groups) {
-      for await (const [result] of group.events) {
-        report(result.retry !== undefined ? await checkTest(request, result.retry, false, result.start) : result)
-        group.count--
+    const tasks = []
+    // Share workers across ready suites and split a large suite at test boundaries.
+    let count = Math.max(2, Math.ceil(batch.length / 8))
+    for (const {request, report} of batch) {
+      const {labels} = request
+      const parts = labels.length < 128 ? 1 : Math.max(2, Math.ceil(labels.length / 192))
+      count = Math.max(count, parts)
+      const size = Math.ceil(labels.length / parts)
+      for (let at = 0; at < labels.length; at += size) {
+        const group = labels.slice(at, at + size)
+        const replies = group.map(() => Promise.withResolvers())
+        tasks.push({request: {...request, labels: group}, report, replies})
       }
-      if (group.count) throw new Error('Test worker exited before reporting all results')
     }
-  } finally {
-    await Promise.all(groups.map(({worker}) => worker.terminate()))
+    count = Math.min(count, limit)
+    if (pool.length < count) {
+      const {Worker} = await import('node:worker_threads')
+      const {on} = await import('node:events')
+      while (pool.length < count) {
+        // Keep the worker stack small and retry stack failures on the main thread.
+        const worker = new Worker(new URL(import.meta.url), {execArgv: [], resourceLimits: {stackSizeMb: 1}})
+        pool.push({worker, events: on(worker, 'message', {close: ['exit']})})
+      }
+    }
+    let next = 0
+    async function work({worker, events}) {
+      while (next < tasks.length) {
+        const task = tasks[next++]
+        worker.postMessage(task.request)
+        for (const reply of task.replies) {
+          const event = await events.next()
+          if (event.done) throw new Error('Test worker exited before reporting all results')
+          reply.resolve(event.value[0])
+        }
+      }
+    }
+    const active = Promise.all(pool.slice(0, count).map(work))
+    // A worker failure must also wake the host while it waits for an earlier result.
+    for (const {request, report, replies} of tasks) {
+      for (const {promise} of replies) {
+        const result = await Promise.race([promise, active])
+        report(result.retry !== undefined ? await checkTest(request, result.retry, false, result.start) : result)
+      }
+    }
+    await active
   }
+  return {run, flush, close: () => Promise.all(pool.map(({worker}) => worker.terminate()))}
 }
