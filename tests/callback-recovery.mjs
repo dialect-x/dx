@@ -422,6 +422,16 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
          (type $alias (describes $duplicate) (struct (field i32))))
     (rec (type $plain (struct (field i32))) (type $other (struct (field i32))))
     (global (export "metadata") (ref null (exact $info)) i32.const 17 struct.new $info)
+    (global (export "instance") (ref (exact $row)) i32.const 31 global.get 0 struct.new_desc $row)
+    (func (export "create") (param (ref null (exact $info))) (result (ref (exact $row)))
+      i32.const 42 local.get 0 struct.new_desc $row)
+    (func (export "zero") (param (ref null (exact $info))) (result (ref (exact $row)))
+      local.get 0 struct.new_default_desc $row)
+    (func (export "fresh") (result (ref (exact $info)))
+      i32.const 9 struct.new $info struct.new_default_desc $row ref.get_desc $row)
+    (func (export "discard") (param (ref null (exact $info))) (result i32)
+      local.get 0 struct.new_default_desc $row drop i32.const 1)
+    (func (export "info") (param (ref (exact $row))) (result (ref (exact $info))) local.get 0 ref.get_desc $row)
     (func (export "read") (param (ref $row)) (result i32) local.get 0 struct.get $row 0)
     (func (export "tag") (param (ref $alias)) (result i32) local.get 0 struct.get $info 0)
     (func (export "make") (param i32) (result (ref null (exact $info))) local.get 0 struct.new $info)
@@ -429,7 +439,8 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
     (func (export "ordinary") (result i32) i32.const 7 struct.new $plain struct.get $plain 0))`)
   const all = recoverAll(original)
   // Only the duplicate pair shares names and the selected accessor needs the whole pair.
-  assert.equal(all.match(/:wasm\/descriptor /g).length, 1)
+  assert.equal(all.match(/:wasm\/descriptor \S+ :wasm\/structural/g).length, 1)
+  assert.equal(all.match(/\(new \S+ [^\n]*:wasm\/descriptor /g).length, 5)
   assert.equal(all.match(/\(wasm\/rec /g).length, 2)
   const selected = recover(original, 'read')
   assert.match(selected, /:wasm\/descriptor \S+ :wasm\/structural/)
@@ -452,13 +463,40 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
   const rebuilt = compile(all)
   const modules = [consumer, plain, compile(recoverAll(storage)), original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
   for (const input of modules) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
-  // The independent consumer uses an allocation instruction the reader cannot yet recover.
-  assert.equal(recover(consumer, 'run'), 'invalid')
-  for (const body of ['struct.new_default $row', 'i32.const 7 struct.new $row']) {
+  assert.equal(recover(consumer, 'run'), 'signature')
+  for (const body of [
+    'struct.new_default $row', 'i32.const 7 struct.new $row',
+    'ref.null $info struct.new_default_desc $row',
+    'i32.const 7 ref.null (exact $row) struct.new_desc $row',
+    'ref.null none struct.new_default_desc $info',
+    'unreachable struct.new_desc $info'
+  ]) {
     const bad = assemble(`(module ${types} (func (export "bad") ${body} drop))`)
     assert.equal(recover(bad, 'bad'), 'invalid', body)
   }
-  return modules
+  // Each constructor can prevent instantiation even though the record never reaches an export.
+  const traps = []
+  for (const storage of [
+    '(global (ref (exact $row)) i32.const 1 ref.null none struct.new_desc $row)',
+    '(global (ref (exact $row)) ref.null (exact $info) struct.new_default_desc $row)',
+    '(global (ref null (exact $info)) ref.null none) (global (ref (exact $row)) global.get 0 struct.new_default_desc $row)',
+    '(table 0 (ref null (exact $row)) (struct.new_default_desc $row (ref.null none)))',
+    '(table 2 (ref null (exact $row)) (struct.new_default_desc $row (ref.null none)))'
+  ]) {
+    const input = assemble(`(module ${types} ${storage})`)
+    const once = compile(recoverAll(input))
+    traps.push(input, once, compile(recoverAll(once)))
+  }
+  for (const input of traps) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  // The engine can defer passive initialization, so check that the expression survives in the element section.
+  const passive = assemble(`(module ${types}
+    (elem (ref (exact $row)) (struct.new_default_desc $row (ref.null none))))`)
+  const kept = compile(recoverAll(passive))
+  for (const input of [kept, compile(recoverAll(kept))]) {
+    execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+    assert.match(execFileSync('wasm-tools', ['print'], {input, encoding: 'utf8'}), /\(elem [^\n]*struct\.new_desc/)
+  }
+  return {descriptors: modules, traps}
 }
 
 function checkExactArguments(compile, assemble, recover, recoverAll) {
@@ -659,7 +697,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
   }
 
   const ancestry = checkDescriptorInheritance(compile, assemble, recover, recoverAll)
-  const descriptors = checkDescriptorRecords(compile, assemble, recover, recoverAll)
+  const {descriptors, traps} = checkDescriptorRecords(compile, assemble, recover, recoverAll)
   const calls = checkExactArguments(compile, assemble, recover, recoverAll)
   const fields = checkExactFields(compile, assemble, recover, recoverAll)
   const tables = checkExactTables(compile, assemble, recover, recoverAll)
@@ -707,7 +745,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
   }
   execFileSync(process.execPath, [...flags, '-e', `
     const assert = require('node:assert/strict')
-    const [[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, ...ancestry] = JSON.parse(require('node:fs').readFileSync(0))
+    const [[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry] = JSON.parse(require('node:fs').readFileSync(0))
       .map(group => group.map(data => new WebAssembly.Module(Buffer.from(data, 'base64'))))
     const {parent, child, split, base, unmarked, derived, empty, row, plain, item} = new WebAssembly.Instance(provider).exports
     const {ordinaryRows, childRows, requiredRows} = new WebAssembly.Instance(provider).exports
@@ -774,6 +812,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
         assert.throws(api.null, WebAssembly.RuntimeError)
       }
     }
+    for (const binary of traps) assert.throws(() => new WebAssembly.Instance(binary), WebAssembly.RuntimeError)
     const [consumer, unlinked, metadata, ...records] = descriptors
     for (const [index, binary] of records.entries()) {
       const api = new WebAssembly.Instance(binary).exports
@@ -781,6 +820,16 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.throws(() => new WebAssembly.Instance(unlinked, {api}), WebAssembly.LinkError)
       if (index === records.length - 1) continue
       assert.equal(new WebAssembly.Instance(metadata, {api}).exports.tag(), 17)
+      assert.equal(api.read(api.instance.value), 31)
+      assert.equal(api.info(api.instance.value), api.metadata.value)
+      const tag = api.make(5)
+      const made = api.create(tag)
+      assert.equal(api.read(made), 42)
+      assert.equal(api.info(made), tag)
+      assert.equal(api.read(api.zero(tag)), 0)
+      assert.equal(api.tag(api.fresh()), 9)
+      assert.equal(api.discard(tag), 1)
+      for (const op of [api.create, api.zero, api.discard]) assert.throws(() => op(null), WebAssembly.RuntimeError)
       assert.equal(api.tag(api.metadata.value), 17)
       assert.equal(api.tag(api.make(5)), 5)
       assert.equal(api.absent(), null)
@@ -881,7 +930,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(client.run(parent), 42)
       assert.throws(() => client.run(child), WebAssembly.RuntimeError)
     }
-  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, ...ancestry].map(group =>
+  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, traps, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
 }
 

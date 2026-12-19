@@ -1355,6 +1355,8 @@ export function checkFunctionSections(compile) {
       ((ReturnCallIndirect _ ty table) (group ty table))
       ((StructNew ty) (group 251 ty))
       ((StructNewDefault ty) (group 1 ty))
+      ((StructNewDesc ty) (group 32 ty))
+      ((StructNewDefaultDesc ty) (group 33 ty))
       ((StructGet ty index) (do (group 251 ty) (group 2 index)))
       ((StructGetS ty index) (do (group 251 ty) (group 3 index)))
       ((StructGetU ty index) (do (group 251 ty) (group 4 index)))
@@ -2003,11 +2005,13 @@ export function checkFunctionSections(compile) {
     [[251, 129], [251, 129], [2, 130], [11, 0]])
   instructions([0, 251, 0, 128], [], [2, 5])
   instructions([0, 251, 2, 1, 128], [], [2, 6])
-  instructions([0, 251, 34, 129, 1, 11], [[34, 129], [11, 0]])
-  instructions([0, 251, 162, 0, ...unsignedLeb(0xffffffff), 11], [[34, -1], [11, 0]])
-  instructions([0, 251, 34], [], [2, 4])
-  instructions([0, 251, 34, 128], [], [2, 5])
-  instructions([0, 251, 34, 128, 128, 128, 128, 16], [], [3, 8])
+  for (const opcode of [32, 33, 34]) {
+    instructions([0, 251, opcode, 129, 1, 11], [[opcode, 129], [11, 0]])
+    instructions([0, 251, opcode | 128, 0, ...unsignedLeb(0xffffffff), 11], [[opcode, -1], [11, 0]])
+    instructions([0, 251, opcode], [], [2, 4])
+    instructions([0, 251, opcode, 128], [], [2, 5])
+    instructions([0, 251, opcode, 128, 128, 128, 128, 16], [], [3, 8])
+  }
 
   {
     const aggregates = [

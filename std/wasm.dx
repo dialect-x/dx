@@ -1094,7 +1094,8 @@
   (ResumeThrowRef i32/T (list/T ResumeHandler)) (Switch i32/T i32/T)
   (RefNull HeapType) (RefIsNull) (RefFunc i32/T) (RefEq) (RefAsNonNull)
   (RefTest RefType) (RefCast RefType) (RefGetDesc i32/T)
-  (StructNew i32/T) (StructNewDefault i32/T) (StructGet i32/T i32/T)
+  (StructNew i32/T) (StructNewDefault i32/T) (StructNewDesc i32/T) (StructNewDefaultDesc i32/T)
+  (StructGet i32/T i32/T)
   (StructGetS i32/T i32/T) (StructGetU i32/T i32/T) (StructSet i32/T i32/T)
   (ArrayNew i32/T) (ArrayNewDefault i32/T) (ArrayNewFixed i32/T i32/T)
   (ArrayNewData i32/T i32/T) (ArrayNewElem i32/T i32/T) (ArrayGet i32/T)
@@ -1282,6 +1283,8 @@
         (13 (variant _ Ok (pair/make (variant Instruction ArrayGetU ty) next)))
         (14 (variant _ Ok (pair/make (variant Instruction ArraySet ty) next)))
         (16 (variant _ Ok (pair/make (variant Instruction ArrayFill ty) next)))
+        (32 (variant _ Ok (pair/make (variant Instruction StructNewDesc ty) next)))
+        (33 (variant _ Ok (pair/make (variant Instruction StructNewDefaultDesc ty) next)))
         (34 (variant _ Ok (pair/make (variant Instruction RefGetDesc ty) next)))
         (_
           (let/* [
@@ -1719,7 +1722,7 @@
         (212 (read-instructions bytes next end frames (list/prepend (variant Instruction RefAsNonNull) acc)))
         (251 (let sub (try/result (read-u32 bytes next end) :map-error instruction-read-error)
           (match (get sub value)
-            ((:or (:range 0 19) 34)
+            ((:or (:range 0 19) (:range 32 34))
               (let [op after] (try/result (aggregate-instruction bytes (get sub end) end (get sub value)))
                 (read-instructions bytes after end frames (list/prepend op acc))))
             ((:range 20 23)
@@ -2219,7 +2222,8 @@
   (match op
     ((GlobalGet i) (immutable-input reader i))
     ((ArrayNewFixed _ count) (and (>= count 0) (<= count 10000)))
-    ((:or (AnyConvertExtern) (ExternConvertAny) (RefFunc _) (ArrayNew _) (ArrayNewDefault _) (StructNew _) (StructNewDefault _) (RefNull _) (RefI31) (I32Const _) (I64Const _)
+    ((:or (AnyConvertExtern) (ExternConvertAny) (RefFunc _) (ArrayNew _) (ArrayNewDefault _) (StructNew _) (StructNewDefault _)
+      (StructNewDesc _) (StructNewDefaultDesc _) (RefNull _) (RefI31) (I32Const _) (I64Const _)
       (F32Const _) (F64Const _) (V128Const _) (I32Add) (I32Sub) (I32Mul) (I64Add) (I64Sub) (I64Mul) (End)) true)
     (_ false)))
 
@@ -2228,7 +2232,8 @@
 (fn/private allocation-type [(ops (list/T Instruction)) (result (option/T HeapType))] (option/T HeapType)
   (match ops
     ((Link (End) (Empty)) result)
-    ((Link (:or (StructNew i) (StructNewDefault i) (ArrayNew i) (ArrayNewDefault i) (ArrayNewFixed i _)) rest)
+    ((Link (:or (StructNew i) (StructNewDefault i) (StructNewDesc i) (StructNewDefaultDesc i)
+      (ArrayNew i) (ArrayNewDefault i) (ArrayNewFixed i _)) rest)
       (allocation-type rest (variant _ Some (variant _ Exact i))))
     ((Link (:as (:or (AnyConvertExtern) (ExternConvertAny)) op) rest)
       (allocation-type rest (match result
@@ -2242,7 +2247,7 @@
     (let code (if (= (byte-array/get bytes last) 251)
       (get (try/result (constant-u32 bytes (+ last 1) stop)) value) -1)
       (match code
-        ((:or 0 1 6 7 8 26 27)
+        ((:or 0 1 6 7 8 26 27 32 33)
           (let/* [
             (fail (variant GlobalError UnsupportedInitializer start))
             (ops (try/result (body-sequence bytes start (+ stop 1)) :map-error (lambda [_] fail)))]
@@ -2625,6 +2630,14 @@
           ((Vector) (variant _ Ok (variant _ Vector))))
         (local-group-type ctx rest (- offset (get group count)) index)))))
 
+(fn/private record-operation [(op Instruction)] text/T
+  (match op
+    ((StructNew _) "struct.new")
+    ((StructNewDefault _) "struct.new_default")
+    ((StructNewDesc _) "struct.new_desc")
+    ((StructNewDefaultDesc _) "struct.new_default_desc")
+    (_ "ref.get_desc")))
+
 (fn/private scan-branches [(ops (list/T Instruction)) (pending (list/T (list/T Instruction)))
   (ctx Reconstructor) (position i32/T)] (result/T unit/T ExpressionError)
   (match ops
@@ -2635,9 +2648,9 @@
         (next (+ position 1))]
         (match op
           ; A dead suffix can still reference a nonexistent record or a record with no descriptor.
-          ((RefGetDesc i)
+          ((:or (RefGetDesc i) (StructNewDesc i) (StructNewDefaultDesc i))
             (let/* [
-              (fail (variant ExpressionError UnsupportedAggregate position "ref.get_desc"))
+              (fail (variant ExpressionError UnsupportedAggregate position (record-operation op)))
               (types (try/result (recovery-types ctx fail)))]
               (match (array/maybe-get (get types types) i)
                 ((Some {descriptor (Some _)}) (scan-branches rest pending ctx next))
@@ -2674,7 +2687,8 @@
       (Link (ArrayNewData _ _) _) (Link (ArrayInitData _ _) _) (Link (ArrayNewElem _ _) _) (Link (ArrayInitElem _ _) _)
       (Link (ArrayNew _) _) (Link (ArrayNewDefault _) _) (Link (ArrayNewFixed _ _) _)
       (Link (ArrayGet _) _) (Link (ArrayGetS _) _) (Link (ArrayGetU _) _) (Link (ArraySet _) _) (Link (ArrayFill _) _) (Link (ArrayCopy _ _) _)
-      (Link (StructNew _) _) (Link (StructNewDefault _) _) (Link (StructGet _ _) _)
+      (Link (StructNew _) _) (Link (StructNewDefault _) _) (Link (StructNewDesc _) _) (Link (StructNewDefaultDesc _) _)
+      (Link (StructGet _ _) _)
       (Link (StructGetS _ _) _) (Link (StructGetU _ _) _) (Link (StructSet _ _) _)
       (Link (ContNew _) _) (Link (ContBind _ _) _) (Link (Suspend _) _) (Link (Resume _ _) _)
       (Link (ResumeThrow _ _ _) _) (Link (ResumeThrowRef _ _) _) (Link (Switch _ _) _)
@@ -3903,6 +3917,26 @@
       (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") record)
       record))))
 
+(fn/private descriptor-layout [(ctx Reconstructor) (record AggregateLayout) (fail ExpressionError)]
+  (result/T AggregateLayout ExpressionError)
+  (let i (try/result (result/of-option (get record descriptor) fail))
+    (aggregate-layout ctx i false fail)))
+
+; The descriptor is above the fields on the stack and follows the last field in the source.
+(fn/private descriptor-argument [(ctx Reconstructor) (record AggregateLayout) (position i32/T)
+  (stack (list/T Expression)) (fail ExpressionError)]
+  (result/T (pair/T (list/T Expression) (list/T Expression)) ExpressionError)
+  (let info (try/result (descriptor-layout ctx record fail))
+    (match stack
+      ((Empty) (raise (variant _ MissingOperand position)))
+      ((Link value rest)
+        (let/* [
+          (nullable (match value ((Reference (Dynamic ref _)) (get ref nullable)) (_ true)))
+          (slot (try/result (exact-slot (aggregate-slot info nullable) fail)))
+          (input (try/result (allocation-operand ctx slot value position)))]
+          (variant _ Ok (pair/make rest (list/prepend (variant Expression Fragment ":wasm/descriptor")
+            (list/prepend input (list/empty))))))))))
+
 ; Reading an exact child at a parent type only promises the parent's ordinary descriptor.
 ; Bottom null fits the exact input slot and the instruction still traps when its result is discarded.
 (fn/private descriptor-read [(ctx Reconstructor) (index i32/T) (operand Expression) (position i32/T)]
@@ -3911,8 +3945,7 @@
     (fail (variant ExpressionError UnsupportedAggregate position "ref.get_desc"))
     (_ (if (get ctx constant) (raise fail) ()))
     (record (try/result (aggregate-layout ctx index false fail)))
-    (target (try/result (result/of-option (get record descriptor) fail)))
-    (info (try/result (aggregate-layout ctx target false fail)))
+    (info (try/result (descriptor-layout ctx record fail)))
     (ref (match operand
       ((Reference (Null heap)) (new RefType true heap))
       ((Reference (Dynamic ty _)) ty)
@@ -4558,7 +4591,14 @@
         (do (vector/push names value)
           (element-item-names bytes bindings (variant ElementItems Expressions rest) slot dest fail names))))))
 
-(fn/private active-elements [(bytes byte-array/T) (bindings DeclarationBindings) (segments (list/T ElementSegment))]
+(fn/private descriptor-elements [(items ElementItems)] bool/T
+  (match items
+    ((Expressions values) (list/any values (lambda [ops]
+      (list/any ops (lambda [op]
+        (match op ((:or (StructNewDesc _) (StructNewDefaultDesc _)) true) (_ false)))))))
+    (_ false)))
+
+(fn/private bind-elements [(bytes byte-array/T) (bindings DeclarationBindings) (segments (list/T ElementSegment)) (whole bool/T)]
   (result/T unit/T ExpressionError)
   (match segments
     ((Empty) (variant result/T Ok ()))
@@ -4588,14 +4628,17 @@
                 (text/append out " [")
                 (text/append out (text/join (array/of-vector names) " "))
                 (text/append out "])\n"))))
+          ; A descriptor allocation can trap even when no function uses the segment.
+          (_ :when (and whole (descriptor-elements (get segment items)))
+            (do (try/result (write-passive bytes bindings (- (vector/length (get (get bindings tables) segments)) 1))) ()))
           (_ ()))
-        (active-elements bytes bindings rest)))))
+        (bind-elements bytes bindings rest whole)))))
 
-(fn/private scan-elements [(bytes byte-array/T) (bindings DeclarationBindings)] (result/T unit/T ExpressionError)
+(fn/private scan-elements [(bytes byte-array/T) (bindings DeclarationBindings) (whole bool/T :default false)] (result/T unit/T ExpressionError)
   (let tables (get bindings tables)
     (if (get tables scanned-elements) (variant result/T Ok ())
       (let segments (try/result (element-segments-in bytes (get tables directory)) :map-error (lambda [e] (variant ExpressionError Elements e)))
-        (do (set tables scanned-elements true) (active-elements bytes bindings segments))))))
+        (do (set tables scanned-elements true) (bind-elements bytes bindings segments whole))))))
 
 (fn/private declare-table [(bytes byte-array/T) (bindings DeclarationBindings) (index i32/T)] (result/T unit/T ExpressionError)
   (do (try/result (write-table bytes bindings index))
@@ -4611,19 +4654,29 @@
   (let/* [
     (fail (variant ExpressionError UnsupportedElement index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err fail)))))
+    (_ (try/result (scan-elements (get ctx bytes) bindings)))]
+    (write-passive (get ctx bytes) bindings index)))
+
+(fn/private write-passive [(bytes byte-array/T) (bindings DeclarationBindings) (index i32/T)]
+  (result/T SlotType ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedElement index))
     (tables (get bindings tables))
-    (_ (try/result (scan-elements (get ctx bytes) bindings)))
     (segment (match (vector/maybe-get (get tables segments) index)
       ((Some s) s) (_ (return (variant result/T Err fail)))))
+    ; Declarative expressions run before the segment is dropped and have no source form.
+    (_ (match (get segment mode)
+      ((Declarative) :when (descriptor-elements (get segment items)) (raise fail))
+      (_ ())))
     (slot (try/result (storage-slot bindings (get segment type) fail)))
     (_ (if (set/contains (get tables named-segments) index) (return (variant _ Ok slot)) ()))
     (names ((vector/create text/T)))
     (out (get bindings source))]
     (do
       (match (get segment mode)
-        ((Passive) (try/result (element-item-names (get ctx bytes) bindings (get segment items) slot slot fail names)))
+        ((Passive) (try/result (element-item-names bytes bindings (get segment items) slot slot fail names)))
         (_ ()))
-      (text/append out "(passive-elements ") (text/append out (element-label ctx index))
+      (text/append out "(passive-elements ") (text/append out (source-element bindings index))
       ; Empty lists and all-present values do not determine nullability.
       (text/append out " ") (write-slot-type out slot) (text/append out " [")
       (text/append out (text/join (array/of-vector names) " "))
@@ -7229,7 +7282,9 @@
     (info (get ctx branches))
     (number (get info allocations))
     (_ (set info allocations (+ number 1)))
-    (exact (or (set/contains (get info exact-allocations) number)
+    ; Descriptor allocations always produce an exact reference, including before ref.get_desc.
+    (exact (or (match (get layout descriptor) ((Some _) true) (_ false))
+      (set/contains (get info exact-allocations) number)
       (exact-result (get ctx result) index)
       (match (get ctx resume)
         ((:or (Body join) (Then join _) (Else join) (Try join _)) (exact-result (get join results) index))
@@ -8036,19 +8091,23 @@
             ((I64Add128 _) (pair/make "i64/add128" 4)) ((I64Sub128 _) (pair/make "i64/sub128" 4))
             ((I64MulWideS _) (pair/make "i64/mul-wide" 2)) (_ (pair/make "i64/mul-wide-unsigned" 2)))
             (reconstruct-wide-arithmetic name rest ctx position stack count (list/empty))))
-        ((:or (StructNew index) (StructNewDefault index))
+        ((:or (StructNew index) (StructNewDefault index) (StructNewDesc index) (StructNewDefaultDesc index))
           (let/* [
-            (default (match op ((StructNewDefault _) true) (_ false)))
-            (fail (variant ExpressionError UnsupportedAggregate position (if default "struct.new_default" "struct.new")))
+            (default (match op ((:or (StructNewDefault _) (StructNewDefaultDesc _)) true) (_ false)))
+            (fail (variant ExpressionError UnsupportedAggregate position (record-operation op)))
             (record (try/result (aggregate-layout ctx index false fail)))
-            (_ (match (get record descriptor) ((Some _) (raise fail)) (_ ())))
+            ([fields suffix] (match op
+              ((:or (StructNewDesc _) (StructNewDefaultDesc _)) (try/result (descriptor-argument ctx record position stack fail)))
+              (_ (match (get record descriptor)
+                ((Some _) (raise fail))
+                ((None) (pair/make stack (list/empty)))))))
             ; A public initializer names its constructor even when its result type is erased.
             (_ (if (get ctx constant) (set (get record visibility) exposed true) ()))
             (layout (get record fields))
             (count (get layout count))
             ([remaining args] (if default
-              (pair/make stack (try/result (record-defaults layout count (list/empty) position)))
-              (try/result (take-arguments ctx position stack count (variant option/T Some layout) (list/empty) :allow-fresh true))))
+              (pair/make fields (try/result (record-defaults layout count suffix position)))
+              (try/result (take-arguments ctx position fields count (variant option/T Some layout) suffix :allow-fresh true))))
             (value (allocation ctx position rest record (variant Expression Construct (get record label) args)))]
             (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))
         ((:or (StructGet index field) (StructGetS index field) (StructGetU index field) (StructSet index field))
@@ -9040,9 +9099,12 @@
     ((Some bindings) (source-data bindings index))
     (_ (text/format "d" index))))
 
+(fn/private source-element [(bindings DeclarationBindings) (index i32/T)] text/T
+  (indexed-name (get (get bindings names) elements) "e" index))
+
 (fn/private element-label [(ctx Reconstructor) (index i32/T)] text/T
   (match (get ctx bindings)
-    ((Some bindings) (indexed-name (get (get bindings names) elements) "e" index))
+    ((Some bindings) (source-element bindings index))
     (_ (text/format "e" index))))
 
 (fn/private source-function [(bindings DeclarationBindings) (index i32/T)] text/T
@@ -9696,7 +9758,7 @@
                 (try/result (schedule-local-functions bindings (get interface local-types) (vector/length (get interface imports)) (array/length bodies)))
                 (try/result (preserve-local-storage bytes bindings))
                 (try/result (preserve-local-globals bytes directory bindings) :map-error (lambda [e] (variant DeclarationError Expression e)))
-                (try/result (scan-elements bytes bindings) :map-error (lambda [e] (variant DeclarationError Expression e)))
+                (try/result (scan-elements bytes bindings :whole true) :map-error (lambda [e] (variant DeclarationError Expression e)))
                 (array/of-iter (iter/map (iter/of-list (get interface exports)) (lambda [entry] (get entry name))))))))
           (selected (try/result (array/try-map names (lambda [name] (select-export bytes bindings name)))))]
           (do

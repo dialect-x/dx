@@ -601,13 +601,13 @@ Stack typing and local index validation require the function signature and are o
 
 ### Struct and array instructions
 
-The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem` and `ref.get_desc` at subopcode 34.
+The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem` and the descriptor operations at subopcodes 32 through 34.
 It reads unsigned LEB128 indices into i32 values, preserving high bits.
 Type and segment lookup belong to later validation.
 
 | Immediate fields | Instruction cases |
 |---|---|
-| Type | `StructNew`, `StructNewDefault`, `ArrayNew`, `ArrayNewDefault`, `ArrayGet`, `ArrayGetS`, `ArrayGetU`, `ArraySet`, `ArrayFill`, `RefGetDesc` |
+| Type | `StructNew`, `StructNewDefault`, `ArrayNew`, `ArrayNewDefault`, `ArrayGet`, `ArrayGetS`, `ArrayGetU`, `ArraySet`, `ArrayFill`, `StructNewDesc`, `StructNewDefaultDesc`, `RefGetDesc` |
 | Type, field | `StructGet`, `StructGetS`, `StructGetU`, `StructSet` |
 | Type, count | `ArrayNewFixed` |
 | Type, data segment | `ArrayNewData`, `ArrayInitData` |
@@ -1025,7 +1025,15 @@ A descriptor may have its own descriptor later in the group.
 Only records without a forward link permit ordinary `struct.new` and `struct.new_default`.
 The reader can recover accessors, imported storage and nullable or exact references to described records.
 Direct host function imports and native result pairs still require the usual package identity.
-Instructions that allocate a described record or compare an object against a supplied descriptor remain unsupported.
+Descriptor equality casts and branches remain unsupported.
+
+For `struct.new_desc`, recovery appends the descriptor to the field list, as in `(new Row 42 :wasm/descriptor info)`.
+The descriptor follows all fields in the evaluation order.
+For `struct.new_default_desc`, recovery supplies the numeric defaults before the descriptor.
+Both constructors require an exact descriptor of the declared type and trap on null even when the result is discarded.
+Their result is an exact reference to the new record.
+Recovery preserves this fact through immediate descriptor reads and nested allocations.
+An ordinary local still drops exactness.
 
 The reader emits `(ref/descriptor Base value)` for `ref.get_desc` with the type index of `Base`.
 It checks the target index and its descriptor link throughout the selected function, including unreachable code.
@@ -1399,7 +1407,7 @@ The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact function tables and segments, descriptor allocation, descriptor equality casts and other casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact function tables and segments, descriptor equality casts and other casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 
@@ -1720,7 +1728,7 @@ The standalone `gc-recovery` checks compare sharing through table defaults, glob
 [Table defaults and segment entries](wasm-interop.md#allocating-table-entries) use the same constructor checks as globals.
 Validate a constructor against the declared segment type before widening it to an active table’s slot type.
 An erased destination such as `eqref` could otherwise hide a mismatch between two concrete record types.
-The reader recovers `struct.new` and `struct.new_default` in global initializers, including nested records, integer arithmetic and exact floating-point bits.
+The reader recovers `struct.new`, `struct.new_default`, `struct.new_desc` and `struct.new_default_desc` in global initializers, including nested records, integer arithmetic and exact floating-point bits.
 It checks field types and retains earlier immutable dependencies when selecting one export.
 Global initializers also support `array.new_fixed`, `array.new` and `array.new_default`.
 Repeated reference values retain their identity and empty literals keep their element type.
@@ -1896,6 +1904,8 @@ Each referenced passive segment is declared once, and its entries can mix functi
 Dropping the segment leaves copied slots intact.
 Active and declarative segments are empty when a function accesses them after instantiation.
 Unknown segment indices and unsupported segment types report `UnsupportedElement index`.
+Whole-module recovery retains passive segments with descriptor allocations even if no function accesses them.
+A declarative segment with one of these allocations reports `UnsupportedElement` because an empty segment would lose a potential trap at instantiation.
 
 Match `(TableGrow index)` or `(TableFill index)` for table mutation.
 Declaration recovery emits `table/grow` or `table/fill` for the same supported tables as `table.size`.

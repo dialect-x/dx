@@ -115,6 +115,47 @@
         ((Ok source) (text/contains source "(ref/descriptor R0000000000 (ref/null (:wasm/exact R0000000000)))"))
         (_ false)))))
 
+(test "descriptor constructors restore defaults and consume metadata after the fields"
+  (let bytes (binary (byte-array/literal
+    1 22 2 78 2 77 1 95 1 127 0 76 0 95 0
+    96 1 99 98 1 1 100 98 0
+    3 2 1 2
+    7 5 1 1 102 0 0
+    10 17 1 15 0 32 0 251 33 0 26 65 42 32 0 251 32 0 11))
+    (match (wasm/declaration bytes "f")
+      ((Ok source)
+        (and
+          (text/contains source "(new R0000000000 0 :wasm/descriptor p0)")
+          (text/contains source "(new R0000000000 42 :wasm/descriptor p0)")))
+      (_ false))))
+
+(test "a private global retains its trapping descriptor allocation"
+  (let bytes (binary (byte-array/literal
+    1 13 1 78 2 77 1 95 1 127 0 76 0 95 0
+    6 11 1 100 98 0 0 208 113 251 33 0 11))
+    (match (wasm/all-declarations bytes)
+      ((Ok source)
+        (text/contains source "(new R0000000000 0 :wasm/descriptor (ref/null (:wasm/exact R0000000001)))"))
+      (_ false))))
+
+(test "descriptor allocations keep passive segments and reject declarative ones by index"
+  (let/* [
+    (segment (lambda [(mode i32/T)] (binary (byte-array/literal
+      1 11 1 78 2 77 1 95 0 76 0 95 0
+      9 14 2 3 0 0 mode 99 0 1 208 113 251 33 0 11))))
+    (ordinary (binary (byte-array/literal
+      1 11 1 78 2 77 1 95 0 76 0 95 0
+      9 11 2 3 0 0 7 99 0 1 208 0 11)))]
+    (and
+      (match (wasm/all-declarations (segment 5))
+        ((Ok source)
+          (and (text/contains source "(passive-elements e1 ") (text/contains source ":wasm/descriptor (ref/null ")))
+        (_ false))
+      (match (wasm/all-declarations (segment 7))
+        ((Err (Expression (UnsupportedElement 1))) true)
+        (_ false))
+      (match (wasm/all-declarations ordinary) ((Ok "") true) (_ false)))))
+
 (test "only the descriptor record permits plain construction"
   (let module (lambda [index]
     (binary (byte-array/literal

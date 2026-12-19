@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover `struct.new_desc` and `struct.new_default_desc` as described record constructors.
-Keep exact types, operand order and traps during instantiation.
+Support descriptor equality in `ref/cast`.
+Preserve exact and nullable targets, evaluate the source before the descriptor and trap on a null descriptor.
 
 ## Bootstrap details
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) preserves exact results and descriptor identity for both Wasm record constructors with descriptors.
+The reader supplies initial field values for `struct.new_default_desc`.
 
 The [record constructor](.claude/skills/dx/references/types.md#custom-descriptors) takes an exact descriptor after its fields.
 [Instantiation tests](tests/commands/proposals.sh) check that unused globals and table defaults preserve null descriptor traps.
@@ -1683,7 +1686,9 @@ Recovery checks the reciprocal links of every descriptor group, including groups
 A selected member retains the complete ordered group, descriptor links and parent groups.
 The two sides of an inherited link must point to the original parent pair even if another pair has an equivalent layout.
 An ordinary child cannot drop an inherited descriptor role.
-Field and descriptor reads, typed nulls and ordinary construction of a descriptor with no descriptor of its own can round-trip.
+Record construction, field and descriptor reads and typed nulls can round-trip.
+A recovered `struct.new_desc` supplies its descriptor after every field and `struct.new_default_desc` also supplies the default fields.
+Whole-module recovery retains passive segments with descriptor allocations and rejects such allocations in declarative segments.
 Recovery checks the type index of `ref.get_desc` even in unreachable code.
 Direct host signatures retain their package identity requirements.
 
