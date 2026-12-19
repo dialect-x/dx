@@ -2587,7 +2587,7 @@ export function checkFunctionSections(compile) {
     assert.equal(expressionStatus([0, ...args, ...tail], params, [126]), 0)
     const source = emittedText()
     assert.equal(source.split(`(i64/${name} `).length - 1, 1, source)
-    assert.match(source, /\(i64\/- \(get (v\d+) first\) \(get \1 second\)\)/)
+    assert.match(source, /\(\[(v\d+)_0 \1_1\] \(i64\/.*\(i64\/- \1_0 \1_1\)/s)
     assert.equal(expressionStatus([0, ...args.slice(2), ...tail], params, [126]), 4)
     for (let i = 0; i < arity; i++) {
       const mixed = params.with(i, 127)

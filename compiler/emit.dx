@@ -999,6 +999,7 @@
 (fn/private result-arity [(state State) (expr body/Expr)] i32/T
   (match (get expr op)
     ((Switch _ count _) count)
+    ((WideArithmetic _ _) 2)
     ((Suspend tag _) (array/length (get tag replies)))
     ((Resume call _) (result-arity state call))
     ((Indirect _ callback _) (native-result-count (get (concrete state callback) args)))
@@ -1023,12 +1024,16 @@
         ((Host i) (binary/host-index out i))
         ((Local i) (binary/function-index out i)))))))
 
-; Only forward the two operands if the helper constructs the pair directly in parameter order.
-(fn/private pair-builder [(plan Plan) (target symbol/Definition)] bool/T
-  (match (checked plan target)
-    ((Ok {signature {parameters (:array {token first} {token second})}
-      body (Some {op (New (:array {field {index 0} value {op (Local a)}} {field {index 1} value {op (Local b)}}))})})
-      (and (ref/same first a) (ref/same second b)))
+; A helper must construct its pair directly in parameter order.
+(fn/private pair-builder [(plan Plan) (op body/Op)] bool/T
+  (match op
+    ((New _) true)
+    ((Call {op (Function target _)} _)
+      (match (checked plan target)
+        ((Ok {signature {parameters (:array {token first} {token second})}
+          body (Some {op (New (:array {field {index 0} value {op (Local a)}} {field {index 1} value {op (Local b)}}))})})
+          (and (ref/same first a) (ref/same second b)))
+        (_ false)))
     (_ false)))
 
 ; Use native results across the join only when the consumer takes the entire vector.
@@ -1047,9 +1052,7 @@
             (variant _ Ok (vector/push out 11))))
         ((:or (New (:array {field {index 0} value first} {field {index 1} value rest}))
           (Call {op (Function _ _)} (:array {slot 0 value first} {slot 1 value rest})))
-          :when (and (> count 1) (match (get expr op)
-            ((Call {op (Function target _)} _) (pair-builder (get state plan) target))
-            (_ true)))
+          :when (pair-builder (get state plan) (get expr op))
           (match (get results split)
             ((Some split)
               (do (try/result (emit-results state first (get split first)))
@@ -1097,6 +1100,7 @@
           (continuation state expr "cont/resume" args :raw true))
         ((Suspend tag args) :when (= count (array/length (get tag replies)))
           (suspend-raw state tag args))
+        ((WideArithmetic code args) :when (= count 2) (wide-arithmetic state code args))
         (_ (do (try/result (expression state expr tail))
           (unpack-results state (concrete state (get expr type)))))))))
 
@@ -1223,16 +1227,18 @@
       (forwards-slot arg part))
     (_ false)))
 
-; Only reconstructing the exact right spine in binding order can forward a native call.
-(fn/private forwards-results [(value body/Expr) (parts (array/T declaration/Pattern)) (i i32/T)] bool/T
+; Only reconstructing the exact right spine in binding order can forward native results.
+(fn/private forwards-results [(plan Plan) (value body/Expr) (parts (array/T declaration/Pattern)) (i i32/T)] bool/T
   (match (get value op)
-    ((Let (:array) body) (forwards-results body parts i))
+    ((Let (:array) body) (forwards-results plan body parts i))
     (_ :when (= (+ i 1) (array/length parts)) (forwards-slot value (array/get parts i)))
-    ((New (:array {field {index 0} value first} {field {index 1} value rest}))
+    ((:or (New (:array {field {index 0} value first} {field {index 1} value rest}))
+      (Call {op (Function _ _)} (:array {slot 0 value first} {slot 1 value rest})))
       :when (match (signature/underlying (get value type))
         ({head (Named {owner "std/pair" token {value (Symbol "T")}})} true)
         (_ false))
-      (and (forwards-slot first (array/get parts i)) (forwards-results rest parts (+ i 1))))
+      (and (pair-builder plan (get value op))
+        (forwards-slot first (array/get parts i)) (forwards-results plan rest parts (+ i 1))))
     (_ false)))
 
 ; The subject and the arm body can have different result vectors.
@@ -1256,11 +1262,11 @@
     (count (array/length parts))
     (_ (if (and tail (> count 1) (= count (array/length (get outputs slots)))
       (match (get outputs split) ((None) true) (_ false))
-      (match (get subject op) ((:or (Call _ _) (Indirect _ _ _)) true) (_ false))
+      (match (get subject op) ((:or (Call _ _) (Indirect _ _ _) (WideArithmetic _ _)) true) (_ false))
       (= count (result-arity state subject)) (native-pattern state (get arm pattern))
       ; Keep boundary normalization for untrusted boolean results.
       (! (array/any parts (lambda [part] (marked (concrete state (get part type))))))
-      (forwards-results (get arm body) parts 0))
+      (forwards-results (get state plan) (get arm body) parts 0))
       (do (try/result (emit-results state subject outputs :tail true)) (return (variant _ Ok true))) ()))
     (_ (try/result (emit-bindings state subject (get arm pattern) parts)))]
     (do
@@ -2114,6 +2120,12 @@
 
 (fn/private vector-result [(parts (array/T signature/Type))] bool/T
   (text/= (get (array/get parts (- (array/length parts) 1)) name) "[values]"))
+
+(fn/private wide-arithmetic [(state State) (code i32/T) (args (array/T body/Expr))] (result/T unit/T signature/Error)
+  (let out (get state out)
+    (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+      (vector/push out 252)
+      (variant _ Ok (binary/unsigned out code)))))
 
 ; Rebuild the pair from the last two operands first.
 (fn/private pack-results [(state State) (type signature/Type) (count i32/T)] (result/T unit/T signature/Error)
@@ -3348,9 +3360,7 @@
         (do (vector/push out 254) (vector/push out 3) (vector/push out 0)
           (variant _ Ok (binary/unit out))))
       ((WideArithmetic code args)
-        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-          (vector/push out 252)
-          (binary/unsigned out code)
+        (do (try/result (wide-arithmetic state code args))
           (pack-results state (get expr type) 2)))
       ((Simd code bytes args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))

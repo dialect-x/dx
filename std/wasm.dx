@@ -8810,9 +8810,9 @@
 (fn/private reconstruct-wide-arithmetic [(name text/T) (rest (list/T Instruction)) (ctx Reconstructor)
   (position i32/T) (stack (list/T Expression)) (count i32/T) (args (list/T Expression))] (result/T text/T ExpressionError)
   (if (= count 0)
-    (let words (capture ctx position (variant Expression Invoke (variant CallTarget Direct name) args))
-      (do (match (get ctx bindings) ((Some bindings) (require-pair bindings)) ((None) ()))
-        (reconstruct rest ctx (+ position 1) (push-results (uniform-results 2 (variant SlotType Wide)) words stack))))
+    (let words (variant Expression Invoke (variant CallTarget Direct name) args)
+      (reconstruct rest ctx (+ position 1)
+        (capture-results ctx position words (uniform-results 2 (variant SlotType Wide)) stack)))
     (match stack
       ((Link (Wide operand) remaining)
         (reconstruct-wide-arithmetic name rest ctx position remaining (- count 1) (list/prepend operand args)))

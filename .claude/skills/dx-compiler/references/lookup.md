@@ -745,9 +745,11 @@ When testing exact float payloads, convert the result to integer bits inside Was
 
 ### Native wide arithmetic
 
-Use `signature/packed` to resolve the standard pair and `pack-results` to collect Wasm results in low-word then high-word order.
-Run `node tests/signatures.mjs --numeric --quick` to exercise the arithmetic against BigInt and `std/wide` in Wasmtime.
-Drop `--quick` to compare the emitted bytes with a self-built compiler.
+Use `signature/packed` to resolve the standard pair and `pack-results` when the caller needs a pair value.
+Native results and destructuring can consume the low and high words directly in that order.
+Check an ordinary pair value alongside direct and swapped returns, then rebuild the recovered module twice to catch repeated boxing.
+Run `node tests/signatures.mjs --simd --quick` to exercise the arithmetic against BigInt and `std/wide` in Wasmtime.
+Use `node tests/signatures.mjs --compiler FILE.wasm --simd --adapter ADAPTER.wasm` to compare both builds.
 
 When adding proposal instructions, also exercise `node tests/launcher.mjs --compiler FILE.wasm`.
 A successful Wasmtime invocation can miss a rejection by the JavaScript host during import inspection or resident builds.

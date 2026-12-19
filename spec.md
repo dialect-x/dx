@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid adding a pair allocation on each recovery of a wide integer operation.
-Keep both i64 results on the stack for direct consumers and preserve their order and side effects.
+Reuse a successful isolated body check for the first editor report about the entry file.
+Keep callback effects and source locations current and keep partial results separate from builds and later edits.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) binds the low and high words of wide integer operations once in stack order.
+The [native emitter](compiler/emit.dx) forwards both slots when a consumer takes the pair directly and keeps the allocation for first-class pairs.
 
 The [writer](compiler/binary.dx) records the result slots of direct native calls and shares eligible closed scalar signatures.
 The [pipeline tests](compiler/pipeline.test.dx) check that a later reference still selects the same tail target.

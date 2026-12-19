@@ -2336,6 +2336,19 @@
       ((Ok sig) sig)
       (_ (trap)))))
 
+(test "a wide product forwarded by a direct pair helper leaves both words on the stack"
+  (let bytes (pair-module (text/format
+    "(fn/private make [(a i64/T) (b i64/T)] (pair/T i64/T i64/T) (new pair/T a b)) "
+    "(fn/private product [(a i64/T) (b i64/T)] (pair/T i64/T i64/T) "
+    "  (let [lo hi] (i64/mul-wide a b) (make lo hi))) "
+    "(export/values \"product\" product)"))
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array run))
+        (match (instructions bytes run)
+          ((:array (LocalGet 0) (LocalGet 1) (I64MulWideS _) (End)) true)
+          (_ false)))
+      (_ false))))
+
 (test "a direct host procedure produces a unit only at the final call"
   (let bytes (output (editor (text/format
     "(import/fn send \"host\" \"send\" [i32/T] unit/T) "

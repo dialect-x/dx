@@ -145,11 +145,28 @@ export function checkRecoveredWide(compile, recover, work) {
     ['mul', [-1n, -1n], [1n, -2n]],
   ]) {
     const src = recover(fixture, label)
-    for (const binary of [fixture, compile(src)]) {
+    const rebuilt = compile(src)
+    assert.deepEqual(compile(recover(rebuilt, label)), rebuilt)
+    const wat = execFileSync('wasm-tools', ['print'], {input: rebuilt, encoding: 'utf8'})
+    assert.doesNotMatch(wat, /struct\.(new|get)|local\.(set|tee)/)
+    for (const binary of [fixture, rebuilt]) {
       const file = join(work, 'wide-pair.wasm')
       writeFileSync(file, binary)
       assert.deepEqual(invoke(file, label, inputs), expected)
     }
+  }
+
+  // A helper with reversed fields must keep the caller's intended result order.
+  const swapped = compile(`
+(import std/pair)
+(fn/private reverse [(a i64/T) (b i64/T)] (pair/T i64/T i64/T) (new pair/T b a))
+(fn/private product [(x i64/T) (y i64/T)] (pair/T i64/T i64/T)
+  (let [lo hi] (i64/mul-wide x y) (reverse lo hi)))
+(export/values "product" product)`)
+  for (const binary of [swapped, compile(recover(swapped, 'product'))]) {
+    const file = join(work, 'wide-reversed.wasm')
+    writeFileSync(file, binary)
+    assert.deepEqual(invoke(file, 'product', [-3n, 2n]), [-1n, -6n])
   }
 
   const provider = {host: {words: () => [-7n, 1n << 60n]}}

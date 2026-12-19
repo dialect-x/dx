@@ -174,9 +174,10 @@ For native wide arithmetic, match `(I64Add128 at)`, `(I64Sub128 at)`, `(I64MulWi
 The offset points to the first byte of the instruction (0xfc) in the supplied buffer.
 Add and subtract consume four i64 words, and each multiplication consumes two.
 Each pushes the low result word followed by the high word.
-In a compiled dX body, `(StructNew type-index)` packages the pair and `(StructGet type-index field-index)` reads an unpacked field.
+A stored pair uses `(StructNew type-index)` and field reads use `(StructGet type-index field-index)`.
 The reader preserves both unsigned indices.
-For the four arithmetic instructions, expression recovery binds one call to the corresponding i64 intrinsic and puts its two i64 fields on the recovered stack in Wasm order.
+For the four arithmetic instructions, expression recovery destructures one call to the corresponding i64 intrinsic and puts the two words on the recovered stack in Wasm order.
+A native result or a direct destructuring pattern can use both words without allocating a pair.
 Standalone declarations import `std/pair`.
 Include that import when compiling an expression fragment yourself.
 General struct construction and field access still require declaration recovery support.
