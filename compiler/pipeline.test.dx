@@ -1178,16 +1178,18 @@
             (_ false)))))
       (_ false))))
 
-(test "ordered and reordered calls skip operands after a return"
-  (let check (lambda [(prefix text/T)]
+(test "ordered, defaulted and reordered calls skip operands after a failing try/option"
+  (let check (lambda [(before text/T) (after text/T)]
     (let program (lambda [(last text/T)]
-      (editor (text/format
+      (client (text/format
+        "(import dep) (import std/option :as o)\n"
         "(import/fn later \"test\" \"later\" [] i32/T)\n"
-        "(fn pick [(a i32/T) (b i32/T) (c i32/T)] i32/T c)\n"
-        "(fn run [(x i32/T)] i32/T (pick " prefix last "))\n"
-        "(fn main [] unit/T (do (run 1) ()))")))
+        "(fn run [(x i32/T)] (o/T i32/T) (variant o/T Some (dep/pick "
+        before "(try/option (variant (o/T i32/T) None)) " after last ")))\n"
+        "(fn main [] unit/T (do (run 1) ()))")
+        "(fn pick [(a i32/T :default 0) (b i32/T :default 0) (c i32/T :default 0)] i32/T c)"))
       (same-output (program "(later)") (program "0"))))
-    (and (check "x (return 7) ") (check ":c x :a (return 7) :b "))))
+    (and (check "x " "") (check ":b " ":c ") (check ":c x :a " ":b "))))
 
 (test "declarations at the same offset in different files emit separate bodies"
   (let/* [

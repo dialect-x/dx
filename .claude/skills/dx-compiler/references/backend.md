@@ -48,6 +48,10 @@ Place a dead function before a live target and an unread binding before a live l
 Check both a discarded pure call and a discarded trapping call.
 Run `tests/commands.sh source-map` separately to verify source locations.
 
+For argument exits, exercise ordered, defaulted and reordered calls with a failing `try/option`.
+The checker can remove operands after a direct `return` before the emitter sees them.
+Temporarily continue past the exit in each emission path and check that the [pipeline test](../../../../compiler/pipeline.test.dx) fails.
+
 For local bindings, test both unused names and `_` with a trapping initializer.
 They lower to different instructions and both must evaluate the initializer.
 Cross index 127 with a parameter and at least 128 locals so the local count and slot indices differ.
