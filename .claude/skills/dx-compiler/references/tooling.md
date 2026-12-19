@@ -13,6 +13,9 @@ Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm i
 A fresh checkout needs the trusted seed before this check.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files use the [preview command](../../../../tools/preview.dx) without directory grants.
+On Linux, `dx fmt FILE.dx` can pass a private snapshot to that same formatter.
+Check revisions shorter than their source, a removed input and a short final write in the launcher tests.
+Keep the retry on the original descriptor so the host never reformats a partial source or recreates a removed input.
 For multi-file checks, compare a clean last file after a failure and a later file that changes while an earlier one is reported.
 Measure both checkout and installed launchers before adjusting the cutoffs for switching to one reader across the whole list.
 On Linux with `sha256sum`, a checkout can reuse the preview command after checking its seed and source hashes.

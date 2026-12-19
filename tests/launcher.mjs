@@ -5,7 +5,7 @@ import {PassThrough, Readable} from 'node:stream'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {promisify} from 'node:util'
 import {SourceMap} from 'node:module'
@@ -1533,6 +1533,20 @@ async function checkSourcePreviews() {
   writeFileSync(join(app, name), fixed)
   assert.equal(invoke(['fmt', '--check', name], auto), '')
   assert.equal(invoke(['fmt', '--check', name, 'formatted.dx'], auto), '')
+  if (process.platform === 'linux' && existsSync('/proc/self/fd')) {
+    const path = join(app, name)
+    // Shorten the original inode, including the last bytes after an embedded NUL.
+    const source = '\ufeff(fn f [] text/T\r\n        "🙂\0")\r\n'
+    writeFileSync(path, source)
+    const {ino} = lstatSync(path)
+    assert.equal(invoke(['fmt', name], auto), '')
+    assert.equal(readFileSync(path, 'utf8'), source.replace('        ', '  '))
+    assert.equal(lstatSync(path).ino, ino)
+    utimesSync(path, 1, 1)
+    assert.equal(invoke(['fmt', name], auto), '')
+    assert.equal(lstatSync(path).mtimeMs, 1000)
+    assert.equal(invoke(['fmt', 'invalid.dx'], invalid), 'invalid.dx: The encoded data was not valid for encoding utf-8\n')
+  }
   rmSync(join(app, 'formatted.dx'))
   rmSync(join(app, 'invalid.dx'))
   writeFileSync(join(app, name), '#!dx\r\n(🙂]')
@@ -1673,6 +1687,39 @@ function checkDirectorySearch() {
   }
 }
 
+// Simulate a short final write after the formatter has published a complete revision.
+function checkFormatRetry() {
+  if (process.platform !== 'linux' || !existsSync('/proc/self/fd')) return
+  const copy = join(bin, 'cat')
+  const file = join(app, 'retry.dx')
+  env.COPY = realpathSync(copy)
+  rmSync(copy)
+  try {
+    writeFileSync(copy, `#!/bin/bash
+if [[ /proc/self/fd/1 -ef retry.dx ]]; then
+  printf 'partial'
+  if [[ $UNLINK ]]; then rm retry.dx; fi
+  exit 1
+fi
+exec "$COPY" "$@"`, {flag: 'wx', mode: 0o755})
+    write('retry.dx', '(f\nx)')
+    invoke(['fmt', 'retry.dx'])
+    assert.equal(readFileSync(file, 'utf8'), '(f\n  x)')
+    writeFileSync(file, '(f\ny)')
+    env.UNLINK = '1'
+    invoke(['fmt', 'retry.dx'])
+    assert.ok(!existsSync(file))
+    assert.match(invoke(['fmt', 'retry.dx'], {status: 1}), /^retry\.dx: .*ENOENT/)
+    assert.ok(!existsSync(file))
+  } finally {
+    rmSync(file, {force: true})
+    rmSync(copy, {force: true})
+    symlinkSync(env.COPY, copy)
+    delete env.COPY
+    delete env.UNLINK
+  }
+}
+
 // A root entry named "-" has always selected stdin after path normalization.
 function checkSearchResume() {
   const first = '!earlier'
@@ -1761,7 +1808,7 @@ async function checkLauncher() {
   // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
-  for (const tool of ['bash', 'cat', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'wasmtime']) {
+  for (const tool of ['bash', 'cat', 'cmp', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'wasmtime', 'wc']) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }
@@ -1770,6 +1817,7 @@ async function checkLauncher() {
   checkDirectTypes()
   checkDirectorySearch()
   symlinkSync(process.execPath, join(bin, 'node'))
+  checkFormatRetry()
   checkSearchResume()
   checkDirectoryResume()
   if (focus === '--previews') {

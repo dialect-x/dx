@@ -56,6 +56,17 @@ function formatSource(path, label, markdown) {
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2)
+    // Retry a failed in-place write through the original descriptor, even after an unlink.
+    if (process.platform === 'linux' && args[0] === '--retry-write' && args.length === 3) {
+      const bytes = readFileSync(0)
+      if (String(bytes.length) !== args[2]) throw new Error('Incomplete formatter output')
+      try {
+        writeFileSync('/proc/self/fd/3', bytes)
+      } catch (error) {
+        throw new Error(error.message.replace('/proc/self/fd/3', () => args[1]))
+      }
+      process.exit(0)
+    }
     const selected = takeCompiler(args)
     compiler = selected ?? join(root, 'lib/dx.wasm')
     check = args[0] === '--check'

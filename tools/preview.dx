@@ -1,25 +1,36 @@
+(import std/byte-array)
 (import std/cli)
 (import std/formatter)
 (import std/reader)
 (import std/text)
+(import std/utf8)
 
-(fn/private fail [(message text/T)] unit/T
-  (do (cli/eprintln message) (cli/exit 1)))
+(fn/private fail [(mode text/T) (message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit (if (text/= mode "stage") 3 1))))
+
+; Reports the byte count separately so the host can reject a partial revision.
+(fn/private stage [(source text/T) (result text/T)] unit/T
+  (if (text/= result source) (cli/eprintln "unchanged")
+    (match (utf8/encode result)
+      ((Ok bytes)
+        (do (cli/write-bytes bytes) (cli/eprintln (text/format "formatted " (byte-array/length bytes)))))
+      ((Err _) (cli/exit 2)))))
 
 (fn/private preview [(mode text/T) (label text/T) (source text/T)] unit/T
   (match (if (text/= mode "fix") (formatter/try-repair source) (formatter/try-format source))
-    ((Ok result) :when (text/= mode "check") (if (text/= result source) () (fail label)))
+    ((Ok result) :when (text/= mode "check") (if (text/= result source) () (fail mode label)))
+    ((Ok result) :when (text/= mode "stage") (stage source result))
     ((Ok result) (cli/print result))
-    ((Err error) (fail (reader/diagnostic label source (get error offset) (get error message))))))
+    ((Err error) (fail mode (reader/diagnostic label source (get error offset) (get error message))))))
 
 ; Repairs, formats or checks a source stream without opening files.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array (:as (:or "fix" "fmt" "check") mode) label)
+    ((:array (:as (:or "fix" "fmt" "check" "stage") mode) label)
       (match (cli/read-stdin-text)
         ((Err (InvalidUtf8 _))
           (let message "The encoded data was not valid for encoding utf-8"
-            (fail (if (text/= mode "fix") message (text/format label ": " message)))))
-        ((Err _) (fail "cannot read source"))
+            (fail mode (if (text/= mode "fix") message (text/format label ": " message)))))
+        ((Err _) (fail mode "cannot read source"))
         ((Ok source) (preview mode label source))))
-    (_ (fail "Expected fix, fmt or check and a source label"))))
+    (_ (fail "" "Expected fix, fmt, check or stage and a source label"))))

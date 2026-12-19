@@ -188,7 +188,9 @@ The [launcher](dx) uses the same setting for direct inspections on Linux when me
 The [launcher checks](tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
 Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or short lists of source files can run the [bundled dX formatter](tools/preview.dx) without Node or directory access.
-[Launcher tests](tests/launcher.mjs) check file names, invalid input and unchanged files.
+On Linux, `dx fmt FILE.dx` can use the same command to format a single regular file.
+The launcher checks the output length and compares the source with the open file before writing through its original descriptor.
+[Launcher tests](tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
 The [editing tests](tests/select.mjs) cover a closed output pipe.
 
 During an editor check the [symbol index](compiler/symbol.dx) can reuse local member lists without type arguments and completed call signatures if their resolution produced no cursor reports.
