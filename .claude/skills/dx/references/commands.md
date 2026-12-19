@@ -2458,7 +2458,7 @@ The installed launcher can list matches and preview patches directly from a sing
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
 For short lists of regular source files the launcher can run the same dX command on each file in argument order.
 `--source` still requires one input.
-The launcher can also [search one directory](#directory-and-data-queries) directly for files and source forms.
+The launcher can also [search one directory](#directory-and-data-queries) directly for files, source forms and patch previews.
 A downstream reader can stop a listing early.
 If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
@@ -2906,6 +2906,8 @@ The launcher grants the selector only the requested directory and opens files fo
 A single-file query still receives only that file's contents.
 An error stops the search and keeps the results from earlier files.
 Use `-` to read dX or S-expression text from stdin.
+A directory patch previews the matching edits in each source file without modifying it.
+For example, `./dx select '(replace (atom old-name) new-name)' app` shows each proposed replacement.
 Writes require one explicit regular source file.
 
 Directly naming a `.json` file or using its exact basename in a directory query creates a JSON view in the dX reader.

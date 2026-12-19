@@ -1641,6 +1641,17 @@ function checkDirectoryListings() {
     assert.equal(invoke(['select', '--spans', '(inside (file "a.dx") (form f))', scope], auto),
       '(span "tree/a.dx" 1 6)\n')
     assert.equal(invoke(['select', '(atom absent)', scope], {...auto, status: 1}), '')
+    // Different clauses match in different files and a later miss keeps both previews.
+    const patch = ['select', '(patch (remove (atom b)) (replace (atom a) fresh))', scope]
+    const changes = first + ':1:5: a => fresh\n' + second + ':1:4: b => <removed>\n'
+    assert.equal(invoke(patch, auto), changes)
+    assert.equal(invoke(['select', '--json', '(remove (atom b))', scope], auto),
+      JSON.stringify({path: second, line: 1, column: 4, start: 3, end: 4, text: 'b', replacement: ''}) + '\n')
+    assert.equal(invoke(['select', '(remove (atom absent))', scope], {...auto, status: 1}), '')
+    assert.equal(invoke(['select', '(patch (remove (atom a)) (replace (form f) y))', scope],
+      {...auto, status: 2}), 'Overlapping matches in tree/a.dx\n')
+    assert.equal(readFileSync(join(app, first), 'utf8'), '\ufeff(f a)\r\n')
+    assert.equal(readFileSync(join(app, second), 'utf8'), '(f b)')
     write('tree/z.dx', '(broken')
     const partial = spawnSync(dx, forms, {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
     assert.equal(partial.status, 2, partial.stderr)
@@ -1651,6 +1662,12 @@ function checkDirectoryListings() {
     assert.equal(files.status, 2)
     assert.equal(files.stdout, '(f b)\n')
     assert.equal(files.stderr, partial.stderr)
+    const edits = spawnSync(dx, patch, {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+    assert.equal(edits.status, 2)
+    assert.equal(edits.stdout, changes)
+    assert.equal(edits.stderr, partial.stderr)
+    assert.equal(invoke(['select', '(replace (inside (file "dx.lib") (form f)) ok)', scope], auto),
+      'tree/dx.lib:1:1: (f lib) => ok\n')
     assert.equal(invoke(['select', '(inside (file "dx.lib") (form f))', scope], auto), 'tree/dx.lib:1:1: (f lib)\n')
   } finally {
     rmSync(tree, {recursive: true, force: true})
@@ -1760,6 +1777,13 @@ function checkDirectoryResume() {
     assert.equal(nested.status, 2)
     assert.equal(nested.stdout, '(f earlier)\n(f last)\n')
     assert.equal(nested.stderr, live.stderr)
+    const patch = (...args) => spawnSync(dx, ['select', ...args, '--json', '(remove (form f))', 'resume'],
+      {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+    const preview = patch()
+    const reference = patch('--compiler', compiler)
+    assert.equal(preview.status, 2)
+    assert.equal(preview.stdout, reference.stdout)
+    assert.equal(preview.stderr, reference.stderr)
     const search = (...args) => spawnSync(dx, ['search', ...args, '(f ', 'resume'],
       {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
     const resumed = search()

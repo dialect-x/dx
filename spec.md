@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preview structural edits across a directory with the dX selection tool.
-Preserve match order, precise diagnostics and the read-only contract.
+Reduce the time to verify cached commands in a Linux checkout.
+Preserve input validation for changed sources, links and invalid paths.
 
 ## Bootstrap details
+
+The [dX selector](tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
+The [launcher tests](tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
 
 The [effect verifier](verify/README.md) supplies the same sealed standard library texts to fresh [compiler adapters](tools/in-memory.mjs).
 Each checker and witness has its own memory, file table and workspace.
@@ -425,12 +428,12 @@ The [CLI library](std/cli.dx) lends a `Writer` for standard output through `cli/
 The [copy command](app/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
 The [writer tests](tests/scoped-file.mjs) exercise partial writes, invalid counts and reuse after a failed write.
 
-The [dX selector](tools/select.dx) lists matches and previews simultaneous edits for one input stream.
+The [dX selector](tools/select.dx) lists matches and previews simultaneous edits in a source stream or directory.
 It supports filename filters, JSON output and `--source`.
 The [launcher](dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
 The same command can [search a directory](.claude/skills/dx/references/commands.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](tools/select.mjs) after the last published file.
-The full command handles explicit compiler selection, longer or mixed lists, JSON input, file writes, directory patch previews and type checks.
+The full command handles explicit compiler selection, longer or mixed lists, JSON input, file writes and type checks.
 Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 

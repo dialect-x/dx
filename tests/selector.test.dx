@@ -604,6 +604,21 @@
         (match (spans-of query (read "(fn (id A) _)")) ((:array {start 5 end 7}) true) (_ false)))
       (_ false))))
 
+(test "one patch selects independent edits across several documents"
+  (match (selector/try-parse-request "(patch (remove (atom b)) (replace (atom a) fresh))")
+    ((Ok {action (Replace rules)})
+      (and
+        (match (selector/try-replace-many rules (read "(f a)"))
+          ((Ok {source "(f fresh)" edits (:array {rule 1})}) true)
+          (_ false))
+        (match (selector/try-replace-many rules (read "(f c)"))
+          ((Ok {source "(f c)" edits (:array)}) true)
+          (_ false))
+        (match (selector/try-replace-many rules (read "(f b)"))
+          ((Ok {source "(f )" edits (:array {rule 0})}) true)
+          (_ false))))
+    (_ false)))
+
 (test "file-scoped replacements preserve internal spelling and original match order"
   (let expr (text/format "(patch (replace (inside (file \"x.dx\") (atom y)) [🙂  a])"
     " (replace (inside (file \"x.dx\") (atom x)) ; comment\n \"\\u0062\"))")

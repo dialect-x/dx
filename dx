@@ -612,9 +612,9 @@ if [[ $mode == select ]]; then
     elif [[ $2 == - || ( $2 != *.json && -f $2 && ! -L $2 && -r $2 ) ]]; then
       stream_tool select "$2" "$view" "$1" "$2"
     elif [[ $view != source ]] && stream_directory "$2"; then
-      # Avoid a second startup for common directory patches and JSON views.
+      # JSON projections use the live reader.
       case $1 in
-        '(replace '*|'(remove '*|'(patch '*|'(inside (file "'*'.json")'*) ;;
+        '(inside (file "'*'.json")'*) ;;
         *) stream_tool select "$2" "$view" "$1" "$2" directory ;;
       esac
     fi

@@ -80,18 +80,20 @@
           (do (flush out (text/of-builder batch)) (text/builder)))))))]
     (flush out (text/of-builder last))))
 
-(fn/private preview [(mode text/T) (label text/T) (source text/T) (rules (array/T selector/Rule))] unit/T
+(fn/private preview [(mode text/T) (label text/T) (source text/T) (rules (array/T selector/Rule))] bool/T
   (match (selector/try-read label source)
-    ((Err message) (fail message))
+    ((Err message) (do (fail message) false))
     ((Ok doc)
       (match (selector/try-replace-many rules doc)
-        ((Err message) (fail message))
-        ((Ok {edits (:array)}) (cli/exit 1))
-        ((Ok batch) :when (text/= mode "source") (cli/print (get batch source)))
+        ((Err message) (do (fail message) false))
+        ((Ok {edits (:array)}) false)
+        ((Ok batch) :when (text/= mode "source") (do (cli/print (get batch source)) true))
         ((Ok {:edits})
           (let render (writer mode label source)
-            (print-rows edits (lambda [edit]
-              (render (get edit form) (variant _ Some (get edit replacement)))))))))))
+            (do
+              (print-rows edits (lambda [edit]
+                (render (get edit form) (variant _ Some (get edit replacement)))))
+              true)))))))
 
 (fn/private list-matches [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T
   (match (selector/try-select-source query label source)
@@ -102,6 +104,12 @@
         (do
           (print-rows forms (lambda [form] (render form (variant _ None))))
           true)))))
+
+(fn/private scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)] bool/T
+  (match action
+    ((Select query) (list-matches mode label source query))
+    ((Replace rules) (preview mode label source rules))
+    ((Files) (trap))))
 
 (fn/private included [(label text/T) (filter (option/T text/T))] bool/T
   (match filter
@@ -127,7 +135,7 @@
 (fn/private source-name [(name text/T)] bool/T
   (or (text/= name "dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
 
-(fn/private visit [(mode text/T) (root text/T) (request selector/Request) (words (array/T text/T))
+(fn/private visit [(mode text/T) (root text/T) (request selector/Request) (groups (array/T (array/T text/T)))
   (last text/T) (step directory/Step)] text/T
   (match step
     ((Err _) (repository/resume last))
@@ -136,27 +144,30 @@
       (let label (if (text/= root ".") path (path/join root path))
         (match (get request action)
           ((Files) (do (list-file mode label) path))
-          ((Select query) :when (source-name name)
+          (_ :when (source-name name)
             (match (cli/read-file-text path :follow false)
               ((Err (InvalidUtf8 _)) (do (fail "The encoded data was not valid for encoding utf-8") last))
               ((Err _) (repository/resume last))
-              ((Ok source) :when (array/any words (lambda [word] (bool/! (text/contains source word))))
+              ; A patch can match if any one clause has all its required words.
+              ((Ok source) :when (array/all groups (lambda [words]
+                (array/any words (lambda [word] (bool/! (text/contains source word))))))
                 (match (reader/try-validate source)
                   ((Err error) (do (fail (reader/format-error label source error)) last))
                   (_ last)))
-              ((Ok source) (if (list-matches mode label source query) path last))))
+              ((Ok source) (if (scan mode label source (get request action)) path last))))
           (_ last))))))
 
 (fn/private walk [(mode text/T) (label text/T) (request selector/Request)] unit/T
   (let/* [
     (root (path/normalize label))
-    (words (match (get request action)
-      ((Files) (array/literal text/T))
-      ((Select query) :when (bool/! (text/ends-with (option/value-or (get request file) "") ".json"))
-        (selector/required-tokens query))
-      (_ (do (cli/exit 3) (array/literal text/T)))))
+    (groups (match (get request action)
+      ((Files) (array/literal (array/T text/T)))
+      (_ :when (text/ends-with (option/value-or (get request file) "") ".json")
+        (do (cli/exit 3) (array/literal (array/T text/T))))
+      ((Select query) (array/literal _ (selector/required-tokens query)))
+      ((Replace rules) (array/map rules (lambda [rule] (selector/required-tokens (get rule query)))))))
     (last (iter/fold (repository/files "." cli/read-directory) ""
-      (lambda [last step] (visit mode root request words last step))))]
+      (lambda [last step] (visit mode root request groups last step))))]
     (if (text/= last "") (cli/exit 1) ())))
 
 ; Resolve the mode and basename before reading a source stream.
@@ -169,10 +180,9 @@
     (_ :when tree (walk mode label request))
     (_ :when (bool/! (included label (get request file))) (cli/exit 1))
     ((Files) (list-file mode label))
-    ((Select plan) (with-source (lambda [source] (if (list-matches mode label source plan) () (cli/exit 1)))))
-    ((Replace rules) (with-source (lambda [source] (preview mode label source rules))))))
+    (_ (with-source (lambda [source] (if (scan mode label source (get request action)) () (cli/exit 1)))))))
 
-; Lists matches in a directory or stream and previews edits to one input stream.
+; Lists matches and previews edits in a directory or input stream.
 (fn main [] unit/T
   (match (cli/args)
     ((:as (:or (:array mode expr label) (:array mode expr label "directory")) args)
