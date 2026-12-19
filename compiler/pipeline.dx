@@ -225,13 +225,14 @@
         (do
           (if (and (get state deferred) current (or plain cached) (position/verified input (get prepared index) cache))
             (do (position/record cache check-program) ()) ())
-          (position/for-emission cache input (get prepared index))))
+          (position/for-emission cache input (get prepared index)
+            :baseline (or (! cached) (match prior ((None) true) (_ false))))))
       (_ (array/literal _))))
     ; Let a one-shot build release checked bodies as soon as lowering finishes.
     (_ (if (! cached)
       (return (if plain
         (module-of input index (try/result (graph/check input index :previous inspected) :map-error signature/format-error) false)
-        (command input index))) ()))
+        (fresh-command input index inspected))) ()))
     (entry (if plain (variant (option/T Command) None) (variant _ Some (try/result (command-entry input index)))))
     (previous (match prior
       ((Some old) :when (= (array/length inspected) 0) (get old functions))
@@ -485,9 +486,15 @@
 (fn command [(input source/Program) (index symbol/T)
   (mapping (option/T line-map/T) :default (variant _ None))
   (hosts (option/T (vector/T text/T)) :optional)] (result/T byte-array/T text/T)
+  (fresh-command input index (array/literal _) mapping hosts))
+
+; A one-shot command can consume earlier declarations without retaining the checked graph after lowering.
+(fn/private fresh-command [(input source/Program) (index symbol/T) (previous (array/T body/Function))
+  (mapping (option/T line-map/T) :default (variant _ None))
+  (hosts (option/T (vector/T text/T)) :default (variant _ None))] (result/T byte-array/T text/T)
   (let/* [
     (entry (try/result (command-entry input index)))
-    (items (try/result (graph/check input index (variant _ Some (get entry main))) :map-error signature/format-error))]
+    (items (try/result (graph/check input index (variant _ Some (get entry main)) previous) :map-error signature/format-error))]
     (command-of input index items entry mapping hosts)))
 
 (fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))

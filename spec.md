@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse independently checked functions when building commands and modules after a verified edit.
-Compare fresh builds when imports, aliases and predicted call targets change.
+Let checker clients load the pipeline without also importing the Wasm emitter.
+Preserve export validation, revision planning and the lifetime of checked bodies during command and module builds.
 
 ## Bootstrap details
+
+After a verified body edit the [editor](compiler/pipeline.dx) can reuse independent declarations in a command or module build without recording positions again.
+The [revision tests](compiler/revision.test.dx) cover transitive importers, stale symbol indexes and predicted call targets.
 
 A [standard result](.claude/skills/dx/references/language.md#host-access-bounds) can now carry an optional callback with its own effect bound in either case.
 The [checker tests](compiler/program.test.dx) cover early returns, stored values, mapper setup and calls through imported factories.
@@ -1838,7 +1841,9 @@ After a successful recording the editor can retain one summary of changed header
 This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.
 When the same graph returns, the editor still checks exports because a previous cursor query may have skipped them.
 A subsequent plain module or cacheable command can request a full recording for the current graph and symbol index.
-A command above the build cache limit cannot use that recording.
+When an edit has been verified but lacks a current recording or prior build, the checker can reuse independent function bodies.
+It invalidates changed namespaces and their importers before comparing declaration identities.
+The build checks exports, excludes passes with predicted call targets and retains no new baseline above the cache limit.
 Replacing the independent snapshot clears the summary.
 Plain module builds from related adapter snapshots use the same revision planner with a separate baseline.
 The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.

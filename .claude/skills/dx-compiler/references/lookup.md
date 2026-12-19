@@ -18,6 +18,8 @@ When a compiler build or test module becomes slow, sweep the initial Wasmtime GC
 Measure peak resident memory and compare emitted bytes, diagnostics and exit codes before changing `compilerArgs` in `tools/standalone.mjs`.
 Use its `heap` option when a benchmark needs the bootstrap heap outside this checkout’s compiler directory.
 Pass only one initial heap setting so an implicit default cannot override the benchmark.
+Compare a checkout build session with a detached copy of the same sources and record the actual heap argument in both runs.
+The bootstrap entry can select a larger heap and hide the cost of keeping the checked graph live during lowering.
 Measure cold listings with a fresh cache because a previous test run can serve all names without invoking the compiler.
 Check the boundary with `tests/local-compiler.mjs` and include the memory cost of parallel workers.
 
@@ -42,7 +44,11 @@ Clearing `_build` keeps the seed intact.
 
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
-After a successful inspection the internal `build` and `module` requests can reuse functions from the identical prepared graph and symbol index.
+After a successful inspection the internal `build` and `module` requests can reuse functions for the identical prepared graph and symbol index.
+A verified edit without a recording or prior build can offer the independent baseline to the ordinary checker.
+The revision planner invalidates changed namespaces and their transitive importers before the checker compares declaration identities.
+Check current exports and command requirements even when every body matches.
+Use `./dx test --filter "fresh builds" compiler/revision.test.dx` to cover stale symbols, failed edits and targets that require fresh predictions.
 A successful build can also supply the next [revision plan](../../../../compiler/revision.dx) without recording editor cursors.
 Only retain a build after lowering because lazy standard bodies can add call target predictions.
 Limit this extra baseline to multi-unit programs with at most 1,048,576 UTF-16 code units across distinct files.
@@ -128,7 +134,9 @@ A later plain module or cacheable command can request the full recording for tha
 Use `./dx test --filter redoing compiler/revision.test.dx` to cover unverified exports, shadowed aliases, failed builds and independent replacements.
 When optimizing checks, measure total time for a check followed by a command build and by a plain module build.
 Include the first build after a session of checks alone, then repeat both orders with small tools and the compiler.
-A large plain module can still reuse a recording even when the command exceeds the build cache limit.
+A large plain module can still request a recording after an exact redo.
+Commands above the cache limit can consume checked declarations without retaining a new baseline.
+Include a standard dependency whose error appears only when lowering demands a body.
 Measure both the header edit and several later body edits because checking against the old headers forever can slow down every later request.
 Change the same name from plain to generic to effect-bounded and back, checking that each new baseline recomputes both decisions.
 Compare the first type, call and inferred effect reports after a successful edit with a fresh session.

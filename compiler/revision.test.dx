@@ -1,3 +1,4 @@
+(import body)
 (import effect)
 (import instance)
 (import pipeline)
@@ -435,6 +436,95 @@
   (match (get prepared positions)
     ((Some state) (match (position/saved state) ((Some _) true) (_ false)))
     (_ (trap))))
+
+(fn/private offered [(prepared pipeline/Prepared)] (array/T body/Function)
+  (match (get prepared positions)
+    ((Some cache) (position/for-emission cache (get prepared graph) (get prepared index) :baseline true))
+    (_ (trap))))
+
+(test "fresh builds use planned declarations only after the edit has passed verification"
+  (let/* [
+    (history (pipeline/history))
+    (first (editor history "1"))
+    (_ (pipeline/check first))
+    (prior (get (saved first) functions))
+    (next (editor history "2"))
+    (fresh (editor (pipeline/history) "2"))
+    (broken (editor history "false"))]
+    (and
+      (= (array/length (offered next)) 0)
+      (result/is-ok (pipeline/verify next))
+      (! (complete next))
+      (ref/same prior (offered next))
+      (= (array/length (offered (with fresh {positions (get next positions)}))) 0)
+      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true))
+      (! (complete next))
+      (! (result/is-ok (pipeline/verify broken)))
+      (= (array/length (offered broken)) 0)
+      (! (result/is-ok (pipeline/prepared-build broken true))))))
+
+(test "fresh builds after a cursor query must resolve the edited callback through its importers"
+  (let/* [
+    (history (pipeline/history))
+    (entry "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
+    (first (callback-edit history entry "pure"))
+    (_ (pipeline/check first))
+    (next (callback-edit history entry "read"))
+    (fresh (callback-edit (pipeline/history) entry "read"))
+    (query (pipeline/selector-details next "(atom p/select)"))
+    (prior (get (saved first) functions))]
+    (and
+      (result/is-ok query)
+      (! (complete next))
+      (ref/same prior (offered next))
+      (let bytes (pipeline/prepared-build next false)
+        (and (result/is-ok bytes)
+          (! (equal/same bytes (pipeline/prepared-build first false)))
+          (equal/same bytes (pipeline/prepared-build fresh false))))
+      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true))
+      (! (complete next))
+      (equal/same (pipeline/effects next "app" (array/literal _ "run"))
+        (pipeline/effects fresh "app" (array/literal _ "run"))))))
+
+(fn/private prediction-edit [(history pipeline/History) (value text/T) (hint bool/T)] pipeline/Prepared
+  (let input (match (source/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok (text/format "(import worker) (import stable) "
+        "(fn run [(f (FnRef i32/T i32/T))] i32/T (+ (worker/use f) " value ")) "
+        "(fn main [] unit/T ()) (export \"probe\" run)")))
+      ("worker.dx" (variant _ Ok (text/format "(fn/private inc [(n i32/T)] i32/T (+ n 1)) "
+        "(fn use [(f (FnRef i32/T i32/T))] i32/T (+ "
+        (if hint "(call/targets [(inc 95)] (apply f 40))" "(apply f 40)") " (inc 0)))")))
+      ("stable.dx" (variant _ Ok "(fn id [] i32/T 1)"))
+      (_ (variant _ Err path)))))
+    ((Ok graph) graph)
+    (_ (trap)))
+    (match (pipeline/prepare-edit history input "check" "")
+      ((Ok prepared) prepared)
+      (_ (trap)))))
+
+(test "fresh builds exclude earlier call predictions and record newly added targets"
+  (let/* [
+    (both (array/literal bool/T true false))
+    (check (lambda [(prior bool/T) (plain bool/T)]
+      (let/* [
+        (history (pipeline/history))
+        (first (prediction-edit history "1" prior))
+        (_ (pipeline/check first))
+        (next (prediction-edit history "2" true))
+        (fresh (prediction-edit (pipeline/history) "2" true))]
+        (and
+          (equal/same (symbol/has-predictions (get (saved first) index)) prior)
+          (equal/same (= (array/length (offered first)) 0) prior)
+          (result/is-ok (pipeline/verify next))
+          (! (complete next))
+          (equal/same (= (array/length (offered next)) 0) prior)
+          (let bytes (pipeline/prepared-build next plain)
+            (and (result/is-ok bytes)
+              (equal/same bytes (pipeline/prepared-build fresh plain))
+              (equal/same bytes (pipeline/prepared-build next plain))))
+          (equal/same (pipeline/prepared-build next (! plain)) (pipeline/prepared-build fresh (! plain)))))))]
+    (array/all both (lambda [prior] (array/all both (lambda [plain] (check prior plain)))))))
 
 (test "a new baseline forgets proof and specialization decisions for the same names"
   (let/* [
