@@ -1,5 +1,6 @@
 // Exercise the suite driver against small stand-ins, including a silent failure and a second job that completes before the first one.
 import assert from 'node:assert/strict'
+import {localCompiler} from '../tools/local-compiler.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
@@ -175,23 +176,30 @@ exit 8
   assert.equal(status, 1)
   assert.match(log, /^lines [0-9.]+s\nlines failed \(7\)\nclock [0-9.]+s\ntotal [0-9.]+s\n$/)
 
-  // A compiler failure before the first reply must stop the queue and release waiting workers.
+  // Only the batch session should fail after any selected dX generators have loaded.
+  const command = process.env.DX_COMPILER || localCompiler()
+  assert.ok(command)
   const starts = join(cwd, 'starts')
   writeFileSync(starts, '', {flag: 'wx'})
   writeFileSync(join(cwd, 'wasmtime'), `#!/bin/bash
-echo started >> "$STARTS"
-IFS= read -r line
+if [[ " $* " != *" session -- --batch "* ]]; then
+  PATH="$ORIGINAL_PATH" exec wasmtime "$@"
+fi
+IFS= read -r line || exit 8
+echo "$line" >> "$STARTS"
 echo 'compiler failed before its first reply' >&2
 exit 7
 `, {mode: 0o700, flag: 'wx'})
-  const failure = spawnSync(process.execPath, ['verify/effect.mjs', '--compiler', compiler,
+  // Failing before the first reply must stop the queue and release waiting workers.
+  const failure = spawnSync(process.execPath, ['verify/effect.mjs', '--compiler', command,
     '--jobs', '2', '--model', 'callbacks', '--model', 'methods'], {
-    cwd: new URL('../', import.meta.url), env: {...env, STARTS: starts}, encoding: 'utf8', timeout: 15000,
+    cwd: new URL('../', import.meta.url), env: {...env, STARTS: starts, ORIGINAL_PATH: process.env.PATH},
+    encoding: 'utf8', timeout: 15000,
   })
   assert.ifError(failure.error)
   assert.equal(failure.status, 1, failure.stderr)
   assert.match(failure.stderr, /compiler failed before its first reply/)
-  assert.equal(readFileSync(starts, 'utf8'), 'started\n')
+  assert.equal(readFileSync(starts, 'utf8'), 'effects root\n')
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

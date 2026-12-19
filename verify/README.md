@@ -118,14 +118,19 @@ Each model has an independent compiler instance and supplies only the current en
 A second instance emits the first incorrectly accepted program and the verifier executes the resulting Wasm to confirm the forbidden call.
 
 The summary counts checked programs, compiled modules and executions separately.
-Some models only check static decisions and others run the same module with several inputs.
+Register models without runtime predictions in `checkOnly`.
+The verifier checks this selection against the presence of an expected call count or explicit runs in every program.
 Each replay model must run every generated program on at least one input.
 
 The [checker comparison](effect.mjs) generates every program in a small language and sends each one through the standalone compiler's `session` protocol.
 It requires a host-access diagnostic naming a reachable import outside the declared bound.
 A syntax error or unrelated type error fails the comparison.
 
-Each program has two helpers that take one callback.
+The [dX recursion model](recursion.dx) predicts the exact paths in `callbacks`, `methods` and `forwarding`.
+The ordinary verifier checks all 3,618 programs without running the potentially infinite recursions.
+The mutation check still executes the first wrongly accepted witness and stops at the forbidden import.
+
+Each callback program has two helpers that take one callback.
 A helper may invoke its callback once before its final operation.
 That operation either returns zero or calls either helper with the incoming callback, a local constant function or an imported function.
 The root chooses one helper and one of the two concrete callbacks.
@@ -143,6 +148,7 @@ At a helper entry the only state is the helper identity and the callback identit
 If a fifth entry occurs, it repeats an earlier state and has the same deterministic future.
 The callback either returns zero without effects or reaches the import immediately.
 Consequently four steps suffice to detect every reachable host call in this model, even with mutual recursion.
+Two callback programs and two static method programs need all four steps.
 The comparison covers nonterminating programs and assumes ordinary execution without resource exhaustion.
 
 Run `node verify/effect.mjs --model pipelines --model pipelineApply --model pipelineExits --mutate` to compare first-argument pipelines with nested calls.
@@ -173,6 +179,7 @@ Each edge can preserve or swap their destinations.
 The root and both recursive calls can independently write the labels in either order.
 Four initial pairs, 16 invocation patterns, four forwarding patterns and eight label orders give 2,048 programs.
 After two rounds even a swapped pair returns to its original order, so the evaluator needs at most four helper visits.
+In 32 programs the first reachable host call occurs on the fourth visit.
 It predicts the exact path independently of label order and compares it with both the report and any bound diagnostic.
 To predict the first helper’s inferred row, the evaluator gives one parameter at a time the reading callback and keeps the other local.
 Each parameter that can reach the import contributes a row variable at its original position.

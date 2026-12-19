@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Predict the diagnostics for recursive callback programs in dX.
-Check recursive calls and method forwarding without executing programs that can loop.
+Allow an explicit anonymous Wasm signature for indirect calls through stable typed tables.
+Preserve the order and distinction of bounds, null and signature traps during recovery.
 
 ## Bootstrap details
+
+The [dX recursion models](verify/recursion.dx) predict callback and static method paths in 3,618 programs without running potentially infinite calls.
+Their [tests](verify/recursion.test.dx) cover paths that first reach a host on the fourth helper visit and the inferred effects of forwarded parameters.
 
 After a failed recording, the [editor](compiler/position.dx) retries entry positions with fresh symbols and independent bodies from the last successful check.
 A [cursor in another source](compiler/revision.test.dx) still visits the requested body.

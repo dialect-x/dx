@@ -1,0 +1,82 @@
+(import recursion)
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/option)
+(import std/set)
+(import std/text)
+
+(fn/private route [(item recursion/Case)] text/T
+  (match (get item path)
+    ((Some path) (text/join path " "))
+    ((None) "")))
+
+(fn/private fourth [(item recursion/Case)] bool/T
+  (match (get item path) ((Some path) (= (array/length path) 6)) ((None) false)))
+
+(fn/private selection [(cases (array/T recursion/Case)) (total i32/T) (rejected i32/T) (last i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) total)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
+      (= (array/length (array/filter cases fourth)) last)
+      (array/all cases (lambda [c]
+        (and (set/insert seen (get c text))
+          (match (get c path)
+            ((Some path) (and (get c expected)
+              (text/= (array/get path 0) "root")
+              (text/= (array/get path (- (array/length path) 1)) "read")))
+            ((None) (! (get c expected))))))))))
+
+(test "replacing a callback on the second visit can delay the first read until the fourth"
+  (let/* [
+    (cases (recursion/callbacks))
+    (late (array/get cases 264))]
+    (and
+      (selection cases 784 304 2)
+      (text/contains (get late text) "(do (callback) (f0 read))")
+      (text/contains (get late text) "(f0 local)")
+      (text/= (route late) "root f0 f1 f0 f1 read")
+      (text/= (route (array/get cases 734)) "root f1 f0 f1 f0 read"))))
+
+(test "static methods distinguish two nested receivers and preserve each callback path"
+  (let/* [
+    (cases (recursion/methods))
+    (callbacks (recursion/callbacks))
+    (host (array/get cases 1))]
+    (and
+      (selection cases 786 305 2)
+      (text/= (route (array/get cases 0)) "")
+      (text/= (route host) "root f0 f0 read")
+      (text/contains (get host text) "((f0 (array/T (array/T bool/T))))")
+      (iter/all (iter/range 0 784) (lambda [i]
+        (text/= (route (array/get cases (+ 2 i))) (route (array/get callbacks i))))))))
+
+; The first helper's two dependencies are visible separately in the one-read input pairs.
+(fn/private inferred [(cases (array/T recursion/Case)) (i i32/T)] bool/T
+  (let/* [
+    (neither (array/get cases i))
+    (g (array/get cases (+ 512 i)))
+    (f (array/get cases (+ 1024 i)))
+    (both (array/get cases (+ 1536 i)))
+    (row (option/value-or (get neither helperType) ""))]
+    (and
+      (! (get neither expected))
+      (text/contains row "(-> ")
+      (bool/= (text/contains row "(row 0)") (get f expected))
+      (bool/= (text/contains row "(row 1)") (get g expected))
+      (bool/= (get both expected) (or (get f expected) (get g expected)))
+      (text/= row (option/value-or (get f helperType) ""))
+      (text/= row (option/value-or (get g helperType) ""))
+      (text/= row (option/value-or (get both helperType) "")))))
+
+(test "swapping two arguments can defer the call without changing either row when labels reverse"
+  (let cases (recursion/forwarding)
+    (and
+      (selection cases 2048 1344 32)
+      (iter/all (iter/range 0 512) (lambda [i] (inferred cases i)))
+      (iter/all (iter/range 0 8) (lambda [i]
+        (let item (array/get cases (+ 656 i))
+          (and (text/= (route item) "root f0 f1 f0 f1 read")
+            (text/= (option/value-or (get item helperType) "")
+              "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) i32/T :effects [(row 0) (row 1)])"))))))))

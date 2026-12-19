@@ -23,133 +23,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
   throw new Error('Choose either --adapter SEED.wasm or --compiler COMMAND.wasm')
 }
 const targets = ['local', 'read']
-const edges = [null]
-for (const next of [0, 1]) {
-  for (const arg of ['callback', ...targets]) edges.push({next, arg})
-}
-const helpers = [false, true].flatMap(invoke => edges.map(edge => ({invoke, edge})))
-
-// There are four possible (helper, callback) states.
-// After four visits execution has stopped or it must revisit a deterministic state.
-function hostPath(program, entry, target) {
-  const path = ['root']
-  for (let depth = 0; depth < 4; depth++) {
-    const {invoke, edge} = program[entry]
-    path.push('f' + entry)
-    if (invoke && target === 'read') return [...path, 'read']
-    if (!edge) break
-    entry = edge.next
-    if (edge.arg !== 'callback') target = edge.arg
-  }
-  return null
-}
-
-function callbacks(program, entry, target) {
-  return [
-    '(import/fn read "env" "read" [] i32/T)',
-    '(fn local [] i32/T 0)',
-    ...program.map(({invoke, edge}, index) => {
-      const tail = edge ? `(f${edge.next} ${edge.arg})` : '0'
-      const body = invoke ? `(do (callback) ${tail})` : tail
-      return `(fn f${index} [(callback (-> i32/T))] i32/T ${body})`
-    }),
-    `(fn root [] i32/T :effects [] (f${entry} ${target}))`,
-  ].join('\n')
-}
-
-// Encode the same state machine with type arguments selecting the implementation.
-function methods(program, entry, target, nested = false) {
-  const type = name => nested ? `(array/T (array/T ${name}))` : name
-  const types = {local: type('i32/T'), read: type('bool/T'), callback: 'A'}
-  return [
-    '(import/fn read "env" "read" [] i32/T)',
-    '(fn local [] i32/T 0)',
-    '(trait Source (value [] i32/T :static))',
-    `(impl Source ${types.local} (value local))`,
-    `(impl Source ${types.read} (value read))`,
-    ...program.map(({invoke, edge}, index) => {
-      const tail = edge ? `((f${edge.next} ${types[edge.arg]}))` : '0'
-      const body = invoke ? `(do (method/static Source value A) ${tail})` : tail
-      return `(fn (f${index} (A Source)) [] i32/T ${body})`
-    }),
-    `(fn root [] i32/T :effects [] ((f${entry} ${types[target]})))`,
-  ].join('\n')
-}
-
-function* recursiveCases(source) {
-  if (source === methods) {
-    // Both receivers start with two array constructors and share a shallow specialization key.
-    for (const arg of targets) {
-      const program = [{invoke: true, edge: {next: 0, arg}}, {invoke: false, edge: null}]
-      const path = hostPath(program, 0, 'local')
-      yield {text: methods(program, 0, 'local', true), expected: path !== null, path}
-    }
-  }
-  for (const a of helpers) for (const b of helpers) {
-    for (const entry of [0, 1]) for (const target of targets) {
-      const program = [a, b]
-      const path = hostPath(program, entry, target)
-      yield {text: source(program, entry, target), expected: path !== null, path}
-    }
-  }
-}
-
-// Follow the two argument values independently of the spelling order of the calls.
-// Each round either preserves the pair or swaps it, so two rounds suffice.
-function forwardedPath(first, second, invoked, swaps) {
-  const path = ['root']
-  for (let step = 0; step < 4; step++) {
-    const helper = step % 2
-    path.push('f' + helper)
-    const calls = invoked >> (2 * helper)
-    if (((calls & 1) && first === 'read') || ((calls & 2) && second === 'read')) {
-      return [...path, 'read']
-    }
-    if (swaps & (1 << helper)) [first, second] = [second, first]
-  }
-  return null
-}
-
-// Give only one argument a host effect at a time to identify each abstract dependency.
-function forwardedType(invoked, swaps) {
-  const slots = []
-  const parameters = [0, 1].map(i => {
-    const args = i === 0 ? ['read', 'local'] : ['local', 'read']
-    if (!forwardedPath(...args, invoked, swaps)) return '(-> i32/T)'
-    const row = `(row ${i})`
-    slots.push(row)
-    return `(-> i32/T :effects [${row}])`
-  })
-  const effects = ` :effects [${slots.join(' ')}]`
-  return `(-> ${parameters.join(' ')} i32/T${effects})`
-}
-
-function* forwarding() {
-  function call(name, first, second, reverse) {
-    const args = reverse ? `:g ${second} :f ${first}` : `:f ${first} :g ${second}`
-    return `(${name} ${args})`
-  }
-  for (const first of targets) for (const second of targets) {
-    for (let invoked = 0; invoked < 16; invoked++) for (let swaps = 0; swaps < 4; swaps++) {
-      const path = forwardedPath(first, second, invoked, swaps)
-      const helperType = forwardedType(invoked, swaps)
-      for (let order = 0; order < 8; order++) {
-        const functions = [0, 1].map(i => {
-          const args = swaps & (1 << i) ? ['g', 'f'] : ['f', 'g']
-          const next = call('f' + (1 - i), ...args, order & (1 << i))
-          const body = ['f', 'g'].filter((_, j) => invoked & (1 << (2 * i + j))).map(f => `(${f})`)
-          body.push(next)
-          return `(fn f${i} [(f (-> i32/T)) (g (-> i32/T))] i32/T (do ${body.join(' ')}))`
-        })
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 0)
-${functions.join('\n')}
-(fn root [] i32/T :effects [] ${call('f0', first, second, order & 4)})`
-        yield {text, helperType, expected: path !== null, path}
-      }
-    }
-  }
-}
 
 // The array and its element identities stay fixed while the selected index changes.
 function* indexCalls(route, aliases = false) {
@@ -2635,6 +2508,10 @@ function prepareDeliveries(command) {
   }
 }
 
+const callbacks = new Delivery('callbacks', 'verify/recursion.dx')
+const methods = new Delivery('methods', 'verify/recursion.dx')
+const forwarding = new Delivery('forwarding', 'verify/recursion.dx')
+
 // These delivery models also participate in row substitution checks.
 const unusedOptions = new Delivery('unused-options')
 const unusedData = new Delivery('unused-data')
@@ -4792,9 +4669,10 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
   return withSession(command, file, worker, run)
 
   async function run(request) {
-    const cases = source instanceof Delivery ? source.cases
-      : source === callbacks || source === methods ? recursiveCases(source) : source()
+    const cases = source instanceof Delivery ? source.cases : source()
     for (const sample of cases) {
+      // Reject a mistaken selection before compiling a module that could loop indefinitely.
+      if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
       const {text, expected, path, unresolved, report, reports, unbounded, helperType, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
       // Keep related requests together so the session can reuse its last checked source.
       let current
@@ -5012,15 +4890,14 @@ try {
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   prepareDeliveries(command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, pipelines, pipelineApply, pipelineExits, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
-    branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
-    resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
+  // Recursive checks can run forever and these models only supply static predictions.
+  const checkOnly = new Set([callbacks, methods, forwarding, derived, defaults, choices, matches, allowances, delegation])
   const substituted = new Map()
   let programs = 0, modules = 0, executions = 0
   await checkModels(chosen, async (source, count, active) => {
     const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
     if (evidence) substituted.set(source, evidence)
-    const execute = source instanceof Delivery || replay.has(source)
+    const execute = !checkOnly.has(source)
     const runs = await verify(command, source, count, {evidence, worker: active, execute})
     programs += count
     if (execute) {

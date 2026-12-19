@@ -1,0 +1,169 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/transfer)
+(import std/vector)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Predicts the effect path and optional inferred type without running a recursive program.
+; A null path requests a report with no reachable import.
+(struct Case [(text text/T) (expected bool/T) (path (option/T (array/T text/T)))
+  (helperType (option/T text/T))] :derive [json/Encode])
+
+; Encodes the selected programs before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(enum/private Target (Incoming) (Local) (Read))
+(enum/private Edge (Stop) (Call bool/T Target) (Forward bool/T))
+(struct/private Helper [(first bool/T) (second bool/T) (edge Edge)])
+
+(fn/private bit [(n i32/T) (place i32/T)] bool/T
+  (!= (i32/& n (i32/<< 1 place)) 0))
+
+(fn/private name [(second bool/T)] text/T (if second "f1" "f0"))
+
+; A single argument has two possible targets at either helper.
+; With two arguments, alternating helpers can only preserve or swap the original pair.
+; In either case a fifth visit repeats a state that has already been checked.
+(fn/private visit [(a Helper) (b Helper) (second bool/T) (f bool/T) (g bool/T)
+  (path (vector/T text/T)) (left i32/T)] (option/T (array/T text/T))
+  (if (= left 0) (variant _ None)
+    (let h (if second b a)
+      (do
+        (vector/push path (name second))
+        (if (or (and (get h first) f) (and (get h second) g))
+          (do
+            (vector/push path "read")
+            (variant _ Some (array/of-vector path)))
+          (match (get h edge)
+            ((Stop) (variant _ None))
+            ((Call next arg)
+              (let host (match arg ((Incoming) f) ((Local) false) ((Read) true))
+                (visit a b next host false path (- left 1))))
+            ((Forward swap)
+              (visit a b (! second) (if swap g f) (if swap f g) path (- left 1)))))))))
+
+(fn/private route [(a Helper) (b Helper) (second bool/T) (f bool/T) (g bool/T)]
+  (option/T (array/T text/T))
+  (visit a b second f g (vector/single "root") 4))
+
+(fn/private reaches [(path (option/T (array/T text/T)))] bool/T
+  (match path ((Some _) true) ((None) false)))
+
+(fn/private helper [(i i32/T)] Helper
+  (let/* [
+    (j (i32/% i 7))
+    (arg (match (i32/% j 3)
+      (1 (variant Target Incoming))
+      (2 (variant _ Local))
+      (_ (variant _ Read))))]
+    (new Helper (>= i 7) false (if (= j 0) (variant _ Stop) (variant _ Call (> j 3) arg)))))
+
+(enum/private Form (Callback) (Method) (Nested))
+
+(fn/private value [(form Form) (target Target)] text/T
+  (match form
+    ((Callback) (match target ((Incoming) "callback") ((Local) "local") ((Read) "read")))
+    (_ (match target
+      ((Incoming) "A")
+      (_ (let base (match target ((Local) "i32/T") (_ "bool/T"))
+        (match form
+          ((Nested) (text/format "(array/T (array/T " base "))"))
+          (_ base))))))))
+
+(fn/private call [(form Form) (second bool/T) (arg Target)] text/T
+  (let inner (text/format "(" (name second) " " (value form arg) ")")
+    (match form ((Callback) inner) (_ (text/format "(" inner ")")))))
+
+(fn/private declaration [(form Form) (second bool/T) (h Helper)] text/T
+  (let/* [
+    (tail (match (get h edge)
+      ((Stop) "0")
+      ((Call next arg) (call form next arg))
+      ((Forward _) (trap))))
+    (header (match form
+      ((Callback) (text/format (name second) " [(callback (-> i32/T))]"))
+      (_ (text/format "(" (name second) " (A Source)) []"))))
+    (invoke (match form ((Callback) "(callback)") (_ "(method/static Source value A)")))]
+    (text/format "(fn " header " i32/T "
+      (if (get h first) (text/format "(do " invoke " " tail ")") tail) ")\n")))
+
+(fn/private prelude [] text/T
+  "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 0)\n")
+
+(fn/private program [(form Form) (a Helper) (b Helper) (second bool/T) (host bool/T)] Case
+  (let/* [
+    (instances (match form
+      ((Callback) "")
+      (_ (text/format "(trait Source (value [] i32/T :static))\n"
+        "(impl Source " (value form (variant _ Local)) " (value local))\n"
+        "(impl Source " (value form (variant _ Read)) " (value read))\n"))))
+    (entry (call form second (if host (variant _ Read) (variant _ Local))))
+    (source (text/format (prelude) instances (declaration form false a) (declaration form true b)
+      "(fn root [] i32/T :effects [] " entry ")"))
+    (path (route a b second host false))]
+    (new Case source (reaches path) path (variant _ None))))
+
+(fn/private single [(form Form) (i i32/T)] Case
+  (let pair (i32// i 4)
+    (program form (helper (i32// pair 14)) (helper (i32/% pair 14)) (bit i 1) (bit i 0))))
+
+; Checks both entry points and targets for every pair of recursive callback helpers.
+(fn callbacks [] (array/T Case)
+  (array/init 784 (lambda [i] (single (variant _ Callback) i))))
+
+; Checks the same paths with static methods and two nested receiver specializations.
+(fn methods [] (array/T Case)
+  (array/init 786 (lambda [i]
+    (if (< i 2)
+      (let target (if (= i 0) (variant Target Local) (variant _ Read))
+        (program (variant _ Nested) (new Helper true false (variant _ Call false target))
+          (helper 0) false false))
+      (single (variant _ Method) (- i 2))))))
+
+(fn/private pair [(invoked i32/T) (swaps i32/T) (i i32/T)] Helper
+  (new Helper (bit invoked (* 2 i)) (bit invoked (+ 1 (* 2 i))) (variant _ Forward (bit swaps i))))
+
+(fn/private labeled [(second bool/T) (f text/T) (g text/T) (reverse bool/T)] text/T
+  (text/format "(" (name second)
+    (if reverse (text/format " :g " g " :f " f) (text/format " :f " f " :g " g)) ")"))
+
+(fn/private forwarder [(second bool/T) (h Helper) (reverse bool/T)] text/T
+  (let swap (match (get h edge) ((Forward flag) flag) (_ (trap)))
+    (text/format "(fn " (name second) " [(f (-> i32/T)) (g (-> i32/T))] i32/T (do "
+      (if (get h first) "(f) " "") (if (get h second) "(g) " "")
+      (labeled (! second) (if swap "g" "f") (if swap "f" "g") reverse) "))\n")))
+
+; Giving only one parameter a host target isolates its contribution to the inferred row.
+(fn/private inferred [(a Helper) (b Helper)] text/T
+  (let/* [
+    (f (reaches (route a b false true false)))
+    (g (reaches (route a b false false true)))]
+    (text/format "(-> "
+      (if f "(-> i32/T :effects [(row 0)])" "(-> i32/T)") " "
+      (if g "(-> i32/T :effects [(row 1)])" "(-> i32/T)") " i32/T :effects ["
+      (if f "(row 0)" "") (if (and f g) " " "") (if g "(row 1)" "") "])")))
+
+(fn/private forwarded [(i i32/T)] Case
+  (let/* [
+    (f (bit i 10))
+    (g (bit i 9))
+    (invoked (i32/% (i32// i 32) 16))
+    (swaps (i32/% (i32// i 8) 4))
+    (a (pair invoked swaps 0))
+    (b (pair invoked swaps 1))
+    (entry (labeled false (if f "read" "local") (if g "read" "local") (bit i 2)))
+    (source (text/format (prelude) (forwarder false a (bit i 0)) (forwarder true b (bit i 1))
+      "(fn root [] i32/T :effects [] " entry ")"))
+    (path (route a b false f g))]
+    (new Case source (reaches path) path (variant _ Some (inferred a b)))))
+
+; Checks two alternating helpers with independent invocation masks, swaps and label orders.
+(fn forwarding [] (array/T Case) (array/init 2048 forwarded))
