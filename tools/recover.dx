@@ -5,11 +5,14 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-; Recovers a binary module from stdin and treats every argument as an export name.
+; Recovers binary stdin and accepts a cast mode before the export names.
 (fn main [] unit/T
   (match (cli/read-stdin-bytes 2147483647)
     ((Err (InputLimit)) (fail "Wasm input too large"))
     ((Err (Io _)) (fail "Cannot read Wasm input"))
     ((Ok bytes)
-      (let [status message] (recovery/source bytes (cli/args))
+      (let [status message] (match (cli/args)
+        ((:array "--custom-descriptors" :rest names) (recovery/source bytes names true))
+        ((:array "--" :rest names) (recovery/source bytes names false))
+        ((:array :rest names) (recovery/source bytes names false)))
         (if (= status 0) (cli/println message) (fail message))))))

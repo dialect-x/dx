@@ -4,12 +4,19 @@ Run `./dx recover FILE` to recover every supported export in binary order, or ad
 For a `.wat` file or explicit `--wat` input, the launcher runs `wasm-tools parse` before passing the assembled bytes to the same reader.
 WAT comments are lost during assembly and reader offsets refer to binary bytes.
 For ordinary binary files and stdin the launcher runs the [dX recovery script](../../../../tools/recover.dx) with the script cache.
-The script reads bytes from stdin without a directory grant and treats every argument as an export name.
+The script reads bytes from stdin without a directory grant and receives the cast mode before the export names.
 It shares [source recovery and diagnostics](../../../../tools/recovery.dx) with the [in-memory reader](../../../../tools/wasm-to-dx.dx).
 Pass `-` for binary stdin or `--wat -` for WAT stdin.
 Use `./dx recover --compiler dx.wasm FILE [EXPORT ...]` to build the reader.
 An explicit compiler takes precedence over the absolute path in `DX_COMPILER`.
 An unsupported export in the selection fails the command before it writes source.
+
+By default, `br_on_cast` and `br_on_cast_fail` require a target reference type that is a subtype of the written source.
+Pass `--custom-descriptors` before the input file to allow a target in the same heap hierarchy, including a sibling type or a nullable target for a non-null source.
+The ordinary branch opcodes do not encode which rule the producer used.
+The option preserves the checks on the actual operand, the label arguments and the fallthrough result.
+From dX, pass `:custom-descriptors true` to `wasm/expression`, `wasm/declaration`, `wasm/declarations` or `wasm/all-declarations`.
+
 To inspect a module from dX, import `std/wasm` and pass its bytes to the reader.
 The [implementation](../../../../std/wasm.dx) and [round-trip tests](../../../../tests/wasm-sections.mjs) cover the supported instructions.
 

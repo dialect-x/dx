@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let callers opt into the custom descriptor rules for ordinary `br_on_cast` and `br_on_cast_fail` instructions.
-Keep default validation strict and check both paths of branches whose target is outside the declared source type.
+Recover legacy Wasm `try` blocks with ordered `catch` and `catch_all` handlers using modern exception handling.
+Preserve block arguments, tag payloads and branch depths and reject unsupported control transfers.
 
 ## Bootstrap details
+
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) accepts `:custom-descriptors true` or `dx recover --custom-descriptors` for wider `br_on_cast` and `br_on_cast_fail` targets.
+The option keeps operand and label checks in both directions.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
 The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.
@@ -2319,9 +2322,11 @@ The [launcher checks](tests/local-compiler.mjs) count host starts and exercise f
 Each session keeps one compiler generation and a failed rebuild stops the new invocation.
 If the seed is missing, commands that need a compiler stop with setup instructions.
 
-`dx recover [--compiler FILE.wasm] [--wat] (FILE.wasm | FILE.wat | -) [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
+`dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]` writes [recovered dX source](.claude/skills/dx/references/wasm-reader.md) to standard output.
 It uses the launcher’s compiler selection to build the reader and treats the input module as data.
 The `--wat` flag selects WAT for stdin and files regardless of their names.
+Pass `--custom-descriptors` before the input to allow ordinary cast branches between types in the same reference hierarchy.
+The default rule requires the target to be a subtype of the source.
 The default stdin format is binary, including when the header is malformed.
 A failed selection reports a diagnostic without emitting partial source.
 WAT syntax diagnostics retain the input file name and source location.

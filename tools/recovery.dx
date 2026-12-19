@@ -5,8 +5,11 @@
 
 ; Formats recovered declarations or returns a nonzero status and diagnostic.
 ; An empty selection requests the entire module.
-(fn source [(bytes byte-array/T) (names (array/T text/T))] (pair/T i32/T text/T)
-  (match (if (= (array/length names) 0) (wasm/all-declarations bytes) (wasm/declarations bytes names))
+; @param custom-descriptors Enables the proposal’s wider cast branch targets.
+(fn source [(bytes byte-array/T) (names (array/T text/T)) (custom-descriptors bool/T)] (pair/T i32/T text/T)
+  (match (if (= (array/length names) 0)
+    (wasm/all-declarations bytes :custom-descriptors custom-descriptors)
+    (wasm/declarations bytes names :custom-descriptors custom-descriptors))
     ((Ok source)
       (match (formatter/try-format source)
         ((Ok formatted) (pair/make 0 formatted))

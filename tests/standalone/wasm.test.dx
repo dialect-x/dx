@@ -1258,6 +1258,53 @@
 (fn/private body [(bytes byte-array/T)] wasm/CodeBody
   (new wasm/CodeBody 0 (byte-array/length bytes)))
 
+; Branching from eqref to anyref widens the declared source.
+(test "ordinary cast branches use the wider heap rule only on request"
+  (let/* [
+    (module (lambda [op input target result]
+      (binary (byte-array/literal
+        1 6 1 96 1 input 1 result
+        3 2 1 0
+        7 5 1 1 102 0 0
+        10 12 1 10 0 32 0 251 op 3 0 109 target 11))))
+    (recover (lambda [op]
+      (let bytes (module op 109 110 110)
+        (and
+          (match (wasm/declaration bytes "f")
+            ((Err (Expression (UnsupportedOperandType 1))) true)
+            (_ false))
+          (match (wasm/declaration bytes "f" :custom-descriptors true)
+            ((Ok source)
+              (and (text/contains source "(ref/test ")
+                (match (wasm/declarations bytes (array/literal text/T "f") :custom-descriptors true)
+                  ((Ok selected) (text/= selected source))
+                  (_ false))
+                (match (wasm/all-declarations bytes :custom-descriptors true)
+                  ((Ok all) (text/= all source))
+                  (_ false))))
+            (_ false))))))]
+    (and (recover 24) (recover 25)
+      (match (wasm/declaration (module 24 109 112 110) "f" :custom-descriptors true)
+        ((Err (Expression (UnsupportedOperandType 1))) true)
+        (_ false))
+      (match (wasm/declaration (module 25 110 110 110) "f" :custom-descriptors true)
+        ((Err (Expression (UnsupportedOperandType 1))) true)
+        (_ false))
+      (match (wasm/declaration (module 24 109 110 109) "f" :custom-descriptors true)
+        ((Err (Expression (BranchTypeMismatch 0))) true)
+        (_ false)))))
+
+(test "a bare cast body can opt into sibling heap types"
+  (let/* [
+    (raw (byte-array/literal 0 32 0 251 24 3 0 107 106 11))
+    (input (variant list/T Link (variant wasm/ValueType Reference (new wasm/RefType true (variant _ Struct))) (variant _ Empty)))
+    (sig (new wasm/FunctionType input (variant _ Link (variant _ Reference (new wasm/RefType true (variant _ Any))) (variant _ Empty))))]
+    (and
+      (match (wasm/expression raw (body raw) sig) ((Err (UnsupportedOperandType 1)) true) (_ false))
+      (match (wasm/expression raw (body raw) sig :custom-descriptors true)
+        ((Ok source) (text/contains source "(ref/test "))
+        (_ false)))))
+
 (test "a bare cast body compares built-in label arguments without a module header"
   (let/* [
     (single (byte-array/literal 0 32 0 251 24 3 0 110 109 11))

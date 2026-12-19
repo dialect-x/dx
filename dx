@@ -19,7 +19,7 @@ inspection_forms() {
   esac
 }
 usage() {
-  local mode form line='Usage: dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio] | dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] [--wat] (FILE.wasm | FILE.wat | -) [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...] | dx fix [--compiler FILE.wasm] ([--write] FILE | -) | dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE... | dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
+  local mode form line='Usage: dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio] | dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...] | dx fix [--compiler FILE.wasm] ([--write] FILE | -) | dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE... | dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
   local -a forms
   for mode in calls bindings effects type definition references rename; do
     inspection_forms "$mode"
@@ -119,19 +119,24 @@ stream_arguments() {
 if [[ $mode == recover ]]; then
   reader=$repo/tools/recover.dx
   selected=${local_seed:-${2-}}
-  binary=${3-}
-  if [[ -n $local_seed ]]; then binary=${1-}; fi
+  file_index=3
+  if [[ -n $local_seed ]]; then file_index=1; fi
+  cast_mode=--
+  if [[ ${!file_index-} == --custom-descriptors ]]; then
+    cast_mode=--custom-descriptors
+    ((file_index += 1))
+  fi
+  binary=${!file_index-}
   if [[ ! -f $selected || ! -r $selected || ! -f $reader || -L $repo/tools/wasm-to-dx.mjs ||
         $binary == *.wat || ( $binary == - && -d /dev/stdin ) ||
         ( $binary != - && ( $binary == -* || ! -f $binary || -L $binary || ! -r $binary ) ) ]] ||
      ! stream_arguments "$@" || ! type -P wasmtime >/dev/null; then
     exec node "$repo/tools/wasm-to-dx.mjs" "$@"
   fi
-  # Use the regular script cache and pass only the input stream to the reader.
-  if [[ -n $local_seed ]]; then set -- --compiler "$local_seed" "$@"; fi
+  # Pass the cast mode separately so an option-like export name stays a name.
   if [[ $binary != - ]]; then exec < "$binary"; fi
   mode=run
-  set -- "$1" "$2" "$reader" "${@:4}"
+  set -- --compiler "$selected" "$reader" "$cast_mode" "${@:file_index+1}"
 fi
 if [[ $mode == locate ]]; then
   mode=run

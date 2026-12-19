@@ -24,8 +24,8 @@ export function compileReader(compile) {
   return {input, labels, recover: api.recover, readText}
 }
 
-function recover(reader, binary, names) {
-  const [failed, value] = reader.recover(reader.input(binary), reader.labels(names))
+function recover(reader, binary, names, customDescriptors) {
+  const [failed, value] = reader.recover(reader.input(binary), reader.labels(names), customDescriptors)
   const message = reader.readText(value)
   if (failed) throw new Error(message)
   return message
@@ -48,17 +48,24 @@ function readModule(path, wat) {
  * @returns The command status and output streams without exiting the process.
  */
 export function runRecovery(args, loadReader = buildReader) {
-  const usage = 'Usage: dx recover [--compiler FILE.wasm] [--wat] (FILE.wasm | FILE.wat | -) [EXPORT ...]\n'
+  const usage = 'Usage: dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]\n'
   if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
     return {status: 0, stderr: '', stdout: usage + 'Write dX source for the whole module or selected exports to stdout.\n' +
-      'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).\n'}
+      'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).\n' +
+      'Use --custom-descriptors for cast branches between types in the same reference hierarchy.\n'}
   }
-  const wat = args[0] === '--wat'
-  const [path, ...names] = wat ? args.slice(1) : args
+  let start = 0, wat = false, customDescriptors = false
+  while (start < args.length) {
+    if (args[start] === '--wat' && !wat) wat = true
+    else if (args[start] === '--custom-descriptors' && !customDescriptors) customDescriptors = true
+    else break
+    ++start
+  }
+  const [path, ...names] = args.slice(start)
   if (!path || (path !== '-' && path.startsWith('-'))) return {status: 2, stderr: usage, stdout: ''}
   try {
     const bytes = readModule(path, wat)
-    return {status: 0, stdout: recover(loadReader(), bytes, names) + '\n', stderr: ''}
+    return {status: 0, stdout: recover(loadReader(), bytes, names, customDescriptors) + '\n', stderr: ''}
   } catch (error) {
     return {status: 1, stderr: error.message + '\n', stdout: ''}
   }

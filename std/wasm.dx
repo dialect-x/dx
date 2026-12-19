@@ -2580,7 +2580,7 @@
 ; A pending continuation also marks the lifetime of the current block or conditional arm.
 (struct/private PendingBody [(next (list/T Instruction)) (mut closed bool/T)])
 (enum/private LocalUse (Read) (Outer) (Scoped PendingBody) (Mutable))
-(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut cast-branches bool/T) (local-uses (map/T i32/T LocalUse))
+(struct/private BodyInfo [(hints InstructionHints) (custom-descriptors bool/T) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut cast-branches bool/T) (local-uses (map/T i32/T LocalUse))
   (mut allocations i32/T) (exact-allocations (set/T i32/T)) (collect bool/T) (mut exits (list/T TailExit))])
 (enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
@@ -7402,11 +7402,15 @@
             ((:or (CatchAll _) (CatchAllRef _)) false)
             (_ emit))))))))
 
-; Check the written cast types even if the operand stack is unreachable.
+; The ordinary opcodes carry no indication of which cast rule the producer used.
+; Check the written types even when the operand stack is unreachable.
 (fn/private check-cast-types [(ctx Reconstructor) (source RefType) (dest RefType) (position i32/T)]
   (result/T unit/T ExpressionError)
-  (if (and (or (get source nullable) (! (get dest nullable)))
-    (try/result (heap-subtype ctx (get dest heap) (get source heap) position)))
+  (if (if (get (get ctx branches) custom-descriptors)
+    (cast-compatible (try/result (resolve-heap ctx (get source heap) position))
+      (try/result (resolve-heap ctx (get dest heap) position)))
+    (and (or (get source nullable) (! (get dest nullable)))
+      (try/result (heap-subtype ctx (get dest heap) (get source heap) position))))
     (variant _ Ok ())
     (raise (variant _ UnsupportedOperandType position))))
 
@@ -8871,7 +8875,7 @@
 (struct/private ContinuationDeclarations [(canonical (map/T text/T i32/T)) (signatures (map/T i32/T text/T))
   (parents (map/T text/T text/T)) (exposed (set/T text/T))])
 
-(struct/private DeclarationBindings [(functions FunctionGroups) (continuations ContinuationDeclarations)
+(struct/private DeclarationBindings [(custom-descriptors bool/T) (functions FunctionGroups) (continuations ContinuationDeclarations)
   (mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T (pair/T RefType bool/T))) (names RecoveryNames) (hints InstructionHints)
   (predictions (map/T i32/T (array/T Prediction))) (retained (map/T i32/T CallSignature)) (mut unresolved bool/T)
   (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
@@ -8889,9 +8893,10 @@
 
 ; Reconstructs a single function body as dX source.
 ; Interprets the body with its supplied signature and returns the recovered expression.
-(fn expression [(bytes byte-array/T) (body CodeBody) (signature FunctionType)] (result/T text/T ExpressionError)
+; @param custom-descriptors Allows cast branches between reference types with the same top heap type.
+(fn expression [(bytes byte-array/T) (body CodeBody) (signature FunctionType) (custom-descriptors bool/T :default false)] (result/T text/T ExpressionError)
   (let layout (try/result (signature-layout signature (variant SignatureScope Leaves)))
-    (recover-expression bytes body (get layout result) (get layout parameters) (variant option/T None))))
+    (recover-expression bytes body (get layout result) (get layout parameters) (variant option/T None) custom-descriptors)))
 
 (fn/private bind-default-locals [(ctx Reconstructor) (prelude text/Builder)] unit/T
   (let layout (get ctx parameters)
@@ -8913,23 +8918,24 @@
               (_ ()))))))
       (_ ()))))
 
-(fn/private recover-expression [(bytes byte-array/T) (body CodeBody) (result-type ResultLayout) (layout ParameterLayout) (bindings (option/T DeclarationBindings))]
+(fn/private recover-expression [(bytes byte-array/T) (body CodeBody) (result-type ResultLayout) (layout ParameterLayout)
+  (bindings (option/T DeclarationBindings)) (custom-descriptors bool/T)]
   (result/T text/T ExpressionError)
   (let/* [
     (locals (try/result (body-locals bytes body)
       :map-error (lambda [e] (variant ExpressionError Instructions (variant InstructionError Locals e)))))
     (ops (try/result (body-sequence bytes (get locals instructions-offset) (+ (get body offset) (get body length)))
       :map-error (lambda [e] (variant ExpressionError Instructions e))))]
-    (render-body bytes locals ops result-type layout bindings (set/create))))
+    (render-body bytes locals ops result-type layout bindings custom-descriptors (set/create))))
 
 ; Only a reachable exact argument or write can require another pass over the decoded body.
 ; The second pass restores those constructor annotations and checks the ordinary operands again.
 (fn/private render-body [(bytes byte-array/T) (locals Locals) (ops (list/T Instruction)) (result-type ResultLayout)
-  (layout ParameterLayout) (bindings (option/T DeclarationBindings)) (required (set/T i32/T))]
+  (layout ParameterLayout) (bindings (option/T DeclarationBindings)) (custom-descriptors bool/T) (required (set/T i32/T))]
   (result/T text/T ExpressionError)
   (let/* [
     (cells (text/builder))
-    (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
+    (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes))) custom-descriptors
       (variant option/T None) (variant option/T None) (variant option/T None) false false ((map/create i32/T LocalUse)) 0 required (= (set/size required) 0) (list/empty)))
     (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
       result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
@@ -8942,7 +8948,7 @@
         (_ ()))
       (try/result (reconstruct-scope ops ctx 0 ((list/empty Expression))))))
     (_ (if (and (get branches collect) (> (set/size required) 0))
-      (return (render-body bytes locals ops result-type layout bindings required)) ()))
+      (return (render-body bytes locals ops result-type layout bindings custom-descriptors required)) ()))
     (source (tail-exits ctx source))]
     (if (= (text/builder-length cells) 0) (variant result/T Ok source)
       (do (text/append cells "] ") (text/append cells source) (text/append cells ")")
@@ -9576,7 +9582,7 @@
 (fn/private allocation-text [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
   (slot SlotType) (ops (list/T Instruction)) (fail ExpressionError)] (result/T text/T ExpressionError)
   (let/* [
-    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false false (map/create) 0 (set/create) false (list/empty)))
+    (branches (new BodyInfo (get bindings hints) (get bindings custom-descriptors) (variant _ None) (variant _ None) (variant _ None) false false (map/create) 0 (set/create) false (list/empty)))
     (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
       (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
       (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))]
@@ -9703,7 +9709,7 @@
             (_ (if (> (map/size (get bindings predictions)) 0) (map/put (get bindings retained) index shape) ()))
             (layout (named-layout (get bindings names) index (get shape parameters)))
             (result-type (get shape result))
-            (expression (try/result (recover-expression bytes (array/get bodies position) result-type layout (variant option/T Some bindings))))]
+            (expression (try/result (recover-expression bytes (array/get bodies position) result-type layout (variant option/T Some bindings) (get bindings custom-descriptors))))]
             (do (text/append out "(fn/private ") (text/append out (source-function bindings index))
               (text/append out " [") (write-parameters out layout 0)
               (text/append out "] ") (write-result-type out result-type)
@@ -10014,7 +10020,7 @@
           (text/append out ")"))
         ())))))
 
-(fn/private recover-declarations [(bytes byte-array/T) (selection (option/T (array/T text/T)))
+(fn/private recover-declarations [(bytes byte-array/T) (selection (option/T (array/T text/T))) (custom-descriptors bool/T)
   (known (option/T (map/T i32/T CallSignature)) :default (variant _ None))] (result/T text/T DeclarationError)
   (let/* [
     (directory (try/result (sections bytes)
@@ -10034,7 +10040,7 @@
           (local-memories (try/result (local-memory-types bytes (get mem-section start) (get mem-section end) (get mem-section count) ((vector/create MemoryType)))))
           (data-section (try/result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try/result (declared-data-count bytes directory (get data-section count))))
-          (bindings (new DeclarationBindings (new FunctionGroups (map/create) (map/create) (map/create) (text/builder))
+          (bindings (new DeclarationBindings custom-descriptors (new FunctionGroups (map/create) (map/create) (map/create) (text/builder))
             (new ContinuationDeclarations (map/create) (map/create) (map/create) (set/create)) (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types))
             (new InstructionHints
               (decode-instruction-hints bytes (hint-payload bytes directory "metadata.code.branch_hint")
@@ -10070,7 +10076,7 @@
             ; Replay once when a call precedes a predicted definition in discovery order.
             (match known
               ((None) :when (get bindings unresolved)
-                (return (recover-declarations bytes selection (variant _ Some (get bindings retained)))))
+                (return (recover-declarations bytes selection custom-descriptors (variant _ Some (get bindings retained)))))
               (_ ()))
             (text/append out (text/of-builder (get (get bindings functions) source)))
             (write-aggregates bindings)
@@ -10080,16 +10086,19 @@
 
 ; Recovers dX source for the entire supported module.
 ; Reconstructs declarations without restricting the export selection.
-(fn all-declarations [(bytes byte-array/T)] (result/T text/T DeclarationError)
-  (recover-declarations bytes (variant option/T None)))
+; @param custom-descriptors Allows cast branches between reference types with the same top heap type.
+(fn all-declarations [(bytes byte-array/T) (custom-descriptors bool/T :default false)] (result/T text/T DeclarationError)
+  (recover-declarations bytes (variant option/T None) custom-descriptors))
 
 ; Recovers source for a set of exports.
 ; Selects the requested names and their dependencies and rejects an empty selection.
-(fn declarations [(bytes byte-array/T) (names (array/T text/T))] (result/T text/T DeclarationError)
+; @param custom-descriptors Allows cast branches between reference types with the same top heap type.
+(fn declarations [(bytes byte-array/T) (names (array/T text/T)) (custom-descriptors bool/T :default false)] (result/T text/T DeclarationError)
   (if (= (array/length names) 0) (variant result/T Err (variant DeclarationError EmptySelection))
-    (recover-declarations bytes (variant option/T Some names))))
+    (recover-declarations bytes (variant option/T Some names) custom-descriptors)))
 
 ; Recovers source for a single export.
 ; Reconstructs the named declaration together with its required dependencies.
-(fn declaration [(bytes byte-array/T) (name text/T)] (result/T text/T DeclarationError)
-  (declarations bytes (array/literal text/T name)))
+; @param custom-descriptors Allows cast branches between reference types with the same top heap type.
+(fn declaration [(bytes byte-array/T) (name text/T) (custom-descriptors bool/T :default false)] (result/T text/T DeclarationError)
+  (declarations bytes (array/literal text/T name) :custom-descriptors custom-descriptors))

@@ -17,5 +17,6 @@
   (array/set names index (match (utf8/decode encoded) ((Ok s) s) (_ (trap)))))
 
 ; Reconstructs dX declarations from Wasm.
+; A true third argument allows wider cast targets under the custom descriptor rules.
 ; Recovers all exports for an empty selection and returns a status with source or a diagnostic.
 (export/values "recover" recovery/source)

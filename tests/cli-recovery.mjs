@@ -50,6 +50,45 @@ assert.equal(run('--file', file('recovered.dx', recovered.stdout)), 42)
   assert.equal(named.status, 0, named.stderr)
   assert.match(named.stdout, /\(export "--wat" /)
 }
+{
+  const flag = '--custom-descriptors'
+  const source = `(module
+    (type $t (struct))
+    (func (export "make") (result structref) struct.new $t)
+    (func (export "${flag}") (param structref) (result i32)
+      (block (result arrayref)
+        local.get 0 br_on_cast 0 structref arrayref
+        drop i32.const 0 return)
+      drop i32.const 1)
+    (func (export "fail") (param structref) (result i32)
+      (block (result (ref struct))
+        local.get 0 br_on_cast_fail 0 structref arrayref
+        drop i32.const 1 return)
+      drop i32.const 0))`
+  const input = file('casts.wasm', execFileSync('wasm-tools', ['parse'], {input: source}))
+  const strict = launch('recover', input)
+  assert.equal(strict.status, 1)
+  assert.equal(strict.stdout, '')
+  assert.match(strict.stderr, /unsupported operand type/)
+  const binary = launch('recover', flag, input)
+  assert.equal(binary.status, 0, binary.stderr)
+  const wat = file('casts.txt', source)
+  for (const flags of [['--wat', flag], [flag, '--wat']]) {
+    const text = launch('recover', ...flags, wat)
+    assert.equal(text.status, 0, text.stderr)
+    assert.equal(text.stdout, binary.stdout)
+  }
+  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(binary.stdout))).exports
+  for (const branch of [api[flag], api.fail]) {
+    assert.equal(branch(null), 1)
+    assert.equal(branch(api.make()), 0)
+  }
+  const selected = launch('recover', flag, input, flag)
+  assert.equal(selected.status, 0, selected.stderr)
+  assert.match(selected.stdout, /\(export "--custom-descriptors" /)
+  assert.doesNotMatch(selected.stdout, /\(export "fail" /)
+  for (const args of [[flag], [flag, flag, input]]) assert.equal(launch('recover', ...args).status, 2)
+}
 const shared = file('shared.wat', `(module
   (global $count (mut i32) (i32.const 5))
   (func $bump (param i32) (result i32)
