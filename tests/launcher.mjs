@@ -1610,6 +1610,8 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['select', '(atom hi)', name], auto), name + ':2:5: hi\n')
   assert.equal(invoke(['select', '--spans', '(atom hi)', name], auto), '(span "source 🙂.dx" 11 13)\n')
   assert.equal(invoke(['select', '--forms', '(atom hi)', '-'], {...auto, input: '(hi)'}), 'hi\n')
+  assert.equal(invoke(['select', '--forms', '(exact ((get walk read) file))', '-'],
+    {...auto, input: '((get walk read) other) ((get walk read) ; skip\n file)'}), '((get walk read) ; skip\n file)\n')
   assert.equal(invoke(['select', '--json', '(atom hi)', name], auto),
     JSON.stringify({path: name, line: 2, column: 5, start: 11, end: 13, text: 'hi'}) + '\n')
   const details = invoke(['select', '--json', '(form)', '-'], {...auto, input: '🙂 (fn (id T) []) (d) ("a\\tb")\r\n'})

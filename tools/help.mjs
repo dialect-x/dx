@@ -144,6 +144,7 @@ function help() {
   }
   if (topic === 'fmt') console.log('Use - to format dX from stdin and write to stdout or --check - to check without printing the source.\n')
   if (topic === 'select') {
+    console.log('Use (exact FORM) to match a whole expression by its delimiters and written tokens.')
     console.log('Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (patch EDIT ...).')
     console.log('Require a match count per file with (replace QUERY FORM :expect N) or (remove QUERY :expect N).')
     console.log('Use --source to print the complete revised file or pass - to read source from stdin.')

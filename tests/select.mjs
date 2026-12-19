@@ -230,6 +230,9 @@ function checkTypedPatch() {
   const patch = '(patch ' + change + ' (replace (atom i32/T) bool/T))'
   const edited = original.replace('dep/value', 'dep/enabled').replace('i32/T', 'bool/T')
   const select = (...args) => command('select', '--check', ...args, file)
+  const replaceCall = select('--source', '(replace (exact (dep/value)) 42 :expect 1)')
+  assert.equal(replaceCall.status, 0, replaceCall.stderr)
+  assert.equal(replaceCall.stdout, original.replace('(dep/value)', '42'))
   // The first edit alone would pass the type checker.
   const partial = '(patch (replace (atom answer) renamed :expect 1) (remove (atom stale) :expect 1))'
   for (const edit of [partial, '(remove (atom stale) :expect 1)']) {
@@ -622,6 +625,12 @@ try {
     '(atom list)', '(atom map)', '(atom field)', '(atom :field)', '(form list)', '(atom true)')
   writeFileSync(path, '(fn f [] i32/T :effects [ ; comment\n ] 42) (fn g [] i32/T :effects [read] 42)')
   compareSpans('(clause :effects [])', '(clause :effects [read])', '(clause :effects ())')
+  comparePatch('((get walk read) ; file\n path) ((get walk read) other)',
+    '(replace (exact ((get walk read) path)) (apply (get walk read) path) :expect 1)',
+    '(apply (get walk read) path) ((get walk read) other)')
+  writeFileSync(path, '(new Box {:field}) (with box {:field}) {:field} [01] (f "\\u0061") (f "a")')
+  compareSpans('(exact {:field})', '(exact [01])', '(exact (f "\\u0061"))', '(exact (f "a"))')
+  assert.deepEqual(query('(exact {:field})').map(row => row.text), Array(3).fill('{:field}'))
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
   compareSpans('(form)', '(form f g)', '(form f k)', '(form f 🙂)', '(form f "g")')
   assert.deepEqual(query('(form f)').map(hit => hit.name), ['g', 'k', undefined, undefined, undefined, undefined, '🙂'])

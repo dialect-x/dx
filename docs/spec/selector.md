@@ -10,6 +10,12 @@ An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) 
 Any mismatch rejects the whole patch for that document before it can be written.
 The [launcher tests](../../tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
 
+Use [`(exact FORM)`](../../.claude/skills/dx/references/commands/select.md) for a complete written expression, including calls with a nested head.
+It compares delimiters, child order and leaf spellings as for `clause` values.
+Each shorthand field has one written position even when the reader supplies both a label and a value.
+A minimum width computed from the delimiters and leaves rules out short candidates before the selector compares their children.
+[Query tests](../../tests/selector.test.dx) cover deeply nested groups, projections and repeated searches.
+
 The [selector](../../std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
 [Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 

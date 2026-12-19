@@ -14,7 +14,8 @@ For multiple queries, parse the input with `selector/try-read` and reuse the doc
 For JSON input, first call `(selector/try-json-view label source)` and query the returned S-expression.
 Its optional `:limit` counts UTF-8 bytes including the final newline of the standalone JSON adapter.
 The returned text excludes that newline.
-Queries using only `(atom WORD)` and `(form HEAD ...)` patterns can share a token index, including combinations with `any`, `inside`, `child` and `enclosing`.
+Queries using `(atom WORD)`, `(form HEAD ...)` or [complete forms](select.md) such as `(exact (f x))` with an unquoted head can share a token index.
+The same index supports combinations with `any`, `inside`, `child` and `enclosing`.
 The first such query scans the document and the second builds the index.
 For a cursor position, `(selector/maybe-at doc offset)` returns the innermost written form or `None`.
 It searches the sorted end offsets and walks parent links when the cursor falls in a gap.

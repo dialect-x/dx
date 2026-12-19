@@ -16,7 +16,8 @@
 (import std/vector)
 
 (enum/private Pattern (Any (array/T Pattern)) (At i32/T) (Path i32/T) (Atom text/T) (TextLiteral (option/T text/T))
-  (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T) (Clause text/T text/T reader/Form))
+  (Group) (Head text/T) (Named text/T text/T) (Quoted text/T text/T) (Clause text/T text/T reader/Form)
+  (Exact text/T reader/Form text/T i32/T))
 (struct/private Step [(direct bool/T) (pattern Pattern)])
 
 (struct/private Filter [(field text/T) (value reader/Form)])
@@ -44,10 +45,37 @@
   (let name (token source form)
     (if (text/= name "") (raise "Expected an unquoted token") (variant _ Ok name))))
 
-; Flatten nested choices before matching so neither depth nor branch order changes the result.
-(fn/private prepend-choices [(items (array/T reader/Form)) (i i32/T) (rest (list/T reader/Form))] (list/T reader/Form)
-  (if (= i 0) rest (prepend-choices items (- i 1) (list/prepend (array/get items i) rest))))
+; A shorthand field supplies two compiler operands with a single source range.
+; Keep one occurrence for written comparisons and projections.
+(fn/private written-items [(opener i32/T) (items (array/T reader/Form))] (array/T reader/Form)
+  (if (!= opener 123) items
+    (match items
+      ((:array {value (Keyword "fields")} :rest)
+        (array/filter-indexed items (lambda [i item]
+          (or (= i 0) (!= (get item start) (get (array/get items (- i 1)) start))))))
+      (_ items))))
 
+; Push children from right to left, skipping a query operator or a synthetic head when requested.
+(fn/private prepend-items [(items (array/T reader/Form)) (start i32/T) (i i32/T) (rest (list/T reader/Form))]
+  (list/T reader/Form)
+  (if (< i start) rest (prepend-items items start (- i 1) (list/prepend (array/get items i) rest))))
+
+; Keep a mandatory spelling for directory searches and a lower bound on the length of a match.
+; Only the delimiters and written leaves contribute to that bound.
+(fn/private exact [(source text/T) (root reader/Form) (pending (list/T reader/Form)) (word text/T) (width i32/T)] Pattern
+  (match pending
+    ((Empty) (variant _ Exact source root word width))
+    ((Link item rest)
+      (match (get item value)
+        ((Group opener raw)
+          (let/* [
+            (items (written-items opener raw))
+            (more (prepend-items items (if (= opener 40) 0 1) (- (array/length items) 1) rest))]
+            (exact source root more word (+ width 2))))
+        (_ (let leaf (spelling source item)
+          (exact source root rest (longer word leaf) (+ width (text/code-unit-length leaf)))))))))
+
+; Flatten nested choices before matching so neither depth nor branch order changes the result.
 (fn/private alternatives [(source text/T) (pending (list/T reader/Form)) (out (vector/T Pattern))]
   (result/T Pattern text/T)
   (match pending
@@ -56,7 +84,7 @@
       (match (get expr value)
         ((Group 40 (:as (:array {value (Symbol "any")} :rest) items))
           (if (< (array/length items) 3) (raise "any needs at least two patterns")
-            (alternatives source (prepend-choices items (- (array/length items) 1) rest) out)))
+            (alternatives source (prepend-items items 1 (- (array/length items) 1) rest) out)))
         (_ (do
           (vector/push out (try/result (pattern source expr)))
           (alternatives source rest out)))))))
@@ -79,6 +107,11 @@
       (variant _ Ok (variant _ TextLiteral (variant _ Some literal))))
     ((Group 40 (:array {value (Symbol "text")} :rest))
       (raise "Expected (text) or (text \"VALUE\")"))
+    ((Group 40 (:array {value (Symbol "exact")} value))
+      (variant _ Ok (if (bare value) (variant _ Atom (token source value))
+        (exact source value (list/prepend value (list/empty)) "" 0))))
+    ((Group 40 (:array {value (Symbol "exact")} :rest))
+      (raise "Expected (exact FORM)"))
     ((Group 40 (:array {value (Symbol "clause")} {value (Keyword key)} value))
       (variant _ Ok (variant _ Clause key source value)))
     ((Group 40 (:array {value (Symbol "clause")} :rest))
@@ -121,6 +154,7 @@
 (fn/private groups-only [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (array/all rules groups-only))
+    ((Exact _ {value (Group _ _)} _ _) true)
     ((:or (Group) (Head _) (Named _ _) (Quoted _ _) (Clause _ _ _)) true)
     (_ false)))
 
@@ -241,6 +275,7 @@
         (_ (shared-token rules (required-by (array/get rules 0))))))
     ((:or (Group) (At _) (Path _) (TextLiteral _)) "")
     ((:or (Head key) (Atom key) (Quoted key _)) key)
+    ((Exact _ _ word _) word)
     ((Clause key _ _) (text/format ":" key))
     ((Named key name) (longer key name))))
 
@@ -294,11 +329,14 @@
 (fn/private same-value [(source text/T) (left reader/Form) (query text/T) (right reader/Form)
   (pending (list/T Compare))] bool/T
   (match (get left value)
-    ((Group opener items)
+    ((Group opener a)
       (match (get right value)
-        ((Group other values)
-          (and (= opener other) (= (array/length items) (array/length values))
-            (compare-next source query (list/prepend (new Compare items values (if (= opener 40) 0 1)) pending))))
+        ((Group other b) :when (= opener other)
+          (let/* [
+            (items (written-items opener a))
+            (values (written-items other b))]
+            (and (= (array/length items) (array/length values))
+              (compare-next source query (list/prepend (new Compare items values (if (= opener 40) 0 1)) pending)))))
         (_ false)))
     (_ (and (text/= (spelling source left) (spelling query right))
       (compare-next source query pending)))))
@@ -335,6 +373,9 @@
       (match (get form value)
         ((Text value) (match expected ((Some name) (text/= value name)) (_ true)))
         (_ false)))
+    ((Exact query value _ width)
+      (and (>= (- (get form end) (get form start)) width)
+        (! (bare form)) (same-value source form query value (list/empty))))
     ((Clause key query value)
       (match (get form value)
         ((Group opener items) (clause source items (if (= opener 40) 0 1) key query value))
@@ -571,6 +612,7 @@
 (fn/private indexed-key [(rule Pattern)] text/T
   (match rule
     ((:or (Atom key) (Head key) (Named key _) (Quoted key _)) key)
+    ((Exact source {value (Group 40 (:array head :rest))} _ _) (token source head))
     (_ "")))
 
 (fn/private indexed-pattern [(rule Pattern)] bool/T
@@ -701,33 +743,46 @@
       (get table source) (get (array/get (get table filters) i) value) (list/empty))
       (matches-row doc table cells indices (+ i 1)))))
 
+; Recover a shorthand keyword when a projected child is one of its expanded symbols.
+; The streaming reader retains the parent but can discard the original keyword.
+(fn/private projected [(form reader/Form) (source text/T) (doc (option/T Document))] (option/T reader/Form)
+  (match (get form value)
+    ((Symbol name) :when (= (text/code-unit-at source (get form start)) 58)
+      (match doc
+        ((Some tree) (maybe-at tree (get form start)))
+        ((None) (variant _ Some (with form {value (variant _ Keyword name)})))))
+    (_ (variant _ Some form))))
+
 ; Counts only written children and treats negative indices as distances from the end.
-(fn/private nth [(form reader/Form) (indices (array/T i32/T)) (i i32/T)] (option/T reader/Form)
-  (if (= i (array/length indices)) (variant _ Some form)
+(fn/private nth [(form reader/Form) (indices (array/T i32/T)) (i i32/T) (source text/T) (doc (option/T Document))]
+  (option/T reader/Form)
+  (if (= i (array/length indices)) (projected form source doc)
     (match (get form value)
-      ((Group opener items)
+      ((Group opener raw)
         (let/* [
+          (items (written-items opener raw))
           (skip (if (= opener 40) 0 1))
           (size (- (array/length items) skip))
           (index (array/get indices i))
           (at (if (< index 0) (+ size index) index))]
           (if (i32/less-unsigned at size)
-            (nth (array/get items (+ skip at)) indices (+ i 1))
+            (nth (array/get items (+ skip at)) indices (+ i 1) source doc)
             (variant _ None))))
       (_ (variant _ None)))))
 
-(fn/private project [(query T) (forms (array/T reader/Form))] (array/T reader/Form)
+(fn/private project [(query T) (forms (array/T reader/Form)) (source text/T) (doc (option/T Document) :default (variant _ None))]
+  (array/T reader/Form)
   (match (get query projection)
     ((Whole) forms)
     ((Name) (array/filter-map forms maybe-name))
-    ((Nth indices) (source-order (array/filter-map forms (lambda [form] (nth form indices 0)))))))
+    ((Nth indices) (source-order (array/filter-map forms (lambda [form] (nth form indices 0 source doc)))))))
 
 ; Returns matching forms in source order or a diagnostic for an incompatible table.
 ; Treat nested arrays as read-only because they belong to the indexed document.
 (fn try-select-forms [(query T) (doc Document)] (result/T (array/T reader/Form) text/T)
   (match (get query table)
     ((Some table) (select-rows table doc))
-    (_ (variant _ Ok (project query (structural query doc))))))
+    (_ (variant _ Ok (project query (structural query doc) (get doc source) (variant _ Some doc))))))
 
 (fn/private read-matches [(label text/T) (source text/T) (keep (-> reader/Form bool/T))]
   (result/T (array/T reader/Form) text/T)
@@ -750,7 +805,7 @@
     (_ (if (or (= (array/length items) 0) (= (vector/length groups) 0))
       (return (variant _ Ok (array/literal reader/Form))) ()))
     (parents (source-order (array/of-vector groups)))]
-    (variant _ Ok (project query (related (get item direct) parents (source-order items) enclosing)))))
+    (variant _ Ok (project query (related (get item direct) parents (source-order items) enclosing) source))))
 
 ; Selects forms in source order for a single query and checks the entire input for reader errors.
 ; Use `try-read` and `try-select-forms` for repeated queries on the same source.
@@ -763,7 +818,7 @@
           ((Group 40 _) (matches source form rule))
           (_ false)))
         (lambda [(form reader/Form)] (matches source form rule)))
-        (variant _ Ok (project query (source-order (try/result (read-matches label source keep)))))))
+        (variant _ Ok (project query (source-order (try/result (read-matches label source keep))) source))))
     ; A choice of descendants can be expensive outside the matched scopes.
     ; Keep those alternatives behind the parent checks in the document scan.
     ({steps (:array {pattern owner} item) scope (None)}

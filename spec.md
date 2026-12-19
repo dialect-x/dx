@@ -30,21 +30,18 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let [structural queries](.claude/skills/dx/references/commands/select.md) match a complete written form, including a call whose first child is another form.
-Reuse the comparison for clause values and preserve comments and whitespace outside each replacement.
+Reuse checked standard library functions and unchanged declarations across edits in a [module snapshot](docs/spec/embedding.md).
+Compare the resulting bytes and diagnostics with fresh checks after changing callback effects or dependencies.
 
 ## Bootstrap details
+
+The [selector](docs/spec/selector.md) accepts `(exact FORM)` for complete written expressions.
+Shorthand fields occupy one child position and project to the written keyword.
 
 The [native checks](docs/spec/verification.md) reuse the verified adapter for all emission groups and effect mutations.
 The standalone command still checks the original programs.
 
 The [dX link checker](pkg/README.md#checking-markdown-links) verifies that every public skill, specification and verification page is within two links of the [documentation index](docs/index.md).
-
-The [emitter](docs/spec/callbacks.md) can call a known callback directly in any parameter position.
-[Runtime tests](tests/fixtures/closure-capture.dx) check written argument order and fresh captures when a labeled callback comes before other arguments.
-
-The [formatter fixtures](.claude/skills/dx-compiler/references/tooling/formatting.md) pass the selected compiler to `dx fmt`.
-The documentation, error and packaging checks work with `--compiler` in a checkout without `lib/dx.wasm`.
 
 The [verification guide](verify/README.md) groups compiler checks by task.
 Its [model index](verify/models.md) links each selector to the command, assumptions and expected result.

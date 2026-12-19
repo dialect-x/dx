@@ -398,6 +398,70 @@
       ((Err diagnostic) (text/= diagnostic (text/join (array/literal text/T "Invalid selector: " expr) "")))
       (_ false))))
 
+(test "exact selectors keep written leaves and delimiters but ignore spaces, commas and comments"
+  (let doc (read "(f [a ; note\r\n 01] {:key \"\\u0061\"}) (f [a 1] {:key \"a\"}) (f (a 01) {:key \"a\"})")
+    (and (= 1 (count doc "(exact (f [a,01] {:key \"\\u0061\"}))"))
+      (= 0 (count doc "(exact (f [a 01] {:key \"a\"}))"))
+      (= 1 (count doc "(exact \"\\u0061\")"))
+      (= 2 (count doc "(exact \"a\")"))
+      (= 3 (count doc "(text \"a\")")))))
+
+(test "exact forms with nested heads support projections, alternatives and edits"
+  (let/* [
+    (source "; keep\n((get walk read) file) (get walk read) ((get walk read) other)")
+    (doc (read source))
+    (query (parse "(exact ((get walk read) file))"))]
+    (and (text/= "walk" (selector/required-token query))
+      (= 1 (count doc "(enclosing (exact ((get walk read) file)) (atom walk))"))
+      (= 1 (count doc "(nth (exact ((get walk read) file)) 1)"))
+      (= 4 (count doc "(any (exact (get walk read)) (exact ((get walk read) file)))"))
+      (match (selector/try-replace query doc "(apply (get walk read) file)")
+        ((Ok {source changed})
+          (text/= changed "; keep\n(apply (get walk read) file) (get walk read) ((get walk read) other)"))
+        (_ false)))))
+
+(test "exact shorthand compares one written keyword in constructors, updates and ordinary braces"
+  (let doc (read "(new Box {:field}) (with box { :field }) {:field} {:field :field} (new Box {field field})")
+    (and (= 3 (count doc "(exact {:field})"))
+      (= 1 (count doc "(exact (new Box {:field}))"))
+      (= 1 (count doc "(exact {:field :field})"))
+      (= 1 (count doc "(exact {field field})"))
+      (= 0 (count doc "(nth (exact (new Box {:field})) 2 1)")))))
+
+(test "a field shorthand projects the written keyword without changing the operands"
+  (let/* [
+    (source "(new Box {:first name x :last})")
+    (doc (read source))
+    (query (parse "(nth (form new) 2 0)"))]
+    (and
+      (match (forms-of query doc)
+        ((:array {value (Keyword "first")}) true) (_ false))
+      (match (selector/try-select-source query "sample.dx" source)
+        ((Ok (:array {value (Keyword "first")})) true) (_ false))
+      (match (forms-of (parse "(nth (form new) 2 1)") doc)
+        ((:array {value (Symbol "name")}) true) (_ false))
+      (match (forms-of (parse "(nth (form new) 2 -1)") doc)
+        ((:array {value (Keyword "last")}) true) (_ false))
+      (= 1 (count doc "(exact {:first name x :last})"))
+      (= 1 (count doc "(atom :first)"))
+      (= 0 (count doc "(atom first)"))
+      (agrees-with-scans source (array/literal _ "(nth (form new) 2 0)" "(nth (form new) 2 -1)")))))
+
+(test "exact matching agrees across the stream, scan and token index"
+  (let source "(Aa BB) (BB Aa) [Aa BB] (Aa Aa) (Aa BB 1) (new Box {:field}) () ((Aa BB) Aa)"
+    (and (selector/selects-atoms (parse "(exact Aa)"))
+      (! (selector/selects-atoms (parse "(exact \"Aa\")")))
+      (text/= ":field" (selector/required-token (parse "(exact (new Box {:field}))")))
+      (agrees-with-scans source (array/literal _
+        "(exact Aa)" "(exact (Aa BB))" "(exact (new Box {:field}))" "(exact [])" "(exact ())"
+        "(any (atom Aa) (exact (BB Aa)) (form Aa))" "(any (exact (Aa BB)) (exact (BB Aa)))"
+        "(child (exact (Aa BB)) (exact BB))" "(enclosing (exact (Aa BB)) (atom Aa))"
+        "(inside (form) (exact (Aa BB)))" "(exact ((Aa BB) Aa))")))))
+
+(test "deep exact groups use bounded call stack space"
+  (let value (text/format (text/join (array/repeat "[" 4096) "") "x" (text/join (array/repeat "]" 4096) ""))
+    (= (count (read value) (text/format "(exact " value ")")) 1)))
+
 (test "deep clause values use bounded call stack space"
   (let value (text/format (text/join (array/repeat "[" 2048) "") "x" (text/join (array/repeat "]" 2048) ""))
     (= (count (read (text/format "(a :data " value ")")) (text/format "(clause :data " value ")")) 1)))
@@ -408,7 +472,7 @@
       "(text name)" "(text \"a\" \"b\")" "(enclosing (text) (form))"
       "(name)" "(name (atom x))" "(name (rows T))" "(name (any (atom x) (form fn)))"
       "(name (form fn) (form struct))" "(name (name (form fn)))"
-      "(clause key [])" "(clause :key)" "(clause :key x y)"
+      "(exact)" "(exact x y)" "(name (exact \"x\"))" "(clause key [])" "(clause :key)" "(clause :key x y)"
       "(child (form) x)" "(form (x))" "(enclosing (atom x) (form))" "(replace (form) y)" "(")
       true (lambda [ok expr] (and ok (match (selector/try-parse expr) ((Err _) true) (_ false)))))
     (match (selector/try-read "bad.dx" "(ok) [")

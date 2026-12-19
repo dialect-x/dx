@@ -28,6 +28,7 @@ for (const [, command] of overview.matchAll(/^  (\w+) +/gm)) {
   }
 }
 assert.match(run(['help', 'run']), /dx run .*--target/)
+assert.match(run(['help', 'select']), /\(exact FORM\)/)
 assert.match(run(['help', 'type']), /--with-definition .*--offsets .*--select/)
 assert.match(run(['type', '--help']), /--with-definition .*--offsets .*--select/)
 assert.match(run(['help', 'run']), /dx run .*--allow-run/)

@@ -31,6 +31,7 @@ The matcher has no knowledge of binding identity or shadowing.
 | `(form cli/println)` | Parenthesized forms headed by `cli/println` |
 | `(form fn main)` | Forms headed by `fn` with second item `main` or a generic name list starting with `main` |
 | `(atom cli/println)` | Exact unquoted tokens, including uses as values |
+| `(exact (get walk read))` | Entire forms with the same delimiters, token spellings and child order |
 | `(text)` | All quoted strings |
 | `(text "name")` | Strings whose decoded value equals `name` |
 | `(clause :effects [])` | Groups with the keyword immediately followed by an empty bracket group among their direct children |
@@ -45,12 +46,26 @@ The matcher has no knowledge of binding identity or shadowing.
 The query `(text "a")` matches both `"a"` and `"\u0061"`.
 With `--forms`, each match keeps its original quotes and escape spelling.
 
+Use `(exact FORM)` when you know every child, including calls that start with another group.
+Spaces, comments and commas between children do not affect a match.
+The spelling of each leaf matters, so `(exact "a")` skips `"\u0061"` and `(exact [1])` skips `[01]` and `(1)`.
+An unquoted atom works the same way as `(atom TOKEN)`.
+
+For example, the first command finds every read of the field.
+The second previews replacing a specific call while leaving the other use alone.
+
+```sh
+./dx select --forms '(exact (get walk read))' pkg/documentation/navigation.dx
+printf '%s\n' '((get walk read) file) ((get walk read) other)' |
+  ./dx select --source '(replace (exact ((get walk read) file)) (apply (get walk read) file) :expect 1)' -
+```
+
 A `clause` pattern matches its containing group once, even when the pair occurs more than once.
 The value comparison preserves delimiters, token spelling and order while ignoring comments, whitespace and commas.
 For example, `(clause :effects [read])` matches `:effects [ read ]` and excludes `:effects [read write]`.
 
 Use `any` with two or more patterns at a single step.
-Each alternative can be an `atom`, `text`, `clause`, `form`, `at`, `path` or another `any`.
+Each alternative can be an `atom`, `text`, `exact`, `clause`, `form`, `at`, `path` or another `any`.
 The query visits each matching occurrence once in source order.
 Use `inside` or `child` around the alternatives to constrain the relationship.
 
@@ -97,6 +112,7 @@ Use `(nth SELECTOR INDEX ...)` to extract one written child from each selected g
 The first child is at index `0`, including the head of a call.
 Negative indices count back from the end, so `-1` selects the last child.
 Each further index descends one level.
+A shorthand field such as `:count` in `(new Counter {:count})` occupies one written position.
 An empty group, an out-of-range index or an intermediate atom gives no match for that path.
 Indices are signed decimal 32-bit integers.
 The input selector must always return groups.
