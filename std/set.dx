@@ -56,6 +56,12 @@
 (fn (values-unsorted Item) [(items (T Item))] (array/T Item)
   (map/keys-unsorted (get items members)))
 
+; Returns at most `limit` members in the order of `values-unsorted`.
+; Like `map/preview`, reads at most `max(64, limit)` buckets and may return fewer members or none.
+; A nonpositive limit gives an empty array.
+(fn (preview Item) [(items (T Item)) (limit i32/T)] (array/T Item)
+  (array/map (map/preview (get items members) limit) (lambda [entry] (get entry first))))
+
 (fn/private (collect (Item hash/Hash)) [(source (T Item)) (out (T Item)) (keep (-> Item bool/T))] (T Item)
   (array/fold (values-unsorted source) out
     (lambda [acc item]

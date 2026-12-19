@@ -90,6 +90,25 @@
           (add state (text/format "item" id) (text/format arg " (i i32/T)] " (payload item read))))
         ()))))
 
+(fn/private use-module [(state State) (name text/T)] unit/T
+  (if (vector/any (get state modules) (lambda [known] (text/= known name))) ()
+    (vector/push (get state modules) name)))
+
+; Hash collections provide a bounded snapshot independently of their total size.
+(fn/private snapshot [(state State) (id i32/T) (kind text/T) (prefix text/T) (arg text/T)
+  (types (array/T signature/Type))] text/T
+  (let/* [
+    (key (signature/render-type (array/get types 0)))
+    (item (if (text/= kind "set") key
+      (do (use-module state "pair")
+        (text/format "(std/pair/T " key " " (signature/render-type (array/get types 1)) ")"))))
+    (rows (text/format "(array/T " item ")"))
+    (input (text/format "[(a " rows ")"))]
+    (do
+      (add state (text/format "preview" id) (text/format arg " (n i32/T)] " rows " (" prefix "preview a n)"))
+      (add state (text/format "count" id) (text/format input "] i32/T (array/length a)"))
+      input)))
+
 ; Reads one public field at a time because a nested field can exhaust the remaining slots.
 (fn/private indexed [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
   (names (array/T text/T)) (types (array/T signature/Type))] (result/T Shape text/T)
@@ -100,16 +119,21 @@
     (arg (text/format "[(a " (signature/render-type layer) ")"))
     (_ (if (<= depth (limit))
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix "size a)")) ()))
-    (fields (try/result (array/try-init (array/length names) (lambda [(i i32/T)] (result/T Shape text/T)
+    (source (if (and (< depth (limit)) (or (text/= kind "map") (text/= kind "set")))
+      (snapshot state id kind prefix arg types) arg))
+    (fields (try/result (array/try-init (array/length types) (lambda [(i i32/T)] (result/T Shape text/T)
       (let/* [
         (at (+ depth i))
         (item (array/get types i))
         (child (try/result (visit state item (+ at 1))))]
         (if (>= at (limit)) (variant _ Ok (variant _ Cut))
-          (let read (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")
+          (let read (match kind
+            ("map" (text/format "(get (array/get a i) " (array/get names i) ")"))
+            ("set" "(array/get a i)")
+            (_ (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")))
             (do
               (add state (text/format "entry" id "-" i)
-                (text/format arg " (i i32/T)] " (payload (signature/render-type item) read)))
+                (text/format source " (i i32/T)] " (payload (signature/render-type item) read)))
               (variant _ Ok child)))))))))]
     (variant _ Ok (variant _ Indexed kind id fields))))
 
@@ -119,9 +143,7 @@
     (layer (signature/underlying type))
     (_ (match (get layer head)
       ((Named {owner path}) :when (text/starts-with path "std/")
-        (let module (text/slice path 4 (text/code-unit-length path))
-          (if (vector/any (get state modules) (lambda [known] (text/= known module))) ()
-            (vector/push (get state modules) module))))
+        (use-module state (text/slice path 4 (text/code-unit-length path))))
       (_ ())))
     (visible (<= depth (limit)))
     (next (+ depth 1))]
@@ -175,6 +197,10 @@
                 (add state (text/format "tail" id)
                   (text/format arg type " (match a ((Link _ rest) rest) (_ (trap)))"))) ())
             (variant _ Ok (variant _ Linked id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array item)}
+        (indexed state layer depth "set" (array/literal text/T) (array/literal _ item)))
+      ({head (Named {owner "std/map" token {value (Symbol "T")}}) args (:array key value)}
+        (indexed state layer depth "map" (array/literal _ "first" "second") (array/literal _ key value)))
       ({head (Named {owner "std/rb-tree" token {value (Symbol "T")}}) args (:array key value)}
         (indexed state layer depth "rb-tree" (array/literal _ "first" "second") (array/literal _ key value)))
       ({head (Named {owner "std/range-set" token {value (Symbol "T")}}) args (:array key)}

@@ -93,6 +93,7 @@ async function checkPreviews() {
   checkRecordPreviews()
   await checkVectorPreviews()
   checkBagPreviews()
+  await checkHashPreviews()
   checkTreePreviews()
   checkRangePreviews()
   await checkListPreviews()
@@ -401,11 +402,11 @@ function checkRecordPreviews() {
   const counts = '(new diagnostic/Counts 8 2)'
   const value = '{:processed 8 :failed 2}'
   assert.equal(invoke(['eval', '--import', 'std/diagnostic', counts]), value + ' : diagnostic/Counts\n')
-  const args = ['eval', '--import', 'std/diagnostic', '--import', 'std/comment', '--import', 'std/map', '--stdio']
+  const args = ['eval', '--import', 'std/diagnostic', '--import', 'std/comment', '--import', 'std/digraph', '--stdio']
   const wrap = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
   const input = [counts, wrap(15, counts), wrap(16, counts),
     '(comment/declarations "; greeting\\n(fn f [] bool/T true)")',
-    '((map/create i32/T i32/T))', counts].join('\n')
+    '((digraph/create i32/T))', counts].join('\n')
   const replies = invoke(args, {input}).trimEnd().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(replies[0], {ok: true, type: 'diagnostic/Counts', value, truncated: false})
   for (const [i, depth, body] of [[1, 15, '{:processed 8 …}'], [2, 16, '{…}']]) {
@@ -414,7 +415,7 @@ function checkRecordPreviews() {
   }
   assert.deepEqual(replies[3], {ok: true, type: '(array/T comment/Declaration)', truncated: false, length: 1,
     value: '[{:start 11 :end 32 :leading (Some {:start 0 :end 10 :markdown "greeting"}) :tail (None)}]'})
-  assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (map/T i32/T i32/T)'})
+  assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (digraph/T i32/T)'})
   assert.deepEqual(replies[5], replies[0])
 }
 
@@ -463,6 +464,51 @@ function checkBagPreviews() {
       '(array/T '.repeat(16) + '(bag/T (-> i32/T))' + ')'.repeat(16)},
     {ok: true, type: '(bag/T text/T)', length: 1, value: '(bag "λ🙂")', truncated: false},
   ])
+}
+
+async function checkHashPreviews() {
+  const args = ['eval', '--import', 'std/map', '--import', 'std/set', '--import', 'std/iter']
+  const item = '(let m ((map/create i32/T text/T)) (do (map/put m 2 "first") (map/put m 2 "λ🙂") m))'
+  assert.equal(invoke([...args, item]), '(map [2 "λ🙂"]) : (map/T i32/T text/T)\n')
+  const table = '(let m ((map/create i32/T i32/T)) (do (iter/for-each (iter/range 0 10) (lambda [x] (map/put m x (+ x 1)))) m))'
+  const values = n => '(set/of-iter (iter/range 0 ' + n + '))'
+  const sparse = '(let s ' + values(100) + ' (do (iter/for-each (iter/range 0 99) (lambda [x] (do (set/remove s x) ()))) s))'
+  const nested = '(let m ((map/create text/T (set/T i32/T))) (do (map/put m "k" ' + values(18) + ') m))'
+  const wrap = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
+  const input = ['((map/create i32/T i32/T))', values(0), table, values(20), sparse, nested,
+    wrap(15, table), wrap(16, item), wrap(16, '((map/create i32/T (-> i32/T)))'), item].join('\n')
+  const replies = invoke([...args, '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
+  const view = (type, length, value, truncated = false) => ({ok: true, type, length, value, truncated})
+  const map = '(map/T i32/T i32/T)'
+  const set = '(set/T i32/T)'
+  const prefix = n => Array.from({length: n}, (_, i) => i).join(' ')
+  const pairs = Array.from({length: 8}, (_, i) => '[' + i + ' ' + (i + 1) + ']').join(' ')
+  assert.deepEqual(replies, [
+    view(map, 0, '(map)'), view(set, 0, '(set)'),
+    view(map, 10, '(map ' + pairs + ' … 2 more)', true),
+    view(set, 20, '(set ' + prefix(16) + ' … 4 more)', true),
+    view(set, 1, '(set … 1 more)', true),
+    view('(map/T text/T (set/T i32/T))', 1, '(map ["k" (set ' + prefix(14) + ' … 4 more)])', true),
+    view('(array/T '.repeat(15) + map + ')'.repeat(15), 1, '['.repeat(15) + '(map [0 …] … 9 more)' + ']'.repeat(15), true),
+    view('(array/T '.repeat(16) + '(map/T i32/T text/T)' + ')'.repeat(16), 1, '['.repeat(16) + '(map … 1 more)' + ']'.repeat(16), true),
+    {ok: false, diagnostic: 'cannot display evaluation result of type ' +
+      '(array/T '.repeat(16) + '(map/T i32/T (-> i32/T))' + ')'.repeat(16)},
+    view('(map/T i32/T text/T)', 1, '(map [2 "λ🙂"])'),
+  ])
+  const session = evaluationSession(compiler, ['std/map'])
+  try {
+    const accessors = async depth => {
+      const reply = await session.compile(wrap(depth, item))
+      const module = new WebAssembly.Module(Buffer.from(reply.wasm, 'base64'))
+      return WebAssembly.Module.exports(module).map(entry => entry.name)
+    }
+    const last = await accessors(15)
+    assert.ok(last.includes('entry15-0') && !last.includes('entry15-1'))
+    const end = await accessors(16)
+    assert.ok(end.includes('size16') && !end.includes('preview16') && !end.includes('count16'))
+  } finally {
+    session.close()
+  }
 }
 
 function checkTreePreviews() {

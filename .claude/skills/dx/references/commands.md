@@ -384,6 +384,19 @@ $ ./dx eval --import std/bag '(bag/add (bag/add (bag/add ((bag/empty i32/T)) 3) 
 (bag 1 3 3) : (bag/T i32/T)
 ```
 
+Hash maps show `[key value]` entries and hash sets show individual members.
+Each key, value or member costs one slot.
+When only the key fits, the pair ends in `…` and the omitted count covers subsequent entries.
+Order stays consistent while the table remains unchanged.
+The preview scans at most 64 buckets, so a sparse table can report omitted entries even with slots left.
+
+```console
+$ ./dx eval --import std/map '(let m ((map/create text/T i32/T)) (do (map/put m "answer" 42) m))'
+(map ["answer" 42]) : (map/T text/T i32/T)
+$ ./dx eval --import std/set '(let s ((set/create text/T)) (do (set/insert s "hello") s))'
+(set "hello") : (set/T text/T)
+```
+
 An ordered tree shows one `[key value]` per occurrence in ascending key order.
 The key and value each cost one slot before the evaluator visits their contents.
 When only the key fits, the pair ends in `…` and the omitted count covers subsequent entries.
@@ -459,7 +472,7 @@ Each text element shows up to 128 UTF-16 code units without splitting a surrogat
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
-Present arrays, vectors, bags, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+Present arrays, vectors, bags, hash sets, hash maps, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 For bags and ordered trees, `length` counts occurrences including duplicates.
 
 ```sh

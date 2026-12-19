@@ -168,11 +168,16 @@ The [pipeline tests](compiler/pipeline.test.dx) keep both forms of test suite la
 On Linux, [`dx check -`](dx) reuses a verified checkout compiler before reading the first byte of input.
 [Checkout tests](tests/local-compiler.mjs) cover changes to the seed, a damaged copy, backdated dependencies and a compiler that no longer builds.
 
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews hash maps and sets through `map/preview` and `set/preview`.
+Each key, value or member costs one slot in the shared budget of 16.
+The evaluator visits at most 64 buckets per table without hashing or comparing keys.
+A sparse table can display fewer entries than fit and still reports the exact omitted count.
+
 ## Next small milestone
 
-Preview maps and sets in [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions).
-Bound the work on sparse tables as well as the number of values displayed.
-Keep private fields hidden, show the exact number of omitted entries and avoid running user hash or equality callbacks.
+Run a single-file or stdin [literal search](tools/search.dx) directly in dX.
+Share the existing matcher with directory search and preserve Unicode case folding, binary input handling, line numbers and exit status.
+Compare startup and dense output on short and long lines before choosing the default path.
 
 ## Bootstrap details
 
@@ -5013,7 +5018,7 @@ The report includes the entry file revision and half-open UTF-16 spans.
 Ordinary builds skip the snapshot entirely.
 
 [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
-The reply reports truncation throughout the tree and includes a length for outer arrays, vectors, ordered bags, ordered trees, range sets and range maps.
+The reply reports truncation throughout the tree and includes a length for outer arrays, vectors, ordered bags, hash maps, hash sets, ordered trees, range sets and range maps.
 Bag and tree lengths count occurrences including duplicates.
 The [launcher tests](tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 

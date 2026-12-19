@@ -1,4 +1,5 @@
 (import std/map)
+(import std/set)
 (import std/array)
 (import std/iter)
 (import std/text)
@@ -56,6 +57,57 @@
 (struct/private Key [(id i32/T)] :derive [equal/Eq])
 (fn/private collide [(_ Key)] i32/T 0)
 (impl hash/Hash Key (hash collide))
+
+(test "map previews bound collision chains and snapshot current values"
+  (let/* [
+    (table ((map/create Key i32/T)))
+    (_ (iter/for-each (iter/range 0 40) (lambda [i] (map/put table (new Key i) i))))
+    (keys (map/keys-unsorted table))
+    (first (array/get keys 0))
+    (rows (map/preview table 3))]
+    (do (map/put table first -1)
+      (and
+        (match rows
+          ((:array {first a second n} {first b} {first c})
+            (and (ref/same a first) (= n (get first id))
+              (ref/same b (array/get keys 1)) (ref/same c (array/get keys 2))))
+          (_ false))
+        (match (map/preview table 1) ((:array {first key second -1}) (ref/same key first)) (_ false))
+        (= 0 (array/length (map/preview table -1)))
+        (= 0 (array/length (map/preview table 0)))
+        (= 40 (array/length (map/preview table 2147483647)))))))
+
+(struct/private Watched [(mut sealed bool/T)])
+
+(fn/private probe-hash [(key Watched)] i32/T (if (get key sealed) (trap) 0))
+(fn/private probe-equal [(a Watched) (b Watched)] bool/T
+  (if (or (get a sealed) (get b sealed)) (trap) (ref/same a b)))
+
+(impl equal/Eq Watched (equal probe-equal))
+(impl hash/Hash Watched (hash probe-hash))
+
+(test "map and set previews do not invoke key operations"
+  (let/* [
+    (table ((map/create Watched bool/T)))
+    (items ((set/create Watched)))
+    (key (new Watched false))]
+    (do (map/put table key true)
+      (set/insert items key)
+      (set key sealed true)
+      (and (match (map/preview table 1) ((:array {first k second true}) (ref/same k key)) (_ false))
+        (match (set/preview items 1) ((:array x) (ref/same x key)) (_ false))))))
+
+; Deleting lower integer keys leaves the surviving entry beyond the first 64 buckets.
+(test "a sparse set can have more members than a bounded preview visits"
+  (let items (set/of-iter (iter/range 0 100))
+    (do
+      (iter/for-each (iter/range 0 99) (lambda [i] (do (set/remove items i) ())))
+      (and (= 1 (set/size items))
+        (= 0 (array/length (set/preview items 16)))
+        (match (set/preview items 100) ((:array 99) true) (_ false))
+        (set/insert items 63)
+        (match (set/preview items 16) ((:array 63) true) (_ false))
+        (= 2 (set/size items))))))
 
 (test "pushing to equal keys preserves the first key and its vector across collisions and growth"
   (let/* [

@@ -2471,6 +2471,29 @@ Use `set/contains` for membership and `set/size` for the number of distinct valu
 Use `set/values-unsorted` to enumerate any element type.
 Editing that array leaves the set intact.
 
+Use `(map/preview table limit)` or `(set/preview items limit)` for a bounded prefix in the same order as `map/entries-unsorted` or `set/values-unsorted`.
+The snapshot includes at most `limit` pairs or members without hashing or comparing keys.
+A nonpositive limit returns an empty array.
+The scan stops after at most `max(64, limit)` buckets, so a sparse table can yield fewer entries or none.
+Subtract the array length from `map/size` or `set/size` to count the omitted entries.
+
+```dx
+(import std/map)
+(import std/set)
+
+(test "a preview leaves the remaining entries in place"
+  (let/* [
+    (scores ((map/create text/T i32/T)))
+    (players ((set/create text/T)))]
+    (do
+      (map/put scores "Ada" 7)
+      (set/insert players "Ada")
+      (set/insert players "Ben")
+      (and
+        (match (map/preview scores 1) ((:array ["Ada" 7]) true) (_ false))
+        (= 1 (- (set/size players) (array/length (set/preview players 1))))))))
+```
+
 Use `(equal/same xs ys)` on two lists when their element type implements `equal/Eq`.
 Matching heads call element equality once before the tails are compared.
 A mismatched head or an unmatched trailing element ends the comparison.

@@ -109,13 +109,20 @@ function render(reply, api, value) {
     const length = size(items)
     if (node === shape) preview.length = length
     const parts = []
+    const hashed = kind === 'map' || kind === 'set'
+    let available = length
+    if (hashed && length && remaining) {
+      items = api['preview' + id](items, Math.ceil(remaining / child.length))
+      available = api['count' + id](items)
+    }
     let i = 0
     // Charge every slot before reading it, including empty child arrays.
-    while (i < length && remaining > 0) {
-      if (kind === 'rb-tree' || kind === 'range-set' || kind === 'range-map') {
+    while (i < available && remaining > 0) {
+      if (hashed || kind === 'rb-tree' || kind === 'range-set' || kind === 'range-map') {
         const fields = child.map((shape, index) => field(items, 'entry' + id + '-' + index, shape, i))
         const entry = fields.join(' ')
-        parts.push(kind === 'rb-tree' ? '[' + entry + ']' : '(range ' + entry + ')')
+        if (kind === 'set') parts.push(entry)
+        else parts.push(kind === 'rb-tree' || kind === 'map' ? '[' + entry + ']' : '(range ' + entry + ')')
       } else {
         parts.push(field(items, 'item' + id, child, i))
       }
