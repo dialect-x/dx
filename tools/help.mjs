@@ -135,11 +135,13 @@ function help() {
     console.log('Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).')
     console.log('Use rename POSITION NAME for a checked preview in the source field without writing a file.')
     console.log('Use patch followed by (replace QUERY FORM) or (remove QUERY) clauses to check simultaneous edits.')
+    console.log('Add :expect N inside an edit clause to require exactly N matches.')
     console.log('Each line receives one JSON reply.\n')
   }
   if (topic === 'fmt') console.log('Use - to format dX from stdin and write to stdout or --check - to check without printing the source.\n')
   if (topic === 'select') {
     console.log('Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (patch EDIT ...).')
+    console.log('Require a match count per file with (replace QUERY FORM :expect N) or (remove QUERY :expect N).')
     console.log('Use --source to print the complete revised file or pass - to read source from stdin.')
     console.log('Use --check to type-check the patch before printing it or applying it with --write.\n')
   }

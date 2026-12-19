@@ -178,6 +178,7 @@ function compareRpcBatches(rpc) {
     ['(patch (replace (atom x) y) (replace (atom y) "🙂"))', 'x y x'],
     ['(patch (remove (form old)) (replace (atom x) (old)))', '🙂 (old)x(old) ; keep\r\n'],
     ['(patch (remove (atom x)))', 'x'],
+    ['(patch (replace (atom a) b :expect 2) (remove (atom b) :expect 0))', 'a a'],
   ]
   const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
   const sized = n => '(patch (replace (atom ' + 'x'.repeat(n - 7) + ') y))'
@@ -186,6 +187,7 @@ function compareRpcBatches(rpc) {
     [], [swap], [swap, 1], ['(patch)', ''], [swap, '('], [swap, ' '.repeat(65537)],
     [swap.padEnd(4097), 'x'], [repeated(33), ''], [sized(1025), ''],
     excessMatches,
+    ['(patch (replace (atom x) a) (remove (atom missing) :expect 1))', 'x'],
     ['(patch (replace (atom x) long))', 'x'.padEnd(65536)],
     ['(patch (replace (atom x) a) (replace (at 0) b))', 'x'],
     ['(patch (replace (form f) a) (replace (atom x) b))', '(f x)'],
@@ -228,6 +230,15 @@ function checkTypedPatch() {
   const patch = '(patch ' + change + ' (replace (atom i32/T) bool/T))'
   const edited = original.replace('dep/value', 'dep/enabled').replace('i32/T', 'bool/T')
   const select = (...args) => command('select', '--check', ...args, file)
+  // The first edit alone would pass the type checker.
+  const partial = '(patch (replace (atom answer) renamed :expect 1) (remove (atom stale) :expect 1))'
+  for (const edit of [partial, '(remove (atom stale) :expect 1)']) {
+    const miss = select('--write', edit)
+    assert.equal(miss.status, 2)
+    assert.match(miss.stderr, /edit [12] expected 1 match, found 0/)
+    assert.equal(miss.stdout, '')
+    assert.equal(readFileSync(file, 'utf8'), original)
+  }
   for (const options of [[], ['--write'], ['--source']]) {
     const bad = select(...options, change)
     assert.equal(bad.status, 2)
@@ -243,7 +254,8 @@ function checkTypedPatch() {
   assert.equal(revised.status, 0, revised.stderr)
   assert.equal(revised.stdout, edited)
   assert.equal(readFileSync(file, 'utf8'), original)
-  const applied = select('--workspace', dir, '--write', patch)
+  const counted = '(patch (replace (atom dep/value) dep/enabled :expect 1) (replace (atom i32/T) bool/T :expect 1))'
+  const applied = select('--workspace', dir, '--write', counted)
   assert.equal(applied.status, 0, applied.stderr)
   assert.equal(applied.stdout, preview.stdout)
   assert.equal(readFileSync(file, 'utf8'), edited)
@@ -283,6 +295,10 @@ function checkSourceOutput() {
   const piped = spawnSync(dx, ['check', ...flags, '-'], {cwd: dir, input: edited.stdout, encoding: 'utf8'})
   assert.equal(piped.status, 0, piped.stderr)
   assert.equal(stream(input, '--check', patch).stdout, expected)
+  const multiple = stream(input, '(replace (atom 42) 43 :expect 2)')
+  assert.equal(multiple.status, 2)
+  assert.equal(multiple.stdout, '')
+  assert.match(multiple.stderr, /edit 1 expected 2 matches, found 1/)
   assert.equal(stream(input + '\n', patch).stdout, expected + '\n')
   const client = '(import revision) (fn root [] i32/T (+ (revision/answer) 42))'
   const local = stream(client, '--check', '--workspace', dir, patch)
@@ -488,6 +504,8 @@ async function checkSession() {
     assert.equal((await compare('(any (atom read))')).ok, false)
     await compare('(atom absent)')
     await compare('(replace (atom read) next)')
+    assert.equal((await compare('(remove (atom missing) :expect 1)')).ok, false)
+    assert.equal((await compare('(replace (atom read) next :expect 1)')).matches.length, 1)
     assert.equal((await compare('(remove (form read))')).matches[0].replacement, '')
     const batch = await compare('(patch (replace (atom read) next) (replace (atom a) b))')
     assert.deepEqual(batch.matches.map(hit => [hit.text, hit.replacement]), [['a', 'b'], ['read', 'next']])

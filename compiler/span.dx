@@ -119,8 +119,8 @@
 (fn query-error [(value (result/T selector/Request text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
-(fn/private required [(plan selector/T)] text/T
-  (text/format "[" (text/join (array/map (selector/required-tokens plan) json/quote) ",") "]"))
+(fn/private required [(tokens (array/T text/T))] text/T
+  (text/format "[" (text/join (array/map tokens json/quote) ",") "]"))
 
 ; Describes file filtering and the original replacement text for host previews.
 ; A single selector can skip matching documents that lack a required token.
@@ -133,9 +133,9 @@
           (_ ""))
         (match (get request action)
           ((Files) "\"metadata\":true")
-          ((Select plan) (text/format "\"required\":" (required plan)))
+          ((Select plan) (text/format "\"required\":" (required (selector/required-tokens plan))))
           ((Replace rules)
-            (let tokens (match rules ((:array rule) (required (get rule query))) (_ "[]"))
+            (let tokens (match rules ((:array rule) (required (selector/required-edit-tokens rule))) (_ "[]"))
               (text/format "\"required\":" tokens ",\"replacement\":["
                 (text/join (array/map rules (lambda [rule] (json/quote (option/value-or (get rule replacement) "")))) ",") "]"))))
         "}"))

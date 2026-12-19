@@ -81,6 +81,8 @@ The Linux [launcher](dx) reads each cache record in one pass and checks every li
 The [cache tests](tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
 
 The [dX selector](tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
+An optional [`:expect N`](.claude/skills/dx/references/commands.md#applying-a-patch) on `replace` or `remove` checks the original match count for that clause in each selected document.
+Any mismatch rejects the whole patch for that document before it can be written.
 The [launcher tests](tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
 
 The [effect verifier](verify/README.md) supplies the same sealed standard library texts to fresh [compiler adapters](tools/in-memory.mjs).

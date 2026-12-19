@@ -550,7 +550,7 @@
               (_ false))))))))
 
 (fn/private rule [(query text/T) (value text/T)] selector/Rule
-  (new selector/Rule (parse query) (variant _ Some value)))
+  (new selector/Rule {query (parse query) replacement (variant _ Some value)}))
 
 (test "batch replacement matches the original once and returns edits in source order"
   (let/* [
@@ -692,11 +692,45 @@
             ((Err "Too many matches") true) (_ false)))
         (_ false)))))
 
+(test "expected edit counts are per rule on the original document"
+  (let/* [
+    (expr "(patch (replace (atom x) y :expect 2) (remove (atom y) :expect 0) (remove (form note) :expect 1))")
+    (doc (read "x (note) x ; x"))]
+    (match (selector/try-parse-patch expr)
+      ((Ok rules)
+        (and
+          (match (selector/try-replace-many rules doc)
+            ((Ok {source "y  y ; x" edits (:array {rule 0} {rule 2} {rule 0})}) true)
+            (_ false))
+          (match (selector/try-replace-many rules (read "x x"))
+            ((Err "sample.dx: edit 3 expected 1 match, found 0") true) (_ false))
+          (match (selector/try-replace-many rules (read "x y x"))
+            ((Err "sample.dx: edit 2 expected 0 matches, found 1") true) (_ false))
+          (match (selector/try-replace-many rules (read "x x x"))
+            ((Err "sample.dx: edit 1 expected 2 matches, found 3") true) (_ false))
+          (= 2 (count doc "(atom x)"))))
+      (_ false))))
+
+(test "a scoped removal checks the number of unique target forms"
+  (match (selector/try-parse-request "(remove (inside (file \"sample.dx\") (any (form f) (form f x))) :expect 1)")
+    ((Ok {file (Some "sample.dx") action (Replace rules)})
+      (match (selector/try-replace-many rules (read "(f x)"))
+        ((Ok {source ""}) true) (_ false)))
+    (_ false)))
+
+(test "edit expectations require one nonnegative decimal i32"
+  (array/all (array/literal _ "-1" "-0" "2147483648" "1.0" "1_0" "\"1\"" "x" "[]" "1 :expect 2" "")
+    (lambda [bad]
+      (let clause (text/format "(replace (atom x) y :expect " bad ")")
+        (and
+          (match (selector/try-parse-request clause) ((Err _) true) (_ false))
+          (match (selector/try-parse-patch (text/format "(patch " clause ")")) ((Err _) true) (_ false)))))))
+
 (test "removal uses a missing replacement and preserves surrounding trivia"
   (let/* [
     (doc (read "; 🙂 keep\r\n(f [drop] ; drop\n \"drop\" drop)"))
     (rules (array/literal selector/Rule
-      (new selector/Rule (parse "(atom drop)") (variant _ None))))]
+      (new selector/Rule {query (parse "(atom drop)") replacement (variant _ None)})))]
     (and
       (match (selector/try-replace-many rules doc)
         ((Ok {source "; 🙂 keep\r\n(f [] ; drop\n \"drop\" )" edits (:array
@@ -708,7 +742,7 @@
         ((Err "Expected one replacement form") true) (_ false)))))
 
 (test "adjacent removals cannot fuse surviving tokens or expose a script header"
-  (let rules (array/literal selector/Rule (new selector/Rule (parse "(form x)") (variant _ None)))
+  (let rules (array/literal selector/Rule (new selector/Rule {query (parse "(form x)") replacement (variant _ None)}))
     (and
       (array/all (array/literal _ "a(x)b" "0(x)(x)1" "🙂(x)(x)z" "#(x)!hidden" "(x)#!hidden\n(ok)")
         (lambda [input]
@@ -722,7 +756,7 @@
 (test "adjacent token pairs survive removal exactly when the reader still sees two forms"
   (let/* [
     (tokens (array/literal _ "a" "0" ":x" "true" "🙂" "#" "!header" "\"🙂\"" "()" "[]" "{}"))
-    (rules (array/literal selector/Rule (new selector/Rule (parse "(form drop)") (variant _ None))))]
+    (rules (array/literal selector/Rule (new selector/Rule {query (parse "(form drop)") replacement (variant _ None)})))]
     (array/all tokens (lambda [left]
       (array/all tokens (lambda [right]
         (let/* [

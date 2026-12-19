@@ -172,7 +172,7 @@
     (groups (match (get request action)
       ((Files) (array/literal (array/T text/T)))
       ((Select query) (array/literal _ (selector/required-tokens query)))
-      ((Replace rules) (array/map rules (lambda [rule] (selector/required-tokens (get rule query)))))))
+      ((Replace rules) (array/map rules selector/required-edit-tokens))))
     (found (repository/directories labels (lambda [directory label progress]
       (let/* [
         (root (path/normalize label))
