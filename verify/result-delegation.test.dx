@@ -1,0 +1,96 @@
+(import result-delegation :as model)
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/set)
+(import std/text)
+
+(fn/private distinct [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+      (array/all cases (lambda [item] (set/insert seen (get item text)))))))
+
+; Determine the grant from the root, leaving the two producer declarations intact.
+(fn/private contract [(item model/Case) (root text/T) (host text/T) (input i32/T) (active bool/T)] bool/T
+  (let/* [
+    (grant (if (text/contains root "[tick]") "tick" (if (text/contains root "[read]") "read" "")))
+    (reject (and active (! (text/= grant host))))
+    (clause (text/format ")] i32/T :effects [" grant "]"))]
+    (and
+      (bool/= (get item expected) reject)
+      (= (get item input) input)
+      (match (get item denied) ((:array name) (text/= name host)) (_ false))
+      (text/= (get item replay) (text/replace (get item text) clause ")] i32/T"))
+      (text/= (get item replay) (get item unbounded))
+      (text/= (get item report) (if active
+        (if (text/= host "read") "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))"
+          "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))")
+        "(effects)"))
+      (match (get item diagnostics)
+        ((:array) (! reject))
+        ((:array message)
+          (and reject (text/= message (text/format "cannot verify :effects [" grant "]: root -> " host " -> env." host))))
+        (_ false)))))
+
+(fn/private pair [(item model/Case)] bool/T
+  (let/* [
+    (lines (text/lines (get item text)))
+    (make (array/get lines 3))
+    (root (array/get lines 5))
+    (takes-f (text/contains make "(variant _ Ok f)"))
+    (takes-g (text/contains make "(variant _ Err g)"))
+    (ok (text/contains root "(Ok h)"))
+    (err (text/contains root "(Err h)"))
+    (count (if (text/contains make "(= flag 3)") 4 (if (text/contains make "(= flag 2)") 3 2)))
+    (runs (get item runs))]
+    (and
+      ; Only a dependent case receives its own import as the argument.
+      (bool/= (text/contains root " read") takes-f)
+      (bool/= (text/contains root " tick") takes-g)
+      (contract item root (if ok "read" "tick") (if ok 1 0) (or ok err))
+      (match (get item queries)
+        ((:array (:array "4 5" first) (:array "5 5" second))
+          (and (text/= first second)
+            (bool/= (text/contains first "(row 0)") takes-f)
+            (bool/= (text/contains first "(row 1)") takes-g)))
+        (_ false))
+      (= (array/length runs) count)
+      (iter/all (iter/range 0 count) (lambda [i]
+        (let run (array/get runs i)
+          (and (= (get run input) i)
+            (match run
+              ({calls 1 ticks 0 result 7} (and ok (= i 1)))
+              ({calls 0 ticks 1 result 11} (and err (= i 0)))
+              ({calls 0 ticks 0 result 0} (or (>= i 2) (text/contains root "(do ") (if ok (= i 0) (= i 1))))
+              (_ false)))))))))
+
+(test "only the selected result case invokes its callback even when the other case has a fixed grant"
+  (let cases (model/independent-results)
+    (and (distinct cases 160 64) (array/all cases pair))))
+
+(test "both missing option layers skip both imports through result forwarding"
+  (let cases (model/optional-delegation)
+    (and (distinct cases 320 128) (array/all cases pair)
+      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item runs)) 4)))) 160))))
+
+(test "a delegated callback runs on true even in Err while the scalar branch returns five"
+  (let cases (model/delegated-results)
+    (and
+      (distinct cases 80 16)
+      (array/all cases (lambda [item]
+        (let/* [
+          (root (array/get (text/lines (get item text)) 5))
+          (invoke (text/contains root "(apply h)"))
+          (host (! (text/contains root " local")))]
+          (and
+            (contract item root "read" 1 (and host invoke))
+            (match (get item queries)
+              ((:array (:array "3 5" make) (:array "4 5" pass))
+                (and (text/= make pass) (text/contains make "(row 0)")))
+              (_ false))
+            (match (get item runs)
+              ((:array {input 0 calls 0 ticks 0 result no} {input 1 calls reads ticks 0 result yes})
+                (and (= no (if invoke 5 0)) (= reads (if (and invoke host) 1 0))
+                  (= yes (if invoke (if host 7 42) 0))))
+              (_ false)))))))))

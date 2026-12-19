@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the independent, optional and delegated result checks in dX.
-Check returned callback effects, actual host reads and the paths through absent option layers.
+Stop adding an initializer function each time a Wasm start function is recovered and rebuilt.
+Preserve initialization order, shared function bodies and the distinction between instantiation and command entry.
 
 ## Bootstrap details
+
+The [result delegation models](verify/result-delegation.dx) generate checks for both callback positions across result and option layers.
+Their [tests](verify/result-delegation.test.dx) relate each denied import to a concrete input and check that missing callbacks make no host calls.
 
 The [emitter](compiler/emit.dx) forwards exception payloads straight to matching block labels when every arm passes its binders in order.
 The [handler tests](tests/exception.mjs) check aliased tags, ordered pairs, outer values and labels with different result counts.

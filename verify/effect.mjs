@@ -2779,114 +2779,6 @@ ${helper('pass', '(use task)')}
   }
 }
 
-// Each branch has a different host target, even when one permission is fixed.
-function* independentResults() {
-  yield* resultDelegation(0)
-}
-
-function* optionalDelegation() {
-  yield* resultDelegation(2)
-  yield* resultDelegation(1)
-}
-
-function* resultDelegation(depth) {
-  const wrap = (head, body) => wrapResult(head, depth, body)
-  const flag = depth ? 'i32/T' : 'bool/T'
-  const arrow = (kind, grant) => `(${kind} i32/T${grant ? ` :effects [${grant}]` : ''})`
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const left of ['->', 'FnRef']) for (const right of ['->', 'FnRef']) {
-    for (const mode of ['call', 'row', 'fixed-ok', 'fixed-err']) {
-      const fixedOk = mode === 'fixed-ok', fixedErr = mode === 'fixed-err'
-      const f = arrow(left, mode === 'row' ? '(row A)' : '')
-      const g = arrow(right, mode === 'row' ? '(row B)' : '')
-      const ok = arrow(left, fixedOk ? 'read' : mode === 'row' ? '(row A)' : '(call f)')
-      const err = arrow(right, fixedErr ? 'tick' : mode === 'row' ? '(row B)' : '(call g)')
-      const markedF = arrow(left, fixedOk ? '' : '(row 0)')
-      const markedG = arrow(right, fixedErr ? '' : '(row 1)')
-      const result = wrap('o/T', `(r/T ${fixedOk ? ok : markedF} ${fixedErr ? err : markedG})`)
-      const signature = `(-> ${markedF} ${markedG} ${flag} ${result} :effects [])`
-      const params = `[(f ${f}) (g ${g}) (flag ${flag})] ${wrap('o/T', `(r/T ${ok} ${err})`)} :effects []`
-      const success = fixedOk ? ref(left, 'read') : 'f'
-      const failure = fixedErr ? ref(right, 'tick') : 'g'
-      const yes = wrap('variant _ Some', `(variant _ Ok ${success})`)
-      const no = wrap('variant _ Some', `(variant _ Err ${failure})`)
-      let make = `(if ${depth ? '(= flag 1)' : 'flag'} (return ${yes}) ${no})`
-      for (let i = 0; i < depth; i++) {
-        make = `(if (= flag ${i + 2}) ${wrapResult('variant _ Some', i, '(variant _ None)')} ${make})`
-      }
-      const pass = depth === 0 ? '(variant _ Ok (try/result (make f g flag)))'
-        : depth === 1 ? '(return (make f g flag))' : wrap('variant _ Some', wrap('try/option', '(make f g flag)'))
-      const program = `(import std/result :as r)${depth ? ' (import std/option :as o)' : ''}
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn make ${params} ${make})
-(fn pass ${params} ${pass})`
-      for (const name of ['pass', 'make']) for (const use of ['err', 'ok', 'drop']) {
-        const call = `(${name} ${ref(left, fixedOk ? 'tick' : 'read')} ${ref(right, fixedErr ? 'read' : 'tick')} flag)`
-        const arms = ['Ok', 'Err'].map(tag => {
-          const invoke = use === tag.toLowerCase()
-          const pattern = wrap('Some', `(${tag} ${invoke ? 'h' : '_'})`)
-          return `(${pattern} ${invoke ? '(apply h)' : '0'})`
-        })
-        if (depth) arms.push('(_ 0)')
-        const body = use === 'drop' ? `(do ${call} 0)` : `(match ${call} ${arms.join(' ')})`
-        const replay = `${program}
-(fn root [(flag ${flag})] i32/T ${body})`
-        const runs = Array.from({length: 2 + depth}, (_, input) => {
-          const calls = Number(use === 'ok' && input === 1)
-          const ticks = Number(use === 'err' && input === 0)
-          return {input, calls, ticks, result: calls * 7 + ticks * 11}
-        })
-        const target = use === 'ok' ? 'read' : 'tick'
-        const report = use === 'drop' ? '(effects)' : `(effects\n  (import/fn "env" "${target}" (path "root" "${target}")))`
-        for (const expected of use === 'drop' ? [false] : [true, false]) {
-          const bound = use === 'drop' ? [] : [expected ? (target === 'read' ? 'tick' : 'read') : target]
-          const text = replay.replace(`(flag ${flag})] i32/T `, `(flag ${flag})] i32/T :effects [${bound.join(' ')}] `)
-          yield {text, replay, expected, runs, input: Number(use === 'ok'), bound, denied: [target], via: '',
-            unbounded: replay, report, queries: [['4 5', signature], ['5 5', signature]]}
-        }
-      }
-    }
-  }
-}
-
-// The written dependency follows the selected payload through a second result producer.
-function* delegatedResults() {
-  for (const tag of ['Ok', 'Err']) for (const kind of ['->', 'FnRef']) {
-    const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const wrap = hook => tag === 'Ok' ? `(r/T ${hook} i32/T)` : `(r/T i32/T ${hook})`
-    const marked = `(${kind} i32/T :effects [(row 0)])`
-    const arrow = `(-> ${marked} bool/T ${wrap(marked)} :effects [])`
-    for (const row of [false, true]) for (const relay of [true, false]) {
-      const input = row ? `(${kind} i32/T :effects [(row E)])` : `(${kind} i32/T)`
-      const output = wrap(`(${kind} i32/T :effects [${row ? '(row E)' : '(call f)'}])`)
-      const helper = (name, body) => `(fn ${name} [(f ${input}) (flag bool/T)] ${output} :effects [] ${body})`
-      const payload = kind === '->' ? '(lambda [] (f))' : 'f'
-      const declarations = `(import std/result :as r)
-(import/fn read "env" "read" [] i32/T)
-${helper('make', `(if flag (return (variant _ ${tag} ${payload})) (variant _ ${other} 5))`)}
-${helper('pass', '(variant _ Ok (try/result (make f flag)))')}
-(fn local [] i32/T 42)`
-      for (const target of ['read', 'local']) for (const used of [true, false]) {
-        const ref = kind === '->' ? target : `(ref/func ${target})`
-        const call = `(${relay ? 'pass' : 'make'} ${ref} flag)`
-        const body = used ? `(match ${call} ((${tag} h) (apply h)) ((${other} n) n))` : `(do ${call} 0)`
-        const replay = `${declarations}
-(fn root [(flag bool/T)] i32/T ${body})`
-        const runs = [0, 1].map(input => ({input, calls: Number(used && input && target === 'read'),
-          result: !used ? 0 : !input ? 5 : target === 'read' ? 7 : 42}))
-        const active = used && target === 'read'
-        for (const expected of active ? [true, false] : [false]) {
-          const bound = active && !expected ? ['read'] : []
-          const text = replay.replace('bool/T)] i32/T ', `bool/T)] i32/T :effects [${bound.join(' ')}] `)
-          yield {text, replay, unbounded: replay, expected, bound, runs, input: 1, via: '',
-            path: active ? ['root', 'read'] : null, queries: [['3 5', arrow], ['4 5', arrow]]}
-        }
-      }
-    }
-  }
-}
-
 // Compare an explicit shared binder with a whole-parameter permission on independent cases.
 function* pairedRows() {
   const imports = ['read', 'tick']
@@ -3024,6 +2916,9 @@ const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
 const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
 const genericHelperRows = new Delivery('generic-helper-rows', 'verify/receiver.dx')
 const resultRows = new Delivery('result-rows', 'verify/receiver.dx')
+const independentResults = new Delivery('independent-results', 'verify/result-delegation.dx')
+const optionalDelegation = new Delivery('optional-delegation', 'verify/result-delegation.dx')
+const delegatedResults = new Delivery('delegated-results', 'verify/result-delegation.dx')
 const nestedResults = new Delivery('nested-results', 'verify/callback-result.dx')
 const recordResults = new Delivery('record-results', 'verify/callback-result.dx')
 const caseResults = new Delivery('case-results', 'verify/callback-result.dx')

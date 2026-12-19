@@ -363,6 +363,10 @@ Half of these repaired programs make no host calls.
 The same module generates 60 `genericHelperRows` and 640 `resultRows` programs.
 Each group compares equivalent contracts and checks how often the application reads from the host.
 The result cases also check that constructing a callback has an empty effect report, even when invoking it reads from the host.
+The [dX result delegation models](result-delegation.dx) generate `independentResults`, `optionalDelegation` and `delegatedResults`.
+All 560 programs check both producer types and the root’s effect report before replaying the unbounded root on each input.
+A fixed result case receives the opposite host callback as its argument so a mistaken input dependency changes the report.
+Of the 1,600 executions, 480 exercise an absent option layer without calling either import.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.
