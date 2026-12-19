@@ -108,6 +108,7 @@ Use `--results` to compare private return annotations across edits to helpers an
 The command suite already runs the session and reachability groups.
 Use `node bench/check-session.mjs` for first, unchanged, valid and invalid edit timings.
 Add `--wasm` for edits in a library-heavy tool or `--payments` for a script with derived decoders.
+After changing local imports in `tools/wasm-to-dx.dx` or `app/json-total.dx`, run the matching workload and check that its temporary project includes each dependency.
 Use `--large` to edit an imported compiler file while checking `lookup.dx`.
 Compare invalid edits separately from unchanged diagnostics and repairs.
 

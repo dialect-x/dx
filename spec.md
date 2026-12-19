@@ -375,10 +375,13 @@ Short `dx fmt --check` lists can reuse the [dX preview command](tools/preview.dx
 The [Wasm library](.claude/skills/dx/references/wasm-reader.md#target-features) reads and writes ordered `target_features` metadata.
 The [dX inspector](tools/wasm-features.dx) lists the declarations from stdin without running the module.
 
+Small interactive checks can [reuse compiled code](bench/README.md#compiler-heap-sizing) from ordinary queries on Linux hosts with ample memory.
+The [editing benchmark](bench/check-session.mjs) includes the Wasm recovery helper when building a temporary project.
+
 ## Next small milestone
 
-Reduce repeated Wasmtime startup work across one-shot queries and interactive checks.
-Measure cold and warm queries, check memory limits and exercise the Wasm recovery workload after edits.
+Report one-based source columns for JSON Lines syntax errors while preserving their parser offsets and causes.
+Check malformed records across text and byte boundaries and keep successful reads free of extra indexing.
 
 ## Bootstrap details
 
@@ -446,7 +449,11 @@ The launcher supplies display roots independently of the compiler's directory gr
 WasmGC layout lookup groups concrete types by the resolved constructor and the constructors of its immediate arguments.
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
-The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries, test listings and test execution, 64 MiB for small `check --stdio` sessions and 32 MiB for evaluation and build sessions.
+The launcher starts ordinary one-shot queries, test listings and test execution with a 128 MiB Wasmtime compiler heap.
+Evaluation and build sessions start with 32 MiB.
+Small `check --stdio` sessions use 64 MiB by default.
+On Linux hosts eligible for the 1.5 GiB bootstrap heap they use 128 MiB to reuse compiled code across project queries.
+A long session can then retain more memory between edits.
 The checkout builds the documentation reader with the same heap as its examples so Wasmtime can reuse one compilation.
 The [standalone helper](tools/standalone.mjs) uses 256 MiB for one-shot project checks, inspections and builds when the entry spans at least 32 KiB and the host reports at least 1 GiB available.
 A resident checker can also meet the size threshold with its first request.

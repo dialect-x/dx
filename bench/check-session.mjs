@@ -75,6 +75,8 @@ let current, baseline
 try {
   if (workload === position) {
     copyForEdits(new URL('../compiler/', import.meta.url), join(work, 'compiler'), [basename(workload[0])])
+  } else if (mode === '--wasm') {
+    writeFileSync(join(work, 'recovery.dx'), readFileSync(new URL('../tools/recovery.dx', import.meta.url)), {flag: 'wx'})
   } else if (!workload) {
     writeFileSync(file, '(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))')
     for (let i = 1; i < 64; i++) {

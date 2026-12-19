@@ -3,6 +3,7 @@ import {spawn, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
+import {projectHeap} from '../tools/standalone.mjs'
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -696,10 +697,10 @@ try {
   const projectLookup = (status, ...args) => runLookup(status, '', ['--entry', 'src/app.dx', ...args], project)
   // Check both sides of the directory grant with the ordinary Wasmtime host.
   const probe = ['--entry', 'src/app.dx', 'fn', 'x/id']
+  const engine = ['run', '-W', 'gc=y,function-references=y,tail-call=y', '-O', projectHeap]
   for (const root of [undefined, project]) {
     const grants = root ? ['--dir', root + '::.'] : []
-    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', ...grants, standalone, ...probe],
-      {cwd, encoding: 'utf8'})
+    const result = spawnSync('wasmtime', [...engine, ...grants, standalone, ...probe], {cwd, encoding: 'utf8'})
     assert.equal(result.status, root ? 0 : 1, result.stderr)
     assert.equal(root ? result.stderr : result.stdout, '')
     assert.equal((root ? result.stdout : result.stderr).trimEnd(), runLookup(result.status, '', probe, root))

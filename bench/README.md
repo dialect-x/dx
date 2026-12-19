@@ -449,8 +449,10 @@ The direct shell path for simple inspections can match the larger heap on Linux.
 It reads at most 32 KiB from the entry and checks host memory and the visible cgroup limits.
 It keeps 128 MiB on constrained hosts and when the required information is unavailable.
 A direct inspection and a helper query can then populate separate Wasmtime cache entries.
-The public `check --stdio` session normally starts with 64 MiB.
-The same memory and size thresholds raise the session heap to 256 MiB.
+Small `check --stdio` sessions start with 64 MiB.
+On Linux hosts eligible for the 1.5 GiB bootstrap heap they use 128 MiB to reuse Wasmtime’s compiled code across one-shot and resident project queries.
+A long session can then retain more memory between edits.
+The same 32 KiB input and 1 GiB memory thresholds raise the session heap to 256 MiB.
 Either the saved entry or the first request can meet the size threshold.
 This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
 When querying this checkout’s compiler, it starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.

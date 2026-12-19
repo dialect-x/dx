@@ -86,35 +86,39 @@ export const compilerFeatures = 'gc=y,function-references=y,tail-call=y,exceptio
 const heapSize = mib => 'gc-heap-initial-size=' + mib * 1024 * 1024
 /** Bounds the initial compiler heap for lightweight test workers, build sessions and expression evaluation. */
 export const workerHeap = heapSize(32)
+/** Shares Wasmtime's compiled code across project inspections and builds. */
+export const projectHeap = heapSize(128)
 const checkerHeap = heapSize(64)
-const projectHeap = heapSize(128)
 const largeCheckerHeap = heapSize(256)
 const baseBootstrapHeap = heapSize(512)
 
-/** Selects extra compiler space only on a Linux host with sufficient memory and no visible cgroup limit. */
-export function compilerHeap(available, proc = '/proc', groups = '/sys/fs/cgroup') {
-  if (process.platform !== 'linux' || available < 32 * 2 ** 30) return baseBootstrapHeap
+/** Selects the bootstrap and small checker heaps from the same host and cgroup limits. */
+export function compilerHeaps(available, proc = '/proc', groups = '/sys/fs/cgroup') {
+  const defaults = {bootstrap: baseBootstrapHeap, checker: checkerHeap}
+  if (process.platform !== 'linux' || available < 32 * 2 ** 30) return defaults
   try {
     // Match the direct inspection launcher, including ancestors and a possible limit at the mount root.
     const [line] = readFileSync(join(proc, 'self/cgroup'), 'utf8').split('\n')
-    if (!line.startsWith('0::/') || line.includes('..')) return baseBootstrapHeap
+    if (!line.startsWith('0::/') || line.includes('..')) return defaults
     const limits = ['memory.high', 'memory.max']
     let group = line.slice(3)
     while (group || limits.some(name => lstatSync(join(groups, name), {throwIfNoEntry: false}))) {
       for (const name of limits) {
-        if (readFileSync(join(groups, group, name), 'utf8') !== 'max\n') return baseBootstrapHeap
+        if (readFileSync(join(groups, group, name), 'utf8') !== 'max\n') return defaults
       }
       if (!group) break
       group = group.slice(0, group.lastIndexOf('/'))
     }
-    return heapSize(1536)
+    // A small resident checker can reuse the code compiled for an ordinary project query.
+    return {bootstrap: heapSize(1536), checker: projectHeap}
   } catch {
-    return baseBootstrapHeap
+    return defaults
   }
 }
 
+const heaps = compilerHeaps(process.availableMemory())
 /** Shares one engine configuration across compiler builds, checks and suites. */
-export const bootstrapHeap = compilerHeap(process.availableMemory())
+export const bootstrapHeap = heaps.bootstrap
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
 const bootstrapEntries = new Set(['lookup.dx', 'adapter.dx'].map(name => join(compilerDir, name)))
 
@@ -158,10 +162,10 @@ function queryHeap(entry, query, names, {inputBytes, lowMemory}, stdin) {
     if (names[0] !== 'check') return workerHeap
     if (checkout) return compilerSuite(entry) ? bootstrapHeap : largeCheckerHeap
   } else if (!inspections.has(query) && (checkout || !builds.has(query))) return projectHeap
-  const small = session ? checkerHeap : projectHeap
-  if (!checkout && !largeInput(entry, stdin, inputBytes)) return small
-  if (lowMemory ?? process.availableMemory() < 2 ** 30) return small
-  return checkout ? bootstrapHeap : largeCheckerHeap
+  if (lowMemory ?? process.availableMemory() < 2 ** 30) return session ? checkerHeap : projectHeap
+  if (checkout) return bootstrapHeap
+  if (largeInput(entry, stdin, inputBytes)) return largeCheckerHeap
+  return session ? heaps.checker : projectHeap
 }
 
 function checkGrants(root) {
