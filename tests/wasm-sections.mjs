@@ -6637,6 +6637,55 @@ export function checkFunctionInterface(compile, work) {
     const bad = assemble(`(module (func (export "bad") ${body}))`)
     assert.equal(recover(bad, 'bad'), error, body)
   }
+  const localScopes = assemble(`(module
+    (import "env" "visit" (func $visit (param i32) (result i32)))
+    (func (export "lexical") (param $n i32) (result i32) (local $scratch i32)
+      block (result i32)
+        local.get $n local.tee $scratch call $visit
+        block (result i32) local.get $scratch end i32.add
+      end)
+    (func (export "sibling") (param $n i32) (result i32) (local $scratch i32)
+      local.get $n if (result i32)
+        i32.const 42 local.tee $scratch
+      else local.get $scratch end)
+    (func (export "escape") (param $n i32) (result i32) (local $scratch i32)
+      block i32.const 7 local.set $scratch local.get $n br_if 0 i32.const 8 call $visit drop end
+      local.get $scratch)
+    (func (export "carry") (param $n i32) (result i32) (local $scratch i32)
+      i32.const 3 loop $again (param i32) (result i32)
+        local.get $n call $visit i32.const 1 i32.add local.set $n
+        i32.const 1 i32.sub local.tee $scratch local.get $scratch br_if $again
+        drop local.get $n
+      end)
+    (func (export "reentry") (param $n i32) (result i32) (local $scratch i32)
+      local.get $n loop $again (param i32) (result i32)
+        local.set $scratch local.get $scratch call $visit
+        local.get $scratch i32.const 1 i32.sub
+        local.get $scratch i32.const 0 i32.gt_s br_if $again drop
+      end))`)
+  for (const [label, mutable, cases] of [
+    ['lexical', false, [[3, 6, [3]], [-2, -4, [-2]]]],
+    ['sibling', true, [[1, 42, []], [0, 0, []]]],
+    ['escape', true, [[1, 7, []], [0, 7, [8]]]],
+    ['carry', false, [[4, 7, [4, 5, 6]], [0, 3, [0, 1, 2]]]],
+    ['reentry', false, [[3, 0, [3, 2, 1, 0]], [0, 0, [0]]]],
+  ]) {
+    const source = recover(localScopes, label)
+    assert.match(source, /\(scratch /)
+    assert.equal(source.includes('(scratch (array/literal i32/T 0))'), mutable, source)
+    const rebuilt = compile(source)
+    for (const binary of [localScopes, rebuilt, compile(fixture.recoverAll(rebuilt))]) {
+      const calls = []
+      const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
+        env: {visit(n) { calls.push(n); return n }},
+      }).exports
+      for (const [arg, expected, trace] of cases) {
+        calls.length = 0
+        assert.equal(api[label](arg), expected, label)
+        assert.deepEqual(calls, trace, label)
+      }
+    }
+  }
   const loopInputs = assemble(`(module
     (import "env" "visit" (func $visit (param i32) (result i32)))
     (func (export "accumulate") (param i32) (result f64) (local $n i32)

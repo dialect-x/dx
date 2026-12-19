@@ -35,9 +35,7 @@ Keep default validation strict and check both paths of branches whose target is 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
 The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.
 The reader recognizes the compiler’s two-block descriptor test and recovers one `ref/test` so repeated builds keep the same number of tests and casts.
-
-[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
-The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.
+For a nested local assigned once before every read, recovery can bind the value directly when every read stays inside the assigning scope.
 
 [Wasm function imports](.claude/skills/dx/references/wasm-interop.md#host-function-imports) and indirect table calls accept an explicitly structural record or declared array as a direct parameter or result.
 The Wasm layout determines linking and dX still checks its declared type at each call.

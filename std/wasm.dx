@@ -2577,7 +2577,10 @@
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause))
   (Body ControlJoin) (DescriptorTest ControlJoin bool/T))
 (struct/private InstructionHints [(directions (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T))])
-(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut descriptor-branches bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))
+; A pending continuation also marks the lifetime of the current block or conditional arm.
+(struct/private PendingBody [(next (list/T Instruction)) (mut closed bool/T)])
+(enum/private LocalUse (Read) (Outer) (Scoped PendingBody) (Mutable))
+(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut descriptor-branches bool/T) (local-uses (map/T i32/T LocalUse))
   (mut allocations i32/T) (exact-allocations (set/T i32/T)) (collect bool/T) (mut exits (list/T TailExit))])
 (enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
@@ -2669,10 +2672,32 @@
     ((Link (End) _) (raise (variant _ ResultArity)))
     (_ (variant _ Ok ()))))
 
-(fn/private scan-branches [(ops (list/T Instruction)) (pending (list/T (list/T Instruction)))
+; A single nested assignment can bind an immutable value when every read follows it in the same scope or a child.
+; Reentering a loop repeats the assignment before any such read.
+(fn/private scan-local [(uses (map/T i32/T LocalUse)) (pending (list/T PendingBody)) (index i32/T) (write bool/T)] unit/T
+  (let prior (map/get uses index)
+    (match prior
+      ((Some (Mutable)) ())
+      ((Some (Scoped scope))
+        (if (or write (get scope closed)) (map/put uses index (variant _ Mutable)) ()))
+      (_ :when write
+        (map/put uses index (match pending
+          ((Empty) (variant _ Outer))
+          ((Link scope _)
+            (match prior ((None) (variant _ Scoped scope)) (_ (variant _ Mutable)))))))
+      ((None) (map/put uses index (variant _ Read)))
+      (_ ()))))
+
+(fn/private after-body [(next (list/T Instruction)) (pending (list/T PendingBody))] (list/T PendingBody)
+  (list/prepend (new PendingBody next false) pending))
+
+(fn/private scan-branches [(ops (list/T Instruction)) (pending (list/T PendingBody))
   (ctx Reconstructor) (position i32/T)] (result/T unit/T ExpressionError)
   (match ops
-    ((Empty) (match pending ((Empty) (variant _ Ok ())) ((Link next rest) (scan-branches next rest ctx position))))
+    ((Empty) (match pending
+      ((Empty) (variant _ Ok ()))
+      ((Link scope rest)
+        (do (set scope closed true) (scan-branches (get scope next) rest ctx position)))))
     ((Link op rest)
       (let/* [
         (info (get ctx branches))
@@ -2705,18 +2730,17 @@
               (scan-branches rest pending ctx next)))
           ((:or (Resume _ (Link _ _)) (ResumeThrow _ _ (Link _ _)) (ResumeThrowRef _ (Link _ _))
             (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending ctx next)))
-          ((:or (LocalSet i) (LocalTee i))
-            (do (set/insert (get info assigned) i)
-              ; A nested write can outlive its lexical binding.
-              ; Top-level writes alone can share immutable values with every child frame.
-              (match pending ((Empty) ()) (_ (do (set/insert (get info nested-writes) i) ())))
+          ((LocalGet i)
+            (do (match (get ctx cells) ((Some _) (scan-local (get info local-uses) pending i false)) (_ ()))
               (scan-branches rest pending ctx next)))
+          ((:or (LocalSet i) (LocalTee i))
+            (do (scan-local (get info local-uses) pending i true) (scan-branches rest pending ctx next)))
           ((TryTable _ clauses body) (do (match clauses ((Empty) ()) (_ (set info present true)))
-            (scan-branches body (list/prepend rest pending) ctx next)))
-          ((:or (Block _ body) (Loop _ _ body)) (scan-branches body (list/prepend rest pending) ctx next))
+            (scan-branches body (after-body rest pending) ctx next)))
+          ((:or (Block _ body) (Loop _ _ body)) (scan-branches body (after-body rest pending) ctx next))
           ((If _ _ yes no) (scan-branches yes (match no
-            ((None) (list/prepend rest pending))
-            ((Some arm) (list/prepend arm (list/prepend rest pending)))) ctx next))
+            ((None) (after-body rest pending))
+            ((Some arm) (after-body arm (after-body rest pending)))) ctx next))
           (_ (scan-branches rest pending ctx next)))))))
 
 (fn/private needs-bindings [(ops (list/T Instruction))] bool/T
@@ -2808,8 +2832,9 @@
     ((Word) (variant Expression Constant 0))))
 
 (fn/private local-cells [(ctx Reconstructor) (index i32/T)] (option/T text/Builder)
-  (if (set/contains (get (get ctx branches) nested-writes) index)
-    (get ctx cells) (variant option/T None)))
+  (match (map/get (get (get ctx branches) local-uses) index)
+    ((Some (Mutable)) (get ctx cells))
+    (_ (variant option/T None))))
 
 (fn/private local-type [(ctx Reconstructor) (index i32/T)] (result/T SlotType ExpressionError)
   (let params (get ctx parameters)
@@ -8849,7 +8874,8 @@
     (match (get layout names)
       ((Some names)
         (array/fold (map/keys names) () (lambda [_ i]
-          (if (or (< i (get layout count)) (set/contains (get (get ctx branches) assigned) i)) ()
+          (if (or (< i (get layout count)) (match (map/get (get (get ctx branches) local-uses) i)
+            ((:or (None) (Some (Read))) false) (_ true))) ()
             (match (local-group-type ctx (get ctx locals) (- i (get layout count)) i)
               ((Ok ty) :when (! (needs-initializer ty))
                 (match (map/get names i)
@@ -8880,11 +8906,11 @@
   (let/* [
     (cells (text/builder))
     (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
-      (variant option/T None) (variant option/T None) (variant option/T None) false false ((set/create i32/T)) ((set/create i32/T)) 0 required (= (set/size required) 0) (list/empty)))
+      (variant option/T None) (variant option/T None) (variant option/T None) false false ((map/create i32/T LocalUse)) 0 required (= (set/size required) 0) (list/empty)))
     (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
       result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
       (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
-    (source (do (try/result (scan-branches ops ((list/empty (list/T Instruction))) ctx 0))
+    (source (do (try/result (scan-branches ops (list/empty) ctx 0))
       (bind-default-locals ctx cells)
       (match (get branches data-index)
         ((Some i) :when (match bindings ((None) true) ((Some b) (! (i32/less-unsigned i (get b data-count)))))
@@ -9523,7 +9549,7 @@
 (fn/private allocation-text [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
   (slot SlotType) (ops (list/T Instruction)) (fail ExpressionError)] (result/T text/T ExpressionError)
   (let/* [
-    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false false (set/create) (set/create) 0 (set/create) false (list/empty)))
+    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false false (map/create) 0 (set/create) false (list/empty)))
     (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
       (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
       (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))]

@@ -1756,7 +1756,24 @@ export function checkContinuations(path, reverse, compile) {
     assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
   }
 
-  // Recovery represents nested writes as a singleton whose only accesses use index zero.
+  // A continuation consumed inside its defining block needs no mutable storage.
+  assemble(`(module ${types}
+    (func (export "scoped") (type $empty) (local $k (ref null $two))
+      block (result i32)
+        ref.func $digits cont.new $two local.set $k
+        i32.const 4 i32.const 2 local.get $k resume $two
+      end))`)
+  for (let round = 0; round <= 2; round++) {
+    validate()
+    assert.equal(run('scoped'), '42')
+    if (round === 2) break
+    const scoped = reverse('scoped')
+    assert.equal(scoped.status, 0, scoped.stderr)
+    assert.doesNotMatch(scoped.stdout, /array\/literal/)
+    assemble(compile(scoped.stdout))
+  }
+
+  // A write that outlives its arm still needs a cell.
   assemble(`(module ${types}
     (func (export "nested") (type $empty) (local $k (ref null $two))
       i32.const 1 if ref.func $digits cont.new $two local.set $k end

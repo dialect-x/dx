@@ -338,11 +338,9 @@ A read of a mutable global captures the reference before any later store.
 Overwriting the global leaves the saved reference usable.
 Resuming a copy consumes the same continuation still held by any other alias.
 
-Only locals written inside nested control flow need mutable cells.
-A top-level assignment stays an immutable binding even when read inside a block.
-This lets Wasmtime execute stack switching without an incidental GC array.
-For nested writes that still require GC storage, the fixture checks the recovered cell type and validates both binaries with wasm-tools.
-Wasmtime 48 cannot execute that combination.
+A continuation assigned once and consumed inside the same block needs no mutable cell.
+A continuation read after the arm that assigned it still uses a cell.
+The [execution tests](../../../../tests/continuation-recovery.mjs) resume both forms in Wasmtime and check that the rebuilt functions need no GC array.
 
 Run `tests/run-wasm.sh continuation-recovery` for [selected and whole-module round trips](../../../../tests/continuation-recovery.mjs).
 The fixture validates the original and rebuilt binaries with wasm-tools and compares results and traps in Wasmtime with stack switching enabled.
@@ -1320,7 +1318,7 @@ Standalone `wasm/expression` uses positional parameters.
 
 Local names share the parameter namespace.
 The earliest eligible slot in Wasm index order keeps each name.
-For a straight-line assignment, the first value can appear as a named immutable binding.
+The first assignment can appear as a named immutable binding even inside a block.
 Later writes preserve values already on the operand stack.
 When a local needs mutable storage across control flow, the cell carries its name.
 A default-initialized named i32, i64 or supported nullable GC local can appear in the outer binding group.
@@ -1568,6 +1566,14 @@ A read of a reference preserves object identity across later assignments and bra
 Both `local.set` and `local.tee` update the local, and `local.tee` also leaves the value on the stack.
 In bodies with writes, computed values use sequential `let/*` bindings.
 An earlier stack operand keeps the value it had before reassignment, and a computation can still trap when its stored result goes unused.
+
+Top-level writes alone need no mutable cell.
+A single nested assignment also stays immutable when every read follows it within its scope.
+That scope includes the rest of its block, loop, `try_table` body or conditional arm and any nested bodies there.
+On loop reentry the assignment executes again before any such read.
+For a local assigned inside control flow, a second write, an earlier read or a read outside the assignment’s scope requires a per-invocation cell.
+This check includes parameters and decoded instructions in unreachable code.
+Non-null locals still require initialization on every path to a read.
 The reader handles local declarations as counted groups.
 Accessing a local with an unsupported type reports `UnsupportedLocalType`, and an out-of-range index reports `UnknownLocal`.
 Both errors carry the original unsigned index in an i32.
@@ -1718,7 +1724,7 @@ An omitted else passes its inputs through and requires each declared input type 
 A narrow operand passed to a wider input slot cannot justify a narrower result.
 The condition runs once.
 Only the selected arm executes its calls, writes, returns or traps.
-A local assigned inside a conditional arm uses a per-invocation cell so its value survives the branch.
+Each conditional arm has its own scope, so a local assigned in one arm and read in the other needs a cell.
 Unsupported block signatures report `UnsupportedControl`.
 
 This module takes an `externref` and an i32 condition.
