@@ -4054,9 +4054,9 @@
     ((WriteDecimal wide) (if wide "i64/write-decimal" "i32/write-decimal"))))
 
 (fn/private reachable [(plan Plan)
-  (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
+  (out (vector/T binary/Function))] (result/T unit/T signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
-    ((None) (do (finish-calls plan) (finish-text plan out) (variant _ Ok (array/of-vector out))))
+    ((None) (variant _ Ok ()))
     ((Some item)
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
@@ -4114,7 +4114,7 @@
       (variant _ Ok (variant _ Local slot)))))
 
 (fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T) (wrapper bool/T :default false)
-  (component bool/T :default false)]
+  (component bool/T :default false) (startup bool/T :default false)]
   (result/T binary/FunctionSlot signature/Error)
   (let/* [
     (_ (match (try/result (direct-host plan target native :allow-empty true))
@@ -4144,14 +4144,16 @@
         (_ (if (= (array/length (get sig variables)) 0) ()
           (raise (signature/problem source token "unsupported generic function"))))
         (parts (try/result (signature/native-parts (body/arrow sig) "export/values")))
+        (output (array/get parts (- (array/length parts) 1)))
+        (index (enqueue plan (variant _ Unpack instance output)))
+        ; A start-only function needs no recursive callback type or element declaration.
+        (_ (if startup (return (variant _ Ok (variant _ Local index))) ()))
         (type (match (get sig native)
           ((Some named) named)
           (_ (signature/make source token "FnRef" (variant _ Builtin) parts))))
         (base (match (try/result (storage/value (get plan types) type))
           ((Ref base) base)
-          (_ (trap))))
-        (output (array/get parts (- (array/length parts) 1)))
-        (index (enqueue plan (variant _ Unpack instance output)))]
+          (_ (trap))))]
         (do
           (binary/declare-function (get plan heap) index base)
           (if component (component-slot plan sig index (get output args))
@@ -4308,11 +4310,22 @@
     (elements (try/result (array/try-map (get checked-graph elements) (lambda [item] (active-elements plan item)))))
     (data (try/result (array/try-map (memory/initializers (get plan memories)) (lambda [item] (data-segment plan item)))))
     (slots (try/result (retain-externals plan externals)))
+    (bodies ((vector/create binary/Function)))
     (startup (match (get checked-graph startup)
-      ((Some target) (enqueue plan
-        (variant _ User (new specialization/T target (array/literal signature/Type) (variant _ None)) (variant _ None))))
-      ((None) -1)))
-    (functions (try/result (reachable plan (vector/create))))
+      ((Some target)
+        ; A start function already reached by an ordinary call can share that body.
+        (do (try/result (reachable plan bodies))
+          (match (vector/find-index (get plan queue) (lambda [item]
+            (match item
+              ((:or (User origin _) (Entry origin)) (ref/same target (get origin target)))
+              (_ false))))
+            ((Some index) (variant binary/Startup Unit index))
+            ((None) (variant _ Native (try/result (export-slot plan target true :startup true)))))))
+      ((None) (variant _ Absent))))
+    (_ (try/result (reachable plan bodies)))
+    (_ (finish-calls plan))
+    (_ (finish-text plan bodies))
+    (functions (array/of-vector bodies))
     ; Wasmtime 48 looks up captured stacks by canonical index.
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))

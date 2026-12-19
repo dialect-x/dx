@@ -1405,6 +1405,24 @@
         ((Err "sample.dx:1:31: command entry 'main' cannot also be the start function") true)
         (_ false)))))
 
+(test "a native start needs a wrapper only when a shared dX body returns unit"
+  (let/* [
+    (start (lambda [(source text/T)] (wasm/defined-functions (output (editor source) false))))
+    (local "(import/fn record \"host\" \"record\" [i32/T] unit/T) (fn/private boot [] unit/T (record 7)) (start boot)")]
+    (and
+      (match (start "(import/fn boot \"host\" \"boot\" [] unit/T) (start boot)")
+        ((Ok (:array)) true)
+        (_ false))
+      (match (start local)
+        ((Ok (:array _)) true)
+        (_ false))
+      (match (start (text/format local " (export/values \"also\" boot)"))
+        ((Ok (:array _)) true)
+        (_ false))
+      (match (start (text/format local " (fn run [] unit/T (do (boot) (record 47)))"))
+        ((Ok (:array _ _ _)) true)
+        (_ false)))))
+
 (fn/private same-output [(baseline pipeline/Prepared) (candidate pipeline/Prepared)] bool/T
   (and (equal/same (output baseline false) (output candidate false))
     (equal/same (output baseline true) (output candidate true))))

@@ -128,6 +128,14 @@
 ; Distinguishes host slots from local slots awaiting the final import count.
 (enum FunctionSlot (Host i32/T) (Local i32/T))
 
+; Distinguishes a native start slot from a shared dX function whose unit result needs dropping.
+(enum Startup (Absent) (Native FunctionSlot) (Unit i32/T))
+
+(fn/private absolute-slot [(hosts (array/T i32/T)) (slot FunctionSlot)] i32/T
+  (match slot
+    ((Host index) (array/get hosts index))
+    ((Local index) (+ (array/length hosts) index))))
+
 ; Writes a function reference and declares imported targets for Wasm validation.
 (fn reference [(heap Heap) (out (vector/T i32/T)) (slot FunctionSlot)] unit/T
   (do (vector/push out 210)
@@ -883,7 +891,7 @@
       (section out 6 fields))))
 
 (fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment))
-  (text-index i32/T) (startup i32/T) (first i32/T)] unit/T
+  (text-index i32/T) (startup Startup) (hosts (array/T i32/T)) (first i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
       (array/fold literals first (lambda [index literal]
@@ -905,8 +913,10 @@
           (vector/push body 9)
           (unsigned body index)
           (+ index 1))))
-      (if (>= startup 0)
-        (do (vector/push body 16) (unsigned body startup) (vector/push body 26)) ())
+      (match startup
+        ((Absent) ())
+        ((Unit index) (do (vector/push body 16) (unsigned body (+ (array/length hosts) index)) (vector/push body 26)))
+        ((Native slot) (do (vector/push body 16) (unsigned body (absolute-slot hosts slot)))))
       (vector/push body 11)
       (sized code body))))
 
@@ -1146,7 +1156,7 @@
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T FunctionSlot) :default (array/literal _))
-  (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
+  (startup Startup :default (variant _ Absent)) (externals (array/T External) :default (array/literal _))
   (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))
   (active (array/T Elements) :default (array/literal _))
   (module-name (option/T text/T) :default (variant _ None))
@@ -1185,14 +1195,12 @@
     (literals (segments slots))
     (has-text (> (array/length literals) 0))
     (data-count (+ (array/length data) (array/length literals)))
-    (initialize (or has-text (>= startup 0)))
+    (initialize (or has-text (match startup ((Unit _) true) (_ false))))
     (text-index (if has-text (text-type heap) -1))
     (last (- (array/length names) 1))
     (slot (lambda [(i i32/T)] i32/T
       (if (= (array/length indices-by-name) 0) (+ base i)
-        (match (array/get indices-by-name i)
-          ((Host index) (array/get hosts index))
-          ((Local index) (+ base index))))))
+        (absolute-slot hosts (array/get indices-by-name i)))))
     (wrapper (if initialize (+ count 1) count))
     (total (if command (+ wrapper 1) wrapper))]
     (do
@@ -1217,6 +1225,8 @@
           ((Some code)
             (do (unsigned functions (get code signature))
               (if (get code declared) () (vector/push declared (+ base i)))))
+          ((None) :when (match startup ((Native (Local index)) (= i index)) (_ false))
+            (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0))))
           ((None)
             (let item (array/get items i)
               (unsigned functions (type-index indices entries
@@ -1267,13 +1277,16 @@
           (+ index 1))))
       (section out 7 exports)
 
-      (if initialize (index-section out 8 (+ base count)) ())
+      (if initialize (index-section out 8 (+ base count))
+        (match startup
+          ((Native target) (index-section out 8 (absolute-slot hosts target)))
+          (_ ())))
       (element-section out active hosts declared passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item hosts hints)))
-      (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup)) (array/length data)) ())
+      (if initialize (initializer code literals text-index startup hosts (array/length data)) ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.
       (if command

@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Stop adding an initializer function each time a Wasm start function is recovered and rebuilt.
-Preserve initialization order, shared function bodies and the distinction between instantiation and command entry.
+Reuse previously checked declarations for successful resident checks of body edits with unchanged signatures.
+Preserve specialization checks, effect diagnostics and editor locations when the new bodies need fresh analysis.
 
 ## Bootstrap details
+
+The [binary writer](compiler/binary.dx) starts a native function directly when there are no text literals to prepare and no dX unit result to drop.
+[Start function tests](tests/wasm-sections.mjs) check repeated recovery, instantiation and calls to a shared body.
 
 The [result delegation models](verify/result-delegation.dx) generate checks for both callback positions across result and option layers.
 Their [tests](verify/result-delegation.test.dx) relate each denied import to a concrete input and check that missing callbacks make no host calls.
