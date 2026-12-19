@@ -790,24 +790,43 @@
       (_ (raise "Expected one replacement form")))))
 
 ; Pairs a compiled selector with one replacement form or `None` to remove each match.
-(struct Rule [(query T) (replacement (option/T text/T))])
+; An optional `expect` requires exactly that many matches in the original document.
+(struct Rule [(query T) (replacement (option/T text/T)) (expect (option/T i32/T) :optional)])
 
-(struct/private PatchClause [(query reader/Form) (replacement (option/T text/T))])
+; Lists tokens whose absence lets a reader safely skip a rule after validating its input.
+; A positive count must still reject a document with no matches.
+(fn required-edit-tokens [(rule Rule)] (array/T text/T)
+  (match (get rule expect)
+    ((Some n) :when (!= n 0) (array/literal text/T))
+    (_ (required-tokens (get rule query)))))
+
+(struct/private PatchClause [(query reader/Form) (replacement (option/T text/T)) (expect (option/T i32/T))])
+
+(fn/private expected-count [(source text/T) (form reader/Form)] (result/T (option/T i32/T) text/T)
+  (let digits (token source form)
+    (match (text/parse-i32 digits)
+      ((Some n) :when (! (text/starts-with digits "-")) (variant _ Ok (variant _ Some n)))
+      (_ (raise "Expected a nonnegative decimal i32 after :expect")))))
 
 (fn/private patch-clause [(source text/T) (expr reader/Form)] (result/T PatchClause text/T)
   (match (get expr value)
     ((Group 40 (:array {value (Symbol "replace")} query value))
-      (variant _ Ok (new PatchClause query (variant _ Some (spelling source value)))))
+      (variant _ Ok (new PatchClause query (variant _ Some (spelling source value)) (variant _ None))))
+    ((Group 40 (:array {value (Symbol "replace")} query value {value (Keyword "expect")} n))
+      (variant _ Ok (new PatchClause query (variant _ Some (spelling source value))
+        (try/result (expected-count source n)))))
     ((Group 40 (:array {value (Symbol "remove")} query))
-      (variant _ Ok (new PatchClause query (variant _ None))))
-    (_ (raise "Expected (replace SELECTOR FORM) or (remove SELECTOR)"))))
+      (variant _ Ok (new PatchClause query (variant _ None) (variant _ None))))
+    ((Group 40 (:array {value (Symbol "remove")} query {value (Keyword "expect")} n))
+      (variant _ Ok (new PatchClause query (variant _ None) (try/result (expected-count source n)))))
+    (_ (raise "Expected (replace SELECTOR FORM) or (remove SELECTOR) with optional :expect N"))))
 
 (fn/private compile-rule [(source text/T) (expr reader/Form) (max-selector i32/T)] (result/T Rule text/T)
   (let/* [
     (item (try/result (patch-clause source expr)))
     (query (get item query))]
     (if (> (- (get query end) (get query start)) max-selector) (raise "Selector too long")
-      (variant _ Ok (new Rule (try/result (compile-query source query)) (get item replacement))))))
+      (variant _ Ok (new Rule (try/result (compile-query source query)) (get item replacement) (get item expect))))))
 
 ; Compiles a nonempty patch of `replace` and `remove` clauses for use with `try-replace-many`.
 ; Requires structural selectors over one document and preserves each replacement’s internal spelling.
@@ -851,7 +870,7 @@
     ((Group 40 (:array {value (Symbol "file")} :rest)) (raise "File selectors are read-only"))
     (_ (variant _ Ok (new Target (variant _ None) expr)))))
 
-(struct/private Change [(target Target) (replacement (option/T text/T))])
+(struct/private Change [(target Target) (clause PatchClause)])
 
 ; Validate every scope before compiling any of the source patterns.
 (fn/private patch-request [(source text/T) (clauses (array/T reader/Form))] (result/T Request text/T)
@@ -860,13 +879,15 @@
     (let/* [
       (changes (try/result (array/try-map clauses (lambda [expr]
         (let item (try/result (patch-clause source expr))
-          (variant _ Ok (new Change (try/result (target (get item query))) (get item replacement))))))))
+          (variant _ Ok (new Change (try/result (target (get item query))) item)))))))
       (file (get (get (array/get changes 0) target) file))
       (_ (if (array/all changes (lambda [item] (equal/same file (get (get item target) file)))) ()
         (raise "A patch requires source selectors with the same file scope")))
       (rules (try/result (array/try-map changes (lambda [item]
-        (let query (try/result (compile-query source (get (get item target) form)))
-          (variant _ Ok (new Rule query (get item replacement))))))))]
+        (let/* [
+          (query (try/result (compile-query source (get (get item target) form))))
+          ({:replacement :expect} (get item clause))]
+          (variant _ Ok (new Rule query replacement expect)))))))]
       (variant _ Ok (new Request file (variant _ Replace rules))))))
 
 ; Compiles a file listing, a source selector or a patch without reading any files.
@@ -956,6 +977,7 @@
 
 ; Applies all rules simultaneously and rejects overlapping matches, including duplicate targets.
 ; Each rule sees only the original document.
+; A failed count rejects the whole batch before edits are applied.
 ; A present replacement must supply one form even when it matches nothing.
 ; @param limit Maximum UTF-16 length of the final document.
 ; @param max-matches Maximum number of original occurrences across all rules.
@@ -970,11 +992,16 @@
         (value (match (get rule replacement)
           ((None) "")
           ((Some raw) (try/result (replacement-form raw)))))
-        (forms (try/result (try-select-forms (get rule query) doc)))]
-        (if (> (array/length forms) (- max-matches (vector/length out))) (raise "Too many matches")
-          (do
+        (forms (try/result (try-select-forms (get rule query) doc)))
+        (count (array/length forms))]
+        (match (get rule expect)
+          (_ :when (> count (- max-matches (vector/length out))) (raise "Too many matches"))
+          ((Some n) :when (!= n count)
+            (raise (text/format (get doc label) ": edit " (+ index 1) " expected " n
+              (if (= n 1) " match, found " " matches, found ") count)))
+          (_ (do
             (array/for-each forms (lambda [form] (vector/push out (new Edit form value index))))
-            (variant _ Ok (+ index 1)))))))))
+            (variant _ Ok (+ index 1))))))))))
     (edits (array/of-vector out))]
     (do
       (if (> (array/length rules) 1)

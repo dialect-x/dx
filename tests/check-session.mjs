@@ -245,6 +245,10 @@ async function checkOverlay() {
   }
   assert.deepEqual(await overlay(draft, cases[0][0]), cases[0][1])
   const patch = 'patch ' + changeImport
+  const missed = await overlay(draft, 'patch (remove (atom absent) :expect 1)')
+  assert.equal(missed.ok, false)
+  assert.match(missed.diagnostic, /edit 1 expected 1 match, found 0/)
+  assert.deepEqual(await overlay(draft, 'patch (replace (atom dep) dep :expect 1)'), {ok: true, source: draft})
   const revised = {ok: true, source: draft.replaceAll('dep', 'other')}
   assert.deepEqual(await overlay(draft, patch), revised)
   writeFileSync(other, '(fn value [] bool/T false)')

@@ -1107,7 +1107,8 @@ In a resident `dx check --stdio FILE` session, omit the file argument and send `
 Write the selector directly without shell quotes.
 For a structural edit, send `patch` followed by one or more `(replace QUERY FORM)` or `(remove QUERY)` clauses on the same line.
 Every clause matches the original entry and the compiler checks the combined result under that entry’s path.
-An overlap, zero matches across all clauses or a failed check returns a diagnostic without source.
+Use `:expect N` inside a clause to [require a match count](#applying-a-patch).
+An overlap, a count mismatch, zero matches across all clauses or a failed check returns a diagnostic without source.
 Use `rename` when the edit needs to preserve local bindings.
 
 The first request changes the parameter and its use to `amount`.
@@ -2723,7 +2724,19 @@ printf '%s\n' '(pair left right)' | ./dx select --json '(patch (replace (atom le
 ```
 
 Matches appear in source order with original UTF-16 offsets and the replacement for that occurrence.
-A rule may have no matches.
+By default each clause may match any number of forms, including zero.
+Add `:expect N` to a `replace` or `remove` clause to require exactly `N` distinct matches in the original document.
+For example, rename two uses only when the new spelling is absent.
+
+```sh
+printf '%s\n' '(pair left left)' | ./dx select --source '(patch (replace (atom left) right :expect 2) (remove (atom right) :expect 0))' -
+# (pair right right)
+```
+
+The count must be a nonnegative decimal integer that fits in `i32/T`.
+A mismatch rejects the entire patch for that document before type checking or writing.
+The diagnostic names the one-based edit number, expected count and actual count.
+A successful `:expect 0` contributes no edits, so a command with no matches still exits with status 1.
 Duplicate or nested targets, invalid forms and token merges reject the entire patch before writing.
 Use source selectors with the same file scope for every rule.
 Table projections and ordinary source selectors can occur in the same patch.
@@ -2760,6 +2773,7 @@ This edit matches token spelling and does not resolve shadowed bindings.
 
 For simultaneous edits, pass an array of `selector/Rule` values to `selector/try-replace-many`.
 Use `Some` with the written replacement form or `None` to remove matches.
+The optional `expect` field on a rule takes the required count in named construction.
 The result contains the final `source` and an array of `edits` with the original form, trimmed replacement and zero-based rule index.
 The optional `:limit` applies to the combined result.
 
@@ -2774,8 +2788,8 @@ The optional `:limit` applies to the combined result.
     (right (try/result (selector/try-parse "(atom right)")))]
     (selector/try-replace-many
       (array/literal selector/Rule
-        (new selector/Rule left (variant _ Some "right"))
-        (new selector/Rule right (variant _ Some "left")))
+        (new selector/Rule {query left replacement (variant _ Some "right") expect 1})
+        (new selector/Rule {query right replacement (variant _ Some "left") expect 1}))
       doc)))
 
 (test "swap two original tokens in one patch"
@@ -2914,6 +2928,8 @@ A single-file query still receives only that file's contents.
 An error stops the search and keeps the results from earlier files.
 Use `-` to read dX or S-expression text from stdin.
 A directory patch previews the matching edits in each source file without modifying it.
+Each `:expect` applies to each file selected by the file filter.
+An error in a later file preserves previews already printed for earlier files.
 For example, `./dx select '(replace (atom old-name) new-name)' app` shows each proposed replacement.
 Writes require one explicit regular source file.
 

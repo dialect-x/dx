@@ -1700,6 +1700,11 @@ function checkDirectoryListings() {
     assert.equal(invoke(['select', '--json', '(remove (atom b))', scope], auto),
       JSON.stringify({path: second, line: 1, column: 4, start: 3, end: 4, text: 'b', replacement: ''}) + '\n')
     assert.equal(invoke(['select', '(remove (atom absent))', scope], {...auto, status: 1}), '')
+    // The directory reader cannot skip an expected match when the required token is missing.
+    assert.equal(invoke(['select', '(remove (atom absent) :expect 1)', scope], {...auto, status: 2}),
+      first + ': edit 1 expected 1 match, found 0\n')
+    assert.equal(invoke(['select', '(replace (inside (file "a.dx") (atom a)) fresh :expect 1)', scope], auto),
+      first + ':1:5: a => fresh\n')
     assert.equal(invoke(['select', '(patch (remove (atom a)) (replace (form f) y))', scope],
       {...auto, status: 2}), 'Overlapping matches in tree/a.dx\n')
     assert.equal(readFileSync(join(app, first), 'utf8'), '\ufeff(f a)\r\n')
