@@ -34,6 +34,9 @@ Test both commands and plain modules after editing and undoing changes to import
 
 ## Bootstrap details
 
+The [layout pass](compiler/layout.dx) uses null for a missing node or a type that needs further lowering.
+A [compiler test](compiler/pipeline.test.dx) checks that nullable Wasm types keep their representation and recursive layouts preserve nominal and generic identities.
+
 The [callback models](verify/callback-result.dx) cover guarded record choices and repeated payload tags.
 Their [tests](verify/callback-result.test.dx) check which input first reaches a host call, including the third branch of a match.
 

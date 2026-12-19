@@ -50,21 +50,22 @@
       :when (or (text/= (get base name) "FnRef") (signature/named-continuation base)) (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
-(fn/private find-node [(items (list/T Node)) (type signature/Type)] (option/T Node)
+(fn/private find-node [(items (list/T Node)) (type signature/Type)] (Nullable Node)
   (match items
-    ((Empty) (variant _ None))
+    ((Empty) (ref/null Node))
     ((Link node rest)
-      (if (signature/same (get node type) type) (variant _ Some node) (find-node rest type)))))
+      (if (signature/same (get node type) type) (ref/nullable node) (find-node rest type)))))
 
-(fn/private known [(state T) (type signature/Type)] (option/T Node)
+(fn/private known [(state T) (type signature/Type)] (Nullable Node)
   (match (map/get (get state nodes) (signature/type-key type))
     ((Some items) (find-node items type))
-    (_ (variant _ None))))
+    (_ (ref/null Node))))
 
-(fn/private scalar [(state T) (type signature/Type)] (option/T binary/Value)
+; A null result requests further lowering, while a nullable Wasm reference has a concrete binary/Value.
+(fn/private scalar [(state T) (type signature/Type)] (Nullable binary/Value)
   (match (get type head)
     ((Builtin)
-      (variant _ Some
+      (ref/nullable
         (match (get type name)
           ((:or "i32/T" "bool/T" "unit/T") (variant _ I32))
           ((:or "text/T" "u16-array/T") (variant _ Ref (binary/text-type (get state heap))))
@@ -90,9 +91,9 @@
           ("f32/T" (variant _ F32))
           ("f64/T" (variant _ F64))
           ("v128/T" (variant _ V128))
-          (_ (return (variant _ None))))))
-    ((Exit _) (variant _ Some (variant _ I32)))
-    (_ (variant _ None))))
+          (_ (return (ref/null binary/Value))))))
+    ((Exit _) (ref/nullable (variant binary/Value I32)))
+    (_ (ref/null binary/Value))))
 
 (fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
   (match type
@@ -172,9 +173,9 @@
         (return (match (assigned state inner) ((Ref index) (variant _ ExactRef index false)) (_ (trap)))))
       (_ ()))
       (match (scalar state type)
-        ((Some value) value)
-        ((None) (match (known state type)
-          ((Some node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
+        ((non-null value) value)
+        (null (match (known state type)
+          ((non-null node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
           (_ (trap))))))))
 
 (fn/private linked-index [(state T) (type (option/T signature/Type))] (option/T i32/T)
@@ -224,7 +225,7 @@
     (let next (match (get node shape)
       ((:or (Fields _ (Some parent)) (Native _ (Some parent)) (Continuation _ (Some parent)))
         (match (known state parent)
-          ((Some base) (reserve-member state members index base))
+          ((non-null base) (reserve-member state members index base))
           (_ (trap))))
       (_ index))
       (do (vector/push members node) (reserve next node)))))
@@ -242,7 +243,7 @@
           (first (array/get types 0))
           (_ (if (= (array/length types) (array/length nodes)) ()
             (raise (signature/problem (get first source) (get first token) "wasm/rec must contain the entire recursive component"))))
-          (ordered (array/map types (lambda [type] (match (known state type) ((Some node) node) (_ (trap))))))
+          (ordered (array/map types (lambda [type] (ref/require-non-null (known state type)))))
           (_ (array/fold ordered (binary/next-index heap) reserve))]
           (variant _ Ok (binary/group heap (array/map ordered (lambda [node] (member state node))) :register-native false))))
       ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
@@ -337,23 +338,23 @@
         (do
           (set frame pending remaining)
           (match (scalar state type)
-            ((Some _) (walk state frames))
-            ((None)
+            ((non-null _) (walk state frames))
+            (null
               (match (known state type)
-                ((Some node)
+                ((non-null node)
                   (do
                     (if (ref/same node parent) (set parent cycle true) ())
                     (if (and (< (get node index) 0) (< (get node order) (get parent low)))
                       (set parent low (get node order)) ())
                     (walk state frames)))
-                ((None)
+                (null
                   (let child (try/result (enter state type (get frame path)))
                     (walk state (list/prepend child frames))))))))))))
 
 (fn/private resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
   (match (known state type)
-    ((Some node) (variant _ Ok node))
-    ((None)
+    ((non-null node) (variant _ Ok node))
+    (null
       (let root (try/result (enter state type (list/empty)))
         (do (try/result (walk state (list/prepend root (list/empty))))
           (variant _ Ok (get root node)))))))
@@ -369,8 +370,8 @@
         ((Ref index) (variant _ Ok (variant _ ExactRef index false)))
         (_ (trap))))
     (_ (match (scalar state type)
-      ((Some item) (variant _ Ok item))
-      ((None) (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))))
+      ((non-null item) (variant _ Ok item))
+      (null (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))))
 
 ; Addresses the fields of a concrete record.
 ; Resolves its heap group and returns its fields in declaration order.

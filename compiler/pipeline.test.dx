@@ -1747,6 +1747,33 @@
           (match (instructions bytes flags) ((:array (LocalGet 0) (ReturnCall _ 4) :rest) true) (_ false))))
       (_ false))))
 
+(test "nullable recursive layouts share scalar aliases but keep nominal and generic identities"
+  (let bytes (output (editor (text/format
+    "(struct (Cell T) [(value T) (next (Nullable (Cell T)))])\n"
+    "(struct Peer [(value i32/T) (next (Nullable Peer))])\n"
+    "(type/alias Count i32/T) (type/alias Counts (Cell Count))\n"
+    "(fn numbers [(x (Cell i32/T))] (Nullable (Cell i32/T)) (get x next))\n"
+    "(fn counts [(x Counts)] (Nullable Counts) (get x next))\n"
+    "(fn flags [(x (Cell bool/T))] (Nullable (Cell bool/T)) (get x next))\n"
+    "(fn peers [(x Peer)] (Nullable Peer) (get x next))")) false)
+    (match (wasm/function-type-indices bytes)
+      ((Ok (:array numbers counts flags peers))
+        (and (= numbers counts) (!= numbers flags) (!= numbers peers) (!= flags peers)
+          (match (exported bytes "counts")
+            ({parameters (Link (Reference {nullable false heap (TypeIndex input)}) (Empty))
+              results (Link (Reference {nullable true heap (TypeIndex result)}) (Empty))}
+              (and (= input result)
+                (match (wasm/type-section bytes)
+                  ((Ok {:types})
+                    (match (get (array/get types input) composite)
+                      ((Struct (Link {storage (Value (Numeric (I32)))}
+                        (Link {storage (Value (Reference {nullable true heap (TypeIndex next)}))} (Empty))))
+                        (= input next))
+                      (_ false)))
+                  (_ false))))
+            (_ false))))
+      (_ false))))
+
 (test "nested imported layouts distinguish colliding specializations and reuse aliases"
   (let bytes (output (editor (text/format
     "(namespace shapes :as m (struct (Box T) [(value T)]))\n"
