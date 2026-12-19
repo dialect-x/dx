@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid unrelated specialization checks when a standard helper shares a declaration offset with a local generic function.
-Keep local and method calls conservative and check collisions against complete specialization graphs.
+Generate the remaining static grant and delegation cases in dX.
+Check each predicted import path against the existing effect diagnostics and replay the mutation witnesses.
 
 ## Bootstrap details
+
+The [specialization checker](compiler/instance.dx) can skip callers whose only generic references lead to standard helpers outside the checked graph.
+The [regressions](compiler/revision.test.dx) distinguish declarations at the same offset and check both partial and saturated masks.
 
 The [resident checker](compiler/revision.dx) can retain independent dependencies when one free function replaces another in the same declaration slot.
 The [editor](compiler/pipeline.dx) checks all affected callers and can verify later body edits against the new headers.
@@ -2855,6 +2858,9 @@ A change to any such function restarts the full proof in declaration order.
 The checker still validates callback arguments and results in [edited functions](compiler/revision.test.dx).
 It can reuse a list of generic references and method calls only for the identical checked function in its original slot.
 Every pass rebuilds the specialization graph and revalidates growth, exports and tests.
+Generic declarations, calls to local generic functions and method dispatches remain candidates whenever the graph includes a generic declaration.
+For other callers only checked standard generic declarations can contribute a specialization.
+The [revision tests](compiler/revision.test.dx) check collisions, saturated masks and the distinction between growth and effect diagnostics.
 Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
 A resident command or module build can reuse checked functions after an inspection of the same prepared graph and symbol index.

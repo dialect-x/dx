@@ -133,11 +133,18 @@
 (fn check [(index symbol/T) (items (array/T body/Function)) (cache (option/T Cache))]
   (result/T unit/T signature/Error)
   (let/* [
-    (targets (array/fold items 0 (lambda [bits item]
+    ; Local generic references already set every bit in the caller.
+    ; Only checked standard declarations can select a caller with a partial mask.
+    ; Some 0 means that the graph has generic declarations but all of them are local.
+    (targets (array/fold items (variant (option/T i32/T) None) (lambda [seen item]
       (let sig (get item signature)
-        (if (= (array/length (get sig variables)) 0) bits
-          (i32/| bits (function/target-bit (get sig definition))))))))
-    (_ (if (= targets 0) (return (variant _ Ok ())) ()))
+        (if (= (array/length (get sig variables)) 0) seen
+          (let/* [
+            (bits (option/value-or seen 0))
+            (target (get sig definition))]
+            (variant _ Some (if (text/starts-with (get target owner) "std/")
+              (i32/| bits (function/target-bit target)) bits))))))))
+    (standard (match targets ((Some mask) mask) (_ (return (variant _ Ok ())))))
     (graph (new Graph index (map/create) (map/create) (vector/create)))
     (prior (match cache ((Some stored) (get stored roots)) (_ (array/literal Pending))))]
     (do
@@ -146,7 +153,8 @@
         ; The cache retains the complete walk of every included root.
         (match item
           ({body (Some expr) signature sig}
-            :when (or (> (array/length (get sig variables)) 0) (!= (i32/& targets (get sig generic-targets)) 0))
+            :when (or (> (array/length (get sig variables)) 0) (= (get sig generic-targets) -1)
+              (!= (i32/& standard (get sig generic-targets)) 0))
             (let/* [
               (node (root prior (vector/length (get graph queue)) item expr))
               (nodes (get graph nodes))

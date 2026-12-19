@@ -700,7 +700,9 @@ Check `./dx check compiler/program.dx` as well as `./dx check compiler/lookup.dx
 Keep both branches and unused lambda bodies in `demand/references` even when the emitter can discard them.
 For a standard generic function or native reference, mark its declaration with `function/target-bit` in the caller’s `generic-targets`.
 Set all bits for local generic references and use `body/method-op` for checked methods because later specialization can select any implementation.
-The specialization graph can skip a non-generic caller when its mask misses every checked generic declaration.
+The specialization graph compares partial masks only with checked standard generic declarations.
+Include standard functions with explicit effect permissions, even when the entry is local.
+Keep every generic function and every caller with a saturated mask whenever the graph contains any generic declaration.
 A collision requires the full walk with declaration identity checks.
 For editor isolation, `instance/independent` can skip that walk unless all bits are set.
 Check saturated masks with `demand/references` because a caller of standard helpers alone can set every bit.

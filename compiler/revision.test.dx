@@ -467,14 +467,56 @@
       (direct "(if true (s/id 4) (l/id 5))" true)
       (direct "(let f (lambda [] (l/id 6)) (s/id 7))" true))))
 
-(test "a saturated mask from standard helpers still permits an isolated check"
+(fn/private saturated [(run (-> text/T text/T bool/T))] bool/T
   ; A stride of 33 code units covers all 32 possible target bits.
   (let/* [
     (helpers (array/init 32 (lambda [i]
       (let form (text/format "(fn (g" i " A) [(x A)] A x)")
         (text/format form (text/slice-code-units "                " 0 (- 33 (text/code-unit-length form))))))))
     (calls (array/init 32 (lambda [i] (text/format "(s/g" i " " i ")"))))]
-    (independent-call (text/join helpers "") (text/format "(do " (text/join calls " ") ")") true true)))
+    (apply run (text/join helpers "") (text/join calls " "))))
+
+(test "a saturated mask from standard helpers still permits an isolated check"
+  (saturated (lambda [helpers calls]
+    (independent-call helpers (text/format "(do " calls ")") true true))))
+
+(test "standard roots retain partial masks, saturated masks and colliding local declarations"
+  (let/* [
+    (imported "std/grow.dx:1:173: expanding generic method is unsupported")
+    (own "std/self.dx:1:161: expanding generic method is unsupported")
+    (recurse "(method Measure read (new Box x))")
+    (helper (lambda [(bound text/T) (body text/T)] (text/format
+      "(trait Measure (read [Self] i32/T :default fallback)) "
+      "(struct (Box T) [(x T)]) (impl Measure Box) (impl Measure i32/T) "
+      "(fn (fallback (T Measure)) [(x T)] i32/T " bound body ") ")))
+    (check (lambda [(entry text/T) (call text/T) (expected text/T) (helpers text/T)]
+      (let/* [
+        (run (text/format "(fn run [] i32/T " call ")"))
+        (input (match (source/load entry (lambda [path]
+          (match path
+            ("app.dx" (variant _ Ok (text/format
+              "(import std/grow :as g) (import std/helper :as s) (import local :as l) " run)))
+            ("std/grow.dx" (variant _ Ok (helper ":effects [] " recurse)))
+            ("std/helper.dx" (variant _ Ok helpers))
+            ("local.dx" (variant _ Ok (helper "" "0")))
+            ("std/self.dx" (variant _ Ok (text/format (helper "" recurse) run)))
+            (_ (variant _ Err path)))) true)
+          ((Ok value) value)
+          (_ (trap))))
+        (prepared (match (pipeline/prepare input "check" "") ((Ok value) value) (_ (trap))))]
+        (match (pipeline/check prepared)
+          ((Err message) (text/= message expected))
+          (_ false)))))]
+    (and
+      ; Both fallback declarations start at the same offset.
+      ; Calling the local one leaves the standard helper's effect diagnostic first.
+      (check "app.dx" "(l/fallback 0)"
+        "std/grow.dx:1:161: cannot verify :effects []: fallback -> trait method read" "")
+      (check "app.dx" "(g/fallback 0)" imported "")
+      (check "std/self.dx" "(apply (ref/func fallback) 0)" own "")
+      (check "std/self.dx" "(let f (lambda [] (fallback 0)) 1)" own "")
+      (saturated (lambda [helpers calls]
+        (check "app.dx" (text/format "(do " calls " (g/fallback 0))") imported helpers))))))
 
 (test "function headers keep one independent body baseline and separate specialization decisions"
   (let/* [
