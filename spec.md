@@ -32,6 +32,9 @@ Check typed nulls, calls and import identity across rebuilt modules.
 
 ## Bootstrap details
 
+The [list law checker](verify/list-law.dx) checks the list declaration, option import and generic signatures before reducing the constructor laws.
+The [mutation tests](tests/commands/list-law.sh) include a type-correct restriction of `tail` to lists of lists.
+
 The [emitter](compiler/emit.dx) keeps direct calls when several paths forward the same closure code to the same parameter.
 The [closure tests](tests/closure.mjs) exercise different destination slots and recursive calls with live captures.
 

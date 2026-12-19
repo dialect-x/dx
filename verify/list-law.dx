@@ -51,27 +51,55 @@
         (reduce body (array/filter inner (lambda [x] (! (text/= (get x name) "_")))))))
     (_ (raise "missing or unsupported match arm"))))
 
-(fn/private invoke [(forms (array/T reader/Form)) (name text/T) (args (array/T Term))] (result/T Term text/T)
-  (match (array/find forms (lambda [form]
+(fn/private declarations [(forms (array/T reader/Form)) (kind text/T) (name text/T)] (array/T reader/Form)
+  (array/filter forms (lambda [form]
     (match (get form value)
-      ((Group 40 (:array {value (Symbol "fn")}
-        {value (Group 40 (:array {value (Symbol target)} {value (Symbol "Item")}))} :rest))
-        (text/= name target))
-      (_ false))))
-    ((Some {value (Group 40 (:array _ _ {value (Group 91 (:array _ :rest params))} _ body))})
-      :when (= (array/length params) (array/length args))
-      (let scope (try/result (array/try-init (array/length args)
-        (lambda [(i i32/T)] (result/T Binding text/T)
-          (match (array/get params i)
-            ({value (Group 40 (:array {value (Symbol key)} _))} (variant _ Ok (new Binding key (array/get args i))))
-            (_ (raise "unsupported parameter"))))))
-        (reduce body scope)))
-    (_ (raise (text/format "missing or unsupported function " name)))))
+      ((Group 40 (:array {value (Symbol keyword)}
+        {value (:or (Symbol target) (Group 40 (:array {value (Symbol target)} :rest)))} :rest))
+        (and (text/= kind keyword) (text/= name target)))
+      (_ false)))))
 
-(fn/private prove [(source text/T)] (result/T unit/T text/T)
+; Match a unary declaration or type application at the same type parameter.
+(fn/private applied [(form reader/Form) (name text/T)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol head)} {value (Symbol "Item")})) (text/= head name))
+    (_ false)))
+
+(fn/private representation [(forms (array/T reader/Form))] (result/T unit/T text/T)
+  (match (declarations forms "import" "std/option")
+    ((:array {value (Group 40 (:array _ {value (Symbol "std/option")}))})
+      (match (declarations forms "enum" "T")
+        ((:array {value (Group 40 (:array _ head
+          {value (Group 40 (:array {value (Symbol "Empty")}))}
+          {value (Group 40 (:array {value (Symbol "Link")} {value (Symbol "Item")} rest))}))})
+          :when (and (applied head "T") (applied rest "T")) (variant _ Ok ()))
+        (_ (raise "expected the list representation Empty or Link Item (T Item)"))))
+    (_ (raise "expected a direct import of std/option"))))
+
+(fn/private invoke [(forms (array/T reader/Form)) (name text/T) (args (array/T Term))] (result/T Term text/T)
+  (let mismatch (text/format "missing, ambiguous or unsupported signature for " name)
+    (match (declarations forms "fn" name)
+      ((:array {value (Group 40 (:array _ head {value (Group 91 (:array _ :rest params))} output body))})
+        :when (and (applied head name) (applied output (if (text/= name "head") "option/T" "T"))
+          (= (array/length params) (array/length args)))
+        (let scope (try/result (array/try-init (array/length args)
+          (lambda [(i i32/T)] (result/T Binding text/T)
+            (match (array/get params i)
+              ({value (Group 40 (:array {value (Symbol key)} type))}
+                :when (if (and (= i 0) (text/= name "prepend"))
+                  (match (get type value) ((Symbol "Item") true) (_ false))
+                  (applied type "T"))
+                (variant _ Ok (new Binding key (array/get args i))))
+              (_ (raise mismatch))))))
+          (reduce body scope)))
+      (_ (raise mismatch)))))
+
+; Checks the two constructor laws against the declarations and bodies of a well-typed list module.
+(fn prove [(source text/T)] (result/T unit/T text/T)
   (let/* [
     (doc (try/result (reader/read source) :map-error (lambda [e] (reader/format-error "list.dx" source e))))
     (forms (get doc roots))
+    (_ (try/result (representation forms)))
     (node (try/result (invoke forms "prepend" (array/literal Term (variant Term Item) (variant Term Items)))))
     (args (array/literal Term node))
     (head (try/result (invoke forms "head" args)))

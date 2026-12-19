@@ -1412,7 +1412,18 @@ It does not establish soundness for arbitrary dX programs, larger call graphs or
 
 Run `./dx run verify/list-law.dx < std/list.dx` from the repository root.
 The [symbolic checker](list-law.dx) uses the public dX reader to parse [std/list.dx](../std/list.dx).
-It assumes the module has already passed type checking.
+It assumes the supplied module has already passed type checking against the standard library.
+It requires the direct `std/option` import and the declaration `(enum (T Item) (Empty) (Link Item (T Item)))`.
+It checks for a single public definition of each function at the following types before reducing that body.
+
+| Function | Parameters | Result |
+| --- | --- | --- |
+| `prepend` | `Item` and `(T Item)` | `(T Item)` |
+| `head` | `(T Item)` | `(option/T Item)` |
+| `tail` | `(T Item)` | `(T Item)` |
+
+The checker recognizes these types with the parameter spelled `Item`.
+Value parameters and local bindings can be renamed.
 It binds one free term to an arbitrary well-typed item and a distinct free term to an arbitrary finite list of that item type.
 It reduces the actual body of `prepend`, then passes the resulting term to the bodies of `head` and `tail`.
 
@@ -1429,7 +1440,11 @@ An unsupported expression on the reduction path fails the check.
 
 Run `tests/commands.sh --compiler lib/dx.wasm list-law` to exercise the [mutation checks](../tests/commands/list-law.sh).
 They make `head` return `None`, make `tail` return the newly constructed list and replace the original tail with a call to `empty`.
-The first two mutations must fail their respective laws and the last must fail because the reducer cannot evaluate arbitrary calls.
+The first two mutations must fail their respective laws and the third must fail because the reducer cannot evaluate arbitrary calls.
+A fourth mutation restricts `tail` to lists of lists.
+Its unchanged body still projects the second field, but the function no longer works for arbitrary element types.
+The harness type-checks every mutation before asking the checker to reject it.
+Run `./dx test verify/list-law.test.dx` for renamed bindings, a restricted signature and competing declarations.
 
 The executable check runs the compiled functions at i32 boundaries and on WasmGC records with identical field values and distinct identities.
 It observes both the selected record and the original tail by identity for empty and nonempty tails.
