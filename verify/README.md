@@ -857,7 +857,7 @@ A host read during event construction still counts when the callback is absent.
 Removing the contribution of an invoked callback must expose a forbidden host read.
 
 Run `node verify/effect.mjs --model nestedOptions --mutate` for 72 programs with two or three standard options around an imported helper’s callback.
-Choose absence at each depth, a local function or a host import for both closures and native references.
+The [row generator](row.dx) supplies the imported helpers and selects absence at each depth, a local function or a host import for both closures and native references.
 Check the imported type, distinguish argument setup from invocation in diagnostics and compare the generated Wasm for inferred and named rows.
 Replay every program without its caller bound and count the actual setup and callback calls.
 The mutation drops the target under `Some` and must allow a forbidden host call.

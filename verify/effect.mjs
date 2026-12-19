@@ -29,56 +29,6 @@ function optionLayers(value, count, wrap) {
   return value
 }
 
-// Use the same imported helpers for type queries, bound checks and unbounded replays.
-function* nestedHelpers(depth, kind) {
-  for (const named of [false, true]) {
-    const name = (named ? 'declared' : 'inferred') + (kind === 'FnRef' ? '-native-' : '-') + depth
-    const row = named ? ' :effects [(row E)]' : ''
-    const wrap = value => optionLayers(value, depth, inner => `(o/T ${inner})`)
-    const type = wrap(`(${kind} i32/T${row})`)
-    const pattern = optionLayers('f', depth, inner => `(Some ${inner})`)
-    const code = `(fn ${name} [(hook ${type})] i32/T${row} (match hook (${pattern} (apply f)) (_ 0)))`
-    yield {name, named, code}
-  }
-}
-
-function* nestedLibrary() {
-  yield '(import std/option :as o)'
-  for (const depth of [2, 3]) for (const kind of ['->', 'FnRef']) {
-    for (const {code} of nestedHelpers(depth, kind)) yield code
-  }
-}
-
-function* nestedOptions() {
-  for (const depth of [2, 3]) for (const kind of ['->', 'FnRef']) {
-    for (let n = 0; n <= depth + 1; n++) for (const setup of [false, true]) {
-      for (const {name, named} of nestedHelpers(depth, kind)) {
-        const target = n === depth ? 'read' : 'local'
-        const callback = kind === 'FnRef' ? `(ref/func ${target})` : target
-        const payload = n < depth ? '(variant o/T None)' : callback
-        const wrapped = optionLayers(payload, Math.min(depth, n), inner => `(variant o/T Some ${inner})`)
-        const argument = setup ? `(do (tick) ${wrapped})` : wrapped
-        const entry = `nested-hook/${name}`
-        const replay = `(import std/option :as o)
-(import nested-hook)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn root [] i32/T (${entry} ${argument}))`
-        const calls = Number(n === depth)
-        const denied = setup ? ['tick'] : ['read']
-        const bound = setup ? ['read'] : []
-        const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
-        const via = setup ? '' : entry + ' -> '
-        const input = optionLayers(`(${kind} i32/T :effects [(row 0)])`, depth, inner => `(o/T ${inner})`)
-        const queries = [['6 21', `(-> ${input} i32/T :effects [(row 0)])`]]
-        yield {text, replay, expected: setup || !!calls, denied, bound, via, queries, sameAsPrevious: named,
-          runs: [{calls, ticks: Number(setup), result: calls * 7}]}
-      }
-    }
-  }
-}
-
 // Exercise the implicit outer Some independently of the result tag and any explicit inner option.
 function* optionalResultPrograms() {
   for (const depth of [1, 2]) for (const kind of ['->', 'FnRef']) for (const tag of ['Ok', 'Err']) {
@@ -1072,10 +1022,11 @@ function wrapResult(head, depth, value) {
 
 // Keep the model selector used by the verifier and the corresponding dX export together.
 class Delivery {
-  constructor(entry, module = 'verify/delivery.dx', fixture) {
+  constructor(entry, module = 'verify/delivery.dx', {fixture, library} = {}) {
     this.entry = entry
     this.module = module
     this.fixture = fixture
+    this.library = library
     this.name = entry.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
   }
 }
@@ -1092,6 +1043,9 @@ function prepareDeliveries(command) {
   for (const [module, models] of groups) {
     const api = open(module)
     for (const model of models) {
+      if (model.library) {
+        writeFileSync(join(work, model.library + '.dx'), readText(api[model.library]()), {flag: 'wx'})
+      }
       const args = model.fixture ? [writer['seal-text'](inputText(readFileSync(model.fixture, 'utf8')))] : []
       const cases = api.encode(api[model.entry](...args))
       model.cases = JSON.parse(readText(writer.write(cases)))
@@ -1152,10 +1106,10 @@ const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
 const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
 const mutable = new Delivery('mutable', 'verify/record-call.dx')
-const payloads = new Delivery('payloads', 'verify/record-call.dx', 'tests/fixtures/case-collision.dx')
+const payloads = new Delivery('payloads', 'verify/record-call.dx', {fixture: 'tests/fixtures/case-collision.dx'})
 const patterns = new Delivery('patterns', 'verify/record-call.dx')
-const alternatives = new Delivery('alternatives', 'verify/record-call.dx', 'tests/fixtures/alternative-target.dx')
-const partial = new Delivery('partial', 'verify/record-call.dx', 'tests/fixtures/partial-collision.dx')
+const alternatives = new Delivery('alternatives', 'verify/record-call.dx', {fixture: 'tests/fixtures/alternative-target.dx'})
+const partial = new Delivery('partial', 'verify/record-call.dx', {fixture: 'tests/fixtures/partial-collision.dx'})
 const eager = new Delivery('eager')
 const selection = new Delivery('selection')
 const fields = new Delivery('fields', 'verify/projection.dx')
@@ -1168,6 +1122,7 @@ const aliases = new Delivery('aliases', 'verify/contract.dx')
 const higher = new Delivery('higher', 'verify/contract.dx')
 const permissions = new Delivery('permissions', 'verify/row.dx')
 const native = new Delivery('native', 'verify/row.dx')
+const nestedOptions = new Delivery('nested-options', 'verify/row.dx', {library: 'nested-hook'})
 const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 const openRows = new Delivery('open-rows', 'verify/row.dx')
@@ -3530,18 +3485,11 @@ try {
   }
   if (inputs.has(resultBounds)) writeFileSync(join(work, 'task.dx'), [...resultLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedBounds)) writeFileSync(join(work, 'guard.dx'), [...guardLibrary()].join('\n'), {flag: 'wx'})
-  if (inputs.has(nestedOptions)) writeFileSync(join(work, 'nested-hook.dx'),
-    [...nestedLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(packedRows) || inputs.has(numericRows) || inputs.has(arrayRows) || inputs.has(aggregateRows) || inputs.has(unusedData)) writeFileSync(join(work, 'data.dx'), `(type/alias (Batch A) (array/T (immutable-array/T A)))
 (struct (Point A) [(x A)])
 (enum (Event A) (Move (Point A)))
 (fn (through A) [(x A) (f (-> A A))] A (f x))
 (fn (skip A) [(x A) (f (-> A A))] A x)`, {flag: 'wx'})
-  // Only the fixed model libraries, never another model's current entry, are visible to a mutant.
-  if (mutate) {
-    for (const [file, text] of Object.entries(moduleSnapshot(work))) fixtures[basename(file)] = text
-  }
-  for (const file of inputs.values()) writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const build = adapter && snapshotBuilder(adapter)
   const configured = process.env.DX_COMPILER
   if (!build && compiler === undefined && configured && !isAbsolute(configured)) {
@@ -3552,6 +3500,11 @@ try {
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   prepareDeliveries(command)
+  // Only the fixed model libraries, never another model's current entry, are visible to a mutant.
+  if (mutate) {
+    for (const [file, text] of Object.entries(moduleSnapshot(work))) fixtures[basename(file)] = text
+  }
+  for (const file of inputs.values()) writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   // Recursive checks can run forever and these models only supply static predictions.
   const checkOnly = new Set([callbacks, methods, forwarding, derived, defaults, choices, matches, allowances, delegation])

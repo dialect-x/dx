@@ -691,3 +691,52 @@
       (named (case-permissions depth delayed false))]
       (iter/interleave (array/literal _ direct
         (iter/map named (lambda [item] (with item {sameAsPrevious true}))))))))))
+
+(fn/private hook-name [(depth i32/T) (native bool/T) (named bool/T)] text/T
+  (text/format (if named "declared" "inferred") (if native "-native-" "-") depth))
+
+; Supplies imported helpers with inferred or explicit rows at two option depths.
+(fn nested-hook [] text/T
+  (let helpers (array/init 8 (lambda [i]
+    (let/* [
+      (depth (if (< i 4) 2 3))
+      (native (bit i 1))
+      (named (bit i 0))
+      (row (if named " :effects [(row E)]" ""))
+      (type (nested "o/T" depth (callback-type native row)))]
+      (text/format "(fn " (hook-name depth native named) " [(hook " type ")] i32/T" row
+        " (match hook (" (nested "Some" depth "f") " (apply f)) (_ 0)))"))))
+    (text/format "(import std/option :as o)\n" (text/join helpers "\n"))))
+
+; One case for each missing layer precedes the fully present read and local callbacks.
+(fn/private hook-case [(depth i32/T) (native bool/T) (i i32/T)] Case
+  (let/* [
+    (named (bit i 0))
+    (setup (bit i 1))
+    (level (i32// i 4))
+    (read (= level depth))
+    (payload (if (< level depth) (nested "variant o/T Some" level "(variant o/T None)")
+      (nested "variant o/T Some" depth (reference native (if read "read" "local")))))
+    (argument (if setup (text/format "(do (tick) " payload ")") payload))
+    (entry (text/format "nested-hook/" (hook-name depth native named)))
+    (replay (text/format "(import std/option :as o)\n(import nested-hook)\n" (prelude)
+      "(fn root [] i32/T (" entry " " argument "))"))
+    (limit (if setup " :effects [read]" " :effects []"))
+    (source (text/replace replay "root [] i32/T" (text/format "root [] i32/T" limit)))
+    (denied (if setup "tick" "read"))
+    (expected (or setup read))
+    (diagnostics (if expected
+      (array/literal _ (text/format "cannot verify" limit ": root -> "
+        (if setup "" (text/format entry " -> ")) denied " -> env." denied))
+      (array/literal text/T)))
+    (type (nested "o/T" depth (callback-type native " :effects [(row 0)]")))
+    (signature (text/format "(-> " type " i32/T :effects [(row 0)])"))]
+    (new Case {text source :replay :expected denied (array/literal _ denied)
+      :diagnostics sameAsPrevious named queries (array/literal _ (array/literal _ "6 21" signature))
+      runs (array/literal _ (run (if read 1 0) 0 (if setup 1 0)))})))
+
+; Checks each layer of an optional callback and compares equivalent inferred and named rows.
+(fn nested-options [] (array/T Case)
+  (array/init 72 (lambda [i]
+    (if (< i 32) (hook-case 2 (>= i 16) (i32/% i 16))
+      (hook-case 3 (>= i 52) (i32/% (- i 32) 20))))))

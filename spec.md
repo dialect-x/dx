@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the [nested option callback cases](verify/README.md#host-access-through-callbacks) to dX.
-Keep the imported helper, inferred signatures and byte comparisons for equivalent effect rows.
+Reuse independent declarations on the first editor check after a successful build and a source edit.
+Compare editor responses, diagnostics and subsequent builds with fresh sessions.
 
 ## Bootstrap details
+
+The [row generator](verify/row.dx) supplies the imported option helpers and 72 caller programs.
+The verifier snapshots generated libraries before checking any mutation.
 
 The [optional event generator](verify/callback-helper.dx) checks 360 observer and transformation programs.
 It compares type queries, reported host paths and results for two event payloads per program.

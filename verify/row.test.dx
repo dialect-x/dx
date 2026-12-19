@@ -473,3 +473,33 @@
       (= (reports cases "cannot verify :effects [(call task Err)]: helper -> indirect call") 12)
       (= (reports cases (text/format "returned callback exceeds its permitted effects: "
         "cannot verify :effects [(call task Err)]: helper -> indirect call")) 12))))
+
+(test "imported option helpers pair inferred rows with explicit rows at every missing layer"
+  (let/* [
+    (library (row/nested-hook))
+    (cases (row/nested-options))]
+    (and
+      (= (array/length (text/split library "\n")) 9)
+      (text/contains library "(fn inferred-2 [(hook (o/T (o/T (-> i32/T))))]")
+      (text/contains library "(fn declared-native-3 [(hook (o/T (o/T (o/T (FnRef i32/T :effects [(row E)])))))")
+      (selection cases 72 44)
+      (iter/all (iter/range 0 36) (lambda [i]
+        (let/* [
+          (a (array/get cases (* i 2)))
+          (b (array/get cases (+ (* i 2) 1)))]
+          (and
+            (! (get a sameAsPrevious)) (get b sameAsPrevious)
+            (bool/= (get a expected) (get b expected))
+            (text/= (text/replace (get a text) "inferred-" "declared-") (get b text))
+            (text/= (array/get (array/get (get a queries) 0) 1) (array/get (array/get (get b queries) 0) 1))))))
+      (match (array/get cases 0) ({expected false runs (:array {calls 0 ticks 0 result 0})} true) (_ false))
+      (match (array/get cases 2) ({denied (:array "tick") runs (:array {calls 0 ticks 1 result 0})} true) (_ false))
+      (match (array/get cases 65)
+        ({diagnostics (:array "cannot verify :effects []: root -> nested-hook/declared-native-3 -> read -> env.read")
+          runs (:array {calls 1 ticks 0 result 7})} true)
+        (_ false))
+      (match (array/get cases 67)
+        ({diagnostics (:array "cannot verify :effects [read]: root -> tick -> env.tick")
+          runs (:array {calls 1 ticks 1 result 7})} true)
+        (_ false))
+      (match (array/get cases 68) ({expected false runs (:array {calls 0 ticks 0 result 0})} true) (_ false)))))
