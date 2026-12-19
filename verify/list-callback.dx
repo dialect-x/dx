@@ -1,0 +1,398 @@
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Selects a parameterless root, a numeric limit, a factory choice or a flag choosing two rejecting predicates.
+(enum Input (Direct) (Limit i32/T) (Factory i32/T) (Reject i32/T))
+
+; Records every argument passed to the host in execution order.
+(struct Run [(input Input) (result i32/T) (readInputs (array/T i32/T))])
+
+; Identifies a useful mutation input for a selection or a filter whose predicate depends on its flag.
+(enum Witness (Default) (Selection i32/T) (Filter))
+
+; Predicts the diagnostic path independently of the calls reached by each concrete execution.
+(struct Case [(text text/T) (expected bool/T) (path (option/T (array/T text/T))) (runs (array/T Run)) (input Witness)])
+
+(fn/private encode-run [(run Run)] json/T
+  (let/* [
+    (value (new json/Member "result" (json/of (get run result))))
+    (calls (new json/Member "calls" (json/of (array/length (get run readInputs)))))
+    (inputs (new json/Member "readInputs" (json/of (get run readInputs))))
+    (arg (lambda [(i i32/T)] (new json/Member "input" (json/of i))))]
+    (variant _ Object (match (get run input)
+      ((Direct) (array/literal _ value calls inputs))
+      ((Limit n) (array/literal _ (arg n) value calls inputs))
+      ((Factory flag) (array/literal _ (arg flag) calls inputs value))
+      ((Reject flag) (array/literal _ (arg flag) value calls))))))
+
+(fn/private encode-case [(item Case)] json/T
+  (let/* [
+    (source (new json/Member "text" (json/of (get item text))))
+    (expected (new json/Member "expected" (json/of (get item expected))))
+    (path (new json/Member "path" (json/of (get item path))))
+    (runs (new json/Member "runs" (variant json/T Array (array/map (get item runs) encode-run))))]
+    (variant _ Object (match (get item input)
+      ((Default) (array/literal _ source expected path runs))
+      ((Selection n) (array/literal _ source expected path runs (new json/Member "input" (json/of n))))
+      ((Filter) (array/literal _ source expected path (new json/Member "input" (json/of 1)) runs))))))
+
+; Encodes the selected cases before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+
+(fn/private sample [(source text/T) (path (option/T (array/T text/T))) (runs (array/T Run))
+  (input Witness :default (variant _ Default))] Case
+  (new Case source (match path ((Some _) true) (_ false)) path runs input))
+
+(fn/private direct [(host bool/T)] (option/T (array/T text/T))
+  (if host (variant _ Some (array/literal _ "root" "read")) (variant _ None)))
+
+(fn/private header [] text/T
+  (text/format "(import std/list)\n(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+    "(fn local [(n i32/T)] i32/T (+ n 1))\n"))
+
+(fn/private orders [] (array/T text/T) (array/literal _ "" "l" "r" "lr" "rl" "llr" "rlr" "rrrr"))
+
+; The oracle indexes an array of captured arguments without running any list operation under test.
+(struct/private Item [(host bool/T) (argument i32/T)])
+
+(fn/private items [(order text/T)] (array/T Item)
+  (array/init (text/code-unit-length order) (lambda [i]
+    (new Item (text/= (text/slice-code-units order i (+ i 1)) "r") (+ i 2)))))
+
+(fn/private target [(host bool/T)] text/T (if host "read" "local"))
+
+(fn/private call [(item Item) (inputs (vector/T i32/T))] i32/T
+  (if (get item host) (do (vector/push inputs (get item argument)) 7) (+ (get item argument) 1)))
+
+(fn/private evaluate [(item (option/T Item)) (input Input :default (variant _ Direct)) (setup bool/T :default false)] Run
+  (let/* [
+    (inputs (if setup (vector/single 99) ((vector/create i32/T))))
+    (value (match item ((Some f) (call f inputs)) ((None) 0)))]
+    (new Run input value (array/of-vector inputs))))
+
+(fn/private single [(source text/T) (run Run)] Case
+  (sample source (direct (> (array/length (get run readInputs)) 0)) (array/literal _ run)))
+
+(fn/private nest [(count i32/T) (empty text/T) (prepend (-> i32/T text/T text/T))] text/T
+  (iter/fold (iter/range 0 count) empty (lambda [tail i] (prepend (- (- count 1) i) tail))))
+
+(fn/private empty [] text/T "((list/empty (-> i32/T)))")
+
+(fn/private tasks [(values (array/T Item))] text/T
+  (nest (array/length values) (empty) (lambda [i tail]
+    (let f (array/get values i)
+      (text/format "(list/prepend (lambda [] (" (target (get f host)) " " (get f argument) ")) " tail ")")))))
+
+(fn/private factory [(values (array/T Item))] text/T
+  (text/format "(fn make [] (list/T (-> i32/T)) " (tasks values) ")\n"))
+
+(fn/private head [(start text/T) (depth i32/T)] text/T
+  (let access (nest depth start (lambda [_ s] (text/format "(list/tail " s ")")))
+    (text/format "(match (list/head " access ") ((None) 0) ((Some f) (f)))")))
+
+; Visit one position past the final element to check the empty case.
+(fn/private visit [(out (vector/T Case)) (count i32/T) (start text/T)
+  (at (-> i32/T (option/T Item))) (program (-> text/T text/T))] unit/T
+  (iter/for-each (iter/range 0 (+ count 1)) (lambda [i]
+    (let selected (if (< i count) (at i) (variant _ None))
+      (vector/push out (single (program (head start i)) (evaluate selected)))))))
+
+; Compares reversal and a fold with an independent read from the opposite end.
+(fn list-reverse [] (array/T Case)
+  (let out ((vector/create Case))
+    (do
+      (array/for-each (orders) (lambda [order]
+        (let/* [
+          (values (items order))
+          (n (array/length values))
+          (prefix (text/format (header) (factory values)
+            "(fn push [(rest (list/T (-> i32/T))) (item (-> i32/T))] (list/T (-> i32/T)) (list/prepend item rest))\n"
+            "(fn root [] i32/T :effects []\n  "))]
+          (array/for-each (array/literal _ "(list/reverse (make))" "(list/fold (make) ((list/empty (-> i32/T))) push)")
+            (lambda [expr] (visit out n expr (lambda [i] (array/maybe-get values (- (- n 1) i)))
+              (lambda [body] (text/format prefix body ")"))))))))
+      (array/of-vector out))))
+
+(fn/private clamp [(count i32/T) (size i32/T)] i32/T (if (< count 0) 0 (if (> count size) size count)))
+
+(fn/private slices [(out (vector/T Case)) (order text/T)] unit/T
+  (let/* [
+    (values (items order))
+    (n (array/length values))
+    (prefix (text/format (header) "(fn root [] i32/T :effects []\n  (let/* [\n    (xs " (tasks values) ")\n    (n "))]
+    (array/for-each (array/literal _ 1 0 -1 2 3 2147483647) (lambda [count]
+      (let split (clamp count n)
+        (do
+          (visit out split "(list/take xs n)" (lambda [i] (array/maybe-get values i))
+            (lambda [body] (text/format prefix count ")]\n    " body "))")))
+          (visit out (- n split) "(list/drop xs n)" (lambda [i] (array/maybe-get values (+ split i)))
+            (lambda [body] (text/format prefix count ")]\n    " body "))")))))))))
+
+; Checks constant and dynamic counts including setup before taking an empty prefix.
+(fn list-slices [] (array/T Case)
+  (let/* [
+    (out ((vector/create Case)))
+    (values (items "rl"))]
+    (do
+      (array/for-each (array/literal _ "rl" "lr" "" "r" "lrl" "rlr") (lambda [order] (slices out order)))
+      (iter/for-each (iter/range 0 4) (lambda [i]
+        (let/* [
+          (take (< i 2))
+          (setup (= (i32/% i 2) 1))
+          (xs (if setup (text/format "(do (read 99) " (tasks values) ")") (tasks values)))
+          (expr (if take "(list/take xs n)" "(list/drop xs n)"))
+          (code (text/format (header) "(fn root [(n i32/T)] i32/T :effects []\n  (let xs " xs "\n    " (head expr 0) "))"))
+          (runs (array/map (array/literal _ -1 0 1 2 3) (lambda [n]
+            (let position (if take (if (> n 0) 0 -1) (clamp n 2))
+              (evaluate (array/maybe-get values position) :input (variant _ Limit n) :setup setup)))))]
+          (vector/push out (sample code (direct true) runs)))))
+      (array/of-vector out))))
+
+(fn/private paired [(i i32/T)] Case
+  (let/* [
+    (first (>= i 10))
+    (second (= (i32/% (i32// i 5) 2) 1))
+    (indices (match (i32/% i 5)
+      (0 (array/literal i32/T 0)) (1 (array/literal _ 1)) (2 (array/literal _ 0 1))
+      (3 (array/literal _ 1 0)) (_ (array/literal _ 0 1 1))))
+    (sum (array/fold indices "0" (lambda [s index] (text/format "(+ " s " " (head "tasks" index) ")"))))
+    (code (text/format (header)
+      "(fn delay [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] (list/T (-> i32/T))\n"
+      "  (list/prepend (lambda [] (f 3)) (list/prepend (lambda [] (g 5)) (list/empty))))\n"
+      "(fn root [] i32/T :effects [] (let tasks (delay " (target first) " " (target second) ") " sum "))"))
+    (inputs ((vector/create i32/T)))
+    (values (array/literal _ (new Item first 3) (new Item second 5)))
+    (result (array/fold indices 0 (lambda [total index] (+ total (call (array/get values index) inputs)))))]
+    (single code (new Run (variant _ Direct) result (array/of-vector inputs)))))
+
+(fn/private selected [(i i32/T)] Case
+  (let/* [
+    (length (array/get (array/literal _ 3 5 12 32) (i32// i 12)))
+    (position (match (i32/% (i32// i 4) 3) (0 0) (1 (i32// length 2)) (_ (- length 1))))
+    (first (>= (i32/% i 4) 2))
+    (second (= (i32/% i 2) 1))
+    (xs (nest length "(list/empty)" (lambda [index tail]
+      (text/format "(list/prepend (lambda [] (" (if (= index position) "f" "g") " " index ")) " tail ")"))))
+    (code (text/format (header)
+      "(fn delay [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] (list/T (-> i32/T)) " xs ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n  (let tasks (if flag (delay "
+      (target first) " read) (delay " (target second) " local))\n    " (head "tasks" position) "))"))
+    (runs (array/init 2 (lambda [flag]
+      (evaluate (variant _ Some (new Item (if (= flag 1) first second) position)) :input (variant _ Factory flag)))))]
+    (sample code (direct (or first second)) runs :input (variant _ Selection (if second 0 1)))))
+
+; Checks repeated calls through the tail and selected positions in lists of up to 32 callbacks.
+(fn list-tails [] (array/T Case)
+  (array/init 68 (lambda [i] (if (< i 20) (paired i) (selected (- i 20))))))
+
+(fn/private group-name [(unique (vector/T text/T)) (order text/T)] text/T
+  (let index (match (vector/find-index unique (lambda [seen] (text/= seen order)))
+    ((Some i) i)
+    ((None) (do (vector/push unique order) (- (vector/length unique) 1))))
+    (text/format "g" index)))
+
+(fn/private joined [(out (vector/T Case)) (groups (array/T text/T))] unit/T
+  (let/* [
+    (unique ((vector/create text/T)))
+    (names (array/map groups (lambda [order] (group-name unique order))))
+    (bindings (text/join (array/init (vector/length unique) (lambda [i]
+      (text/format "(g" i " " (tasks (items (vector/get unique i))) ")"))) " "))
+    (values (array/of-iter (iter/flat-map (iter/of-array groups) (lambda [order] (iter/of-array (items order))))))
+    (none "((list/empty (list/T (-> i32/T))))")
+    (nested (nest (array/length groups) none (lambda [i tail]
+      (text/format "(list/prepend " (array/get names i) " " tail ")"))))
+    (appended (nest (array/length groups) (empty) (lambda [i tail]
+      (text/format "(list/append " (array/get names i) " " tail ")"))))
+    (reversed (array/fold names none (lambda [tail name] (text/format "(list/prepend " name " " tail ")"))))
+    (folded (text/format "(list/fold " reversed " " (empty) " (lambda [tail group] (list/append :right tail :left group)))"))
+    (prefix (text/format (header) "(fn root [] i32/T :effects []\n  (let/* [" bindings " (joined "))]
+    (array/for-each (array/literal _ folded (text/format "(list/concat " nested ")") appended) (lambda [expr]
+      (visit out (array/length values) "joined" (lambda [i] (array/maybe-get values i))
+        (lambda [body] (text/format prefix expr ")]\n    " body "))")))))))
+
+; Compares flattened groups with folds and append chains, including empty and repeated groups.
+(fn list-concat [] (array/T Case)
+  (let/* [
+    (out ((vector/create Case)))
+    (groups (array/literal (array/T text/T)
+      (array/literal _ "r" "l") (array/literal _) (array/literal _ "") (array/literal _ "rl")
+      (array/literal _ "l" "r") (array/literal _ "rl" "lr") (array/literal _ "" "rl" "" "lr" "") (array/literal _ "lr" "lr")))]
+    (do
+      (array/for-each groups (lambda [group] (joined out group)))
+      (array/of-vector out))))
+
+(fn/private first-read [(values (array/T Item))] i32/T
+  (match (array/find-index values (lambda [item] (get item host))) ((None) -1) ((Some i) i)))
+
+; The diagnostic names every recursive call up to the first stored host callback.
+(fn/private route [(position i32/T) (step text/T) (prefix (array/T text/T)) (via text/T :default "")] (option/T (array/T text/T))
+  (if (< position 0) (variant _ None)
+    (let path (vector/single "root")
+      (do
+        (array/for-each prefix (lambda [name] (vector/push path name)))
+        (iter/for-each (iter/range 0 (+ position 1)) (lambda [_] (vector/push path step)))
+        (if (text/= via "") () (vector/push path via))
+        (vector/push path "read")
+        (variant _ Some (array/of-vector path))))))
+
+(enum/private Predicate (Any) (All) (Count))
+
+(fn/private predicate-run [(mode Predicate) (values (array/T Item)) (limit i32/T)] Run
+  (let/* [
+    (inputs ((vector/create i32/T)))
+    (test (lambda [(item Item)] (> (call item inputs) limit)))
+    (result (match mode
+      ((Any) (if (array/any values test) 1 0))
+      ((All) (if (array/all values test) 1 0))
+      ((Count) (array/length (array/filter values test)))))]
+    (new Run (variant _ Limit limit) result (array/of-vector inputs))))
+
+; Predicts short-circuiting predicate calls separately from the checker’s reachable imports.
+(fn list-predicates [] (array/T Case)
+  (array/init 24 (lambda [i]
+    (let/* [
+      (mode (match (i32// i 8) (0 (variant Predicate Any)) (1 (variant _ All)) (_ (variant _ Count))))
+      (name (match mode ((Any) "list/any") ((All) "list/all") ((Count) "list/filter")))
+      (values (items (array/get (orders) (i32/% i 8))))
+      (query (text/format "(" name " (make) (lambda [f] (> (f) limit)))"))
+      (body (match mode ((Count) (text/format "(list/length " query ")")) (_ (text/format "(if " query " 1 0)"))))
+      (code (text/format (header) (factory values) "(fn root [(limit i32/T)] i32/T :effects [] " body ")"))
+      (runs (array/map (array/literal _ 0 4 9) (lambda [limit] (predicate-run mode values limit))))
+      (step (match mode ((Count) "list/filter-into") (_ "list/find")))
+      (prefix (match mode ((All) (array/literal text/T name "list/any")) (_ (array/literal _ name))))
+      (input (match mode ((Any) 9) (_ 0)))]
+      (sample code (route (first-read values) step prefix) runs :input (variant _ Selection input))))))
+
+(fn/private search [(values (array/T Item)) (test bool/T) (invoke bool/T) (limit i32/T)] Run
+  (let/* [
+    (inputs ((vector/create i32/T)))
+    (selected (if test (array/find values (lambda [item] (> (call item inputs) limit))) (array/maybe-get values limit)))
+    (result (match selected ((None) 0) ((Some item) (if invoke (call item inputs) 1))))]
+    (new Run (variant _ Limit limit) result (array/of-vector inputs))))
+
+; Checks calls made during search and repeated calls on the selected element.
+(fn list-search [] (array/T Case)
+  (array/init 32 (lambda [i]
+    (let/* [
+      (mode (i32// i 8))
+      (test (or (= mode 1) (= mode 2)))
+      (invoke (< mode 2))
+      (values (items (array/get (orders) (i32/% i 8))))
+      (predicate (if test "(> (f) limit)" "(do (set cursor pos (+ (get cursor pos) 1)) (= (get cursor pos) limit))"))
+      (code (text/format (header) (factory values)
+        "(struct Cursor [(mut pos i32/T)])\n(fn root [(limit i32/T)] i32/T :effects []\n"
+        "  (let cursor (new Cursor -1)\n    (match (list/find (make) (lambda [f] " predicate "))"
+        " ((None) 0) ((Some f) " (if invoke "(f)" "1") "))))"))
+      (limits (if test (array/literal i32/T 0 4 9) (array/literal _ 0 1 2 3 4)))
+      (runs (array/map limits (lambda [limit] (search values test invoke limit))))
+      (position (first-read values))
+      (path (if (and test (! invoke)) (route position "list/find" (array/literal _))
+        (direct (and invoke (>= position 0)))))]
+      (sample code path runs :input (variant _ Selection (if test 9 position)))))))
+
+(enum/private Fold (Map) (Inline) (Saved) (Named) (Ignore) (Each))
+
+(fn/private folded [(mode Fold) (values (array/T Item))] Run
+  (let/* [
+    (inputs ((vector/create i32/T)))
+    (sum (array/fold values 0 (lambda [total item]
+      (match mode
+        ((Ignore) (+ total 1))
+        ((Map) (+ (* total 10) (call item inputs)))
+        (_ (+ total (call item inputs)))))))]
+    (new Run (variant _ Direct) (match mode ((Each) 0) (_ sum)) (array/of-vector inputs))))
+
+; Checks traversal order for directly supplied, saved and named folding steps.
+(fn list-folds [] (array/T Case)
+  (let modes (array/literal Fold (variant _ Map) (variant _ Inline) (variant _ Saved)
+    (variant _ Named) (variant _ Ignore) (variant _ Each))
+    (array/init 48 (lambda [i]
+      (let/* [
+        (mode (array/get modes (i32// i 8)))
+        (values (items (array/get (orders) (i32/% i 8))))
+        (step (match mode ((Named) "invoke") ((Saved) "step")
+          ((Ignore) "(lambda [s f] (+ s 1))") (_ "(lambda [s f] (+ s (f)))")))
+        (fold (match mode
+          ((Map) "(list/fold (list/map (make) (lambda [f] (f))) 0 (lambda [n v] (+ (* n 10) v)))")
+          ((Each) "(do (list/for-each (make) (lambda [f] (do (f) ()))) 0)")
+          (_ (text/format "(list/fold (make) 0 " step ")"))))
+        (body (match mode ((Saved) (text/format "(let step (lambda [(s i32/T) (f (-> i32/T))] (+ s (f))) " fold ")")) (_ fold)))
+        (code (text/format (header) "(fn invoke [(s i32/T) (f (-> i32/T))] i32/T (+ s (f)))\n"
+          (factory values) "(fn root [] i32/T :effects [] " body ")"))
+        (position (match mode ((Ignore) -1) (_ (first-read values))))
+        (helper (match mode ((Each) "list/for-each") (_ "list/fold")))
+        (prefix (match mode ((Map) (array/literal text/T "list/map")) (_ (array/literal _))))
+        (path (route position helper prefix :via (match mode ((Named) "invoke") (_ ""))))]
+        (sample code path (array/literal _ (folded mode values))))))))
+
+(fn/private filter-head [(body text/T) (xs text/T) (keep text/T)] text/T
+  (text/format (header) "(fn keep [(f (-> i32/T))] bool/T " keep ")\n"
+    "(fn root [] i32/T :effects []\n  (let xs " xs "\n    " body "))"))
+
+(fn/private filter-call [(named bool/T) (keep text/T)] text/T
+  (text/format "(list/filter xs " (if named "keep" (text/format "(lambda [f] " keep ")")) ")"))
+
+(fn/private constants [(out (vector/T Case)) (order text/T)] unit/T
+  (let/* [
+    (values (items order))
+    (xs (tasks values))]
+    (iter/for-each (iter/range 0 4) (lambda [i]
+      (let/* [
+        (keep (< i 2))
+        (body (if keep "true" "false"))
+        (named (= (i32/% i 2) 1))]
+        (visit out (array/length values) (filter-call named body)
+          (lambda [index] (if keep (array/maybe-get values index) (variant _ None)))
+          (lambda [expr] (filter-head expr xs body))))))))
+
+; Filtering everything out can still invoke each element or perform setup before traversal.
+(fn/private discarded [(values (array/T Item)) (i i32/T)] Case
+  (let/* [
+    (mode (i32// i 2))
+    (named (= (i32/% i 2) 1))
+    (setup (= mode 2))
+    (predicate (match mode (0 "(do (f) false)") (1 "(do (read 9) false)") (_ "false")))
+    (xs (if setup (text/format "(do (read 99) " (tasks values) ")") (tasks values)))
+    (code (filter-head (head (filter-call named predicate) 0) xs predicate))
+    (path (if setup (direct true) (route 0 "list/filter-into" (array/literal _ "list/filter")
+      :via (if named "keep" ""))))
+    (inputs (if setup (vector/single 99) ((vector/create i32/T))))]
+    (do
+      (if setup () (array/for-each values (lambda [item]
+        (if (= mode 0) (do (call item inputs) ()) (vector/push inputs 9)))))
+      (sample code path (array/literal _ (new Run (variant _ Direct) 0 (array/of-vector inputs)))))))
+
+(fn/private flags [(out (vector/T Case)) (values (array/T Item))] unit/T
+  (let xs (tasks values)
+    (do
+      (array/for-each (array/literal _ "other" "(lambda [f] false)") (lambda [alternative]
+        (let/* [
+          (code (text/format (header) "(fn reject [(f (-> i32/T))] bool/T false)\n"
+            "(fn other [(f (-> i32/T))] bool/T (let n 1 false))\n"
+            "(fn root [(flag bool/T)] i32/T :effects []\n  (let xs (list/filter " xs " (if flag reject " alternative "))\n    "
+            (head "xs" 0) "))"))
+          (runs (array/init 2 (lambda [flag] (new Run (variant _ Reject flag) 0 (array/literal _)))))]
+          (vector/push out (sample code (direct false) runs)))))
+      (array/for-each (array/literal _ "(lambda [f] flag)" "(lambda [f] (do (if flag (return true) ()) false))"
+        "(if flag (lambda [f] true) (lambda [f] false))") (lambda [predicate]
+          (let/* [
+            (query (text/format "(list/filter xs " predicate ")"))
+            (code (text/format (header) "(fn root [(flag bool/T)] i32/T :effects []\n  (let xs " xs "\n    " (head query 0) "))"))
+            (runs (array/literal _ (evaluate (variant _ None) :input (variant _ Limit 0))
+              (evaluate (array/maybe-get values 0) :input (variant _ Limit 1))))]
+            (vector/push out (sample code (direct true) runs :input (variant _ Filter)))))))))
+
+; Checks constant and conditional predicates, including imports reached only by rejected elements.
+(fn list-filter [] (array/T Case)
+  (let/* [
+    (out ((vector/create Case)))
+    (values (items "rlr"))]
+    (do
+      (array/for-each (array/literal _ "rl" "lr" "" "r" "l" "rlr" "lrl") (lambda [order] (constants out order)))
+      (iter/for-each (iter/range 0 6) (lambda [i] (vector/push out (discarded values i))))
+      (flags out values)
+      (array/of-vector out))))

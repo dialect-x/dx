@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the verifier’s eight list callback models in dX.
-Check argument order, captured inputs, empty lists, repeated values and early termination independently of the list operations being tested.
+Recover private records with immutable fields that hold numeric Wasm arrays.
+Preserve array mutation within a closed module and reject exports or imports that could expose a reference.
 
 ## Bootstrap details
+
+The [list callback models](verify/list-callback.dx) predict the host arguments of 527 programs over 740 executions.
+Their [tests](verify/list-callback.test.dx) cover repeated calls, short-circuiting predicates and setup before an empty slice.
 
 The [REPL loader](compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.
 The [launcher tests](tests/launcher.mjs) edit a dependency without changing its length or timestamp and corrupt a UTF-8 character across a read boundary.

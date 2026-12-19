@@ -1,0 +1,97 @@
+(import list-callback :as model)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(fn/private total [(cases (array/T model/Case)) (measure (-> model/Run i32/T))] i32/T
+  (array/fold cases 0 (lambda [n sample]
+    (array/fold (get sample runs) n (lambda [sum run] (+ sum (measure run)))))))
+
+(fn/private matrix [(cases (array/T model/Case)) (programs i32/T) (rejected i32/T) (runs i32/T) (calls i32/T)] bool/T
+  (and
+    (= (array/length cases) programs)
+    (= (array/length (array/filter cases (lambda [sample] (get sample expected)))) rejected)
+    (= (total cases (lambda [_] 1)) runs)
+    (= (total cases (lambda [run] (array/length (get run readInputs)))) calls)))
+
+(test "repeated callbacks keep their arguments and the last of 32 positions selects the intended factory"
+  (let/* [
+    (tails (model/list-tails))
+    (reversed (model/list-reverse))]
+    (and
+      (matrix tails 68 49 116 66)
+      (matrix reversed 48 20 48 20)
+      (match (array/get tails 19)
+        ({runs (:array {result 21 readInputs (:array 3 5 5)})} true) (_ false))
+      (match (array/get tails 67)
+        ({input (Selection 0) runs (:array {input (Factory 0) readInputs (:array 31)} {input (Factory 1) readInputs (:array 31)})} true)
+        (_ false))
+      (match (array/get reversed 19) ({expected false runs (:array {result 4})} true) (_ false))
+      (match (array/get reversed 20) ({expected true runs (:array {result 7 readInputs (:array 2)})} true) (_ false)))))
+
+(test "an empty slice preserves setup and repeated groups reuse their callback arguments"
+  (let/* [
+    (slices (model/list-slices))
+    (joined (model/list-concat))]
+    (and
+      (matrix slices 142 40 158 56)
+      (matrix joined 78 27 78 27)
+      (array/any slices (lambda [sample] (text/contains (get sample text) "(n 2147483647)")))
+      (match (get (array/get slices 141) runs)
+        ((:array {input (Limit -1) result 7 readInputs (:array 99 2)} _ _
+          {input (Limit 2) result 0 readInputs (:array 99)} _) true)
+        (_ false))
+      (match (array/get joined 64) ({runs (:array {readInputs (:array 3)})} true) (_ false))
+      (match (array/get joined 66) ({runs (:array {readInputs (:array 3)})} true) (_ false))
+      (match (array/get joined 67) ({expected false runs (:array {result 0})} true) (_ false)))))
+
+(test "predicate evaluation can call rejected items or stop before the first host callback"
+  (let/* [
+    (filtered (model/list-filter))
+    (predicates (model/list-predicates))]
+    (and
+      (matrix filtered 87 21 92 27)
+      (matrix predicates 24 18 72 71)
+      (match (array/get filtered 77)
+        ({path (Some (:array "root" "list/filter" "list/filter-into" "keep" "read"))
+          runs (:array {result 0 readInputs (:array 2 4)})} true) (_ false))
+      (match (array/get filtered 81)
+        ({path (Some (:array "root" "read")) runs (:array {result 0 readInputs (:array 99)})} true) (_ false))
+      (match (array/get predicates 3)
+        ({input (Selection 9) runs (:array {result 1 readInputs (:array)} {result 1 readInputs (:array 3)} {result 0})} true)
+        (_ false))
+      (match (array/get predicates 11)
+        ({path (Some (:array "root" "list/all" "list/any" "list/find" "list/find" "read"))
+          runs (:array {result 1 readInputs (:array 3)} {result 0 readInputs (:array)} _)} true)
+        (_ false)))))
+
+(test "search can invoke the selected callback twice and a fold can skip all invocations"
+  (let/* [
+    (search (model/list-search))
+    (folds (model/list-folds))]
+    (and
+      (matrix search 32 18 128 60)
+      (matrix folds 48 30 48 50)
+      (match (array/get search 11)
+        ({runs (:array _ {input (Limit 4) result 7 readInputs (:array 3 3)} _)} true) (_ false))
+      (match (array/get folds 6) ({runs (:array {result 747 readInputs (:array 2 4)})} true) (_ false))
+      (match (array/get folds 30) ({path (Some (:array "root" "list/fold" "invoke" "read"))} true) (_ false))
+      (match (array/get folds 38) ({expected false runs (:array {result 3 readInputs (:array)})} true) (_ false))
+      (match (array/get folds 46) ({runs (:array {result 0 readInputs (:array 2 4)})} true) (_ false)))))
+
+(test "a traced empty input list differs from an omitted host argument trace"
+  (let/* [
+    (cases (model/list-filter))
+    (selected (array/literal _ (array/get cases 82) (array/get cases 86)))]
+    (match (model/encode selected)
+      ((Array (:array skipped traced))
+        (and
+          (match (json/field skipped "runs")
+            ((Some (Array (:array first _))) (match (json/field first "readInputs") ((None) true) (_ false)))
+            (_ false))
+          (match (json/field traced "runs")
+            ((Some (Array (:array first _))) (match (json/field first "readInputs") ((Some (Array (:array))) true) (_ false)))
+            (_ false))
+          (match (json/field traced "input") ((Some (Number "1")) true) (_ false))))
+      (_ false))))
