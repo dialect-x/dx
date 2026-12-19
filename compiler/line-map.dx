@@ -18,6 +18,7 @@
 ; Word 256 ends a mapped range and words 257 and 258 mark branch hints.
 ; Words 259 through 514 carry frequency bytes.
 ; Word 515 precedes an unencoded local.set index.
+; Word 516 defers a unit result until its consumer is known.
 ; Words from 536870912 through 1073741823 select deferred literal loads.
 ; Words from 1073741824 onward identify deferred call target lists.
 ; Negative words remain reserved for function indices.
@@ -25,14 +26,14 @@
   (let/* [
     (point (line-index/utf16-position (source/lines file) at))
     (points (get table points))
-    (id (+ 516 (vector/length points)))]
+    (id (+ 517 (vector/length points)))]
     (do (vector/push points (new Point (get file path) (get point line) (get point column))) id)))
 
 ; Records a marker after function index expansion and before body size encoding.
 (fn resolve [(table T) (word i32/T) (ordinal i32/T) (offset i32/T)] unit/T
   (if (= word 256)
     (vector/push (get table rows) (text/format "[" ordinal "," offset "]"))
-    (match (vector/maybe-get (get table points) (- word 516))
+    (match (vector/maybe-get (get table points) (- word 517))
       ((Some point)
         (vector/push (get table rows) (text/format "[" ordinal "," offset "," (json/quote (get point path))
           "," (get point line) "," (get point column) "]")))

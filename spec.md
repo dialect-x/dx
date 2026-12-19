@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Omit the unit value and drop when an effectful expression completes and the caller discards its result.
-Keep consumed unit values, mapped instructions and raw data offsets intact.
+Call a zero-result host import directly when the caller can supply the dX unit value.
+Preserve argument order, early exits, boolean normalization and first-class function references.
 
 ## Bootstrap details
+
+The [binary writer](compiler/binary.dx) omits the unit result of an effectful operation when the next instruction drops it.
+[Emitter tests](compiler/pipeline.test.dx) retain both writes in a sequence, the final unit value and literal zero offsets in data segments.
 
 The [generic helper and result models](verify/receiver.dx) check the host reads of a callback independently at each use.
 The [receiver tests](verify/receiver.test.dx) distinguish calling a callback inside a helper from applying it after the helper returns.

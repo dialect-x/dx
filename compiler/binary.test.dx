@@ -639,6 +639,28 @@
           7 5 1 1 102 0 0
           10 15 2 8 0 65 255 0 26 16 1 11 4 0 65 42 11)))))
 
+(test "only a unit immediately followed by an unmapped drop disappears"
+  (let/* [
+    (table (line-map/create))
+    (site (line-map/marker table (source/create "use.dx" "u") 0))
+    (words ((vector/create i32/T)))
+    (_ (binary/unit words))
+    (_ (vector/push words 26))
+    (_ (binary/unit words))
+    (_ (vector/push words site))
+    (_ (vector/push words 26))
+    ; The immediate of i32.const is the byte for drop.
+    (_ (vector/push words 65))
+    (_ (vector/push words 26))
+    (_ (vector/push words 26))
+    (_ (binary/unit words))
+    (build (lambda [(code (array/T i32/T))] (binary/module (array/literal text/T "f")
+      (array/literal binary/Function (scalar 0 0 code)) (binary/heap) :mapping (variant _ Some table))))
+    (actual (build (array/of-vector words)))
+    (expected (build (array/literal i32/T 65 0 26 65 26 26 65 0)))]
+    (and (text/= (line-map/json table) "[[0,2,\"use.dx\",0,0]]")
+      (equal/same (octets actual) (octets expected)))))
+
 (test "a mapped local read keeps its own instruction after a matching store"
   (let/* [
     (table (line-map/create))

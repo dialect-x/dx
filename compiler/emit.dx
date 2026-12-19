@@ -640,7 +640,7 @@
           (local-steps state results rest))))
     ((Link (Sequence steps i tail) rest)
       (if (= i (array/length steps))
-        (do (constant (get state out) 0) (local-steps state results rest))
+        (do (binary/unit (get state out)) (local-steps state results rest))
         (let step (array/get steps i)
           (if (or (= (+ i 1) (array/length steps)) (signature/exits (get step type)))
             (local-steps state results (list/prepend (variant _ Evaluate step tail) rest))
@@ -1685,9 +1685,9 @@
             ("array/get" (indexed-access state expr 251 11 index))
             ("packed-array/get-signed" (indexed-access state expr 251 12 index))
             ("packed-array/get" (indexed-access state expr 251 13 index))
-            ((:or "array/set" "packed-array/set") (do (indexed-access state expr 251 14 index) (constant out 0)))
-            ((:or "array/fill" "packed-array/fill") (do (indexed-access state expr 251 16 index) (constant out 0)))
-            (_ (do (indexed-access state expr 251 17 index source) (constant out 0)))))))))
+            ((:or "array/set" "packed-array/set") (do (indexed-access state expr 251 14 index) (binary/unit out)))
+            ((:or "array/fill" "packed-array/fill") (do (indexed-access state expr 251 16 index) (binary/unit out)))
+            (_ (do (indexed-access state expr 251 17 index source) (binary/unit out)))))))))
 
 (struct/private Fragment [(slot i32/T) (decimal (option/T bool/T))])
 
@@ -1736,7 +1736,7 @@
             ; Every length is nonnegative, so the first overflow sets the sign bit.
             ; OR keeps it set even if a later addition wraps back to a positive total.
             (vector/push out 114))))
-        (constant out 0)
+        (binary/unit out)
         (vector/push out 72)
         (vector/push out 4)
         (vector/push out 64)
@@ -2106,7 +2106,7 @@
 
 ; Rebuild the pair from the last two operands first.
 (fn/private pack-results [(state State) (type signature/Type) (count i32/T)] (result/T unit/T signature/Error)
-  (if (= count 0) (variant _ Ok (constant (get state out) 0))
+  (if (= count 0) (variant _ Ok (binary/unit (get state out)))
     (let/* [
       (pair (signature/underlying type))
       (entry (try/result (storage/record-layout (get (get state plan) types) pair)))]
@@ -2792,7 +2792,7 @@
     ((Empty) ())
     ((Link site rest)
       (do (access out 5 (get site entry) (get site field))
-        (constant out 0)
+        (binary/unit out)
         (finish-writes out rest)))))
 
 ; Track a trailing literal or a read of the same parameter slot through immutable aliases.
@@ -3136,7 +3136,7 @@
             (vector/push out 26)
             (vector/push out 12) (vector/push out 0)
             (vector/push out 11) (vector/push out 11)
-            (variant _ Ok (constant out 0)))))
+            (variant _ Ok (binary/unit out)))))
       ((Absent)
         (do (constant out 0)
           (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 0)))))
@@ -3158,28 +3158,28 @@
       ((Int64 n) (do (vector/push out 66) (variant _ Ok (binary/signed64 out n))))
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token) (read-binding state token (get expr type)))
-      ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
+      ((Unit) (variant _ Ok (binary/unit out)))
       ((Indirect target callback args) (indirect state (get expr form) target callback args (get expr type) tail))
       ((DropElements segment)
         (let slot (try/result (element-slot state segment 0))
           (do (vector/push out 252)
             (vector/push out 13)
             (binary/unsigned out slot)
-            (variant _ Ok (constant out 0)))))
+            (variant _ Ok (binary/unit out)))))
       ((TableInit target segment args)
         (let/* [
           (table (try/result (table-slot state target 0)))
           (slot (try/result (element-slot state segment 0)))]
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (indexed-access state expr 252 12 slot table)
-            (variant _ Ok (constant out 0)))))
+            (variant _ Ok (binary/unit out)))))
       ((TableCopy target source args)
         (let/* [
           (to (try/result (table-slot state target 0)))
           (from (try/result (table-slot state source 0)))]
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (indexed-access state expr 252 14 to from)
-            (variant _ Ok (constant out 0)))))
+            (variant _ Ok (binary/unit out)))))
       ((TableAccess target name args)
         (let index (try/result (table-slot state target 0))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
@@ -3190,7 +3190,7 @@
               (_ (do (vector/push out 252)
                 (vector/push out (if (text/= name "table/grow") 15 16))
                 (binary/unsigned out index))))
-            (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (constant out 0) ())))))
+            (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (binary/unit out) ())))))
       ((GlobalGet target)
         (do
           (try/result (read-global state target out))
@@ -3201,7 +3201,7 @@
         (do (try/result (expression state value false))
           (vector/push out 36)
           (binary/unsigned out (try/result (global-slot state target)))
-          (variant _ Ok (constant out 0))))
+          (variant _ Ok (binary/unit out))))
       ((ArraySegment segment allocate args)
         (let/* [
           (type (if allocate (get expr type) (get (array/get args 0) type)))
@@ -3212,14 +3212,14 @@
           (code (match segment ((Bytes _) (if allocate 9 18)) ((References _) (if allocate 10 19))))]
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (indexed-access state expr 251 code index slot)
-            (variant _ Ok (if allocate () (constant out 0))))))
+            (variant _ Ok (if allocate () (binary/unit out))))))
       ((Bulk op args)
         (let bounds (match op ((Drop _) false) (_ true))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (if bounds (mark state out (get expr form)) ())
             (try/result (memory/bulk (get (get state plan) memories) (get (get state plan) symbols) op out))
             (if bounds (restore state) ())
-            (variant _ Ok (constant out 0)))))
+            (variant _ Ok (binary/unit out)))))
       ((Primitive "cont/new" (:array callback))
         (do (try/result (expression state callback false))
           (vector/push out 224)
@@ -3227,7 +3227,7 @@
       ((Primitive (:as (:or "cont/bind" "cont/resume") name) args) (continuation state expr name args))
       ((Primitive "atomic/fence" _)
         (do (vector/push out 254) (vector/push out 3) (vector/push out 0)
-          (variant _ Ok (constant out 0))))
+          (variant _ Ok (binary/unit out))))
       ((WideArithmetic code args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (vector/push out 252)
@@ -3244,7 +3244,7 @@
             (if bounds (mark state out (get expr form)) ())
             (try/result (memory/access (get (get state plan) memories) (get (get state plan) symbols) item op out))
             (if bounds (restore state) ())
-            (variant _ Ok (if (get (get op operation) store) (constant out 0) ())))))
+            (variant _ Ok (if (get (get op operation) store) (binary/unit out) ())))))
       ((Primitive (:as (:or "i64/from-bits" "f64/from-bits") name) (:array high low))
         (do (try/result (expression state high false))
           (vector/push out 173)
@@ -3275,7 +3275,7 @@
         (let index (try/result (slot state token (get value type)))
           (do (try/result (expression state value false))
             (binary/local-set out index)
-            (variant _ Ok (constant out 0)))))
+            (variant _ Ok (binary/unit out)))))
       ((Primitive (:or "array/length" "packed-array/length")
         (:array {op (Primitive (:or "array/literal" "packed-array/literal") items)}))
         :when (get (get state plan) command)
@@ -3429,7 +3429,7 @@
       ((Default)
         (match (get (get expr form) value)
           ((Text value) (variant _ Ok (literal state value)))
-          ((Group 40 (:array)) (variant _ Ok (constant out 0)))
+          ((Group 40 (:array)) (variant _ Ok (binary/unit out)))
           ; The declaration already resolved the empty array literal in its own namespace.
           ((Group 40 (:array _ {value (Symbol "_")}))
             (array-operation state expr "array/literal" (array/literal body/Expr)))
@@ -3596,7 +3596,7 @@
       (iter/for-each (iter/range 0 (array/length (get sig parameters))) (lambda [i] (load out i)))
       (emit-host-call state binding)
       (if (and (> count 1) (! native)) (pack-results state (get sig result) count)
-        (variant _ Ok (if (= count 0) (constant out 0) ()))))))
+        (variant _ Ok (if (= count 0) (binary/unit out) ()))))))
 
 ; Project only the fields requested by the join and leave whole pair bindings intact.
 (fn/private unpack-field [(state State) (type signature/Type) (results Results)] (result/T unit/T signature/Error)
@@ -3904,7 +3904,7 @@
         (binary/unsigned out count)
         (array/literal binary/Value))
       (do
-        (constant out 0)
+        (binary/unit out)
         (gc out 0 base)
         (constant out count)
         (gc out 6 index)

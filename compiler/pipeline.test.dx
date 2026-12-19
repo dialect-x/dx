@@ -2511,6 +2511,21 @@
             ((Some payload) payload)
             (_ (trap))))))))
 
+(test "discarding the first write keeps both stores and the final unit"
+  (let bytes (output (editor (text/format
+    "(global (mut cell) i32/T 0) "
+    "(fn commit [(n i32/T)] unit/T (do (global/set cell n) (global/set cell (+ n 1))))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array body))
+        (match (instructions bytes body)
+          ((:array (LocalGet 0) (GlobalSet 0) (LocalGet 0) (I32Const 1) (I32Add) (GlobalSet 0) (I32Const 0) (End)) true)
+          (_ false)))
+      (_ false))))
+
+(test "a zero active data offset remains a literal i32 initializer"
+  (let bytes (output (editor "(memory heap 1) (data d heap 0 [97])") false)
+    (equal/same (data-payload bytes) (byte-array/literal 1 0 65 0 11 1 97))))
+
 (test "repeated non-BMP text shares one little-endian UTF-16 data segment"
   (let bytes (output (editor "(fn first [] text/T \"🙂\") (fn second [] text/T \"🙂\")") false)
     (equal/same (data-payload bytes) (byte-array/literal 1 1 4 61 216 66 222))))

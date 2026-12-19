@@ -13,6 +13,10 @@ Only fold a read at the next instruction boundary with the same complete unsigne
 A source marker between the two instructions keeps the read separate.
 Check offsets with `./dx test compiler/binary.test.dx`, `tests/run-wasm.sh branch-hints` and `tests/commands.sh bindings-emission source-map`.
 
+Use `binary/unit` for a completed unit operation in a function body so an immediate drop can disappear.
+Keep literal zero offsets in active data and element segments encoded as regular instructions.
+Some initializer paths copy raw bytes without resolving instruction markers.
+
 When adding a trapping constant expression, test an unused global, a zero-length table default and an unused passive segment.
 Check the emitted sections in the [pipeline tests](../../../../compiler/pipeline.test.dx) alongside a nontrapping control that can disappear.
 Check instantiation separately in the [proposal tests](../../../../tests/commands/proposals.sh).

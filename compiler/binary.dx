@@ -518,6 +518,10 @@
 (struct/private Hints [(branches HintTable) (frequencies HintTable) (targets HintTable)
   (pending (vector/T (-> (array/T Weighted)))) (deferred (array/T (array/T i32/T)))])
 
+; Emits the i32 value of a completed unit expression unless the next instruction drops it.
+(fn unit [(out (vector/T i32/T))] unit/T
+  (vector/push out 516))
+
 ; Stores a local, deferring its encoding until the following instruction is known.
 (fn local-set [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 515) (vector/push out index)))
@@ -639,6 +643,10 @@
             ((Some tables)
               (instructions out (array/get (get tables deferred) (- word 536870912)) hosts))
             (_ (trap))))
+        (516
+          (if (and (< (+ stop 1) (array/length words)) (= (array/get words (+ stop 1)) 26))
+            (return (write-words out words hosts mapping ordinal hints start (+ stop 2)))
+            (do (vector/push out 65) (vector/push out 0))))
         ; A matching local.get after this known store becomes local.tee.
         ; A source position or hint between them prevents folding.
         (515
