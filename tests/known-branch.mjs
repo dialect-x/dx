@@ -138,6 +138,44 @@ export async function checkKnownBranches(build) {
     assert.deepEqual(log, [1, 2, 3, 4, flag ? 6 : 5])
   }
 
+  // An arm that follows an effectful test may return early or produce several values.
+  const decisions = await build(`(import std/pair)
+(import/fn mark "host" "mark" [i32/T] i32/T)
+(import/fn missing "absent" "branch" [] i32/T)
+(fn choose [(flag bool/T)] i32/T :effects [mark]
+  (if/likely (and flag (do (mark 1) false)) (missing) (mark 2)))
+(fn early [(flag bool/T)] i32/T :effects [mark]
+  (if/unlikely (do (if flag (return (mark 3)) ()) true) (mark 4) (missing)))
+(fn risky [(n i32/T)] i32/T :effects []
+  (if (! (do (i32// 21 n) false)) 6 (missing)))
+(fn pair-up [(flag bool/T)] (pair/T i32/T i32/T) :effects [mark]
+  (if (or flag (do (mark 7) true))
+    (pair/make (mark 8) (mark 9))
+    (pair/make (missing) (missing))))
+(fn both [(flag bool/T)] i32/T (let [a b] (pair-up flag) (+ a b)))
+(fn capture [(flag bool/T)] i32/T :effects [mark]
+  (let f missing (apply (lambda [] (if (and flag false) (f) (mark 10))))))
+(fn main [] unit/T ())
+(export "choose" choose)
+(export "early" early)
+(export "risky" risky)
+(export "both" both)
+(export "capture" capture)`)
+  for (const flag of [0, -1]) {
+    const calls = []
+    const {instance} = await WebAssembly.instantiate(decisions, {
+      host: {mark(x) { calls.push(x); return x }},
+    })
+    const api = instance.exports
+    assert.equal(api.choose(flag), 2)
+    assert.equal(api.early(flag), flag ? 3 : 4)
+    assert.equal(api.risky(1), 6)
+    assert.throws(() => api.risky(0), WebAssembly.RuntimeError)
+    assert.equal(api.both(flag), 17)
+    assert.equal(api.capture(flag), 10)
+    assert.deepEqual(calls, flag ? [1, 2, 3, 8, 9, 10] : [2, 4, 7, 8, 9, 10])
+  }
+
   // A condition can leave its enclosing loop before it reaches its final false value.
   const loops = await build(`(import/fn mark "host" "mark" [i32/T] i32/T)
 (import/fn missing "absent" "body" [] unit/T)

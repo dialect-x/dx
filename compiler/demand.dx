@@ -763,6 +763,12 @@
                       (match (get value op)
                         ((Lambda _ _) :when stored stack)
                         (_ (field-step (and (> (array/length checked) 0) (array/get checked i)) value stack))))))))
+              ; The test runs even when a sequence or short-circuit operand fixes its final value.
+              ((If test yes no) :when defer-fields
+                (match (body/boolean-tail test)
+                  ((:or (Immediate flag) (AfterSetup flag))
+                    (need test (variant _ Visit (if flag yes no) ordinary rest)))
+                  ((Dynamic) (value-steps live expr ordinary rest))))
               ((While test _) :when (and defer-fields (fold/never-enters test)) (need test rest))
               ; Only invocation analysis can skip later operands after checking their types and callback contracts.
               ((Primitive (:as (:or "and" "or") name) args) :when defer-fields

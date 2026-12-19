@@ -239,6 +239,13 @@ Here `array/map` can call either `clean` or `keep` because the checker can verif
 ```
 
 Replacing either branch with a file-reading callback fails the check, even with a constant condition.
+The checker follows both possible targets of an invoked callback.
+
+For direct calls inside an `if`, the effect checker can exclude an arm when the condition has a known final boolean.
+For example, `(if (do (tick) false) (read) 3)` needs permission for `tick` alone.
+Both arms still have to satisfy their types and callback contracts.
+In `(select (read) 3 false)` both values run, so `read` requires permission.
+
 A `match` expression can also select a callback.
 The checker follows each arm’s result through local bindings and the last expression in a `do` sequence.
 It checks the input, guards and earlier expressions for host calls even if the selected callback is never invoked.

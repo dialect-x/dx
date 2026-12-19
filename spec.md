@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Exclude direct calls in an unreachable arm of an `if` from inferred host access.
-Keep the condition's evaluation order and preserve callback contracts, branch typing and eager `select` behavior.
+Move the callback storage setup model to dX.
+Check each predicted effect report, diagnostic and host call against the existing verifier.
 
 ## Bootstrap details
+
+The [effect checker](compiler/demand.dx) tracks direct calls in the selected arm of an `if` with a known test result.
+The [condition model](verify/pattern.dx) compares 320 programs with early returns, setup and eager `select` values.
 
 The [revision planner](compiler/revision.dx) can retain independent functions after the fields of a plain record change.
 The [tests](compiler/revision.test.dx) reject an assignment when a field becomes immutable and compare a repaired packed layout with fresh emission.
@@ -4558,7 +4561,9 @@ When some arms return and others continue, only continuing arms supply a value t
 A callback can pass through `try/result` or `try/option` and return inside a standard result with an eligible error or a standard option.
 Propagation evaluates the operand and any applicable error mapper or fallback before the caller can invoke the returned callback.
 The checker conservatively skips target recovery for remaining early exits such as returns inside call arguments or an unsupported final expression.
-The checker follows every possible target for each invoked callback slot, including both branches of a constant condition.
+When a known boolean selects an `if` arm, only that arm contributes its direct calls to the effect bound.
+Calls in the condition still count, including setup before a known final value.
+A callback chosen by an `if` still requires permission for both possible targets when invoked, even with a constant condition.
 Calling an unresolved callback remains an error.
 For concrete receivers the checker follows directly resolved trait methods, including overrides and defaults.
 It carries concrete type arguments through recursive calls and named callbacks, so a bounded caller can use integer comparisons in `array/upper-bound`.

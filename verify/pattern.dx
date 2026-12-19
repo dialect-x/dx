@@ -432,21 +432,52 @@
         (if stop (with run {result 3}) run)))))]
     (reported source runs)))
 
+; Exercise the same conditions in loops and conditional expressions.
+(fn/private condition [(i i32/T)] Guard
+  (match i
+    (0 (new Guard {code "flag" state (variant _ Variable)}))
+    (1 (new Guard {code "false" state (variant _ Off)}))
+    (2 (new Guard {code "(do (tick) (tick) false)" state (variant _ Off) ticks 2}))
+    (3 (new Guard {code "(and flag (do (read) false))" state (variant _ Off) reads 1 when (variant _ OnTrue)}))
+    (4 (new Guard {code "(! (let x (tick) true))" state (variant _ Off) ticks 1}))
+    (5 (new Guard {code "(or flag (do (tick) true))" state (variant _ On) ticks 1 when (variant _ OnFalse)}))
+    (6 (new Guard {code "(! (or flag true))" state (variant _ Off)}))
+    (7 (new Guard {code "(and (do (tick) flag) true)" state (variant _ Variable) ticks 1}))
+    (8 (new Guard {code "true" state (variant _ On)}))
+    (_ (new Guard {code "(and flag (do (tick) false) (do (read) true))"
+      state (variant _ Off) ticks 1 when (variant _ OnTrue)}))))
+
 ; Counts the first test of a loop even when it rules out every call in the body.
 (fn loop-conditions [] (array/T Case)
-  (array/init 160 (lambda [i]
-    (loop-case i (match (i32// i 16)
-      (0 (new Guard {code "flag" state (variant _ Variable)}))
-      (1 (new Guard {code "false" state (variant _ Off)}))
-      (2 (new Guard {code "(do (tick) (tick) false)" state (variant _ Off) ticks 2}))
-      (3 (new Guard {code "(and flag (do (read) false))" state (variant _ Off) reads 1 when (variant _ OnTrue)}))
-      (4 (new Guard {code "(! (let x (tick) true))" state (variant _ Off) ticks 1}))
-      (5 (new Guard {code "(or flag (do (tick) true))" state (variant _ On) ticks 1 when (variant _ OnFalse)}))
-      (6 (new Guard {code "(! (or flag true))" state (variant _ Off)}))
-      (7 (new Guard {code "(and (do (tick) flag) true)" state (variant _ Variable) ticks 1}))
-      (8 (new Guard {code "true" state (variant _ On)}))
-      (_ (new Guard {code "(and flag (do (tick) false) (do (read) true))"
-        state (variant _ Off) ticks 1 when (variant _ OnTrue)})))))))
+  (array/init 160 (lambda [i] (loop-case i (condition (i32// i 16))))))
+
+(fn/private conditional [(i i32/T)] Case
+  (let/* [
+    (guard (condition (i32// i 32)))
+    ; The first known false condition must expose a missed call if the analysis swaps the branches.
+    (left (bit i 4))
+    (right (! (bit i 3)))
+    (setup (bit i 2))
+    (mode (i32/% i 4))
+    (test (if setup (text/format "(do (tick) " (get guard code) ")") (get guard code)))
+    (yes (text/format "(" (target left) ")"))
+    (no (text/format "(" (target right) ")"))
+    (body (match mode
+      (0 (text/format "(if " test " " yes " " no ")"))
+      (1 (text/format "(if/likely " test " (return " yes ") " no ")"))
+      (2 (text/format "(if/unlikely " test " " yes " (return " no "))"))
+      (_ (text/format "(select " yes " " no " " test ")"))))
+    (source (text/format (prelude) "(fn root [(flag bool/T)] i32/T :effects [tick] " body ")"))
+    (runs (array/init 2 (lambda [input]
+      (let run (evaluate-guard guard setup (variant _ Direct) input left right)
+        ; An eager select also evaluates the value it discards.
+        (if (!= mode 3) run
+          (let extra (if (passes (get guard state) input) right left)
+            (with run {calls (+ (get run calls) (tick extra))})))))))]
+    (reported source runs)))
+
+; Compares selected calls in `if` with eager values in `select` under the same condition.
+(fn conditional-calls [] (array/T Case) (array/init 320 conditional))
 
 ; The first arm bypasses the guard and every later return.
 (fn/private wildcard [(i i32/T) (guard Guard)] Case

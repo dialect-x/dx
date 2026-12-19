@@ -430,6 +430,8 @@ The verifier checks that every dX selector emits distinct source texts before it
 Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/option-callback.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx verify/pattern.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 Before replacing a shared generator, find every model that calls it, including models defined later in the file.
 Compare each model’s ordered sources, predictions and mutation witnesses against the original with `--jobs 1`.
+If a mutation can both accept a forbidden call and reject a safe one, order the missed call first.
+Check that the mutated program executes the forbidden import.
 The verifier loads only the selected generators and shares the same cases across the original and mutated compilers.
 The [tool loader](../tools/standalone.mjs) checks the writer and each selected generator against the current compiler and source files.
 It compiles the missing or changed modules together in one Wasmtime process and caches their outputs independently.
@@ -948,6 +950,10 @@ Its [tests](pattern.test.dx) distinguish a read while deciding the guard from a 
 For the direct guard cases compare the inferred import paths on an unbounded replay.
 Compare direct calls and early returns with invoking or discarding a selected callback.
 The mutation treats every guard as false and must expose a forbidden call on the true input.
+
+Run `node verify/effect.mjs --model conditionalCalls --mutate` for 320 programs and 640 executions.
+Compare a plain `if`, a return from either arm and an eager `select` under the same conditions as the loop model.
+Swapping the two branches in the effect walk must expose a forbidden call.
 
 Run `node verify/effect.mjs --model loopConditions --mutate` for 160 programs and 320 executions.
 A loop can call the host while evaluating the condition even when the body never runs.

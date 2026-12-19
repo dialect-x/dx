@@ -4527,9 +4527,9 @@
 (test "host effects follow immutable aliases through mutually recursive helpers"
   (match (check
     (text/format "(import dep :as io) "
-      "(fn entry [] i32/T :effects [] (let/* [(a first) (b a)] (b))) "
-      "(fn first [] i32/T (second)) "
-      "(fn second [] i32/T (if true (first) (io/read)))")
+      "(fn entry [(again bool/T)] i32/T :effects [] (let/* [(a first) (b a)] (b again))) "
+      "(fn first [(again bool/T)] i32/T (second again)) "
+      "(fn second [(again bool/T)] i32/T (if again (first false) (io/read)))")
     "(import/fn read \"host\" \"fetch\" [] i32/T)")
     ((Err {token {value (Keyword "effects")} message message})
       (text/= message "cannot verify :effects []: entry -> first -> second -> io/read -> host.fetch"))
@@ -11134,6 +11134,38 @@
         "(relay (lambda [] (read)))")
       (reject "i32/T (do (choose (variant _ Stop) f) (apply (lambda [] i32/T (f))))"
         "(relay (lambda [] (read)))"))))
+
+(test "if effects keep the condition and active calls while validating both branches"
+  (let/* [
+    (run (lambda [(expr text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn expect [(f (-> i32/T :effects []))] i32/T (f)) "
+        "(fn root [(flag bool/T)] i32/T :effects [tick] " expr ")") "")))
+    (deny (lambda [(expr text/T)]
+      (match (run expr)
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (run "(if false (read) 1)"))
+      (result/is-ok (run "(if true 1 (read))"))
+      (result/is-ok (run "(if/likely (do (tick) true) 1 (read))"))
+      (result/is-ok (run "(if/unlikely (! (let x (tick) true)) (read) 1)"))
+      (result/is-ok (run "(if (and flag false) (return (read)) 1)"))
+      (result/is-ok (run "(do (if (or flag true) (return 1) (read)) 2)"))
+      (deny "(if flag (read) 1)")
+      (deny "(if flag 1 (read))")
+      (deny "(if (do (read) true) (tick) 1)")
+      (deny "(if (do (if flag (return (read)) ()) false) 1 2)")
+      (deny "(if (and (do (tick) flag) true) (read) 1)")
+      (deny "(select (read) 1 false)")
+      (deny "(let f (if true local read) (f))")
+      (match (run "(if true 1 false)")
+        ((Err {message "argument 3 of 'if' expects i32/T, got bool/T"}) true)
+        (_ false))
+      (match (run "(if true 1 (expect read))")
+        ((Err {message "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false)))))
 
 (test "false loop conditions keep their own calls and skip only invocation in the body"
   (let/* [
