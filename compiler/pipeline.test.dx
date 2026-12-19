@@ -1825,6 +1825,34 @@
       (check "((Pair _ y) y)" 1)
       (check "((:or (Pair _ y) (Single y)) y)" 2))))
 
+(test "ordered arms and jump tables fall through to the wildcard result"
+  (let check (lambda [(arms text/T)]
+    (let bytes (output (editor (text/format
+      "(fn f [(x i32/T)] i32/T (match x " arms " (_ 17)))")) false)
+      (match (wasm/defined-functions bytes)
+        ((Ok (:array f))
+          (array/any (instructions bytes f) (lambda [op]
+            (match op
+              ((Block _ body) (match (list/reverse body) ((Link (I32Const 17) _) true) (_ false)))
+              (_ false)))))
+        (_ false))))
+    (and (check "(1 10)") (check "(0 10) (2 12)") (check "(_ :when (< x 0) 4)"))))
+
+(test "a failed guard branches past its arm without testing a second match result"
+  (let bytes (output (editor "(fn f [(x i32/T) (b bool/T)] i32/T (match x (0 :when b 6) (_ 8)))") false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array f))
+        (array/any (instructions bytes f) (lambda [op]
+          (match op
+            ((Block _ body)
+              (list/any body (lambda [branch]
+                (match branch
+                  ((If _ (Empty) steps (None))
+                    (list/any steps (lambda [step] (match step ((BrIf _ 0) true) (_ false)))))
+                  (_ false)))))
+            (_ false)))))
+      (_ false))))
+
 (test "a switch-only resume uses the enclosing result stack"
   (let bytes (output (editor (text/format
     "(tag hand [] i32/T) "

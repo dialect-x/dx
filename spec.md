@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Emit the last unguarded wildcard as a direct match result and let a failed guard skip its arm.
-Check the generated control flow and preserve exits, bindings and side effects.
+Generate split callback result checks in dX.
+Verify that separate alternatives retain their own effect rows across propagation and native return values.
 
 ## Bootstrap details
+
+The [compiler](compiler/emit.dx) emits a final unguarded wildcard or binding as the result of a match.
+A false guard skips the rest of its arm.
+[Instruction checks](compiler/pipeline.test.dx) and [runtime tests](tests/standalone/pattern.test.dx) cover jump tables, ordered arms, references and outer exits.
 
 The [mapper models](verify/result-mapper.dx) check 776 programs that propagate, chain or map options and results.
 Their [tests](verify/result-mapper.test.dx) cover skipped callbacks, eager setup and the inferred effects of replacing one callback with another.
@@ -711,6 +715,7 @@ After a function body edit, the [resident checker](compiler/program.dx) reuses v
 The [revision plan](compiler/revision.dx) still invalidates all affected importers.
 When a [resident check](compiler/pipeline.dx) only needs a success response, it can verify changes to monomorphic functions with written result types in isolation.
 Changes involving local specialization or dependent effect proofs still require the full check.
+The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 After an isolated success the [editor](compiler/position.dx) can record the entry against all current declarations when no other unit or specialization can add reports for that source.

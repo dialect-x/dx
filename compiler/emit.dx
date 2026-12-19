@@ -855,7 +855,7 @@
               (do (try/result (predicate state index (get choice pattern)))
                 (vector/push out 13)
                 (return (variant _ Ok (vector/push out 0)))) ())
-            (try/result (open-pattern state index (get choice pattern) 64))
+            (try/result (open-pattern state index (get choice pattern)))
             (try/result (array/try-fold targets 0
               (lambda [(i i32/T) (target Binding)] (result/T i32/T signature/Error)
                 (let token (pattern/corresponding choice (get target token))
@@ -901,7 +901,7 @@
 
 ; A matching tag proves a flat pattern, but the payload cast can still trap.
 ; Project bindings inside the successful branch without materializing a second boolean.
-(fn/private open-pattern [(state State) (index i32/T) (part declaration/Pattern) (result i32/T)]
+(fn/private open-pattern [(state State) (index i32/T) (part declaration/Pattern)]
   (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get part op)
@@ -909,11 +909,11 @@
         (let group (try/result (enum-group state (get part type)))
           (do (test-tag state index group item)
             (vector/push out 4)
-            (vector/push out result)
+            (vector/push out 64)
             (project-case state index (binary/case-type group (get item index)) fields))))
       (_ (do (try/result (predicate state index part))
         (vector/push out 4)
-        (variant _ Ok (vector/push out result)))))))
+        (variant _ Ok (vector/push out 64)))))))
 
 ; Different cases can have identical payload fields.
 ; Compare the tag before casting or reading any payload field.
@@ -1028,19 +1028,20 @@
 ; A failed guard resumes at the next arm, never the next alternative.
 (fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T) (results Results)]
   (result/T unit/T signature/Error)
-  (let out (get state out)
+  (let/* [
+    (out (get state out))
+    (inner (nested state))]
     (do
+      (try/result (open-pattern state index (get item pattern)))
       (match (get item guard)
         ((Some guard)
-          (do (try/result (open-pattern state index (get item pattern) 127))
-            (try/result (expression (nested state) guard false))
-            (vector/push out 5)
-            (constant out 0)
-            (vector/push out 11)
-            (vector/push out 4)
-            (vector/push out 64)))
-        ((None) (try/result (open-pattern state index (get item pattern) 64))))
-      (try/result (emit-results (nested state) (get item body) results :tail tail))
+          (do (try/result (expression inner guard false))
+            ; A false guard skips the rest of the arm without producing a value.
+            (vector/push out 69)
+            (vector/push out 13)
+            (vector/push out 0)))
+        ((None) ()))
+      (try/result (emit-results inner (get item body) results :tail tail))
       (vector/push out 12)
       (vector/push out 1)
       (variant _ Ok (vector/push out 11)))))
@@ -1349,16 +1350,20 @@
         (do (vector/push labels (new Jump (get item index) arm)) true)))
     (_ false)))
 
-(fn/private jump-table [(arms (array/T body/Arm))] (option/T JumpTable)
+; An unguarded final binding or wildcard can supply the result without a test or branch.
+(fn/private fallback-index [(arms (array/T body/Arm))] i32/T
+  (let count (array/length arms)
+    (if (= count 0) 0
+      (match (array/get arms (- count 1))
+        ({guard (None) pattern {op (:or (Wildcard) (Bind))}} (- count 1))
+        (_ count)))))
+
+(fn/private jump-table [(arms (array/T body/Arm)) (fallback i32/T)] (option/T JumpTable)
   (let/* [
     (count (array/length arms))
     (_ (if (or (< count 2) (> count 257)) (return (variant _ None)) ()))
-    (last (array/get arms (- count 1)))
     (tagged (match (get (get (array/get arms 0) pattern) op) ((Case _ _ _ _) true) (_ false)))
-    (fallback (match last
-      ({guard (None) pattern {op (Wildcard)}} (- count 1))
-      (_ :when tagged count)
-      (_ (return (variant _ None)))))
+    (_ (if (and (! tagged) (= fallback count)) (return (variant _ None)) ()))
     (_ (if (or (> fallback 256) (and tagged (< fallback 3))) (return (variant _ None)) ()))
     (labels ((vector/create Jump)))
     (eligible (iter/all (iter/range 0 fallback) (lambda [i]
@@ -1420,8 +1425,8 @@
       (iter/try-for-each (iter/range 0 (+ last 1)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
         (let depth (- last i)
           (do (vector/push out 11)
-            ; A missing wildcard falls through to later arms or the final unreachable.
-            (if (= i (array/length arms)) (return (variant _ Ok ())) ())
+            ; The default label falls through to the remaining arms.
+            (if (= i last) (return (variant _ Ok ())) ())
             (let/* [
               (scope (array/get scopes depth))
               (arm (array/get arms i))]
@@ -1493,9 +1498,17 @@
           (- depth 1))))
       ())))
 
-(fn/private ordered-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results) (first i32/T)]
+(fn/private linear-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results)
+  (first i32/T) (limit i32/T)]
   (result/T unit/T signature/Error)
-  (if (= first (array/length arms)) (variant _ Ok ())
+  (if (= first limit) (variant _ Ok ())
+    (do (try/result (arm state index (array/get arms first) tail results))
+      (linear-arms state index arms tail results (+ first 1) limit))))
+
+(fn/private ordered-arms [(state State) (index i32/T) (arms (array/T body/Arm)) (tail bool/T) (results Results)
+  (first i32/T) (limit i32/T)]
+  (result/T unit/T signature/Error)
+  (if (= first limit) (variant _ Ok ())
     (let/* [
       (labels ((vector/create TextLabel)))
       (end (text-labels arms first first labels))
@@ -1503,12 +1516,11 @@
       (do
         (if (< (vector/length labels) 12)
           (let next (if (= count 0) (+ first 1) end)
-            (do (try/result (iter/try-for-each (iter/range first next) (lambda [i]
-              (arm state index (array/get arms i) tail results))))
-              (return (ordered-arms state index arms tail results next)))) ())
+            (do (try/result (linear-arms state index arms tail results first next))
+              (return (ordered-arms state index arms tail results next limit)))) ())
         (try/result (dispatch state index (array/init count (lambda [i] (array/get arms (+ i first)))) tail results count false
           (lambda [] (variant _ Ok (jump-text state index count labels)))))
-        (ordered-arms state index arms tail results end)))))
+        (ordered-arms state index arms tail results end limit)))))
 
 (struct/private Presence [(absent body/Expr) (present body/Expr) (child declaration/Pattern)])
 
@@ -1581,7 +1593,9 @@
     (_ (if (try/result (direct-leaves state subject arms)) (return (variant _ Ok ())) ()))
     (_ (try/result (expression state subject false)))
     (index (try/result (store state (get subject type))))
-    (choice (presence arms))]
+    (choice (presence arms))
+    (inner (nested state))
+    (fallback (fallback-index arms))]
     (do (match choice
       ((Some _) (do (load out index) (vector/push out 209) (vector/push out 4)))
       ((None) (vector/push out 2)))
@@ -1590,24 +1604,28 @@
         (binary/value out (try/result (layout state type))))
       (match choice
         ((Some {absent absent present present child child})
-          (let inner (nested state)
-            (do (try/result (emit-results inner absent results :tail tail))
-              (vector/push out 5)
-              (match (get child op)
-                ((Bind) (vector/push (get state slots) (new Binding (get child form) index)))
-                (_ ()))
-              (try/result (emit-results inner present results :tail tail))
-              (return (variant _ Ok (vector/push out 11))))))
+          (do (try/result (emit-results inner absent results :tail tail))
+            (vector/push out 5)
+            (match (get child op)
+              ((Bind) (vector/push (get state slots) (new Binding (get child form) index)))
+              (_ ()))
+            (try/result (emit-results inner present results :tail tail))
+            (return (variant _ Ok (vector/push out 11)))))
         ((None) ()))
-      (try/result (match (jump-table arms)
+      (try/result (match (jump-table arms fallback)
         ((Some table)
-          (dispatch (nested state) index arms tail results (get table fallback) (get table tagged)
+          (dispatch inner index arms tail results fallback (get table tagged)
             (lambda [] (jump state index (get (array/get arms 0) pattern) table))))
         ((None) :when (match (signature/underlying (get subject type)) ({head (Builtin) name "text/T"} true) (_ false))
-          (ordered-arms (nested state) index arms tail results 0))
-        ((None) (array/try-for-each arms (lambda [item] (arm (nested state) index item tail results))))))
-      ; Exhaustiveness was checked before lowering.
-      (vector/push out 0)
+          (ordered-arms inner index arms tail results 0 fallback))
+        ((None) (linear-arms inner index arms tail results 0 fallback))))
+      (if (= fallback (array/length arms)) (vector/push out 0)
+        (let item (array/get arms fallback)
+          (do
+            (match (get item pattern)
+              ({op (Bind) form token} (vector/push (get state slots) (new Binding token index)))
+              (_ ()))
+            (try/result (emit-results inner (get item body) results :tail tail)))))
       (variant _ Ok (vector/push out 11)))))
 
 ; GC instructions take unsigned type indices.

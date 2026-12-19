@@ -184,6 +184,29 @@
     (= (classify 4) 30)
     (= (classify 2147483647) 30)))
 
+(fn/private fallback [(n i32/T)] i32/T
+  (block :done
+    (+ 100 (match (do (global/set visits (+ 1 (global/get visits))) n)
+      (0 7)
+      (2 (leave :done 9))
+      (_ (leave :done (+ n 10)))))))
+
+(test "a jump table fallback exits the outer block after one evaluation of its subject"
+  (let start (global/get visits)
+    (and
+      (= (fallback 0) 107)
+      (= (fallback 1) 11)
+      (= (fallback 2) 9)
+      (= (fallback -1) 9)
+      (= (fallback 4) 14)
+      (= (global/get visits) (+ start 5)))))
+
+(test "a final binding preserves the original reference"
+  (let/* [
+    (value (eq/of-ref (new Box 42)))
+    (keep (lambda [(x eq/T)] (match x ((non-null original) original))))]
+    (ref/same value (keep value))))
+
 (enum/private Message (Skip) (Payload Box i64/T) (Abort) (Number i32/T))
 
 (fn/private reader [(message Message)] (-> i32/T)
