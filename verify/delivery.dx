@@ -140,6 +140,165 @@
 (fn/private handler [(capture bool/T) (names text/T)] text/T
   (text/format (if capture "catch/ref" "catch") " retry [" names (if capture " caught]" "]")))
 
+; A mutable selection and an interrupting initializer both leave the callback unresolved.
+(enum/private Outcome (Local) (Read) (Mutable) (Interrupt) (Absent))
+
+(fn/private caught [(source text/T) (outcome Outcome) (helper bool/T :default false)] Case
+  (let/* [
+    (indirect (match outcome ((:or (Mutable) (Interrupt)) true) (_ false)))
+    (called (match outcome ((:or (Local) (Absent)) false) (_ true)))
+    (item (forecast source indirect 0 (array/literal _ called)))]
+    (if (and helper called)
+      (with item {path (variant _ Some (if indirect (array/literal _ "root" "helper") (array/literal _ "root" "helper" "read")))})
+      item)))
+
+(fn/private callback-type [(nullable bool/T)] text/T
+  (if nullable "(Nullable (FnRef i32/T))" "(FnRef i32/T)"))
+
+(fn/private callback [(nullable bool/T) (read bool/T)] text/T
+  (let value (payload (variant _ Callback) read)
+    (if nullable (text/format "(ref/nullable " value ")") value)))
+
+(fn/private call [(nullable bool/T) (name text/T) (expression bool/T :default false)] text/T
+  (if nullable (text/format "(apply (ref/require-non-null " name "))")
+    (text/format (if expression "(apply " "(") name ")")))
+
+(fn/private caught-callback [(n i32/T)] Case
+  (let/* [
+    (shape (i32// n 3))
+    (capture (bit shape 3))
+    (nullable (bit shape 2))
+    (helper (bit shape 1))
+    (second (bit shape 0))
+    (outcome (match (i32/% n 3) (0 (variant Outcome Local)) (1 (variant _ Read)) (_ (variant _ Interrupt))))
+    (type (callback-type nullable))
+    (read (match outcome ((Read) true) (_ false)))
+    (left (callback nullable (if second (! read) read)))
+    (right (callback nullable (if second read (! read))))
+    (value (match outcome ((Interrupt) "(interrupt)") (_ "0")))
+    (body (text/format "(try (throw retry " (if helper "x" left) " " value " " (if helper "y" right) ") ("
+      (handler capture "a _ b") " " (call nullable (if second "b" "a")) "))"))
+    (host (callback nullable true))
+    (program (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(tag retry [" type " i32/T " type "])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [] i32/T (throw retry " host " 0 " host "))\n"
+      (if helper (text/format "(fn/private helper [(x " type ") (y " type ")] i32/T " body ")\n") "")
+      "(fn root [] i32/T :effects [] " (if helper (text/format "(helper " left " " right ")") body) ")"))]
+    (caught program outcome :helper helper)))
+
+(enum/private Storage (Fresh) (Saved) (Helper))
+
+; Only a fresh record can be interrupted inside the protected expression.
+(fn/private caught-record [(n i32/T)] Case
+  (let/* [
+    (shape (i32// n 40))
+    (capture (bit shape 1))
+    (nullable (bit shape 0))
+    (position (i32/% n 40))
+    (mode (if (< position 16) (variant Storage Fresh) (if (< position 28) (variant _ Saved) (variant _ Helper))))
+    (fresh (match mode ((Fresh) true) (_ false)))
+    (helper (match mode ((Helper) true) (_ false)))
+    (width (if fresh 4 3))
+    (index (if fresh position (- position 16)))
+    (slot (if (bit (i32// index width) 1) "second" "first"))
+    (pattern (bit (i32// index width) 0))
+    (outcome (match (i32/% index width)
+      (0 (variant Outcome Local)) (1 (variant _ Read)) (2 (variant _ Mutable)) (_ (variant _ Interrupt))))
+    (type (callback-type nullable))
+    (mutable (match outcome ((Mutable) true) (_ false)))
+    (field (lambda [(name text/T)]
+      (text/format "(" (if (and mutable (text/= slot name)) "mut " "") name " " type ")")))
+    (read (match outcome ((:or (Read) (Mutable)) true) (_ false)))
+    (first (if (text/= slot "first") read (! read)))
+    (value (text/format "(new Envelope (new Pair " (callback nullable first) " " (callback nullable (! first)) ") "
+      (match outcome ((Interrupt) "(interrupt)") (_ "0")) ")"))
+    (binding (if pattern (text/format "{pair {" slot " act}}") "box"))
+    (get-work (if pattern "act" (text/format "(get (get box pair) " slot ")")))
+    (body (text/format "(try (throw retry " (if fresh value "saved") ")\n  ("
+      (handler capture binding) " " (call nullable get-work :expression true) "))"))
+    (root (match mode
+      ((Helper) (text/format "(helper " value ")"))
+      ((Saved) (text/format "(let saved " value " " body ")"))
+      ((Fresh) body)))
+    (host (callback nullable true))
+    (program (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Pair [" (field "first") " " (field "second") "])\n"
+      "(struct Envelope [(pair Pair) (mut count i32/T)])\n"
+      "(tag retry [Envelope])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [] i32/T (throw retry (new Envelope (new Pair " host " " host ") 1)))\n"
+      (if helper (text/format "(fn/private helper [(saved Envelope)] i32/T " body ")\n") "")
+      "(fn root [] i32/T :effects [] " root ")"))]
+    (caught program outcome :helper helper)))
+
+(fn/private optional-outcome [(n i32/T)] Outcome
+  (match (i32/& n 3)
+    (0 (variant _ Local)) (1 (variant _ Read)) (2 (variant _ Absent)) (_ (variant _ Interrupt))))
+
+(fn/private caught-case [(n i32/T)] Case
+  (let/* [
+    (capture (bit n 5))
+    (wrapped (bit n 4))
+    (nullable (bit n 3))
+    (returned (bit n 2))
+    (outcome (optional-outcome n))
+    (wrap (lambda [(item text/T)] (if wrapped (text/format "(new Envelope " item ")") item)))
+    (item (match outcome
+      ((Absent) "(variant Task Skip)")
+      (_ (text/format "(variant Task Run " (callback nullable (match outcome ((Read) true) (_ false)))
+        (match outcome ((Interrupt) " (interrupt))") (_ " 0)"))))))
+    (choose (text/format "(match " (if wrapped "(get value item)" "value")
+      " ((Run act _) " (call nullable "act") ") ((Skip) 3))"))
+    (attempt (text/format "(try (throw retry " (wrap item) ") (" (handler capture "value") " "
+      (if returned "value" choose) "))"))
+    (program (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(enum Task (Run " (callback-type nullable) " i32/T) (Skip))\n"
+      "(struct Envelope [(item Task)])\n"
+      "(tag retry [" (if wrapped "Envelope" "Task") "])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [] i32/T (throw retry " (wrap (text/format "(variant Task Run " (callback nullable true) " 1)")) "))\n"
+      "(fn root [] i32/T :effects [] " (if returned (text/format "(let value " attempt " " choose ")") attempt) ")"))]
+    (caught program outcome)))
+
+(fn/private caught-option-field [(n i32/T)] Case
+  (let/* [
+    (capture (bit n 4))
+    (pattern (bit n 3))
+    (nullable (bit n 2))
+    (outcome (optional-outcome n))
+    (binding (if pattern "{:work}" "job"))
+    (arm (text/format (if capture "catch/ref" "catch") " retry [" binding (if capture " err]" "]")))
+    (value (match outcome
+      ((Absent) "")
+      ((Interrupt) (text/format "work " (callback nullable false) " code (interrupt)"))
+      (_ (text/format "work " (callback nullable (match outcome ((Read) true) (_ false)))))))
+    (program (text/format
+      "(import std/option)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Job [(work (option/T " (callback-type nullable) ") :optional) (code (option/T i32/T) :optional)])\n"
+      "(tag retry [Job])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private interrupt [] i32/T (throw retry (new Job {work " (callback nullable true) "})))\n"
+      "(fn root [] i32/T :effects [] (try (throw retry (new Job {" value "}))\n  (" arm
+      " (match " (if pattern "work" "(get job work)") " ((Some act) " (call nullable "act") ") ((None) 3)))))"))]
+    (caught program outcome)))
+
+; Varies both callback slots, nullable references and delivery through a helper.
+(fn caught-callbacks [] (array/T Case) (array/init 48 caught-callback))
+
+; Checks nested records, patterns, mutable fields and competing initializers.
+(fn caught-records [] (array/T Case) (array/init 160 caught-record))
+
+; Checks an enum payload matched inside a handler or after returning from it.
+(fn caught-cases [] (array/T Case) (array/init 64 caught-case))
+
+; Varies optional callback fields and exceptions in a different named field.
+(fn caught-option-fields [] (array/T Case) (array/init 32 caught-option-field))
+
 (fn/private select-slot [(capture bool/T) (second bool/T)] text/T
   (text/format "(" (handler capture "a b") (if second " b)" " a)")))
 

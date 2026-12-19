@@ -1,6 +1,7 @@
 (import delivery)
 (import std/array)
 (import std/set)
+(import std/text)
 
 ; Each input runs once even when the model starts with the true branch.
 (fn/private complete [(runs (array/T delivery/Run)) (width i32/T)] bool/T
@@ -22,7 +23,9 @@
       (= (array/length (array/filter cases (lambda [item] (! (get item expected))))) safe)
       (= (array/length (array/filter cases (lambda [item] (get item unresolved)))) indirect)
       (array/all cases (lambda [item]
-        (let runs (get item runs)
+        (let/* [
+          (runs (get item runs))
+          (helper (text/contains (get item text) "(fn/private helper "))]
           (and
             (set/insert sources (get item text))
             (complete runs width)
@@ -31,9 +34,21 @@
               (array/all runs (lambda [run] (= (get run calls) 0))))
             (match (get item path)
               ((None) (and (! (get item expected)) (! (get item unresolved))))
-              ((Some (:array "root" "read")) (and (get item expected) (! (get item unresolved))))
-              ((Some (:array "root")) (and (get item expected) (get item unresolved)))
+              ((Some (:array "root" "read")) (and (! helper) (get item expected) (! (get item unresolved))))
+              ((Some (:array "root")) (and (! helper) (get item expected) (get item unresolved)))
+              ((Some (:array "root" "helper" "read")) (and helper (get item expected) (! (get item unresolved))))
+              ((Some (:array "root" "helper")) (and helper (get item expected) (get item unresolved)))
               (_ false)))))))))
+
+(test "direct and nested callback slots cover both kinds of tagged handler"
+  (and
+    (matrix (delivery/caught-callbacks) 1 16 16 16)
+    (matrix (delivery/caught-records) 1 48 48 64)))
+
+(test "enum and optional callbacks can be absent or replaced by an earlier throw"
+  (and
+    (matrix (delivery/caught-cases) 1 32 16 16)
+    (matrix (delivery/caught-option-fields) 1 16 8 8)))
 
 (test "arithmetic can be interrupted on either side or in a discarded operand"
   (matrix (delivery/scalar-throws) 2 16 48 192))

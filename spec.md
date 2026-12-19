@@ -48,7 +48,7 @@ The [effect checker](compiler/effect.dx) follows callbacks selected inside excep
 The [execution models](verify/README.md#host-access-through-callbacks) check for throws while evaluating the condition or an unselected operand.
 
 The [dX delivery models](verify/delivery.dx) generate callback programs, predicted effect paths and runtime witnesses for the effect verifier.
-They cover conditional and guarded branches, earlier throws and callbacks carried by records and arrays.
+They cover conditional and guarded branches, earlier throws and callbacks carried by records, enum cases, optional fields and arrays.
 Their [tests](verify/delivery.test.dx) check program uniqueness, complete input coverage and a witness for each rejected call.
 
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.

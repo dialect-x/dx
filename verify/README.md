@@ -323,7 +323,7 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
-The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `scalarThrows` through `initializedThrows`.
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `initializedThrows`.
 Run `./dx test verify/delivery.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads this module only for selected delivery models and shares the same cases across the original and mutated compilers.
 
