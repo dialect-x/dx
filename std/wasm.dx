@@ -5926,17 +5926,23 @@
   (or (= (get layout index) target)
     (match (get layout parent) ((Some base) (layout-fits base target)) (_ false))))
 
-; A typed null retains its binary index even when an equivalent aggregate has already supplied the canonical index for this slot.
+; A branch can name equivalent groups with different binary indices on either side.
+; Resolve both slots before following parents and require an exact source for an exact target.
 (fn/private gc-slot-fits [(ctx Reconstructor) (source HeapType) (target HeapType) (position i32/T)]
   (result/T bool/T ExpressionError)
   (if (try/result (heap-subtype ctx source target position)) (variant _ Ok true)
     (match target
       ((:or (TypeIndex dest) (Exact dest)) (match source
         ((:or (TypeIndex index) (Exact index))
-          (let layout (try/result (aggregate-layout ctx index (match (try/result (resolve-heap ctx target position)) ((Array) true) (_ false)) (variant ExpressionError UnsupportedOperandType position)))
+          (let/* [
+            (fail (variant ExpressionError UnsupportedOperandType position))
+            (is-array (match (try/result (resolve-heap ctx target position))
+              ((Array) true) ((Struct) false) (_ (return (variant _ Ok false)))))
+            (layout (try/result (aggregate-layout ctx index is-array fail)))
+            (expected (get (try/result (aggregate-layout ctx dest is-array fail)) index))]
             (variant _ Ok (match target
-              ((Exact _) (and (= (get layout index) dest) (match source ((Exact _) true) (_ false))))
-              (_ (layout-fits layout dest))))))
+              ((Exact _) (and (= (get layout index) expected) (match source ((Exact _) true) (_ false))))
+              (_ (layout-fits layout expected))))))
         (_ (variant _ Ok false))))
       (_ (variant _ Ok false)))))
 
@@ -7679,7 +7685,7 @@
     (cast-compatible (try/result (resolve-heap ctx (get source heap) position))
       (try/result (resolve-heap ctx (get dest heap) position)))
     (and (or (get source nullable) (! (get dest nullable)))
-      (try/result (heap-subtype ctx (get dest heap) (get source heap) position))))
+      (try/result (gc-slot-fits ctx (get dest heap) (get source heap) position))))
     (variant _ Ok ())
     (raise (variant _ UnsupportedOperandType position))))
 
@@ -7972,7 +7978,7 @@
               ((Link (Reference (Null heap)) remaining)
                 (if (and (get source nullable)
                   (match (try/result (resolve-heap ctx (get source heap) position)) ((:or (Cont) (NoCont)) false) (_ true))
-                  (try/result (heap-subtype ctx heap (get source heap) position)))
+                  (try/result (gc-slot-fits ctx heap (get source heap) position)))
                   (let/* [
                     (success (get dest nullable))
                     (on-success (match op ((BrOnCast _ _ _ _) true) (_ false)))

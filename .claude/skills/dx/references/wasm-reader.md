@@ -2368,6 +2368,8 @@ A recovered `ref.eq` widens the operands to a common equality-reference type bef
 
 For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete record or array operand can already prove membership in a nominal target.
 Check the canonical parent chain before testing just the abstract heap and widening the original operand.
+A branch can name equivalent declarations with different indices on either side, including the heap of a typed null.
+Resolve both record or array indices and compare their canonical positions within the recursion group.
 Preserve non-null assertions on the successful path.
 The failed path of either branch has the declared source heap even when the operand is narrower.
 It excludes null if the target accepts null.

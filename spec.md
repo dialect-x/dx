@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover a cast branch when its declared source and the target’s parent name equivalent Wasm record or array types.
-Check both branch directions, typed nulls and cases where equal fields belong to distinct groups.
+Reduce the cost of checking watched files between editor requests.
+Keep exact byte comparisons and cover unaligned short reads, length changes and read or close failures.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) checks cast branches using canonical indices for both the target and its declared source.
+[Cross-module tests](tests/gc-recovery.mjs) pass records and arrays between original and rebuilt functions with duplicate parent declarations.
 
 The [imported](verify/imported-bound.dx) and [wrapped](verify/wrapped-bound.dx) callback models generate 1,032 programs in dX.
 They check inline and aliased bounds, omitted arguments and effect reports for helpers and their callers.
