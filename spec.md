@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Remove redundant Wasm function declarations for exported references.
-Preserve declarations for private targets, including a command entry hidden by its wrapper.
+Reuse standard library text across fresh in-memory adapters in the effect verifier.
+Keep memory, workspaces and compiler state isolated for each checker and witness.
 
 ## Bootstrap details
+
+The [binary writer](compiler/binary.dx) uses exports to declare function references and emits a separate declaration for each remaining private target.
+The [writer tests](compiler/binary.test.dx) cover aliases, reordered imports and a command entry hidden by its wrapper.
 
 The [Wasm reader](std/wasm.dx) binds the low and high words of wide integer operations once in stack order.
 The [native emitter](compiler/emit.dx) forwards both slots when a consumer takes the pair directly and keeps the allocation for first-class pairs.

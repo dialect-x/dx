@@ -734,6 +734,17 @@
     (array/for-each entries (lambda [code]
       (do (instructions data code hosts) (vector/push data 11))))))
 
+; An export already declares its function for ref.func, including an imported alias.
+; A command exports a wrapper in place of its last target, so that target stays private.
+(fn/private private-references [(declared (vector/T i32/T)) (size i32/T) (count i32/T)
+  (slot (-> i32/T i32/T))] (vector/T i32/T)
+  (if (or (= count 0) (= (vector/length declared) 0)) declared
+    (let exported (array/repeat false size)
+      (do
+        (iter/for-each (iter/range 0 count) (lambda [i] (array/set exported (slot i) true)))
+        (vector/fold declared ((vector/create i32/T)) (lambda [out index]
+          (do (if (array/get exported index) () (vector/push out index)) out)))))))
+
 (fn/private element-section [(out (vector/T i32/T)) (active (array/T Elements)) (hosts (array/T i32/T))
   (declared (vector/T i32/T)) (passive (array/T Passive))] unit/T
   (let/* [
@@ -1291,7 +1302,8 @@
         (match startup
           ((Native target) (index-section out 8 (absolute-slot hosts target)))
           (_ ())))
-      (element-section out active hosts declared passive)
+      (element-section out active hosts
+        (private-references declared (+ base first-reader) (if command last (+ last 1)) slot) passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))

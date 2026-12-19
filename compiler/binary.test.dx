@@ -110,6 +110,30 @@
         ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 3))
         (_ false)))))
 
+(test "exports declare referenced aliases but a command wrapper leaves its target private"
+  (let/* [
+    (heap (binary/heap))
+    (params (array/literal binary/Value))
+    (results (array/literal binary/Value (variant _ I32)))
+    (first (binary/import-function heap "host" "first" params results))
+    (second (binary/import-function heap "host" "second" params results))
+    (sig (binary/structural-type heap params results))
+    (_ (binary/declare-function heap 0 sig))
+    (_ (binary/declare-function heap 1 sig))
+    (slots (array/literal binary/FunctionSlot (variant _ Host first) (variant _ Host second)
+      (variant _ Local 0) (variant _ Local 1)))
+    (code ((vector/create i32/T)))
+    (_ (array/for-each slots (lambda [slot]
+      (do (binary/reference heap code slot) (vector/push code 26)))))
+    (_ (vector/append-range code (array/literal _ 65 0) 0 2))
+    (items (array/literal _ (scalar 0 0 (array/of-vector code)) (scalar 0 0 (array/literal _ 65 1))))
+    (bytes (binary/module (array/literal _ "first" "alias" "other" "_start") items heap :command true
+      :indices-by-name (array/literal _ (variant _ Host first) (variant _ Host first) (variant _ Local 1) (variant _ Local 0))
+      :order (array/literal _ (variant _ Function second) (variant _ Function first))))]
+    (match (wasm/element-segments bytes)
+      ((Ok (Link {mode (Declarative) items (Functions (Link 0 (Link 2 (Empty))))} (Empty))) true)
+      (_ false))))
+
 (test "ordinary and exact imports can share a type index without sharing a descriptor"
   (let/* [
     (heap (binary/heap))
