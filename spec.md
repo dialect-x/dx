@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover `ref.get_desc` as `ref/descriptor` with its selected record type.
-Keep exact results, parent views and null traps when a caller drops the result.
+Construct described records with an explicit descriptor operand on `new`.
+Check its exact type and preserve evaluation order and null traps for named and positional fields.
 
 ## Bootstrap details
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) preserves the record selected by `ref.get_desc` and the exactness of its result.
+A discarded read still traps on null.
 
 The [descriptor read](.claude/skills/dx/references/types.md#custom-descriptors) returns the original descriptor object and traps on a null operand.
 [Callback storage checks](compiler/reference.dx) follow descriptor chains before permitting imports, exports and casts.
@@ -1663,7 +1666,8 @@ Recovery checks the reciprocal links of every descriptor group, including groups
 A selected member retains the complete ordered group, descriptor links and parent groups.
 The two sides of an inherited link must point to the original parent pair even if another pair has an equivalent layout.
 An ordinary child cannot drop an inherited descriptor role.
-Accessors, typed nulls and ordinary construction of a descriptor with no descriptor of its own can round-trip.
+Field and descriptor reads, typed nulls and ordinary construction of a descriptor with no descriptor of its own can round-trip.
+Recovery checks the type index of `ref.get_desc` even in unreachable code.
 Direct host signatures retain their package identity requirements.
 
 A declaration such as `(array/type Values (array/T i32/T))` creates a final array without a parent.

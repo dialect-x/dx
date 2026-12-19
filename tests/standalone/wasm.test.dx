@@ -98,6 +98,23 @@
           (_ false)))))
     (and (rejects 0) (rejects 1))))
 
+(test "descriptor reads preserve the immediate type and exact null trap"
+  (let/* [
+    (body-bytes (byte-array/literal 0 251 34 255 255 255 255 15 11))
+    (bytes (binary (byte-array/literal
+      1 17 2 78 2 77 1 95 0 76 0 95 0
+      96 0 1 100 98 1
+      3 2 1 2
+      7 5 1 1 102 0 0
+      10 9 1 7 0 208 113 251 34 0 11)))]
+    (and
+      (match (wasm/body-instructions body-bytes (body body-bytes))
+        ((Ok (Link (RefGetDesc -1) (Link (End) (Empty)))) true)
+        (_ false))
+      (match (wasm/declaration bytes "f")
+        ((Ok source) (text/contains source "(ref/descriptor R0000000000 (ref/null (:wasm/exact R0000000000)))"))
+        (_ false)))))
+
 (test "only the descriptor record permits plain construction"
   (let module (lambda [index]
     (binary (byte-array/literal

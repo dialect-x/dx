@@ -601,13 +601,13 @@ Stack typing and local index validation require the function signature and are o
 
 ### Struct and array instructions
 
-The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem`.
+The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem` and `ref.get_desc` at subopcode 34.
 It reads unsigned LEB128 indices into i32 values, preserving high bits.
 Type and segment lookup belong to later validation.
 
 | Immediate fields | Instruction cases |
 |---|---|
-| Type | `StructNew`, `StructNewDefault`, `ArrayNew`, `ArrayNewDefault`, `ArrayGet`, `ArrayGetS`, `ArrayGetU`, `ArraySet`, `ArrayFill` |
+| Type | `StructNew`, `StructNewDefault`, `ArrayNew`, `ArrayNewDefault`, `ArrayGet`, `ArrayGetS`, `ArrayGetU`, `ArraySet`, `ArrayFill`, `RefGetDesc` |
 | Type, field | `StructGet`, `StructGetS`, `StructGetU`, `StructSet` |
 | Type, count | `ArrayNewFixed` |
 | Type, data segment | `ArrayNewData`, `ArrayInitData` |
@@ -1025,7 +1025,15 @@ A descriptor may have its own descriptor later in the group.
 Only records without a forward link permit ordinary `struct.new` and `struct.new_default`.
 The reader can recover accessors, imported storage and nullable or exact references to described records.
 Direct host function imports and native result pairs still require the usual package identity.
-Instructions that allocate a described record or inspect its descriptor remain unsupported.
+Instructions that allocate a described record or compare an object against a supplied descriptor remain unsupported.
+
+The reader emits `(ref/descriptor Base value)` for `ref.get_desc` with the type index of `Base`.
+It checks the target index and its descriptor link throughout the selected function, including unreachable code.
+A nullable input traps on null even when the result is discarded.
+The result is non-null and has the descriptor type of the named record.
+An exact input of that same canonical type yields an exact descriptor.
+Reading an exact child through its parent yields the parent's ordinary descriptor.
+A bottom null fits the exact input type and recovery emits an exact typed null to preserve the result type.
 
 ### Mutually recursive records and arrays
 
@@ -1391,7 +1399,7 @@ The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact function tables and segments, descriptor instructions and casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact function tables and segments, descriptor allocation, descriptor equality casts and other casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 

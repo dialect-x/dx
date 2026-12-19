@@ -1600,6 +1600,7 @@ export function checkFunctionSections(compile) {
       ((ArrayLen) (group 15 0))
       ((RefTest target) (report-ref 20 target))
       ((RefCast target) (report-ref 22 target))
+      ((RefGetDesc ty) (group 34 ty))
       ((TypedSelect ty) (group 28 (kind ty)))
       ((I32Eqz) (group 69 0))
       ((I64Eqz) (group 80 0))
@@ -2002,6 +2003,11 @@ export function checkFunctionSections(compile) {
     [[251, 129], [251, 129], [2, 130], [11, 0]])
   instructions([0, 251, 0, 128], [], [2, 5])
   instructions([0, 251, 2, 1, 128], [], [2, 6])
+  instructions([0, 251, 34, 129, 1, 11], [[34, 129], [11, 0]])
+  instructions([0, 251, 162, 0, ...unsignedLeb(0xffffffff), 11], [[34, -1], [11, 0]])
+  instructions([0, 251, 34], [], [2, 4])
+  instructions([0, 251, 34, 128], [], [2, 5])
+  instructions([0, 251, 34, 128, 128, 128, 128, 16], [], [3, 8])
 
   {
     const aggregates = [

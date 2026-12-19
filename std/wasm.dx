@@ -1093,7 +1093,7 @@
   (Resume i32/T (list/T ResumeHandler)) (ResumeThrow i32/T i32/T (list/T ResumeHandler))
   (ResumeThrowRef i32/T (list/T ResumeHandler)) (Switch i32/T i32/T)
   (RefNull HeapType) (RefIsNull) (RefFunc i32/T) (RefEq) (RefAsNonNull)
-  (RefTest RefType) (RefCast RefType)
+  (RefTest RefType) (RefCast RefType) (RefGetDesc i32/T)
   (StructNew i32/T) (StructNewDefault i32/T) (StructGet i32/T i32/T)
   (StructGetS i32/T i32/T) (StructGetU i32/T i32/T) (StructSet i32/T i32/T)
   (ArrayNew i32/T) (ArrayNewDefault i32/T) (ArrayNewFixed i32/T i32/T)
@@ -1282,6 +1282,7 @@
         (13 (variant _ Ok (pair/make (variant Instruction ArrayGetU ty) next)))
         (14 (variant _ Ok (pair/make (variant Instruction ArraySet ty) next)))
         (16 (variant _ Ok (pair/make (variant Instruction ArrayFill ty) next)))
+        (34 (variant _ Ok (pair/make (variant Instruction RefGetDesc ty) next)))
         (_
           (let/* [
             (second (try/result (instruction-index bytes next end)))
@@ -1718,7 +1719,7 @@
         (212 (read-instructions bytes next end frames (list/prepend (variant Instruction RefAsNonNull) acc)))
         (251 (let sub (try/result (read-u32 bytes next end) :map-error instruction-read-error)
           (match (get sub value)
-            ((:range 0 19)
+            ((:or (:range 0 19) 34)
               (let [op after] (try/result (aggregate-instruction bytes (get sub end) end (get sub value)))
                 (read-instructions bytes after end frames (list/prepend op acc))))
             ((:range 20 23)
@@ -2624,30 +2625,43 @@
           ((Vector) (variant _ Ok (variant _ Vector))))
         (local-group-type ctx rest (- offset (get group count)) index)))))
 
-(fn/private scan-branches [(ops (list/T Instruction)) (pending (list/T (list/T Instruction))) (info BodyInfo)] unit/T
+(fn/private scan-branches [(ops (list/T Instruction)) (pending (list/T (list/T Instruction)))
+  (ctx Reconstructor) (position i32/T)] (result/T unit/T ExpressionError)
   (match ops
-    ((Empty) (match pending ((Empty) ()) ((Link next rest) (scan-branches next rest info))))
-    ((Link op rest) (match op
-      ((:or (DataDrop i) (MemoryInit i _) (ArrayNewData _ i) (ArrayInitData _ i))
-        (do (match (get info data-index)
-          ((Some prior) :when (i32/less-unsigned i prior) ())
-          (_ (set info data-index (variant option/T Some i))))
-          (scan-branches rest pending info)))
-      ((:or (Resume _ (Link _ _)) (ResumeThrow _ _ (Link _ _)) (ResumeThrowRef _ (Link _ _))
-        (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending info)))
-      ((:or (LocalSet i) (LocalTee i))
-        (do (set/insert (get info assigned) i)
-          ; A nested write can outlive its lexical binding.
-          ; Top-level writes alone can share immutable values with every child frame.
-          (match pending ((Empty) ()) (_ (do (set/insert (get info nested-writes) i) ())))
-          (scan-branches rest pending info)))
-      ((TryTable _ clauses body) (do (match clauses ((Empty) ()) (_ (set info present true)))
-        (scan-branches body (list/prepend rest pending) info)))
-      ((:or (Block _ body) (Loop _ _ body)) (scan-branches body (list/prepend rest pending) info))
-      ((If _ _ yes no) (scan-branches yes (match no
-        ((None) (list/prepend rest pending))
-        ((Some arm) (list/prepend arm (list/prepend rest pending)))) info))
-      (_ (scan-branches rest pending info))))))
+    ((Empty) (match pending ((Empty) (variant _ Ok ())) ((Link next rest) (scan-branches next rest ctx position))))
+    ((Link op rest)
+      (let/* [
+        (info (get ctx branches))
+        (next (+ position 1))]
+        (match op
+          ; A dead suffix can still reference a nonexistent record or a record with no descriptor.
+          ((RefGetDesc i)
+            (let/* [
+              (fail (variant ExpressionError UnsupportedAggregate position "ref.get_desc"))
+              (types (try/result (recovery-types ctx fail)))]
+              (match (array/maybe-get (get types types) i)
+                ((Some {descriptor (Some _)}) (scan-branches rest pending ctx next))
+                (_ (raise fail)))))
+          ((:or (DataDrop i) (MemoryInit i _) (ArrayNewData _ i) (ArrayInitData _ i))
+            (do (match (get info data-index)
+              ((Some prior) :when (i32/less-unsigned i prior) ())
+              (_ (set info data-index (variant option/T Some i))))
+              (scan-branches rest pending ctx next)))
+          ((:or (Resume _ (Link _ _)) (ResumeThrow _ _ (Link _ _)) (ResumeThrowRef _ (Link _ _))
+            (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending ctx next)))
+          ((:or (LocalSet i) (LocalTee i))
+            (do (set/insert (get info assigned) i)
+              ; A nested write can outlive its lexical binding.
+              ; Top-level writes alone can share immutable values with every child frame.
+              (match pending ((Empty) ()) (_ (do (set/insert (get info nested-writes) i) ())))
+              (scan-branches rest pending ctx next)))
+          ((TryTable _ clauses body) (do (match clauses ((Empty) ()) (_ (set info present true)))
+            (scan-branches body (list/prepend rest pending) ctx next)))
+          ((:or (Block _ body) (Loop _ _ body)) (scan-branches body (list/prepend rest pending) ctx next))
+          ((If _ _ yes no) (scan-branches yes (match no
+            ((None) (list/prepend rest pending))
+            ((Some arm) (list/prepend arm (list/prepend rest pending)))) ctx next))
+          (_ (scan-branches rest pending ctx next)))))))
 
 (fn/private needs-bindings [(ops (list/T Instruction))] bool/T
   (match ops
@@ -2656,7 +2670,7 @@
     ((:or (Link (AnyConvertExtern) _) (Link (ExternConvertAny) _)
       ; A non-null reference can have a trapping producer even when the test folds to zero.
       (Link (RefIsNull) _)
-      (Link (ArrayLen) _) (Link (RefCast _) _) (Link (RefI31) _) (Link (I31GetS) _) (Link (I31GetU) _) (Link (I64Add128 _) _) (Link (I64Sub128 _) _) (Link (I64MulWideS _) _) (Link (I64MulWideU _) _)
+      (Link (ArrayLen) _) (Link (RefCast _) _) (Link (RefGetDesc _) _) (Link (RefI31) _) (Link (I31GetS) _) (Link (I31GetU) _) (Link (I64Add128 _) _) (Link (I64Sub128 _) _) (Link (I64MulWideS _) _) (Link (I64MulWideU _) _)
       (Link (ArrayNewData _ _) _) (Link (ArrayInitData _ _) _) (Link (ArrayNewElem _ _) _) (Link (ArrayInitElem _ _) _)
       (Link (ArrayNew _) _) (Link (ArrayNewDefault _) _) (Link (ArrayNewFixed _ _) _)
       (Link (ArrayGet _) _) (Link (ArrayGetS _) _) (Link (ArrayGetU _) _) (Link (ArraySet _) _) (Link (ArrayFill _) _) (Link (ArrayCopy _ _) _)
@@ -2959,7 +2973,7 @@
 ; Members of a recursion group share visibility, ordering and eligibility for structural casts.
 (struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup)) (mut callback (option/T CallSignature))
   (mut castable bool/T) (mut structural bool/T)])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (descriptor (option/T text/T)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (descriptor (option/T i32/T)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -3616,7 +3630,6 @@
         ((Gc (:as {heap (:or (TypeIndex child) (Exact child))} ref) _) :when (! (in-group group child))
           (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0))))
         (_ false)))))
-    (descriptor (option/map (get ty descriptor) (lambda [i] (source-aggregate bindings i))))
     ; A structural descriptor group still lacks the package identity of direct host slots.
     (abi-stable (and is-array (! declared)
       (match (parameter-type params 0)
@@ -3628,7 +3641,7 @@
               (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable)))
           (_ true)))
         (_ (stable-slot bindings (parameter-type params 0))))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent descriptor storage shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent (get ty descriptor) storage shape abi-stable visibility slots writable widths))))
 
 ; A group inherits identity requirements from all siblings and their earlier parents.
 ; Inline callbacks and siblings currently being checked have no separate cached requirements.
@@ -3751,7 +3764,7 @@
                 ((Some base) (text/append out (text/format " :wasm/parent " (get base label))))
                 (_ ()))
               (match (get layout descriptor)
-                ((Some name) (text/append out (text/format " :wasm/descriptor " name)))
+                ((Some i) (text/append out (text/format " :wasm/descriptor " (source-aggregate bindings i))))
                 (_ ()))
               (if (get (get layout visibility) structural) (text/append out " :wasm/structural") ())
               (text/append out ")\n")
@@ -3889,6 +3902,28 @@
     (variant _ Ok (if nullable
       (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") record)
       record))))
+
+; Reading an exact child at a parent type only promises the parent's ordinary descriptor.
+; Bottom null fits the exact input slot and the instruction still traps when its result is discarded.
+(fn/private descriptor-read [(ctx Reconstructor) (index i32/T) (operand Expression) (position i32/T)]
+  (result/T Expression ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedAggregate position "ref.get_desc"))
+    (_ (if (get ctx constant) (raise fail) ()))
+    (record (try/result (aggregate-layout ctx index false fail)))
+    (target (try/result (result/of-option (get record descriptor) fail)))
+    (info (try/result (aggregate-layout ctx target false fail)))
+    (ref (match operand
+      ((Reference (Null heap)) (new RefType true heap))
+      ((Reference (Dynamic ty _)) ty)
+      (_ (raise (variant _ UnsupportedOperandType position)))))
+    (exact (try/result (gc-slot-fits ctx (get ref heap) (variant HeapType Exact (get record index)) position)))
+    (input (aggregate-slot record (get ref nullable)))
+    (output (aggregate-slot info false))
+    (value (try/result (slot-operand ctx (if exact (try/result (exact-slot input fail)) input) operand position)))
+    (op (variant Operator Numeric (text/format "(ref/descriptor " (get record label) " ")))
+    (read (capture ctx position (variant Expression Unary op value)))]
+    (variant _ Ok (slot-value (if exact (try/result (exact-slot output fail)) output) read))))
 
 (fn/private record-defaults [(layout ParameterLayout) (count i32/T) (args (list/T Expression)) (position i32/T)]
   (result/T (list/T Expression) ExpressionError)
@@ -7619,6 +7654,12 @@
                 (reconstruct rest ctx (+ position 1) (list/prepend word remaining))))
             ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
         ((RefNull heap) (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Reference (variant ReferenceValue Null heap)) stack)))
+        ((RefGetDesc index)
+          (match stack
+            ((Empty) (variant _ Err (variant _ MissingOperand position)))
+            ((Link operand remaining)
+              (let value (try/result (descriptor-read ctx index operand position))
+                (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))))
         ((:or (RefTest target) (RefCast target))
           (match stack
             ((Link (Reference (Null heap)) remaining)
@@ -8538,7 +8579,7 @@
     (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
       result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
       (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
-    (source (do (scan-branches ops ((list/empty (list/T Instruction))) branches)
+    (source (do (try/result (scan-branches ops ((list/empty (list/T Instruction))) ctx 0))
       (bind-default-locals ctx cells)
       (match (get branches data-index)
         ((Some i) :when (match bindings ((None) true) ((Some b) (! (i32/less-unsigned i (get b data-count)))))

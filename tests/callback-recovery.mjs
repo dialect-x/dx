@@ -352,14 +352,37 @@ function checkDescriptorInheritance(compile, assemble, recover, recoverAll) {
     const original = assemble(`(module ${types}
       (func (export "read") (param (ref $row)) (result i32) local.get 0 struct.get $row 0)
       (func (export "child") (param (ref $child)) (result i64) local.get 0 struct.get $child 1)
-      (func (export "exact") (param anyref) (result i32) local.get 0 ref.test (ref (exact $row))))`)
+      (func (export "exact") (param anyref) (result i32) local.get 0 ref.test (ref (exact $row)))
+      (func (export "metadata") (param (ref null $row)) (result (ref $meta)) local.get 0 ref.get_desc $row)
+      (func (export "widen") (param (ref (exact $child))) (result (ref $meta)) local.get 0 ref.get_desc $row)
+      (func (export "detail") (param (ref (exact $child))) (result (ref (exact $detail)))
+        local.get 0 ref.get_desc $child)
+      (func (export "tag") (param (ref null $row)) (result i32) local.get 0 ref.get_desc $row struct.get $meta 0)
+      (func (export "discard") (param (ref null $row)) (result i32) local.get 0 ref.get_desc $row drop i32.const 1)
+      (func (export "is-null") (param (ref null $row)) (result i32) local.get 0 ref.get_desc $row ref.is_null)
+      (func (export "null") (result (ref (exact $meta))) ref.null none ref.get_desc $row))`)
     const source = recoverAll(original)
+    assert.equal(source.match(/\(ref\/descriptor /g).length, 7)
     assert.match(source, /:wasm\/open :wasm\/descriptor /)
     assert.match(source, /:wasm\/parent \S+ :wasm\/descriptor /)
     const rebuilt = compile(source)
     modules.push([provider, original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'child'))])
   }
   for (const input of modules.flat()) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const body of [
+    '(result (ref (exact $meta))) ref.null $row ref.get_desc $row',
+    '(result (ref (exact $meta))) ref.null (exact $child) ref.get_desc $row',
+    '(result (ref $detail)) ref.null (exact $child) ref.get_desc $row',
+    'ref.null any ref.get_desc $row drop',
+    'ref.null none ref.get_desc $meta drop',
+    'ref.null none ref.get_desc 99 drop',
+    'unreachable ref.get_desc $meta drop',
+    'block unreachable ref.get_desc 99 drop end',
+    'ref.get_desc $row drop'
+  ]) {
+    const bad = assemble(`(module (rec ${root} ${meta} ${child} ${detail}) (func (export "bad") ${body}))`)
+    assert.equal(recover(bad, 'bad'), body.startsWith('ref.get_desc') ? 'missing operand' : 'invalid', body)
+  }
   const alias = `(rec ${root} ${meta})`.replaceAll('$row', '$other').replaceAll('$meta', '$peer')
   // Check both sides of every edge even when selection would omit all records.
   for (const types of [
@@ -738,6 +761,17 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
         assert.equal(api.read(sub), 42)
         assert.equal(api.exact(root()), 1)
         assert.equal(api.exact(sub), 0)
+        assert.equal(api.tag(root()), 4)
+        assert.equal(api.tag(sub), 23)
+        assert.equal(api.metadata(sub), api.detail(sub))
+        assert.equal(api.widen(sub), api.detail(sub))
+        assert.equal(api.discard(sub), 1)
+        assert.equal(api['is-null'](sub), 0)
+        assert.throws(() => api.metadata(null), WebAssembly.RuntimeError)
+        assert.throws(() => api.discard(null), WebAssembly.RuntimeError)
+        assert.throws(() => api['is-null'](null), WebAssembly.RuntimeError)
+        assert.throws(() => api.detail(root()), TypeError)
+        assert.throws(api.null, WebAssembly.RuntimeError)
       }
     }
     const [consumer, unlinked, metadata, ...records] = descriptors
