@@ -804,7 +804,7 @@
       (result/is-ok (pipeline/verify again))
       (! (complete again))
       (equal/same (pipeline/calls again true) (pipeline/calls fresh true))
-      (equal/same (build/prepared (with fresh {positions (get again positions) emission (get again emission)}) true)
+      (equal/same (build/prepared (with fresh {positions (get again positions) snapshot (get again snapshot)}) true)
         (build/prepared fresh true))
       (! (complete again))
       (equal/same (build/prepared again true) (build/prepared fresh true))

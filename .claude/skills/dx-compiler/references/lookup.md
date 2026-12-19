@@ -45,6 +45,8 @@ Clearing `_build` keeps the seed intact.
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 After a successful inspection the internal `build` and `module` requests can reuse functions for the identical prepared graph and symbol index.
+When copying a `pipeline/Prepared` value, retain validation and selector data only for the same graph and symbol index.
+Use `./dx test --filter "prepared " compiler/pipeline.test.dx` to check each identity separately and confirm that a display path override preserves the answers.
 A planned edit without a recording or usable prior build can offer the independent baseline to the ordinary checker before verification.
 Test a position query on the original program followed by a direct build of the edited command and plain module without a check in between.
 Include an export that the initial position query did not validate.

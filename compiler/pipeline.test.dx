@@ -1208,6 +1208,68 @@
       (match (pipeline/bindings prepared) ((Err message) (ref/same message first)) (_ false))
       (match (pipeline/check prepared) ((Err message) (ref/same message first)) (_ false)))))
 
+(test "prepared checks reject stale validation and recordings after a graph replacement"
+  (let/* [
+    (valid (editor "(fn f [] i32/T 1)"))
+    (invalid (editor "(fn f [] i32/T missing)"))
+    (copy (lambda [(prior pipeline/Prepared) (next pipeline/Prepared)]
+      (with prior {graph (get next graph) index (get next index)})))
+    (unseen (editor "(fn f [] i32/T 1)"))
+    (queried (editor "(fn f [] i32/T 1)"))
+    (_ (pipeline/query queried 1 5 true))
+    (good (pipeline/verify valid))
+    (bad (pipeline/verify invalid))
+    (rejects (lambda [(prepared pipeline/Prepared)]
+      (match (pipeline/verify prepared)
+        ((Err issue) (match bad ((Err expected) (text/= issue expected)) (_ false)))
+        (_ false))))]
+    (and
+      (result/is-ok good)
+      (rejects (copy valid invalid))
+      (rejects (copy queried invalid))
+      (rejects (copy unseen invalid))
+      (rejects (with (editor "(fn f [] i32/T missing)") {positions (get valid positions)}))
+      (result/is-ok (pipeline/verify (copy invalid valid)))
+      (result/is-ok (pipeline/verify valid))
+      (rejects invalid))))
+
+(test "prepared selectors ignore stale spans after a graph replacement"
+  (let/* [
+    (first (editor "(fn f [] i32/T 1)"))
+    (next (editor "; 🙂\r\n(fn longer [] bool/T true)"))
+    (inspect (lambda [(prepared pipeline/Prepared) (name text/T)]
+      (pipeline/selector-details prepared (text/format "(atom " name ")"))))
+    (original (inspect first "f"))
+    (shown (with first {locate (lambda [path] (text/format "workspace/" path))}))
+    (replaced (with first {graph (get next graph) index (get next index)}))]
+    (and
+      (result/is-ok original)
+      (match (inspect shown "f")
+        ((Ok answer) (text/contains answer "workspace/sample.dx:1:5"))
+        (_ false))
+      (equal/same (inspect replaced "longer") (inspect next "longer"))
+      (equal/same (inspect replaced "f") (inspect next "f"))
+      (equal/same original (inspect first "f")))))
+
+(test "prepared results require the same graph and symbol index independently"
+  (let/* [
+    (first (editor "(fn f [] i32/T 1)"))
+    (graph (get first graph))
+    (index (get first index))
+    (copy (lambda [(input source/Program) (symbols symbol/T)]
+      (with first {graph input index symbols positions (variant _ Some (position/cache input symbols))})))
+    (checked (lambda [(input pipeline/Prepared)] (match (pipeline/check input)
+      ((Ok items) items)
+      (_ (trap)))))
+    (prior (checked first))
+    (other-index (checked (copy graph (symbol/for-pass index))))
+    (other-graph (checked (copy (with graph {document (get graph document)}) index)))]
+    (and
+      (ref/same prior (checked (with first {locate (lambda [path] (text/format "workspace/" path))})))
+      (! (ref/same prior other-index))
+      (! (ref/same prior other-graph))
+      (ref/same prior (checked first)))))
+
 (test "a position pass satisfies a later check only after export validation"
   (let prepared (editor "(fn f [] i32/T 42) (export \"copy\" f)")
     (and

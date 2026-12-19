@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Tie editor validation and cached selector positions to the source graph and symbol index that produced them.
-Exercise a replaced entry alongside edits that change only the displayed path.
+Extend the [source laws](verify/README.md#option-laws) to option and result conversions and the result success predicate.
+Check the two input cases independently and reject type-correct mutations.
 
 ## Bootstrap details
+
+The [compiler pipeline](compiler/pipeline.dx) shares validation and selector spans only for the graph and symbol index that produced them.
+The [pipeline tests](compiler/pipeline.test.dx) replace each input separately and preserve the checked bodies across display path overrides.
 
 The [optional callback generator](verify/option-callback.dx) compares 480 programs with optional, defaulted or nullable arguments.
 Its [tests](verify/option-callback.test.dx) check reversed argument labels, inferred rows and the first denied import.
@@ -2684,6 +2687,8 @@ Send `bindings`, `calls` or `calls --bindings` to retrieve the same S-expression
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
 Checks, queries and builds share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
 The prepared graph stores the result of whole-program validation, including a deterministic diagnostic if validation failed.
+Display path overrides can reuse validation and selector spans for the same graph and symbol index.
+Replacing either input requires a fresh check and source positions.
 Cursor queries can still resolve symbols independently.
 The session also checks whether a previously absent lockfile appeared.
 An edit or read failure invalidates the current replies.

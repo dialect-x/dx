@@ -728,7 +728,8 @@
     (tests (try/result (test-case/check input index)))]
     (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None)))))
 
-(fn/private current [(input source/Program) (index symbol/T) (state Cache)] bool/T
+; Tests whether a recording belongs to this exact graph and symbol index.
+(fn current [(input source/Program) (index symbol/T) (state Cache)] bool/T
   (and (ref/same input (get state input)) (ref/same index (get state index))))
 
 ; A failed proof leaves the caller's ordinary validation and diagnostic rules in force.
