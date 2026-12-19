@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse independently checked functions after editing a type alias.
-Recheck the changed file and all its importers, including users of generic aliases and callback permissions.
+Reduce elapsed time for the local compiler and launcher command checks.
+Isolate mutable fixtures, preserve the first diagnostic and wait for every worker to exit before cleanup.
 
 ## Bootstrap details
+
+The [revision planner](compiler/revision.dx) rechecks the affected import graph when a type alias changes.
+The [revision tests](compiler/revision.test.dx) change an alias in an import cycle, switch nominal types under a generic call and narrow a callback permission.
 
 The [effect checker](compiler/effect.dx) recognizes match guards forced by a later `false` in `and` or `true` in `or`.
 The [model](verify/pattern.dx) checks both inputs and the [command tests](tests/known-branch.mjs) verify traps and calls in the evaluated prefix.
@@ -195,7 +198,7 @@ All nine models without ordinary execution now generate programs and mutation wi
 The [specialization checker](compiler/instance.dx) can skip callers whose only generic references lead to standard helpers outside the checked graph.
 The [regressions](compiler/revision.test.dx) distinguish declarations at the same offset and check both partial and saturated masks.
 
-The [resident checker](compiler/revision.dx) can retain independent dependencies when free functions are added, removed or replaced.
+The [resident checker](compiler/revision.dx) can retain independent dependencies when free functions or type aliases are added, removed or replaced.
 The [program checker](compiler/program.dx) finds earlier bodies by namespace and confirms each declaration by identity.
 The [editor](compiler/pipeline.dx) checks all affected callers and can verify later body edits against the new headers.
 
@@ -1908,11 +1911,11 @@ When the plain source loader retains the entry document and every resolved unit,
 This avoids rechecking a program after an edit outside its import graph.
 After an undo, a reparsed file can also match the baseline by its path, exact text, namespaces and resolved imports.
 The editor keeps only the current independent baseline even when an older revision returns.
-Edits to free functions across several files can reuse checked functions outside the changed files and their reverse imports.
+Edits to free functions and type aliases across several files can reuse checked functions outside the changed files and their reverse imports.
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.
 The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
-A changed declaration count, a changed header or an edit to a function with an inferred result requires ordinary checking of the affected units.
+A changed declaration count, a changed header, a changed type alias or an edit to a function with an inferred result requires ordinary checking of the affected units.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
 After a successful recording the editor can retain one summary of changed headers, eligible declaration identities and entry specialization.
 This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.

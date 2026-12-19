@@ -88,6 +88,11 @@
 
 (struct/private Changes [(pairs (vector/T Edit)) (mut ordinary bool/T)])
 
+(fn/private type-alias [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "type/alias" "type/alias/private"))} _ _)) true)
+    (_ false)))
+
 ; Compare written forms because generated packers can refer to sites outside their own declarations.
 ; The reader retains imports and module directives while excluding comments and separators between forms.
 ; Namespace members have their own gaps and may contain eligible function bodies.
@@ -100,6 +105,8 @@
           ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) right))
             (same-forms left old right next changes))
           (_ false)))
+      (_ :when (and (type-alias a) (type-alias b))
+        (do (set changes ordinary true) true))
       (_ (let/* [
         (x (match (function-body a) ((Some body) body) (_ (return false))))
         (y (match (function-body b) ((Some body) body) (_ (return false))))]
@@ -113,9 +120,9 @@
             (set changes ordinary true))
           true))))))
 
-(fn/private without-functions [(forms (array/T reader/Form))] (array/T reader/Form)
+(fn/private fixed-forms [(forms (array/T reader/Form))] (array/T reader/Form)
   (array/filter forms (lambda [form]
-    (match (function-body form) ((None) true) (_ false)))))
+    (match (function-body form) ((None) (! (type-alias form))) (_ false)))))
 
 (fn/private same-forms [(left (array/T reader/Form)) (old text/T) (right (array/T reader/Form)) (next text/T)
   (changes Changes)] bool/T
@@ -124,8 +131,8 @@
       (same-form (array/get left i) old (array/get right i) next changes)))
     ; An insertion or removal still has to preserve every other declaration in order.
     (let/* [
-      (a (without-functions left))
-      (b (without-functions right))]
+      (a (fixed-forms left))
+      (b (fixed-forms right))]
       (do
         (set changes ordinary true)
         (and (= (array/length a) (array/length b)) (same-forms a old b next changes))))))
@@ -181,7 +188,7 @@
             (_ false))))))))
 
 ; Selects the previous units whose complete import closure remains unchanged.
-; Free functions can change, appear or disappear between unchanged declarations.
+; Free functions and type aliases can change, appear or disappear between unchanged declarations.
 ; A changed header or inferred result disables isolated checking for the entire revision.
 ; Returns no plan when global implementations can expose an affected namespace outside that closure.
 (fn plan [(before source/Program) (after source/Program)] (option/T Plan)

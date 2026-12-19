@@ -192,6 +192,68 @@
 (test "adding and removing free functions keeps independent bodies and moves definitions after errors"
   (and (shifted false false) (shifted false true) (shifted true false) (shifted true true)))
 
+(test "adding, replacing and removing type aliases rechecks a cycle and retains independent bodies"
+  (let/* [
+    (helper "(fn/private helper [] i32/T 1)")
+    (short (graph helper))
+    (plain (graph (text/format "(type/alias Number i32/T)\n" helper)))
+    (private (graph (text/format "(type/alias/private (Choice A) A)\n" helper)))
+    (ordinary (lambda [(before source/Program) (after source/Program)]
+      (match (revision/plan before after)
+        ((Some {edits (None)}) (rechecks-cycle before after))
+        (_ false))))]
+    (and
+      (ordinary short plain)
+      (ordinary plain private)
+      (ordinary private plain)
+      (ordinary private short))))
+
+(test "an imported alias edit rechecks nominal arguments through a generic function"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(state pipeline/History) (choice text/T) (space text/T)]
+      (let input (match (source/load "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok (text/format
+            "(import bridge :as b) (import left :as a) (import stable) "
+            "(fn run [] i32/T (b/read (stable/id (new a/Item 1))))")))
+          ("bridge.dx" (variant _ Ok (text/format "(import palette :as p) " space
+            "(fn read [(value p/Chosen)] i32/T (get value data))")))
+          ("palette.dx" (variant _ Ok (text/format
+            "(import left :as l) (import right :as r) (type/alias (Wrap A) A) (type/alias Chosen " choice ")")))
+          ((:or "left.dx" "right.dx") (variant _ Ok "(struct Item [(data i32/T)])"))
+          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+          (_ (variant _ Err path)))))
+        ((Ok graph) graph)
+        (_ (trap)))
+        (match (pipeline/prepare-edit state input "check" "") ((Ok ready) ready) (_ (trap))))))
+    (first (prepare history "l/Item" ""))
+    (initial (pipeline/check first))
+    (rejects (lambda [(choice text/T)]
+      (let/* [
+        (edited (prepare history choice ""))
+        (fresh (prepare (pipeline/history) choice ""))]
+        (and
+          (match (pipeline/verify edited)
+            ((Err issue) (match (pipeline/verify fresh) ((Err expected) (text/= issue expected)) (_ false)))
+            (_ false))
+          (equal/same (build/prepared edited true) (build/prepared fresh true))))))
+    (rejected (and (rejects "r/Item") (rejects "Chosen")))
+    (fixed (prepare history "(Wrap l/Item)" "; 😀\r\n"))
+    (control (prepare (pipeline/history) "(Wrap l/Item)" "; 😀\r\n"))
+    (report (lambda [(input pipeline/Prepared)] (pipeline/selector-details input "(atom b/read)")))]
+    (and
+      rejected
+      (result/is-ok initial)
+      (result/is-ok (report fixed))
+      (equal/same (report fixed) (report control))
+      (equal/same (build/prepared fixed true) (build/prepared control true))
+      (match initial
+        ((Ok before) (match (pipeline/check fixed)
+          ((Ok after) (ref/same (array/get before 2) (array/get after 2)))
+          (_ false)))
+        (_ false)))))
+
 (test "comments move a definition in a cycle while independent checks survive"
   (let/* [
     (history (pipeline/history))
@@ -443,6 +505,34 @@
     ((Some cache) (position/for-emission cache (get prepared graph) (get prepared index) :baseline true))
     (_ (trap))))
 
+(test "narrowing an alias permission rechecks a callback from a transitive import"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(state pipeline/History) (bound text/T) (target text/T)]
+      (callback-edit state (text/format
+        "(type/alias Action (-> i32/T" bound ")) "
+        "(fn/private use [(f Action)] i32/T (f)) "
+        "(fn run [] i32/T (use (p/select)))") target)))
+    (first (prepare history "" "read"))
+    (checked (pipeline/check first))
+    (next (prepare history " :effects []" "read"))
+    (fresh (prepare (pipeline/history) " :effects []" "read"))
+    (rejection (pipeline/verify next))
+    (fixed (prepare history " :effects []" "pure"))
+    (control (prepare (pipeline/history) " :effects []" "pure"))]
+    (and
+      (result/is-ok checked)
+      (match rejection
+        ((Err issue)
+          (and (text/contains issue "env.read")
+            (match (pipeline/verify fresh) ((Err expected) (text/= issue expected)) (_ false))))
+        (_ false))
+      (equal/same (build/prepared next true) (build/prepared fresh true))
+      (result/is-ok (pipeline/verify fixed))
+      (equal/same (pipeline/effects fixed "app" (array/literal _ "run"))
+        (pipeline/effects control "app" (array/literal _ "run")))
+      (equal/same (build/prepared fixed true) (build/prepared control true)))))
+
 (test "editor requests after a build share only independent functions across a failed edit"
   (let/* [
     (run (lambda [(plain bool/T)]
@@ -636,11 +726,11 @@
           (equal/same (get (saved first) isolated-edits) (variant (option/T bool/T) Some isolated))
           (equal/same (get (saved first) independent-entry)
             (if isolated (variant (option/T bool/T) Some local) (variant _ None)))))))
-    (plain "(type/alias Token i32/T) (fn/private id [(x i32/T)] i32/T x)")]
+    (plain "(struct Token [(value i32/T)]) (fn/private id [(x i32/T)] i32/T x)")]
     (and
       (run plain true true)
-      (run "(type/alias Token bool/T) (fn/private (id A) [(x A)] A x)" true false)
-      (run "(type/alias Token f32/T) (fn/private id [(x i32/T)] i32/T :effects [] x)" false false)
+      (run "(struct Token [(value bool/T)]) (fn/private (id A) [(x A)] A x)" true false)
+      (run "(struct Token [(value f32/T)]) (fn/private id [(x i32/T)] i32/T :effects [] x)" false false)
       (run plain true true))))
 
 (test "plain module builds recheck the whole import cycle after signature and inference edits"
@@ -782,7 +872,7 @@
     (history (pipeline/history))
     (run "(fn run [] i32/T (apply (p/select)))")
     (more (text/format "(fn extra [] i32/T 2) " run))
-    (replace (text/format "(type/alias New i32/T) " run))
+    (replace (text/format "(struct New [(value i32/T)]) " run))
     (first (callback-edit history run "pure"))
     (_ (pipeline/check first))
     (edited (callback-edit history more "pure"))
@@ -887,7 +977,7 @@
     (history (pipeline/history))
     (run "(fn run [] i32/T (apply (p/select)))")
     (more (text/format "(fn extra [] i32/T 2) " run))
-    (prior (callback-edit history (text/format "(type/alias New i32/T) " run) "pure"))
+    (prior (callback-edit history (text/format "(struct New [(value i32/T)]) " run) "pure"))
     (_ (pipeline/check prior))
     (built (build/prepared prior true))
     (first (callback-edit history run "pure"))
