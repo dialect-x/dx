@@ -455,6 +455,18 @@ ${many.join('\n')}`)
     }
     const serial = run(1, '--jobs', '1', 'batch')
     for (const file of batch) rmSync(cache(file), {force: true})
+    if (process.env.DX_COMPILER) {
+      // A replaced compiler can report its results but cannot publish under the selected digest.
+      const selection = {compiler: resolve(process.env.DX_COMPILER), digest: '0'.repeat(64)}
+      const files = batch.slice(0, 6)
+      const entries = files.map(file => ({file: join(cwd, file)}))
+      const results = []
+      for await (const {result} of compileTests(entries, true, 2, selection, () => true)) {
+        results.push(result.error ? 'error' : result.tests[0][0])
+      }
+      assert.deepEqual(results, ['case 0', 'error', 'case 2', 'case 3', 'case 4', 'case 5'])
+      for (const file of files) assert.equal(readArtifact(cache(file)), undefined)
+    }
     const parallel = run(1, '--jobs', '3', 'batch')
     assert.equal(parallel.stdout, serial.stdout)
     assert.equal(parallel.stderr, serial.stderr)

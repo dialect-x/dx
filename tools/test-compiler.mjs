@@ -52,7 +52,7 @@ function exportedTests(module) {
 }
 
 // Both queries supply the diagnostic coordinates and a half-open UTF-16 range for the expression.
-function standaloneSuite({compiler, digest}, {entry, list, path, layout, source, heap}, bytes) {
+function standaloneSuite(digest, {entry, list, path, layout, source, heap}, bytes, current) {
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
   const table = !list && WebAssembly.Module.customSections(module, 'dx.test-list')[0]
@@ -76,7 +76,7 @@ function standaloneSuite({compiler, digest}, {entry, list, path, layout, source,
     // A library needs an explicit record of both the manifest and the presence or absence of the lock.
     const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
     // Do not pair old source locations or a replacement compiler with this module.
-    if (complete && inputs[entry] === hash(source) && hash(readFileSync(compiler)) === digest) {
+    if (complete && inputs[entry] === hash(source) && current()) {
       publish(path, encodeArtifact({compiler: digest, heap, workspace, inputs, tests}, list ? Buffer.alloc(0) : bytes))
     }
   }
@@ -131,9 +131,12 @@ async function compileGroup(standalone, group) {
     for (const job of group) job.finish({error: error.message})
     return
   }
+  // The frames from one process share a compiler image and a synchronous publication step.
+  let verified
+  const current = () => verified ??= hash(readFileSync(standalone.compiler)) === standalone.digest
   for (const [i, job] of group.entries()) {
     const result = results[i]
-    try { job.finish(Buffer.isBuffer(result) ? standaloneSuite(standalone, job, result) : result) }
+    try { job.finish(Buffer.isBuffer(result) ? standaloneSuite(standalone.digest, job, result, current) : result) }
     catch (error) { job.finish({error: error.message}) }
   }
 }

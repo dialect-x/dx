@@ -32,6 +32,9 @@ Check the reciprocal links and module identity and reject ordinary construction 
 
 ## Bootstrap details
 
+The [test runner](tools/test-compiler.mjs) verifies the compiler once before caching the first eligible result from each completed worker process.
+Each result still checks its own source and workspace inputs.
+
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) preserves exact native callbacks in fields and array elements, including mixed recursion groups.
 The [recovery tests](tests/callback-recovery.mjs) exercise typed nulls and check callback identity across modules.
 
