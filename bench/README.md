@@ -453,12 +453,15 @@ The public `check --stdio` session normally starts with 64 MiB.
 The same memory and size thresholds raise the session heap to 256 MiB.
 Either the saved entry or the first request can meet the size threshold.
 This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
-When querying this checkout’s compiler, it starts with 256 MiB for ordinary compiler sources and 512 MiB for the compiler’s test suites and bootstrap entries.
+When querying this checkout’s compiler, it starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.
 Evaluation sessions, build sessions, test listings and documentation examples start with 32 MiB.
 Ordinary executable test suites also start with 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
-Compiling or listing this checkout’s compiler test suites uses 512 MiB.
-Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` also use 512 MiB.
-With at least 1 GiB of available memory, other one-shot checks and inspection queries in the same compiler directory use 512 MiB.
+The bootstrap heap starts at 512 MiB.
+On Linux it starts at 1.5 GiB when at least 32 GiB is available and every visible cgroup allows unlimited memory.
+Any visible `memory.high` or `memory.max` limit or an unreadable controller keeps the smaller setting.
+Compiling or listing this checkout’s compiler suites uses the bootstrap heap, capped at 512 MiB when the runner has less than 1 GiB per requested worker.
+Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` share the bootstrap heap.
+With at least 1 GiB available, other one-shot checks and inspection queries in the same compiler directory can share it too.
 This includes source overlays and stdin with an explicit `--workspace compiler`.
 Wasmtime caches each initial heap size separately, so a subsequent compiler test can reuse the code compiled for the inspection.
 These settings apply to the compiler process and leave the application's runtime configuration unchanged.

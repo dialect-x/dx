@@ -232,10 +232,14 @@ A [Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-w
 The reader compares references by group position and nullability and charges nested callback shapes against the signature limit.
 The [callback tests](tests/callback-recovery.mjs) link independently compiled providers and consumers and reject groups that refer to a different sibling with the same layout.
 
+The [bootstrap heap](tools/standalone.mjs) increases on large Linux hosts for compiler builds, compiler tests and inspections of compiler sources.
+The [launcher tests](tests/local-compiler.mjs) exercise the memory threshold, parent limits and limits at the cgroup mount root.
+Ordinary projects keep the same settings.
+
 ## Next small milestone
 
-Reduce the time to rebuild the compiler and run its edited test suites on large Linux hosts.
-Check memory limits and parallel builds and keep smaller heaps for ordinary projects and constrained environments.
+Reduce the time to check a loose file after editing it or one of its imports.
+Keep the cache tied to the exact compiler and source contents and compare diagnostics with a fresh check.
 
 ## Bootstrap details
 
@@ -307,8 +311,9 @@ The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-sh
 The [standalone helper](tools/standalone.mjs) uses 256 MiB for one-shot project checks, inspections and builds when the entry spans at least 32 KiB and the host reports at least 1 GiB available.
 A resident checker can also meet the size threshold with its first request.
 Ordinary executable suites fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
-Resident checks of this checkout’s compiler sources use 256 MiB, with 512 MiB for its test suites and bootstrap entries.
-Compiling the compiler itself and building its test suites also use 512 MiB.
+Resident checks of this checkout’s compiler sources use 256 MiB, with the bootstrap heap for compiler test suites and bootstrap entries.
+The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.
+Compiler test workers keep 512 MiB when the runner has less than 1 GiB per requested worker.
 See [compiler heap sizing](bench/README.md#compiler-heap-sizing) for the benchmark settings.
 
 The [command, module and test caches](tools/artifact.mjs) store raw Wasm after a JSON metadata line.
@@ -679,7 +684,7 @@ The [Wasm reader](std/wasm.dx) recovers `br_on_non_null` with external, GC, func
 A known null still requires every preceding branch operand to match the destination.
 The [execution checks](tests/cli-recovery.mjs) compare host object identity, reference widening and exception propagation.
 
-On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory share the 512 MiB initial WasmGC heap setting with compiler test workers.
+On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory can share the bootstrap heap with compiler test workers.
 This lets Wasmtime reuse compiled code across an edit, a check and a focused test.
 The [launcher tests](tests/local-compiler.mjs) check both sides of the file size threshold and the low-memory fallback.
 

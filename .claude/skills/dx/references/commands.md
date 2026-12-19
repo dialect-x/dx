@@ -1429,7 +1429,7 @@ Pass Markdown files explicitly to exercise their named tests.
 The test runner reports the operands of failed primitive numeric and text equalities and supports the `equal/same` diagnostics below.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
-The default uses up to eight available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
+The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
 Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
 The runner prepares at most 32 suites at a time.
 Up to four uncached loose files in one directory can share a compiler invocation.

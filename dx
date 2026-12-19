@@ -177,7 +177,7 @@ if [[ $mode == deps ]]; then
     --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
 fi
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
-# Match the standalone heap for large Linux inspections only when every visible group is unlimited.
+# Select the standalone heap for large Linux inspections only when every visible group is unlimited.
 # Keep the smaller heap if any of the memory limits are unknown.
 large_inspection() {
   local LC_ALL=C prefix group file limit name value unit
@@ -199,8 +199,12 @@ large_inspection() {
   done
   while read -r name value unit; do
     if [[ $name == MemAvailable: ]]; then
-      [[ $unit == kB && $value =~ ^[0-9]+$ && $value -ge 1048576 ]]
-      return
+      [[ $unit == kB && $value =~ ^[0-9]+$ && $value -ge 1048576 ]] || return 1
+      heap=268435456
+      if [[ ${1%/*} -ef $repo/compiler ]]; then
+        if (( value >= 33554432 )); then heap=1610612736; else heap=536870912; fi
+      fi
+      return 0
     fi
   done < "$proc/meminfo"
   return 1
@@ -271,8 +275,6 @@ inspect_source() {
       trap 'rm -rf -- "$work"' EXIT
     fi
     if large_inspection "$entry" 2>/dev/null; then
-      heap=268435456
-      if [[ $dir -ef $repo/compiler ]]; then heap=536870912; fi
       plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
     fi
     source=(--entry "${entry##*/}")

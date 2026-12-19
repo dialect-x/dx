@@ -4,7 +4,7 @@ import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readd
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {bootstrapHeap, compilerArgs} from '../tools/standalone.mjs'
+import {bootstrapHeap, compilerArgs, compilerHeap} from '../tools/standalone.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
 const [, , flag, seed] = process.argv
@@ -17,49 +17,51 @@ function checkHeap(dir, file, query, mib, options, names = []) {
   const args = compilerArgs(seed, {root: resolve(repo, dir), file, stdin: file === '<stdin>'}, query, names, options)
   assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')), ['gc-heap-initial-size=' + mib * 2 ** 20])
 }
-checkHeap('compiler', 'lookup.dx', 'build-inputs', 512)
-checkHeap('compiler', 'adapter.dx', 'module', 512)
+const bootstrapMiB = Number(bootstrapHeap.split('=')[1]) / 2 ** 20
+assert.ok(bootstrapMiB === 512 || bootstrapMiB === 1536)
+checkHeap('compiler', 'lookup.dx', 'build-inputs', bootstrapMiB)
+checkHeap('compiler', 'adapter.dx', 'module', bootstrapMiB)
 for (const query of ['check', 'check-inputs', 'mapped-build', 'session']) {
   const project = query === 'session' ? 32 : 128
   for (const entry of ['lookup.dx', 'adapter.dx']) {
-    checkHeap('compiler', entry, query, 512)
+    checkHeap('compiler', entry, query, bootstrapMiB)
     checkHeap('app', entry, query, project)
   }
   const inspection = query === 'check' || query === 'check-inputs'
-  checkHeap('compiler', 'symbol.dx', query, inspection ? 512 : project, {lowMemory: false})
+  checkHeap('compiler', 'symbol.dx', query, inspection ? bootstrapMiB : project, {lowMemory: false})
 }
 checkHeap('app', 'lookup.dx', 'build-inputs', 128)
-checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap})
+checkHeap('app', 'lookup.dx', 'session', bootstrapMiB, {heap: bootstrapHeap})
 checkHeap('app', 'lookup.dx', 'session', 64, {}, ['check'])
-checkHeap('compiler', 'lookup.dx', 'session', 512, {}, ['check'])
+checkHeap('compiler', 'lookup.dx', 'session', bootstrapMiB, {}, ['check'])
 checkHeap('compiler', 'body.dx', 'session', 256, {}, ['check'])
-checkHeap('compiler', 'program.test.dx', 'session', 512, {}, ['check'])
+checkHeap('compiler', 'program.test.dx', 'session', bootstrapMiB, {}, ['check'])
 checkHeap('compiler', 'program.test.dx', 'session', 32)
 checkHeap('app/compiler', 'body.dx', 'session', 64, {}, ['check'])
 checkHeap('app/compiler', 'program.test.dx', 'session', 64, {}, ['check'])
 checkHeap('compiler', 'body.dx', 'session', 32)
 for (const query of ['check', 'check-inputs', 'check-source', 'inspect', 'type-at', 'definition-at',
   'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects']) {
-  checkHeap('compiler', 'pipeline.dx', query, 512, {lowMemory: false})
+  checkHeap('compiler', 'pipeline.dx', query, bootstrapMiB, {lowMemory: false})
   checkHeap('compiler', 'pipeline.dx', query, 128, {lowMemory: true})
   checkHeap('app/compiler', 'pipeline.dx', query, 128, {lowMemory: false})
 }
-checkHeap('compiler', '<stdin>', 'check', 512, {lowMemory: false})
+checkHeap('compiler', '<stdin>', 'check', bootstrapMiB, {lowMemory: false})
 checkHeap('compiler', '<stdin>', 'type-at', 128, {lowMemory: true})
 checkHeap('compiler', 'pipeline.dx', 'module', 128, {lowMemory: false})
-checkHeap('compiler', 'pipeline.dx', 'check', 512, {heap: bootstrapHeap, lowMemory: true})
+checkHeap('compiler', 'pipeline.dx', 'check', bootstrapMiB, {heap: bootstrapHeap, lowMemory: true})
 checkHeap('compiler', 'lookup.dx', 'calls-with-bindings', 128, {lowMemory: true})
 checkHeap('compiler', 'lookup.dx', 'check-source', 512, {lowMemory: true})
-checkHeap('app', 'lookup.dx', 'session', 512, {heap: bootstrapHeap}, ['check'])
+checkHeap('app', 'lookup.dx', 'session', bootstrapMiB, {heap: bootstrapHeap}, ['check'])
 const large = {inputBytes: 32 * 1024, lowMemory: false}
 checkHeap('app', 'entry.dx', 'session', 64, {inputBytes: large.inputBytes - 1}, ['check'])
 checkHeap('app', 'entry.dx', 'session', 256, large, ['check'])
 checkHeap('app', 'entry.dx', 'session', 64, {...large, lowMemory: true}, ['check'])
-checkHeap('app', 'entry.dx', 'session', 512, {...large, heap: bootstrapHeap}, ['check'])
+checkHeap('app', 'entry.dx', 'session', bootstrapMiB, {...large, heap: bootstrapHeap}, ['check'])
 checkHeap('app', 'entry.dx', 'session', 32, large)
 checkHeap('compiler', 'body.dx', 'session', 256, large, ['check'])
 for (const query of ['tests', 'test-list']) {
-  checkHeap('compiler', 'rename.test.dx', query, 512)
+  checkHeap('compiler', 'rename.test.dx', query, bootstrapMiB)
   checkHeap('compiler', 'rename.test.dx', query, 32, {block: true})
   const regular = query === 'tests' ? 128 : 32
   checkHeap('app', 'rename.test.dx', query, regular)
@@ -129,7 +131,7 @@ try {
   checkHeap(work, 'project.dx', 'test-list', 32, {lowMemory: false})
   checkHeap(work, 'project.dx', '--help', 128, {lowMemory: false})
   assert.ok(compilerArgs(seed, null, 'inspect', ['effects', saved]).includes('gc-heap-initial-size=' + 128 * 2 ** 20))
-  checkHeap(work, 'project.dx', 'check', 512, {heap: bootstrapHeap})
+  checkHeap(work, 'project.dx', 'check', bootstrapMiB, {heap: bootstrapHeap})
   symlinkSync(saved, join(work, 'link.dx'))
   checkHeap(work, 'link.dx', 'inspect', 128, {lowMemory: false})
   renameSync(saved, join(work, '<stdin>'))
@@ -180,8 +182,13 @@ exec "$ENGINE" "$@"`)
       assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /i32\/T/)
     }
+    const available = 32 * 2 ** 30
+    function bootstrap(mib, bytes = available) {
+      assert.equal(compilerHeap(bytes, proc, groups), 'gc-heap-initial-size=' + mib * 2 ** 20)
+    }
     inspect(128)
     inspect(128, compilerFile)
+    bootstrap(512)
     mkdirSync(join(proc, 'self'), {recursive: true})
     mkdirSync(join(groups, 'parent', 'child'), {recursive: true})
     writeFileSync(join(proc, 'self/cgroup'), '0::/parent/child\n', {flag: 'wx'})
@@ -193,16 +200,25 @@ exec "$ENGINE" "$@"`)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 1048576 kB\n')
     inspect(256)
     inspect(512, compilerFile)
+    writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 33554431 kB\n')
+    inspect(512, compilerFile)
+    bootstrap(512, available - 1)
+    writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 33554432 kB\n')
+    inspect(1536, compilerFile)
+    inspect(256)
+    bootstrap(1536)
     writeFileSync(entry, full.slice(0, -1) + 'x')
     inspect(128)
     writeFileSync(entry, full)
     writeFileSync(join(groups, 'parent/memory.high'), '536870912\n')
     inspect(128)
     inspect(128, compilerFile)
+    bootstrap(512)
     writeFileSync(join(groups, 'parent/memory.high'), 'max\n')
     writeFileSync(join(groups, 'memory.high'), 'max\n', {flag: 'wx'})
     writeFileSync(join(groups, 'memory.max'), '536870912\n', {flag: 'wx'})
     inspect(128)
+    bootstrap(512)
   }
   check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
   check(0, /^$/, {DX_COMPILER: resolve(seed)})

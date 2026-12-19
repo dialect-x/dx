@@ -89,8 +89,32 @@ export const workerHeap = heapSize(32)
 const checkerHeap = heapSize(64)
 const projectHeap = heapSize(128)
 const largeCheckerHeap = heapSize(256)
-/** Reserves room for the full compiler graph during bootstrap and compiler suite compilation. */
-export const bootstrapHeap = heapSize(512)
+const baseBootstrapHeap = heapSize(512)
+
+/** Selects extra compiler space only on a Linux host with sufficient memory and no visible cgroup limit. */
+export function compilerHeap(available, proc = '/proc', groups = '/sys/fs/cgroup') {
+  if (process.platform !== 'linux' || available < 32 * 2 ** 30) return baseBootstrapHeap
+  try {
+    // Match the direct inspection launcher, including ancestors and a possible limit at the mount root.
+    const [line] = readFileSync(join(proc, 'self/cgroup'), 'utf8').split('\n')
+    if (!line.startsWith('0::/') || line.includes('..')) return baseBootstrapHeap
+    const limits = ['memory.high', 'memory.max']
+    let group = line.slice(3)
+    while (group || limits.some(name => lstatSync(join(groups, name), {throwIfNoEntry: false}))) {
+      for (const name of limits) {
+        if (readFileSync(join(groups, group, name), 'utf8') !== 'max\n') return baseBootstrapHeap
+      }
+      if (!group) break
+      group = group.slice(0, group.lastIndexOf('/'))
+    }
+    return heapSize(1536)
+  } catch {
+    return baseBootstrapHeap
+  }
+}
+
+/** Shares one engine configuration across compiler builds, checks and suites. */
+export const bootstrapHeap = compilerHeap(process.availableMemory())
 const compilerDir = fileURLToPath(new URL('../compiler', import.meta.url))
 const bootstrapEntries = new Set(['lookup.dx', 'adapter.dx'].map(name => join(compilerDir, name)))
 
@@ -101,7 +125,7 @@ export function compilerSuite(entry) {
 
 /** Selects the engine configuration shared by a group of test workers. */
 export function testHeap(entry, list, block, lowMemory) {
-  if (!block && compilerSuite(entry)) return bootstrapHeap
+  if (!block && compilerSuite(entry)) return lowMemory ? baseBootstrapHeap : bootstrapHeap
   return block || list || lowMemory ? workerHeap : projectHeap
 }
 
@@ -156,7 +180,8 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
     (query === 'check-source' || query === 'session' || query === 'mapped-build' ||
       /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
-  const initial = heap ?? (bootstrap ? bootstrapHeap : tests ? testHeap(entry, query === 'test-list', block, lowMemory)
+  const bootstrapSize = lowMemory ? baseBootstrapHeap : bootstrapHeap
+  const initial = heap ?? (bootstrap ? bootstrapSize : tests ? testHeap(entry, query === 'test-list', block, lowMemory)
     : queryHeap(entry, query, names, options, layout.stdin))
   return ['run', '-W', compilerFeatures, '-O', initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
