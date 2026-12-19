@@ -100,5 +100,27 @@
   (+ (use-step n (lambda [x] (trace (+ x 1)))) (by-reference n)))
 (export "alias" alias) ; Exercises a late alias.
 
+(fn/private walk [(count i32/T) (step (-> i32/T i32/T))] i32/T
+  (if (= count 0) (step count)
+    (+ (step count) (walk (- count 1) step))))
+
+; Re-enters the same lambda with a fresh capture before the outer invocation resumes.
+(fn nested-steps [(n i32/T)] i32/T
+  (if (= n 0) 0
+    (walk 2 (lambda [i] (if (= i 1) (+ n (nested-steps (- n 1))) n)))))
+(export "nested-steps" nested-steps) ; Exercises recursive callback environments.
+
+(fn/private left [(first (-> i32/T)) (second (-> i32/T))] i32/T
+  (first))
+
+(fn/private alternate [(step (-> i32/T))] i32/T
+  (+ (left :second (lambda [] 10) :first step)
+    (left (lambda [] 2) step)))
+
+; Forwards one closure to different formal positions on the two calls.
+(fn swapped [(n i32/T)] i32/T
+  (alternate (lambda [] n)))
+(export "swapped" swapped) ; Exercises a conflicting callback slot.
+
 ; Provides a command entry point for the host checks.
 (fn main [] unit/T ())

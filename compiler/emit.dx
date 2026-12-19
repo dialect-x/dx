@@ -206,8 +206,15 @@
       (match (vector/maybe-get queue i)
         ((Some entry) :when (can-reuse item entry)
           (do
-            ; Even a late reference can invalidate an earlier single-caller assumption.
-            (match entry ((User _ (Some known)) (set (get known code) index -1)) (_ ()))
+            ; Multiple forwarding paths can share the same code proof in the same parameter.
+            ; A late conflict still invalidates every pending call along the chain.
+            (match entry
+              ((User _ (Some known))
+                (match item
+                  ((User _ (Some next)) :when (and (= (get known slot) (get next slot))
+                    (ref/same (get known code) (get next code))) ())
+                  (_ (set (get known code) index -1))))
+              (_ ()))
             true))
         ((Some _) false)
         (_ (trap))))))]

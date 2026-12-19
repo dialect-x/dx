@@ -70,6 +70,7 @@ Check the function marker, branch marker and annotated calls in [pipeline tests]
 A direct call through a closure parameter still needs the environment from that invocation.
 Exercise two different captures of the same literal in [the closure fixture](../../../../tests/fixtures/closure-capture.dx).
 When forwarding a known code address, delay the final choice until all reachable bodies have been lowered.
+Use named arguments to forward one closure to different destination slots and check that the call still reads the correct parameter.
 Check both a late reference to an earlier forwarder and a self-tail call replacing the parameter, since the loop branch bypasses `enqueue`.
 
 When changing lambda lowering, exercise a return in an argument and a return in the body separately.

@@ -32,6 +32,9 @@ Check typed nulls, calls and import identity across rebuilt modules.
 
 ## Bootstrap details
 
+The [emitter](compiler/emit.dx) keeps direct calls when several paths forward the same closure code to the same parameter.
+The [closure tests](tests/closure.mjs) exercise different destination slots and recursive calls with live captures.
+
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) recovers cycles between records, arrays and native callbacks.
 The [linking tests](tests/callback-recovery.mjs) check calls across modules and reject a different sibling order or nullability.
 
@@ -1105,7 +1108,7 @@ The [dX search scanner](tools/search.dx) skips 16 bytes at a time with standard 
 A candidate byte, line ending or non-ASCII folded input returns control to the scalar matcher.
 The [search tests](tests/search.mjs) cross every vector lane and stop at the last byte of a memory page.
 
-The [emitter](compiler/emit.dx) can use a direct call through an internal parameter supplied by a single closure literal.
+The [emitter](compiler/emit.dx) can use a direct call through an internal parameter when every reachable caller supplies the same closure code.
 It still evaluates the closure and passes that invocation’s environment.
 An immutable alias may forward the same code address.
 The [closure tests](tests/closure.mjs) cover fresh captures, a later reference to the callee and a loop that replaces the callback.
@@ -1846,7 +1849,8 @@ Calls through a local closure or native callback use that slot directly.
 An internal call can carry the code address of a trailing closure literal through forwarding functions.
 Once all reachable callers are known, the compiler can replace `call_ref` and `return_call_ref` with direct calls.
 It keeps indirect calls for annotated sites, source maps and test suites with deferred text loads.
-Another caller or a self-tail call that changes the parameter invalidates the code address along the forwarding chain.
+Several paths can forward the same closure code to the same parameter without duplicating the callee.
+A different code source, a different destination parameter or a self-tail call that changes the parameter invalidates the code address along the forwarding chain.
 Nested closures store one capture per outer slot and Wasm representation.
 A computed callee still runs once before its arguments.
 
