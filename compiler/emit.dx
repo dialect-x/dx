@@ -2056,13 +2056,13 @@
   (let slots (get (get state plan) elements)
     (match (vector/maybe-get slots i)
       ((Some known)
-        (if (ref/same (get known token) (get target token)) (variant _ Ok i)
+        (if (ref/same (get known token) (get (get target item) token)) (variant _ Ok i)
           (element-slot state target (+ i 1))))
       ((None)
         (let/* [
           (type (try/result (layout state (get target type))))
           (entries (try/result (array/try-map (get target entries) (lambda [entry] (constant-code state entry)))))]
-          (do (vector/push slots (new ElementSlot (get target token) (new binary/Passive type entries)))
+          (do (vector/push slots (new ElementSlot (get (get target item) token) (new binary/Passive type entries)))
             (variant _ Ok i)))))))
 
 (fn/private table-slot [(state State) (target body/Table) (i i32/T)] (result/T i32/T signature/Error)
@@ -2908,7 +2908,8 @@
 
 (enum/private ConstructorStep
   (Payload i32/T (array/T body/Expr) i32/T)
-  (Field storage/Record (array/T body/Initializer) (array/T i32/T) i32/T)
+  (Field storage/Record (array/T body/Initializer) (array/T i32/T) i32/T (option/T body/Expr))
+  (Attach i32/T reader/Form)
   (Wrap signature/Type))
 
 ; Keep one stack across records, cases and the implicit option around a named optional field.
@@ -2919,16 +2920,19 @@
       (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
         (do (constant (get state out) (get item index))
           (case-args state target args 0 stack))))
-    ((New inputs)
+    ((:or (New inputs) (NewDescribed inputs _))
       (let/* [
         (entry (try/result (shape state expr)))
+        (descriptor (match (get expr op)
+          ((NewDescribed _ value) (variant (option/T body/Expr) Some value))
+          (_ (variant _ None))))
         (slot (lambda [(input body/Initializer)] (get (get input field) index)))
         (temps (spill-slots inputs slot))]
         ; Positional fields are already ordered, so only a named constructor can reach this permutation.
         (if (and (> (array/length temps) 0)
           (direct-order inputs temps slot (lambda [input] (match (get input label) ((None) true) (_ false)))))
-          (field-args state entry (array/map temps (lambda [i] (array/get inputs i))) (array/literal i32/T) 0 stack)
-          (field-args state entry inputs temps 0 stack))))
+          (field-args state entry (array/map temps (lambda [i] (array/get inputs i))) (array/literal i32/T) 0 descriptor stack)
+          (field-args state entry inputs temps 0 descriptor stack))))
     ; Widening a reference emits no instruction and needs no return frame.
     ((Primitive "ref/nullable" (:array value)) (construct state value stack))
     ((Present value)
@@ -2945,13 +2949,18 @@
     (construct state (array/get args i) (list/prepend (variant _ Payload target args (+ i 1)) stack))))
 
 (fn/private field-args [(state State) (entry storage/Record) (inputs (array/T body/Initializer))
-  (temps (array/T i32/T)) (i i32/T) (stack (list/T ConstructorStep))] (result/T unit/T signature/Error)
+  (temps (array/T i32/T)) (i i32/T) (descriptor (option/T body/Expr)) (stack (list/T ConstructorStep))]
+  (result/T unit/T signature/Error)
   (if (= i (array/length inputs))
     (do (array/for-each temps (lambda [slot] (load (get state out) slot)))
-      (gc (get state out) 0 (get entry index))
-      (resume-constructor state stack false))
+      (match descriptor
+        ((Some value) (construct state value
+          (list/prepend (variant _ Attach (get entry index) (get value form)) stack)))
+        ((None)
+          (do (gc (get state out) 0 (get entry index))
+            (resume-constructor state stack false)))))
     (construct state (get (array/get inputs i) value)
-      (list/prepend (variant _ Field entry inputs temps i) stack))))
+      (list/prepend (variant _ Field entry inputs temps i descriptor) stack))))
 
 (fn/private resume-constructor [(state State) (stack (list/T ConstructorStep)) (stopped bool/T)]
   (result/T unit/T signature/Error)
@@ -2962,15 +2971,20 @@
         (resume-constructor state rest false)))
     ((Link (Payload target args next) rest)
       (case-args state target args next rest))
-    ((Link (Field entry inputs temps i) rest)
+    ((Link (Attach index form) rest)
+      (do (mark state (get state out) form)
+        (gc (get state out) 32 index)
+        (restore state)
+        (resume-constructor state rest false)))
+    ((Link (Field entry inputs temps i descriptor) rest)
       ; As with labeled arguments, skip the remaining fields and reloads after an unconditional exit.
       (if stopped
-        (do (gc (get state out) 0 (get entry index))
+        (do (gc (get state out) (match descriptor ((Some _) 32) (_ 0)) (get entry index))
           (resume-constructor state rest false))
         (do (if (= (array/length temps) 0) ()
           (let slot (get (get (array/get inputs i) field) index)
             (array/set temps slot (try/result (store state (get (array/get (get entry fields) slot) type))))))
-          (field-args state entry inputs temps (+ i 1) rest))))))
+          (field-args state entry inputs temps (+ i 1) descriptor rest))))))
 
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
@@ -3049,7 +3063,7 @@
       ((Absent)
         (do (constant out 0)
           (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 0)))))
-      ((:or (Present _) (Variant _ _ _) (New _)) (construct state expr (list/empty)))
+      ((:or (Present _) (Variant _ _ _) (New _) (NewDescribed _ _)) (construct state expr (list/empty)))
       ((With base inputs) (copy-record state base inputs))
       ((Get _ _ _) (reads state expr (list/empty)))
       ((Set base _ field value) (assignment state base field value (list/empty)))
@@ -3991,6 +4005,14 @@
         (do (vector/push (get plan tags) (get (get target item) token))
           (variant _ Ok (binary/import-tag (get plan heap) owner name index)))))))
 
+(fn/private retain-initializer [(plan Plan) (item program/Initializer)] (result/T unit/T signature/Error)
+  (do
+    (try/result (match item
+      ((Global target) (global-slot (module-state plan (get target item)) target))
+      ((Table target) (table-slot (module-state plan (get target item)) target 0))
+      ((Passive target) (element-slot (module-state plan (get target item)) target 0))))
+    (variant _ Ok ())))
+
 (fn/private offset-code [(state State) (expr memory/Offset)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match expr
@@ -4105,6 +4127,7 @@
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native)
         :component (get plan component) :wrapper (and command (text/= (get item label) "_start")))))))
+    (_ (try/result (array/try-for-each (get checked-graph initializers) (lambda [item] (retain-initializer plan item)))))
     (elements (try/result (array/try-map (get checked-graph elements) (lambda [item] (active-elements plan item)))))
     (data (try/result (array/try-map (memory/initializers (get plan memories)) (lambda [item] (data-segment plan item)))))
     (slots (try/result (retain-externals plan externals)))

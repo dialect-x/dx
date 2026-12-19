@@ -237,7 +237,7 @@ grep -Fq 'table.get ' exact-target.wat
 # Only the three casts in the source need a dynamic check.
 test "$(grep -Fc 'ref.cast (ref ' exact-target.wat)" -eq 3
 
-# Only the descriptor has an ordinary constructor.
+# Link described constructions in both directions and observe their metadata.
 cat > descriptor.dx <<'DX'
 (struct Row [(n i32/T)] :wasm/descriptor Info :wasm/structural)
 (struct Info [(tag i32/T)] :wasm/structural)
@@ -249,6 +249,24 @@ cat > descriptor.dx <<'DX'
 (struct Child [(n i32/T) (extra i32/T)] :wasm/parent Base :wasm/descriptor Tag :wasm/structural)
 (struct Tag [(id i32/T)] :wasm/parent Meta :wasm/structural)
 (wasm/rec [Child Tag])
+
+; Records the order of named fields and the descriptor expression.
+(import/fn tick "env" "tick" [i32/T] i32/T)
+; Attaches the supplied descriptor after evaluating both fields.
+(fn attach [(tag (Nullable (:wasm/exact Tag)))] (:wasm/exact Child)
+  (as (:wasm/exact Child)
+    (new Child {extra (tick 1) n (tick 2)} :wasm/descriptor (do (tick 3) tag))))
+; Returns from a field before evaluating the descriptor.
+(fn early [] i32/T
+  (do (new Child (tick 1) (return 17) :wasm/descriptor (new Tag (tick 3))) 0))
+; Observes a null descriptor even when the result is unused.
+(fn dropped [] i32/T
+  (do (new Child 0 0 :wasm/descriptor (ref/null none/T)) 42))
+; Attaches fresh metadata to a global with a named field.
+(global stored Row (new Row {n 8} :wasm/descriptor (new Info 34)))
+; Reads the fields and the descriptor of the same global.
+(fn stored-sum [] i32/T
+  (+ (get (global/get stored) n) (get (ref/descriptor Row (global/get stored)) tag)))
 
 ; Reads a child through its parent type.
 (fn number [(x Base)] i32/T (get x n))
@@ -279,6 +297,21 @@ DX
 printf 'build\n' | "$repo/dx" build --module --stdio descriptor.dx -o descriptor-session.wasm >reply
 cmp descriptor.wasm descriptor-session.wasm
 wasm-tools validate --features custom-descriptors descriptor.wasm
+# A possibly null descriptor remains live before any export can be called.
+for site in global table; do
+  cat > "trap-$site.dx" <<'DX'
+(struct Row [] :wasm/descriptor Info)
+(struct Info [])
+(wasm/rec [Row Info])
+DX
+  if [[ $site == global ]]; then
+    echo '(global cell Row (new Row :wasm/descriptor (ref/null none/T)))' >> "trap-$site.dx"
+  else
+    echo '(table cells (Nullable Row) 0 :init (ref/nullable (new Row :wasm/descriptor (ref/null (:wasm/exact Info)))))' >> "trap-$site.dx"
+  fi
+  "$repo/dx" build --module "trap-$site.dx" -o "trap-$site.wasm"
+  wasm-tools validate --features custom-descriptors "trap-$site.wasm"
+done
 wasm-tools parse - -o descriptor-client.wasm <<'WAT'
 (module
   (rec
@@ -292,6 +325,7 @@ wasm-tools parse - -o descriptor-client.wasm <<'WAT'
     (type $tag (sub final $meta (describes $child) (struct (field i32)))))
   (import "dx" "number" (func $number (param (ref $base)) (result i32)))
   (import "dx" "child-tag" (func $child-tag (param i32) (result (ref (exact $tag)))))
+  (import "dx" "attach" (func $attach (param (ref null (exact $tag))) (result (ref (exact $child)))))
   (import "dx" "inspect" (func $inspect (param (ref $base)) (result (ref $meta))))
   (import "dx" "inspect-child" (func $inspect-child
     (param (ref null (exact $child))) (result (ref (exact $tag)))))
@@ -305,6 +339,16 @@ wasm-tools parse - -o descriptor-client.wasm <<'WAT'
     (i32.and
       (ref.eq (local.get $info) (call $inspect (local.get $value)))
       (ref.eq (local.get $info) (call $inspect-child (local.get $value)))))
+  (func (export "attached") (result i32)
+    (local $info (ref (exact $tag)))
+    (local $value (ref (exact $child)))
+    (local.set $info (call $child-tag (i32.const 11)))
+    (local.set $value (call $attach (local.get $info)))
+    (i32.and
+      (ref.eq (local.get $info) (ref.get_desc $child (local.get $value)))
+      (i32.and
+        (i32.eq (struct.get $child 0 (local.get $value)) (i32.const 2))
+        (i32.eq (struct.get $child 1 (local.get $value)) (i32.const 1)))))
   (func (export "inherited") (result i32)
     (call $number (struct.new_desc $child (i32.const 53) (i32.const 11) (call $child-tag (i32.const 8)))))
   (func (export "read") (result i32)
@@ -329,12 +373,26 @@ node "${flags[@]}" --input-type=module - <<'JS'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 const load = file => new WebAssembly.Module(readFileSync(file))
-const dx = new WebAssembly.Instance(load('descriptor.wasm')).exports
+const events = []
+const env = {tick(n) { events.push(n); return n }}
+const dx = new WebAssembly.Instance(load('descriptor.wasm'), {env}).exports
 const client = new WebAssembly.Instance(load('descriptor-client.wasm'), {dx}).exports
 assert.equal(client.read(), 42)
 assert.equal(client.tag(), 17)
 assert.equal(client.inherited(), 53)
 assert.equal(client.identity(), 1)
+assert.equal(client.attached(), 1)
+assert.deepEqual(events.splice(0), [1, 2, 3])
+assert.equal(dx.early(), 17)
+assert.deepEqual(events.splice(0), [1])
+assert.throws(() => dx.attach(null), WebAssembly.RuntimeError)
+assert.deepEqual(events.splice(0), [1, 2, 3])
+assert.throws(() => dx.dropped(), WebAssembly.RuntimeError)
+assert.equal(dx['stored-sum'](), 42)
+for (const site of ['global', 'table']) {
+  const module = load('trap-' + site + '.wasm')
+  assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
+}
 assert.throws(() => dx.discard(null), WebAssembly.RuntimeError)
 assert.throws(() => dx.absent(), WebAssembly.RuntimeError)
 assert.equal(dx.empty(), null)

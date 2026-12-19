@@ -30,6 +30,12 @@
     "(fn load [(x A)] D\n  (ref/descriptor A x))")
     (and (at code 5 19 "sample.dx:1:9") (at code 5 21 "sample.dx:4:12"))))
 
+(test "named construction visits both the field and the attached descriptor"
+  (let code (text/format
+    "(struct A [(x i32/T)] :wasm/descriptor D)\n(struct D [])\n(wasm/rec [A D])\n"
+    "(fn make [(n i32/T) (tag (:wasm/exact D))] A\n  (new A {x n} :wasm/descriptor tag))")
+    (and (at code 5 13 "sample.dx:4:12") (at code 5 33 "sample.dx:4:22"))))
+
 (test "a subtype links its parent and descriptor to different declarations"
   (let code (text/format
     "(struct A [] :wasm/open :wasm/descriptor D)\n(struct D [] :wasm/open)\n"

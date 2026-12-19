@@ -1687,6 +1687,29 @@
           {composite (Function _)})}) true)
       (_ false))))
 
+(test "unused initializers retain possible descriptor traps and drop fresh metadata"
+  (let/* [
+    (group (text/format "(struct A [] :wasm/descriptor D) (struct D []) (wasm/rec [A D]) "
+      "(struct Wrap [(a A)]) "))
+    (kept (lambda [(prefix text/T) (descriptor text/T) (suffix text/T) (id i32/T)]
+      (let code (text/format group prefix "(new A :wasm/descriptor " descriptor ")" suffix)
+        (match (wasm/sections (output (editor code) false))
+          ((Ok items) (list/any items (lambda [part] (= (get part id) id))))
+          (_ (trap))))))
+    (test-cell (lambda [(descriptor text/T)]
+      (kept "(global unused Wrap (new Wrap " descriptor "))" 6)))
+    (test-table (lambda [(descriptor text/T)]
+      (kept "(table unused (Nullable A) 0 :init (ref/nullable " descriptor "))" 4)))
+    (test-segment (lambda [(descriptor text/T)]
+      (kept "(passive-elements unused A [" descriptor "])" 9)))]
+    (and
+      (test-cell "(ref/null none/T)")
+      (test-table "(ref/null (:wasm/exact D))")
+      (test-segment "(ref/null none/T)")
+      (! (test-cell "(new D)"))
+      (! (test-table "(ref/nullable (as (:wasm/exact D) (new D)))"))
+      (! (test-segment "(new D)")))))
+
 (test "a descriptor-only export preserves both parent indices across recursion groups"
   (let bytes (output (editor (text/format
     "(struct A [] :wasm/open :wasm/descriptor D :wasm/structural) "

@@ -266,6 +266,8 @@
     ((Resume value arms)
       (need value (array/fold arms rest (lambda [stack arm]
         (match arm ((Handle item) (need (get item body) stack)) ((Switch _) stack))))))
+    ((NewDescribed items descriptor) (array/fold items (need descriptor rest)
+      (lambda [stack item] (need (get item value) stack))))
     ((New items) (array/fold items rest (lambda [stack item]
       (variant _ Visit (get item value) needed stack))))
     ((Variant _ _ args) (array/fold args rest (lambda [stack arg]
@@ -756,6 +758,8 @@
               ((Primitive (:or "array/literal" "array/repeat") items) :when (and defer-fields (callback-array (get expr type)))
                 (array/fold items rest (lambda [stack item]
                   (match (get item op) ((Lambda _ _) stack) (_ (need item stack))))))
+              ((NewDescribed items descriptor) :when defer-fields
+                (field-steps items (need descriptor rest)))
               ((New items) :when defer-fields
                 (field-steps items rest :returned (match returned
                   ((Some saved) (ref/same saved expr))

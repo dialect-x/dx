@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Construct described records with an explicit descriptor operand on `new`.
-Check its exact type and preserve evaluation order and null traps for named and positional fields.
+Recover `struct.new_desc` and `struct.new_default_desc` as described record constructors.
+Keep exact types, operand order and traps during instantiation.
 
 ## Bootstrap details
+
+The [record constructor](.claude/skills/dx/references/types.md#custom-descriptors) takes an exact descriptor after its fields.
+[Instantiation tests](tests/commands/proposals.sh) check that unused globals and table defaults preserve null descriptor traps.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) preserves the record selected by `ref.get_desc` and the exactness of its result.
 A discarded read still traps on null.
@@ -1658,7 +1661,13 @@ The compiler derives the reverse link and requires the pair to be either both op
 A descriptor can have its own descriptor later in the group.
 A parent and child must agree on each role and their corresponding members must have the same immediate parent relationship.
 Parent pairs can appear in the same recursion group as their children or in an earlier group.
-Records that require a descriptor can cross a module boundary, but ordinary `new` and `with` cannot allocate them.
+Construct a described record with `(new Row 42 :wasm/descriptor (new Info 7))`.
+The descriptor follows every field in source order and must be exact for the declared pair.
+A fresh allocation supplies its exact type directly.
+An exact annotation can identify the record in a named constructor that omits the type name.
+A descriptor operand can be nullable and traps on null, even if the constructed record is discarded.
+An unused global, table default or passive segment keeps an initializer that could trap on a null descriptor.
+Use an explicit constructor to copy a described record because `with` cannot supply its descriptor.
 Use `:wasm/structural` throughout the group when linking against a client without dX package markers.
 
 The expression `(ref/descriptor Base value)` reads the descriptor of a record or its subtype.

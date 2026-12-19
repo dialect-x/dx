@@ -48,8 +48,8 @@
 
 ; Initializes consecutive slots in a table at instantiation.
 (struct Elements [(target Table) (offset memory/Offset) (type signature/Type) (entries (array/T Expr))])
-; Keeps the type and defining token of a passive element segment across namespace aliases.
-(struct Passive [(token reader/Form) (type signature/Type) (entries (array/T Expr))])
+; Keeps the defining declaration of a passive element segment across namespace aliases.
+(struct Passive [(item symbol/Definition) (type signature/Type) (entries (array/T Expr))])
 ; Selects the source of a bulk array allocation or update.
 (enum Segment (Bytes symbol/Definition) (References Passive))
 ; Selects a local initializer or the host table supplied at instantiation.
@@ -84,7 +84,7 @@
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
   (Set Expr reader/Form record/Field Expr)
-  (New (array/T Initializer)) (With Expr (array/T Initializer))
+  (New (array/T Initializer)) (NewDescribed (array/T Initializer) Expr) (With Expr (array/T Initializer))
   (Variant reader/Form variant/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
   (Suspend Tag (array/T Expr)) (ResumeThrow (option/T Tag) (array/T Expr)) (Resume Expr (array/T Clause)) (Switch Tag i32/T (array/T Expr))
@@ -778,7 +778,7 @@
 ; Keep the proof local to the allocation and its explicit annotation.
 (fn/private allocation-type [(pattern signature/Type) (value Expr)] Expr
   (match (get value op)
-    ((:or (New _) (With _ _) (ArraySegment _ true _)
+    ((:or (New _) (NewDescribed _ _) (With _ _) (ArraySegment _ true _)
       (Primitive (:or "array/literal" "array/repeat" "array/new-default" "packed-array/literal" "packed-array/repeat") _))
       (match (reference/heap pattern)
         ({head (Builtin) name ":wasm/exact"} :when (signature/exact-target (get value type))
@@ -786,7 +786,7 @@
         (_ value)))
     (_ value)))
 
-; A type hole inside an allocation describes the elements of the ordinary array.
+; Infer the underlying record or array before checking an exact allocation.
 (fn/private allocation-hint [(type signature/Type)] signature/Type
   (match (reference/heap type)
     ({head (Builtin) name ":wasm/exact" args (:array inner)} inner)
@@ -3075,7 +3075,7 @@
           (signature/make (get item source) form (if nullable "funcref" "non-null-funcref")
             (variant _ Builtin) (array/literal signature/Type))))))
     (scope (table-scope index item ctx type))]
-    (variant _ Ok (new Passive (get item token) type (try/result (entries scope items type))))))
+    (variant _ Ok (new Passive item type (try/result (entries scope items type))))))
 
 ; Checks the offset and entries in the declaring module even when the table belongs to another module.
 (fn active-elements [(index symbol/T) (owner text/T) (file source/Source) (form reader/Form)
@@ -3441,16 +3441,19 @@
           (match (array/fold args pending (lambda [rest value] (list/prepend value rest)))
             ((Link next rest) (return (constant scope site next rest)))
             ((Empty) (return (variant _ Ok ()))))))
-      ((New fields)
-        ; Only constant operands can be reordered without observable effects.
+      ((:or (New fields) (NewDescribed fields _))
+        ; Constant inputs cannot perform writes or host calls.
         ; Normalize this fresh initializer so emission never needs local spill slots.
         (do (try/result (array/try-for-each (array/clone fields)
           (lambda [(input Initializer)] (result/T unit/T signature/Error)
             (let value (try/result (constant-operand scope site (get input value)))
               (variant _ Ok (array/set fields (get (get input field) index) (with input {:value})))))))
-          (match (array/fold fields pending (lambda [rest input] (list/prepend (get input value) rest)))
-            ((Link next rest) (return (constant scope site next rest)))
-            ((Empty) (return (variant _ Ok ()))))))
+          (let after (match (get expr op)
+            ((NewDescribed _ descriptor) (list/prepend descriptor pending))
+            (_ pending))
+            (match (array/fold fields after (lambda [rest input] (list/prepend (get input value) rest)))
+              ((Link next rest) (return (constant scope site next rest)))
+              ((Empty) (return (variant _ Ok ())))))))
       ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref" "any/of-extern" "extern/of-any" "i31/from-i32") (:array inner))
         (return (constant scope site inner pending)))
       ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") (:array left right))
@@ -4141,7 +4144,8 @@
 (fn/private initializers [(scope Scope) (plan record/Plan) (state inference/T) (values (array/T Expr))
   (label text/T) (copy bool/T) (guide (option/T signature/Constructor) :default (variant _ None))]
   (result/T (array/T Initializer) signature/Error)
-  (let count (array/length values)
+  ; The descriptor follows all supplied fields and has no field index.
+  (let count (array/length (get plan supplied))
     (array/try-init (+ count (array/length (get plan omitted))) (lambda [i]
       (if (< i count)
         (provided scope state label (array/get (get plan supplied) i) (array/get values i) copy guide)
@@ -4155,7 +4159,6 @@
 (fn/private construction-plan [(scope Scope) (pattern signature/Type) (head reader/Form) (label text/T)
   (items (array/T reader/Form))] (result/T record/Plan signature/Error)
   (let/* [
-    (_ (if (record/described pattern) (raise (error scope head "construction requires a custom descriptor")) ()))
     (fields (try/result (record/fields (get scope context) (get scope owner) pattern (get scope source) head :label label)))]
     (match items
       ((:array _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
@@ -4172,20 +4175,33 @@
     (ctor (match (get head value)
       ((Group _ (:array {value (Keyword "fields")} :rest))
         (match expected
-          ((Some type) (new signature/Constructor type (array/literal reader/Form)))
+          ((Some type) (new signature/Constructor (allocation-hint type) (array/literal reader/Form)))
           ((None)
             (match guide
-              ((Some ctor) ctor)
+              ((Some ctor) (with ctor {type (allocation-hint (get ctor type))}))
               ((None) (raise (unresolved scope (variant _ Sibling) head "cannot infer record type")))))))
       (_ (try/result (signature/constructor (get scope context) head)))))
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
     (_ (inference/collect-result state pattern expected guide))
     (label (constructor-label state pattern))
-    (plan (try/result (construction-plan scope pattern head label items)))
-    (kind (variant Construction Record plan label guide))]
+    (stop (- (array/length items) 2))
+    (attached (and (>= stop 2) (match (get (array/get items stop) value)
+      ((Keyword "wasm/descriptor") true) (_ false))))
+    (_ (if (bool/= attached (record/described pattern)) ()
+      (if attached (raise (error scope (array/get items stop) "this record does not take a custom descriptor"))
+        (raise (error scope head "construction requires a custom descriptor")))))
+    (inputs (if attached (array/init stop (lambda [i] (array/get items i))) items))
+    (plan (try/result (construction-plan scope pattern head label inputs)))
+    (metadata (if attached
+      (match (try/result (record/descriptor (get scope index) pattern))
+        ((Some type) (variant (option/T Attachment) Some (new Attachment (array/get items (+ stop 1)) type)))
+        ((None) (raise (error scope head "this record does not take a custom descriptor"))))
+      (variant _ None)))
+    (kind (variant Construction Record plan label guide metadata))
+    (count (array/length (get plan supplied)))]
     (variant _ Ok (new ConstructorFrame form head ctor state kind
-      (array/repeat (variant Operand Deferred) (array/length (get plan supplied)))))))
+      (array/repeat (variant Operand Deferred) (if attached (+ count 1) count))))))
 
 (fn/private copy-record [(scope Scope) (form reader/Form) (base reader/Form)
   (group reader/Form) (entries (array/T reader/Form))] (result/T Expr signature/Error)
@@ -4265,7 +4281,7 @@
 ; Report conflicts in written order before blaming an unrelated missing type argument.
 (fn/private field-conflict [(scope Scope) (state inference/T) (label text/T) (plan record/Plan)
   (values (array/T Expr))] (option/T signature/Error)
-  (iter/find-map (iter/range 0 (array/length values)) (lambda [i]
+  (iter/find-map (iter/range 0 (array/length (get plan supplied))) (lambda [i]
     (let/* [
       (input (array/get (get plan supplied) i))
       (pattern (input-type (get (get input field) type) (wraps input false)))
@@ -4288,8 +4304,11 @@
             (_ (variant _ None))))
         (_ (variant _ None))))))))
 
+; Schedule metadata on the same stack as fields so recursive record chains stay iterative.
+(struct/private Attachment [(site reader/Form) (type signature/Type)])
+
 (enum/private Construction
-  (Record record/Plan text/T (option/T signature/Constructor))
+  (Record record/Plan text/T (option/T signature/Constructor) (option/T Attachment))
   (Case (array/T reader/Form) i32/T reader/Form variant/Case))
 
 (struct/private ConstructorFrame [(form reader/Form) (head reader/Form) (ctor signature/Constructor)
@@ -4315,12 +4334,14 @@
 
 (fn/private input-site [(kind Construction) (i i32/T)] reader/Form
   (match kind
-    ((Record plan _ _) (get (array/get (get plan supplied) i) value))
+    ((Record plan _ _ (Some input)) :when (= i (array/length (get plan supplied))) (get input site))
+    ((Record plan _ _ _) (get (array/get (get plan supplied) i) value))
     ((Case items start _ _) (array/get items (+ start i)))))
 
 (fn/private input-pattern [(kind Construction) (i i32/T)] signature/Type
   (match kind
-    ((Record plan _ _)
+    ((Record plan _ _ (Some input)) :when (= i (array/length (get plan supplied))) (get input type))
+    ((Record plan _ _ _)
       (let input (array/get (get plan supplied) i)
         (input-type (get (get input field) type) (wraps input false))))
     ((Case _ _ _ item) (array/get (get item payload) i))))
@@ -4355,6 +4376,22 @@
           (_ ())) ())
       result)))
 
+; A fresh allocation proves its own exact heap.
+; An ordinary descriptor reference can denote a child, even if no child is declared in this module.
+(fn/private descriptor-operand [(scope Scope) (attachment Attachment) (input Expr)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (descriptor (get attachment type))
+    (exact (signature/exact-reference descriptor))
+    (value (allocation-type exact input))
+    (actual (get value type))
+    (heap (reference/heap actual))]
+    (if (or (signature/exits actual) (signature/same exact heap)
+      (match heap ({head (Builtin) name "none/T"} true) (_ false)))
+      (variant _ Ok value)
+      (raise (error scope (get attachment site) (text/format "expected an exact descriptor of type " (signature/render-type descriptor)
+        ", got " (signature/render-type actual)))))))
+
 (fn/private finish-constructor [(scope Scope) (frame ConstructorFrame)] (result/T Expr signature/Error)
   (let/* [
     (form (get frame form))
@@ -4363,7 +4400,7 @@
     (state (get frame state))
     (inputs (finish-inputs state (get frame operands) (lambda [i] (constructor-input scope frame i))))]
     (match (get frame kind)
-      ((Record plan label guide)
+      ((Record plan label guide attached)
         (let/* [
           (values (try/result inputs :map-error (lambda [problem] (record-problem scope state label plan false problem))))
           (_ (try/result (inference/require-complete state) :map-error (lambda [binder]
@@ -4371,8 +4408,12 @@
               ((Some problem) problem)
               (_ (missing-type scope (get ctor type) head binder))))))
           (fields (try/result (initializers scope plan state values label false guide)))
-          (result (constructor-result scope head ctor state))]
-          (variant _ Ok (new Expr form result (variant Op New fields)))))
+          (result (constructor-result scope head ctor state))
+          (op (match attached
+            ((Some attachment) (variant Op NewDescribed fields
+              (try/result (descriptor-operand scope attachment (array/get values (array/length (get plan supplied)))))))
+            ((None) (variant Op New fields))))]
+          (variant _ Ok (new Expr form result op))))
       ((Case _ start token item)
         (let/* [
           (pattern (signature/underlying (get ctor type)))

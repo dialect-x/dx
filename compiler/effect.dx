@@ -1592,6 +1592,8 @@
         (unwrap-data bindings scope value operand "Ok" stack)))
     ((Get receiver label field)
       (descend bindings scope receiver (ref/nullable (variant Parent Read label field stack))))
+    ; A successfully constructed record carries precisely the descriptor passed to it.
+    ((Descriptor _ {op (NewDescribed _ descriptor)}) (descend bindings scope descriptor stack))
     ((:or (If _ yes no) (Primitive "select" (:array yes no _))) :when (aggregate-result bindings value)
       (let choice (match (get value op)
         ((If {op (Primitive (:or "<" "i32/<") (:array count {op (Int limit)}))} _ _)
@@ -1616,7 +1618,7 @@
       (do (learn bindings scope entries) (sequence-tail bindings scope value result stack)))
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
       (sequence-tail bindings scope value (array/get steps (- (array/length steps) 1)) stack))
-    ((New items) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
+    ((:or (New items) (NewDescribed items _)) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
     ((Present child) :when (tagged-option (get value type))
       (supplied-option bindings scope value "Some" (array/literal _ child) stack))
     ((Absent) :when (tagged-option (get value type))
@@ -4597,7 +4599,7 @@
               ((Let entries _) (learn bindings scope entries))
               ((Match subject arms) (unpack bindings scope subject arms))
               ((Try value handlers) (catch-callbacks bindings scope value handlers))
-              ((:or (New items) (With _ items))
+              ((:or (New items) (NewDescribed items _) (With _ items))
                 (array/for-each items (lambda [input]
                   (field-proof pending (get input field) (get input value)))))
               ((Set _ _ field value) (field-proof pending field value))

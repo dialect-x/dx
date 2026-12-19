@@ -1,4 +1,5 @@
 (import body)
+(import demand)
 (import effect)
 (import function)
 (import instance)
@@ -7,6 +8,7 @@
 (import memory)
 (import std/reader)
 (import record)
+(import reference)
 (import signature)
 (import source)
 (import symbol)
@@ -135,8 +137,11 @@
 ; Records host declarations in source order across all five index spaces.
 (enum Import (Host function/T) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
+; Marks a constant initializer whose descriptor operand can trap during instantiation.
+(enum Initializer (Global cell/T) (Table body/Table) (Passive body/Passive))
+
 ; Carries the checked functions, optional expression entry and module bindings into lowering.
-(struct Checked [(rec-groups record/Groups) (entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
+(struct Checked [(rec-groups record/Groups) (entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements)) (initializers (array/T Initializer))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition)) (command-main (option/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -235,11 +240,27 @@
               (raise problem))))))))
     (variant _ Ok ())))
 
+; A null descriptor traps before the module starts even when nobody reads the result.
+; Widening a fresh allocation to a nullable reference cannot introduce a null.
+(fn/private maybe-null [(value body/Expr)] bool/T
+  (match (get value op)
+    ((Primitive "ref/nullable" (:array inner)) (maybe-null inner))
+    (_ (reference/nullable (get value type)))))
+
+(fn/private trapping [(expr body/Expr)] bool/T
+  (let found (array/literal bool/T false)
+    (do
+      (demand/inspect expr (lambda [value]
+        (match (get value op)
+          ((NewDescribed _ descriptor) :when (maybe-null descriptor) (array/set found 0 true))
+          (_ ()))))
+      (array/get found 0))))
+
 ; Keep the source order of overlapping writes within each namespace.
-(struct/private Declarations [(imports (vector/T Import)) (segments (vector/T memory/Segment)) (elements (vector/T body/Elements))])
+(struct/private Declarations [(imports (vector/T Import)) (segments (vector/T memory/Segment)) (elements (vector/T body/Elements)) (initializers (vector/T Initializer))])
 
 (fn/private declarations [] Declarations
-  (new Declarations (vector/create) (vector/create) (vector/create)))
+  (new Declarations (vector/create) (vector/create) (vector/create) (vector/create)))
 
 (fn/private ordered-declarations [(units (array/T source/Unit)) (groups (map/T text/T Declarations))]
   (result/T Declarations signature/Error)
@@ -250,7 +271,8 @@
           ((Some items)
             (do (vector/append (get out imports) (get items imports))
               (vector/append (get out segments) (get items segments))
-              (vector/append (get out elements) (get items elements))))
+              (vector/append (get out elements) (get items elements))
+              (vector/append (get out initializers) (get items initializers))))
           ((None) (trap))))) 0 -1))
       (variant _ Ok out))))
 
@@ -332,7 +354,9 @@
                 ((Group 40 (:array {value (Symbol "tag")} token :rest))
                   (do (try/result (body/resolve-tag index owner (get unit source) token)) (variant _ Ok ())))
                 ((Group 40 (:array {value (Symbol "passive-elements")} token :rest))
-                  (do (try/result (body/resolve-elements index owner (get unit source) token)) (variant _ Ok ())))
+                  (let segment (try/result (body/resolve-elements index owner (get unit source) token))
+                    (variant _ Ok (if (array/any (get segment entries) trapping)
+                      (vector/push (get group initializers) (variant _ Passive segment)) ()))))
                 ((Group 40 (:array {value (Symbol "passive-elements")}))
                   (raise (signature/problem (get unit source) form "expected an element segment name")))
                 ((Group 40 (:or
@@ -343,7 +367,10 @@
                 ((Group 40 (:array {value (Symbol "elements")} :rest))
                   (raise (signature/problem (get unit source) form "expected an active element segment")))
                 ((Group 40 (:array {value (Symbol "table")} token :rest))
-                  (do (try/result (body/resolve-table index owner (get unit source) token)) (variant _ Ok ())))
+                  (let table (try/result (body/resolve-table index owner (get unit source) token))
+                    (variant _ Ok (match (get table origin)
+                      ((Local expr) :when (trapping expr) (vector/push (get group initializers) (variant _ Table table)))
+                      (_ ())))))
                 ((Group 40 (:array {value (Symbol (:as (:or "memory" "import/memory") kind))} {value (Symbol name)} :rest))
                   (let item (try/result (symbol/lookup index owner (variant _ Memory) name)
                     :map-error (lambda [_] (signature/problem (get unit source) form "unknown memory")))
@@ -358,7 +385,8 @@
                   (variant _ Ok (vector/push imports (variant _ Global (try/result (cell/declaration index owner (get unit source) form))))))
                 ((Group 40 (:array {value (Symbol "global")} :rest))
                   (let target (try/result (cell/declaration index owner (get unit source) form))
-                    (do (try/result (body/global-initializer index target)) (variant _ Ok ()))))
+                    (variant _ Ok (if (trapping (try/result (body/global-initializer index target)))
+                      (vector/push (get group initializers) (variant _ Global target)) ()))))
                 ((Group 40 (:array {value (Symbol (:or "trait" "trait/private" "impl"))} :rest))
                   (trait/check-declaration index owner (get unit source) form checked-traits))
                 ; These declarations have separate validation in the test and export passes.
@@ -384,4 +412,4 @@
         (variant _ Ok (new Checked rec-groups (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
           (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))
-          (array/of-vector (get ordered elements))))))))
+          (array/of-vector (get ordered elements)) (array/of-vector (get ordered initializers))))))))

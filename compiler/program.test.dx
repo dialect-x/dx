@@ -2219,6 +2219,78 @@
       (! (accept (text/format pair "(type/alias Alias A) (fn bad [] Alias (new Alias 4))")))
       (! (accept (text/format pair "(fn bad [(x A)] A (with x {n 4}))"))))))
 
+(test "described construction checks positional, named and inferred records"
+  (let/* [
+    (group (text/format "(struct A [(n i32/T)] :wasm/descriptor D) (struct D [(id i32/T)]) "
+      "(wasm/rec [A D]) (type/alias Alias A) "))
+    (valid (lambda [(source text/T)] (result/is-ok (check (text/format group source) ""))))]
+    (and
+      (valid "(fn make [] A (new A 4 :wasm/descriptor (new D 7)))")
+      (valid "(fn make [] Alias (new Alias {n 4} :wasm/descriptor (new D 7)))")
+      (valid "(fn make [] A (new {n 4} :wasm/descriptor (new D 7)))")
+      (valid "(fn make [] (:wasm/exact A) (as (:wasm/exact A) (new A 4 :wasm/descriptor (new D 7))))")
+      (valid "(fn make [] (:wasm/exact A) (as (:wasm/exact A) (new {n 4} :wasm/descriptor (new {id 7}))))")
+      (valid "(global row A (new A {n 4} :wasm/descriptor (new D 7)))")
+      (valid "(fn make [] A (new A 4 :wasm/descriptor (trap)))")
+      (! (valid "(fn make [] A (new A :wasm/descriptor (new D 7)))"))
+      (! (valid "(fn make [] A (new A 4 :wasm/descriptor))"))
+      (! (valid "(fn make [] A (new A :wasm/descriptor (new D 7) 4))"))
+      (! (valid "(fn make [] A (new A 4 :wasm/descriptor (new D 7) :wasm/descriptor (new D 8)))"))
+      (! (valid "(fn make [] D (new D 7 :wasm/descriptor (new D 7)))"))
+      (! (valid "(fn make [] A (new A 4 :wasm/descriptor (ref/null D)))"))
+      (! (valid "(fn make [] A (new A 4 :wasm/descriptor (ref/null nofunc/T)))"))
+      (! (valid "(fn make [] A (new A 4 :wasm/descriptor 7))"))
+      (match (check (text/format group
+        "(fn id [] i32/T 7) (global row A (new A 4 :wasm/descriptor (new D (id))))") "")
+        ((Err {message reason}) (text/contains reason "expected a constant global initializer"))
+        (_ false)))))
+
+(test "recursive constructor chains check metadata and fields on one stack"
+  (let/* [
+    (depth 2048)
+    (start "(new A :wasm/descriptor (new D (ref/nullable ")
+    (code (text/format
+      "(struct A [] :wasm/descriptor D) (struct D [(next (Nullable A))]) (wasm/rec [A D]) "
+      "(fn make [] A " (text/join (array/repeat start depth) "")
+      "(new A :wasm/descriptor (new D (ref/null A)))" (text/join (array/repeat ")))" depth) "") ")"))]
+    (result/is-ok (check code ""))))
+
+(test "the attached descriptor must be exact at the constructed type"
+  (let/* [
+    (dependency (text/format
+      "(struct A [] :wasm/open :wasm/descriptor D) (struct D [] :wasm/open) (wasm/rec [A D]) "
+      "(struct B [] :wasm/parent A :wasm/descriptor E) (struct E [] :wasm/parent D) (wasm/rec [B E]) "))
+    (valid (lambda [(type text/T) (input text/T)]
+      (result/is-ok (check (text/format "(import dep) (fn make [(tag " input ")] " type
+        " (new " type " :wasm/descriptor tag))") dependency))))]
+    (and
+      (valid "dep/A" "(:wasm/exact dep/D)")
+      (valid "dep/B" "(Nullable (:wasm/exact dep/E))")
+      (valid "dep/B" "(Nullable none/T)")
+      (! (valid "dep/A" "dep/D"))
+      (! (valid "dep/B" "dep/E"))
+      (! (valid "dep/A" "(:wasm/exact dep/E)"))
+      (! (valid "dep/B" "(:wasm/exact dep/D)"))
+      (! (valid "dep/B" "(Nullable dep/E)")))))
+
+(test "a described allocation preserves setup effects and callback contracts"
+  (let/* [
+    (prelude (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn/private local [] i32/T 7) "
+      "(struct A [(cb (-> i32/T :effects []))] :wasm/descriptor D) "
+      "(struct D [(id i32/T) (cb (-> i32/T))]) (wasm/rec [A D]) "))
+    (run (lambda [(body text/T)] (check (text/format prelude "(fn root [] i32/T :effects [] " body ")") "")))
+    (call (lambda [(name text/T)]
+      (run (text/format "(apply (get (ref/descriptor A (new A local :wasm/descriptor (new D 7 " name "))) cb))"))))]
+    (and
+      (result/is-ok (call "local"))
+      (match (call "read")
+        ((Err {message reason}) (text/contains reason "root -> read -> env.read"))
+        (_ false))
+      (result/is-ok (run "(do (new A local :wasm/descriptor (new D 7 read)) 0)"))
+      (! (result/is-ok (run "(do (new A read :wasm/descriptor (new D 7 local)) 0)")))
+      (! (result/is-ok (run "(do (new A local :wasm/descriptor (new D (read) local)) 0)"))))))
+
 (test "descriptor reads preserve exactness only at the selected record type"
   (let/* [
     (dependency (text/format
@@ -4018,6 +4090,12 @@
     (accept (lambda [body] (result/is-ok (check (text/format pre body) ""))))]
     (and
       (accept "(fn make [] Strict (as Strict (new Row 1)))")
+      (accept "(fn make [] Strict (as Strict (new {n 1})))")
+      (accept "(fn make [] Strict (let (x Strict) (new {n 1}) x))")
+      (accept (text/format "(struct (Box A) [(item A)]) (fn make [] (:wasm/exact (Box i32/T)) "
+        "(let (b (:wasm/exact (Box _))) (new {item 7}) b))"))
+      (! (accept "(fn make [] Strict (new {n 1}))"))
+      (! (accept "(fn make [] Strict (let x (as Row (new {n 1})) (as Strict x)))"))
       (accept "(fn make [(x Row)] Strict (let (y Strict) (with x {n 2}) y))")
       (accept "(fn make [] Buffer (as Buffer (array/literal _)))")
       (accept "(fn make [] Buffer (as (:wasm/exact (array/T _)) (array/repeat 7 2)))")

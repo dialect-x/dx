@@ -13,6 +13,11 @@ Only fold a read at the next instruction boundary with the same complete unsigne
 A source marker between the two instructions keeps the read separate.
 Check offsets with `./dx test compiler/binary.test.dx`, `tests/run-wasm.sh branch-hints` and `tests/commands.sh bindings-emission source-map`.
 
+When adding a trapping constant expression, test an unused global, a zero-length table default and an unused passive segment.
+Check the emitted sections in the [pipeline tests](../../../../compiler/pipeline.test.dx) alongside a nontrapping control that can disappear.
+Check instantiation separately in the [proposal tests](../../../../tests/commands/proposals.sh).
+Some engines delay passive segment evaluation until its first use.
+
 When testing deep type graphs, expose the root in a reachable function signature.
 An unused declaration can disappear before layout and a successful type check alone does not exercise emission.
 Inspect the emitted type section for dependency order and recursion groups as in the [pipeline tests](../../../../compiler/pipeline.test.dx).

@@ -53,11 +53,12 @@ The compiler writes both the Wasm `descriptor` clause on the first type and the 
 (struct Info [(tag i32/T)] :wasm/structural)
 (wasm/rec [Row Info])
 
-; Reads a row allocated by the host.
-(fn read [(row Row)] i32/T (get row value))
+; Constructs a row with fresh metadata.
+(fn make [(value i32/T) (tag i32/T)] Row
+  (new Row value :wasm/descriptor (new Info tag)))
 
-; Constructs a descriptor for a row.
-(fn metadata [(tag i32/T)] Info (new Info tag))
+; Reads the metadata of a locally constructed or imported row.
+(fn row-tag [(row Row)] i32/T (get (ref/descriptor Row row) tag))
 ```
 
 Both types must be concrete records.
@@ -69,9 +70,16 @@ The usual [structural layout rules](#records) still apply to every member.
 
 The descriptor links contribute to the identity of the entire recursion group.
 The [linking checks](../../../../tests/commands/proposals.sh) use an external constructor and reject the same fields without the links.
-Ordinary `new` and `with` cannot supply the descriptor required to allocate a `Row`.
-You can inspect an incoming `Row`, construct a plain `Info` and pass a typed null for either nullable type.
 Use an engine that supports Wasm custom descriptors for execution.
+
+End each `new` for a described record with `:wasm/descriptor` and a descriptor value.
+The fields run in source order before the descriptor, including named fields such as `(new Row {value 42} :wasm/descriptor (new Info 7))`.
+The result refers to that same descriptor object.
+A fresh allocation supplies its exact type directly.
+For a parameter or stored value, use `(:wasm/exact Info)` or `(Nullable (:wasm/exact Info))`.
+A null descriptor traps even if the program ignores the result.
+In a global initializer the trap occurs during instantiation.
+Use an explicit constructor to make a copy because `with` does not supply a descriptor.
 
 To extend a described record, extend its descriptor at the same time.
 The immediate parents must themselves form a descriptor pair.
@@ -424,6 +432,7 @@ Named construction requires every field without `:default` or `:optional` exactl
 Values run from left to right in written order.
 Each receives its declared field type as context, and generic constructors can infer type arguments across fields.
 Write `(new {y 4 x 3})` when the expected type identifies the record, for example as a function result or argument.
+An explicit exact annotation can also identify the record, as in `(as (:wasm/exact Point) (new {x 3 y 4}))`.
 A concrete sibling can supply the record type in an unannotated `if`, `match` or `select`.
 For example, `(if flag (new {x 1}) existing)` takes its record type from `existing`.
 Generic call arguments and record fields may likewise supply the type for an earlier constructor.

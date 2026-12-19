@@ -423,6 +423,7 @@
       ((Get value label item) (if (hit q label) (field q label item) (visit q value)))
       ((Set value label item rhs) (do (visit q value) (field q label item) (visit q rhs)))
       ((New items) (initializers q items 0))
+      ((NewDescribed items descriptor) (do (initializers q items 0) (visit q descriptor)))
       ((With value items) (do (visit q value) (initializers q items 0)))
       ((Variant token item args)
         ; Synthetic variant/fn arguments can share the written case token.
