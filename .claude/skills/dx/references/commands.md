@@ -2892,6 +2892,7 @@ Use `./dx check tools/test-group.dx` to validate the table and `./dx run tools/t
 ./dx select '(inside (file "digraph.dx") (form import))' std
 ./dx run --read-dir std compiler/dependency.dx --prefix std std/digraph
 ./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv
+./dx run --read-dir compiler compiler/dependency.dx --component signature
 ./dx select '(inside (file "package.json") (form field "name"))' .
 ```
 
@@ -2930,6 +2931,10 @@ The report visits the distinct starts in argument order and then traverses bread
 Use `--reverse` to find namespaces that depend on any of the starts.
 Use `--direct` to list only immediate neighbors in either direction, preserving the first occurrence across all starts.
 A start appears in direct output only if it is also a neighbor.
+Use `--component` or `-c` to keep only names that can both reach and be reached from at least one start.
+The filter preserves the order of the ordinary, reverse or direct report.
+With several starts it includes their strongly connected components and skips one-way paths between them.
+An isolated start appears in its own component unless `--direct` excludes it.
 An unknown namespace or a read or import error stops the report before it prints any names.
 
 ### Literal search

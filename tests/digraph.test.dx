@@ -30,21 +30,50 @@
         (= 0 (digraph/out-degree graph 3))
         (= 2 (digraph/size graph))))))
 
-(test "components agree with mutual reachability on every three-node graph"
-  (iter/all (iter/range 0 512) (lambda [mask]
-    (let/* [
-      (graph ((digraph/create i32/T)))
-      (_ (iter/for-each (iter/range 0 3) (lambda [a]
+(fn/private three-nodes [(mask i32/T)] (digraph/T i32/T)
+  (let graph ((digraph/create i32/T))
+    (do
+      (iter/for-each (iter/range 0 3) (lambda [a]
         (do
           (digraph/add-node graph a)
           (iter/for-each (iter/range 0 3) (lambda [b]
             (if (!= 0 (i32/& mask (i32/<< 1 (+ (* 3 a) b))))
-              (do (digraph/connect graph a b) ()) ())))))))
+              (do (digraph/connect graph a b) ()) ()))))))
+      graph)))
+
+(test "components agree with mutual reachability on every three-node graph"
+  (iter/all (iter/range 0 512) (lambda [mask]
+    (let/* [
+      (graph (three-nodes mask))
       (groups (digraph/strongly-connected-components graph))]
       (iter/all (iter/range 0 3) (lambda [a]
         (iter/all (iter/range 0 3) (lambda [b]
           (bool/= (digraph/same-component groups a b)
             (and (reaches graph a b) (reaches graph b a)))))))))))
+
+(test "component filters match all start sets on every three-node graph"
+  (iter/all (iter/range 0 512) (lambda [mask]
+    (let groups (digraph/strongly-connected-components (three-nodes mask))
+      (iter/all (iter/range 0 8) (lambda [bits]
+        (let/* [
+          (starts (array/filter (array/literal i32/T 0 1 2) (lambda [n] (!= 0 (i32/& bits (i32/<< 1 n))))))
+          (selected (digraph/component-filter groups starts))]
+          (iter/all (iter/range 0 3) (lambda [key]
+            (bool/= (selected key) (array/any starts (lambda [start] (digraph/same-component groups start key)))))))))))))
+
+(test "component filters preserve their selection after graph and start edits"
+  (let/* [
+    (graph ((digraph/create i32/T)))
+    (starts (array/literal i32/T 2 2 4))
+    (_ (digraph/connect graph 1 2))
+    (_ (digraph/connect graph 2 1))
+    (_ (digraph/connect graph 2 3))
+    (selected (digraph/component-filter (digraph/strongly-connected-components graph) starts))
+    (_ (array/set starts 0 3))
+    (_ (array/set starts 1 3))
+    (_ (digraph/connect graph 3 4))
+    (_ (digraph/connect graph 4 1))]
+    (and (selected 1) (selected 2) (! (selected 3)) (! (selected 4)))))
 
 (test "component snapshots distinguish isolated nodes, self-loops and missing keys"
   (let/* [

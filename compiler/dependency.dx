@@ -56,24 +56,35 @@
   (iter/distinct (iter/flat-map (iter/distinct (iter/of-array starts)) (lambda [start]
     (iter/of-array (if backward (digraph/predecessors g start) (digraph/neighbors g start)))))))
 
-(fn/private run [(backward bool/T) (direct bool/T) (prefix text/T) (starts (array/T text/T))] unit/T
+(struct/private View [(backward bool/T) (direct bool/T) (component bool/T)])
+
+(fn/private run [(view View) (prefix text/T) (starts (array/T text/T))] unit/T
   (match (graph prefix)
     ((Err message) (fail message))
     ((Ok g)
       (match (array/find starts (lambda [name] (! (digraph/contains g name))))
         ((Some name) (fail (text/format "unknown namespace " name)))
         ((None)
-          (let names (if direct (direct-neighbors g starts backward)
-            (if backward (digraph/reverse-breadth-first-many g starts) (digraph/breadth-first-many g starts)))
-            (iter/for-each names (lambda [name] (cli/println name)))))))))
+          (let/* [
+            (backward (get view backward))
+            (names (if (get view direct) (direct-neighbors g starts backward)
+              (if backward (digraph/reverse-breadth-first-many g starts) (digraph/breadth-first-many g starts))))
+            ; A one-way path between two starts can cross a component that contains neither.
+            (selected (if (get view component)
+              (iter/filter names (digraph/component-filter (digraph/strongly-connected-components g) starts))
+              names))]
+            (iter/for-each selected (lambda [name] (cli/println name)))))))))
 
 ; Inspects source dependencies.
 ; Reads local files and reports their imports in the selected direction.
 (fn main [] unit/T
   (cli/parse-as "dependency" "Trace source imports under the granted directory."
-    (cli/combine4
-      (cli/flag "reverse" "r" "Find namespaces that depend on any starting namespace.")
-      (cli/flag "direct" "d" "Only list immediate neighbors.")
+    (cli/combine3
+      (cli/combine3
+        (cli/flag "reverse" "r" "Find namespaces that depend on any starting namespace.")
+        (cli/flag "direct" "d" "Only list immediate neighbors.")
+        (cli/flag "component" "c" "Keep only namespaces mutually reachable with a start.")
+        (lambda [backward direct component] (new View backward direct component)))
       (cli/option-or "prefix" "" "p" "PATH" "Namespace prefix for the directory, e.g. std.")
       (cli/rest "namespace" "One or more starting namespaces, e.g. std/json std/text." :required true)
       run)))

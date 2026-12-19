@@ -4878,12 +4878,32 @@ Keep node records separately when they carry mutable data.
   `digraph/component-count` includes isolated nodes and returns zero for an empty graph.
   `digraph/same-component` tests mutual reachability in expected constant time and returns false if either key was missing.
   Rebuild the snapshot to include later changes.
+  `digraph/component-filter` takes a snapshot and an array of starts and returns a predicate for keys in any selected component.
+  Missing starts have no effect and missing keys fail the predicate.
+  Building the predicate takes time proportional to the number of components plus the number of starts.
+  Each call takes expected constant time and later edits to the starts leave the selection unchanged.
 - `digraph/is-strongly-connected` checks whether every node can reach every other node.
   It returns false for an empty graph and true for a single node.
   It traverses outgoing and incoming edges from the same start in linear time.
   Run `tests/run-wasm.sh trees` to compare all 512 three-node graphs against transitive closure.
 
 The [import report](../../../../compiler/dependency.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
+Its `--component` option filters either traversal by mutual reachability.
+
+```dx
+(import std/digraph)
+
+(test "a one-way import stays outside both selected components"
+  (let/* [
+    (graph ((digraph/create text/T)))
+    (_ (digraph/connect graph "app" "ui"))
+    (_ (digraph/connect graph "ui" "app"))
+    (_ (digraph/connect graph "ui" "adapter"))
+    (_ (digraph/connect graph "adapter" "data"))
+    (groups (digraph/strongly-connected-components graph))
+    (selected (digraph/component-filter groups (array/literal text/T "app" "data")))]
+    (and (selected "ui") (selected "data") (! (selected "adapter")))))
+```
 
 ## URL components and query fields
 

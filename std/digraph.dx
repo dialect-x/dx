@@ -175,6 +175,22 @@
 (fn (component-count Key) [(groups (Components Key))] i32/T
   (get groups count))
 
+; Builds a predicate that accepts keys mutually reachable with any starting key.
+; Ignores missing starts and keeps the selection stable after changes to the graph or starts.
+(fn (component-filter (Key hash/Hash)) [(groups (Components Key)) (starts (array/T Key))] (-> Key bool/T)
+  (let/* [
+    (ids (get groups ids))
+    (selected (array/repeat false (get groups count)))]
+    (do
+      (array/for-each starts (lambda [start]
+        (match (map/get ids start)
+          ((Some id) (array/set selected id true))
+          (_ ()))))
+      (lambda [key]
+        (match (map/get ids key)
+          ((Some id) (array/get selected id))
+          (_ false))))))
+
 ; Checks whether both keys were present and reachable from each other.
 (fn (same-component (Key hash/Hash)) [(groups (Components Key)) (a Key) (b Key)] bool/T
   (match (map/get (get groups ids) a)

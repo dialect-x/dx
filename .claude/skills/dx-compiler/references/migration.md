@@ -952,6 +952,8 @@ Test the source loader with a counting callback, a diamond that closes a cycle a
 Include generic heads and a forward import in a sibling namespace.
 
 For dependency impact, pass the changed namespaces together in one traversal, as in `./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv`.
+When a local edit rechecks many declarations, inspect the import cycle with `./dx run --read-dir compiler compiler/dependency.dx --component signature`.
+Add `--direct --reverse` to see which direct callers share the cycle and repeat the query after changing imports.
 For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files.
 See [directory and data queries](../../dx/references/commands.md#directory-and-data-queries).
 

@@ -7431,6 +7431,10 @@ It also compares `atom-end` and `comment-end` on text passed from an independent
 The [dependency report](compiler/dependency.dx) validates all starting namespaces before writing output.
 It follows imports or reverse imports from all starts in one breadth-first traversal.
 Direct reports list each immediate neighbor once in first-seen order.
+The `--component` filter keeps nodes mutually reachable with at least one start in the selected report order.
+It uses [`digraph/component-filter`](std/digraph.dx) to record selected components once for all starts.
+The [graph tests](tests/digraph.test.dx) compare every start set across all 512 directed three-node graphs.
+Run `./dx run --read-dir compiler compiler/dependency.dx --component signature` to inspect the signature checker’s import cycle.
 For example, `./dx run --read-dir compiler compiler/dependency.dx --direct dependency` lists the tool’s own imports.
 The graph uses source spellings and does not resolve external libraries.
 See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).

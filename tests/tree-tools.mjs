@@ -88,6 +88,8 @@ try {
   const help = cmd(['run', tool, '-h'])
   assert.equal(help, cmd(['run', tool, '--help']))
   assert.match(help, /-r, --reverse/)
+  assert.match(help, /-c, --component/)
+  assert.equal(cmd(['run', tool, '--dx-complete', '--comp']), '--component\0')
   assert.equal(cmd(['run', tool, '--dx-complete', '--rev']), '--reverse\0')
   const wasm = join(dir, 'deps.wasm')
   cmd(['build', tool, '-o', wasm])
@@ -120,12 +122,16 @@ try {
   assert.deepEqual(report(root, '-d', 'view'), ['model', 'std/json'])
   assert.deepEqual(report(root, '-r', 'std/json'), ['std/json', 'view', 'app'])
   assert.deepEqual(report(root, 'alone'), ['alone'])
+  assert.deepEqual(report(root, '-c', 'alone'), ['alone'])
+  assert.deepEqual(report(root, '--prefix', 'src', '--component', 'src/alone'), ['src/alone'])
+  assert.deepEqual(report(root, '--reverse', '--component', 'std/json'), ['std/json'])
   assert.deepEqual(report(root, 'view', 'app', 'view', 'alone'),
     ['view', 'app', 'alone', 'model', 'std/json', 'std/text'])
   assert.deepEqual(report(root, '--direct', 'app', 'view', 'app'), ['std/text', 'view', 'model', 'std/json'])
   assert.deepEqual(report(root, '-r', 'std/json', 'model'), ['std/json', 'model', 'view', 'app'])
   assert.deepEqual(report(root, '-r', '-d', 'std/json', 'model'), ['view', 'app'])
-  for (const args of [[], ['app', 'missing', 'alone'], ['--direct', '--reverse', 'view', 'missing']]) {
+  for (const args of [[], ['app', 'missing', 'alone'], ['--direct', '--reverse', 'view', 'missing'],
+    ['--component', 'app', 'missing']]) {
     const result = graph(root, ...args)
     assert.notEqual(result.status, 0)
     assert.equal(result.stdout, '')
@@ -148,6 +154,16 @@ try {
   assert.deepEqual(report(root, 'app'), ['app', 'sub/b'])
   assert.deepEqual(report(root, 'sub/b', 'alone', 'app', 'sub/b'), ['sub/b', 'alone', 'app'])
   assert.deepEqual(report(root, '-r', '-d', 'sub/b', 'app', 'sub/b'), ['app', 'sub/b'])
+
+  // The path between the two selected components must not include its one-way bridge.
+  writeFileSync(entry, '(namespace a (import b) (import bridge)) (namespace b (import c)) (namespace c (import a)) ' +
+    '(namespace bridge (import e)) (namespace e (import f)) (namespace f (import e))')
+  assert.equal(cmd(['run', '--read-dir', root, tool, '--component', 'a']), 'a\nb\nc\n')
+  assert.deepEqual(report(root, '-c', '-r', 'a'), ['a', 'c', 'b'])
+  assert.deepEqual(report(root, '-c', '-d', 'a'), ['b'])
+  assert.deepEqual(report(root, '-c', '-r', '-d', 'a'), ['c'])
+  assert.deepEqual(report(root, '-c', 'a', 'e', 'a'), ['a', 'e', 'b', 'f', 'c'])
+  assert.deepEqual(report(root, '-c', '-d', 'a', 'bridge'), ['b', 'bridge'])
 
   for (const [source, expected, diagnostic] of [
     ['(module/name "")', /InvalidModuleName/, 'invalid module name'],
