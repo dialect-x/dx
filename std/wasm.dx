@@ -2574,7 +2574,8 @@
 
 (struct/private ControlJoin [(parent Reconstructor) (loop-target bool/T) (results ResultLayout) (position i32/T)
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
-(enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause)) (Body ControlJoin))
+(enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause))
+  (Body ControlJoin) (DescriptorTest ControlJoin bool/T))
 (struct/private InstructionHints [(directions (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T))])
 (struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut descriptor-branches bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))
   (mut allocations i32/T) (exact-allocations (set/T i32/T)) (collect bool/T) (mut exits (list/T TailExit))])
@@ -2769,7 +2770,7 @@
   (if (set/contains (get ctx initialized) index) true
     (match (get ctx resume)
       ((Function) false)
-      ((:or (Body join) (Then join _) (Else join) (Try join _))
+      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _))
         (initialized (get join parent) index)))))
 
 (fn/private nondefault-local [(ctx Reconstructor) (index i32/T) (ty SlotType)] bool/T
@@ -2901,7 +2902,7 @@
         ((Try join clauses)
           (do (try/result (write-catches (get join parent) clauses (get join position)))
             (text/append out ")") (finish-control ctx join false)))
-        ((Body join) (finish-control ctx join false))
+        ((:or (Body join) (DescriptorTest join _)) (finish-control ctx join false))
         ((Else join) (finish-control ctx join true))))))
 
 (fn/private input-count [(layout InputLayout)] i32/T
@@ -3000,7 +3001,7 @@
 (fn/private finish-control [(ctx Reconstructor) (join ControlJoin) (conditional bool/T)] (result/T text/T ExpressionError)
   (do (set (get join parent) globals (get ctx globals))
     (if conditional (text/append (get ctx output) ")") ())
-    (if (get (get (get join parent) branches) present)
+    (if (and (! (descriptor-test-scope ctx)) (get (get (get join parent) branches) present))
       (do (if (get join loop-target) (text/append (get ctx output) (if (= (input-count (get join layout)) 0) ")) (trap))" "))) (trap)))")) ())
         (text/append (get ctx output) ")"))
       (if (> (get (get join results) count) 1) (text/append (get ctx output) ")") ()))
@@ -4001,9 +4002,42 @@
       ((Reference (Null heap)) (variant _ Ok (pair/make (new RefType true heap) (gc-null-expression "any/T"))))
       (_ (cast-operand ctx item position))))))
 
+(fn/private unhinted [(ctx Reconstructor) (offset i32/T)] bool/T
+  (let hints (get (get ctx branches) hints)
+    (! (or (map/contains (get hints directions) offset) (map/contains (get hints frequencies) offset)))))
+
+; The result is already zero or one, so absorb an immediate boolean conversion or negation.
+(fn/private descriptor-test-tail [(ctx Reconstructor) (ops (list/T Instruction))] (pair/T bool/T (list/T Instruction))
+  (match ops
+    ((Link (I32Eqz) rest) (pair/make false rest))
+    ((Link (If offset (Value (Numeric (I32))) (Link (I32Const yes) (Empty))
+      (Some (Link (I32Const no) (Empty)))) rest)
+      :when (and (or (and (= yes 1) (= no 0)) (and (= yes 0) (= no 1))) (unhinted ctx offset))
+      (pair/make (= yes 1) rest))
+    (_ (pair/make true ops))))
+
+; Matches the two result blocks emitted by the descriptor form of ref/test.
+; No producer can transfer to either label or skip the final check.
+(fn/private descriptor-test-body [(ctx Reconstructor) (ops (list/T Instruction))] bool/T
+  (match ops
+    ((Link (BrOnCastDescEq offset 0 {heap (Any) nullable true} _)
+      (Link (Drop) (Link (I32Const 0) (Link (Br 1) (Empty)))))
+      (unhinted ctx offset))
+    ((Link (:or (LocalGet _) (GlobalGet _) (RefNull _) (RefI31) (RefAsNonNull) (RefGetDesc _)
+      (I32Const _) (I64Const _) (F32Const _) (F64Const _) (V128Const _) (StructNew _) (StructNewDefault _)
+      (StructNewDesc _) (StructNewDefaultDesc _) (Call _ _) (CallRef _ _) (CallIndirect _ _ _)
+      (RefCast _) (RefCastDescEq _) (Drop) (Nop)) rest)
+      (descriptor-test-body ctx rest))
+    (_ false)))
+
+; No producer in a fused descriptor test can write a local.
+(fn/private descriptor-test-scope [(ctx Reconstructor)] bool/T
+  (match (get ctx resume) ((DescriptorTest _ _) true) (_ false)))
+
 ; The test and the cast both use the canonical record index and preserve exactness.
-(fn/private descriptor-cast [(ctx Reconstructor) (op Instruction) (target RefType) (stack (list/T Expression)) (position i32/T)]
-  (result/T (list/T Expression) ExpressionError)
+(fn/private reconstruct-descriptor-cast [(ctx Reconstructor) (op Instruction) (target RefType)
+  (stack (list/T Expression)) (position i32/T) (tail (list/T Instruction))]
+  (result/T text/T ExpressionError)
   (match stack
     ((Link info (Link item rest))
       (let/* [
@@ -4019,6 +4053,14 @@
         (heap (try/result (resolve-heap ctx (get source heap) position)))
         (_ (if (cast-compatible heap (variant HeapType Struct)) () (raise (variant _ UnsupportedOperandType position))))
         (metadata (try/result (descriptor-argument ctx record position info fail exact)))
+        (_ (match (get ctx resume)
+          ((DescriptorTest _ positive) :when (match op ((BrOnCastDescEq _ _ _ _) true) (_ false))
+            (let/* [
+              (test (variant Expression Bulk (text/format "(ref/test " type) (list/prepend value (descriptor-tail metadata))))
+              (arms (list/prepend (variant Expression Constant (if positive 1 0))
+                (list/prepend (variant Expression Constant (if positive 0 1)) (list/empty))))]
+              (return (finish-expression ctx (variant Expression Bulk "(if" (list/prepend test arms)) rest))))
+          (_ ())))
         (branch (match op ((RefCastDescEq _) false) (_ true)))
         (input (if branch (cast-input ctx position 0 value) value))
         (descriptor (if branch (cast-input ctx position 1 metadata) metadata))
@@ -4035,8 +4077,10 @@
               (test (variant Expression Bulk (text/format "(ref/test " type) args))
               (matched (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic dest cast)) prefix))
               (missed (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic residual other)) prefix))]
-              (cast-transfer ctx position offset label on-success test matched missed)))
-          (_ (variant _ Ok (list/prepend (variant _ Reference (variant _ Dynamic dest (capture ctx position cast))) rest))))))
+              (reconstruct tail ctx (+ position 1)
+                (try/result (cast-transfer ctx position offset label on-success test matched missed)))))
+          (_ (reconstruct tail ctx (+ position 1)
+            (list/prepend (variant _ Reference (variant _ Dynamic dest (capture ctx position cast))) rest))))))
     (_ (raise (variant _ MissingOperand position)))))
 
 ; Reading an exact child at a parent type only promises the parent's ordinary descriptor.
@@ -5875,7 +5919,7 @@
   (match (get ctx resume)
     ((Function) false)
     ((Try _ _) true)
-    ((:or (Body join) (Then join _) (Else join)) (protected-call (get join parent)))))
+    ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join)) (protected-call (get join parent)))))
 
 (fn/private invocation [(target CallTarget) (args (list/T Expression)) (opening (option/T text/T))] Expression
   (let call (variant Expression Invoke target args)
@@ -7154,7 +7198,7 @@
     (fail (variant ExpressionError UnsupportedOperandType position))
     (results (if explicit (get ctx result) (match (get ctx resume)
       ((Function) (get ctx result))
-      ((:or (Body join) (Then join _) (Else join) (Try join _)) (get join results)))))
+      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _)) (get join results)))))
     (arity (branch-arity label))
     (start (- (get results count) arity))
     (_ (if (and (! explicit) (< start 0)) (raise (variant _ ResultArity)) ()))
@@ -7201,7 +7245,9 @@
       (get join inputs)))
     (child (new Reconstructor (get ctx branches) resume (text/builder-length out) (get ctx cells) (get ctx result) (get ctx parameters)
       (get ctx locals) out false true (set/create) (get ctx values) (get ctx bytes) (get ctx globals) (get ctx bindings)))]
-    (reconstruct-scope ops child (+ (get join position) 1) inputs)))
+    (if (descriptor-test-scope child)
+      (reconstruct ops child (+ (get join position) 1) inputs)
+      (reconstruct-scope ops child (+ (get join position) 1) inputs))))
 
 (fn/private result-expression [(values (list/T Expression)) (block-result bool/T)] Expression
   (match values
@@ -7232,7 +7278,7 @@
   (match (get ctx resume)
     ((Function) (if (= depth 0) (variant result/T Ok (variant BranchTarget Function (get ctx result)))
       (variant result/T Err (variant ExpressionError UnknownLabel original))))
-    ((:or (Body join) (Then join _) (Else join) (Try join _))
+    ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _))
       (if (= depth 0) (variant result/T Ok (if (get join loop-target)
         (variant BranchTarget Loop (get join position) (get join layout))
         (variant BranchTarget Block (get join position) (get join results))))
@@ -7475,7 +7521,7 @@
       (set/contains (get info exact-allocations) number)
       (exact-result (get ctx result) index)
       (match (get ctx resume)
-        ((:or (Body join) (Then join _) (Else join) (Try join _)) (exact-result (get join results) index))
+        ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _)) (exact-result (get join results) index))
         ((Function) false))
       (match rest
         ((Link (:or (LocalSet i) (LocalTee i)) _)
@@ -7591,7 +7637,7 @@
   (result/T text/T ExpressionError)
   (match ops
     ((Empty) (match (get ctx resume)
-      ((:or (Body join) (Then join _) (Else join) (Try join _))
+      ((:or (Body join) (DescriptorTest join _) (Then join _) (Else join) (Try join _))
         (scope-fallthrough ctx stack (get join results) position))
       ((Function) (variant result/T Err (variant ExpressionError ResultArity)))))
     ((Link op rest)
@@ -7710,6 +7756,15 @@
                   (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset)
                     (variant Expression Binary (variant Operator Numeric "(!= ") condition (variant Expression Constant 0)) jump))
                     (reconstruct rest ctx (+ position 1) remaining)))))))
+        ((Block (:as (Value (Numeric (I32))) ty)
+          (Link (Block (Value (Reference {heap (Any) nullable true})) inner)
+            (Link (Drop) (Link (I32Const 1) (Empty))))) :when (descriptor-test-body ctx inner)
+          (let/* [
+            (sig (try/result (block-signature ctx ty position)))
+            ([positive tail] (descriptor-test-tail ctx rest))
+            (join (try/result (enter-control ctx false sig position tail stack 0 (list/empty))))]
+            (do (open-binding ctx position)
+              (recover-body inner join (variant Resume DescriptorTest join positive)))))
         ((:or (Block ty body) (Loop _ ty body) (TryTable ty _ body))
           (let/* [
             (sig (try/result (block-signature ctx ty position)))
@@ -7830,7 +7885,7 @@
               (_ (if (and required (! (initialized ctx i)))
                 (return (variant result/T Err (variant ExpressionError UninitializedLocal i))) ()))
               (value (match operand
-                ((ReadCell _) (let read (capture ctx position operand)
+                ((ReadCell _) (let read (if (descriptor-test-scope ctx) operand (capture ctx position operand))
                   (if required (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") read) read)))
                 (_ operand)))
               (typed (slot-value ty value))]
@@ -7901,7 +7956,7 @@
               (let value (try/result (descriptor-read ctx index operand position))
                 (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))))
         ((:or (RefCastDescEq target) (BrOnCastDescEq _ _ _ target) (BrOnCastDescEqFail _ _ _ target))
-          (reconstruct rest ctx (+ position 1) (try/result (descriptor-cast ctx op target stack position))))
+          (reconstruct-descriptor-cast ctx op target stack position rest))
         ((:or (RefTest target) (RefCast target))
           (match stack
             ((Link (Reference (Null heap)) remaining)

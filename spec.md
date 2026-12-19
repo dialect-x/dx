@@ -27,10 +27,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recognize the compiler’s descriptor identity test when recovering Wasm.
-Avoid adding redundant blocks and casts at every rebuild and check that nearby branch shapes retain their behavior.
+Let callers opt into the custom descriptor rules for ordinary `br_on_cast` and `br_on_cast_fail` instructions.
+Keep default validation strict and check both paths of branches whose target is outside the declared source type.
 
 ## Bootstrap details
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
+The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.
+The reader recognizes the compiler’s two-block descriptor test and recovers one `ref/test` so repeated builds keep the same number of tests and casts.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
 The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.

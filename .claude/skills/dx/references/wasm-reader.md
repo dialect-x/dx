@@ -1067,6 +1067,11 @@ Earlier label arguments retain their values at the label's declared types on bot
 In each entered scope, recovery checks the target label even for a skipped branch.
 A branch feeding an `end` or `return` must leave compatible results for the scope or function respectively.
 
+The compiler implements a descriptor test with two blocks that discard the reference and return zero on failure or one on success.
+For this sequence with simple operands, recovery emits a single `ref/test` and keeps any immediate boolean conversion or negation in the same expression.
+This avoids adding another pair of blocks and a descriptor cast on each round trip.
+Branches with hints, alternative label transfers or different result constants keep the general control flow.
+
 ### Mutually recursive records and arrays
 
 A multi-member recursion group can contain mutually recursive records and declared arrays in either order.

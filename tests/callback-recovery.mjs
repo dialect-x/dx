@@ -448,6 +448,20 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
         local.get 0 local.get 1 br_on_cast_desc_eq_fail 0 anyref (ref null $duplicate)
         ref.is_null return
       end drop i32.const 2)
+    (func (export "matches") (param anyref (ref null (exact $info))) (result i32)
+      block (result i32)
+        block (result anyref)
+          local.get 0 local.get 1 br_on_cast_desc_eq 0 anyref (ref (exact $row))
+          drop i32.const 0 br 1
+        end drop i32.const 1
+      end)
+    (func (export "different") (param anyref (ref null $info)) (result i32)
+      block (result i32)
+        block (result anyref)
+          local.get 0 local.get 1 br_on_cast_desc_eq 0 anyref (ref null $row)
+          drop i32.const 0 br 1
+        end drop i32.const 1
+      end i32.eqz)
     (func (export "absent-tag") (result (ref null $row))
       ref.null none ref.null none ref.cast_desc_eq (ref null $row))
     (func (export "info") (param (ref (exact $row))) (result (ref (exact $info))) local.get 0 ref.get_desc $row)
@@ -457,6 +471,14 @@ function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
     (func (export "absent") (result (ref null $row)) ref.null none)
     (func (export "ordinary") (result i32) i32.const 7 struct.new $plain struct.get $plain 0))`)
   const all = recoverAll(original)
+  // Recovering the compiler's two-block test again must not synthesize another test and cast.
+  for (const name of ['matches', 'different']) {
+    const test = recover(original, name)
+    assert.match(test, /\(if \(ref\/test /)
+    assert.doesNotMatch(test, /\(block |\((?:ref\/cast|leave) /)
+    const once = compile(test)
+    assert.deepEqual(compile(recoverAll(once)), once)
+  }
   // Only the duplicate pair shares names and the selected accessor needs the whole pair.
   assert.equal(all.match(/:wasm\/descriptor \S+ :wasm\/structural/g).length, 1)
   assert.equal(all.match(/\(new R\d+ [^\n]*:wasm\/descriptor /g).length, 5)
@@ -886,7 +908,13 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(api.miss(made, tag), 0)
       assert.equal(api.miss(null, tag), 1)
       assert.equal(api.miss(made, api.make(5)), 2)
-      for (const op of [api.branch, api.miss]) assert.throws(() => op(null, null), WebAssembly.RuntimeError)
+      assert.equal(api.matches(made, tag), 1)
+      assert.equal(api.matches(made, api.make(5)), 0)
+      assert.equal(api.matches(null, tag), 0)
+      assert.equal(api.different(made, tag), 0)
+      assert.equal(api.different(made, api.make(5)), 1)
+      assert.equal(api.different(null, tag), 0)
+      for (const op of [api.branch, api.miss, api.matches, api.different]) assert.throws(() => op(null, null), WebAssembly.RuntimeError)
       // The same field value in a different descriptor does not satisfy the cast.
       for (const op of [api.cast, api.nullable, api.check]) {
         assert.throws(() => op(made, api.make(5)), WebAssembly.RuntimeError)
