@@ -2398,7 +2398,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression i32/T) (TableSlot text/T Expression CallSignature AddressType))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallbackType) (StoreGlobal text/T Expression) (Temporary i32/T) (Fresh i32/T i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallbackType) (StoreGlobal text/T Expression) (Temporary i32/T) (Fresh i32/T Expression) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2541,7 +2541,8 @@
           (do (text/append out head) (write-arguments args out) (write-expression rest out)))
         ((GlobalName _ label) (do (text/append out "(global/get ") (text/append out label)
           (text/append out ")") (write-expression rest out)))
-        ((:or (Temporary i) (Fresh i _)) (do (text/append out "v") (text/append out (text/of-i32 i)) (write-expression rest out)))
+        ((Fresh _ value) (write-expression (list/prepend value rest) out))
+        ((Temporary i) (do (text/append out "v") (text/append out (text/of-i32 i)) (write-expression rest out)))
         ((Parameter i) (do (text/append out "p") (text/append out (text/of-i32 i)) (write-expression rest out)))
         ; Known function references are consumed or discarded before i32/T source emission.
         ((Reference (Dynamic _ value)) (write-expression (list/prepend value rest) out))
@@ -3003,13 +3004,13 @@
       (let next (match (get field storage)
         ((Value (Reference ref))
           (match (get ref heap)
-            ((TypeIndex child) :when (in-group group child)
+            ((:or (TypeIndex child) (Exact child)) :when (in-group group child)
               (match graph
                 ((Some edges) (do (digraph/connect edges index child) pending))
                 ((None) (match (indexed-heap-kind types child)
                   ((Some (:or (Struct) (Array))) pending)
                   (_ (return (variant _ Err fail)))))))
-            ((TypeIndex child)
+            ((:or (TypeIndex child) (Exact child))
               (if (! (i32/less-unsigned child (get group first))) (return (variant _ Err fail))
                 (dependency types child pending)))
             (_ pending)))
@@ -3597,7 +3598,9 @@
     ; A standalone array must stay distinct from a structural member with identical slots.
     (declared (and is-array (or positional (! (root-type ty))
       (match (parameter-type params 0)
-        ((Gc (:as {heap (TypeIndex child)} ref) _) :when (! (in-group group child))
+        ; A self-reference with an exact qualifier needs a named array instead of the ordinary recursive alias.
+        ((Gc {heap (Exact child)} _) :when (= index child) true)
+        ((Gc (:as {heap (:or (TypeIndex child) (Exact child))} ref) _) :when (! (in-group group child))
           (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0))))
         (_ false)))))
     ; Nominal declarations have no package identity for imports or native result pairs.
@@ -3605,7 +3608,7 @@
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
           ((TypeIndex child) :when (= index child) true)
-          ((TypeIndex child)
+          ((:or (TypeIndex child) (Exact child))
             (if (in-group group child)
               (do (set/insert (get bindings recursive-elements) (pair/make ref (set/contains writable 0))) false)
               (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable)))
@@ -3770,6 +3773,11 @@
         ((Value (Reference ref))
           (let types (get (get bindings interface) types)
             (match (get ref heap)
+              ((Exact child) :when (in-group group child)
+                (match (indexed-heap-kind types child)
+                  ((Some (:or (Struct) (Array)))
+                    (try/result (exact-slot (variant _ Gc (ordinary-reference ref) (source-aggregate bindings child)) fail)))
+                  (_ (return (raise fail)))))
               ((TypeIndex child) :when (in-group group child)
                 (match (indexed-heap-kind types child)
                   ((Some (Func))
@@ -3787,8 +3795,9 @@
   (match key
     ((Some group) (match slot
       ((:or (Callback {type ref}) (Gc ref _)) (match (get ref heap)
-        ((TypeIndex child) :when (in-group group child)
-          (text/append out (gc-annotation ref (text/format "@" (- child (get group first))))))
+        ((:or (TypeIndex child) (Exact child)) :when (in-group group child)
+          (let label (text/format "@" (- child (get group first)))
+            (text/append out (gc-annotation ref (if (exact-reference ref) (exact-label label) label)))))
         (_ (match slot
           ((Gc _ _) (text/append out (gc-type-name ref)))
           (_ (write-slot-type out slot))))))
@@ -4256,8 +4265,12 @@
   (result/T SlotType ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
-    ; Exact fields still require their own layout checks.
-    (_ (if (exact-reference ref) (return (raise fail)) ()))
+    (_ (match (get ref heap)
+      ((Exact i)
+        (match (indexed-heap-kind types i)
+          ((Some (:or (Struct) (Array))) ())
+          (_ (return (raise fail)))))
+      (_ ())))
     (scope (variant SignatureScope Direct types use (signature-budget)))]
     (result/map-error (signature-slot (variant _ Reference ref) scope)
       (lambda [error]
@@ -4874,12 +4887,15 @@
     (if (and boundary (! (stable-slot bindings slot))) (raise fail)
       (variant _ Ok slot))))
 
+(fn/private exact-label [(label text/T)] text/T
+  (text/format "(:wasm/exact " label ")"))
+
 ; Resolve the ordinary reference first so aliases retain their canonical slot.
 ; Wrapping the non-null label keeps nullable slots and typed nulls in sync.
 (fn/private exact-slot [(slot SlotType) (fail ExpressionError)] (result/T SlotType ExpressionError)
   (match slot
     ((Gc (:as {heap (TypeIndex i)} ref) label)
-      (variant _ Ok (variant SlotType Gc (with ref {heap (variant _ Exact i)}) (text/format "(:wasm/exact " label ")"))))
+      (variant _ Ok (variant SlotType Gc (with ref {heap (variant _ Exact i)}) (exact-label label))))
     ((Callback (:as {type (:as {heap (TypeIndex i)} ref)} cb))
       (variant _ Ok (variant SlotType Callback (with cb {type (with ref {heap (variant _ Exact i)})}))))
     (_ (raise fail))))
@@ -5502,15 +5518,19 @@
         (_ (variant _ Ok false))))
       (_ (variant _ Ok false)))))
 
-; Only a fresh allocation still on the operand stack can satisfy an exact table entry this way.
-; A computed count can separate the captured constructor from the write that requires it.
-(fn/private table-operand [(ctx Reconstructor) (slot SlotType) (value Expression) (position i32/T)]
+; Only a fresh allocation still on the operand stack can satisfy an exact storage slot this way.
+; Constant expressions keep the constructor inline while a body can capture it before later operands.
+(fn/private storage-operand [(ctx Reconstructor) (slot SlotType) (value Expression) (position i32/T)]
   (result/T Expression ExpressionError)
   (match value
-    ((Reference (Dynamic (:as {heap (TypeIndex i)} ref) (Fresh name number))) :when (exact-aggregate slot i)
-      (do (set/insert (get (get ctx branches) exact-allocations) number)
+    ((Reference (Dynamic (:as {heap (TypeIndex i)} ref) (Fresh number input))) :when (exact-aggregate slot i)
+      (let operand (if (get ctx constant)
+        (match slot
+          ((Gc _ label) (variant Expression Unary (variant Operator Numeric (text/format "(as " label " ")) input))
+          (_ (trap)))
+        (do (set/insert (get (get ctx branches) exact-allocations) number) input))
         (slot-operand ctx slot
-          (variant _ Reference (variant _ Dynamic (with ref {heap (variant _ Exact i)}) (variant _ Temporary name)))
+          (variant _ Reference (variant _ Dynamic (with ref {heap (variant _ Exact i)}) operand))
           position)))
     (_ (slot-operand ctx slot value position))))
 
@@ -5528,7 +5548,7 @@
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
             ; Storing into an ordinary local or completing an ordinary block drops freshness.
             (variant _ Ok (widen-slot ref target label
-              (match operand ((Fresh i _) (variant _ Temporary i)) (_ operand)))))
+              (match operand ((Fresh _ input) input) (_ operand)))))
           (_ (variant result/T Err failure)))))
     ; A block that exits through a tail call has no fallthrough value to annotate.
     ; Already erased operands also need no additional type assertion.
@@ -5596,7 +5616,7 @@
 
 (fn/private take-arguments [(ctx Reconstructor) (position i32/T) (stack (list/T Expression)) (count i32/T)
   (params (option/T ParameterLayout)) (args (list/T Expression))
-  (callee (option/T CallSignature) :default (variant _ None))]
+  (callee (option/T CallSignature) :default (variant _ None)) (storage bool/T :default false)]
   (result/T (pair/T (list/T Expression) (list/T Expression)) ExpressionError)
   (if (= count 0) (variant result/T Ok (pair/make stack args))
     (match stack
@@ -5604,14 +5624,14 @@
         (let/* [
           (ty (match params ((Some layout) (parameter-type layout (- count 1))) (_ (variant SlotType Word))))
           ; Check the call site's contract before adapting the argument to a known child.
-          (checked (try/result (slot-operand ctx ty arg position)))
+          (checked (try/result (if storage (storage-operand ctx ty arg position) (slot-operand ctx ty arg position))))
           (operand (match callee
             ((Some signature)
               (let dest (parameter-type (get signature parameters) (- count 1))
                 (if (same-slot ty dest) checked
                   (try/result (slot-operand ctx dest (slot-value ty checked) position)))))
             (_ checked)))]
-          (take-arguments ctx position remaining (- count 1) params (list/prepend operand args) :callee callee)))
+          (take-arguments ctx position remaining (- count 1) params (list/prepend operand args) :callee callee :storage storage)))
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
 
 (fn/private capture-results [(ctx Reconstructor) (position i32/T) (raw Expression)
@@ -6754,6 +6774,7 @@
     ((Eq) "eq/T")
     ((I31) "i31/T")
     ((TypeIndex index) (aggregate-name index))
+    ((Exact index) (exact-label (aggregate-name index)))
     ((Struct) "structref")
     ((Array) "arrayref")
     (_ (trap))))
@@ -7137,7 +7158,7 @@
           (ty (array/get params (if (= (array/length params) 1) 0 (- count 1))))
           (value (try/result (match ty
             ((Gc ref label) :when (array-receiver op (- count 1)) (aggregate-operand ctx ref label arg position))
-            (_ (slot-operand ctx ty arg position)))))]
+            (_ (storage-operand ctx ty arg position)))))]
           (array-arguments ctx op position params (- count 1) more (list/prepend value args)))))))
 
 (fn/private transfer-fits [(ctx Reconstructor) (target SlotType) (source SlotType) (fail ExpressionError)]
@@ -7177,10 +7198,10 @@
     (expr (if exact
       (variant Expression Unary (variant Operator Numeric (text/format "(as (:wasm/exact " (get layout label) ") ")) value)
       value))
-    (captured (match (capture ctx position expr)
-      ((Temporary i) :when (and (! exact) (get info collect)) (variant _ Fresh i number))
-      ((:as _ operand) operand)))]
-    (variant _ Reference (variant _ Dynamic ref captured))))
+    (captured (capture ctx position expr))
+    (result (if (and (! exact) (or (get info collect) (get ctx constant)))
+      (variant Expression Fresh number captured) captured))]
+    (variant _ Reference (variant _ Dynamic ref result))))
 
 (fn/private reconstruct-array [(op Instruction) (index i32/T) (name text/T)
   (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
@@ -7854,7 +7875,7 @@
               ((Link count (Link value tail))
                 (let/* [
                   (length (try/result (integer-operand address count position)))
-                  (init (try/result (table-operand ctx entry value position)))]
+                  (init (try/result (storage-operand ctx entry value position)))]
                   (match op
                     ((TableGrow _)
                       (let growth (variant Expression Binary (variant Operator GrowTable name) init length)
@@ -7883,7 +7904,7 @@
             ((Link ref (Link slot remaining))
               (let/* [
                 (offset (try/result (integer-operand address slot position)))
-                (value (try/result (table-operand ctx entry ref position)))]
+                (value (try/result (storage-operand ctx entry ref position)))]
                 (do (capture ctx position (variant Expression Binary (variant Operator WriteTable name) offset value))
                   (reconstruct rest ctx (+ position 1) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
@@ -7976,7 +7997,7 @@
             (count (get layout count))
             ([remaining args] (if default
               (pair/make stack (try/result (record-defaults layout count (list/empty) position)))
-              (try/result (take-arguments ctx position stack count (variant option/T Some layout) (list/empty)))))
+              (try/result (take-arguments ctx position stack count (variant option/T Some layout) (list/empty) :storage true))))
             (value (allocation ctx position rest record (variant Expression Construct (get record label) args)))]
             (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))
         ((:or (StructGet index field) (StructGetS index field) (StructGetU index field) (StructSet index field))
@@ -7998,7 +8019,7 @@
             ([operands update] (if store
               (match stack
                 ((Empty) (return (variant _ Err (variant _ MissingOperand position))))
-                ((Link value more) (pair/make more (variant option/T Some (try/result (slot-operand ctx ty value position))))))
+                ((Link value more) (pair/make more (variant option/T Some (try/result (storage-operand ctx ty value position))))))
               (pair/make stack (variant option/T None))))]
             (match operands
               ((Empty) (variant _ Err (variant _ MissingOperand position)))

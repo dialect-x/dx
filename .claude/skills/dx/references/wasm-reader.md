@@ -1063,6 +1063,12 @@ For `array.init_elem`, the reader checks the mutable destination and emits `arra
 Both operations preserve the segment’s declared reference type, including non-null entries supplied by imported globals.
 
 Arrays and record fields accept `any/T`, `none/T`, `eq/T`, `i31/T`, `structref`, `arrayref`, `exception`, function references and earlier supported arrays and records, with either nullability.
+An [exact record or array](wasm-interop.md#exact-record-and-array-references) in a field or element keeps its qualifier on every read.
+For example, `(array/T (Nullable (:wasm/exact Row)))` accepts null or an exact `Row`.
+A child can narrow a read-only field to an exact type.
+A writable field must preserve the inherited type, including exactness and nullability.
+Inside a supported recursion group the qualifier still identifies the member at its original position.
+A self-referential exact array element uses a named `array/type` declaration.
 A field or element can hold a standalone open or derived callback.
 Constructing or updating a slot declared with the parent signature widens a child callback to the parent.
 Reading the slot keeps its declared signature even when the last write used a child.
@@ -1345,13 +1351,14 @@ The reader resolves duplicate layouts to the same canonical slot and preserves n
 The reader also preserves exact slots inside supported callback signatures and native result vectors.
 An exact child reference can widen to its ordinary parent but cannot stand in for an exact parent.
 The reader annotates a direct `struct.new`, `struct.new_default` or array construction with `as` when the function result, current control result or immediately assigned local calls for the same exact heap.
-A table fill or growth can compute its count after the allocation.
-When a reachable table write requires a fresh allocation to stay exact, the reader renders the decoded body again with that constructor annotated.
+A later field initializer or a computed fill count can separate the allocation from its use.
+When an aggregate initializer or a reachable field, array or table write needs the exact type, the reader renders the decoded body again with that constructor annotated.
+Constant initializers keep the annotated constructor inline.
 The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact fields, exact function table entries, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact function fields and elements, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 

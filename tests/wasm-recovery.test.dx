@@ -155,6 +155,27 @@
         ((Err (Expression (UnsupportedTable 0))) true)
         (_ false)))))
 
+(test "exact record fields and mutable array elements preserve nullability and reject missing types"
+  (let/* [
+    (record (lambda [slot] (byte-array/literal 0 97 115 109 1 0 0 0
+      1 9 2 95 0 95 1 99 98 slot 0
+      4 5 1 99 1 0 1
+      7 5 1 1 116 1 0)))
+    (items (byte-array/literal 0 97 115 109 1 0 0 0
+      1 8 2 95 0 94 99 98 0 1
+      4 5 1 99 1 0 1
+      7 5 1 1 116 1 0))]
+    (and
+      (match (wasm/declaration (record 0) "t")
+        ((Ok source) (text/contains source "(field0 (Nullable (:wasm/exact R0000000000)))"))
+        (_ false))
+      (match (wasm/declaration items "t")
+        ((Ok source) (text/contains source "(array/T (Nullable (:wasm/exact R0000000000)))"))
+        (_ false))
+      (match (wasm/declaration (record 9) "t")
+        ((Err (Expression (UnsupportedTable 0))) true)
+        (_ false)))))
+
 (fn/private saved-callback [(kind i32/T)] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 6 1 96 1 127 1 127

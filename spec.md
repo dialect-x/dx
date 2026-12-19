@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preserve exact record and array references in record fields and array elements.
-Exercise nullable defaults, reads, writes and copies and verify that mutable slots keep their declared type across module boundaries.
+Recover a recursive group linking a record, a native function signature and an array.
+Start with ordinary references and check identity, nullability and calls across rebuilt modules.
 
 ## Bootstrap details
+
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) preserves exact record and array references in fields and array elements, including nullable recursive slots.
+Mutable storage keeps its declared type while read-only fields can narrow it.
 
 The [effect checker](compiler/effect.dx) tracks callback payloads when exception arguments and guards use arithmetic, comparisons or conversions.
 It shares the [scalar instructions](compiler/scalar-op.dx) with the emitter and checks every operand for earlier throws.
