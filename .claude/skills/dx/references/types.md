@@ -229,6 +229,14 @@ Use `array/type/private` for a declaration local to its namespace.
 Use ordinary array types and aliases when you want structural compatibility.
 Two declarations with matching layouts can still share the same Wasm heap type across modules.
 
+Use `(array/type Bytes immutable-byte-array/T :wasm/open :wasm/structural)` to test an external array's layout with `(ref/test Bytes value)`.
+Place `:wasm/structural` after any `:wasm/open` and `:wasm/parent Base` options.
+The array must store immutable packed bytes, packed u16 values or elements of type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
+An array of `bool/T` cannot opt in because an arbitrary Wasm i32 is not necessarily a valid boolean.
+A structural child needs a structural parent.
+The declaration keeps its dX name for ordinary assignments.
+The [cast tests](../../../../tests/reference-cast.test.dx) check parent casts, storage width and signed reads.
+
 ```dx
 (array/type Values (immutable-array/T (Nullable any/T)) :wasm/open)
 (array/type Comparable (immutable-array/T (Nullable eq/T)) :wasm/parent Values)
@@ -480,7 +488,7 @@ It leaves dX field visibility, construction and nominal type checking unchanged.
 For an external Wasm record with no dX package marker, use `(struct Sample [(n i32/T)] :wasm/structural)` to test its layout explicitly.
 Put `:wasm/structural` after any `:wasm/open` and `:wasm/parent Base` options and before `:derive`.
 The record must have visible fields and no type parameters.
-In an explicit `wasm/rec` group every member must be a record with `:wasm/structural`.
+In an explicit `wasm/rec` group every member must be a record or a [declared array](#declared-wasmgc-arrays) with `:wasm/structural`.
 The entire group and the position of the record within it determine the runtime type.
 Every field must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
 Packed integers retain their storage widths.
@@ -491,7 +499,7 @@ A direct `ref/test`, `ref/cast` or `:is` can use this layout even when the decla
 A matching object can come from any source with the same Wasm layout.
 Use named dX types to distinguish ordinary assignments.
 Array elements and callback signatures still require stable identities for checked casts.
-A structural record does not supply one for a surrounding type.
+A structural record or declared array does not supply one for a surrounding type.
 
 To declare a final child, place `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` if another record will extend this one.

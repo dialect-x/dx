@@ -3365,9 +3365,9 @@
 
 ; Each member contributes to the runtime identity of every sibling.
 ; Earlier groups already know whether they can supply all the required structural parents.
-(fn/private structural-record [(layout AggregateLayout)] bool/T
+(fn/private structural-member [(layout AggregateLayout)] bool/T
   (let fields (get layout fields)
-    (and (! (get layout is-array)) (= (set/size (get layout writable)) 0)
+    (and (or (! (get layout is-array)) (get layout declared)) (= (set/size (get layout writable)) 0)
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
         (match (parameter-type fields i)
           ((:or (Word) (Wide) (Float _) (Vector)) true)
@@ -3405,7 +3405,7 @@
           (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields earlier visitor fail)))]
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
-    (_ (set visibility castable (and (= count (get group count)) (array/all members structural-record))))
+    (_ (set visibility castable (and (= count (get group count)) (array/all members structural-member))))
     ; The separator is outside the alphabet of generated field types.
     (shapes (text/join (array/map members (lambda [member] (get member shape))) "|"))
     ; The signature and position distinguish groups even when no field names the callback.

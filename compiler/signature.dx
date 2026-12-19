@@ -365,10 +365,10 @@
         (_ false)))
     (_ false)))
 
-; Reports whether a record explicitly uses its Wasm field layout as its runtime identity.
+; Reports whether a record or declared array uses its Wasm layout as its runtime identity.
 (fn structural-layout [(type Type)] bool/T
   (match (get (underlying type) head)
-    ((Named {form {value (Group 40 (:as (:array {value (Symbol (:or "struct" "struct/private"))} _ _ _ :rest) forms))}})
+    ((Named {form {value (Group 40 (:as (:array {value (Symbol (:or "struct" "struct/private" "array/type" "array/type/private"))} _ _ _ :rest) forms))}})
       (array/any forms (lambda [form] (match (get form value) ((Keyword "wasm/structural") true) (_ false)))))
     (_ false)))
 

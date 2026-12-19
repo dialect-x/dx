@@ -3791,7 +3791,7 @@
     (probe (lambda [(code text/T)] (result/is-ok (check (text/format group code) ""))))
     (reject (lambda [(other text/T) (order text/T)]
       (match (check (text/format "(struct A [] :wasm/structural) " other " (wasm/rec [" order "])") "")
-        ((Err {message "wasm/rec cannot mix structural records with other types"}) true)
+        ((Err {message "wasm/rec requires :wasm/structural on all members or none"}) true)
         (_ false))))]
     (and
       (probe "(fn cast [(x eq/T)] B (ref/cast B x))")
@@ -3803,6 +3803,29 @@
       (reject "(struct B [])" "B A")
       (reject "(array/type B (array/T i32/T))" "A B")
       (reject "(fn/type B (FnRef i32/T))" "B A"))))
+
+(test "structural arrays require immutable numeric storage and explicit parent and group layouts"
+  (let/* [
+    (base "(array/type Base immutable-byte-array/T :wasm/open :wasm/structural) ")
+    (child "(array/type Child immutable-byte-array/T :wasm/open :wasm/parent Base :wasm/structural) ")
+    (accept (lambda [source] (result/is-ok (check source ""))))
+    (storage (lambda [ty] (accept (text/format "(array/type Slots " ty " :wasm/structural)"))))]
+    (and
+      (array/all (array/literal text/T "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")
+        (lambda [ty] (storage (text/format "(immutable-array/T " ty ")"))))
+      (array/all (array/literal text/T "byte-array/T" "u16-array/T" "(array/T i32/T)" "(immutable-array/T bool/T)"
+        "(immutable-array/T unit/T)" "(immutable-array/T text/T)" "(immutable-array/T (Nullable eq/T))")
+        (lambda [ty] (! (storage ty))))
+      (accept (text/format base child "(struct Empty [] :wasm/structural) (wasm/rec [Empty Child])"))
+      (result/is-ok (check "(import dep) (fn f [(x eq/T)] dep/Child (ref/cast dep/Child x))" (text/format base child)))
+      (! (result/is-ok (check "(import dep) (fn f [(x eq/T)] bool/T (ref/test (array/T dep/Base) x))" base)))
+      (! (accept (text/format "(array/type Base immutable-byte-array/T :wasm/open) " child)))
+      (! (accept (text/format base "(array/type Other immutable-byte-array/T) (wasm/rec [Base Other])")))
+      (! (accept (text/format base "(import/fn inspect \"host\" \"read\" [Base] i32/T)")))
+      (! (accept "(array/type Bad immutable-byte-array/T :wasm/structural :wasm/open)"))
+      (! (accept "(array/type Bad immutable-byte-array/T :wasm/structural :wasm/structural)"))
+      (! (accept "(array/type Bad immutable-byte-array/T :derive [Eq])"))
+      (! (accept "(array/type Bad immutable-byte-array/T :wasm/structural :derive [Eq])")))))
 
 (test "structural layouts exclude unchecked representations and unrelated type groups"
   (let reject (lambda [(code text/T)] (! (result/is-ok (check code ""))))

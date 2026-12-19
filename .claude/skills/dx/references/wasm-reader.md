@@ -2140,13 +2140,13 @@ Preserve non-null assertions on the successful path.
 The failed path of either branch has the declared source heap even when the operand is narrower.
 It excludes null if the target accepts null.
 
-When membership is unknown, a group of immutable numeric records can use `:wasm/structural`.
+When membership is unknown, a group of records and declared arrays with immutable numeric storage can use `:wasm/structural`.
 The reader checks every member and every group that supplies a parent before marking the complete set of declarations.
-Preserve member order, packed widths, finality and each parent even when consecutive records have identical fields.
-A reference field, mutable field or member other than a record anywhere in these groups rules out this layout.
-A layout check alone does not make a record eligible for an imported function or a multiple result signature.
+Preserve member order, packed widths, finality and each parent even when consecutive members have identical layouts.
+A reference slot, mutable slot or function type anywhere in these groups rules out this layout.
+A layout check alone does not make a declaration eligible for an imported function or a multiple result signature.
 [Branch tests](../../../../tests/cli-recovery.mjs) check single evaluation, identity, both null paths and unsupported downcasts.
-[Packed record tests](../../../../tests/gc-recovery.mjs) exchange values between original, rebuilt and twice recovered modules.
+[Packed record and array tests](../../../../tests/gc-recovery.mjs) exchange values between original, rebuilt and twice recovered modules.
 
 The decoded `ArrayLen` instruction recovers as `array/length`, checking a nullable operand for null before reading its length.
 [Executable cases](../../../../tests/gc-recovery.mjs)

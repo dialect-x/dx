@@ -12,6 +12,25 @@
       (! (ref/test arrayref value))
       (ref/same row (ref/cast model/Row value)))))
 
+(array/type/private Bytes immutable-byte-array/T :wasm/open :wasm/structural)
+(array/type/private ChildBytes immutable-byte-array/T :wasm/parent Bytes :wasm/structural)
+(array/type/private Words immutable-u16-array/T :wasm/open :wasm/structural)
+
+(test "a structural packed array preserves its parent, width and signed reads"
+  (let/* [
+    (value (eq/of-ref (array/type/literal ChildBytes 255)))
+    (bytes (ref/cast Bytes value))]
+    (and
+      (ref/test Bytes value)
+      (! (ref/test Words value))
+      (! (ref/test Bytes (eq/of-ref (immutable-byte-array/literal 255))))
+      (ref/same value (eq/of-ref bytes))
+      (= (immutable-byte-array/get-signed bytes 0) -1)
+      (match value
+        ((:is ChildBytes child) (= (immutable-byte-array/get child 0) 255))
+        (_ false))
+      (ref/is-null (ref/cast (Nullable Bytes) (ref/null eq/T))))))
+
 (struct/private Value [(n i32/T)] :wasm/structural)
 (struct/private Cell [(value i32/T)] :wasm/structural)
 (struct/private Short [(value i32/T :packed 16)] :wasm/structural)

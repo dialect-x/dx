@@ -184,6 +184,8 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
     (type $base (sub (struct)))
     (rec (type $left (sub final $base (struct))) (type $right (sub final $base (struct))))
     (type $bytes (array i8))
+    (type $open (sub (array i8)))
+    (type $packed (sub final $open (array i8)))
     (type $proc (func))
     (import "host" "empty" (func $empty (type $proc)))
     (elem declare func $empty)
@@ -192,6 +194,9 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
     (func (export "left") (result anyref) struct.new $left)
     (func (export "right") (result anyref) struct.new $right)
     (func (export "bytes") (result anyref) array.new_fixed $bytes 0)
+    (func (export "open") (result anyref) array.new_fixed $open 0)
+    (func (export "packed") (result anyref) array.new_fixed $packed 0)
+    (func (export "is-open") (param anyref) (result i32) local.get 0 ref.test (ref (exact $open)))
     (func (export "ordinary") (param anyref) (result i32) local.get 0 ref.test (ref $base))
     (func (export "strict") (param anyref) (result i32) local.get 0 ref.test (ref (exact $base)))
     (func (export "known") (result i32) struct.new $left ref.test (ref (exact $base)))
@@ -217,7 +222,7 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   for (const input of clients) {
     execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
   }
-  const blocked = assemble(`(module (type $open (sub (array i8)))
+  const blocked = assemble(`(module (type $open (sub (array (mut i8))))
     (func (export "test") (param anyref) (result i32) local.get 0 ref.test (ref (exact $open))))`)
   assert.equal(recover(blocked, 'test'), 'invalid')
   return clients
@@ -364,6 +369,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.deepEqual([left, right, null].map(api.miss), [0, 1, 0])
       assert.equal(api.array(sample.bytes()), 1)
       assert.equal(api.array(left), 0)
+      assert.deepEqual([sample.open(), sample.packed(), sample.bytes()].map(api['is-open']), [1, 0, 0])
       assert.equal(api.call(parent), 42)
       assert.throws(() => api.call(child), WebAssembly.RuntimeError)
     }

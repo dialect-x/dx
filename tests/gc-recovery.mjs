@@ -2401,6 +2401,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedRecords(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
+  checkStructuralArrays(compile, recover, recoverAll)
   for (const type of [
     '(rec (type (struct (field (ref null 1)))) (type (struct)))',
     '(rec (type (struct)) (type (struct (field (ref null 0)))))',
@@ -3388,7 +3389,8 @@ function checkPackedRecords(compile, recover, recoverAll) {
     '(type $s (struct (field (mut i8))))',
     '(type $s (struct (field anyref)))',
     '(rec (type $s (struct (field i8))) (type (struct (field (mut i8)))))',
-    '(rec (type $s (struct (field i8))) (type (array i8)))',
+    '(rec (type $s (struct (field i8))) (type (array (mut i8))))',
+    '(rec (type $s (struct (field i8))) (type (array eqref)))',
     '(rec (type $s (struct (field i8))) (type (func)))',
     '(rec (type $base (sub (struct))) (type (struct (field anyref)))) (type $s (sub final $base (struct (field i8))))',
   ]) {
@@ -3450,6 +3452,39 @@ function checkStructuralGroups(compile, recover, recoverAll) {
       assert.equal(use.cast(value), value)
       assert.equal(use.read(value), -1)
       assert.throws(() => use.read(null), WebAssembly.RuntimeError)
+    }
+  }
+}
+
+function checkStructuralArrays(compile, recover, recoverAll) {
+  const original = assemble(`(module
+    (rec (type $shape (struct (field i8))) (type $root (sub (array i8))))
+    (rec (type $left (sub final $root (array i8))) (type $right (sub final $root (array i8))))
+    (func (export "record") (result anyref) struct.new_default $shape)
+    (func (export "make") (param i32) (result (ref $left)) local.get 0 array.new_fixed $left 1)
+    (func (export "other") (result (ref $right)) i32.const 7 array.new_fixed $right 1)
+    (func (export "matches") (param anyref) (result i32) local.get 0 ref.test (ref $root))
+    (func (export "is-record") (param anyref) (result i32) local.get 0 ref.test (ref $shape))
+    (func (export "cast") (param anyref) (result (ref null $left)) local.get 0 ref.cast (ref null $left))
+    (func (export "read") (param anyref) (result i32)
+      local.get 0 ref.cast (ref $left) i32.const 0 array.get_s $left))`)
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const selected = recover(original, 'read')
+  assert.equal(selected.match(/:wasm\/structural/g)?.length, 4)
+  const read = load(compile(selected)).read
+  const rebuilt = compile(recoverAll(original))
+  const copies = [load(original), load(rebuilt), load(compile(recoverAll(rebuilt)))]
+  for (const make of copies) {
+    const left = make.make(255), right = make.other(), record = make.record()
+    assert.equal(read(left), -1)
+    assert.throws(() => read(right), WebAssembly.RuntimeError)
+    for (const use of copies) {
+      assert.deepEqual([left, right, record, null].map(use.matches), [1, 1, 0, 0])
+      assert.equal(use['is-record'](record), 1)
+      assert.equal(use.cast(null), null)
+      assert.equal(use.cast(left), left)
+      assert.throws(() => use.cast(right), WebAssembly.RuntimeError)
+      assert.equal(use.read(left), -1)
     }
   }
 }

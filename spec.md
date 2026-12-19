@@ -48,10 +48,10 @@ The [launcher tests](tests/local-compiler.mjs) compare this path with explicit w
 The [pattern emitter](compiler/emit.dx) uses a conditional branch per alternative when no values need binding.
 [Pattern tests](tests/standalone/pattern.test.dx) check that nested choices keep an outer alias and evaluate the guard once.
 
-The [record checker](compiler/record.dx) accepts `:wasm/structural` on concrete records with immutable numeric fields.
+The [record checker](compiler/record.dx) accepts `:wasm/structural` on concrete records and declared arrays with immutable numeric storage.
 [Cast tests](tests/reference-cast.test.dx) exercise direct layout checks, nulls, subtyping and distinct source names.
 
-The [Wasm reader](std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to an immutable numeric record.
+The [Wasm reader](std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to an immutable numeric record or declared array.
 [Execution tests](tests/gc-recovery.mjs) exchange packed records between original and recovered modules and check that incompatible layouts still trap.
 
 The [effect checker](compiler/effect.dx) skips symbolic callback projections for a record when every field has a built-in type that cannot carry callbacks.
@@ -276,8 +276,8 @@ The [constructor checker](compiler/body.dx) and [emitter](compiler/emit.dx) keep
 [Inference](compiler/inference.dx) reuses a single substitution when a recursive field forwards the same type argument.
 The [depth checks](tests/depth.mjs) build 4,096 linked generic records and verify field order and early exits on the default stack.
 
-A group of [structural records](.claude/skills/dx/references/types.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
-Every member and parent group must meet the same immutable numeric field rules.
+A group of [structural records and arrays](.claude/skills/dx/references/types.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
+Every member and parent group must meet the same immutable numeric storage rules.
 The [link tests](tests/gc-recovery.mjs) exchange objects across independently compiled modules and check the effects of changing a sibling or parent.
 
 With `sha256sum` and `wasm-tools` on Linux an edited loose script can return directly to the dX compiler after a prior plain run.
@@ -339,10 +339,13 @@ Cancellation during setup reaches [dX](app/supervise.dx) before the first job st
 The [analysis library](pkg/analysis/README.md#linking-nested-results-to-parameters) traces results through `try` and each exception handler.
 The [call tests](pkg/analysis/call.test.dx) check scope, early exits, diagnostic spans and a limited traversal budget.
 
+Declared [immutable numeric arrays](.claude/skills/dx/references/types.md#declared-wasmgc-arrays) can opt into `:wasm/structural` checks alongside records.
+[Recovery tests](tests/gc-recovery.mjs) exchange arrays across modules and check storage width, parent identity and recursion group position.
+
 ## Next small milestone
 
-Allow declared immutable numeric arrays to opt into structural runtime checks.
-Preserve parent and recursion group identity when recovering dynamic tests on open packed arrays.
+Reuse one compiler configuration when collecting and running documentation examples.
+Keep smaller heaps for workers under memory pressure and compare cold and warm runs.
 
 ## Bootstrap details
 
@@ -1527,10 +1530,11 @@ A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
 
 Use `:wasm/structural` after any parent options and before `:derive` to match an external Wasm layout without a package marker.
-Only a concrete `struct` or `struct/private` can opt in.
+A concrete `struct`, `struct/private`, `array/type` or `array/type/private` can opt in.
+An array takes the marker last and does not accept `:derive`.
 In an explicit `wasm/rec` group every member must opt in and its position contributes to the runtime identity.
-All fields must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
-Packed fields retain their storage widths.
+All fields and elements must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
+Packed fields and array elements retain their storage widths.
 A structural child requires a structural parent.
 Distinct declarations retain their own dX types even when their layouts match.
 
@@ -3016,9 +3020,10 @@ Positional fallback labels retain the original segment indices.
 
 [Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types.
 Debug names affect declarations and field accesses only after the reader determines structural identity.
-For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove membership by its parent chain.
+For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove ordinary membership by its parent chain.
+An exact target still requires dynamic identity.
 When the check needs a runtime layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
-Every member of those groups must be a record containing only immutable numeric fields.
+Every member of those groups must be a record or declared array with immutable numeric storage.
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.
@@ -6859,8 +6864,8 @@ A nullable exact target also accepts null and a successful cast has the ordinary
 Executing an exact check requires Wasm custom descriptors.
 Nominal casts require runtime identity for the concrete target, including the components of array and function types.
 The entry namespace’s own unmarked nominal records and enums cannot serve as cast targets.
-A record with `:wasm/structural` can serve directly as a target, including under `Nullable`.
-Its layout alone cannot identify an array or function type for a checked cast.
+A record or declared array with `:wasm/structural` can serve directly as a target, including under `Nullable`.
+Its layout alone cannot identify a containing array or function type for a checked cast.
 [Checked patterns](tests/checked-patterns.test.dx) test the type before projecting a payload or field.
 A concrete record pattern covers only that type, while `(struct _)` covers the entire struct class.
 The other equality reference classes are `array` and `i31`.
