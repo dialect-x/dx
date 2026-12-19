@@ -423,6 +423,15 @@ An invalid mutability byte carries its absolute offset.
 Use `(wasm/type-section bytes)` to index the core WasmGC types in a module.
 In the returned `wasm/TypeSection`, `types` is an array in module type-index order.
 Each subtype exposes `final`, its optional `supertype` index and its `composite`.
+The optional `describes` and `descriptor` fields preserve the unsigned type indices of custom descriptor clauses.
+A type can describe one type and have its own descriptor.
+When both prefixes occur, `describes` precedes `descriptor` after any supertype declaration.
+A repeated or reversed prefix reports `UnsupportedComposite` at the offending byte.
+Use `wasm/composite-type` at the bare layout tag after those prefixes.
+
+Type section inspection does not check index bounds, reciprocal links within one recursion group or the requirement that both members be structs.
+The function interface and source recovery still reject descriptor clauses at the first prefix.
+
 The `groups` array records each group’s first type index, member count and whether it used an explicit recursion group.
 An absent section yields two empty arrays.
 Decoding preserves declared indices for later validation.

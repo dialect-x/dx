@@ -2238,7 +2238,7 @@
         (failure (variant GlobalError UnsupportedInitializer start))
         (types (match (get reader types)
           ((Some section) section)
-          ((None) (let section (try/result (type-section bytes) :map-error (lambda [_] failure))
+          ((None) (let section (try/result (read-types bytes false) :map-error (lambda [_] failure))
             (do (set reader types (variant option/T Some section)) section)))))]
         (result/of-option (indexed-heap-kind types index) failure)))
     (_ (variant result/T Ok heap))))
@@ -5761,7 +5761,7 @@
     ((None) (let info (get ctx branches)
       (match (get info types)
         ((Some section) (variant result/T Ok section))
-        ((None) (let section (try/result (type-section (get ctx bytes)) :map-error (lambda [e] failure))
+        ((None) (let section (try/result (read-types (get ctx bytes) false) :map-error (lambda [e] failure))
           (do (set info types (variant option/T Some section)) (variant result/T Ok section)))))))))
 
 (fn/private type-group-at [(groups (array/T RecGroup)) (index i32/T) (low i32/T) (high i32/T)] (option/T RecGroup)
@@ -8449,8 +8449,9 @@
       (_ (variant result/T Err (variant TypeSectionError UnsupportedComposite at))))))
 
 ; Inspects declared inheritance in a type section.
-; Keeps the finality flag, optional supertype index and composite layout.
-(struct Subtype [(final bool/T) (supertype (option/T i32/T)) (composite CompositeType)])
+; Preserves the optional supertype, describes and descriptor indices as unsigned bits.
+(struct Subtype [(final bool/T) (supertype (option/T i32/T)) (composite CompositeType)
+  (describes (option/T i32/T)) (descriptor (option/T i32/T))])
 ; Locates mutually recursive types.
 ; Records the first type index, group size and whether the grouping was explicit.
 (struct RecGroup [(explicit bool/T) (first i32/T) (count i32/T)])
@@ -8471,21 +8472,36 @@
         (variant result/T Ok (pair/make (variant option/T Some (get index value)) (get index end)))))
       (_ (variant result/T Err (variant TypeSectionError MultipleSupertypes at))))))
 
-(fn/private subtype [(bytes byte-array/T) (at i32/T) (end i32/T)] (ReadStep Subtype TypeSectionError)
-  (let tag (try/result (composite-tag bytes at end))
-    (let [parent pos] (if (or (= tag 79) (= tag 80)) (try/result (supertype bytes (+ at 1) end))
-      (pair/make (variant (option/T i32/T) None) at))
+; These prefixes occur at most once each, with describes before descriptor.
+; A repeated or misplaced prefix is an invalid composite tag at its own offset.
+(fn/private type-clause [(bytes byte-array/T) (at i32/T) (end i32/T) (prefix i32/T)] (ReadStep (option/T i32/T) TypeSectionError)
+  (if (= (try/result (composite-tag bytes at end)) prefix)
+    (let index (try/result (type-u32 bytes (+ at 1) end))
+      (variant _ Ok (pair/make (variant _ Some (get index value)) (get index end))))
+    (variant _ Ok (pair/make (variant _ None) at))))
+
+(fn/private subtype [(bytes byte-array/T) (at i32/T) (end i32/T) (descriptors bool/T)] (ReadStep Subtype TypeSectionError)
+  (let/* [
+    (tag (try/result (composite-tag bytes at end)))
+    ([parent pos] (if (or (= tag 79) (= tag 80)) (try/result (supertype bytes (+ at 1) end))
+      (pair/make (variant (option/T i32/T) None) at)))]
+    (if (and descriptors (match (try/result (composite-tag bytes pos end)) ((:or 76 77) true) (_ false)))
+      (let/* [
+        ([describes next] (try/result (type-clause bytes pos end 76)))
+        ([descriptor start] (try/result (type-clause bytes next end 77)))
+        ([ty after] (try/result (composite-type bytes start end)))]
+        (variant _ Ok (pair/make (new Subtype (!= tag 80) parent ty describes descriptor) after)))
       (let [ty next] (try/result (composite-type bytes pos end))
-        (variant result/T Ok (pair/make (new Subtype (!= tag 80) parent ty) next))))))
+        (variant _ Ok (pair/make (new Subtype (!= tag 80) parent ty (variant _ None) (variant _ None)) next))))))
 
-(fn/private group-subtypes [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (types (vector/T Subtype))]
-  (result/T i32/T TypeSectionError)
+(fn/private group-subtypes [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (types (vector/T Subtype))
+  (descriptors bool/T)] (result/T i32/T TypeSectionError)
   (if (= remaining 0) (variant result/T Ok at)
-    (let [ty next] (try/result (subtype bytes at end))
-      (do (vector/push types ty) (group-subtypes bytes next end (- remaining 1) types)))))
+    (let [ty next] (try/result (subtype bytes at end descriptors))
+      (do (vector/push types ty) (group-subtypes bytes next end (- remaining 1) types descriptors)))))
 
-(fn/private type-groups [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (groups (vector/T RecGroup)) (types (vector/T Subtype))]
-  (result/T TypeSection TypeSectionError)
+(fn/private type-groups [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (groups (vector/T RecGroup)) (types (vector/T Subtype))
+  (descriptors bool/T)] (result/T TypeSection TypeSectionError)
   (if (= remaining 0)
     (if (!= at end) (variant result/T Err (variant TypeSectionError TrailingBytes at))
       (variant result/T Ok (new TypeSection (array/of-vector groups) (array/of-vector types))))
@@ -8494,18 +8510,22 @@
       (explicit (= tag 78))
       (count (if explicit (try/result (type-u32 bytes (+ at 1) end)) (new leb128/U32 1 at)))
       (first (vector/length types))
-      (next (try/result (group-subtypes bytes (get count end) end (get count value) types)))]
+      (next (try/result (group-subtypes bytes (get count end) end (get count value) types descriptors)))]
       (do
         (vector/push groups (new RecGroup explicit first (get count value)))
-        (type-groups bytes next end (- remaining 1) groups types)))))
+        (type-groups bytes next end (- remaining 1) groups types descriptors)))))
 
 ; Inspects all declared types in a module.
-; Decodes subtypes and preserves both implicit and explicit recursive groups.
+; Preserves recursive groups and descriptor clauses without validating type references.
 (fn type-section [(bytes byte-array/T)] (result/T TypeSection TypeSectionError)
-  (let directory (try/result (sections bytes) :map-error type-section-read-error)
-    (type-section-in bytes directory)))
+  (read-types bytes true))
 
-(fn/private type-section-in [(bytes byte-array/T) (directory (list/T Section))] (result/T TypeSection TypeSectionError)
+; Recovery must reject descriptor clauses until it can preserve their runtime semantics.
+(fn/private read-types [(bytes byte-array/T) (descriptors bool/T)] (result/T TypeSection TypeSectionError)
+  (let directory (try/result (sections bytes) :map-error type-section-read-error)
+    (type-section-in bytes directory descriptors)))
+
+(fn/private type-section-in [(bytes byte-array/T) (directory (list/T Section)) (descriptors bool/T)] (result/T TypeSection TypeSectionError)
   (match (list/find directory (lambda [section] (= (get section id) 1)))
     ((None) (variant result/T Ok (new TypeSection (array/literal RecGroup) (array/literal Subtype))))
     ((Some section)
@@ -8513,7 +8533,7 @@
         (at (get section payload-offset))
         (end (+ at (get section length)))
         (count (try/result (type-u32 bytes at end)))]
-        (type-groups bytes (get count end) end (get count value) ((vector/create RecGroup)) ((vector/create Subtype)))))))
+        (type-groups bytes (get count end) end (get count value) ((vector/create RecGroup)) ((vector/create Subtype)) descriptors)))))
 
 ; Diagnoses a failed signature lookup.
 ; Distinguishes an unknown type index from a valid index naming another kind of type.
@@ -8589,7 +8609,7 @@
 
 (fn/private function-interface-in [(bytes byte-array/T) (directory (list/T Section))] (result/T FunctionInterface InterfaceError)
   (let/* [
-    (types (try/result (type-section-in bytes directory) :map-error (lambda [e] (variant InterfaceError Types e))))
+    (types (try/result (type-section-in bytes directory false) :map-error (lambda [e] (variant InterfaceError Types e))))
     (groups (try/result (import-groups-in bytes directory) :map-error (lambda [e] (variant InterfaceError Imports e))))
     (decls (try/result (function-entries bytes directory 3) :map-error (lambda [e] (variant InterfaceError Functions e))))
     (local (try/result (read-indices bytes decls) :map-error (lambda [e] (variant InterfaceError Functions e))))

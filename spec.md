@@ -305,6 +305,10 @@ The [Wasm reader](std/wasm.dx) validates a selected callback global through its 
 The [demand analysis](compiler/demand.dx) links each pending visit or definition to the rest of the traversal.
 The [closure tests](compiler/body.test.dx) check that sibling expressions resume at the original frame depth and that earlier bindings still see every read.
 
+The [Wasm reader](std/wasm.dx) preserves both `describes` and `descriptor` type indices in `wasm/type-section`.
+[Binary tests](tests/standalone/wasm.test.dx) check prefix order and absolute error offsets.
+[Interface and source recovery](.claude/skills/dx/references/wasm-reader.md) still reject these clauses because the recovered declarations would lose their runtime requirements.
+
 ## Next small milestone
 
 Avoid repeated compilation and launcher work when writing the same plain Wasm command or module.

@@ -42,6 +42,45 @@
             (match (wasm/exported-function view "g") ((Err (UnknownExport "g")) true) (_ false))))
         (_ false)))))
 
+(test "type sections preserve descriptor chains but keep recovery gated"
+  (let bytes (binary (byte-array/literal
+    1 17 1 78 3
+    77 1 95 0
+    76 0 77 2 95 0
+    76 1 95 0))
+    (and
+      (match (wasm/type-section bytes)
+        ((Ok {groups (:array {explicit true first 0 count 3}) types (:array
+          {describes (None) descriptor (Some 1) composite (Struct (Empty))}
+          {describes (Some 0) descriptor (Some 2) composite (Struct (Empty))}
+          {describes (Some 1) descriptor (None) composite (Struct (Empty))})}) true)
+        (_ false))
+      (match (wasm/function-interface bytes) ((Err (Types (UnsupportedComposite 13))) true) (_ false))
+      (match (wasm/all-declarations bytes) ((Err (Interface (Types (UnsupportedComposite 13)))) true) (_ false)))))
+
+(test "type section inspection preserves unchecked indices and non-struct descriptor clauses"
+  (let bytes (binary (byte-array/literal
+    1 13 1 79 1 7 77 255 255 255 255 15 96 0 0))
+    (and
+      (match (wasm/type-section bytes)
+        ((Ok {types (:array {final true supertype (Some 7) descriptor (Some -1) composite (Function _)})}) true)
+        (_ false))
+      (match (wasm/function-interface bytes) ((Err (Types (UnsupportedComposite 14))) true) (_ false)))))
+
+(test "type clause order and byte limits report the offending absolute offset"
+  (let order (lambda [first second]
+    (match (wasm/type-section (binary (byte-array/literal 1 7 1 first 0 second 0 95 0)))
+      ((Err (UnsupportedComposite 13)) true) (_ false)))
+    (and (order 76 76) (order 77 77) (order 77 76)
+      (match (wasm/type-section (binary (byte-array/literal 1 7 1 76 128 128 128 128 128)))
+        ((Err (Read (LengthTooLong 16))) true) (_ false))
+      (match (wasm/type-section (binary (byte-array/literal 1 7 1 77 128 128 128 128 16)))
+        ((Err (Read (LengthOverflow 16))) true) (_ false))
+      (match (wasm/type-section (binary (byte-array/literal 1 3 1 76 128 0 1 0)))
+        ((Err (Read (UnexpectedEnd 13))) true) (_ false))
+      (match (wasm/type-section (binary (byte-array/literal 1 3 1 77 0 0 1 0)))
+        ((Err (Read (UnexpectedEnd 13))) true) (_ false)))))
+
 ; The first record points to the second and only the second is open.
 (test "a final array before its record uses a positional declaration"
   (let bytes (binary (byte-array/literal
