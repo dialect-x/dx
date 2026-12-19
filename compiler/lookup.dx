@@ -576,8 +576,9 @@
 
 ; A repeated build can replay the complete response after validating every input.
 ; Keep command and plain module outputs under separate keys.
-(fn/private build-reply [(cache SessionCache) (plain bool/T)] (result/T byte-array/T text/T)
-  (inspect cache (variant _ None) (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) ""
+(fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T text/T) :default (variant _ None))]
+  (result/T byte-array/T text/T)
+  (inspect cache overlay (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) ""
     (lambda [prepared files]
       (let/* [
         (bytes (try/result (build/prepared prepared plain)))
@@ -610,12 +611,20 @@
             (map/put current path item)
             (variant _ Ok (get item content))))))))
 
-(fn/private reply [(cache SessionCache) (input text/T) (checker bool/T)] (result/T byte-array/T text/T)
-  (let line (if checker (try/result (session-request/try-checker input)) input)
-    (if (text/starts-with line "check-source ")
-      (let request (try/result (session-request/try-parse line))
-        (query-reply cache (get request query) (variant _ Some (get request source))))
-      (query-reply cache line (variant _ None)))))
+(fn/private reply [(cache SessionCache) (input text/T) (checker bool/T) (batch bool/T)]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (line (if checker (try/result (session-request/try-checker input)) input))
+    (prefix "module-source ")]
+    (match line
+      (_ :when (text/starts-with line "check-source ")
+        (let request (try/result (session-request/try-parse line))
+          (query-reply cache (get request query) (variant _ Some (get request source)))))
+      (_ :when (and batch (text/starts-with line prefix))
+        (let source (try/result (json/read-string (text/slice line (text/code-unit-length prefix) (text/code-unit-length line)))
+          :map-error (lambda [_] "expected a JSON string containing the entry source"))
+          (build-reply cache true :overlay (variant _ Some source))))
+      (_ (query-reply cache line (variant _ None))))))
 
 ; A worker can restart after an interrupt, so each text reply carries the same reader.
 ; Cache its encoded bytes for the rest of the session.
@@ -762,6 +771,7 @@
 (fn/private session [(entry Input) (names (array/T text/T))] unit/T
   (let/* [
     (batch (match names ((:array "--batch" :rest files) files) (_ (array/literal text/T))))
+    (batched (> (array/length batch) 0))
     (checker (match names ((:array "check" :rest) true) (_ false)))
     (locate (match names
       ((:array "check" root standard) (locations root standard false))
@@ -774,7 +784,7 @@
               (do (cli/println "{\"ok\":true}") (variant _ Ok next))))
           ((None)
             (do
-              (match (reply cache line checker)
+              (match (reply cache line checker batched)
                 ((Ok bytes) (do (cli/write-bytes bytes) (cli/print "\n")))
                 ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))))
               (variant _ Ok cache))))))

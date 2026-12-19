@@ -186,6 +186,9 @@ Use `--site validate-offset` for a private compound result, `--site spelling-at`
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.
 
 For independent cases with the same directory grants, `--entry a.dx session -- --batch a.dx b.dx` accepts `entry b.dx` as a fresh session.
+An internal batch can send `module-source ` followed by a JSON string to compile a virtual entry at the current path.
+Keep module emission out of public `check-source` and ordinary single-entry sessions.
+Check a missing entry, an overlay followed by a disk build and a changed import before trusting a reused reply.
 Every switch discards the current graph, documents and reply cache, even for the same path.
 Keep entry switching out of public `check --stdio` requests.
 Run `tests/commands.sh build-session effect-model` with a rebuilt command and include a denied entry followed by a valid request on the original file.

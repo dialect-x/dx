@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Send the verifier’s generated programs to the compiler in memory for checks and module emission.
-Restrict module emission from unsaved entries to internal batches and compare the complete request and response sequences.
+Reduce the cost of planning a second editor request after a declaration changes.
+Follow only incoming imports and retain checks for shared files, cycles, changed aliases and stale diagnostics.
 
 ## Bootstrap details
+
+The [effect verifier](verify/effect.mjs) sends generated programs directly to the compiler for inspection and module emission.
+The [batch tests](tests/build-session.mjs) cover virtual entries, disk builds and changed imports.
 
 A command preserves eager `select` evaluation while [dropping the unused value](compiler/emit.dx) when the condition has a known result.
 The [execution tests](tests/known-branch.mjs) cover traps, early returns, mutable globals and repeated closure calls.
@@ -1041,6 +1044,8 @@ Use `read-i32-be` or `read-i32-le` when four bytes might be missing.
 Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants for ordinary checks and replays.
 The compiler starts a fresh session for each model.
 The verifier groups inspections, execution and the bound check for one case before moving to the next.
+Requests supply the entry source in memory and the compiler rechecks imports before reusing a reply.
+Only internal batch sessions accept `module-source JSON` to emit a module from an unsaved entry.
 An unbounded module request can share the same checked source as the preceding inspection.
 Only entries named when starting a batch can replace the current entry.
 The [session tests](tests/build-session.mjs) cover a denied switch, a changed import and a return to the original file.

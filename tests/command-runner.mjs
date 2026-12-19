@@ -198,7 +198,7 @@ if [[ " $* " != *" session -- --batch "* ]]; then
   PATH="$ORIGINAL_PATH" exec wasmtime "$@"
 fi
 IFS= read -r line || exit 8
-echo "$line" >> "$STARTS"
+printf '%s\\n' "$line" >> "$STARTS"
 echo 'compiler failed before its first reply' >&2
 exit 7
 `, {mode: 0o700, flag: 'wx'})
@@ -211,7 +211,10 @@ exit 7
   assert.ifError(failure.error)
   assert.equal(failure.status, 1, failure.stderr)
   assert.match(failure.stderr, /compiler failed before its first reply/)
-  assert.equal(readFileSync(starts, 'utf8'), 'effects root\n')
+  const requests = readFileSync(starts, 'utf8')
+  const first = /^check-source (".*") effects root\n$/.exec(requests)
+  assert.ok(first, requests)
+  assert.match(JSON.parse(first[1]), /\(fn root /)
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

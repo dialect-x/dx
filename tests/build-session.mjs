@@ -33,7 +33,7 @@ async function batchBuilds() {
   writeFileSync(entry, '(fn answer [] i32/T 21)')
   writeFileSync(other, '(import leaf) (fn answer [] i32/T (leaf/value))', {flag: 'wx'})
   writeFileSync(leaf, '(fn value [] i32/T 42)')
-  const names = ['--', '--batch', 'main.dx', 'second entry.dx']
+  const names = ['--', '--batch', 'main.dx', 'second entry.dx', 'unsaved.dx']
   const session = compilerSession(compilerArgs(standalone, sourceLayout(entry), 'session', names))
   async function verify(file) {
     const {wasm, inputs} = JSON.parse(compileStandalone(standalone, file, 'module-inputs'))
@@ -41,6 +41,42 @@ async function batchBuilds() {
     assert.deepEqual(await session.request('module'), {ok: true, wasm, sources})
   }
   try {
+    const text = '(import leaf) (fn answer [] i32/T (leaf/value))'
+    const overlay = 'module-source ' + JSON.stringify(text)
+    for (const mode of [[], ['check']]) {
+      const restricted = compilerSession(compilerArgs(standalone, sourceLayout(entry), 'session', mode))
+      try {
+        assert.equal((await restricted.request(overlay)).ok, false)
+      } finally {
+        await restricted.finish()
+      }
+    }
+    await verify(entry)
+    for (const invalid of [overlay + ' extra', 'module-source null', 'module-source "unfinished']) {
+      assert.deepEqual(await session.request(invalid), {ok: false, diagnostic: 'expected a JSON string containing the entry source'})
+    }
+    assert.equal((await session.request('check-source ' + JSON.stringify(text) + ' module')).ok, false)
+    const first = await session.request(overlay)
+    assert.equal(first.ok, true)
+    assert.deepEqual(first.sources, ['main.dx', 'leaf.dx'])
+    assert.deepEqual(await session.request('entry unsaved.dx'), {ok: true})
+    assert.deepEqual(await session.request(overlay), {...first, sources: ['unsaved.dx', 'leaf.dx']})
+    assert.equal((await session.request('module')).ok, false)
+    assert.deepEqual(await session.request('entry main.dx'), {ok: true})
+    await verify(entry)
+    writeFileSync(leaf, '(fn value [] i32/T 43)')
+    const next = await session.request(overlay)
+    assert.equal(next.ok, true)
+    assert.notEqual(next.wasm, first.wasm)
+    writeFileSync(entry, text)
+    writeFileSync(leaf, '(fn value [] i32/T false)')
+    assert.match((await session.request('module')).diagnostic, /leaf\.dx/)
+    assert.match((await session.request(overlay)).diagnostic, /leaf\.dx/)
+    writeFileSync(leaf, '(fn value [] i32/T 42)')
+    assert.deepEqual(await session.request('module'), first)
+    await verify(entry)
+    writeFileSync(entry, '(fn answer [] i32/T 21)')
+    assert.deepEqual(await session.request(overlay), first)
     await verify(entry)
     assert.equal((await session.request('entry leaf.dx')).ok, false)
     await verify(entry)

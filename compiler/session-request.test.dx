@@ -89,7 +89,7 @@
         (lambda [line] (match (session-request/batch-entry files line) ((None) true) (_ false)))))))
 
 (test "public checker requests exclude module, command and evaluation operations"
-  (array/all (array/literal _ "" "entry main.dx" "build" "module" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
+  (array/all (array/literal _ "" "entry main.dx" "build" "module" "module-source \"x\"" "eval \"42\"" "eval --type \"42\"" "calls --unknown" "unknown")
     (lambda [line]
       (match (session-request/try-checker line)
         ((Err message) (text/starts-with message "expected check, check-source JSON"))
@@ -132,7 +132,7 @@
   (array/all (array/literal text/T
     "other-source \"test\"" "check-source null" "check-source \"unfinished"
     "check-source \"\"type 1 1" "check-source \"\" build" "check-source \"\" module"
-    "check-source \"\" eval 1" "check-source \"\" check-source \"\"")
+    "check-source \"\" module-source \"\"" "check-source \"\" eval 1" "check-source \"\" check-source \"\"")
     (lambda [line]
       (match (session-request/try-parse line)
         ((Err _) true)

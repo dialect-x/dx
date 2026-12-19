@@ -2585,10 +2585,10 @@ if (staleSites.length) throw new Error('Expected one match for each mutation sit
 
 const fixtures = {}
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx effects ')))
-// A model keeps its own source path across checks, replays and mutation comparisons.
+// Each model keeps one virtual entry path across checks, replays and mutation comparisons.
 const inputs = new Map(chosen.map(([source]) => [source, join(work, source.name + '.dx')]))
 
-// Each worker can start isolated sessions for the declared model files in this directory.
+// Each worker can start isolated sessions for the declared entries in this directory.
 const batch = ['--', '--batch', ...Array.from(inputs.values(), file => basename(file))]
 
 async function withSession(command, file, worker, run) {
@@ -2677,7 +2677,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
   if (checker) return run()
   return withSession(command, file, worker, run)
 
-  async function run(request) {
+  async function run(send) {
     const cases = source instanceof Delivery ? source.cases : source()
     for (const sample of cases) {
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
@@ -2687,8 +2687,10 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
       let current
       function select(program) {
         assert.equal(typeof program, 'string')
-        if (program !== current) writeFileSync(file, program)
-        current = program
+        current = JSON.stringify(program)
+      }
+      function request(line, evidence) {
+        return send(line === 'module' ? 'module-source ' + current : 'check-source ' + current + ' ' + line, evidence)
       }
       if ((path !== undefined || report !== null) && mutation !== 'bound') {
         select(unbounded ?? text.replace(' :effects []', ''))
@@ -2893,7 +2895,6 @@ try {
   if (mutate) {
     for (const [file, text] of Object.entries(moduleSnapshot(work))) fixtures[basename(file)] = text
   }
-  for (const file of inputs.values()) writeFileSync(file, '(fn init [] i32/T 0)', {flag: 'wx'})
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, negatedGuards, logicalGuards, operandGuards, loopConditions, conditionalCalls, conditionalTargets, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
   // Recursive checks can run forever and these models only supply static predictions.
   const checkOnly = new Set([callbacks, methods, forwarding, derived, defaults, choices, matches, allowances, delegation])
@@ -2928,9 +2929,8 @@ try {
       const file = inputs.get(genericResults)
       const probe = Array.from(genericResults()).find(item => item.cacheProbe)
       assert.ok(!probe.expected && probe.runs.every(run => run.calls === 0))
-      writeFileSync(file, probe.text)
       await withSession(stale, file, null, async request => {
-        const answer = await request('check')
+        const answer = await request('check-source ' + JSON.stringify(probe.text))
         assert.equal(answer.ok, false)
         assert.ok(answer.diagnostic.endsWith('cannot verify :effects []: root -> make -> read -> env.read'), answer.diagnostic)
       })

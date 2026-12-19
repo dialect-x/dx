@@ -116,7 +116,7 @@
     (_ (raise "expected rename POSITION NAME"))))
 
 ; Decodes the JSON string after `check-source` and preserves the query's selector text.
-; Only inspections can run against an unsaved revision.
+; The public checker permits only inspection queries on the supplied revision.
 (fn try-parse [(line text/T)] (result/T T text/T)
   (let/* [
     (prefix "check-source ")
