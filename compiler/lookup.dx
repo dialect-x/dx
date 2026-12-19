@@ -577,9 +577,8 @@
     (kind (if plain (variant Query Plain) (variant Query Build)))
     (state (try/result (snapshot cache kind "")))
     (prepared (get state prepared))
-    (graph (get prepared graph))
-    (index (symbol/for-pass (get prepared index)))
-    (bytes (try/result (if plain (pipeline/plain-module graph index) (pipeline/command graph index))))
+    (bytes (try/result (if plain (pipeline/prepared-module prepared)
+      (pipeline/command (get prepared graph) (symbol/for-pass (get prepared index))))))
     (paths (array/map (get state paths) json/quote))]
     (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
       "\",\"sources\":[" (text/join paths ",") "]}"))))

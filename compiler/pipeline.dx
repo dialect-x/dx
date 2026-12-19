@@ -192,6 +192,18 @@
   (let items (try/result (graph/check input index) :map-error signature/format-error)
     (module-of input index items component)))
 
+; Builds the current source after an inspection with fresh symbols and emission state.
+(fn prepared-module [(prepared Prepared)] (result/T byte-array/T text/T)
+  (let/* [
+    (input (get prepared graph))
+    (index (get prepared index))
+    (previous (match (get prepared positions)
+      ((Some cache) (position/for-emission cache input index))
+      (_ (array/literal _))))
+    (symbols (symbol/for-pass index))
+    (items (try/result (graph/check input symbols :previous previous) :map-error signature/format-error))]
+    (module-of input symbols items false)))
+
 ; Retain one independent module check separately from the editor's cursor recording.
 (struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))])
 

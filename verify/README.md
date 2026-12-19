@@ -97,9 +97,11 @@ Independent models run concurrently with up to 16 workers by default, bounded by
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
 The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private input file and runs its cases in order.
-Each worker keeps one Wasmtime process and starts a fresh compiler session for each check or replay pass.
-The compiler only accepts entry switches to the declared model files and resets its caches even when a replay reuses the same path.
-The verifier reads emitted modules directly from compiler replies.
+Each worker keeps one Wasmtime process and starts a fresh compiler session for each model.
+The compiler accepts entry switches only to the declared model files and resets its caches at each switch.
+For each program the verifier inspects effects and types, runs any unbounded module and checks the declared bound.
+When an inspection and a module request use the same source, the compiler can reuse checked functions.
+The verifier reads newly emitted modules directly from compiler replies.
 Progress lines from different models can interleave.
 
 Mutation checks start after the selected models pass.

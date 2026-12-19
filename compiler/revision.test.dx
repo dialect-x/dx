@@ -45,6 +45,29 @@
           (ref/same id (array/get old 4))))
       (_ false))))
 
+(test "module requests reuse checked functions only from their own graph and symbols"
+  (let/* [
+    (history (pipeline/history))
+    (before (edit "(stable/id 1)"))
+    (prepared (match (pipeline/prepare-edit history before "check" "")
+      ((Ok value) value)
+      (_ (trap))))
+    (cache (match (get prepared positions) ((Some value) value) (_ (trap))))
+    (input (get prepared graph))
+    (index (get prepared index))
+    (functions (lambda [] (position/for-emission cache input index)))
+    (cold (functions))
+    (expected (pipeline/prepared-module prepared))
+    (items (match (pipeline/check prepared) ((Ok values) values) (_ (trap))))]
+    (and
+      (= (array/length cold) 0)
+      (ref/same items (functions))
+      (= (array/length (position/for-emission cache input (symbol/for-pass index))) 0)
+      (= (array/length (position/for-emission cache (edit "(stable/id 2)") index)) 0)
+      (result/is-ok expected)
+      (equal/same expected (pipeline/prepared-module prepared))
+      (ref/same items (functions)))))
+
 (test "plain module edits refresh import cycles after failures and preserve independent specializations"
   (let/* [
     (cache (pipeline/builds))

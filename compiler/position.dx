@@ -658,6 +658,18 @@
 ; Returns completed bodies without implying that the explicit exports are valid.
 (fn saved [(state Cache)] (option/T Checked) (get state saved))
 
+; Returns reusable functions only for the graph and symbols that produced the check.
+; Emission needs predictions from both the current pass and any independent baseline.
+(fn for-emission [(state Cache) (input source/Program) (index symbol/T)] (array/T body/Function)
+  (match (get state saved)
+    ((Some pass) :when (and (ref/same input (get state input)) (ref/same index (get state index))
+      (! (symbol/has-predictions (get pass index)))
+      (match (get state previous)
+        ((Some prior) (! (symbol/has-predictions (get prior index))))
+        (_ true)))
+      (get pass functions))
+    (_ (array/literal _))))
+
 ; Runs an editor check once and publishes its source reports only after success.
 (fn (record E) [(state Cache)
   (run (-> source/Program symbol/T (array/T body/Function) (option/T program/Dependencies) (result/T Checked E)))]

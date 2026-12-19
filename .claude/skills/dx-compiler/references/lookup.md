@@ -42,6 +42,9 @@ Clearing `_build` keeps the seed intact.
 
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
+After a successful inspection the internal `module` request can reuse functions from the identical prepared graph and symbol index.
+Check both the saved pass and its independent baseline for call target predictions before sharing a body with a fresh symbol table.
+Compare emitted bytes after an edit and a failed check with `tests/commands.sh build-session`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 Use `session check` for the public checker so `compiler/session-request.dx` validates coordinates and rejects build and evaluation requests.
 Preserve spaces in selector text and quoted overlays when normalizing argument separators.

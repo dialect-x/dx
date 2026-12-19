@@ -46,6 +46,21 @@ async function batchBuilds() {
     await verify(entry)
     assert.deepEqual(await session.request('entry second entry.dx'), {ok: true})
     await verify(other)
+    // A dependency's predictions can come from the baseline that supplied a checked body.
+    writeFileSync(leaf, '(fn/private inc [(x i32/T)] i32/T (+ x 1))\n' +
+      '(fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))')
+    for (const value of ['1', '2', 'false', '3']) {
+      writeFileSync(other, `(import leaf) (fn run [(f (FnRef i32/T i32/T))] i32/T (+ (leaf/use f) ${value}))`)
+      const check = await session.request('check')
+      if (value === 'false') {
+        assert.equal(check.ok, false)
+        assert.deepEqual(await session.request('module'), check)
+      } else {
+        assert.deepEqual(check, {ok: true})
+        await verify(other)
+      }
+    }
+    writeFileSync(other, '(import leaf) (fn answer [] i32/T (leaf/value))')
     writeFileSync(leaf, '(fn value [] i32/T true)')
     assert.deepEqual(await session.request('entry second entry.dx'), {ok: true})
     assert.match((await session.request('check')).diagnostic, /leaf\.dx/)

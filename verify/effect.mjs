@@ -7557,57 +7557,47 @@ async function withSession(command, file, worker, run) {
   }
 }
 
-// Execute the same programs without their bounds so rejected cases also have a runtime oracle.
-async function replayValues(command, source, count, evidence, worker) {
-  const file = inputs.get(source)
-  let modules = 0, executions = 0, previous
-  return withSession(command, file, worker, async request => {
-    for (const {text, sameAsPrevious, replay = text.replace(' :effects []', ''), calls, result, runs = [{calls, result}]} of source()) {
-      writeFileSync(file, replay)
-      const reply = await request('module')
-      assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
-      let reads = 0, ticks = 0
-      const bytes = Buffer.from(reply.wasm, 'base64')
-      if (sameAsPrevious) assert.ok(bytes.equals(previous), 'Equivalent programs emitted different Wasm bytes\n' + text)
-      previous = bytes
-      evidence?.modules.push(bytes)
-      const module = new WebAssembly.Module(bytes)
-      let inputs, steps
-      const instance = new WebAssembly.Instance(module, {env: {read(value, item) {
-        reads++
-        if (steps) {
-          steps.push([value, item])
-          return value + item + 1
-        }
-        inputs?.push(value)
-        return 7
-      }, tick() {
-        ticks++
-        return 11
-      }}})
-      assert.ok(runs.length > 0, text)
-      for (const run of runs) {
-        reads = ticks = 0
-        inputs = run.readInputs ? [] : undefined
-        steps = run.steps ? [] : undefined
-        const value = run.execute ? run.execute(instance.exports) : instance.exports.root(run.input)
-        assert.equal(value, run.result, text)
-        assert.equal(reads, run.calls, text)
-        if (inputs) assert.deepEqual(inputs, run.readInputs, text)
-        if (steps) assert.deepEqual(steps, run.steps, text)
-        assert.equal(ticks, run.ticks ?? 0, text)
-        executions++
-      }
-      modules++
+// Execute unbounded programs so rejected cases also have a runtime oracle.
+function executeProgram(reply, {text, sameAsPrevious, calls, result, runs = [{calls, result}]}, runtime) {
+  assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
+  let reads = 0, ticks = 0
+  const bytes = Buffer.from(reply.wasm, 'base64')
+  if (sameAsPrevious) assert.ok(bytes.equals(runtime.previous), 'Equivalent programs emitted different Wasm bytes\n' + text)
+  runtime.previous = bytes
+  runtime.evidence?.modules.push(bytes)
+  const module = new WebAssembly.Module(bytes)
+  let inputs, steps
+  const instance = new WebAssembly.Instance(module, {env: {read(value, item) {
+    reads++
+    if (steps) {
+      steps.push([value, item])
+      return value + item + 1
     }
-    assert.equal(modules, count)
-    console.log(`Matched results and host calls in ${modules} Wasm modules over ${executions} executions (${source.name})`)
-    return executions
-  })
+    inputs?.push(value)
+    return 7
+  }, tick() {
+    ticks++
+    return 11
+  }}})
+  assert.ok(runs.length > 0, text)
+  for (const run of runs) {
+    reads = ticks = 0
+    inputs = run.readInputs ? [] : undefined
+    steps = run.steps ? [] : undefined
+    const value = run.execute ? run.execute(instance.exports) : instance.exports.root(run.input)
+    assert.equal(value, run.result, text)
+    assert.equal(reads, run.calls, text)
+    if (inputs) assert.deepEqual(inputs, run.readInputs, text)
+    if (steps) assert.deepEqual(steps, run.steps, text)
+    assert.equal(ticks, run.ticks ?? 0, text)
+    runtime.executions++
+  }
+  runtime.modules++
 }
 
-async function verify(command, source, count, mutation = null, evidence, worker) {
+async function verify(command, source, count, {mutation, evidence, worker, execute} = {}) {
   const file = inputs.get(source)
+  const runtime = execute && {modules: 0, executions: 0, evidence}
   let accepted = 0, denied = 0
   const layout = mutation === 'bound' && sourceLayout(file)
   const checker = layout && command()
@@ -7616,9 +7606,17 @@ async function verify(command, source, count, mutation = null, evidence, worker)
 
   async function run(request) {
     const cases = source === callbacks || source === methods ? recursiveCases(source) : source()
-    for (const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} of cases) {
+    for (const sample of cases) {
+      const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, type, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
+      // Keep related requests together so the session can reuse its last checked source.
+      let current
+      function select(program) {
+        assert.equal(typeof program, 'string')
+        if (program !== current) writeFileSync(file, program)
+        current = program
+      }
       if ((path !== undefined || report !== undefined) && mutation !== 'bound') {
-        writeFileSync(file, unbounded ?? text.replace(' :effects []', ''))
+        select(unbounded ?? text.replace(' :effects []', ''))
         const answer = await request('effects root')
         const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
         const effects = path
@@ -7640,13 +7638,17 @@ async function verify(command, source, count, mutation = null, evidence, worker)
         }
       }
       if ((queries || source === openRows || source === rowChoices) && !mutation) {
-        writeFileSync(file, replay)
+        select(replay)
         for (const [position, answer] of queries ?? [['5 5', type]]) {
           assert.deepEqual(await request('type ' + position, evidence), {ok: true, type: answer}, text)
         }
       }
+      if (runtime) {
+        select(replay ?? text.replace(' :effects []', ''))
+        executeProgram(await request('module'), sample, runtime)
+      }
       const files = checker && {...fixtures, [layout.file]: text}
-      if (!checker) writeFileSync(file, text)
+      if (!checker) select(text)
       const {ok, diagnostic: message} = checker ? checker.check(files, layout.file) : await request('check', evidence)
       const diagnostic = checker && message ? sourceDiagnostic(message, layout) : message
       if (ok) {
@@ -7753,6 +7755,11 @@ async function verify(command, source, count, mutation = null, evidence, worker)
     assert.ok(!mutation, `${source.name} ${mutation} mutation escaped detection`)
     assert.equal(accepted + denied, count)
     console.log(`Host effect model (${source.name}) agreed on ${accepted} accepted and ${denied} rejected programs`)
+    if (runtime) {
+      assert.equal(runtime.modules, count)
+      console.log(`Matched results and host calls in ${count} Wasm modules over ${runtime.executions} executions (${source.name})`)
+      return runtime.executions
+    }
   }
 }
 
@@ -7810,7 +7817,7 @@ function snapshotBuilder(path) {
       return runMutants(baseline, {seed, standard, sources}, edits, limit, async (module, members) => {
         assert.deepEqual(WebAssembly.Module.imports(module), [])
         const create = () => createCompiler(module, standard)
-        for (const [source, count] of members) await verify(create, source, count, 'bound')
+        for (const [source, count] of members) await verify(create, source, count, {mutation: 'bound'})
       })
     },
   }
@@ -7861,10 +7868,10 @@ try {
   await checkModels(chosen, async (source, count, active) => {
     const evidence = mutate && rowModels.has(source) ? {modules: [], replies: []} : undefined
     if (evidence) substituted.set(source, evidence)
-    await verify(command, source, count, null, evidence, active)
+    const execute = replay.has(source)
+    const runs = await verify(command, source, count, {evidence, worker: active, execute})
     programs += count
-    if (replay.has(source)) {
-      const runs = await replayValues(command, source, count, evidence, active)
+    if (execute) {
       executions += runs
       modules += count
     }
@@ -7878,7 +7885,7 @@ try {
       assert.notEqual(missing, original)
       const silent = join(work, 'silent.wasm')
       compile.command(missing, silent)
-      await verify(silent, callbacks, 784, 'report')
+      await verify(silent, callbacks, 784, {mutation: 'report'})
     }
     if (inputs.has(genericResults)) {
       // Sharing one view across type arguments can now reject safe code even when propagation retains the error.
@@ -7903,8 +7910,7 @@ try {
       await checkModels(chosen.filter(([source]) => substituted.has(source)), async (source, count, active) => {
         const baseline = substituted.get(source)
         const evidence = {modules: [], replies: []}
-        await verify(concrete, source, count, null, evidence, active)
-        await replayValues(concrete, source, count, evidence, active)
+        await verify(concrete, source, count, {evidence, worker: active, execute: true})
         assert.deepEqual(evidence.replies, baseline.replies)
         assert.deepEqual(evidence.modules, baseline.modules)
         console.log(`Matched ${baseline.replies.length} checker replies and ${count} Wasm modules with row substitution disabled`)

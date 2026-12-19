@@ -32,6 +32,9 @@ Check their initializers and linking against independent Wasm consumers and pres
 
 ## Bootstrap details
 
+A resident module build can reuse functions from a successful inspection on the same graph.
+The [effect verifier](verify/README.md#host-access-through-callbacks) keeps related inspections and executable checks together before applying each source bound.
+
 The [in-memory compiler](compiler/adapter.dx) reuses checked functions when rebuilding related module snapshots.
 The [editor tests](tests/editor.mjs) compare results with fresh builds after edits, failures and repairs.
 
@@ -511,7 +514,9 @@ The [SHA-256 implementation](std/sha256.dx) reads complete blocks with [signed w
 Use `read-i32-be` or `read-i32-le` when four bytes might be missing.
 
 Each [effect verifier](verify/effect.mjs) worker reuses a Wasmtime process with fixed directory grants for ordinary checks and replays.
-The compiler starts a fresh session for each model and its replay, including when they use the same path.
+The compiler starts a fresh session for each model.
+The verifier groups inspections, execution and the bound check for one case before moving to the next.
+An unbounded module request can share the same checked source as the preceding inspection.
 Only entries named when starting a batch can replace the current entry.
 The [session tests](tests/build-session.mjs) cover a denied switch, a changed import and a return to the original file.
 The verifier compares observed host calls and results with each model’s independent predictions.
@@ -2463,7 +2468,9 @@ It can reuse a list of generic references and method calls only for the identica
 Every pass rebuilds the specialization graph and revalidates growth, exports and tests.
 Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
-Resident command builds still check bodies afresh.
+A resident module build can reuse checked functions from the identical prepared graph after an inspection.
+A new symbol index, a different graph or call target predictions from either checking pass require fresh bodies.
+The compiler emits a new module every time and command builds still check bodies afresh.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.
 The final `[]` in `(FnRef i32/T [])` or `(cont/T [])` denotes zero native results.
