@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Extend the [source laws](verify/README.md#option-laws) to option and result conversions and the result success predicate.
-Check the two input cases independently and reject type-correct mutations.
+Reduce time to the first test result when several cached test modules are ready.
+Preserve the job limit, discovery order, source revalidation and recovery from a damaged cache entry.
 
 ## Bootstrap details
+
+The [variant reducer](verify/variant-law.dx) checks the option and result conversions and the success predicate with symbolic payloads.
+The [mutation tests](tests/commands/list-law.sh) type-check every edited module before verifying that its law fails.
 
 The [compiler pipeline](compiler/pipeline.dx) shares validation and selector spans only for the graph and symbol index that produced them.
 The [pipeline tests](compiler/pipeline.test.dx) replace each input separately and preserve the checked bodies across display path overrides.
@@ -5242,8 +5245,8 @@ They compare UTF-16 token spans for valid input, decoded leaf values, binary64 b
 The [dX tests](tests/reader.test.dx) distinguish unfinished strings from invalid escapes and check the sign of zero.
 
 The [list constructor proof](verify/README.md#list-constructor-laws) now runs in dX against the current source.
-The [option laws](verify/README.md#option-laws) cover six operations, including both results of a filter predicate.
-The [result laws](verify/README.md#result-laws) check both constructors and six operations with independent success and error types.
+The [option laws](verify/README.md#option-laws) cover seven operations, including result conversion and both outcomes of a filter predicate.
+The [result laws](verify/README.md#result-laws) check both constructors and eight operations with independent success and error types.
 The [reducer](verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
 The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.
 

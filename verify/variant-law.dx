@@ -1,6 +1,7 @@
 (import std/array)
 (import std/equal)
 (import std/iter)
+(import std/option)
 (import std/reader)
 (import std/result)
 (import std/text)
@@ -16,7 +17,7 @@
 (enum Call (Skip) (Supply) (Apply) :derive [equal/Eq])
 
 ; Holds the bindings and match arms of a declaration with a checked signature.
-(struct Definition [(name text/T) (input text/T) (parameter text/T) (arms (array/T reader/Form))])
+(struct Definition [(name text/T) (input text/T) (parameter (option/T text/T)) (arms (array/T reader/Form))])
 (struct/private Run [(target Definition) (tag text/T) (reply Term) (mut call Call)])
 
 ; Finds every matching declaration so that a second definition cannot be silently ignored.
@@ -53,37 +54,56 @@
         (_ false)))
     (_ false)))
 
-; Checks the function head, input type, second parameter and output type against a law statement.
+; Requires a single direct import without a local alias or selective bindings.
+(fn direct-import [(forms (array/T reader/Form)) (path text/T)] (result/T unit/T text/T)
+  (match (declarations forms "import" path)
+    ((:array {value (Group 40 (:array _ {value (Symbol name)}))}) :when (text/= path name) (variant _ Ok ()))
+    (_ (raise (text/format "expected a direct import of " path)))))
+
+(fn/private second [(signature (array/T reader/Form)) (extra (array/T reader/Form)) (output reader/Form)
+  (input text/T) (problem text/T)] (result/T (option/T text/T) text/T)
+  (match signature
+    ((:array result) :when (and (= (array/length extra) 0) (same result output))
+      (variant _ Ok (variant _ None)))
+    ((:array (:as {value (Group 40 (:array {value (Symbol parameter)} _))} slot) result)
+      :when (and (! (text/= input parameter)) (! (text/= parameter "_"))
+        (= (array/length extra) 1) (same slot (array/get extra 0)) (same result output))
+      (variant _ Ok (variant _ Some parameter)))
+    (_ (raise problem))))
+
+; Checks the function head, input type, optional second parameter and output type against a law statement.
 ; Fixes the second parameter name because a special form such as trap can take precedence over a local call.
 (fn definition [(forms (array/T reader/Form)) (signature text/T)] (result/T Definition text/T)
   (match (reader/read-roots signature)
-    ((Ok (:array (:as {value (Group 40 (:array {value (Symbol name)} :rest))} head) input-type
-      (:as {value (Group 40 (:array {value (Symbol parameter)} _))} slot) result))
-      (match (declarations forms "fn" name)
-        ((:array {value (Group 40 (:array _ header
-          {value (Group 91 (:array _
-            {value (Group 40 (:array {value (Symbol input)} first))}
-            second))}
-          output body))})
-          :when (and (! (text/= input "_")) (! (text/= input parameter))
-            (same head header) (same input-type first) (same slot second) (same result output))
-          (match (get body value)
-            ((Group 40 (:array {value (Symbol "match")} {value (Symbol subject)} :rest arms))
-              :when (text/= subject input) (variant _ Ok (new Definition name input parameter arms)))
-            (_ (raise (text/format "expected " name " to match its input")))))
-        (_ (raise (text/format "missing, ambiguous or unsupported signature for " name)))))
+    ((Ok (:array (:as {value (Group 40 (:array {value (Symbol name)} :rest))} head) input-type :rest tail))
+      (let problem (text/format "missing, ambiguous or unsupported signature for " name)
+        (match (declarations forms "fn" name)
+          ((:array {value (Group 40 (:array _ header
+            {value (Group 91 (:array _ {value (Group 40 (:array {value (Symbol input)} first))} :rest extra))}
+            output body))})
+            :when (and (! (text/= input "_")) (same head header) (same input-type first))
+            (let parameter (try/result (second tail extra output input problem))
+              (match (get body value)
+                ((Group 40 (:array {value (Symbol "match")} {value (Symbol subject)} :rest arms))
+                  :when (text/= subject input) (variant _ Ok (new Definition name input parameter arms)))
+                (_ (raise (text/format "expected " name " to match its input"))))))
+          (_ (raise problem)))))
     (_ (raise "invalid variant law statement"))))
+
+(fn/private parameter [(target Definition) (name text/T)] bool/T
+  (match (get target parameter) ((Some value) (text/= name value)) (_ false)))
 
 (fn/private reduce [(run Run) (binding text/T) (expr reader/Form)] (result/T Term text/T)
   (let target (get run target)
     (match (get expr value)
+      ((Boolean value) (variant _ Ok (variant Term Truth value)))
       ((Symbol name)
         (match name
           ("_" (raise "read a wildcard"))
           (_ :when (text/= name binding) (variant _ Ok (variant Term Payload)))
           (_ :when (text/= name (get target input))
             (variant _ Ok (if (text/= (get run tag) "None") (variant Term Absent) (variant _ Original))))
-          (_ :when (text/= name (get target parameter)) (variant _ Ok (variant Term Fallback)))
+          (_ :when (parameter target name) (variant _ Ok (variant Term Fallback)))
           (_ (raise "read an unbound name"))))
       ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "None")}))
         (variant _ Ok (variant Term Absent)))
@@ -96,7 +116,7 @@
       ((Group 40 (:array {value (Symbol "do")} first second))
         (do (try/result (reduce run binding first)) (reduce run binding second)))
       ((Group 40 (:array {value (Symbol name)} :rest args))
-        :when (and (text/= name (get target parameter)) (! (text/= name binding)))
+        :when (and (parameter target name) (! (text/= name binding)))
         (let call (match args
           ((:array) (variant Call Supply))
           ((:array arg)

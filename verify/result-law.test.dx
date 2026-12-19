@@ -1,5 +1,6 @@
 (import result-law)
 (import std/gen)
+(import std/option)
 (import std/result)
 (import std/text)
 
@@ -65,7 +66,11 @@
 ; Exercises different variable names, reversed arms, a shadowed input and a wildcard.
 (fn/private source [] text/T
   (text/format
+    "(import std/option)\n"
     "(enum (T Item E) (Ok Item) (Err E))\n"
+    "(fn (is-ok Item E) [(x (T Item E))] bool/T (match x ((Err _) false) (_ true)))\n"
+    "(fn (of-option Item E) [(x (option/T Item)) (error E)] (T Item E)\n"
+    "  (match x ((None) (variant T Err error)) ((Some error) (variant T Ok error))))\n"
     "(fn (value-or Item E) [(x (T Item E)) (fallback Item)] Item\n"
     "  (match x ((Ok x) x) (_ fallback)))\n"
     "(fn (value-or-else Item E) [(x (T Item E)) (fallback (-> E Item))] Item\n"
@@ -78,6 +83,29 @@
     "  (match x ((Ok y) (next y)) ((Err e) (variant T Err e))))\n"
     "(fn (or-else Item E F) [(x (T Item E)) (recover (-> E (T Item F)))] (T Item F)\n"
     "  (match x ((Err e) (recover e)) ((Ok y) (variant T Ok y))))\n"))
+
+(test "converting an option preserves the supplied object on either branch" [seed]
+  (let/* [
+    (n (gen/sample (gen/integer) seed))
+    (payload (new Token n))
+    (fallback (new Problem n))
+    (ok (result/of-option (variant option/T Some payload) fallback))
+    (err (result/of-option (variant (option/T Token) None) fallback))]
+    (and
+      (result/is-ok ok) (! (result/is-ok err))
+      (match (option/of-result ok) ((Some x) (ref/same x payload)) (_ false))
+      (match err ((Err failure) (ref/same failure fallback)) (_ false))
+      (match (option/of-result err) ((None) true) (_ false)))))
+
+(test "the result predicate must return false on the error arm"
+  (match (result-law/prove (text/replace (source) "((Err _) false)" "((Err _) true)"))
+    ((Err "is-ok on Err returned the wrong value") true)
+    (_ false)))
+
+(test "the conversion law requires a unique unaliased option import"
+  (match (result-law/prove (text/format "(import std/option)\n" (source)))
+    ((Err "expected a direct import of std/option") true)
+    (_ false)))
 
 (test "result laws follow lexical bindings in either arm order"
   (match (result-law/prove (source))

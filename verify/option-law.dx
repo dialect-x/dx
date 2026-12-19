@@ -9,6 +9,8 @@
     (forms (try/result (reader/read-roots source) :map-error (lambda [e] (reader/format-error "option.dx" source e))))
     (_ (if (law/representation forms "(T Item) (None) (Some Item)") ()
       (raise "expected the option representation None or Some Item")))
+    (_ (try/result (law/direct-import forms "std/result")))
+    (convert (try/result (law/definition forms "(of-result Item E) (result/T Item E) (T Item)")))
     (eager (try/result (law/definition forms "(value-or Item) (T Item) (fallback Item) Item")))
     (lazy (try/result (law/definition forms "(value-or-else Item) (T Item) (fallback (-> Item)) Item")))
     (retry (try/result (law/definition forms "(or-else Item) (T Item) (fallback (-> (T Item))) (T Item)")))
@@ -25,6 +27,8 @@
     (supply (variant law/Call Supply))
     (apply (variant law/Call Apply))]
     (do
+      (try/result (law/check convert (variant _ Ok) skip (variant _ Wrap item)))
+      (try/result (law/check convert (variant _ Err) skip absent))
       (try/result (law/check eager none skip (variant law/Term Fallback)))
       (try/result (law/check eager some skip item))
       (try/result (law/check lazy none supply reply))

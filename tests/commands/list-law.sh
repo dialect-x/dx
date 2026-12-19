@@ -42,6 +42,10 @@ reject_change '(fn (tail Item) [(items (T Item))] (T Item)' \
 check_revisions
 
 check_module option
+reject_change '((Ok item) (variant T Some item))' '((Ok _) (variant T None))' \
+  'of-result on Ok returned the wrong value'
+reject_change '[(value (result/T Item E))] (T Item)' '[(value (result/T Item E)) (ignored E)] (T Item)' \
+  'missing, ambiguous or unsupported signature for of-result'
 reject_change '((None) fallback) ((Some item) item)' \
   '((None) fallback) ((Some item) fallback)' \
   'value-or on Some returned the wrong value'
@@ -64,6 +68,12 @@ reject_change '(next (-> Item (T U)))] (T U)' '(next (-> Item (T Item)))] (T Ite
 check_revisions
 
 check_module result
+reject_change '((Ok _) true) ((Err _) false)' '((Ok _) true) ((Err _) true)' \
+  'is-ok on Err returned the wrong value'
+reject_change '((Some item) (variant T Ok item))' '((Some _) (variant T Err error))' \
+  'of-option on Some returned the wrong value'
+reject_change '((None) (variant T Err error))' '((None) (do (trap) (variant T Err error)))' \
+  'of-option on None used an unsupported expression'
 reject_change '((Ok item) item) ((Err _) fallback)' \
   '((Ok item) fallback) ((Err _) fallback)' \
   'value-or on Ok returned the wrong value'

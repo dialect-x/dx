@@ -1652,7 +1652,7 @@ Run `tests/run-wasm.sh` for the executable checks.
 Run `./dx check std/option.dx` and then `./dx run verify/option-law.dx < std/option.dx`.
 The [checker](option-law.dx) reads the actual [option definitions](../std/option.dx) and requires exactly the cases `None` and `Some Item`.
 It checks each public generic signature before reducing its body.
-The first argument always has type `(T Item)`.
+The six operations in the table take `(T Item)` as their first argument.
 The functions `map` and `and-then` quantify an independent result type `U`.
 
 | Function | Second parameter | Result type | On `None` | On `Some x` |
@@ -1670,6 +1670,10 @@ A rejected guard continues with the next arm and retains the call already made.
 The checker distinguishes an original option from a fresh `Some` carrying the same item.
 It checks absence by tag alone.
 
+The checker also requires a direct `std/result` import and the unary signature of `of-result` with independent types `Item` and `E`.
+Assuming the [result representation](#result-laws), `Ok x` becomes `Some x` and `Err e` becomes `None`.
+The conversion preserves a successful payload even when that payload is itself an absent option.
+
 The proof assumes a well-typed module, ordinary immutable enum construction, successful allocation, lexical bindings, first-match selection and left-to-right evaluation.
 It covers calls that return normally.
 The input and pattern bindings can be renamed.
@@ -1680,23 +1684,31 @@ Run `./dx test verify/option-law.test.dx` for [generated examples and checker te
 The compiled examples check object identity and count calls after each operation independently of the source reduction.
 Run `tests/commands.sh --compiler lib/dx.wasm list-law` for the [type-checked mutations](../tests/commands/list-law.sh) of all three modules.
 The option mutations change defaults, call counts, object identity, guard behavior and callback results.
+They also drop the payload of an `Ok` value or add an ignored parameter to `of-result`.
 One renames a supplier to `trap` and another restricts `and-then` to callbacks returning the original element type while preserving its body.
 
 ## Result laws
 
 Run `./dx check std/result.dx` and then `./dx run verify/result-law.dx < std/result.dx`.
-The [result checker](result-law.dx) requires the two constructors `Ok Item` and `Err E` and checks the public signatures of six [operations](../std/result.dx).
+The [result checker](result-law.dx) requires the two constructors `Ok Item` and `Err E` and checks the public signatures of eight [operations](../std/result.dx).
 The [shared reducer](variant-law.dx) checks the selected match arm, callback argument, number of calls and returned value.
 The success type `Item`, error type `E` and new types `U` and `F` remain independent.
 
 | Function | Second parameter | On `Ok x` | On `Err e` |
 | --- | --- | --- | --- |
+| `is-ok` | None | `true` | `false` |
 | `value-or` | `(fallback Item)` | `x` | `fallback` |
 | `value-or-else` | `(fallback (-> E Item))` | `x` | `(fallback e)` |
 | `map` | `(transform (-> Item U))` | `Ok (transform x)` | `Err e` |
 | `map-error` | `(transform (-> E F))` | `Ok x` | `Err (transform e)` |
 | `and-then` | `(next (-> Item (T U E)))` | `(next x)` | `Err e` |
 | `or-else` | `(recover (-> E (T Item F)))` | `Ok x` | `(recover e)` |
+
+The eighth operation, `of-option`, takes an `(option/T Item)` and an error of type `E`.
+The checker requires a direct `std/option` import and assumes the [option representation](#option-laws).
+It reduces `Some x` to `Ok x` and `None` to `Err` with the original error.
+Together the conversions preserve the tag and payload of any option on a round trip.
+An error converted to an option loses its payload.
 
 Each callback runs exactly once where shown and otherwise stays unused.
 The reducer treats the payload and callback reply as opaque.

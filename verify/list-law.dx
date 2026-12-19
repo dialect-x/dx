@@ -59,15 +59,14 @@
     (_ false)))
 
 (fn/private representation [(forms (array/T reader/Form))] (result/T unit/T text/T)
-  (match (law/declarations forms "import" "std/option")
-    ((:array {value (Group 40 (:array _ {value (Symbol "std/option")}))})
-      (match (law/declarations forms "enum" "T")
-        ((:array {value (Group 40 (:array _ head
-          {value (Group 40 (:array {value (Symbol "Empty")}))}
-          {value (Group 40 (:array {value (Symbol "Link")} {value (Symbol "Item")} rest))}))})
-          :when (and (applied head "T") (applied rest "T")) (variant _ Ok ()))
-        (_ (raise "expected the list representation Empty or Link Item (T Item)"))))
-    (_ (raise "expected a direct import of std/option"))))
+  (do
+    (try/result (law/direct-import forms "std/option"))
+    (match (law/declarations forms "enum" "T")
+      ((:array {value (Group 40 (:array _ head
+        {value (Group 40 (:array {value (Symbol "Empty")}))}
+        {value (Group 40 (:array {value (Symbol "Link")} {value (Symbol "Item")} rest))}))})
+        :when (and (applied head "T") (applied rest "T")) (variant _ Ok ()))
+      (_ (raise "expected the list representation Empty or Link Item (T Item)")))))
 
 (fn/private invoke [(forms (array/T reader/Form)) (name text/T) (args (array/T Term))] (result/T Term text/T)
   (let mismatch (text/format "missing, ambiguous or unsupported signature for " name)
