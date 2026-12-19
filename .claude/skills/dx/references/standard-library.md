@@ -3706,10 +3706,16 @@ For a complete document use `(csv/rows (iter/of-array (array/literal text/T docu
 
 Use `(csv/try-rows (cli/stdin-chunks))` to stream CSV from stdin.
 Given a cursor of `(result/T text/T E)`, `csv/try-rows` yields `(result/T csv/Row (csv/ReadError E))`.
-Match `(Syntax at)` for an invalid record at a UTF-16 offset or `(Input error)` for the original source failure.
+Match `(Syntax position at)` for a zero-based UTF-16 offset from the start of the stream or `(Input position cause)` for the original source failure.
 A source error discards the unfinished row and stops the cursor.
 A clean EOF completes a final unquoted field.
-See [csv-columns.dx](../../../../app/csv-columns.dx).
+
+Both errors carry a `csv/Position` with a one-based `record` and `field`.
+`text/format` prints a position as `record 2, field 3` for the third field in the second record.
+A header counts as the first record and a blank record advances the record number.
+A newline inside a quoted field changes neither number.
+An error after a record separator points to field one of the next record.
+The [CSV filter](../../../../app/csv-columns.dx) selects zero-based columns but reports these one-based locations alongside the syntax offset or the original zero-based UTF-8 byte offset.
 
 The first pull starts reading.
 The cursor retains unused text from the current chunk and accepts empty chunks.

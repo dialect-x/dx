@@ -22,8 +22,8 @@ export function checkStdinLines(compile) {
     (fn row [(source Rows)] i64/T
       (match (iter/next source)
         ((None) (i64/from-i32 0))
-        ((Some (Err (Input error))) (input-error error))
-        ((Some (Err (Syntax at))) (i64/- (i64/from-i32 -1000) at))
+        ((Some (Err (Input _ error))) (input-error error))
+        ((Some (Err (Syntax _ at))) (i64/- (i64/from-i32 -1000) at))
         ((Some (Ok fields)) (do (cli/println (csv/write-row fields)) (i64/from-i32 1)))))
     (import/fn visit "test" "visit" [] unit/T)
     (fn/private step [(count i32/T) (line text/T)] (result/T i32/T text/T)

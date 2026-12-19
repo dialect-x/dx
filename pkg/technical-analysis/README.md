@@ -86,10 +86,11 @@ Use width one to check a series at its original resolution.
 ```
 
 `ExpectedHeader` reports missing or reordered column names.
-`Syntax` reports a zero-based UTF-16 offset from the beginning of the document.
+`Syntax` reports the one-based record and field and a zero-based UTF-16 offset from the beginning of the document.
 `FieldCount` and `InvalidInteger` report the record number starting at one for the header.
 The first gives the actual width and the second names the column.
 For a fallible source such as `(cli/stdin-chunks)`, `tape/try-read` distinguishes `Input` failures from `Data` errors.
+`Input` carries the one-based record and field where reading stopped and the original failure.
 `tape/write` emits the header and plain decimal records terminated by LF.
 
 ## Indicators aligned to buckets

@@ -1,0 +1,59 @@
+(import std/array)
+(import std/byte-array)
+(import std/csv)
+(import std/iter)
+(import std/result)
+(import std/utf8)
+
+(fn/private parse [(chunks (array/T text/T))] (array/T (result/T csv/Row (csv/ReadError unit/T)))
+  (array/of-iter (csv/try-rows (iter/map (iter/of-array chunks) (variant/fn (result/T text/T unit/T) Ok)))))
+
+(test "headers and blank records count but a quoted CRLF stays in one field"
+  (match (parse (array/literal _ "h,d\r" "" "\n\r\n\"🙂\r" "\nz\",,\"a\"" "\"b\"" "x\nlater"))
+    ((:array (Ok (:array "h" "d")) (Ok (:array)) (Err (Syntax {record n field 3} at)))
+      (and (i64/= n (i64/from-i32 3)) (i64/= at (i64/from-i32 22))))
+    (_ false)))
+
+(test "an unclosed field reports the end of input after a bare record separator"
+  (match (parse (array/literal _ "a,\rb,\"one\n" "" "two"))
+    ((:array (Ok (:array "a" "")) (Err (Syntax {record n field 2} at)))
+      (and (i64/= n (i64/from-i32 2)) (i64/= at (i64/from-i32 13))))
+    (_ false)))
+
+(test "an input failure after a separator belongs to the first field of the next record"
+  (iter/all (iter/of-array (array/literal _ "x\r" "x\n" "x\r\n")) (lambda [line]
+    (let chunks (iter/of-array (array/literal (result/T text/T i32/T)
+      (variant _ Ok line) (variant _ Err 29)))
+      (match (array/of-iter (csv/try-rows chunks))
+        ((:array (Ok (:array "x")) (Err (Input {record n field 1} 29))) (i64/= n (i64/from-i32 2)))
+        (_ false))))))
+
+(struct/private Failure [(code i32/T)])
+
+(test "a source failure keeps its identity and stops before the next chunk"
+  (let/* [
+    (cause (new Failure 29))
+    (chunks (iter/of-array (array/literal (result/T text/T Failure)
+      (variant _ Ok ",\"unfinished\n") (variant _ Err cause) (variant _ Ok "later"))))
+    (rows (csv/try-rows chunks))]
+    (and
+      (match (iter/next rows)
+        ((Some (Err (Input {record n field 2} error)))
+          (and (i64/= n (i64/from-i32 1)) (ref/same cause error)))
+        (_ false))
+      (match (iter/next rows) ((None) true) (_ false))
+      (match (iter/next chunks) ((Some (Ok "later")) true) (_ false)))))
+
+(test "a malformed UTF-8 sequence keeps its byte offset at every input split"
+  ; A header, CRLF and an empty first field precede an invalid four-byte sequence.
+  (let/* [
+    (bytes (byte-array/literal 104 13 10 44 240 159 120))
+    (end (byte-array/length bytes))
+    (part (lambda [(a i32/T) (b i32/T)] (result/T byte-array/T unit/T)
+      (match (byte-array/slice bytes a b) ((Some data) (variant _ Ok data)) (_ (trap)))))]
+    (iter/all (iter/range 0 (+ end 1)) (lambda [i]
+      (let source (iter/of-array (array/literal _ (part 0 i) (part i end)))
+        (match (array/of-iter (csv/try-rows (utf8/try-chunks source)))
+          ((:array (Ok (:array "h")) (Err (Input {record n field 2} (InvalidUtf8 at))))
+            (and (i64/= n (i64/from-i32 2)) (i64/= at (i64/from-i32 4))))
+          (_ false)))))))

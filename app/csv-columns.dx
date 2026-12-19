@@ -13,20 +13,25 @@
         ((Some value) (json/quote value)))))
     (text/format "[" (text/join items ",") "]")))
 
+(fn/private fail [(at csv/Position) (message text/T)] unit/T
+  (do
+    (cli/eprintln (text/format at ": " message))
+    (cli/exit 1)))
+
 (fn/private run [(columns (array/T i32/T))] unit/T
   (iter/for-each (csv/try-rows (cli/stdin-chunks))
     (lambda [row]
       (match row
-        ((Err (Input (Io _))) (do (cli/eprintln "could not read stdin") (cli/exit 1)))
-        ((Err (Input (InvalidUtf8 at)))
-          (do (cli/eprint "invalid UTF-8 at byte ") (cli/eprintln at) (cli/exit 1)))
-        ((Err (Syntax at))
-          (do (cli/eprint "invalid CSV at UTF-16 offset ") (cli/eprintln at) (cli/exit 1)))
+        ((Err (Input at (Io code))) (fail at (text/format "stdin error " code)))
+        ((Err (Input at (InvalidUtf8 byte))) (fail at (text/format "invalid UTF-8 at byte " byte)))
+        ((Err (Syntax at offset)) (fail at (text/format "invalid CSV at UTF-16 offset " offset)))
         ((Ok fields) (cli/println (select-columns fields columns)))))))
 
 ; Projects CSV rows into JSON arrays.
 ; Selects zero-based columns in the requested order and substitutes null for missing fields.
+; Diagnostics count records and fields from one, including any header.
 (fn main [] unit/T
-  (run (cli/parse-as "csv-columns" "Print selected CSV columns as a JSON array per row."
+  (run (cli/parse-as "csv-columns"
+    "Print selected CSV columns as a JSON array per row.\nDiagnostic record and field numbers start at one."
     (cli/integers "column" "c" "INDEX" :min 0 :required true
       :help "Zero-based column index. Missing fields become null."))))

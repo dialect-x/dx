@@ -357,10 +357,13 @@ The full batch still runs under Wasmtime and the changing-import test still comp
 The [effect checker](compiler/effect.dx) follows callbacks thrown by the arms of a `match`, including callbacks bound by a pattern.
 [Generated checks](verify/README.md#host-access-through-callbacks) compare each arm with executed Wasm and cover a throw from the match input or a guard.
 
+The [CSV cursor](std/csv.dx) attaches a one-based record and field to syntax and input failures on a fallible stream.
+The [column filter](app/csv-columns.dx) and [tape reader](pkg/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
+
 ## Next small milestone
 
-Report a CSV input or syntax error with its logical record and field in addition to the raw offset.
-Keep the original input error and check quoted newlines and failures split across chunks.
+Track callbacks thrown from a `let` binding or a `do` sequence in a protected expression.
+Check that an earlier step can replace the final callback delivered to a tagged handler.
 
 ## Bootstrap details
 
@@ -5822,7 +5825,8 @@ Compare a small module with and without the new imports and measure checking tim
 Avoid eager initialization that would make an unrelated feature observable.
 
 Before a stable release, improve an API when the new contract is clearer.
-Migrate the library, compiler, examples, tests and documentation together and remove superseded names.
+Migrate the library, compiler, packages, examples, tests and documentation together and remove superseded names.
+Search the whole repository for the module before narrowing the search to specific functions or constructors.
 For changes that cross many projects, consider a structural rewrite with a preview and a type check.
 
 ### Standard library roadmap

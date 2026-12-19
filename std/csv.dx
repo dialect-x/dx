@@ -40,13 +40,23 @@
     "\"\""
     (text/join (array/map fields encode-field) ",")))
 
-; Reports a failure in a fallible CSV stream.
-; Distinguishes an upstream error from a syntax offset.
-(enum (ReadError E) (Input E) (Syntax i64/T))
+; Identifies a CSV record and field, both numbered from one.
+; Headers and blank records count and line breaks inside quotes stay in the same field.
+(struct Position [(record i64/T) (field i32/T)])
+
+(fn/private display-position [(at Position)] text/T
+  (text/format "record " (get at record) ", field " (get at field)))
+
+(impl text/Display Position (display display-position))
+
+; Locates a failure in a fallible CSV stream.
+; Input keeps the original cause and Syntax adds the zero-based UTF-16 offset from the start.
+(enum (ReadError E) (Input Position E) (Syntax Position i64/T))
 (type/alias/private (Step E) (option/T (result/T Row E)))
 
-(struct/private (Cursor E) [(chunks (iter/T (result/T text/T E))) (syntax (-> i64/T E))
-  (mut chunk text/T) (mut base i64/T)
+(struct/private (Cursor E F) [(chunks (iter/T (result/T text/T E)))
+  (input (-> Position E F)) (syntax (-> Position i64/T F))
+  (mut chunk text/T) (mut base i64/T) (mut record i64/T)
   (mut at i32/T) (mut after-cr bool/T) (mut done bool/T)])
 
 (enum/private Mode (Start) (Bare) (Quoted) (Closed))
@@ -70,20 +80,23 @@
       (_ (vector/push fields (text/of-builder field))))
     (variant option/T Some (variant (result/T Row E) Ok (array/of-vector fields)))))
 
-(fn/private (fail E) [(c (Cursor E)) (error E)] (Step E)
+(fn/private (position E F) [(c (Cursor E F)) (fields (vector/T text/T))] Position
+  (new Position (get c record) (+ 1 (vector/length fields))))
+
+(fn/private (fail E F) [(c (Cursor E F)) (error F)] (Step F)
   (do (set c done true)
-    (variant option/T Some (variant (result/T Row E) Err error))))
+    (variant option/T Some (variant (result/T Row F) Err error))))
 
-(fn/private (invalid E) [(c (Cursor E)) (at i32/T)] (Step E)
-  (fail c (apply (get c syntax) (i64/+ (get c base) (i64/from-i32 at)))))
+(fn/private (invalid E F) [(c (Cursor E F)) (fields (vector/T text/T)) (at i32/T)] (Step F)
+  (fail c (apply (get c syntax) (position c fields) (i64/+ (get c base) (i64/from-i32 at)))))
 
-(fn/private (parse E) [(c (Cursor E)) (fields (vector/T text/T)) (field text/Builder) (mode Mode)] (Step E)
+(fn/private (parse E F) [(c (Cursor E F)) (fields (vector/T text/T)) (field text/Builder) (mode Mode)] (Step F)
   (let/* [
     (s (get c chunk))
     (at (get c at))]
     (if (= at (text/code-unit-length s))
       (match (iter/next (get c chunks))
-        ((Some (Err error)) (fail c error))
+        ((Some (Err error)) (fail c (apply (get c input) (position c fields) error)))
         ((Some (Ok chunk))
           (do (set c base (i64/+ (get c base) (i64/from-i32 at)))
             (set c chunk chunk)
@@ -92,7 +105,7 @@
         ((None)
           (do (set c done true)
             (match mode
-              ((Quoted) (invalid c at))
+              ((Quoted) (invalid c fields at))
               ((Start) (if (= (vector/length fields) 0) (variant option/T None)
                 (complete fields field mode)))
               (_ (complete fields field mode))))))
@@ -104,42 +117,43 @@
           (let end (run-end s at (match mode ((Quoted) true) (_ false)))
             (if (> end at)
               (match mode
-                ((Closed) (invalid c at))
+                ((Closed) (invalid c fields at))
                 (_ (do (text/append field (text/slice s at end))
                   (set c at end)
                   (parse c fields field (match mode ((Quoted) mode) (_ (variant Mode Bare)))))))
               (do (set c at (+ at 1))
                 (match unit
-                  ((:range 55296 57343) (invalid c at))
+                  ((:range 55296 57343) (invalid c fields at))
                   (34 (match mode
                     ((Start) (parse c fields field (variant Mode Quoted)))
-                    ((Bare) (invalid c at))
+                    ((Bare) (invalid c fields at))
                     ((Quoted) (parse c fields field (variant Mode Closed)))
                     ((Closed) (do (text/append field "\"") (parse c fields field (variant Mode Quoted))))))
                   (44 (do (vector/push fields (text/of-builder field))
                     (parse c fields (text/builder) (variant Mode Start))))
                   (_ (do (set c after-cr (= unit 13)) (complete fields field mode))))))))))))
 
-(fn/private (next-row E) [(c (Cursor E))] (Step E)
+(fn/private (next-row E F) [(c (Cursor E F))] (Step F)
   (if (get c done) (variant option/T None)
-    (parse c ((vector/create text/T)) (text/builder) (variant Mode Start))))
+    (do
+      (set c record (i64/+ (get c record) (i64/from-i32 1)))
+      (parse c ((vector/create text/T)) (text/builder) (variant Mode Start)))))
 
-(impl iter/Cursor Cursor :params [E] (type Item (result/T Row E)) (next next-row))
+(impl iter/Cursor Cursor :params [E F] (type Item (result/T Row F)) (next next-row))
 
-(fn/private (read-rows E) [(chunks (iter/T (result/T text/T E))) (syntax (-> i64/T E))] (iter/T (result/T Row E))
-  (iter/of-cursor (new (Cursor E) chunks syntax "" (i64/literal "0") 0 false false)))
+(fn/private (read-rows E F) [(chunks (iter/T (result/T text/T E))) (input (-> Position E F))
+  (syntax (-> Position i64/T F))] (iter/T (result/T Row F))
+  (let zero (i64/from-i32 0)
+    (iter/of-cursor (new (Cursor E F) chunks input syntax "" zero zero 0 false false))))
+
+(fn/private offset [(_ Position) (at i64/T)] i64/T at)
 
 ; Parses CSV from successive text chunks.
-; Yields whole records and reports syntax failures by UTF-16 offset.
+; Yields whole records and reports syntax failures by zero-based UTF-16 offset from the start.
 (fn rows [(chunks (iter/T text/T))] (iter/T (result/T Row i64/T))
-  (read-rows
-    (iter/map chunks (variant/fn (result/T text/T i64/T) Ok))
-    (lambda [at] at)))
+  (read-rows (iter/map chunks (variant/fn (result/T text/T i64/T) Ok)) offset offset))
 
 ; Parses CSV from a stream that can fail.
-; Preserves input errors separately from CSV syntax errors.
+; Reports the current record and field on input or syntax errors and stops after the first failure.
 (fn (try-rows E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T Row (ReadError E)))
-  (read-rows
-    (iter/map chunks (lambda [chunk]
-      (result/map-error chunk (variant/fn (ReadError E) Input))))
-    (variant/fn (ReadError E) Syntax)))
+  (read-rows chunks (variant/fn (ReadError E) Input) (variant/fn (ReadError E) Syntax)))

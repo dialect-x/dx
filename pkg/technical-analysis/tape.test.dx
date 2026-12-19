@@ -82,7 +82,10 @@
     (source (iter/of-array (array/literal _ prefix "\"\n" "extra")))]
     (and
       (match (tape/read source)
-        ((Err (Syntax offset)) (i64/= offset (i64/from-i32 (text/code-unit-length prefix))))
+        ((Err (:as (Syntax {record n field 6} offset) error))
+          (and (i64/= n (i64/from-i32 2))
+            (i64/= offset (i64/from-i32 (text/code-unit-length prefix)))
+            (text/= (text/format error) (text/format "record 2, field 6: invalid CSV at UTF-16 offset " offset))))
         (_ false))
       (match (iter/next source) ((Some "extra") true) (_ false)))))
 
@@ -107,13 +110,14 @@
         ((Ok (:array {:volume})) (i64/= volume (i64/from-i32 17)))
         (_ false))
       (match (tape/try-read (iter/of-array (array/literal Chunk chunk)))
-        ((Err (Data (Syntax offset))) (i64/= offset (i64/from-i32 (text/code-unit-length prefix))))
+        ((Err (Data (Syntax {record n field 6} offset)))
+          (and (i64/= n (i64/from-i32 2)) (i64/= offset (i64/from-i32 (text/code-unit-length prefix)))))
         (_ false)))))
 
 (test "a failed source discards the unfinished record and preserves its own error"
   (let chunks (array/literal Chunk (variant _ Ok (header)) (variant _ Ok "3,\"45") (variant _ Err 79))
     (match (tape/try-read (iter/of-array chunks))
-      ((Err (Input 79)) true)
+      ((Err (Input {record n field 2} 79)) (i64/= n (i64/from-i32 2)))
       (_ false))))
 
 (test "a data error wins over a failure in an unread chunk"

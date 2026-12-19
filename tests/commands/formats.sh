@@ -23,6 +23,7 @@ check_csv_columns() {
   "$@" -h > out
   "$@" --help | cmp - out
   grep -Fxq 'Usage: csv-columns [OPTIONS] --column <INDEX>' out
+  grep -Fq 'Diagnostic record and field numbers start at one.' out
   grep -Fq -- '-c, --column <INDEX> (repeatable) (required)' out
   grep -Fq 'range: 0..2147483647' out
   "$@" > out 2> err || status=$?
@@ -42,16 +43,28 @@ check_csv_columns() {
   printf 'ok\n"x' | "$@" -c0 > out 2> err || status=$?
   [[ $status == 1 ]]
   printf '["ok"]\n' | cmp - out
-  printf 'invalid CSV at UTF-16 offset 5\n' | cmp - err
+  printf 'record 2, field 1: invalid CSV at UTF-16 offset 5\n' | cmp - err
+  status=0
+  printf 'head,score\r\n"🙂\r\nentry",12\r\nbad,"oops"x\r\nnext,5' | "$@" -c1 > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '["score"]\n["12"]\n' | cmp - out
+  printf 'record 3, field 2: invalid CSV at UTF-16 offset 38\n' | cmp - err
   status=0
   printf 'x,\xf0\x9f' | "$@" -c1 > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]
-  printf 'invalid UTF-8 at byte 2\n' | cmp - err
+  printf 'record 1, field 2: invalid UTF-8 at byte 2\n' | cmp - err
   status=0
   printf 'ok\npartial\xff' | "$@" -c0 > out 2> err || status=$?
   [[ $status == 1 ]]
   printf '["ok"]\n' | cmp - out
-  printf 'invalid UTF-8 at byte 10\n' | cmp - err
+  printf 'record 2, field 1: invalid UTF-8 at byte 10\n' | cmp - err
+  # Split the header CRLF and the malformed scalar at consecutive 4096-byte boundaries.
+  printf 'head,%4090s\r\n"🙂\r\n",,%4084s\xf0\x9fx\n' '' '' > damaged-csv
+  status=0
+  "$@" -c0 < damaged-csv > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '["head"]\n' | cmp - out
+  printf 'record 2, field 3: invalid UTF-8 at byte 8191\n' | cmp - err
 }
 csv_script="$repo/app/csv-columns.dx"
 check_csv_columns "$repo/dx" run "$csv_script"

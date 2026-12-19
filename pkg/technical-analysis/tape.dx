@@ -9,18 +9,18 @@
 (import std/result)
 (import std/text)
 
-; Locates a CSV syntax error by zero-based UTF-16 offset or a data error by record and field.
+; Locates a syntax error by record, field and zero-based UTF-16 offset.
 ; The header is record one and FieldCount includes the actual number of fields.
-(enum Error (Syntax i64/T) (ExpectedHeader) (FieldCount i32/T i32/T) (InvalidInteger i32/T text/T))
+(enum Error (Syntax csv/Position i64/T) (ExpectedHeader) (FieldCount i32/T i32/T) (InvalidInteger i32/T text/T))
 
-; Preserves an upstream failure separately from a malformed document.
-(enum (ReadError E) (Input E) (Data Error))
+; Preserves the position and cause of an upstream failure separately from a malformed document.
+(enum (ReadError E) (Input csv/Position E) (Data Error))
 
 (fn/private header [] text/T "minute,open,high,low,close,volume")
 
 (fn/private describe [(error Error)] text/T
   (match error
-    ((Syntax at) (text/format "invalid CSV at UTF-16 offset " at))
+    ((Syntax position at) (text/format position ": invalid CSV at UTF-16 offset " at))
     ((ExpectedHeader) (text/format "expected the header " (header)))
     ((FieldCount record count) (text/format "expected 6 fields in record " record ", got " count))
     ((InvalidInteger record field) (text/format "record " record " needs a signed 64-bit integer for " field))))
@@ -44,32 +44,31 @@
         (try/result (integer record "volume" volume)))))
     (_ (variant _ Err (variant _ FieldCount record (array/length fields))))))
 
-(fn/private (collect A E) [(records (iter/T (result/T csv/Row A)))
-  (source (-> A E)) (data (-> Error E))] (result/T (array/T bar/T) E)
-  (match (iter/next records)
-    ((Some (Err error)) (variant _ Err (apply source error)))
-    ((Some (Ok (:array "minute" "open" "high" "low" "close" "volume")))
-      (array/try-of-iter (iter/map (iter/enumerate records)
-        (lambda [item]
-          (let/* [
-            ([index row] item)
-            (fields (try/result row :map-error source))]
-            (result/map-error (decode (+ index 2) fields) data))))))
-    (_ (variant _ Err (apply data (variant Error ExpectedHeader))))))
+(fn/private (source-error E) [(error (csv/ReadError E))] (ReadError E)
+  (match error
+    ((Input position reason) (variant _ Input position reason))
+    ((Syntax position at) (variant _ Data (variant _ Syntax position at)))))
+
+; Decodes a fallible text stream and preserves the first source or data error.
+; Each field after the required header must contain a signed decimal integer.
+(fn (try-read E) [(chunks (iter/T (result/T text/T E)))] (result/T (array/T bar/T) (ReadError E))
+  (let records (csv/try-rows chunks)
+    (match (iter/next records)
+      ((Some (Err error)) (variant _ Err (source-error error)))
+      ((Some (Ok (:array "minute" "open" "high" "low" "close" "volume")))
+        (array/try-of-iter (iter/map (iter/enumerate records)
+          (lambda [item]
+            (let/* [
+              ([index row] item)
+              (fields (try/result row :map-error source-error))]
+              (result/map-error (decode (+ index 2) fields) (variant/fn (ReadError E) Data)))))))
+      (_ (variant _ Err (variant _ Data (variant _ ExpectedHeader)))))))
 
 ; Decodes successive text chunks into one array in input order or stops at the first error.
 ; Each field after the required header must contain a signed decimal integer.
 (fn read [(chunks (iter/T text/T))] (result/T (array/T bar/T) Error)
-  (collect (csv/rows chunks) (variant/fn Error Syntax) (lambda [error] error)))
-
-; Decodes a fallible text stream and preserves the first source or data error.
-(fn (try-read E) [(chunks (iter/T (result/T text/T E)))] (result/T (array/T bar/T) (ReadError E))
-  (collect (csv/try-rows chunks)
-    (lambda [error]
-      (match error
-        ((Input reason) (variant (ReadError E) Input reason))
-        ((Syntax at) (variant (ReadError E) Data (variant Error Syntax at)))))
-    (variant/fn (ReadError E) Data)))
+  (result/map-error (try-read (iter/map chunks (variant/fn (result/T text/T Error) Ok)))
+    (lambda [error] (match error ((Input _ reason) reason) ((Data reason) reason)))))
 
 ; Formats one series with the required header and an LF after each record.
 (fn write [(rows (array/T bar/T))] text/T
