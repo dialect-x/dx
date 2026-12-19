@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Lower a flat enum case directly into the branch that handles its bindings.
-Keep the payload cast ahead of the guard even for ignored fields and exercise both ordered arms and alternatives.
+Shorten cached test runs by sharing execution workers across independent suites.
+Keep a fresh instance per case, ordered reports, serial host calls and the existing cache checks.
 
 ## Bootstrap details
+
+The [pattern emitter](compiler/emit.dx) tests the tag of a flat enum case once before loading its bindings.
+A [compiler test](compiler/pipeline.test.dx) checks the payload casts for ignored fields, bound fields and alternatives.
 
 Redoing a header edit can reuse the [editor’s earlier verification](compiler/pipeline.dx) after checking the current exports.
 The [revision tests](compiler/revision.test.dx) cover invalid exports, failed builds and a plain module built after a large command.
@@ -2339,6 +2342,8 @@ The emitter checks one shared length directly or dispatches on the low three bit
 Guards and bindings end the run.
 Ordered matches and branch tables skip wildcard field reads while retaining the enum tag and payload cast checks.
 Direct bindings save their field before the guard runs without testing the saved value.
+When every field binds a name or ignores its value, the tag selects the branch that reads the payload.
+An alternative with bindings can use the same branch to initialize its shared locals.
 Complete [type ascriptions](.claude/skills/dx/references/wasm-interop.md#module-globals) preserve exact floating-point bits, boolean literal copies and active segment offsets.
 An initializer can use a private type alias without exposing it in a public global’s signature.
 [Global initializers](.claude/skills/dx/references/wasm-interop.md#module-globals) can read immutable globals through direct imports.

@@ -833,11 +833,12 @@
       (if no-bindings (constant out 1) ())
       (try/result (array/try-for-each choices
         (lambda [(choice declaration/Alternative)] (result/T unit/T signature/Error)
-          (do (try/result (predicate state index (get choice pattern)))
+          (do
             (if no-bindings
-              (do (vector/push out 13) (return (variant _ Ok (vector/push out 0)))) ())
-            (vector/push out 4)
-            (vector/push out 64)
+              (do (try/result (predicate state index (get choice pattern)))
+                (vector/push out 13)
+                (return (variant _ Ok (vector/push out 0)))) ())
+            (try/result (open-pattern state index (get choice pattern) 64))
             (try/result (array/try-fold targets 0
               (lambda [(i i32/T) (target Binding)] (result/T i32/T signature/Error)
                 (let token (pattern/corresponding choice (get target token))
@@ -876,6 +877,32 @@
               (binary/unsigned out (+ i 1))
               (project-field state part))))))))))
 
+(fn/private flat-fields [(fields (array/T declaration/Pattern))] bool/T
+  (array/all fields (lambda [field] (match (get field op) ((:or (Bind) (Wildcard)) true) (_ false)))))
+
+(fn/private test-tag [(state State) (index i32/T) (group binary/Enum) (item declaration/Case)] unit/T
+  (let out (get state out)
+    (do (read-slot state index)
+      (gc out 2 (get group base))
+      (binary/unsigned out 0)
+      (equal-constant out (get item index)))))
+
+; A matching tag proves a flat pattern, but the payload cast can still trap.
+; Project bindings inside the successful branch without materializing a second boolean.
+(fn/private open-pattern [(state State) (index i32/T) (part declaration/Pattern) (result i32/T)]
+  (result/T unit/T signature/Error)
+  (let out (get state out)
+    (match (get part op)
+      ((Case _ item _ fields) :when (and (> (array/length fields) 0) (flat-fields fields))
+        (let group (try/result (enum-group state (get part type)))
+          (do (test-tag state index group item)
+            (vector/push out 4)
+            (vector/push out result)
+            (project-case state index (binary/case-type group (get item index)) fields))))
+      (_ (do (try/result (predicate state index part))
+        (vector/push out 4)
+        (variant _ Ok (vector/push out result)))))))
+
 ; Different cases can have identical payload fields.
 ; Compare the tag before casting or reading any payload field.
 (fn/private case-pattern [(state State) (index i32/T) (type signature/Type) (item declaration/Case)
@@ -883,10 +910,7 @@
   (let/* [
     (out (get state out))
     (group (try/result (enum-group state type)))]
-    (do (read-slot state index)
-      (gc out 2 (get group base))
-      (binary/unsigned out 0)
-      (equal-constant out (get item index))
+    (do (test-tag state index group item)
       (if (= (array/length parts) 0) (variant _ Ok ())
         (let target (binary/case-type group (get item index))
           (do (vector/push out 4)
@@ -992,18 +1016,17 @@
 (fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T) (results Results)]
   (result/T unit/T signature/Error)
   (let out (get state out)
-    (do (try/result (predicate state index (get item pattern)))
+    (do
       (match (get item guard)
         ((Some guard)
-          (do (vector/push out 4)
-            (vector/push out 127)
+          (do (try/result (open-pattern state index (get item pattern) 127))
             (try/result (expression (nested state) guard false))
             (vector/push out 5)
             (constant out 0)
-            (vector/push out 11)))
-        ((None) ()))
-      (vector/push out 4)
-      (vector/push out 64)
+            (vector/push out 11)
+            (vector/push out 4)
+            (vector/push out 64)))
+        ((None) (try/result (open-pattern state index (get item pattern) 64))))
       (try/result (emit-results (nested state) (get item body) results :tail tail))
       (vector/push out 12)
       (vector/push out 1)
@@ -1309,8 +1332,7 @@
 (fn/private case-label [(part declaration/Pattern) (arm i32/T) (labels (vector/T Jump))] bool/T
   (match (get part op)
     ((Case _ item _ fields)
-      (and (array/all fields (lambda [field]
-        (match (get field op) ((:or (Bind) (Wildcard)) true) (_ false))))
+      (and (flat-fields fields)
         (do (vector/push labels (new Jump (get item index) arm)) true)))
     (_ false)))
 

@@ -1583,6 +1583,24 @@
         (_ false))))
     (and (check "((Pair _ _) 2)") (check "((Pair _ y) y)"))))
 
+(fn/private branch-payload-casts [(total i32/T) (op wasm/Instruction)] i32/T
+  (match op
+    ((Block _ body) (list/fold body total branch-payload-casts))
+    ((If _ (Empty) body (None)) (list/fold body total payload-casts))
+    (_ total)))
+
+(test "flat payloads cast inside the selected branch without an extra boolean test"
+  (let check (lambda [(arm text/T) (casts i32/T)]
+    (let bytes (output (editor (text/format
+      "(enum Row (Pair i32/T i32/T) (Single i32/T) (Empty)) "
+      "(fn f [(item Row)] i32/T (match item " arm " (_ 0)))")) false)
+      (match (wasm/defined-functions bytes)
+        ((Ok (:array f)) (= casts (array/fold (instructions bytes f) 0 branch-payload-casts)))
+        (_ false))))
+    (and (check "((Pair _ _) 1)" 1)
+      (check "((Pair _ y) y)" 1)
+      (check "((:or (Pair _ y) (Single y)) y)" 2))))
+
 (test "a switch-only resume uses the enclosing result stack"
   (let bytes (output (editor (text/format
     "(tag hand [] i32/T) "
@@ -2728,8 +2746,9 @@
                       (match branch
                         ((If _ _ arm _)
                           (match (array/of-list arm)
-                            ((:array (LocalGet _) (RefAsNonNull) (Call _ 0) (Drop)
-                              (LocalGet _) (RefAsNonNull) (LocalSet 0) (Br 2) :rest) true)
+                            ((:array (LocalGet _) (RefCast _) (StructGet _ 1)
+                              (LocalTee saved) (RefAsNonNull) (Call _ 0) (Drop)
+                              (LocalGet next) (RefAsNonNull) (LocalSet 0) (Br 2) :rest) (= saved next))
                             (_ false)))
                         (_ false)))))
                   (_ false)))))
