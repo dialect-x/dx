@@ -99,6 +99,8 @@ Run `./dx test --filter restor compiler/revision.test.dx` after changing these c
 Exercise undo after a successful edit, a failed edit and a switch to a new independent baseline.
 
 For changes to free functions, type aliases, record fields or gaps between declarations, [revision/plan](../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
+Skip resolved import comparisons only when both units are identical.
+When testing a changed import target, keep a second path from the entry to the edited namespace so that losing reachability cannot mask a missing target check.
 The source loader registers inline namespaces consecutively with the same source identity and original reader roots.
 Compare the written forms in order, including imports and module directives, before any declaration expansion.
 Reject the entire plan if any changed file fails validation.

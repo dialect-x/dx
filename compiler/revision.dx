@@ -2,7 +2,6 @@
 (import source)
 (import std/array)
 (import std/bool)
-(import std/digraph)
 (import std/iter)
 (import std/map)
 (import std/option)
@@ -176,11 +175,22 @@
           (return false))))]
       (collect-edits left right end roots changes))))
 
+; Append each newly affected owner once, even through cycles and repeated imports.
+(fn/private follow-importers [(importers (map/T text/T (vector/T text/T))) (pending (vector/T text/T))
+  (changed (set/T text/T)) (i i32/T)] (set/T text/T)
+  (if (= i (vector/length pending)) changed
+    (do
+      (match (map/get importers (vector/get pending i))
+        ((Some owners) (iter/for-each (iter/of-vector owners) (lambda [name]
+          (if (set/insert changed name) (vector/push pending name) ()))))
+        (_ ()))
+      (follow-importers importers pending changed (+ i 1)))))
+
 ; Keep all namespaces in a file on one source identity for cursor and call reports.
-; Follow reverse imports through cycles, including the edited namespace itself.
-(fn/private affected [(units (array/T source/Unit)) (roots (array/T text/T))] (set/T text/T)
+; The planner only needs incoming edges and can reuse the roots as its work list.
+(fn/private affected [(units (array/T source/Unit)) (roots (vector/T text/T))] (set/T text/T)
   (let/* [
-    (graph ((digraph/create text/T)))
+    (importers ((map/create text/T (vector/T text/T))))
     (files ((map/create text/T text/T)))]
     (do
       (array/for-each units (lambda [unit]
@@ -188,13 +198,12 @@
           (body (get unit body))
           (path (get (get unit source) path))
           (name (get body owner))
-          (_ (digraph/add-node graph name))
           (_ (match (map/get files path)
             ((None) (map/put files path name))
-            ((Some other) (do (digraph/connect graph other name) (digraph/connect graph name other) ()))))]
+            ((Some other) (do (map/push importers other name) (map/push importers name other)))))]
           (array/for-each (get body imports) (lambda [binding]
-            (do (digraph/connect graph name (get binding target)) ()))))))
-      (set/of-iter (digraph/reverse-breadth-first-many graph roots)))))
+            (map/push importers (get binding target) name))))))
+      (follow-importers importers roots (set/of-iter (iter/of-vector roots)) 0))))
 
 (fn/private global-change [(unit source/Unit) (changed (set/T text/T)) (records bool/T)] bool/T
   (let body (get unit body)
@@ -218,13 +227,17 @@
     (size (array/length right))
     (_ (if (and (text/= (get before entry) (get after entry)) (= (array/length left) size)) ()
       (return (variant _ None))))
-    (_ (if (iter/all (iter/range 0 size) (lambda [i] (same-unit (array/get left i) (array/get right i)))) ()
+    (_ (if (iter/all (iter/range 0 size) (lambda [i]
+      (let/* [
+        (a (array/get left i))
+        (b (array/get right i))]
+        (or (ref/same a b) (same-unit a b))))) ()
       (return (variant _ None))))
     (roots ((vector/create text/T)))
     (changes (new Changes (vector/create) false false))
     (_ (if (and (collect-edits left right 0 roots changes) (> (vector/length roots) 0)) ()
       (return (variant _ None))))
-    (changed (affected right (array/of-vector roots)))
+    (changed (affected right roots))
     (_ (if (or (! (set/contains changed (get after entry))) (= (set/size changed) size)
       (array/any right (lambda [unit] (global-change unit changed (get changes records)))))
       (return (variant _ None)) ()))

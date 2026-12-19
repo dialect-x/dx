@@ -418,6 +418,56 @@
             (ref/same (array/get before 4) (array/get changed 4))))
         (_ false)))))
 
+(test "different aliases of one import refresh the cycle and its inline namespaces"
+  (let/* [
+    (files (source/cache))
+    (load (lambda [(value text/T) (alias text/T)]
+      (match (source/load-entry "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok (text/format "(import left) (import left :as " alias ") (import stable) "
+            "(fn run [] i32/T (+ (left/a) (" alias "/a)))")))
+          ("left.dx" (variant _ Ok "(namespace local (import right) (fn x [] i32/T (right/b))) (fn a [] i32/T (local/x))"))
+          ("right.dx" (variant _ Ok (text/format "(import left) (fn b [] i32/T " value ")")))
+          ("stable.dx" (variant _ Ok "(fn a [] i32/T 1)"))
+          (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some files))
+        ((Ok input) input)
+        (_ (trap)))))
+    (old (load "2" "other"))
+    (next (load "3" "other"))
+    (different (load "3" "another"))
+    ; A resolver can redirect one alias without changing the entry text or disconnecting left.
+    (resolve (lambda [(target text/T)]
+      (let/* [
+        (units (array/clone (get next units)))
+        (entry (array/get units 0))
+        (body (get entry body))
+        (imports (array/clone (get body imports)))
+        (_ (array/set imports 1 (with (array/get imports 1) {target target})))
+        (_ (array/set units 0 (with entry {body (with body {imports imports})})))]
+        (with next {units units}))))
+    (redirected (resolve "stable"))
+    (valid (lambda [(input source/Program)]
+      (match (pipeline/prepare input "check" "")
+        ((Ok ready) (result/is-ok (pipeline/check ready)))
+        (_ false))))
+    (before (get old units))]
+    (and
+      (valid old)
+      (valid next)
+      (valid different)
+      (valid redirected)
+      (match (revision/plan old (resolve "left")) ((Some _) true) (_ false))
+      (match (revision/plan old redirected) ((None) true) (_ false))
+      (match (revision/plan old different) ((None) true) (_ false))
+      (match (revision/plan old next)
+        ((Some {input {units after} edits (Some (:array _))})
+          (and
+            (= (array/length after) 5)
+            (array/all before (lambda [unit]
+              (equal/same (text/= (get (get unit body) owner) "stable")
+                (array/any after (lambda [item] (ref/same item unit))))))))
+        (_ false)))))
+
 (test "an affected standard namespace or implementation vetoes the entire batch"
   (let/* [
     (load (lambda [(n text/T)]

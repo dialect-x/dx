@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of planning a second editor request after a declaration changes.
-Follow only incoming imports and retain checks for shared files, cycles, changed aliases and stale diagnostics.
+Generate the verifier’s result storage and forwarding programs in dX.
+Preserve the generated library, diagnostic slots, ordered inline and aliased cases and the observed host calls.
 
 ## Bootstrap details
+
+The [revision planner](compiler/revision.dx) builds only the incoming edges it visits to identify affected files.
+The [tests](compiler/revision.test.dx) cover repeated imports, inline namespaces, cycles and a resolver redirect with unchanged source.
 
 The [effect verifier](verify/effect.mjs) sends generated programs directly to the compiler for inspection and module emission.
 The [batch tests](tests/build-session.mjs) cover virtual entries, disk builds and changed imports.
