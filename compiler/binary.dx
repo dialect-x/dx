@@ -204,9 +204,12 @@
     ((None) (if open (do (vector/push out 80) (vector/push out 0)) ()))))
 
 (fn/private write-aggregate [(out (vector/T i32/T)) (fields (array/T Field))
-  (is-array bool/T :default false) (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))] unit/T
+  (is-array bool/T :default false) (open bool/T :default false) (parent (option/T i32/T) :default (variant _ None))
+  (describes (option/T i32/T) :default (variant _ None)) (descriptor (option/T i32/T) :default (variant _ None))] unit/T
   (do
     (write-subtype out open parent)
+    (match describes ((Some i) (do (vector/push out 76) (unsigned out i))) (_ ()))
+    (match descriptor ((Some i) (do (vector/push out 77) (unsigned out i))) (_ ()))
     (if is-array
       (if (= (array/length fields) 1) (vector/push out 94) (trap))
       (do (vector/push out 95) (unsigned out (array/length fields))))
@@ -276,8 +279,9 @@
 (enum Shape (Continuation i32/T bool/T (option/T i32/T)) (Native i32/T (array/T Value) bool/T (option/T i32/T)) (Closure (array/T Value)) (Array Value bool/T) (Aggregate bool/T (array/T Field) bool/T (option/T i32/T)) (Cases (array/T (array/T Value))))
 
 ; Retains the nominal identity of a grouped type.
-; Associates its layout with the marker to write after all member bodies.
-(struct Member [(shape Shape) (marker (array/T i32/T))])
+; Stores the marker to write after all member bodies and any reciprocal descriptor indices.
+(struct Member [(shape Shape) (marker (array/T i32/T))
+  (describes (option/T i32/T) :optional) (descriptor (option/T i32/T) :optional)])
 
 ; Plans references before writing a recursive group.
 ; @returns the next available heap index.
@@ -392,7 +396,8 @@
             ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
             ((Aggregate is-array fields open parent)
-              (do (write-aggregate out fields :is-array is-array :open open :parent parent)
+              (do (write-aggregate out fields :is-array is-array :open open :parent parent
+                :describes (get item describes) :descriptor (get item descriptor))
                 (vector/push entries (array/of-vector out))))
             ((Array element writable) (do (write-array out element writable) (vector/push entries (array/of-vector out)))))))))
       (if marked
@@ -410,13 +415,13 @@
       (do (write-aggregate out fields :is-array is-array :open open :parent parent)
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))
     (let index (next-index heap)
-      (do (group heap (array/literal Member (new Member (variant _ Aggregate is-array fields open parent) marker))) index))))
+      (do (group heap (array/literal Member (new Member {shape (variant _ Aggregate is-array fields open parent) :marker}))) index))))
 
 ; Exchanges tagged values between modules.
 ; Writes one recursion group containing the open base and its ordered final subtypes.
 (fn enum-type [(heap Heap) (cases (array/T (array/T Value))) (marker (array/T i32/T) :default (array/literal _))] Enum
   (let base (next-index heap)
-    (do (group heap (array/literal Member (new Member (variant _ Cases cases) marker)))
+    (do (group heap (array/literal Member (new Member {shape (variant _ Cases cases) :marker})))
       (new Enum base (has-payload cases)))))
 
 (fn/private function-type [(params (array/T Value)) (results (array/T Value))] (array/T i32/T)

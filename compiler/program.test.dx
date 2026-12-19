@@ -2195,6 +2195,43 @@
       (! (accept "(fn f [] i32/T :wasm/type Notify 0)"))
       (! (accept "(fn/type Split (FnRef [i32/T i64/T])) (fn f [] unit/T :wasm/type Split ())")))))
 
+(test "a descriptor belongs to a later record in the same explicit recursion group"
+  (let/* [
+    (subject "(struct A [(n i32/T)] :wasm/descriptor D) ")
+    (target "(struct D [(id i32/T)]) ")
+    (accept (lambda [(rest text/T)] (result/is-ok (check (text/format subject rest) ""))))
+    (pair (text/format target "(wasm/rec [A D]) "))]
+    (and
+      (accept (text/format pair "(fn read [(x A)] i32/T (get x n)) (fn make [] D (new D 7))"))
+      (accept (text/format "(wasm/rec [A D]) " target))
+      (accept "(struct D [] :wasm/descriptor End) (struct End []) (wasm/rec [A D End])")
+      (! (accept target))
+      (! (accept (text/format target "(wasm/rec [D A])")))
+      (! (accept (text/format target "(struct X []) (struct Y []) (wasm/rec [A X]) (wasm/rec [D Y])")))
+      (! (accept (text/format target "(struct X [] :wasm/descriptor D) (wasm/rec [A X D])")))
+      (! (accept "(struct D [] :wasm/open) (wasm/rec [A D])"))
+      (! (accept "(struct Parent [] :wasm/open) (struct D [] :wasm/parent Parent) (wasm/rec [A D])"))
+      (! (accept "(struct/private D []) (wasm/rec [A D])"))
+      (! (accept "(array/type D byte-array/T) (wasm/rec [A D])"))
+      (! (accept "(fn/type D (FnRef i32/T)) (wasm/rec [A D])"))
+      (! (accept (text/format pair "(fn bad [] A (new A 4))")))
+      (! (accept (text/format pair "(fn bad [] A (new {n 4}))")))
+      (! (accept (text/format pair "(type/alias Alias A) (fn bad [] Alias (new Alias 4))")))
+      (! (accept (text/format pair "(fn bad [(x A)] A (with x {n 4}))"))))))
+
+(test "descriptor links reject malformed declarations before an export needs the types"
+  (let accept (lambda [(definition text/T)]
+    (result/is-ok (check (text/format definition " (struct D []) (wasm/rec [A D])") "")))
+    (and
+      (! (accept "(struct A [] :wasm/descriptor)"))
+      (! (accept "(struct A [] :wasm/descriptor 1)"))
+      (! (accept "(struct A [] :wasm/descriptor A)"))
+      (! (accept "(struct A [] :wasm/descriptor D :wasm/descriptor D)"))
+      (! (accept "(struct A [] :wasm/open :wasm/descriptor D)"))
+      (! (accept "(struct A [] :wasm/descriptor D :wasm/open)"))
+      (! (accept "(struct/opaque A [] :wasm/descriptor D)"))
+      (! (accept "(array/type A byte-array/T :wasm/descriptor D)")))))
+
 (test "explicit Wasm recursion groups require distinct local concrete type declarations"
   (let accept (lambda [group]
     (result/is-ok (check (text/format

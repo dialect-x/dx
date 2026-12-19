@@ -237,6 +237,63 @@ grep -Fq 'table.get ' exact-target.wat
 # Only the three casts in the source need a dynamic check.
 test "$(grep -Fc 'ref.cast (ref ' exact-target.wat)" -eq 3
 
+# Only the descriptor has an ordinary constructor.
+cat > descriptor.dx <<'DX'
+(struct Row [(n i32/T)] :wasm/descriptor Info :wasm/structural)
+(struct Info [(tag i32/T)] :wasm/structural)
+(wasm/rec [Row Info])
+
+; Reads an instance supplied by another module.
+(fn read [(row Row)] i32/T (get row n))
+; Constructs the descriptor itself.
+(fn make [(n i32/T)] Info (new Info n))
+; Returns a missing instance.
+(fn empty [] (Nullable Row) (ref/null Row))
+DX
+"$repo/dx" build --module descriptor.dx -o descriptor.wasm
+printf 'build\n' | "$repo/dx" build --module --stdio descriptor.dx -o descriptor-session.wasm >reply
+cmp descriptor.wasm descriptor-session.wasm
+wasm-tools validate --features custom-descriptors descriptor.wasm
+wasm-tools parse - -o descriptor-client.wasm <<'WAT'
+(module
+  (rec
+    (type $row (descriptor $info) (struct (field i32)))
+    (type $info (describes $row) (struct (field i32))))
+  (import "dx" "read" (func $read (param (ref $row)) (result i32)))
+  (import "dx" "make" (func $make (param i32) (result (ref $info))))
+  (func (export "read") (result i32)
+    (call $read (struct.new_desc $row (i32.const 42) (struct.new $info (i32.const 7)))))
+  (func (export "tag") (result i32)
+    (struct.get $info 0 (call $make (i32.const 17)))))
+WAT
+wasm-tools parse - -o plain-client.wasm <<'WAT'
+(module
+  (rec
+    (type $row (struct (field i32)))
+    (type $info (struct (field i32))))
+  (import "dx" "read" (func (param (ref $row)) (result i32))))
+WAT
+# An identical field layout without the reciprocal links has a different runtime identity.
+flags=()
+if ! node -e 'process.exitCode = +!WebAssembly.validate(require("node:fs").readFileSync("descriptor.wasm"))'; then
+  flags+=(--experimental-wasm-custom-descriptors)
+fi
+node "${flags[@]}" --input-type=module - <<'JS'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const load = file => new WebAssembly.Module(readFileSync(file))
+const dx = new WebAssembly.Instance(load('descriptor.wasm')).exports
+const client = new WebAssembly.Instance(load('descriptor-client.wasm'), {dx}).exports
+assert.equal(client.read(), 42)
+assert.equal(client.tag(), 17)
+assert.equal(dx.empty(), null)
+assert.throws(() => new WebAssembly.Instance(load('plain-client.wasm'), {dx}), WebAssembly.LinkError)
+JS
+wasm-tools parse - -o invalid-descriptor.wasm <<'WAT'
+(module
+  (rec (type $row (descriptor $info) (struct)) (type $info (struct))))
+WAT
+
 # Wasmtime can stop at the exact heap prefix before reaching the result type mismatch.
 wasm-tools parse - -o invalid-target.wasm <<'WAT'
 (module
@@ -250,6 +307,8 @@ import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 const {validateWithWasmtime} = await import(pathToFileURL(process.argv[2] + '/tools/standalone.mjs'))
 const check = path => validateWithWasmtime(path, readFileSync(path))
+check('descriptor.wasm')
+assert.throws(() => check('invalid-descriptor.wasm'), /descriptor with no matching describes/)
 check('exact-target.wasm')
 assert.throws(() => check('invalid-target.wasm'), /expected i64, found i32/)
 JS

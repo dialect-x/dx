@@ -1672,6 +1672,21 @@
             (_ false))))
       (_ false))))
 
+(test "a descriptor chain writes both directions using the group's assigned type indices"
+  (let bytes (output (editor (text/format
+    "(struct A [] :wasm/descriptor B :wasm/structural) "
+    "(struct B [] :wasm/descriptor C :wasm/structural) "
+    "(struct C [] :wasm/structural) "
+    "(wasm/rec [A B C]) (fn build [] C (new C))")) false)
+    (match (wasm/type-section bytes)
+      ((Ok {groups (:array {explicit true count 3} _)
+        types (:array
+          {describes (None) descriptor (Some 1)}
+          {describes (Some 0) descriptor (Some 2)}
+          {describes (Some 1) descriptor (None)}
+          {composite (Function _)})}) true)
+      (_ false))))
+
 (test "a child-only export retains its open parent before the final record"
   (let bytes (output (editor (text/format
     "(struct Child [(a i32/T) (b i64/T)] :wasm/parent Base) "

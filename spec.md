@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Declare a WasmGC record and its custom descriptor together in an explicit recursion group.
-Check the reciprocal links and module identity and reject ordinary construction of the described record.
+Recover a pair or chain of custom descriptors with immutable numeric fields.
+Preserve reciprocal links and type identity when exporting a descriptor, a typed null or an accessor.
 
 ## Bootstrap details
+
+The [compiler](compiler/record.dx) accepts `:wasm/descriptor D` on a concrete final record when `D` follows it in the same `wasm/rec` group.
+The [link tests](tests/commands/proposals.sh) build a separate Wasm client and reject a matching field layout without the descriptor links.
 
 The [reader](.claude/skills/dx/references/wasm-reader.md) retains exact types on fresh allocations supplied to direct, indirect and reference calls.
 The [callback tests](tests/callback-recovery.mjs) check delayed arguments, trap order and the loss of exactness through ordinary locals.
@@ -1618,6 +1621,12 @@ The [linking tests](tests/cli-array-recovery.mjs) invoke both signatures through
 Use [`(wasm/rec [First Second])`](.claude/skills/dx/references/types.md#explicit-wasmgc-recursion-groups) to keep independent records, declared arrays, callbacks or continuations together in binary order.
 Selecting a single export preserves its complete group, including members that have no incoming field references.
 Ordinary dX declarations continue to use automatic grouping.
+
+For [custom descriptors](.claude/skills/dx/references/types.md#custom-descriptors), declare the forward link once with `:wasm/descriptor`.
+The compiler derives the reverse link and requires both members to be final records without parents.
+A descriptor can have its own descriptor later in the group.
+Records that require a descriptor can cross a module boundary, but ordinary `new` and `with` cannot allocate them.
+Use `:wasm/structural` throughout the group when linking against a client without dX package markers.
 
 A declaration such as `(array/type Values (array/T i32/T))` creates a final array without a parent.
 Recovery emits positional declarations when expanding structural aliases would reorder a recursion group or merge distinct members.

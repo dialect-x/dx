@@ -42,6 +42,36 @@ Each declaration can belong to only one explicit group.
 Place parents before children and include every member of a recursive cycle.
 Keep ordinary declarations ungrouped when automatic grouping already matches the intended layout.
 
+### Custom descriptors
+
+Use `:wasm/descriptor Info` after a record’s fields to name the record that carries its runtime metadata.
+Place `Info` later in the same explicit `wasm/rec` group.
+The compiler writes both the Wasm `descriptor` clause on the first type and the matching `describes` clause on the second.
+
+```dx
+(struct Row [(value i32/T)] :wasm/descriptor Info :wasm/structural)
+(struct Info [(tag i32/T)] :wasm/structural)
+(wasm/rec [Row Info])
+
+; Reads a row allocated by the host.
+(fn read [(row Row)] i32/T (get row value))
+
+; Constructs a descriptor for a row.
+(fn metadata [(tag i32/T)] Info (new Info tag))
+```
+
+Both types must be concrete final records without parents.
+One descriptor can describe only one record, but it can have its own descriptor later in the group.
+The order rules out a cycle.
+Use `:wasm/structural` after the descriptor name when the external layout has no dX package markers.
+The usual [structural layout rules](#records) still apply to every member.
+
+The descriptor links contribute to the identity of the entire recursion group.
+The [linking checks](../../../../tests/commands/proposals.sh) use an external constructor and reject the same fields without the links.
+Ordinary `new` and `with` cannot supply the descriptor required to allocate a `Row`.
+You can inspect an incoming `Row`, construct a plain `Info` and pass a typed null for either nullable type.
+Use an engine that supports Wasm custom descriptors for execution.
+
 ### Named native callbacks
 
 Use `fn/type` or `fn/type/private` when a native callback needs a specific position in a recursion group.

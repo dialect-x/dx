@@ -32,6 +32,13 @@
       (! (text/= owner scope)))
     (_ false)))
 
+; Identifies a record whose instances require a custom descriptor at allocation.
+(fn described [(type signature/Type)] bool/T
+  (match (signature/ordinary-reference type)
+    ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "struct" "struct/private"))}
+      _ _ {value (Keyword "wasm/descriptor")} :rest))}})} true)
+    (_ false)))
+
 (fn/private check-options [(item symbol/Definition) (forms (array/T reader/Form)) (at i32/T) (is-array bool/T)]
   (result/T unit/T signature/Error)
   (if (= at (array/length forms)) (variant _ Ok ())
@@ -44,6 +51,18 @@
           (match forms
             ((:array {value (Symbol (:or "struct" "struct/private" "array/type" "array/type/private"))} {value (Symbol _)} :rest) (variant _ Ok ()))
             (_ (raise (signature/problem (get item source) token ":wasm/structural requires a concrete record or array with visible storage")))))
+        ((Keyword "wasm/descriptor") :when (or is-array (!= at 3))
+          (raise (signature/problem (get item source) token "a custom descriptor requires a final root record")))
+        ((Keyword "wasm/descriptor")
+          (match forms
+            ((:array {value (Symbol (:or "struct" "struct/private"))} {value (Symbol _)} _ _
+              {value (Symbol _)} :rest more)
+              (match more
+                ((:or (:array) (:array {value (Keyword "wasm/structural")})) (variant _ Ok ()))
+                (_ (raise (signature/problem (get item source) (array/get more 0)
+                  "only :wasm/structural can follow a custom descriptor")))))
+            (_ (raise (signature/problem (get item source) token
+              ":wasm/descriptor needs a concrete record and the name of its descriptor")))))
         ((Keyword "wasm/open") :when (= at 3) (check-options item forms (+ at 1) is-array))
         ((Keyword "wasm/parent") :when (or (= at 3) (= at 4))
           (if (< (+ at 1) (array/length forms)) (check-options item forms (+ at 2) is-array)
@@ -83,8 +102,10 @@
         (_ (variant _ Ok (variant _ None)))))
     (_ (variant _ Ok (variant _ None)))))
 
-; Links one member to the next and retains the requested binary order.
-(struct GroupMember [(members (array/T signature/Type)) (next signature/Type)])
+; Links a member to its successor, its optional descriptor and the record it describes.
+; The slot is its position in the explicit group before assigning heap indices.
+(struct GroupMember [(members (array/T signature/Type)) (next signature/Type) (slot i32/T)
+  (mut describes (option/T signature/Type)) (mut descriptor (option/T signature/Type))])
 
 ; Maps local type declarations to explicit Wasm recursion groups.
 (type/alias Groups (map/T (pair/T text/T text/T) GroupMember))
@@ -134,7 +155,47 @@
               (_ ())))
           (_ ())))]
         (variant _ Ok (map/put groups key (new GroupMember members
-          (array/get members (if (= (+ i 1) count) 0 (+ i 1)))))))))))
+          (array/get members (if (= (+ i 1) count) 0 (+ i 1))) i (variant _ None) (variant _ None)))))))))
+
+; Keeps a descriptor reference until all explicit recursion groups are known.
+(struct Descriptor [(file source/Source) (owner text/T) (head reader/Form) (target reader/Form)])
+
+; Links two local records in the same group and derives the reverse Wasm clause.
+(fn link-descriptor [(groups Groups) (index symbol/T) (link Descriptor)] (result/T unit/T signature/Error)
+  (let/* [
+    (file (get link file))
+    (owner (get link owner))
+    (head (get link head))
+    (token (get link target))
+    (missing (signature/problem file token "a descriptor must follow its record in the same wasm/rec group"))
+    (key (lambda [(form reader/Form)] (result/T (pair/T text/T text/T) signature/Error)
+      (match (get form value)
+        ((Symbol name) (variant _ Ok (pair/make owner name)))
+        (_ (raise missing)))))
+    (source (try/result (key head)))
+    (target (try/result (key token)))
+    (member (match (map/get groups source) ((Some x) x) (_ (raise missing))))
+    (other (match (map/get groups target)
+      ((Some x) :when (and (ref/same (get x members) (get member members))
+        (< (get member slot) (get x slot))) x)
+      (_ (raise missing))))
+    (types (get member members))
+    (subject (array/get types (get member slot)))
+    (item (heap-declaration subject))
+    (ctx (try/result (signature/declaration-context (signature/context index item owner) item head (! (get item private)))))
+    (actual (try/result (signature/annotation ctx token)))
+    (descriptor (array/get types (get other slot)))
+    (_ (if (and (is-record descriptor) (signature/same actual descriptor)
+      (! (signature/open-layout descriptor))
+      (match (try/result (parent ctx descriptor)) ((None) true) (_ false))) ()
+      (raise (signature/problem file token "expected a final root record as the custom descriptor"))))
+    (_ (match (get other describes)
+      ((Some _) (raise (signature/problem file token "a descriptor can describe only one record")))
+      ((None) ())))]
+    (do
+      (set member descriptor (variant _ Some descriptor))
+      (set other describes (variant _ Some subject))
+      (variant _ Ok ()))))
 
 ; Follow resolved declarations so aliases cannot hide a cycle.
 (fn/private chain [(ctx signature/Context) (origin signature/Type) (type signature/Type)

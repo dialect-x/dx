@@ -20,6 +20,10 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "a custom descriptor reference points to its record declaration"
+  (let code "(struct A [] :wasm/descriptor D)\n(struct D [])\n(wasm/rec [A D])"
+    (and (at code 1 31 "sample.dx:2:9") (at code 3 14 "sample.dx:2:9"))))
+
 (test "pipeline stages and input names keep their original positions inside a binding"
   (let code (text/format
     "(fn inc [(x i32/T)] i32/T (+ x 1))\n"

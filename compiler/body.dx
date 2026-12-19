@@ -4128,6 +4128,7 @@
 (fn/private construction-plan [(scope Scope) (pattern signature/Type) (head reader/Form) (label text/T)
   (items (array/T reader/Form))] (result/T record/Plan signature/Error)
   (let/* [
+    (_ (if (record/described pattern) (raise (error scope head "construction requires a custom descriptor")) ()))
     (fields (try/result (record/fields (get scope context) (get scope owner) pattern (get scope source) head :label label)))]
     (match items
       ((:array _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
@@ -4165,6 +4166,7 @@
     (value (try/result (infer scope base)))
     (type (signature/ordinary-reference (get value type)))
     (label (signature/render-type type))
+    (_ (if (record/described type) (raise (error scope base "copying requires a custom descriptor")) ()))
     (fields (try/result (record/fields (get scope context) (get scope owner) type (get scope source) base)))
     (plan (try/result (record/named fields label (get scope source) group entries (variant _ Copy))))
     (state (inference/of-binders (array/literal reader/Form)))

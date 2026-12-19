@@ -271,6 +271,7 @@ export function validateWithWasmtime(path, bytes) {
         !reason.includes('stack switching is disabled') &&
         !reason.includes('custom-descriptors proposal not implemented') &&
         !reason.includes('custom descriptors required for exact reference types') &&
+        !reason.includes('custom descriptors proposal must be enabled to use descriptor and describes') &&
         !reason.includes('Unsupported feature: unsupported heap type Exact(')) throw error
     try {
       const features = 'stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic'

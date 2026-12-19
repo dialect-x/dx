@@ -171,30 +171,37 @@
           ((Some node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
           (_ (trap))))))))
 
-(fn/private parent-index [(state T) (parent (option/T signature/Type))] (option/T i32/T)
-  (option/map parent (lambda [base]
-    (match (assigned state base) ((Ref index) index) (_ (trap))))))
+(fn/private linked-index [(state T) (type (option/T signature/Type))] (option/T i32/T)
+  (option/map type (lambda [target]
+    (match (assigned state target) ((Ref index) index) (_ (trap))))))
+
+(fn/private group-member [(state T) (type signature/Type)] (option/T record/GroupMember)
+  (if (> (map/size (get state groups)) 0) (map/get (get state groups) (key type))
+    (variant _ None)))
 
 (fn/private member [(state T) (node Node)] binary/Member
   (let shape (match (get node shape)
     ((Continuation callback parent)
       (match (assigned state callback)
         ((Ref index) (variant binary/Shape Continuation index (signature/open-layout (get node type))
-          (parent-index state parent)))
+          (linked-index state parent)))
         (_ (trap))))
     ((Native parts parent)
       (variant binary/Shape Native (- (array/length (get (get node type) args)) 1)
         (array/map parts (lambda [part] (assigned state part))) (signature/open-layout (get node type))
-        (parent-index state parent)))
+        (linked-index state parent)))
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element) (! (array-type/immutable (get (get node type) name)))))
     ((Fields fields parent) (variant binary/Shape Aggregate (signature/named-array (get node type)) (array/map fields (lambda [field]
       (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))
       (signature/open-layout (get node type))
-      (parent-index state parent)))
+      (linked-index state parent)))
     ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
       (array/map (get item payload) (lambda [part] (assigned state part))))))))
-    (new binary/Member shape (get node marker))))
+    (match (group-member state (get node type))
+      ((Some group) (new binary/Member shape (get node marker)
+        (linked-index state (get group describes)) (linked-index state (get group descriptor))))
+      (_ (new binary/Member {:shape marker (get node marker)})))))
 
 (fn/private pop-group [(state T) (root Node) (items (vector/T Node))] (array/T Node)
   (match (get state stack)
@@ -215,10 +222,6 @@
           (_ (trap))))
       (_ index))
       (do (vector/push members node) (reserve next node)))))
-
-(fn/private group-member [(state T) (type signature/Type)] (option/T record/GroupMember)
-  (if (> (map/size (get state groups)) 0) (map/get (get state groups) (key type))
-    (variant _ None)))
 
 ; An explicit group may join components but cannot split a real cycle.
 (fn/private finish [(state T) (root Node)] (result/T unit/T signature/Error)
