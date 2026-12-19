@@ -70,7 +70,7 @@ function invoke({compiler, checkout}, destination, args) {
     }
   }
   const [workspace, entry, output, format, option] = args
-  if (format === 'run' || (!output && (entry === '-' || format === 'check'))) saveCompiler(checkout)
+  if (format === 'run' || format === 'module' || (!output && (entry === '-' || format === 'check'))) saveCompiler(checkout)
   return runStandalone(compiler, destination, workspace, entry, output, format, option, checkout)
 }
 

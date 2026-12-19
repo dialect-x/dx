@@ -170,7 +170,7 @@
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
     (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (Runnable byte-array/T text/T))
+(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (WithProof byte-array/T text/T))
 
 ; Collect physical inputs before expanding views and count each inline namespace's file once.
 (fn/private source-files [(graph source/Program) (files (vector/T InputFile))] (array/T InputFile)
@@ -191,12 +191,12 @@
         (variant _ Ok (text/format "[" (json/quote (get file path)) "," digest "]")))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
 
-; A loose check or run binds the selected compiler and every file actually read to the cache record.
+; Loose checks, commands and modules bind the compiler and every file read to the cache record.
 (struct/private InputProof [(entry text/T) (root text/T) (repo text/T) (compiler text/T)])
 
 ; Match the ordered sha256sum input in the launcher and the record written by saveProof.
 ; The first compiler line describes the seed and any others describe its verified checkout inputs.
-(fn/private input-proof [(proof InputProof) (graph source/Program) (files (vector/T InputFile))
+(fn/private input-proof [(query Query) (proof InputProof) (graph source/Program) (files (vector/T InputFile))
   (module (option/T byte-array/T) :optional)]
   (result/T text/T text/T)
   (let/* [
@@ -208,6 +208,7 @@
     (sums (text/builder))
     (paths (text/builder))
     (seen ((set/create text/T)))
+    (header (match query ((ModuleInputs) "dx-module-v1 ") (_ "dx-run-v1 ")))
     (first (match module
       ((Some bytes) (sha256/hex bytes))
       ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
@@ -234,9 +235,9 @@
       () (return (variant _ Ok ""))))
     (_ (array/for-each sources (lambda [line]
       (include (text/slice-code-units line start (text/code-unit-length line)) line))))]
-    ; Verify the staged command without reopening any source after compilation.
+    ; Verify the staged binary without reopening any source after compilation.
     (variant _ Ok (text/format
-      (match module ((Some _) (text/format "dx-run-v1 " first "\n")) ((None) ""))
+      (match module ((Some _) (text/format header first "\n")) ((None) ""))
       (sha256/hex (encoded (text/of-builder sums))) (text/of-builder paths)))))
 
 (fn/private position-answer [(prepared pipeline/Prepared) (row text/T) (col text/T) (definition bool/T)]
@@ -411,7 +412,7 @@
           (variant _ Ok (variant _ Lines (match query
             ((CheckInputs) (array/literal text/T
               (match proof
-                ((Some stamp) (try/result (input-proof stamp original files)))
+                ((Some stamp) (try/result (input-proof query stamp original files)))
                 (_ (text/format "{\"inputs\":" (try/result (source-inputs original files)) "}")))))
             (_ (array/map functions describe)))))))
       ((TestList)
@@ -443,8 +444,8 @@
             (_ (pipeline/plain-module input index)))))]
           (variant _ Ok (match proof
             ((Some stamp)
-              (variant _ Runnable bytes (if (vector/all hosts (lambda [owner] (text/= owner "wasi_snapshot_preview1")))
-                (try/result (input-proof stamp original files :module bytes)) "")))
+              (variant _ WithProof bytes (if (vector/all hosts (lambda [owner] (text/= owner "wasi_snapshot_preview1")))
+                (try/result (input-proof query stamp original files :module bytes)) "")))
             ((None) (variant _ Lines (array/literal text/T
               (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"inputs\":" (try/result (source-inputs original files)) "}"))))))))
       ((Build)
@@ -807,7 +808,7 @@
   (result/T Output text/T)
   (match names
     ((:array "--proof" root repo compiler) :when (and (get entry separate) (! (get entry library))
-      (match query ((:or (CheckInputs) (BuildInputs)) true) (_ false)))
+      (match query ((:or (CheckInputs) (BuildInputs) (ModuleInputs)) true) (_ false)))
       (match (get entry entry)
         ((Some path) (batch entry owner query (array/literal text/T) :proof (new InputProof path root repo compiler)))
         (_ (raise (text/format (spelling query) " --proof requires --entry")))))
@@ -896,8 +897,8 @@
     (_ (match (one-shot entry owner query names)
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Module data)) (cli/write-bytes data))
-      ; Keep the run proof separate from the binary without a writable directory grant.
-      ((Ok (Runnable data record)) (do (cli/eprintln record) (cli/write-bytes data)))
+      ; Keep the input proof separate from the binary without a writable directory grant.
+      ((Ok (WithProof data record)) (do (cli/eprintln record) (cli/write-bytes data)))
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
 
 ; Inspects a program during compiler migration.

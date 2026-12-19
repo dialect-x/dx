@@ -368,6 +368,32 @@ exec "$ENGINE" "$@"`)
         run(options, /Monotonic clock access requires --allow-clock/, 1)
         assert.equal(readFileSync(log, 'utf8').length, start)
         revise('44')
+
+        // A module edit must preserve declared exports and the source snapshot used to emit them.
+        const source = join(dir, 'module.dx')
+        const value = '(import unused) (fn read [] i32/T (+ (unused/unused) 0))'
+        writeFileSync(source, value, {flag: 'wx'})
+        const build = (extra, expected) => {
+          const bytes = execFileSync(dx, ['build', '--module', source, '-o', '-'], {cwd: app, env: {...env, ...extra}})
+          const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes))
+          assert.equal(instance.exports.read(), expected)
+        }
+        build(options, 44)
+        writeFileSync(source, value.replace(' 0)', ' 1)'))
+        utimesSync(source, 1, 1)
+        build(direct, 45)
+        revise('45')
+        build({...direct, EDIT_CHECKED: file}, 46)
+        assert.equal(readFileSync(file, 'utf8'), valid.replace('42', '4x'))
+        revise('46')
+        build(direct, 47)
+        build({...direct, STOP_COMPILER: '1'}, 47)
+        build({...options, DX_CACHE_DIR: cold}, 47)
+        const modules = join(root, '_build/dx-module-v1')
+        for (const name of readdirSync(modules)) {
+          assert.deepEqual(readFileSync(join(modules, name)), readFileSync(join(cold, 'dx-module-v1', name)))
+        }
+        revise('44')
       }
     }
     // The default cache moves with this temporary installation.

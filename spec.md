@@ -316,10 +316,14 @@ The [launcher tests](tests/launcher.mjs) check separate binaries, backdated edit
 The [effect checker](compiler/effect.dx) combines callback targets when an `if` selects between throws to the same handler.
 The [execution checks](verify/README.md#host-access-through-callbacks) cover multiple payload positions, completing branches and a predicate that throws before either branch runs.
 
+The [dX compiler](compiler/lookup.dx) can refresh a loose module after an edit without starting Node.
+The [launcher](dx) checks the module header and the validated binary against the digests returned for this compilation.
+[Integration tests](tests/local-compiler.mjs) edit an import during a build and compare the resulting record with a fresh compilation.
+
 ## Next small milestone
 
-Let dX refresh a loose module directly after an edit.
-Check the module output, source digests and fallback for older compilers independently from the command path.
+Reduce source loading work for one-shot builds without losing locations for diagnostics or editor requests.
+Keep the full entry document and check that cached imports remain usable as entries.
 
 ## Bootstrap details
 
@@ -2172,8 +2176,8 @@ Each build verifies a private copy before writing the requested output.
 The index binds the Wasm bytes to the ordered paths and SHA-256 digests of the compiler, entry and imported sources.
 With a checkout build the index covers the seed and the compiler’s source graph as well.
 Each run verifies a private copy against the index and applies the current environment and directory grants.
-After an edit the launcher can ask the dX compiler to return a rebuilt command and the digests of the sources it read.
-It validates the private command with `wasm-tools` and checks its digest before publishing the command and its input record.
+After an edit the launcher can ask the dX compiler to return a rebuilt command or module and the digests of the sources it read.
+It checks the matching `dx-run-v1` or `dx-module-v1` header, validates the private binary with `wasm-tools` and verifies its digest before publishing the binary and its input record.
 A missing tool, unsupported compiler or unsupported layout falls back to the ordinary build path.
 Libraries, source maps and commands that need the clock, process or TCP host use the ordinary path.
 

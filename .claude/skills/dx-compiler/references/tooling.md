@@ -38,11 +38,11 @@ When measuring checkout startup, compare a seed that reproduces itself with one 
 Keep a verified digest with the bytes it describes and check for changes again before publishing results compiled from a file path.
 The [launcher tests](../../../../tests/local-compiler.mjs) restore modification times after changing a compiler and a source file.
 
-On Linux a loose file with a previous check or run record can use `check-inputs -- --proof ROOT REPO CHECKSUMS` or `build-inputs -- --proof ROOT REPO CHECKSUMS` after an edit.
+On Linux a loose file with a previous record can use `check-inputs`, `build-inputs` or `module-inputs` with `-- --proof ROOT REPO CHECKSUMS` after an edit.
 The launcher verifies a private copy of the compiler and passes the seed checksum and any checkout inputs in `sha256sum` order.
 The compiler combines these with digests of the sources it read and returns the same record as `saveProof`.
-For a plain run the compiler emits the module on stdout and the module digest and record on stderr.
-Only a successful compiler process with the expected digest header can supply a command.
+For a plain command or module the compiler emits the binary on stdout and its digest and record on stderr.
+Only a successful compiler process with the matching `dx-run-v1` or `dx-module-v1` digest header can supply the binary.
 The launcher validates and hashes its private copy before publishing the module and then the record.
 A concurrent edit can land before the launcher publishes the record.
 Never reopen source files to compute the digests of an earlier check or build.

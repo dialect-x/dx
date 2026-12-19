@@ -800,12 +800,16 @@ refresh_file() (
   [[ -f $base.inputs && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
     type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || exit 2
-  if [[ $mode == run ]]; then
-    # A newer build may already contain a command that needs a custom host.
-    # Let the ordinary runner verify that artifact instead of compiling again.
-    [[ ${cache%/*}/dx-standalone-v2/${key%% *}.bin -nt $base.inputs ]] && exit 2
+  if [[ $mode != check ]]; then
     type -P wasm-tools >/dev/null || exit 2
-    query=build-inputs
+    if [[ $mode == run ]]; then
+      # A newer build may already contain a command that needs a custom host.
+      # Let the ordinary runner verify that artifact instead of compiling again.
+      [[ ${cache%/*}/dx-standalone-v2/${key%% *}.bin -nt $base.inputs ]] && exit 2
+      query=build-inputs
+    else
+      query=module-inputs
+    fi
     result=command.wasm
   fi
   umask 077
@@ -827,12 +831,12 @@ refresh_file() (
   fi
   if message=$("${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
     --entry "${entry##*/}" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>&1 >"$work/$result"); then
-    if [[ $mode == run ]]; then
+    if [[ $mode != check ]]; then
       # A command requiring a custom host has no run proof.
-      [[ $message == 'dx-run-v1 '* ]] &&
+      [[ $message == "dx-$mode-v1 "* ]] &&
         cp -- "$work/$result" "$run_module" 2>/dev/null && core_binary < "$run_module" &&
         wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$run_module" </dev/null >/dev/null 2>&1 &&
-        key=$(sha256sum < "$run_module") && [[ ${message%%$'\n'*} == "dx-run-v1 ${key%% *}" ]] || exit 2
+        key=$(sha256sum < "$run_module") && [[ ${message%%$'\n'*} == "dx-$mode-v1 ${key%% *}" ]] || exit 2
       printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
     fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
@@ -980,7 +984,7 @@ reuse_wasm() {
       alias=$(find -L "$cache" -maxdepth 1 -samefile "$destination" -print -quit 2>/dev/null) && [[ -z $alias ]] || return 1
     fi
   fi
-  if [[ $mode == module ]]; then cached_inputs --check-times 2>/dev/null; else reuse_file; fi
+  reuse_file
 }
 # Plain builds can reuse the same validated command as a run.
 # The embedded runner applies the current directory grant after validation.
