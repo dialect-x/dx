@@ -447,24 +447,102 @@
       (if (match value ((Object xs) (ref/same xs items)) (_ false)) true
         (active-container value parent)))))
 
-(fn/private write-next [(out text/Builder) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
+; Pack adjacent tokens into chunks and join the chunks once.
+; Double the buffer up to 4,096 code units or reserve room for the current run and its escape.
+(struct/private Output [(parts text/Builder) (mut units u16-array/T) (mut size i32/T)])
+
+; A full buffer becomes immutable when the writer moves to the next chunk.
+(fn/private chunk [(out Output)] text/T
+  (let/* [
+    (units (get out units))
+    (size (get out size))
+    (exact (if (= size (u16-array/length units)) units (copy-units units 0 size size)))]
+    (ref/cast text/T exact)))
+
+; Reserves a contiguous range and returns its start offset.
+(fn/private reserve [(out Output) (count i32/T)] i32/T
+  (let/* [
+    (used (get out size))
+    (capacity (u16-array/length (get out units)))]
+    (if (<= count (- capacity used))
+      (do (set out size (+ used count)) used)
+      (let grown (if (< capacity 2048) (* capacity 2) 4096)
+        (do
+          (text/append (get out parts) (chunk out))
+          (set out units (u16-array/repeat 0 (if (> grown count) grown count)))
+          (set out size count)
+          0)))))
+
+(fn/private punctuation [(out Output) (code i32/T)] unit/T
+  (let at (reserve out 1)
+    (u16-array/set (get out units) at code)))
+
+; Preserve long tokens intact between chunks without copying them into a larger buffer.
+(fn/private write-token [(out Output) (token text/T)] unit/T
+  (let n (text/code-unit-length token)
+    (if (> n 4096)
+      (do
+        (text/append (get out parts) (chunk out))
+        (text/append (get out parts) token)
+        (set out units (u16-array/repeat 0 16))
+        (set out size 0))
+      (let at (reserve out n)
+        (u16-array/copy (get out units) at (ref/cast u16-array/T token) 0 n)))))
+
+(fn/private write-run [(out Output) (value text/T) (start i32/T)] unit/T
+  (let/* [
+    (end (plain-end value start))
+    (n (- end start))
+    (last (= end (text/code-unit-length value)))
+    ; Keep the count bounded even when a long run is followed by an escape.
+    (_ (if (> n 4096)
+      (return (do
+        (write-token out (if (= n (text/code-unit-length value)) value
+          (ref/cast text/T (copy-units (ref/cast u16-array/T value) start n n))))
+        (write-run out value end))) ()))
+    ; Reserve the closing quote or the longest escape, then commit the actual length.
+    (at (reserve out (+ n (if last 1 6))))
+    (units (get out units))
+    (after (+ at n))]
+    (do
+      (if (= n 0) () (u16-array/copy units at (ref/cast u16-array/T value) start n))
+      (if last
+        (u16-array/set units after 34)
+        (do (set out size (write-escape units after (text/code-unit-at value end)))
+          (write-run out value (+ end 1)))))))
+
+(fn/private write-quoted [(out Output) (value text/T)] unit/T
+  (do (punctuation out 34) (write-run out value 0)))
+
+(fn/private finish-output [(out Output)] text/T
+  (let parts (get out parts)
+    (if (= (text/builder-length parts) 0) (chunk out)
+      (do (text/append parts (chunk out)) (text/of-builder parts)))))
+
+(fn/private write-next [(out Output) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
   (match frames
-    ((Done) (variant result/T Ok (text/of-builder out)))
+    ((Done) (variant result/T Ok (finish-output out)))
     ((ArrayTail items index parent)
       (if (= index (array/length items))
-        (do (text/append out "]") (write-next out parent (- depth 1)))
-        (do (if (> index 0) (text/append out ",") ())
+        (do (punctuation out 93) (write-next out parent (- depth 1)))
+        (do (if (> index 0) (punctuation out 44) ())
           (write-value out (array/get items index) (variant OutputFrames ArrayTail items (+ index 1) parent) depth))))
     ((ObjectTail items index parent)
       (if (= index (array/length items))
-        (do (text/append out "}") (write-next out parent (- depth 1)))
+        (do (punctuation out 125) (write-next out parent (- depth 1)))
         (let member (array/get items index)
-          (do (if (> index 0) (text/append out ",") ())
-            (append-quoted out (get member key))
-            (text/append out ":")
+          (do (if (> index 0) (punctuation out 44) ())
+            (write-quoted out (get member key))
+            (punctuation out 58)
             (write-value out (get member value) (variant OutputFrames ObjectTail items (+ index 1) parent) depth)))))))
 
-(fn/private write-value [(out text/Builder) (value T) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
+; Returns the first invalid unit or -1 for one complete number.
+(fn/private invalid-number-at [(token text/T)] i32/T
+  (match (number-end token 0)
+    ((Ok n) (if (= n (text/code-unit-length token)) -1 n))
+    ((Err at) at)))
+
+(fn/private write-value [(out Output) (value T) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
   ; A cycle revisits an active container.
   ; Inspect the path at increasing depths so a deep acyclic tree takes linear total path comparisons along a branch.
   (do
@@ -474,22 +552,31 @@
       (raise (variant WriteError Cycle)) ())
     (match value
       ((Array xs)
-        (do (text/append out "[") (write-next out (variant OutputFrames ArrayTail xs 0 frames) (+ depth 1))))
+        (do (punctuation out 91) (write-next out (variant OutputFrames ArrayTail xs 0 frames) (+ depth 1))))
       ((Object xs)
-        (do (text/append out "{") (write-next out (variant OutputFrames ObjectTail xs 0 frames) (+ depth 1))))
+        (do (punctuation out 123) (write-next out (variant OutputFrames ObjectTail xs 0 frames) (+ depth 1))))
       ((Number token)
-        (let end (match (number-end token 0)
-          ((Ok n) n) ((Err at) (raise (variant WriteError InvalidNumber at))))
-          (if (!= end (text/code-unit-length token)) (raise (variant WriteError InvalidNumber end))
-            (do (text/append out token) (write-next out frames depth)))))
-      ((String s) (do (append-quoted out s) (write-next out frames depth)))
-      ((Bool b) (do (text/append out (if b "true" "false")) (write-next out frames depth)))
-      ((Null) (do (text/append out "null") (write-next out frames depth))))))
+        (let at (invalid-number-at token)
+          (if (>= at 0) (raise (variant WriteError InvalidNumber at))
+            (do (write-token out token) (write-next out frames depth)))))
+      ((String s) (do (write-quoted out s) (write-next out frames depth)))
+      ((Bool b) (do (write-token out (if b "true" "false")) (write-next out frames depth)))
+      ((Null) (do (write-token out "null") (write-next out frames depth))))))
 
 ; Produces compact JSON text.
 ; Encodes the input and rejects invalid numbers or cyclic structures.
 (fn (write (Item Encode)) [(value Item)] (result/T text/T WriteError)
-  (write-value (text/builder) (of value) (variant OutputFrames Done) 0))
+  ; Complete tokens and empty containers need no output buffer.
+  (let encoded (of value)
+    (match encoded
+      ((Number token)
+        (let at (invalid-number-at token)
+          (if (>= at 0) (raise (variant WriteError InvalidNumber at)) (variant _ Ok token))))
+      ((Bool b) (variant _ Ok (if b "true" "false")))
+      ((Null) (variant _ Ok "null"))
+      ((Array (:array)) (variant _ Ok "[]"))
+      ((Object (:array)) (variant _ Ok "{}"))
+      (_ (write-value (new Output (text/builder) (u16-array/repeat 0 16) 0) encoded (variant OutputFrames Done) 0)))))
 
 ; Describes the category of a JSON value.
 ; Distinguishes null, booleans, strings, numbers, arrays and objects without retaining their contents.

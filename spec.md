@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of compact JSON writing for small values and larger generated documents.
-Preserve member order, duplicate keys, exact number spelling, UTF-16 escaping and cycle diagnostics.
+Let repeated Linux bootstrap checks share compiled Wasmtime code by explicit request.
+Keep the default bootstrap isolated and verify that source and compiler caches remain private to each run.
 
 ## Bootstrap details
+
+The [compact JSON writer](std/json.dx) batches adjacent punctuation, string runs and escapes.
+[Encoding tests](tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.
 
 The [binary writer](compiler/binary.dx) checks the resolved type index of each imported function before shortening a command’s private markers.
 The [link tests](tests/command-reachability.mjs) cover scalar signatures with type dependencies through a sibling, a parent or a nested recursion group.

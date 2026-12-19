@@ -37,6 +37,35 @@
       (renders raw encoded)
       (renders (array/literal text/T "" "plain" raw) (text/format "[\"\",\"plain\"," encoded "]")))))
 
+(test "compact JSON joins long keys and escaped runs without changing duplicate members"
+  (let/* [
+    (wide (ref/cast text/T (u16-array/repeat 97 4097)))
+    (suffix (ref/cast text/T (u16-array/repeat 98 4098)))
+    (raw (ref/cast text/T (u16-array/literal 10 0 55296 34 55357 56898 92)))
+    (mixed (text/join (array/literal text/T wide raw suffix) ""))
+    (quoted (text/format "\"" wide "\\n\\u0000\\ud800\\\"🙂\\\\" suffix "\""))
+    (members (array/literal j/Member
+      (new j/Member wide (j/of mixed))
+      (new j/Member wide (j/of ""))))]
+    (and (renders mixed quoted)
+      (renders (variant j/T Object members) (text/format "{\"" wide "\":" quoted ",\"" wide "\":\"\"}")))))
+
+(test "compact JSON checks the full number token before writing a scalar or array element"
+  (let/* [
+    (digits (ref/cast text/T (u16-array/repeat 49 4097)))
+    (token (text/format "1." digits "e+07"))
+    (number (variant j/T Number token))
+    (extra (variant j/T Number (text/format token "x")))]
+    (and
+      (renders number token)
+      (renders (array/literal j/T number number) (text/format "[" token "," token "]"))
+      (match (j/write extra)
+        ((Err (InvalidNumber at)) (= at (text/code-unit-length token)))
+        (_ false))
+      (match (j/write (array/literal j/T number extra (variant j/T Number "-")))
+        ((Err (InvalidNumber at)) (= at (text/code-unit-length token)))
+        (_ false)))))
+
 (test "a generic collection uses the encoder of its opaque element"
   (let values (array/literal (option/T user/T)
     (variant option/T Some (user/create "Jo"))
