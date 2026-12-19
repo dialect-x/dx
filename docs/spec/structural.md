@@ -42,9 +42,9 @@ The CLI uses `selector/try-parse-request` to allow a shared file filter and JSON
 Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.
 
 [Structural patches](../../.claude/skills/dx/references/commands/patch.md) apply several edits to one original document.
-A [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) inserts the original match or one child selected by a signed index path.
+A [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) can reuse the original match and children selected by signed index paths in any order.
 The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
-Both the captured child and the replacement must survive as distinct written forms unless the template returns the child alone.
+Each capture and the replacement must survive as distinct written forms unless the template returns a capture alone.
 `dx select` and its resident session preview the same edits in source order.
 
 [`selector/path`](../../.claude/skills/dx/references/commands/selectors.md) and `(path N)` return written forms from the root through the innermost form covering offset N.

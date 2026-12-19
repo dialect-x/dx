@@ -785,8 +785,43 @@
           (_ false)))
       (_ false))))
 
+(test "rewrites can reorder or repeat paths without rewriting inserted forms"
+  (match (patch "(rewrite (form old) (new (:use -1) (:use 1) (:use -1)))"
+    "(old \"\\u0061\" (f ; keep\r\n   🙂)) (old a (:use 1))")
+    ((Ok {source "(new (f ; keep\r\n   🙂) \"\\u0061\" (f ; keep\r\n   🙂)) (new (:use 1) a (:use 1))"
+      edits (:array {replacement "(new (f ; keep\r\n   🙂) \"\\u0061\" (f ; keep\r\n   🙂))"}
+        {replacement "(new (:use 1) a (:use 1))"})}) true)
+    (_ false)))
+
+(test "a template can reuse a whole match alongside overlapping child paths"
+  (match (patch "(rewrite (form get) [(:use) ; (:use)\n (:use 1 0) (:use 1) (:use -1)])"
+    "(get {:name k 2} \"x\")")
+    ((Ok {source "[(get {:name k 2} \"x\") ; (:use)\n :name {:name k 2} \"x\"]"}) true)
+    (_ false)))
+
+(test "all captures must exist and remain distinct written forms"
+  (and
+    (match (patch "(rewrite (form f) (g (:use 1) (:use 2)))" "(f a b) (f x)")
+      ((Err "sample.dx: missing child in rewrite at 8") true) (_ false))
+    (match (patch "(rewrite (form f) [(:use 1)(:use 2)])" "(f x y)")
+      ((Err "Replacement would merge with adjacent syntax") true) (_ false))
+    (match (patch "(rewrite (form f) [(:use 1)(:use 2)])" "(f (x) y)")
+      ((Ok {source "[(x)y]"}) true) (_ false))
+    (match (patch "(rewrite (form f) [(:use 1) g(:use 2)])" "(f x y)")
+      ((Err "Replacement would merge with adjacent syntax") true) (_ false))))
+
+(test "repeated captures count every UTF-16 unit including padding and surrounding text"
+  (let edit "(rewrite (form f) [(:use 1) (:use 1)])"
+    (and
+      (match (patch edit "x (f 🙂) y" :limit 11)
+        ((Ok {source "x [🙂 🙂] y"}) true) (_ false))
+      (match (patch edit "x (f 🙂) y" :limit 10)
+        ((Err "Replacement result too large") true) (_ false))
+      (match (patch edit "(f 🙂)" :limit 6)
+        ((Err "Replacement result too large") true) (_ false)))))
+
 (test "rewrites validate the template even without matches"
-  (array/all (array/literal text/T "value" "\"(:use)\"" "(pair (:use) (:use))" "(:use (:use 0))"
+  (array/all (array/literal text/T "value" "\"(:use)\"" "(pair (:use) (:use a))" "(:use (:use 0))"
     "(:use -)" "(:use 2147483648)" "(:use [1])" "(:use 0.5)")
     (lambda [form]
       (let clause (text/format "(rewrite (form absent) " form ")")

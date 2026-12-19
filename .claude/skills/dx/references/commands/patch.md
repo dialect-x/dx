@@ -8,7 +8,7 @@
 
 `(replace SELECTOR FORM)` previews a literal substitution for every match.
 FORM can be a single atom, string or group.
-Use a [rewrite](rewrite.md) to insert the full match or one of its children into a template.
+Use a [rewrite](rewrite.md) to insert the match or any of its children into a template.
 `(remove SELECTOR)` deletes the exact span of every match.
 A removal leaves surrounding whitespace and comments intact and fails if it would join two tokens or expose a new `#!` header.
 

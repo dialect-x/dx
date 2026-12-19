@@ -207,6 +207,8 @@ async function checkOverlay() {
     ['(replace (name (form fn f)) compute)', 0],
     ['(rewrite (form +) (* 2 (:use)))', 0],
     ['(rewrite (form +) (:use 1))', 0],
+    ['(rewrite (form +) (- (:use 2) (:use 1)))', 0],
+    ['(rewrite (form +) (- (:use 1) (:use 3)))', 2],
     ['(rewrite (form +) (= 0 (:use)))', 2],
     ['(rewrite (form +) (:use 3))', 2],
     ['(replace (atom dep/value) missing)', 2],

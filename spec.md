@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a [structural rewrite](.claude/skills/dx/references/commands/rewrite.md) reuse several parts of each match in one template.
-Check reordered arguments, repeated captures and the final size before applying any edits.
+Index the [benchmark guide](bench/README.md) by workload and separate historical measurements from reproducible commands.
+Remeasure repeated compiler queries with a recorded host and toolchain.
 
 ## Bootstrap details
+
+[Structural rewrites](.claude/skills/dx/references/commands/rewrite.md) can reorder or repeat several parts of each match.
+The CLI, resident checker and JSON-RPC editor preserve the spelling of every captured form.
 
 The [emitter](docs/spec/callbacks.md) can call a shared adapter directly when several callers pass the same named function.
 A later change to a forwarded callback restores indirect calls.
 
 The [README](README.md) keeps setup, the first program and two named tests together.
 Nine [walkthroughs](docs/index.md#walkthroughs) cover scripts, services, tools, integration and compiler builds.
-
-[Structural rewrites](.claude/skills/dx/references/commands/rewrite.md) insert each original match or one of its children into a checked patch.
-The CLI, resident checker and JSON-RPC editor preserve the spelling of captured forms.
 
 The [test runner](docs/spec/tests.md) uses the dX compiler's listing format for suites of every size.
 It keeps source ranges in the cache and reads failed expressions from the revision the compiler checked.

@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Use `(rewrite SELECTOR TEMPLATE)` when each match supplies part of its own replacement.
-Write exactly one `(:use)` or `(:use INDEX ...)` in the template.
+Write one or more placeholders in the template, using `(:use)` for the whole match or `(:use INDEX ...)` for a child.
 The selector sees the original document and each replacement uses the matched form's own source text.
 
 ## Wrap or unwrap
@@ -40,6 +40,23 @@ A selector can match nested calls to the same function, so inspect the proposed 
 For example, a request to wrap both calls in `(f (f x))` fails because their ranges overlap.
 The captured child must remain a complete form after expansion.
 Writing `(g(:use 1))` for `(f x)` would merge `g` and `x`, so use `(g (:use 1))`.
+
+## Reorder or repeat arguments
+
+Use a separate placeholder for every part you want to keep.
+The following edit reverses the arguments to each `pair` while preserving the spacing inside `(f   x)`.
+
+```sh
+printf '%s\n' '(pair a (f   x)) (pair b c)' |
+  ./dx select --source '(rewrite (form pair) (pair (:use 2) (:use 1)) :expect 2)' -
+# (pair (f   x) a) (pair c b)
+```
+
+The template `[(:use 1) (:use 1)]` copies the same child twice.
+Rewrites copy syntax, so repeating an expression can run it twice and swapping arguments can change evaluation order.
+Use a `let` binding when the expression must run only once.
+Captured text is never interpreted again as a template.
+The full edit must fit the output limit and every inserted form must still parse separately.
 
 ## Combine edits
 

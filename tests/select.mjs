@@ -183,6 +183,7 @@ function compareRpcBatches(rpc) {
     ['(patch (replace (atom absent) keep) (rewrite (form h) (item (:use))) (remove (atom skip)) ' +
       '(rewrite (form g) (box (:use -1))) (rewrite (form never) (unused (:use))) (replace (atom x) y))',
     '🙂 (g a) x (g b) skip (h C) (g d) (h E) x'],
+    ['(patch (rewrite (form g) (h (:use 2) (:use 1) (:use 2))))', '(g a b) (g (c   d) 🙂)'],
     ['(patch (rewrite (form g) [(:use 1)] :expect 2))', '(g "a\\u0062") (g (f ; b\r\n 🙂))'],
   ]
   const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
@@ -201,6 +202,9 @@ function compareRpcBatches(rpc) {
     ['(patch (remove (atom x)) (replace (form f) b))', '(f x)'],
     ['(patch (remove (form f)))', 'x(f)y'],
     ['(patch (rewrite (form g) (:use 2)))', '(g a)'],
+    ['(patch (rewrite (form g) [(:use 1)(:use 2)]))', '(g x y)'],
+    ['(patch (rewrite (form g) [(:use 1) (:use 2)]))', '(g x y) (g z)'],
+    ['(patch (rewrite (atom x) [(:use) (:use)]))', 'x'.padEnd(65534)],
     ['(patch (rewrite (atom x) (box (:use))))', 'x'.padEnd(65536)],
     ['(patch (rewrite (form g) (a(:use 1))))', '(g b)'],
     ['(patch (rewrite (form g) (no capture)))', ''],
@@ -551,6 +555,8 @@ async function checkSession() {
     assert.equal((await compare('(remove (form read))')).matches[0].replacement, '')
     const rewrite = '(rewrite (form read) (load (:use 1)))'
     assert.equal((await compare(rewrite)).matches[0].replacement, '(load 1)')
+    assert.equal((await compare('(rewrite (form read) [(:use 1) (:use)])')).matches[0].replacement,
+      '[1 (read 1)]')
     assert.equal((await compare('(rewrite (form read) (:use 2))')).ok, false)
     const batch = await compare('(patch (replace (atom read) next) (replace (atom a) b))')
     assert.deepEqual(batch.matches.map(hit => [hit.text, hit.replacement]), [['a', 'b'], ['read', 'next']])

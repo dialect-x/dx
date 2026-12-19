@@ -47,7 +47,7 @@ DX
 
 decision='(inside (form fn prefix-code-units) (exact (> (next-symbol source (- limit 1)) limit)))'
 check_prefix original unsat '1 1 2 0'
-check_prefix split sat '2 2 2 0' "(replace $decision false :expect 1)"
+check_prefix split sat '2 2 2 0' "(rewrite $decision (> (:use 2) (:use 1)) :expect 1)"
 check_prefix short sat '1 1 1 0' "(replace $decision true :expect 1)"
 check_prefix low sat '1 2 2 0' \
   '(replace (inside (form fn/private next-symbol) (exact (:range 56320 57343))) (:range 56320 57342) :expect 1)'

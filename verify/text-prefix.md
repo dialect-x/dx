@@ -34,7 +34,7 @@ The first three samples have a budget of two units.
 
 | Change | Wasm observation |
 | --- | --- |
-| Never back up | `A🙂` keeps two units and ends in a high surrogate. |
+| [Swap the operands](../.claude/skills/dx/references/commands/rewrite.md#reorder-or-repeat-arguments) of the boundary comparison | `A🙂` keeps two units and ends in a high surrogate. |
 | Always back up at an interior cut | `ABC` keeps one unit even though two fit. |
 | Exclude the final low surrogate from the range | A cut through the pair for U+10FFFF leaves its high surrogate. |
 | Treat zero as an interior cut | A zero budget for `x` reads at index −1 and traps. |

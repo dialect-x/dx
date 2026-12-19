@@ -52,7 +52,8 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"dx/patch","params":["(patch (replace (
 # {"jsonrpc":"2.0","id":4,"result":{"replacements":["x","y"],"edits":[[3,4,1],[5,6,0]]}}
 ```
 
-A `rewrite` clause can use the matched form with `(:use)` or select a child with a signed index such as `(:use -1)` for the last child.
+A `rewrite` clause can use the matched form with `(:use)` and its children with signed indices such as `(:use -1)` for the last child.
+Each placeholder reads the original match.
 The first match uses the clause’s original slot in `replacements`.
 Each later match appends its own string in source order.
 An unmatched rewrite leaves its slot empty.
