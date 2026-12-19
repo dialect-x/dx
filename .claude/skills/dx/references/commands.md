@@ -290,6 +290,8 @@ The selection applies to every expression in the session.
 ```console
 $ ./dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'
 "src/main.dx" : text/T
+$ ./dx eval --import std/duration '(duration/of-milliseconds 1500)'
+"1.5 s" : duration/T
 $ ./dx eval --type --import std/path '(path/maybe-relative "a" "b")'
 (std/option/T text/T)
 $ ./dx eval --import std/path '(path/maybe-relative "a" "b")'
@@ -339,6 +341,9 @@ The `--stdio` input is one raw dX expression per line.
 Each reply is a single JSON object.
 The value is display text so large integers and negative zero retain their spelling.
 Text results include their JSON quotes and escapes.
+The evaluator uses the same quoting for the standard date, datetime, duration, timestamp and UUID types.
+These values retain their inferred type and use their standard `text/Display` spelling.
+A nested value costs one slot and a missing nullable value displays as `null`.
 Results can be `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays of these types.
 Standard pairs, options and results can contain any displayable type, including nested pairs, options and results.
 An `i31/T` result displays the low 31 bits as a signed integer from -1073741824 through 1073741823.

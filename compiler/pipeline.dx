@@ -340,11 +340,11 @@
     (_ (if (and (text/= helpers "") (! (text/= (get plan source) "")))
       (return (compile-expression expression imports declarations (variant _ Some plan))) ()))
     (type (get plan type))
-    (simd (text/= type "v128/T"))
     (checked (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report))
     (exports ((vector/create emit/Export)))]
     (do
-      (vector/push exports (new emit/Export "value" (if simd (try/result (export-target index owner (text/format prefix "preview"))) target) false))
+      (vector/push exports (new emit/Export "value"
+        (if (get plan wrapped) (try/result (export-target index owner (text/format prefix "preview"))) target) false))
       (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
         (variant _ Ok (vector/push exports (new emit/Export label
           (try/result (export-target index owner (text/format prefix label))) false))))))

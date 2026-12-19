@@ -99,8 +99,50 @@ async function checkPreviews() {
   await checkListPreviews()
   await checkPairPreviews()
   await checkResultPreviews()
+  await checkOpaquePreviews()
   checkReferencePreviews()
   await checkArrayPreviews()
+}
+
+async function checkOpaquePreviews() {
+  const duration = '(duration/of-milliseconds 1500)'
+  assert.equal(invoke(['eval', '--import', 'std/duration', duration]), '"1.5 s" : duration/T\n')
+  const names = ['std/duration', 'std/datetime', 'std/timestamp', 'std/uuid']
+  const date = '(datetime/try-parse "0000-02-29T15:01:03.001090")'
+  const nullable = '(Nullable duration/T)'
+  const input = [
+    '(duration/of-nanoseconds (i64/literal "-9223372036854775808"))',
+    '(ref/null duration/T)', '(ref/nullable ' + duration + ')',
+    '(array/literal _ (ref/null duration/T) (ref/nullable ' + duration + '))',
+    '(datetime/date (match ' + date + ' ((Ok x) x) ((Err _) (trap))))', date,
+    '(timestamp/try-parse "2024-02-29T15:01:03.000000001+05:30")',
+    '(uuid/try-parse "123E4567-E89B-12D3-A456-426614174000")', '(uuid/try-parse "missing")',
+  ].join('\n')
+  const lines = invoke(['eval', ...names.flatMap(name => ['--import', name]), '--stdio'], {input})
+  const result = (name, value) => ({ok: true, type: '(std/result/T ' + name + '/T ' + name + '/Error)', value, truncated: false})
+  assert.deepEqual(lines.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, type: 'duration/T', value: '"-9223372036.854775808 s"'},
+    {ok: true, type: nullable, value: 'null'},
+    {ok: true, type: nullable, value: '"1.5 s"'},
+    {ok: true, type: '(array/T ' + nullable + ')', length: 2, value: '[null "1.5 s"]', truncated: false},
+    {ok: true, type: 'std/date/T', value: '"0000-02-29"'},
+    result('datetime', '(Ok "0000-02-29T15:01:03.00109")'),
+    result('timestamp', '(Ok "2024-02-29T09:31:03.000000001Z")'),
+    result('uuid', '(Ok "123e4567-e89b-12d3-a456-426614174000")'),
+    result('uuid', '(Err (InvalidTextLength 7))'),
+  ])
+  const session = evaluationSession(compiler, ['std/duration'])
+  try {
+    const nest = n => '(array/literal _ '.repeat(n) + duration + ')'.repeat(n)
+    assert.deepEqual(await session.type(duration), {ok: true, type: 'duration/T'})
+    const last = await session.compile(nest(16))
+    assert.equal(execute(last).value, '['.repeat(16) + '"1.5 s"' + ']'.repeat(16))
+    const hidden = await session.compile(nest(17))
+    assert.equal(hidden.reader, undefined)
+    assert.equal(execute(hidden).value, '['.repeat(17) + '… 1 more' + ']'.repeat(17))
+  } finally {
+    session.close()
+  }
 }
 
 function checkReferencePreviews() {

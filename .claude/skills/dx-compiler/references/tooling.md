@@ -185,6 +185,9 @@ Plan the second field one slot deeper than the first because the host always vis
 Check the remaining budget again after visiting the first subtree.
 Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
+For fixed-size standard calendar, duration and UUID values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.
+Restrict this conversion to the selected opaque declarations because a general `Display` method can run arbitrary work.
+Return nullable text for a nullable value and request the text reader only when the leaf is reachable.
 Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.
 Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to exercise all preview shapes with the distributed launcher.
 The launcher tests check exported accessors and supply modules that trap on a second evaluation or a read beyond either array boundary.

@@ -191,11 +191,16 @@ The [launcher](dx) grants the resolved directory and the standard library.
 The [evaluator](compiler/pipeline.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
 [Session tests](tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
 
+[`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions) shows standard dates, local datetimes, UTC timestamps, durations and UUIDs as quoted text while preserving the inferred type.
+The [preview planner](compiler/preview.dx) calls the existing dX formatter inside a checked wrapper or an accessor for the selected leaf.
+A nested value uses one display slot and an absent nullable value stays `null`.
+[Compiler tests](compiler/pipeline.test.dx) check formatter effects and reject unrelated opaque types even when they implement `text/Display`.
+
 ## Next small milestone
 
-Preview dates, datetimes, durations, timestamps and UUIDs with their dX display implementations.
-Keep the original result type and the existing limit on nested previews.
-Check nullable and nested values, type-only requests and changes to an imported formatter.
+Run directory and default repository searches through the dX search command.
+Preserve match order, exclusions, error locations and early pipe closure.
+Compare checkout and packaged startup, memory use and output with the shared host path.
 
 ## Bootstrap details
 

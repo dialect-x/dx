@@ -49,7 +49,7 @@
     ((Cut) "null")))
 
 ; Keeps the original type spelling and generated helpers together across compiler passes.
-(struct Plan [(type text/T) (shape Shape) (strings bool/T) (names (array/T text/T)) (source text/T)])
+(struct Plan [(type text/T) (shape Shape) (strings bool/T) (wrapped bool/T) (names (array/T text/T)) (source text/T)])
 
 (struct/private Active [(type signature/Type) (id i32/T)])
 
@@ -68,18 +68,36 @@
     (text/format "(i8x16/extract-lane v " i ")")))
     (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))
 
-(fn/private payload [(type text/T) (read text/T)] text/T
-  (if (text/= type "v128/T")
-    (text/format "byte-array/T " (vector-bytes read))
-    (text/format type " " read)))
+; Only known standard types with fixed bounds on display work can supply a text leaf.
+(fn/private formatted [(layer signature/Type)] bool/T
+  (match layer
+    ({head (Builtin) name "Nullable" args (:array inner)} (formatted (signature/underlying inner)))
+    ({head (Named {owner (:or "std/date" "std/datetime" "std/duration" "std/timestamp" "std/uuid")
+      token {value (Symbol "T")} private false form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}})
+      args (:array)} true)
+    (_ false)))
+
+; Convert only the requested leaf inside Wasm and preserve null across the text boundary.
+(fn/private payload [(type signature/Type) (read text/T)] text/T
+  (let layer (signature/underlying type)
+    (if (formatted layer)
+      (match layer
+        ({head (Builtin) name "Nullable"}
+          (text/format "(Nullable text/T) :effects [] (match " read
+            " (null (ref/null text/T)) ((non-null v) (ref/nullable (std/text/of v))))"))
+        (_ (text/format "text/T :effects [] (std/text/of " read ")")))
+      (let name (signature/render-type type)
+        (if (text/= name "v128/T")
+          (text/format "byte-array/T " (vector-bytes read))
+          (text/format name " " read))))))
 
 ; Each branch gets its own accessors even when the branches share a depth.
 (fn/private group [(state State)] i32/T
   (let id (get state next)
     (do (set state next (+ id 1)) id)))
 
-(fn/private sequence [(state State) (id i32/T) (depth i32/T) (type text/T) (prefix text/T) (item text/T)
-  (size text/T :default "length") (checked (option/T text/T) :optional)] unit/T
+(fn/private sequence [(state State) (id i32/T) (depth i32/T) (type text/T) (prefix text/T)
+  (item (option/T signature/Type) :optional) (size text/T :default "length") (checked (option/T text/T) :optional)] unit/T
   (let arg (text/format "[(a " type ")")
     (do
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix size " a)"))
@@ -87,7 +105,10 @@
         (let read (match checked
           ((Some method) (text/format "(match (" prefix method " a i) ((Some v) v) ((None) (trap)))"))
           ((None) (text/format "(" prefix "get a i)")))
-          (add state (text/format "item" id) (text/format arg " (i i32/T)] " (payload item read))))
+          (let body (match item
+            ((Some type) (payload type read))
+            ((None) (text/format "i32/T " read)))
+            (add state (text/format "item" id) (text/format arg " (i i32/T)] " body))))
         ()))))
 
 (fn/private use-module [(state State) (name text/T)] unit/T
@@ -133,7 +154,7 @@
             (_ (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")))
             (do
               (add state (text/format "entry" id "-" i)
-                (text/format source " (i i32/T)] " (payload (signature/render-type item) read)))
+                (text/format source " (i i32/T)] " (payload item read)))
               (variant _ Ok child)))))))))]
     (variant _ Ok (variant _ Indexed kind id fields))))
 
@@ -153,20 +174,24 @@
         (do
           (if (and visible (text/= name "text/T")) (set state strings true) ())
           (variant _ Ok (variant _ Leaf name))))
+      ({head (Named _)} :when (formatted layer)
+        (do
+          (if visible (do (use-module state "text") (set state strings true)) ())
+          (variant _ Ok (variant _ Leaf "text/T"))))
       ({head (Builtin) name (:or "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T" "v128/T")}
         (let/* [
           (id (group state))
           (name (if (text/= (get layer name) "v128/T") "byte-array/T" (get layer name)))
           (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))]
           (do
-            (if visible (sequence state id depth name prefix "i32/T") ())
+            (if visible (sequence state id depth name prefix) ())
             (variant _ Ok (variant _ Items id (if (< depth (limit)) (variant _ Leaf name) (variant _ Cut)))))))
       ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)}
         (let/* [
           (id (group state))
           (child (try/result (visit state item next)))]
           (do
-            (if visible (sequence state id depth (signature/render-type layer) "array/" (signature/render-type item)) ())
+            (if visible (sequence state id depth (signature/render-type layer) "array/" :item item) ())
             (variant _ Ok (variant _ Items id (if (< depth (limit)) child (variant _ Cut)))))))
       ({head (Named {owner (:as (:or "std/vector" "std/bag") owner) token {value (Symbol "T")}}) name name args (:array item)}
         (let/* [
@@ -177,7 +202,7 @@
           (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))]
           (do
             (if visible
-              (sequence state id depth (signature/render-type layer) prefix (signature/render-type item)
+              (sequence state id depth (signature/render-type layer) prefix :item item
                 :size (if bag "size" "length") :checked (if bag "maybe-at" "maybe-get")) ())
             (variant _ Ok (if bag (variant _ Bag id shown) (variant _ Vector id shown))))))
       ({head (Named {owner "std/list" token {value (Symbol "T")}}) args (:array item)}
@@ -193,7 +218,7 @@
             (if (< depth (limit))
               (do
                 (add state (text/format "head" id)
-                  (text/format arg (payload (signature/render-type item) "(match a ((Link v _) v) (_ (trap)))")))
+                  (text/format arg (payload item "(match a ((Link v _) v) (_ (trap)))")))
                 (add state (text/format "tail" id)
                   (text/format arg type " (match a ((Link _ rest) rest) (_ (trap)))"))) ())
             (variant _ Ok (variant _ Linked id (if (< depth (limit)) child (variant _ Cut)))))))
@@ -218,10 +243,10 @@
               (let arg (text/format "[(a " (signature/render-type layer) ")] ")
                 (do
                   (add state (text/format "first" id)
-                    (text/format arg (payload (signature/render-type first) "(get a first)")))
+                    (text/format arg (payload first "(get a first)")))
                   (if (< next (limit))
                     (add state (text/format "second" id)
-                      (text/format arg (payload (signature/render-type second) "(get a second)"))) ()))) ())
+                      (text/format arg (payload second "(get a second)"))) ()))) ())
             (variant _ Ok (variant _ Pair id
               (if (< depth (limit)) left (variant _ Cut))
               (if (< next (limit)) right (variant _ Cut)))))))
@@ -267,7 +292,7 @@
         (do
           (if (< at (limit))
             (add state (text/format "field" id "-" index)
-              (text/format arg (payload (signature/render-type item) (text/format "(get a " name ")")))) ())
+              (text/format arg (payload item (text/format "(get a " name ")")))) ())
           (variant _ Ok (new Member name (if (< at (limit)) child (variant _ Cut))))))))))]
     (variant _ Ok (variant _ Record id fields))))
 
@@ -297,7 +322,7 @@
             (let read (text/format "(match a (" (pattern ctor i) " v)" fallback ")")
               (do
                 (add state (text/format "payload" id "-" (get ctor index) "-" i)
-                  (text/format arg (payload (signature/render-type item) read)))
+                  (text/format arg (payload item read)))
                 (variant _ Ok child))))))))
         (variant _ Ok (new Constructor (get ctor name) items)))))))]
     (variant _ Ok (variant _ Enum id choices))))
@@ -318,11 +343,12 @@
     (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)))
     (name (signature/render-type type))
     (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
-    (_ (if (text/= name "v128/T")
-      (vector/push (get state functions) (text/format "(fn " prefix "preview [] byte-array/T "
-        (vector-bytes (text/format "(" prefix "value)")) ")")) ()))
+    (wrapped (or (text/= name "v128/T") (formatted (signature/underlying type))))
+    (_ (if wrapped
+      (vector/push (get state functions) (text/format "(fn " prefix "preview [] "
+        (payload type (text/format "(" prefix "value)")) ")")) ()))
     (source (text/join (array/of-vector (get state functions)) "\n"))]
-    (variant _ Ok (new Plan name shape (get state strings) (array/of-vector (get state names))
+    (variant _ Ok (new Plan name shape (get state strings) wrapped (array/of-vector (get state names))
       (if (text/= source "") ""
         (vector/fold (get state modules) source
           (lambda [code module] (qualify code prefix module))))))))
