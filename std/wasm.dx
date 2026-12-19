@@ -2580,7 +2580,7 @@
 ; A pending continuation also marks the lifetime of the current block or conditional arm.
 (struct/private PendingBody [(next (list/T Instruction)) (mut closed bool/T)])
 (enum/private LocalUse (Read) (Outer) (Scoped PendingBody) (Mutable))
-(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut descriptor-branches bool/T) (local-uses (map/T i32/T LocalUse))
+(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (mut cast-branches bool/T) (local-uses (map/T i32/T LocalUse))
   (mut allocations i32/T) (exact-allocations (set/T i32/T)) (collect bool/T) (mut exits (list/T TailExit))])
 (enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
@@ -2658,6 +2658,10 @@
   (match slot
     ((Gc expected _) :when (or (get expected nullable) (! (get target nullable)))
       (gc-slot-fits ctx (get target heap) (get expected heap) position))
+    ((Erased nullable) :when (or nullable (! (get target nullable)))
+      (heap-subtype ctx (get target heap) (variant _ Func) position))
+    ((Callback cb) :when (or (get (get cb type) nullable) (! (get target nullable)))
+      (heap-subtype ctx (get target heap) (get (get cb type) heap) position))
     (_ (variant _ Ok false))))
 
 ; The operands of a descriptor cast can be stack-polymorphic but its result is fixed.
@@ -2717,7 +2721,7 @@
                     ((RefCastDescEq target) (try/result (check-cast-return ctx target rest position)))
                     ((:or (BrOnCastDescEq _ _ source _) (BrOnCastDescEqFail _ _ source _))
                       (if (cast-compatible (try/result (resolve-heap ctx (get source heap) position)) (variant HeapType Struct))
-                        (do (set info present true) (set info descriptor-branches true)) (raise fail)))
+                        (do (set info present true) (set info cast-branches true)) (raise fail)))
                     (_ ()))
                     (scan-branches rest pending ctx next)))
                 (_ (raise fail)))))
@@ -2728,8 +2732,12 @@
               ((Some prior) :when (i32/less-unsigned i prior) ())
               (_ (set info data-index (variant option/T Some i))))
               (scan-branches rest pending ctx next)))
+          ((:or (BrOnCast _ _ source dest) (BrOnCastFail _ _ source dest))
+            (do (try/result (check-cast-types ctx source dest position))
+              (set info present true) (set info cast-branches true)
+              (scan-branches rest pending ctx next)))
           ((:or (Resume _ (Link _ _)) (ResumeThrow _ _ (Link _ _)) (ResumeThrowRef _ (Link _ _))
-            (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending ctx next)))
+            (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending ctx next)))
           ((LocalGet i)
             (do (match (get ctx cells) ((Some _) (scan-local (get info local-uses) pending i false)) (_ ()))
               (scan-branches rest pending ctx next)))
@@ -6152,6 +6160,15 @@
     (do (try/result (function-type-at (get interface types) type-index) :map-error (lambda [e] failure))
       (variant result/T Ok (if exact (variant HeapType Exact type-index) (variant HeapType TypeIndex type-index))))))
 
+; Indexed slots have already loaded the type section by the time their layouts are compared.
+; A standalone expression with only built-in types can have a bare function body as its entire input.
+(fn/private resolved-slot-types [(ctx Reconstructor)] TypeSection
+  (match (get ctx bindings)
+    ((Some bindings) (get (get bindings interface) types))
+    ((None) (match (get (get ctx branches) types)
+      ((Some types) types)
+      ((None) (empty-type-section))))))
+
 (fn/private recovery-types [(ctx Reconstructor) (failure ExpressionError)] (result/T TypeSection ExpressionError)
   (match (get ctx bindings)
     ((Some bindings) (variant result/T Ok (get (get bindings interface) types)))
@@ -7216,7 +7233,7 @@
   (ops (list/T Instruction))] (result/T unit/T ExpressionError)
   (let/* [
     (explicit (match ops
-      ((Link (Nop) rest) (return (cast-fallthrough ctx label ref position rest)))
+      ((Link (Nop) rest) (return (cast-fallthrough ctx label ref (+ position 1) rest)))
       ((Link (Return) _) true)
       ((:or (Empty) (Link (End) _)) false)
       (_ (return (variant result/T Ok ())))))
@@ -7227,38 +7244,42 @@
     (arity (branch-arity label))
     (start (- (get results count) arity))
     (_ (if (and (! explicit) (< start 0)) (raise (variant _ ResultArity)) ()))
-    (first (if (< start 0) (- 1 start) 1))
-    (types (try/result (recovery-types ctx fail)))]
+    (first (if (< start 0) (- 1 start) 1))]
     (if (or (= (get results count) 0)
       (and (try/result (accepts-cast ctx (get results last) ref position))
-        (iter/all (iter/range first arity) (lambda [i]
-          (signature-slot-fits (body-aggregates ctx) types (branch-slot label i) (result-slot results (+ start (- i 1))))))))
+        (or (>= first arity)
+          (let types (resolved-slot-types ctx)
+            (iter/all (iter/range first arity) (lambda [i]
+              (signature-slot-fits (body-aggregates ctx) types (branch-slot label i) (result-slot results (+ start (- i 1))))))))))
       (variant _ Ok ()) (raise fail))))
 
-(fn/private check-descriptor-branches [(ctx Reconstructor) (ops (list/T Instruction)) (position i32/T)]
+; The label fixes earlier argument types on both paths, even for a skipped cast.
+; Report a mismatched fallthrough value at the return or end that consumes it.
+(fn/private check-cast-branches [(ctx Reconstructor) (ops (list/T Instruction)) (position i32/T)]
   (result/T unit/T ExpressionError)
   (match ops
     ((Empty) (variant _ Ok ()))
     ((Link op rest)
       (do
         (match op
-          ((:or (BrOnCastDescEq _ depth source target) (BrOnCastDescEqFail _ depth source target))
+          ((:or (BrOnCast _ depth source target) (BrOnCastFail _ depth source target)
+            (BrOnCastDescEq _ depth source target) (BrOnCastDescEqFail _ depth source target))
             (let/* [
               (label (try/result (branch-target ctx depth depth)))
               (arity (branch-arity label))
-              (success (match op ((BrOnCastDescEq _ _ _ _) true) (_ false)))
+              (success (match op ((:or (BrOnCast _ _ _ _) (BrOnCastDescEq _ _ _ _)) true) (_ false)))
               (residual (cast-difference source target))
               (payload (if success target residual))
               (_ (if (and (> arity 0) (try/result (accepts-cast ctx (branch-slot label arity) payload position)))
                 () (raise (variant _ BranchTypeMismatch depth))))]
-              (try/result (cast-fallthrough ctx label (if success residual target) position rest))))
+              (try/result (cast-fallthrough ctx label (if success residual target) (+ position 1) rest))))
           (_ ()))
-        (check-descriptor-branches ctx rest (+ position 1))))))
+        (check-cast-branches ctx rest (+ position 1))))))
 
 (fn/private reconstruct-scope [(ops (list/T Instruction)) (ctx Reconstructor) (position i32/T) (inputs (list/T Expression))]
   (result/T text/T ExpressionError)
-  (do (if (get (get ctx branches) descriptor-branches)
-    (try/result (check-descriptor-branches ctx ops position)) ())
+  (do (if (get (get ctx branches) cast-branches)
+    (try/result (check-cast-branches ctx ops position)) ())
     (reconstruct ops ctx position inputs)))
 
 (fn/private recover-body [(ops (list/T Instruction)) (join ControlJoin) (resume Resume)] (result/T text/T ExpressionError)
@@ -7381,6 +7402,14 @@
             ((:or (CatchAll _) (CatchAllRef _)) false)
             (_ emit))))))))
 
+; Check the written cast types even if the operand stack is unreachable.
+(fn/private check-cast-types [(ctx Reconstructor) (source RefType) (dest RefType) (position i32/T)]
+  (result/T unit/T ExpressionError)
+  (if (and (or (get source nullable) (! (get dest nullable)))
+    (try/result (heap-subtype ctx (get dest heap) (get source heap) position)))
+    (variant _ Ok ())
+    (raise (variant _ UnsupportedOperandType position))))
+
 (fn/private cast-difference [(source RefType) (target RefType)] RefType
   (with source {nullable (and (get source nullable) (! (get target nullable)))}))
 
@@ -7412,9 +7441,8 @@
       (_ :when (internal-slot-type source) (pair/make source ""))
       (_ (return (raise fail)))))
     (residual (cast-difference declared dest))]
-    (if (and (or (get declared nullable) (and (! (get actual nullable)) (! (get dest nullable))))
-      (try/result (gc-slot-fits ctx (get actual heap) (get declared heap) position))
-      (try/result (gc-slot-fits ctx (get dest heap) (get declared heap) position)))
+    (if (and (or (get declared nullable) (! (get actual nullable)))
+      (try/result (gc-slot-fits ctx (get actual heap) (get declared heap) position)))
       (variant _ Ok (pair/make residual (refined-reference actual residual label value)))
       (raise fail))))
 
@@ -7427,21 +7455,6 @@
     (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset) condition
       (variant Expression Transfer label args)))
       (variant _ Ok (if on-success missed matched)))))
-
-(fn/private check-cast-label [(ctx Reconstructor) (label BranchTarget) (depth i32/T) (ref RefType) (prefix (list/T Expression)) (position i32/T)]
-  (result/T unit/T ExpressionError)
-  (let/* [
-    (arity (branch-arity label))
-    (expected (match (branch-slot label arity)
-      ((Gc ref _) ref)
-      ((Erased nullable) (new RefType nullable (variant HeapType Func)))
-      ((Callback cb) (get cb type))
-      (_ (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))))]
-    (if (and (> arity 0) (or (get expected nullable) (! (get ref nullable)))
-      (try/result (heap-subtype ctx (get ref heap) (get expected heap) position)))
-      (do (try/result (stack-arguments ctx label (- arity 1) prefix position (list/empty)))
-        (variant result/T Ok ()))
-      (variant result/T Err (variant ExpressionError BranchTypeMismatch depth)))))
 
 (fn/private same-slot [(left SlotType) (right SlotType)] bool/T
   (match left
@@ -7686,14 +7699,11 @@
               ((Link (Reference (Null heap)) remaining)
                 (if (and (get source nullable)
                   (match (try/result (resolve-heap ctx (get source heap) position)) ((:or (Cont) (NoCont)) false) (_ true))
-                  (try/result (heap-subtype ctx heap (get source heap) position))
-                  (try/result (heap-subtype ctx (get dest heap) (get source heap) position)))
+                  (try/result (heap-subtype ctx heap (get source heap) position)))
                   (let/* [
                     (success (get dest nullable))
                     (on-success (match op ((BrOnCast _ _ _ _) true) (_ false)))
-                    (residual (new RefType (! success) (get source heap)))
-                    (branch-type (if on-success dest residual))
-                    (_ (try/result (check-cast-label ctx label depth branch-type remaining position)))
+                    (remaining (try/result (cast-prefix ctx label (- (branch-arity label) 1) remaining position (list/empty))))
                     (refined (list/prepend (variant Expression Reference
                       (variant ReferenceValue Null (if success (get dest heap) (get source heap)))) remaining))]
                     (if (bool/= on-success success)
@@ -7708,7 +7718,7 @@
                   (dest (get plan target))
                   ([residual other] (try/result (cast-residual ctx actual source dest value position)))
                   (on-success (match op ((BrOnCast _ _ _ _) true) (_ false)))
-                  (_ (try/result (check-cast-label ctx label depth (if on-success dest residual) remaining position)))
+                  (remaining (try/result (cast-prefix ctx label (- (branch-arity label) 1) remaining position (list/empty))))
                   (test (variant Expression Binary (variant Operator Numeric (get plan test-prefix)) (get plan annotation) value))
                   (matched (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic dest (get plan cast))) remaining))
                   (missed (list/prepend (variant Expression Reference (variant ReferenceValue Dynamic residual other)) remaining))
@@ -9148,9 +9158,12 @@
   (let directory (try/result (sections bytes) :map-error type-section-read-error)
     (type-section-in bytes directory check)))
 
+(fn/private empty-type-section [] TypeSection
+  (new TypeSection (array/literal RecGroup) (array/literal Subtype)))
+
 (fn/private type-section-in [(bytes byte-array/T) (directory (list/T Section)) (check DescriptorCheck)] (result/T TypeSection TypeSectionError)
   (match (list/find directory (lambda [section] (= (get section id) 1)))
-    ((None) (variant result/T Ok (new TypeSection (array/literal RecGroup) (array/literal Subtype))))
+    ((None) (variant result/T Ok (empty-type-section)))
     ((Some section)
       (let/* [
         (at (get section payload-offset))

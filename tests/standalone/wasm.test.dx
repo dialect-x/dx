@@ -1,4 +1,5 @@
 (import std/wasm)
+(import std/list)
 (import std/text)
 (import std/array)
 (import std/byte-array)
@@ -274,13 +275,13 @@
         ((Ok source) (text/contains source "(trap)"))
         (_ false))
       (match (wasm/declaration (module 37 110 1) "f")
-        ((Err (Expression (UnsupportedOperandType 1))) true)
+        ((Err (Expression (UnsupportedOperandType 3))) true)
         (_ false))
       (match (wasm/declaration (module 37 0 15) "f")
         ((Ok source) (text/contains source "(trap)"))
         (_ false))
       (match (wasm/declaration (module 37 110 15) "f")
-        ((Err (Expression (UnsupportedOperandType 1))) true)
+        ((Err (Expression (UnsupportedOperandType 2))) true)
         (_ false))
       (match (wasm/declaration (module 38 110 1) "f")
         ((Err (Expression (BranchTypeMismatch 0))) true)
@@ -466,6 +467,48 @@
       (match (wasm/declaration (module 0) "f")
         ((Err (Expression (UnsupportedOperandType 3))) true)
         (_ false)))))
+
+(test "a skipped cast branch checks its heaps, label and next consumer"
+  (let module (lambda [op depth target result next]
+    (binary (byte-array/literal
+      1 5 1 96 0 1 result
+      3 2 1 0
+      7 5 1 1 102 0 0
+      10 12 1 10 0 0 251 op 3 depth 110 target next 11)))
+    (and
+      (match (wasm/declaration (module 25 0 109 110 1) "f")
+        ((Ok source) (text/contains source "(trap)"))
+        (_ false))
+      (match (wasm/declaration (module 25 0 112 110 1) "f")
+        ((Err (Expression (UnsupportedOperandType 1))) true)
+        (_ false))
+      (match (wasm/declaration (module 24 1 109 110 1) "f")
+        ((Err (Expression (UnknownLabel 1))) true)
+        (_ false))
+      (match (wasm/declaration (module 25 0 109 109 1) "f")
+        ((Err (Expression (BranchTypeMismatch 0))) true)
+        (_ false))
+      (match (wasm/declaration (module 24 0 109 109 15) "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false))
+      (match (wasm/declaration (module 24 0 109 109 1) "f")
+        ((Err (Expression (UnsupportedOperandType 3))) true)
+        (_ false)))))
+
+; The first label result erases the typed reference preceding the cast operand.
+; A later call_ref cannot recover its signature without another cast.
+(test "a cast branch widens earlier label arguments on fallthrough"
+  (let rejected (lambda [(op i32/T) (flags i32/T) (producer i32/T) (index i32/T)] bool/T
+    (let bytes (binary (byte-array/literal
+      1 10 2 96 0 0 96 1 112 2 112 112
+      3 2 1 1
+      7 5 1 1 102 0 0
+      10 21 1 19 0 208 0 producer index 251 op flags 0 112 0 26 20 0 208 0 32 0 11))
+      (match (wasm/declaration bytes "f")
+        ((Err (Expression (UnsupportedOperandType 4))) true)
+        (_ false))))
+    (and (rejected 24 1 32 0) (rejected 25 1 32 0)
+      (rejected 24 1 208 112) (rejected 25 3 208 112))))
 
 ; The nullable child already proves parent membership on the non-null path.
 (test "a successful record cast branch widens without a nominal downcast"
@@ -1214,6 +1257,16 @@
 ; The body includes its local declarations and its terminating end instruction.
 (fn/private body [(bytes byte-array/T)] wasm/CodeBody
   (new wasm/CodeBody 0 (byte-array/length bytes)))
+
+(test "a bare cast body compares built-in label arguments without a module header"
+  (let/* [
+    (single (byte-array/literal 0 32 0 251 24 3 0 110 109 11))
+    (pair (byte-array/literal 0 65 7 32 0 251 25 3 0 110 109 11))
+    (one (variant list/T Link (variant wasm/ValueType Reference (new wasm/RefType true (variant _ Any))) (variant _ Empty)))
+    (two (variant list/T Link (variant wasm/ValueType Numeric (variant _ I32)) one))]
+    (and
+      (match (wasm/expression single (body single) (new wasm/FunctionType one one)) ((Ok _) true) (_ false))
+      (match (wasm/expression pair (body pair) (new wasm/FunctionType one two)) ((Ok _) true) (_ false)))))
 
 (test "expression recovery distinguishes signed constants from invalid local indices"
   (let/* [

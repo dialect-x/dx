@@ -2086,6 +2086,10 @@ The matching path receives the checked callback.
 The other path uses the declared function type and excludes null when the target accepts null.
 For example, a failed cast from `funcref` to a nullable callback leaves `non-null-funcref` even if the operand had a known signature.
 Separate type indices can describe the same callback, so compare full signatures when checking the branch label.
+Earlier label arguments take their declared types on both paths.
+If the label widens a typed callback to `funcref`, a later `call_ref` on the fallthrough path needs an explicit cast.
+In each entered scope, skipped cast branches still check the declared heaps and label type.
+An incompatible fallthrough result at an immediate `return` or `end` reports the position of that instruction, skipping any intervening `nop` instructions.
 
 A dynamic callback can mix i32, i64, f32, f64, v128, eq, i31, struct, array, exception, external reference and erased function parameters and return zero, one or multiple values from those types.
 Each reference retains its own nullability.

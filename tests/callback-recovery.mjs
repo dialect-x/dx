@@ -6,7 +6,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkExactImports(compile, assemble, recover, recoverAll)
   checkImportedEntries(compile, assemble, recover, recoverAll)
   checkErasedCasts(compile, assemble, recoverAll)
-  checkCastBranches(compile, assemble, recoverAll)
+  checkCastBranches(compile, assemble, recover, recoverAll)
   checkSubtypeBoundaries(compile, assemble, recover, recoverAll)
   checkLocalSubtypes(compile, assemble, recover, recoverAll)
   checkContravariantCalls(compile, assemble, recover)
@@ -1129,7 +1129,26 @@ function checkErasedCasts(compile, assemble, recoverAll) {
   }
 }
 
-function checkCastBranches(compile, assemble, recoverAll) {
+function checkCastBranches(compile, assemble, recover, recoverAll) {
+  // The label widens the first argument on both paths, even when the branch is skipped.
+  for (const op of ['br_on_cast', 'br_on_cast_fail']) {
+    const fixture = cast => assemble(`(module
+      (type $t (func))
+      (func $value (export "value") (type $t))
+      (func (export "run") (param funcref) (result funcref funcref)
+        ref.func $value local.get 0 ${op} 0 funcref (ref $t)
+        drop ${cast} call_ref $t
+        ref.func $value local.get 0))`)
+    const invalid = fixture('')
+    assert.equal(WebAssembly.validate(invalid), false)
+    assert.equal(recover(invalid, 'run'), 'invalid')
+    const valid = fixture('ref.cast (ref $t)')
+    for (const bytes of [valid, compile(recoverAll(valid))]) {
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      for (const value of [null, api.value, api.run]) assert.deepEqual(api.run(value), [api.value, value])
+    }
+  }
+
   const raw = assemble(`(module
     (type $left (func (result i32)))
     (type $right (func (param i32)))
