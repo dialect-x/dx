@@ -946,6 +946,11 @@ For the direct guard cases compare the inferred import paths on an unbounded rep
 Compare direct calls and early returns with invoking or discarding a selected callback.
 The mutation treats every guard as false and must expose a forbidden call on the true input.
 
+Run `node verify/effect.mjs --model logicalGuards --mutate` for 256 programs and 512 executions.
+The second operand of a short-circuit guard can force the guard to accept or reject the arm.
+Compare the two inputs to distinguish calls in that operand from calls in the selected body.
+Changing the deciding operand to the identity of the boolean operation must expose a forbidden read.
+
 Run `node verify/effect.mjs --model negatedGuards --mutate` for 256 programs and 512 executions.
 Compare direct and nested negation around bindings, sequences and a variable.
 A read in the guard still counts when the arm fails or its callback is discarded.

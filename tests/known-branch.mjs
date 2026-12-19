@@ -61,6 +61,15 @@ export async function checkKnownBranches(build) {
     (_ :when (do (mark 52) (bool/! (do (if (= n 2) (return (mark 53)) ()) false))) (mark 54))
     (_ (missing))))
 (export "negated" negated)
+(fn logic [(n i32/T)] i32/T
+  (match (mark n)
+    (_ :when (and (= (mark 61) n) (do (mark 62) false)) (missing))
+    (_ :when (or (= n 1) (do (mark 63) true)) (mark 64))
+    (_ (missing))))
+(export "logic" logic)
+(fn risky [(n i32/T)] i32/T
+  (match n (_ :when (and (= (i32// 7 n) 1) false) (missing)) (_ 42)))
+(export "risky" risky)
 (fn main [] unit/T (match (mark 30) (_ :when true (do (mark 31) ())) (_ (do (missing) ()))))`)
   const observedGuards = []
   const {instance: guardedMatch} = await WebAssembly.instantiate(guarded, {
@@ -76,6 +85,11 @@ export async function checkKnownBranches(build) {
   observedGuards.length = 0
   assert.deepEqual([0, 1, 2].map(n => guardedMatch.exports.negated(n)), [54, 54, 53])
   assert.deepEqual(observedGuards, [0, 51, 52, 54, 1, 52, 54, 2, 52, 53])
+  observedGuards.length = 0
+  assert.deepEqual([1, 61].map(n => guardedMatch.exports.logic(n)), [64, 64])
+  assert.deepEqual(observedGuards, [1, 61, 64, 61, 61, 62, 63, 64])
+  assert.equal(guardedMatch.exports.risky(7), 42)
+  assert.throws(() => guardedMatch.exports.risky(0), WebAssembly.RuntimeError)
 
   // The host supplies only the reachable prefix, even through a local callback.
   const logical = await build(`(import/fn observe "host" "observe" [i32/T] bool/T)

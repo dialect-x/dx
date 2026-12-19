@@ -9093,6 +9093,9 @@
       (result/is-ok (run "(invoke (decide (if flag reject (lambda [] false))))"))
       (result/is-ok (run "(let skip (lambda [] false) (invoke (decide skip)))"))
       (result/is-ok (run "(invoke (decide (lambda [] (! true))))"))
+      (result/is-ok (run "(invoke (decide (lambda [] (and flag false))))"))
+      (denied "(invoke (decide (lambda [] (and flag (return true) false))))")
+      (denied "(invoke (decide (lambda [] (and flag (do (read) false)))))")
       (denied "(invoke (decide (lambda [] (! (do (read) true)))))")
       (denied "(invoke (decide (lambda [] (! (let n (if flag (return true) 0) true)))))")
       (denied "(do (invoke (decide (lambda [] false))) (invoke (decide (lambda [] true))))")
@@ -11095,6 +11098,32 @@
         "(relay (lambda [] (read)))")
       (reject "i32/T (do (choose (variant _ Stop) f) (apply (lambda [] i32/T (f))))"
         "(relay (lambda [] (read)))"))))
+
+(test "a decisive short-circuit guard keeps its dynamic prefix and excludes the unreachable callback"
+  (let/* [
+    (run (lambda [(guard text/T) (yes text/T) (no text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] bool/T) (import/fn tick \"env\" \"tick\" [] bool/T) "
+        "(fn local [] bool/T false) "
+        "(fn root [(flag bool/T)] bool/T :effects [tick] "
+        "  (let f (match flag (_ :when " guard " " yes ") (_ " no ")) (f)))") "")))
+    (deny (lambda [(guard text/T) (yes text/T) (no text/T)]
+      (match (run guard yes no)
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (run "(and)" "local" "read"))
+      (result/is-ok (run "(or)" "read" "local"))
+      (result/is-ok (run "(and flag false)" "read" "local"))
+      (result/is-ok (run "(bool/|| flag (do (tick) true))" "local" "read"))
+      (result/is-ok (run "(! (and (tick) flag (or false false)))" "local" "read"))
+      (result/is-ok (run "(and (or flag true) (! (and (tick) false)))" "local" "read"))
+      (deny "(and (read) false)" "local" "local")
+      (deny "(or (read) true)" "local" "local")
+      (deny "(and flag true)" "read" "local")
+      (deny "(or flag false)" "local" "read")
+      (deny "(and flag (return (read)) false)" "local" "local")
+      (deny "(or flag (return (read)) true)" "local" "local"))))
 
 (test "negated guards distinguish unreachable arms from calls in the guard"
   (let/* [

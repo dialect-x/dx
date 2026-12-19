@@ -238,3 +238,24 @@
       (match (array/get cases 224)
         ({expected true runs (:array {calls 2 result 7} {calls 2 result 7})} true)
         (_ false)))))
+
+(test "a short-circuit guard runs setup on the input that needs the deciding operand"
+  (let cases (pattern/logical-guards)
+    (and
+      (= (array/length cases) 256)
+      (match (array/get cases 0)
+        ({runs (:array {ticks 1 calls 1} {ticks 0 calls 1})} true)
+        (_ false))
+      (match (array/get cases 32)
+        ({expected false report (Some report) runs (:array {ticks 0 result 3} {ticks 1 result 3})}
+          (text/= report "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))"))
+        (_ false))
+      (match (array/get cases 64)
+        ({input 0 runs (:array {calls 2 result 7} {calls 1 result 7})} true)
+        (_ false))
+      (match (array/get cases 96)
+        ({input 1 runs (:array {calls 0 result 3} {calls 1 result 3})} true)
+        (_ false))
+      (match (array/get cases 160)
+        ({input 1 runs (:array {ticks 1 result 3} {ticks 1 result 7})} true)
+        (_ false)))))

@@ -2602,6 +2602,9 @@ The command still calls `tick` and omits `read` if it has no other use.
 Negation with `!` or `bool/!` reverses a known guard result.
 For example, `(match flag (_ :when (! (do (tick) false)) 3) (_ (read)))` also needs permission for `tick` alone.
 A return in the setup can bypass the negation.
+A short-circuit expression can have a known result even when one operand is unknown.
+For example, `(and flag (do (tick) false))` cannot select the arm body, but the guard calls `tick` when `flag` is true.
+A trap or return in an evaluated operand still takes effect.
 A guard with an unresolved result or an unknown nested case can keep the fallback reachable.
 When the pattern itself cannot match, its guard never runs.
 The checker keeps earlier uncertain arms and stops at the first arm that must run if reached.

@@ -370,8 +370,11 @@
 ; Checks aliases and alternatives against the constructors left after an earlier arm.
 (fn remaining-cases [] (array/T Case) (array/init 320 remaining))
 
+(enum/private Trigger (Always) (OnTrue) (OnFalse))
+
 ; A guard can call the host even when the match takes a different arm.
-(struct/private Guard [(code text/T) (state State) (ticks i32/T :default 0) (reads i32/T :default 0)])
+(struct/private Guard [(code text/T) (state State) (ticks i32/T :default 0) (reads i32/T :default 0)
+  (when Trigger :default (variant _ Always))])
 
 (fn/private subject [(setup bool/T)] text/T
   (if setup "(do (tick) flag)" "flag"))
@@ -380,8 +383,9 @@
   (yes bool/T) (no bool/T)] Run
   (let/* [
     (host (if (passes (get guard state) input) yes no))
-    (run (execution input mode host (+ (tick setup) (get guard ticks))))]
-    (with run {calls (+ (get guard reads) (get run calls))})))
+    (active (match (get guard when) ((Always) true) ((OnTrue) (= input 1)) ((OnFalse) (= input 0))))
+    (run (execution input mode host (+ (tick setup) (if active (get guard ticks) 0))))]
+    (if active (with run {calls (+ (get guard reads) (get run calls))}) run)))
 
 (fn/private guarded [(i i32/T) (guard Guard)] Case
   (let/* [
@@ -402,7 +406,7 @@
     (item (predict source runs))
     (report (text/format "(effects"
       (if (get item expected) "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
-      (if (> (get (array/get runs 0) ticks) 0) "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\"))" "") ")"))]
+      (if (array/any runs (lambda [run] (> (get run ticks) 0))) "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\"))" "") ")"))]
     (with item {report (variant _ Some report) unbounded (variant _ Some (get item replay))})))
 
 ; The first arm bypasses the guard and every later return.
@@ -449,6 +453,19 @@
       (5 (new Guard {code "(! (let x (tick) (! flag)))" state (variant _ Variable) ticks 1}))
       (6 (new Guard {code "(do (tick) (! (do (tick) (! false))))" state (variant _ Off) ticks 2}))
       (_ (new Guard {code "(! (bool/! (do (read) true)))" state (variant _ On) reads 1})))))))
+
+; Compares short-circuit guards whose second operand can force the result.
+(fn logical-guards [] (array/T Case)
+  (array/init 256 (lambda [i]
+    (guarded i (match (i32// i 32)
+      (0 (new Guard {code "(or flag (do (tick) true))" state (variant _ On) ticks 1 when (variant _ OnFalse)}))
+      (1 (new Guard {code "(and flag (do (tick) false))" state (variant _ Off) ticks 1 when (variant _ OnTrue)}))
+      (2 (new Guard {code "(or flag (do (read) true))" state (variant _ On) reads 1 when (variant _ OnFalse)}))
+      (3 (new Guard {code "(and flag (do (read) false))" state (variant _ Off) reads 1 when (variant _ OnTrue)}))
+      (4 (new Guard {code "(! (and flag (or false false)))" state (variant _ On)}))
+      (5 (new Guard {code "(and (or flag true) (do (tick) flag))" state (variant _ Variable) ticks 1}))
+      (6 (new Guard {code "(or (and flag false) (do (tick) flag))" state (variant _ Variable) ticks 1}))
+      (_ (new Guard {code "(and (do (tick) flag) (! true))" state (variant _ Off) ticks 1})))))))
 
 ; Counts setup in an accepted guard separately from calls in the chosen arm.
 (fn setup-guards [] (array/T Case)

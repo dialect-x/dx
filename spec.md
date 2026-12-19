@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recognize a match guard whose final result is forced by a short-circuit boolean expression.
-Keep calls, traps and early exits in the evaluated prefix.
+Reuse independently checked functions after editing a type alias.
+Recheck the changed file and all its importers, including users of generic aliases and callback permissions.
 
 ## Bootstrap details
+
+The [effect checker](compiler/effect.dx) recognizes match guards forced by a later `false` in `and` or `true` in `or`.
+The [model](verify/pattern.dx) checks both inputs and the [command tests](tests/known-branch.mjs) verify traps and calls in the evaluated prefix.
 
 The [effect checker](compiler/effect.dx) follows negated constants in guards and callback predicates.
 The [command optimizer](compiler/fold.dx) keeps setup and earlier exits when it removes an unreachable arm.
