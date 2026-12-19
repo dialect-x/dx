@@ -1,0 +1,176 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/vector)
+
+; Predicts the return value and both host counters for one optional callback.
+(struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Describes one arm of a conditional nullable argument or field assignment.
+(struct Branch [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; A field exposes its declared bound while a parameter has distinct root and helper reports and a signature.
+(enum Site (Field text/T) (Parameter text/T text/T text/T))
+
+; Distinguishes one call with an option from two executions with a nullable callback.
+(enum Trace (Optional Run) (Nullable (array/T Branch) Site))
+
+; Compares three spellings of a bounded callback and preserves the selected aliases for replay.
+(struct Case [(text text/T) (expected bool/T) (bound (array/T text/T)) (denied (array/T text/T))
+  (trace Trace) (replay text/T) (sameAsPrevious bool/T)])
+
+(struct/private Reports [(helper text/T)] :derive [json/Encode])
+
+; Rejected parameters retain their helper report but have no root report or signature query.
+(fn/private encode-case [(item Case)] json/T
+  (let/* [
+    (members (vector/single (new json/Member "text" (json/of (get item text)))))
+    (add (lambda [(key text/T) (value json/T)] (vector/push members (new json/Member key value))))
+    (bounds (lambda [] (do (add "bound" (json/of (get item bound))) (add "denied" (json/of (get item denied))))))
+    (rejected (get item expected))
+    (root (lambda [(report text/T)] (if rejected () (add "report" (json/of report)))))]
+    (do
+      (match (get item trace)
+        ((Optional run) (do
+          (bounds)
+          (add "expected" (json/of rejected))
+          (add "runs" (json/of (array/literal _ run)))))
+        ((Nullable runs site) (do
+          (add "expected" (json/of rejected))
+          (bounds)
+          (add "runs" (json/of runs))
+          (add "input" (json/of 1))
+          (match site
+            ((Field report) (do (add "slot" (json/of "run")) (root report)))
+            ((Parameter report helper query) (do
+              (add "slot" (json/of "f"))
+              (root report)
+              (add "reports" (json/of (new Reports helper)))
+              (if rejected () (add "queries" (json/of (array/literal _ (array/literal _ "4 13" query)))))))))))
+      (add "unbounded" (json/of (get item text)))
+      (add "replay" (json/of (get item replay)))
+      (add "sameAsPrevious" (json/of (get item sameAsPrevious)))
+      (variant _ Object (array/of-vector members)))))
+
+; Encodes all selected predictions before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+
+(enum/private Target (Local) (Read) (Tick) (Missing))
+(struct/private Contract [(wrapper text/T) (native bool/T) (read bool/T)])
+
+(fn/private odd [(i i32/T)] bool/T (= (i32/% i 2) 1))
+
+(fn/private target [(i i32/T)] Target
+  (match (i32/% i 4) (0 (variant _ Local)) (1 (variant _ Read)) (2 (variant _ Tick)) (_ (variant _ Missing))))
+
+(fn/private name [(callee Target)] text/T
+  (match callee ((Local) "local") ((Read) "read") ((Tick) "tick") ((Missing) (trap))))
+
+(fn/private reference [(contract Contract) (callee Target)] text/T
+  (if (get contract native) (text/format "(ref/func " (name callee) ")") (name callee)))
+
+(fn/private run [(callee Target) (used bool/T)] Run
+  (if used (match callee
+    ((Local) (new Run 0 0 42)) ((Read) (new Run 1 0 7)) ((Tick) (new Run 0 1 11)) ((Missing) (new Run 0 0 0)))
+    (new Run 0 0 0)))
+
+(fn/private imports [] text/T
+  (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+    "(fn local [] i32/T 42)\n"))
+
+(fn/private arrow [(contract Contract)] text/T (if (get contract native) "FnRef" "->"))
+
+(fn/private clause [(contract Contract)] text/T (if (get contract read) " :effects [read]" " :effects []"))
+
+(fn/private expanded [(contract Contract)] text/T
+  (text/format "(" (get contract wrapper) " (" (arrow contract) " i32/T" (clause contract) "))"))
+
+; Every third program names the whole wrapper as well as the callback.
+; Only the permission clause disappears when a rejected program replays.
+(fn/private sample [(i i32/T) (contract Contract) (callee Target) (trace Trace) (program (-> text/T text/T))] Case
+  (let/* [
+    (form (i32/% i 3))
+    (named (!= form 0))
+    (whole (= form 2))
+    (wrapper (get contract wrapper))
+    (type (match form (0 (expanded contract)) (1 (text/format "(" wrapper " (Hook i32/T))")) (_ "(Maybe i32/T)")))
+    (code (text/format (program type)
+      (if named (text/format "\n(type/alias (Hook A) (" (arrow contract) " A" (clause contract) "))") "")
+      (if whole (text/format "\n(type/alias (Maybe A) (" wrapper " (Hook A)))") "")))
+    (read (get contract read))
+    (rejected (match callee ((Read) (! read)) ((Tick) true) (_ false)))
+    (bound (if read (array/literal text/T "read") (array/literal _)))
+    (denied (if rejected (array/literal text/T (name callee)) (array/literal _)))
+    (replay (if rejected (text/replace code (clause contract) "") code))]
+    (new Case code rejected bound denied trace replay named)))
+
+(enum/private Mode (Required) (Optional) (Defaulted))
+
+(fn/private option-case [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 3))
+    (contract (new Contract "option/T" (odd (i32// group 48)) (>= group 96)))
+    (used (! (odd (i32// group 24))))
+    (mode (match (i32/% (i32// group 8) 3)
+      (0 (variant Mode Required)) (1 (variant _ Optional)) (_ (variant _ Defaulted))))
+    (suffix (match mode ((Required) "") ((Optional) " :optional") ((Defaulted) " :default (variant _ None)")))
+    (callee (target (i32// group 2)))
+    (missing (match callee ((Missing) true) (_ false)))
+    (value (if missing "" (reference contract callee)))
+    (option (if missing "(variant option/T None)" (text/format "(variant option/T Some " value ")")))
+    (call (if (odd group) (text/format "(apply helper " option ")")
+      (match mode
+        ((Required) (text/format "(helper :f " option ")"))
+        (_ (if missing "(helper)" (text/format "(helper :f " (match mode ((Optional) value) (_ option)) ")"))))))
+    (invoke (if (get contract native) "(apply g)" "(g)"))
+    (body (if used (text/format "(match f ((Some g) " invoke ") ((None) 0))") "0"))]
+    (sample i contract callee (variant _ Optional (run callee used)) (lambda [type]
+      (text/format "(import std/option)\n" (imports)
+        "(fn/private helper [(f " type suffix ")] i32/T\n  " body ")\n"
+        "(fn root [] i32/T :effects [read tick] " call ")")))))
+
+; Checks required, optional and defaulted option parameters through direct calls and apply.
+(fn optional-bounds [] (array/T Case) (array/init 576 option-case))
+
+(enum/private Use (Invoke) (Ignore) (Field) (Write))
+
+(fn/private branch [(input i32/T) (callee Target) (used bool/T)] Branch
+  (let result (run callee used)
+    (new Branch input (get result calls) (get result ticks) (get result result))))
+
+(fn/private report [(path text/T) (read bool/T)] text/T
+  (if read (text/format "(effects\n  (import/fn \"env\" \"read\" (path " path " \"read\")))") "(effects)"))
+
+(fn/private nullable-case [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 3))
+    (read (>= group 32))
+    (contract (new Contract "Nullable" (odd (i32// group 16)) read))
+    (site (match (i32/% (i32// group 4) 4)
+      (0 (variant Use Invoke)) (1 (variant _ Ignore)) (2 (variant _ Field)) (_ (variant _ Write))))
+    (used (match site ((Ignore) false) (_ true)))
+    (field (match site ((:or (Field) (Write)) true) (_ false)))
+    (callee (target group))
+    (fallback (if (and read (match callee ((Tick) true) (_ false))) (variant Target Read) (variant _ Missing)))
+    (absent (text/format "(ref/null (" (arrow contract) " i32/T))"))
+    (ref (lambda [(item Target)] (match item
+      ((Missing) absent)
+      (_ (text/format "(ref/nullable " (reference contract item) ")")))))
+    (value (match callee ((Missing) absent) (_ (text/format "(if flag " (ref callee) " " (ref fallback) ")"))))
+    (invoke (text/format "(match " (if field "(get h run)" "f") " ((non-null g) (apply g)) (null 0))"))
+    (body (match site
+      ((Write) (text/format "(let h (new Hooks " absent ") (do (set h run " value ") " invoke "))"))
+      ((Field) (text/format "(let h (new Hooks " value ") " invoke ")"))
+      (_ (text/format "(helper " value ")"))))
+    (runs (array/literal _ (branch 0 fallback used) (branch 1 callee used)))
+    (reports (if field (variant Site Field (report "\"root\"" read))
+      (variant _ Parameter (report "\"root\" \"helper\"" (and used (match callee ((Read) true) (_ false))))
+        (report "\"helper\"" (and used read)) (text/format "(-> " (expanded contract) " i32/T)"))))]
+    (sample i contract callee (variant _ Nullable runs reports) (lambda [type]
+      (text/format (imports)
+        (if field (text/format "(struct Hooks [(" (match site ((Write) "mut ") (_ "")) "run " type ")])")
+          (text/format "(fn/private helper [(f " type ")] i32/T " (if used invoke "0") ")"))
+        "\n(fn root [(flag bool/T)] i32/T " body ")")))))
+
+; Checks nullable arguments, field construction and assignment with both flag values.
+(fn nullable-bounds [] (array/T Case) (array/init 192 nullable-case))

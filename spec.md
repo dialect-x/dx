@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the verifier’s imported result and nested callback bounds in dX.
-Preserve the shared fixtures, diagnostic positions, omission of the input on parameterless calls and explicit alias comparison flags.
+Recover a cast branch when its declared source and the target’s parent name equivalent Wasm record or array types.
+Check both branch directions, typed nulls and cases where equal fields belong to distinct groups.
 
 ## Bootstrap details
+
+The [imported](verify/imported-bound.dx) and [wrapped](verify/wrapped-bound.dx) callback models generate 1,032 programs in dX.
+They check inline and aliased bounds, omitted arguments and effect reports for helpers and their callers.
 
 The [Wasm reader](std/wasm.dx) recovers private records containing strings in modules with scalar function boundaries.
 [Recovery tests](tests/gc-recovery.mjs) cover equal layouts, distinct siblings and reference exports outside the selected functions.

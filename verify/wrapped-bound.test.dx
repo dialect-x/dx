@@ -1,0 +1,90 @@
+(import wrapped-bound :as bound)
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/text)
+
+; Replay preserves both alias declarations and removes a rejected callback's permission clause.
+(fn/private groups [(cases (array/T bound/Case)) (size i32/T) (rejections i32/T)] bool/T
+  (and
+    (= (array/length cases) size)
+    (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejections)
+    (iter/all (iter/range 0 size) (lambda [i]
+      (let/* [
+        (item (array/get cases i))
+        (replay (get item replay))
+        (slot (match (get item trace) ((Nullable _ (Field _)) "run") (_ "f")))
+        (wrapper (match (get item trace) ((Optional _) "option/T") (_ "Nullable")))
+        (hook (text/contains replay "(type/alias (Hook A)"))
+        (whole (text/contains replay "(type/alias (Maybe A)"))]
+        (and
+          (match (i32/% i 3)
+            (0 (and (! (get item sameAsPrevious)) (! hook) (! whole)))
+            (1 (and (get item sameAsPrevious) hook (! whole)
+              (text/contains replay (text/format slot " (" wrapper " (Hook i32/T))"))))
+            (_ (and (get item sameAsPrevious) hook whole
+              (text/contains replay (text/format slot " (Maybe i32/T)")))))
+          (if (get item expected)
+            (and (! (text/contains replay ":effects []")) (! (text/contains replay ":effects [read]")))
+            (text/= replay (get item text)))))))))
+
+(test "a labeled optional payload differs from the complete option supplied to a defaulted parameter"
+  (let/* [
+    (cases (bound/optional-bounds))
+    (defaulted (array/get cases 62))]
+    (and
+      (groups cases 576 216)
+      (text/contains (get (array/get cases 30) text) "(helper :f read)")
+      (text/contains (get (array/get cases 42) text) "(helper)")
+      (text/contains (get (array/get cases 45) text) "(apply helper (variant option/T None))")
+      (text/contains (get defaulted text) "(Maybe i32/T) :default (variant _ None)")
+      (text/contains (get defaulted replay) ":effects [read tick] (helper :f (variant option/T Some tick))")
+      (match defaulted
+        ({expected true denied (:array "tick") trace (Optional {ticks 1 result 11})} true) (_ false))
+      (match (array/get cases 84)
+        ({expected true denied (:array "tick") trace (Optional {ticks 0 result 0})} true) (_ false))
+      (match (array/get cases 345)
+        ({expected false bound (:array "read") trace (Optional {calls 1 result 7})} true) (_ false)))))
+
+(test "a nullable field keeps its read bound when a direct call with the same local value is pure"
+  (let/* [
+    (cases (bound/nullable-bounds))
+    (local (array/get cases 96))
+    (field (array/get cases 120))
+    (write (array/get cases 188))]
+    (and
+      (groups cases 192 72)
+      (match (get local trace)
+        ((Nullable _ (Parameter "(effects)" helper query))
+          (and (text/contains helper "(path \"helper\" \"read\")")
+            (text/= query "(-> (Nullable (-> i32/T :effects [read])) i32/T)")))
+        (_ false))
+      (match (get field trace)
+        ((Nullable (:array {calls 0 result 0} {calls 0 result 42}) (Field report))
+          (text/contains report "(path \"root\" \"read\")"))
+        (_ false))
+      (match write
+        ({expected true bound (:array "read") denied (:array "tick")
+          trace (Nullable (:array {input 0 calls 1 result 7} {input 1 ticks 1 result 11}) (Field _))} true)
+        (_ false))
+      (text/contains (get write text) "(mut run (Maybe i32/T))")
+      (text/ends-with (get write replay) "(type/alias (Hook A) (FnRef A))\n(type/alias (Maybe A) (Nullable (Hook A)))"))))
+
+(test "a rejected nullable parameter keeps the helper report and omits the root report and query"
+  (let/* [
+    (cases (bound/nullable-bounds))
+    (selected (array/literal _ (array/get cases 99) (array/get cases 102) (array/get cases 120) (array/get cases 188)))]
+    (match (bound/encode selected)
+      ((Array (:array accepted rejected field write))
+        (and
+          (match (json/field accepted "sameAsPrevious") ((Some (Bool false)) true) (_ false))
+          (match (json/field accepted "queries") ((Some (Array (:array (Array (:array (String "4 13") _))))) true) (_ false))
+          (match (json/field rejected "reports") ((Some (Object _)) true) (_ false))
+          (match (json/field rejected "report") ((None) true) (_ false))
+          (match (json/field rejected "queries") ((None) true) (_ false))
+          (match (json/field field "report") ((Some (String _)) true) (_ false))
+          (match (json/field field "reports") ((None) true) (_ false))
+          (match (json/field write "slot") ((Some (String "run")) true) (_ false))
+          (match (json/field write "report") ((None) true) (_ false))))
+      (_ false))))

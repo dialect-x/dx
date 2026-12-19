@@ -1240,6 +1240,10 @@ Eight programs with an empty bound allow either of two equally short diagnostic 
 A repeated target contributes only one path.
 Treating every native reference as host-independent must let a forbidden call execute.
 
+The [dX models for imported arguments](imported-bound.dx) generate the selected callers and their `task.dx` or `guard.dx` library.
+Each inline declaration precedes its alias and both rejected forms replay through the same unchecked helper.
+The [model tests](imported-bound.test.dx) distinguish a missing optional argument from an empty inner option that still performs setup.
+
 Run `node verify/effect.mjs --model resultBounds --mutate` for 72 pairs of imported helpers with one bounded result case.
 Compare explicit and aliased closure and native reference permissions on both `Ok` and `Err`.
 Run both branches of a conditional argument and check setup calls even when a helper ignores its input.
@@ -1252,6 +1256,10 @@ Pass an omitted argument, an explicit inner `None`, a local callback, a permitte
 Check argument setup separately from invoking, delaying or ignoring the callback.
 Replay rejected programs through the unchecked helper and compare emitted bytes for equivalent declarations.
 Removing argument checks must allow a forbidden import to run.
+
+The [dX models for wrapped callbacks](wrapped-bound.dx) generate the next two sets of programs in groups of three.
+Each group uses an inline declaration, a callback alias and an alias of the entire wrapper.
+The [model tests](wrapped-bound.test.dx) compare host calls, helper signatures and the declarations that survive replay.
 
 Run `node verify/effect.mjs --model nullableBounds --mutate` for 64 groups of three programs and 384 executions.
 Compare inline, callback alias and whole wrapper alias forms of a bounded nullable closure or native function reference.

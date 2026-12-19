@@ -1,0 +1,79 @@
+(import imported-bound :as bound)
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/text)
+
+; An inline declaration starts each pair and carries an explicit false comparison flag.
+(fn/private paired [(cases (array/T bound/Case)) (size i32/T)] bool/T
+  (match (bound/encode cases)
+    ((Array encoded)
+      (and (= (array/length encoded) size)
+        (iter/all (iter/range 0 size) (lambda [i]
+          (match (json/field (array/get encoded i) "sameAsPrevious")
+            ((Some (Bool true)) (= (i32/% i 2) 1))
+            ((Some (Bool false)) (= (i32/% i 2) 0))
+            (_ false))))))
+    (_ false)))
+
+(fn/private result-case [(item bound/Case)] bound/ResultCase
+  (match item ((Result r) r) (_ (trap))))
+
+(fn/private guard-case [(item bound/Case)] bound/GuardCase
+  (match item ((Guard g) g) (_ (trap))))
+
+(test "an absent callback can perform setup even when the result is ignored"
+  (let/* [
+    (cases (bound/result-bounds))
+    (items (array/map cases result-case))
+    (first (array/get items 0))
+    (last (array/get items 111))]
+    (and
+      (paired cases 144)
+      (= (array/length (array/filter items (lambda [item] (get item expected)))) 32)
+      (match first
+        ({expected true input 1 bound (:array "task/read") denied (:array "tick")
+          runs (:array {input 0 ticks 0 result 5} {input 1 ticks 1 result 11})} true)
+        (_ false))
+      (text/contains (get first replay) "(task/invoke-ok-closure-unchecked ")
+      (text/= (get first replay) (get (array/get items 1) replay))
+      (match (array/get items 22)
+        ({expected false runs (:array {ticks 1 result 0} {ticks 1 result 0})} true)
+        (_ false))
+      (text/contains (get last text) "(task/invoke-err-native-alias (variant _ Err (ref/func tick)))")
+      (text/= (get last replay) (get (array/get items 110) replay)))))
+
+(test "an empty inner option performs setup while an omitted argument skips it"
+  (let/* [
+    (cases (bound/nested-bounds))
+    (items (array/map cases guard-case))
+    (empty (array/get items 14))
+    (omitted (array/get items 18))
+    (ignored (array/get items 100))]
+    (and
+      (paired cases 120)
+      (= (array/length (array/filter items (lambda [item] (get item expected)))) 24)
+      (text/contains (get empty text) "(variant _ Some (do (tick) (variant _ None)))")
+      (text/contains (get omitted text) "(apply guard/invoke-closure (variant _ None))")
+      (match empty ({runs (:array {ticks 1 result 0})} true) (_ false))
+      (match omitted ({runs (:array {ticks 0 result 0})} true) (_ false))
+      (match (array/get items 84) ({runs (:array {calls 1 ticks 1 result 7})} true) (_ false))
+      (match ignored
+        ({expected true bound (:array "guard/read") denied (:array "tick") runs (:array {calls 0 ticks 0 result 0})} true)
+        (_ false))
+      (match (json/field (json/of ignored) "input") ((None) true) (_ false))
+      (text/contains (get ignored replay) "(guard/ignore-native-unchecked :f ")
+      (text/= (get ignored replay) (get (array/get items 101) replay)))))
+
+(test "imported helpers retain bounded aliases and separate unchecked replay signatures"
+  (let/* [
+    (task (bound/task))
+    (guard (bound/guard))]
+    (and
+      (= (array/length (text/split task "\n")) 30)
+      (text/contains task "(type/alias (ErrNative A) (r/T i32/T (FnRef A :effects [read])))")
+      (text/contains task "(fn ignore-err-native-unchecked [(f (r/T i32/T (FnRef i32/T)))] i32/T 0)")
+      (= (array/length (text/split guard "\n")) 22)
+      (text/contains guard "(fn defer-closure-alias [(f (o/T (Hook i32/T)) :optional)] (-> i32/T :effects [read]) :effects []")
+      (text/ends-with guard "(type/alias (Native A) (o/T (FnRef A :effects [read])))"))))

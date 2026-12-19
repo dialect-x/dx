@@ -24,194 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// Compare explicit types with a generic alias declared in the receiving library.
-function* guardHelpers() {
-  for (const kind of ['->', 'FnRef']) for (const mode of ['invoke', 'defer', 'ignore']) {
-    const base = mode + (kind === 'FnRef' ? '-native' : '-closure')
-    const alias = kind === 'FnRef' ? 'Native' : 'Hook'
-    const signature = (name, type, checked) => {
-      const call = '(match f ((Some (Some g)) (apply g)) (_ 0))'
-      const output = mode === 'defer' ? (checked ? '(-> i32/T :effects [read]) :effects []' : '(-> i32/T)') : 'i32/T'
-      const body = mode === 'ignore' ? '0' : mode === 'defer' ? `(lambda [] ${call})` : call
-      return `(fn ${name} [(f (o/T ${type}) :optional)] ${output} ${body})`
-    }
-    yield {base, kind, mode, code: [
-      signature(base, `(o/T (${kind} i32/T :effects [read]))`, true),
-      signature(base + '-alias', `(${alias} i32/T)`, true),
-      signature(base + '-unchecked', `(o/T (${kind} i32/T))`, false),
-    ]}
-  }
-}
-
-function* guardLibrary() {
-  yield '(import std/option :as o)'
-  yield '(import/fn read "env" "read" [] i32/T)'
-  for (const {code} of guardHelpers()) yield* code
-  yield '(type/alias (Hook A) (o/T (-> A :effects [read])))'
-  yield '(type/alias (Native A) (o/T (FnRef A :effects [read])))'
-}
-
-function* resultGuards() {
-  for (const tag of ['Ok', 'Err']) for (const kind of ['->', 'FnRef']) for (const used of [true, false]) {
-    const base = [used ? 'invoke' : 'ignore', tag.toLowerCase(), kind === '->' ? 'closure' : 'native'].join('-')
-    const alias = tag + (kind === '->' ? 'Closure' : 'Native')
-    const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const wrap = item => tag === 'Ok' ? `(r/T ${item} i32/T)` : `(r/T i32/T ${item})`
-    const body = used ? `(match f ((${tag} g) (apply g)) ((${other} n) n))` : '0'
-    const helper = (suffix, type) => `(fn ${base}${suffix} [(f ${type})] i32/T ${body})`
-    yield {base, tag, other, kind, used, code: [
-      ...(used ? [`(type/alias (${alias} A) ${wrap(`(${kind} A :effects [read])`)})`] : []),
-      helper('', wrap(`(${kind} i32/T :effects [read])`)),
-      helper('-alias', `(${alias} i32/T)`),
-      helper('-unchecked', wrap(`(${kind} i32/T)`)),
-    ]}
-  }
-}
-
-function* resultLibrary() {
-  yield '(import std/result :as r)'
-  yield '(import/fn read "env" "read" [] i32/T)'
-  for (const {code} of resultGuards()) yield* code
-}
-
-function* resultBounds() {
-  for (const {base, tag, other, kind, used} of resultGuards()) {
-    for (const target of ['tick', 'task/read', 'local']) for (const mode of ['choice', 'present', 'absent']) {
-      const callback = kind === 'FnRef' ? `(ref/func ${target})` : target
-      const present = `(variant _ ${tag} ${callback})`
-      const setup = mode === 'absent'
-      const absent = `(variant _ ${other} ${setup ? '(' + target + ')' : '5'})`
-      const value = mode === 'choice' ? `(if flag ${present} ${absent})` : mode === 'present' ? present : absent
-      for (const alias of [false, true]) {
-        const helper = 'task/' + base + (alias ? '-alias' : '')
-        const text = `(import std/result :as r)
-(import task)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(fn root [(flag bool/T)] i32/T :effects [task/read tick] (${helper} ${value}))`
-        const expected = target === 'tick' && mode !== 'absent'
-        const runs = [0, 1].map(input => {
-          const active = mode === 'choice' ? Boolean(input) : mode === 'present'
-          const ticks = Number((setup || used && active) && target === 'tick')
-          const calls = Number((setup || used && active) && target === 'task/read')
-          return {input, calls, ticks, result: !used ? 0 : !active && !setup ? 5 : ticks ? 11 : calls ? 7 : 42}
-        })
-        yield {text, expected, bound: ['task/read'], denied: ['tick'], runs, input: 1, sameAsPrevious: alias,
-          replay: expected ? text.replace(helper, 'task/' + base + '-unchecked').replace(' :effects [task/read tick]', '') : text}
-      }
-    }
-  }
-}
-
-function* nestedBounds() {
-  for (const {base, kind, mode} of guardHelpers()) {
-    for (const target of ['tick', 'guard/read', 'local', 'absent', 'omitted']) {
-      const callback = kind === 'FnRef' ? `(ref/func ${target})` : target
-      const value = target === 'absent' ? '(variant _ None)' : `(variant _ Some ${callback})`
-      for (const indirect of [false, true]) for (const alias of [false, true]) {
-        const omitted = target === 'omitted'
-        const setup = !omitted && target !== 'tick'
-        const arg = setup ? `(do (tick) ${value})` : value
-        const helper = 'guard/' + base + (alias ? '-alias' : '')
-        const call = indirect ? `(apply ${helper} ${omitted ? '(variant _ None)' : `(variant _ Some ${arg})`})`
-          : `(${helper}${omitted ? '' : ' :f ' + arg})`
-        const text = `(import std/option)
-(import guard)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(fn root [] i32/T :effects [guard/read tick] ${mode === 'defer' ? `(apply ${call})` : call})`
-        const expected = target === 'tick'
-        const used = mode !== 'ignore'
-        const calls = Number(used && target === 'guard/read')
-        const ticks = Number(setup) + Number(used && expected)
-        const result = used && target === 'local' ? 42 : used && expected ? 11 : calls * 7
-        yield {text, expected, bound: ['guard/read'], denied: ['tick'], runs: [{calls, ticks, result}],
-          replay: expected ? text.replace(helper, 'guard/' + base + '-unchecked').replace(' :effects [guard/read tick]', '') : text,
-          sameAsPrevious: alias}
-      }
-    }
-  }
-}
-
-// Keep the alias in the replay when dropping a rejected bound.
-function* wrappedBounds(example, wrapper, arrow, clause) {
-  const {text, expected} = example
-  const alias = `(type/alias (Hook A) (${arrow} A${clause}))`
-  const hook = text.replace(`(${arrow} i32/T${clause})`, '(Hook i32/T)') + '\n' + alias
-  const payload = `(${wrapper} (Hook i32/T))`
-  const whole = hook.replace(payload, '(Maybe i32/T)') + `\n(type/alias (Maybe A) (${wrapper} (Hook A)))`
-  assert.ok(hook.includes(payload) && whole.includes(`${example.slot ?? 'f'} (Maybe i32/T)`))
-  for (const variant of [text, hook, whole]) {
-    const replay = expected ? variant.replace(clause, '') : variant
-    yield {...example, text: variant, unbounded: variant, replay, sameAsPrevious: variant !== text}
-  }
-}
-
-function* optionalBounds() {
-  for (const bound of [[], ['read']]) for (const raw of [false, true]) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    const invoke = raw ? '(apply g)' : '(g)'
-    for (const used of [true, false]) for (const mode of ['', ' :optional', ' :default (variant _ None)']) {
-      for (const name of ['local', 'read', 'tick', null]) for (const indirect of [false, true]) {
-        const value = raw ? `(ref/func ${name})` : name
-        const option = name ? `(variant option/T Some ${value})` : '(variant option/T None)'
-        const call = indirect ? `(apply helper ${option})` : mode && !name ? '(helper)'
-          : `(helper :f ${mode === ' :optional' ? value : option})`
-        const text = `(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(fn/private helper [(f (option/T (${raw ? 'FnRef' : '->'} i32/T${clause}))${mode})] i32/T
-  ${used ? `(match f ((Some g) ${invoke}) ((None) 0))` : '0'})
-(fn root [] i32/T :effects [read tick] ${call})`
-        const expected = name !== null && name !== 'local' && !bound.includes(name)
-        const runs = [{calls: Number(used && name === 'read'), ticks: Number(used && name === 'tick'),
-          result: used && name ? (name === 'local' ? 42 : name === 'read' ? 7 : 11) : 0}]
-        yield* wrappedBounds({text, bound, denied: expected ? [name] : [], expected, runs},
-          'option/T', raw ? 'FnRef' : '->', clause)
-      }
-    }
-  }
-}
-
-function* nullableBounds() {
-  for (const bound of [[], ['read']]) for (const arrow of ['->', 'FnRef']) {
-    const clause = ` :effects [${bound.join(' ')}]`
-    const type = `(Nullable (${arrow} i32/T${clause}))`
-    const absent = `(ref/null (${arrow} i32/T))`
-    const ref = name => `(ref/nullable ${arrow === '->' ? name : `(ref/func ${name})`})`
-    for (const site of ['invoke', 'ignore', 'field', 'write']) for (const name of ['local', 'read', 'tick', null]) {
-      const fallback = name === 'tick' && bound.includes('read') ? 'read' : null
-      const value = name ? `(if flag ${ref(name)} ${fallback ? ref(fallback) : absent})` : absent
-      const used = site !== 'ignore'
-      const field = site === 'field' || site === 'write'
-      const invoke = `(match ${field ? '(get h run)' : 'f'} ((non-null g) (apply g)) (null 0))`
-      const declaration = field ? `(struct Hooks [(${site === 'write' ? 'mut ' : ''}run ${type})])`
-        : `(fn/private helper [(f ${type})] i32/T ${used ? invoke : '0'})`
-      const body = site === 'write' ? `(let h (new Hooks ${absent}) (do (set h run ${value}) ${invoke}))`
-        : field ? `(let h (new Hooks ${value}) ${invoke})` : `(helper ${value})`
-      const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-${declaration}
-(fn root [(flag bool/T)] i32/T ${body})`
-      const expected = name !== null && name !== 'local' && !bound.includes(name)
-      const runs = [fallback, name].map((choice, input) => {
-        const target = used ? choice : null
-        return {input, calls: Number(target === 'read'), ticks: Number(target === 'tick'),
-          result: target === 'read' ? 7 : target === 'tick' ? 11 : target ? 42 : 0}
-      })
-      // A checked field exposes its bound while a call with a known argument can be more precise.
-      const report = field ? resultReport(['root'], [], bound) : resultReport(['root', 'helper'], [], used ? [name] : [])
-      const reports = field ? undefined : {helper: resultReport(['helper'], [], used ? bound : [])}
-      const queries = field || expected ? undefined : [['4 13', `(-> ${type} i32/T)`]]
-      const example = {text, expected, bound, denied: expected ? [name] : [], runs, input: 1,
-        slot: field ? 'run' : 'f', report: expected ? undefined : report, reports, queries}
-      yield* wrappedBounds(example, 'Nullable', arrow, clause)
-    }
-  }
-}
-
 // Build the expected report from the calls that can occur in either execution.
 function resultReport(path, tags, imports) {
   const steps = path.map(name => JSON.stringify(name)).join(' ')
@@ -273,6 +85,10 @@ const resultWrites = new Delivery('result-writes', 'verify/result-storage.dx', {
 const resultPayloads = new Delivery('result-payloads', 'verify/result-storage.dx', {library: 'store'})
 const pairedStorage = new Delivery('paired-storage', 'verify/result-storage.dx', {library: 'store'})
 const optionalResultStorage = new Delivery('optional-result-storage', 'verify/result-storage.dx', {library: 'store'})
+const resultBounds = new Delivery('result-bounds', 'verify/imported-bound.dx', {library: 'task'})
+const nestedBounds = new Delivery('nested-bounds', 'verify/imported-bound.dx', {library: 'guard'})
+const nullableBounds = new Delivery('nullable-bounds', 'verify/wrapped-bound.dx')
+const optionalBounds = new Delivery('optional-bounds', 'verify/wrapped-bound.dx')
 const returns = new Delivery('returns', 'verify/factory.dx')
 const factories = new Delivery('factories', 'verify/factory.dx')
 const wrappers = new Delivery('wrappers', 'verify/factory.dx')
@@ -2733,8 +2549,6 @@ try {
   if (inputs.has(resultProducers)) {
     writeFileSync(join(work, 'factory.dx'), readFileSync('tests/fixtures/result-factory.dx'), {flag: 'wx'})
   }
-  if (inputs.has(resultBounds)) writeFileSync(join(work, 'task.dx'), [...resultLibrary()].join('\n'), {flag: 'wx'})
-  if (inputs.has(nestedBounds)) writeFileSync(join(work, 'guard.dx'), [...guardLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(packedRows) || inputs.has(numericRows) || inputs.has(arrayRows) || inputs.has(aggregateRows) || inputs.has(unusedData)) writeFileSync(join(work, 'data.dx'), `(type/alias (Batch A) (array/T (immutable-array/T A)))
 (struct (Point A) [(x A)])
 (enum (Event A) (Move (Point A)))

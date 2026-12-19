@@ -1,0 +1,190 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Predicts the host calls and return value of a parameterless root.
+(struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Predicts one execution of a root with a flag argument.
+(struct Branch [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Stores both result branches and the flag that reaches the forbidden callback.
+(struct ResultCase [(text text/T) (expected bool/T) (bound (array/T text/T)) (denied (array/T text/T))
+  (runs (array/T Branch)) (input i32/T) (sameAsPrevious bool/T) (replay text/T)] :derive [json/Encode])
+
+; Keeps a single execution for the optional argument with two layers of presence.
+(struct GuardCase [(text text/T) (expected bool/T) (bound (array/T text/T)) (denied (array/T text/T))
+  (runs (array/T Run)) (replay text/T) (sameAsPrevious bool/T)] :derive [json/Encode])
+
+; Distinguishes result arguments from optional arguments to the imported helpers.
+(enum Case (Result ResultCase) (Guard GuardCase))
+
+; Encodes each model with its own root signature before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T
+  (variant _ Array (array/map cases (lambda [item]
+    (match item ((Result r) (json/of r)) ((Guard g) (json/of g)))))))
+
+(fn/private odd [(i i32/T)] bool/T (= (i32/% i 2) 1))
+
+(fn/private arrow [(native bool/T)] text/T (if native "FnRef" "->"))
+
+(fn/private reference [(native bool/T) (name text/T)] text/T
+  (if native (text/format "(ref/func " name ")") name))
+
+(enum/private Target (Tick) (Read) (Local))
+
+(fn/private target [(i i32/T)] Target
+  (match i (0 (variant _ Tick)) (1 (variant _ Read)) (_ (variant _ Local))))
+
+(fn/private symbol [(callee Target) (read text/T)] text/T
+  (match callee ((Tick) "tick") ((Read) read) ((Local) "local")))
+
+(fn/private invoke [(callee Target) (used bool/T)] Run
+  (if used (match callee
+    ((Tick) (new Run 0 1 11))
+    ((Read) (new Run 1 0 7))
+    ((Local) (new Run 0 0 42)))
+    (new Run 0 0 0)))
+
+(struct/private Arm [(base text/T) (ok bool/T) (native bool/T) (used bool/T)])
+
+(fn/private arm [(i i32/T)] Arm
+  (let/* [
+    (ok (< i 4))
+    (native (odd (i32// i 2)))
+    (used (! (odd i)))
+    (base (text/format (if used "invoke" "ignore") (if ok "-ok" "-err") (if native "-native" "-closure")))]
+    (new Arm base ok native used)))
+
+(fn/private case-name [(ok bool/T)] text/T (if ok "Ok" "Err"))
+
+(fn/private result-helper [(i i32/T)] text/T
+  (let/* [
+    (spec (arm i))
+    (ok (get spec ok))
+    (kind (arrow (get spec native)))
+    (alias (text/format (case-name ok) (if (get spec native) "Native" "Closure")))
+    (wrap (lambda [(item text/T)]
+      (if ok (text/format "(r/T " item " i32/T)") (text/format "(r/T i32/T " item ")"))))
+    (body (if (get spec used) (text/format "(match f ((" (case-name ok) " g) (apply g)) (("
+      (case-name (! ok)) " n) n))") "0"))
+    (helper (lambda [(suffix text/T) (type text/T)]
+      (text/format "(fn " (get spec base) suffix " [(f " type ")] i32/T " body ")")))]
+    (text/format
+      (if (get spec used) (text/format "(type/alias (" alias " A) " (wrap (text/format "(" kind " A :effects [read])")) ")\n") "")
+      (helper "" (wrap (text/format "(" kind " i32/T :effects [read])"))) "\n"
+      (helper "-alias" (text/format "(" alias " i32/T)")) "\n"
+      (helper "-unchecked" (wrap (text/format "(" kind " i32/T)"))))))
+
+; Supplies helpers with one bounded callback on either side of a result.
+(fn task [] text/T
+  (text/format "(import std/result :as r)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+    (text/join (array/init 8 result-helper) "\n")))
+
+(enum/private Source (Choice) (Present) (Absent))
+
+; An absent callback evaluates the other branch's integer before the helper can discard it.
+(fn/private branch [(input i32/T) (mode Source) (callee Target) (used bool/T)] Branch
+  (let/* [
+    (setup (match mode ((Absent) true) (_ false)))
+    (active (match mode ((Choice) (= input 1)) ((Present) true) ((Absent) false)))
+    (run (invoke callee (or setup (and used active))))]
+    (new Branch input (get run calls) (get run ticks) (if used (if (or active setup) (get run result) 5) 0))))
+
+(fn/private result-case [(i i32/T)] Case
+  (let/* [
+    (spec (arm (i32// i 18)))
+    (callee (target (i32/% (i32// i 6) 3)))
+    (name (symbol callee "task/read"))
+    (mode (match (i32/% (i32// i 2) 3) (0 (variant Source Choice)) (1 (variant _ Present)) (_ (variant _ Absent))))
+    (alias (odd i))
+    (ok (get spec ok))
+    (present (text/format "(variant _ " (case-name ok) " " (reference (get spec native) name) ")"))
+    (other (text/format "(variant _ " (case-name (! ok)) " "))
+    (value (match mode
+      ((Choice) (text/format "(if flag " present " " other "5))"))
+      ((Present) present)
+      ((Absent) (text/format other "(" name "))"))))
+    (denied (match callee ((Tick) (match mode ((Absent) false) (_ true))) (_ false)))
+    (source (lambda [(suffix text/T) (effects text/T)]
+      (text/format "(import std/result :as r)\n(import task)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+        "(fn local [] i32/T 42)\n(fn root [(flag bool/T)] i32/T" effects
+        " (task/" (get spec base) suffix " " value "))")))
+    (code (source (if alias "-alias" "") " :effects [task/read tick]"))
+    (replay (if denied (source "-unchecked" "") code))
+    (runs (array/init 2 (lambda [flag] (branch flag mode callee (get spec used)))))]
+    (variant _ Result (new ResultCase code denied (array/literal _ "task/read") (array/literal _ "tick") runs 1 alias replay))))
+
+; Pairs inline and aliased result bounds for conditional, present and absent callbacks.
+(fn result-bounds [] (array/T Case) (array/init 144 result-case))
+
+(enum/private Action (Invoke) (Defer) (Ignore))
+(struct/private Helper [(base text/T) (native bool/T) (action Action)])
+
+(fn/private helper [(i i32/T)] Helper
+  (let/* [
+    (native (>= i 3))
+    (action (match (i32/% i 3) (0 (variant Action Invoke)) (1 (variant _ Defer)) (_ (variant _ Ignore))))
+    (mode (match action ((Invoke) "invoke") ((Defer) "defer") ((Ignore) "ignore")))]
+    (new Helper (text/format mode (if native "-native" "-closure")) native action)))
+
+(fn/private guard-helper [(i i32/T)] text/T
+  (let/* [
+    (spec (helper i))
+    (kind (arrow (get spec native)))
+    (call "(match f ((Some (Some g)) (apply g)) (_ 0))")
+    (body (match (get spec action) ((Invoke) call) ((Defer) (text/format "(lambda [] " call ")")) ((Ignore) "0")))
+    (signature (lambda [(suffix text/T) (type text/T) (checked bool/T)]
+      (let output (match (get spec action)
+        ((Defer) (if checked "(-> i32/T :effects [read]) :effects []" "(-> i32/T)"))
+        (_ "i32/T"))
+        (text/format "(fn " (get spec base) suffix " [(f (o/T " type ") :optional)] " output " " body ")"))))]
+    (text/format
+      (signature "" (text/format "(o/T (" kind " i32/T :effects [read]))") true) "\n"
+      (signature "-alias" (if (get spec native) "(Native i32/T)" "(Hook i32/T)") true) "\n"
+      (signature "-unchecked" (text/format "(o/T (" kind " i32/T))") false))))
+
+; Supplies helpers that invoke, defer or ignore an optional callback inside another option.
+(fn guard [] text/T
+  (text/format "(import std/option :as o)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+    (text/join (array/init 6 guard-helper) "\n")
+    "\n(type/alias (Hook A) (o/T (-> A :effects [read])))\n(type/alias (Native A) (o/T (FnRef A :effects [read])))"))
+
+(enum/private Argument (Given Target) (Empty) (Omitted))
+
+(fn/private argument [(i i32/T)] Argument
+  (match i (3 (variant _ Empty)) (4 (variant _ Omitted)) (_ (variant _ Given (target i)))))
+
+(fn/private guard-case [(i i32/T)] Case
+  (let/* [
+    (spec (helper (i32// i 20)))
+    (input (argument (i32/% (i32// i 4) 5)))
+    (indirect (odd (i32// i 2)))
+    (alias (odd i))
+    (denied (match input ((Given (Tick)) true) (_ false)))
+    (omitted (match input ((Omitted) true) (_ false)))
+    (setup (and (! omitted) (! denied)))
+    (value (match input
+      ((Given callee) (text/format "(variant _ Some " (reference (get spec native) (symbol callee "guard/read")) ")"))
+      ((Empty) "(variant _ None)")
+      ((Omitted) "")))
+    (arg (if setup (text/format "(do (tick) " value ")") value))
+    (source (lambda [(suffix text/T) (effects text/T)]
+      (let/* [
+        (name (text/format "guard/" (get spec base) suffix))
+        (call (if indirect
+          (text/format "(apply " name " " (if omitted "(variant _ None)" (text/format "(variant _ Some " arg ")")) ")")
+          (text/format "(" name (if omitted "" (text/format " :f " arg)) ")")))]
+        (text/format "(import std/option)\n(import guard)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+          "(fn local [] i32/T 42)\n(fn root [] i32/T" effects " "
+          (match (get spec action) ((Defer) (text/format "(apply " call ")")) (_ call)) ")"))))
+    (code (source (if alias "-alias" "") " :effects [guard/read tick]"))
+    (replay (if denied (source "-unchecked" "") code))
+    (run (match input
+      ((Given callee) (invoke callee (match (get spec action) ((Ignore) false) (_ true))))
+      (_ (new Run 0 0 0))))
+    (runs (array/literal _ (if setup (with run {ticks (+ 1 (get run ticks))}) run)))]
+    (variant _ Guard (new GuardCase code denied (array/literal _ "guard/read") (array/literal _ "tick") runs replay alias))))
+
+; Pairs inline and aliased bounds for direct and applied calls with both option layers.
+(fn nested-bounds [] (array/T Case) (array/init 120 guard-case))
