@@ -58,9 +58,9 @@ function echo(port, body, path = '/upload', expected = body) {
   return checkHttp(port, 'POST', path, body, 200, expected)
 }
 
-async function checkHttp(port, method, path, body, status, expected) {
+async function checkHttp(port, method, path, body, status, expected, headers = {}) {
   const req = httpRequest({host, port, method, path, agent: false,
-    headers: {'Content-Length': body.length}})
+    headers: {'Content-Length': body.length, ...headers}})
   req.setTimeout(5000, () => req.destroy(new Error('HTTP response timed out')))
   const response = once(req, 'response')
   try {
@@ -74,6 +74,7 @@ async function checkHttp(port, method, path, body, status, expected) {
     assert.equal(res.headers.connection, 'close')
     assert.equal(res.headers['content-length'], status === 204 ? undefined : String(expected.length))
     assert.deepEqual(Buffer.concat(chunks), expected)
+    return res.headers
   } finally {
     req.destroy()
   }
@@ -278,23 +279,29 @@ try {
 
   // Each request uses a fresh connection to the same two bounded subscriptions.
   const changes = [
-    ['POST', '/changes', 202, 'src/🙂.dx'],
-    ['POST', '/lint', 200, '', 'src/🙂.dx'],
-    ['POST', '/changes', 503, 'next.dx'],
-    ['POST', '/lint', 204],
+    ['POST', '/changes', 202, {input: 'src/🙂.dx'}],
+    ['GET', '/lint', 200, {expected: 'src/🙂.dx', id: '/lint/1'}],
     ['DELETE', '/test', 204],
-    ['POST', '/changes', 202, 'next.dx'],
+    ['POST', '/changes', 503, {input: 'next.dx'}],
+    ['GET', '/lint', 200, {expected: 'src/🙂.dx', id: '/lint/1'}],
+    ['POST', '/lint', 204, {id: '/lint/1'}],
+    ['POST', '/changes', 202, {input: 'next.dx'}],
     ['PUT', '/test', 204],
-    ['POST', '/test', 204],
-    ['POST', '/lint', 200, '', 'next.dx'],
-    ['POST', '/lint', 204],
+    ['GET', '/test', 204],
+    ['POST', '/lint', 409, {id: '/lint/1'}],
+    ['GET', '/lint', 200, {expected: 'next.dx', id: '/lint/2'}],
+    ['POST', '/lint', 204, {id: '/lint/2'}],
+    ['GET', '/lint', 204],
   ]
   const feed = start('./dx', ['run', ...grant, 'app/change-feed.dx', port, '--count', String(changes.length + 1)])
   await feed.ready(ready)
   const partial = 'POST /changes HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabc'
   assert.match((await exchange(port, partial)).toString(), /^HTTP\/1\.1 400 /)
-  for (const [method, path, status, input = '', expected = ''] of changes) {
-    await checkHttp(port, method, path, Buffer.from(input), status, Buffer.from(expected))
+  for (const [method, path, status, {input = '', expected = '', id} = {}] of changes) {
+    const headers = id && method === 'POST' ? {'Change-Id': id} : {}
+    const reply = await checkHttp(port, method, path, Buffer.from(input), status, Buffer.from(expected), headers)
+    assert.equal(reply['cache-control'], 'no-store')
+    assert.equal(reply['change-id'], method === 'GET' ? id : undefined)
   }
   await feed.finish()
 

@@ -83,6 +83,12 @@
                 (_ (trap)))))
               (variant _ Published (new T next false)))))))))
 
+; Returns the oldest event without freeing a slot or None for an empty or absent queue.
+; Use pending to distinguish an absent subscription from an empty one.
+(fn (peek Item) [(state (T Item)) (key (Subscription Item))] (option/T Item)
+  (option/and-then (index state key) (lambda [i]
+    (channel/peek (get (array/get (get state entries) i) buffer)))))
+
 ; Takes the oldest pending event from one queue and preserves the others.
 (fn (receive Item) [(state (T Item)) (key (Subscription Item))] (Receive Item)
   (match (index state key)

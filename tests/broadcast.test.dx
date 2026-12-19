@@ -85,6 +85,7 @@
             (match (bus/publish both item)
               ((Published full)
                 (and
+                  (match (bus/peek full a) ((Some value) (ref/same value item)) (_ false))
                   (match (bus/receive full a) ((Received value _) (ref/same value item)) (_ false))
                   (match (bus/receive full b) ((Received value _) (ref/same value item)) (_ false))
                   (match (bus/publish full other)
@@ -103,9 +104,14 @@
   (and (get r active) (= (- n (get r at)) (get r capacity))))
 
 (fn/private agrees [(m Model) (r Reader)] bool/T
-  (match (bus/pending (get m state) (get r key))
-    ((None) (! (get r active)))
-    ((Some count) (and (get r active) (= count (- (get m n) (get r at)))))))
+  (let {key key at at active active} r
+    (and
+      (match (bus/pending (get m state) key)
+        ((None) (! active))
+        ((Some count) (and active (= count (- (get m n) at)))))
+      (match (bus/peek (get m state) key)
+        ((None) (or (! active) (= at (get m n))))
+        ((Some item) (and active (< at (get m n)) (= item (array/get (get m log) at))))))))
 
 (fn/private publish [(m Model) (value i32/T)] (option/T Model)
   (let/* [

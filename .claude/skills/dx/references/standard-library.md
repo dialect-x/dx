@@ -354,6 +354,8 @@ The channel never waits, schedules a task or acquires host access.
 `((channel/create Item) capacity)` returns `Some` with an open channel for a positive capacity and `None` otherwise.
 The capacity limits the number of pending items and reserves no storage up front.
 Inspect a snapshot with `channel/size`, `channel/capacity` and `channel/is-closed`.
+`(channel/peek state)` returns the oldest item as `Some` in constant time without freeing a slot.
+It returns `None` for both empty and drained channels.
 
 | Operation | Result | Meaning |
 | --- | --- | --- |
@@ -454,13 +456,16 @@ Keys identify specific subscriptions even when two readers join separate branche
 | `(Closed item)` | Stop publishing on this branch. |
 
 A retry targets the subscribers present at the time of that retry.
+`(broadcast/peek state key)` returns `Some` with the oldest queued item without freeing a slot.
+It returns `None` if the subscription is absent or has no items.
 `receive` returns `(Received item next)`, `Empty`, `Drained` or `Missing` for an absent handle.
 `close` stops publication and subscription while allowing readers to drain their queues.
 `cancel` removes the subscription and its backlog even after closing.
 `size` counts retained subscriptions and `pending` returns the queued count for a handle or `None` if absent.
 These operations use an ordered array of queues, so publishing and receiving take time linear in the number of subscribers plus queue work.
 The caller supplies scheduling and retry policy.
-The [loopback change feed](../../../../app/README.md#relay-file-changes-to-local-workers) returns HTTP 503 when either worker falls behind and lets the publisher retry after cancellation.
+The [loopback change feed](../../../../app/README.md#relay-file-changes-to-local-workers) uses `peek` to serve repeated reads after a lost reply.
+The publisher gets HTTP 503 until each worker acknowledges the event or cancels its subscription.
 
 ```dx
 (import std/broadcast :as bus)
@@ -470,10 +475,13 @@ The [loopback change feed](../../../../app/README.md#relay-file-changes-to-local
     ((Subscribed key state)
       (match (bus/publish state "saved")
         ((Published next)
-          (match (bus/receive (bus/close next) key)
-            ((Received "saved" rest)
-              (match (bus/receive rest key) ((Drained) true) (_ false)))
-            (_ false)))
+          (let closed (bus/close next)
+            (and
+              (match (bus/peek closed key) ((Some "saved") true) (_ false))
+              (match (bus/receive closed key)
+                ((Received "saved" rest)
+                  (match (bus/receive rest key) ((Drained) true) (_ false)))
+                (_ false)))))
         (_ false)))
     (_ false)))
 ```

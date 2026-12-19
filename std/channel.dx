@@ -45,6 +45,11 @@
         size (+ (size channel) 1)
         items (queue/push (get channel items) item)})))))
 
+; Returns the oldest item without freeing a slot or None if the queue is empty.
+; A closed channel keeps its pending items visible.
+(fn (peek Item) [(channel (T Item))] (option/T Item)
+  (queue/peek (get channel items)))
+
 ; Removes the oldest item or reports why none is available.
 ; @returns `Drained` only after closing and delivering every buffered item.
 (fn (receive Item) [(channel (T Item))] (Receive Item)

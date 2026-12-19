@@ -8,19 +8,25 @@
   (match (utf8/encode label) ((Ok body) body) (_ (trap))))
 
 (fn/private expect [(feed change-feed/T) (method text/T) (path text/T) (status i32/T)
-  (input (option/T byte-array/T) :optional) (output text/T :default "")] bool/T
+  (input (option/T byte-array/T) :optional) (output text/T :default "")
+  (headers (array/T http/Header) :default (array/literal _)) (id text/T :default "")] bool/T
   (match (change-feed/handle feed
-    (new http/Request method path (array/literal _) (option/value-or input (byte-array/literal))))
+    (new http/Request method path headers (option/value-or input (byte-array/literal))))
     ((Ok wire)
       (match (http/read-response method wire)
         ((Ok response)
           (and (= (get response status) status)
+            (match (http/header-values response "Cache-Control") ((:array "no-store") true) (_ false))
+            (match (http/header-values response "Change-Id")
+              ((:array value) (and (= status 200) (text/= value id)))
+              ((:array) (!= status 200))
+              (_ false))
             (match status
               (200 (match (http/header-values response "Content-Type")
                 ((:array "text/plain; charset=utf-8") true)
                 (_ false)))
               (405 (match (http/header-values response "Allow")
-                ((:array methods) (text/= methods (if (text/= path "/changes") "POST" "POST, PUT, DELETE")))
+                ((:array methods) (text/= methods (if (text/= path "/changes") "POST" "GET, POST, PUT, DELETE")))
                 (_ false)))
               (_ true))
             (match (utf8/decode (get response body))
@@ -29,20 +35,25 @@
         (_ false)))
     (_ false)))
 
+(fn/private confirm [(feed change-feed/T) (path text/T) (id text/T) (status i32/T)] bool/T
+  (expect feed "POST" path status :headers (array/literal _ (new http/Header "change-id" id))))
+
 (test "a slow test worker blocks all delivery until cancellation and a publisher retry"
   (let feed (change-feed/create)
     (and
       (expect feed "POST" "/changes" 202 :input (bytes "a.dx"))
-      (expect feed "POST" "/lint" 200 :output "a.dx")
+      (expect feed "GET" "/lint" 200 :output "a.dx" :id "/lint/1")
+      (confirm feed "/lint" "/lint/1" 204)
       (expect feed "POST" "/changes" 503 :input (bytes "b.dx"))
-      (expect feed "POST" "/lint" 204)
+      (expect feed "GET" "/lint" 204)
       (expect feed "DELETE" "/test" 204)
-      (expect feed "POST" "/test" 404)
+      (expect feed "GET" "/test" 404)
       (expect feed "POST" "/changes" 202 :input (bytes "b.dx"))
       (expect feed "PUT" "/test" 204)
-      (expect feed "POST" "/test" 204)
-      (expect feed "POST" "/lint" 200 :output "b.dx")
-      (expect feed "POST" "/lint" 204))))
+      (expect feed "GET" "/test" 204)
+      (expect feed "GET" "/lint" 200 :output "b.dx" :id "/lint/2")
+      (confirm feed "/lint" "/lint/2" 204)
+      (expect feed "GET" "/lint" 204))))
 
 (test "joining and leaving are idempotent and no change is retained without readers"
   (let feed (change-feed/create)
@@ -52,23 +63,42 @@
       (expect feed "DELETE" "/test" 204)
       (expect feed "POST" "/changes" 503 :input (bytes "no-reader"))
       (expect feed "PUT" "/lint" 204)
-      (expect feed "POST" "/lint" 204)
+      (expect feed "GET" "/lint" 204)
       (expect feed "POST" "/changes" 202 :input (bytes "kept"))
       (expect feed "PUT" "/lint" 204)
-      (expect feed "POST" "/lint" 200 :output "kept"))))
+      (expect feed "GET" "/lint" 200 :output "kept" :id "/lint/1"))))
 
-(test "losing a poll reply consumes the label and leaves the subscription active"
+(test "a lost poll reply leaves the same delivery queued and the publisher blocked"
   (let feed (change-feed/create)
     (and
-      (expect feed "POST" "/changes" 202 :input (bytes "first"))
-      (match (change-feed/handle feed (new http/Request "POST" "/lint" (array/literal _) (byte-array/literal)))
-        ((Ok _) true)
-        (_ false))
-      (expect feed "POST" "/lint" 204)
-      (expect feed "POST" "/test" 200 :output "first")
-      (expect feed "POST" "/changes" 202 :input (bytes "second"))
       (expect feed "DELETE" "/test" 204)
-      (expect feed "POST" "/lint" 200 :output "second"))))
+      (expect feed "POST" "/changes" 202 :input (bytes "first"))
+      (expect feed "GET" "/lint" 200 :output "first" :id "/lint/1")
+      (expect feed "POST" "/changes" 503 :input (bytes "second"))
+      (expect feed "GET" "/lint" 200 :output "first" :id "/lint/1")
+      (confirm feed "/lint" "/lint/1" 204)
+      (confirm feed "/lint" "/lint/1" 409)
+      (expect feed "POST" "/changes" 202 :input (bytes "second"))
+      (expect feed "GET" "/lint" 200 :output "second" :id "/lint/2"))))
+
+(test "an old acknowledgement cannot consume a later identical label after rejoining"
+  (let feed (change-feed/create)
+    (and
+      (expect feed "POST" "/changes" 202 :input (bytes "same"))
+      (expect feed "GET" "/lint" 200 :output "same" :id "/lint/1")
+      (expect feed "GET" "/test" 200 :output "same" :id "/test/1")
+      (confirm feed "/test" "/lint/1" 409)
+      (confirm feed "/test" "/test/1" 204)
+      (expect feed "DELETE" "/lint" 204)
+      (confirm feed "/lint" "/lint/1" 404)
+      (expect feed "PUT" "/lint" 204)
+      (expect feed "POST" "/changes" 202 :input (bytes "same"))
+      (confirm feed "/lint" "/lint/1" 409)
+      (confirm feed "/test" "/test/1" 409)
+      (expect feed "GET" "/test" 200 :output "same" :id "/test/2")
+      (expect feed "GET" "/lint" 200 :output "same" :id "/lint/2")
+      (confirm feed "/lint" "/lint/2" 204)
+      (expect feed "GET" "/lint" 204))))
 
 (test "labels are bounded by UTF-8 bytes and never interpreted as paths"
   (let/* [
@@ -79,20 +109,27 @@
       (expect feed "POST" "/changes" 400 :input (byte-array/literal 255))
       (expect feed "POST" "/changes" 413 :input (bytes (text/format limit "a")))
       (expect feed "POST" "/changes" 202 :input (bytes limit))
-      (expect feed "POST" "/test" 200 :output limit)
-      (expect feed "POST" "/lint" 200 :output limit)
+      (expect feed "GET" "/test" 200 :output limit :id "/test/1")
+      (expect feed "GET" "/lint" 200 :output limit :id "/lint/1")
+      (confirm feed "/test" "/test/1" 204)
+      (confirm feed "/lint" "/lint/1" 204)
       (expect feed "POST" "/changes" 202 :input (bytes "../not a file"))
-      (expect feed "POST" "/lint" 200 :output "../not a file"))))
+      (expect feed "GET" "/lint" 200 :output "../not a file" :id "/lint/2"))))
 
 (test "an unrelated feed and invalid controls cannot take or discard an update"
   (let feed (change-feed/create)
     (and
       (expect feed "POST" "/changes" 202 :input (bytes "file.dx"))
-      (expect (change-feed/create) "POST" "/lint" 204)
+      (expect (change-feed/create) "GET" "/lint" 204)
       (expect feed "HEAD" "/lint" 405)
       (expect feed "GET" "/changes" 405)
       (expect feed "POST" "/lint?next" 404)
       (expect feed "DELETE" "/lint" 400 :input (bytes "x"))
       (expect feed "POST" "/test" 400 :input (bytes "x"))
-      (expect feed "POST" "/lint" 200 :output "file.dx")
-      (expect feed "POST" "/test" 200 :output "file.dx"))))
+      (expect feed "GET" "/lint" 400 :input (bytes "x"))
+      (expect feed "POST" "/lint" 400)
+      (confirm feed "/lint" "" 400)
+      (expect feed "POST" "/lint" 400 :headers (array/literal _
+        (new http/Header "Change-Id" "/lint/1") (new http/Header "change-ID" "/lint/1")))
+      (expect feed "GET" "/lint" 200 :output "file.dx" :id "/lint/1")
+      (expect feed "GET" "/test" 200 :output "file.dx" :id "/test/1"))))

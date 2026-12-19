@@ -148,36 +148,39 @@ If time has already expired when the worker reports back, the timeout wins.
 
 The [change feed](change-feed.dx) lets a file watcher notify a linter and a test runner over loopback HTTP.
 Each worker starts with its own one-slot [subscription](../.claude/skills/dx/references/standard-library.md#broadcasting-events).
-Use it with trusted local clients because anyone who can reach the port can read or cancel either subscription.
+Use it with trusted local clients because anyone who can reach the port can read, acknowledge or cancel either subscription.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 app/change-feed.dx 9000 --count 6 --timeout 30000
+./dx run --allow-listen 127.0.0.1:9000 app/change-feed.dx 9000 --count 7 --timeout 30000
 ```
 
-Once the server prints `listening on 127.0.0.1:9000`, run these six requests in another terminal.
+Once the server prints `listening on 127.0.0.1:9000`, run these seven requests in another terminal.
 
 ```sh
+feed_url=http://127.0.0.1:9000
 change_feed_request() {
-  curl --silent --show-error --noproxy '*' --write-out ' [%{http_code}]\n' \
-    --request "$1" --data-raw "$3" "http://127.0.0.1:9000/$2"
+  curl --silent --show-error --noproxy '*' --include --write-out '\n' "$@"
 }
-change_feed_request POST changes src/first.dx
-change_feed_request POST lint ''
-change_feed_request POST changes src/second.dx
-change_feed_request DELETE test ''
-change_feed_request POST changes src/second.dx
-change_feed_request POST lint ''
+change_feed_request --data-raw src/first.dx "$feed_url/changes"
+change_feed_request "$feed_url/lint"
+change_feed_request --request POST --header 'Change-Id: /lint/1' "$feed_url/lint"
+change_feed_request --data-raw src/second.dx "$feed_url/changes"
+change_feed_request --request DELETE "$feed_url/test"
+change_feed_request --data-raw src/second.dx "$feed_url/changes"
+change_feed_request "$feed_url/lint"
 ```
 
-The first publication returns 202 and the linter receives `src/first.dx`.
-The second publication returns 503 because the test worker has yet to take the first change.
-After the supervisor cancels that worker, the watcher retries and the linter receives `src/second.dx` once.
-The server exits after the sixth request.
+The first publication returns 202 and the linter reads `src/first.dx`.
+It acknowledges the change by sending the `Change-Id` header from that response.
+The second publication returns 503 because the test worker has yet to acknowledge the first change.
+After the supervisor cancels that worker, the watcher retries and the linter reads `src/second.dx`.
+The server exits after the seventh request.
 
 | Request | Result |
 | --- | --- |
 | `POST /changes` | 202 queues the label for every active worker while 503 rejects it for all if any queue is full or no workers are active. |
-| `POST /lint` or `POST /test` | 200 takes the pending label, 204 means empty and 404 means canceled. |
+| `GET /lint` or `GET /test` | 200 returns the pending label and its `Change-Id`, 204 means empty and 404 means canceled. |
+| `POST /lint` or `POST /test` | 204 removes the delivery matching `Change-Id`, 409 means no match and 404 means canceled. |
 | `DELETE /lint` or `DELETE /test` | 204 discards the subscription and any queued label. |
 | `PUT /lint` or `PUT /test` | 204 joins for future changes or preserves the current subscription and its backlog. |
 
@@ -185,9 +188,16 @@ Send a nonempty UTF-8 label of at most 1,024 bytes to `/changes` and leave worke
 The server never opens or resolves a path.
 The publisher owns retries after a 503 response.
 
+A worker can repeat a GET after a lost reply.
+The same label and identifier stay queued until acknowledgement or cancellation.
+After processing the label, send exactly one nonempty `Change-Id` header back to the same worker endpoint.
+Missing, empty or repeated headers return 400.
+A stale acknowledgement cannot consume the next change, even if the label repeats or a worker rejoins.
+Identifiers are local to the running feed and can repeat after a restart.
+
 An incomplete request leaves the queues unchanged.
 A complete request commits before the server sends its reply.
-If a worker disconnects during the reply, the consumed label stays removed and the subscription stays active.
+If a worker loses an acknowledgement reply, it can retry with the same identifier or poll again.
 If the publisher loses its reply, retrying can duplicate a change.
 
 The [request handler](shared/change-feed.dx) needs no host imports.

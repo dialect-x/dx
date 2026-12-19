@@ -224,10 +224,14 @@ The cached script and [in-memory reader](tools/wasm-to-dx.dx) use the same [sour
 The [launcher tests](tests/launcher.mjs) check warm file and stdin requests without Node and invalidate the script on a same-size edit to the shared reader.
 WAT assembly still uses the [host](tools/wasm-to-dx.mjs).
 
+[Channels](std/channel.dx) and [broadcast subscriptions](std/broadcast.dx) offer `peek` to inspect the next item without removing it.
+The [change feed](app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements even when a worker rejoins and the label repeats.
+The [loopback tests](tests/listener.mjs) check that reading a label keeps the publisher blocked until the worker confirms it.
+
 ## Next small milestone
 
-Keep each change-feed event pending until its subscriber acknowledges it.
-Check that a retry after a lost response retrieves the same event and a stale acknowledgement cannot remove a newer one.
+Recover Wasm functions grouped with records and arrays when a field or signature names an earlier member.
+Check independent consumers, equivalent groups at different offsets and the signature expansion limit.
 
 ## Bootstrap details
 
@@ -776,9 +780,9 @@ The [source](compiler/source.test.dx) and [revision tests](compiler/revision.tes
 An internal parent keeps its slot and an external parent keeps its identity even when a sibling has an identical signature.
 The [callback tests](tests/callback-recovery.mjs) link rebuilt children through both declarations, check wider parameters and narrower results and keep null calls trapping at runtime.
 
-The [loopback change feed](app/README.md#relay-file-changes-to-local-workers) notifies lint and test workers through two bounded subscriptions.
-The publisher can retry a rejected change after a slow reader drains its queue or cancels its subscription.
-The [handler tests](app/change-feed.test.dx) cover lost replies and rejoining without replay.
+The [loopback change feed](app/README.md#relay-file-changes-to-local-workers) keeps each delivery queued through repeated reads.
+A worker acknowledges its current `Change-Id` or cancels its subscription before the publisher can refill that slot.
+The [handler tests](app/change-feed.test.dx) cover lost replies, stale acknowledgements and rejoining without replay.
 The [listener checks](tests/listener.mjs) drive the same state across independent HTTP connections.
 
 [Base64 encoding](std/base64.dx) writes ASCII units into a fresh packed array and returns the finished text without copying.

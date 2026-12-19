@@ -9,20 +9,24 @@
 (import std/text)
 (import std/utf8)
 
-(struct/private Worker [(mut key (option/T (bus/Subscription text/T)))])
+(struct/private Change [(number i32/T) (label text/T)])
+(struct/private Worker [(mut key (option/T (bus/Subscription Change)))])
 
 ; Holds independent subscriptions for the lint and test workers.
-(struct/opaque T [(mut state (bus/T text/T)) (lint Worker) (test Worker)])
+(struct/opaque T [(mut state (bus/T Change)) (mut last i32/T) (lint Worker) (test Worker)])
 
 (type/alias/private Reply (result/T byte-array/T text/T))
 
-(fn/private reply [(method text/T) (status i32/T) (label text/T :default "") (allow text/T :default "")] Reply
+(fn/private reply [(method text/T) (status i32/T) (label text/T :default "")
+  (id text/T :default "") (allow text/T :default "")] Reply
   (let/* [
     (body (try/result (utf8/encode label) :map-error (lambda [_] "cannot encode label")))
+    (cache (new http/Header "Cache-Control" "no-store"))
     (headers (match status
-      (200 (array/literal http/Header (new http/Header "Content-Type" "text/plain; charset=utf-8")))
-      (405 (array/literal http/Header (new http/Header "Allow" allow)))
-      (_ (array/literal http/Header))))]
+      (200 (array/literal _ cache (new http/Header "Content-Type" "text/plain; charset=utf-8")
+        (new http/Header "Change-Id" id)))
+      (405 (array/literal _ cache (new http/Header "Allow" allow)))
+      (_ (array/literal _ cache))))]
     (result/map-error (http/write-response method status body :headers headers)
       (lambda [_] "cannot encode response"))))
 
@@ -43,15 +47,31 @@
     (_ (if (text/= method "POST") () (return (reply method 405 :allow "POST"))))
     (_ (if (> size 1024) (return (reply method 413)) ()))
     (_ (if (= size 0) (return (reply method 400)) ()))
-    (label (match (utf8/decode body) ((Ok label) label) (_ (return (reply method 400)))))]
-    (match (bus/publish (get feed state) label)
-      ((Published next) (do (set feed state next) (reply method 202)))
+    (label (match (utf8/decode body) ((Ok label) label) (_ (return (reply method 400)))))
+    ; Never recycle an earlier delivery identifier.
+    (_ (if (= (get feed last) 2147483647) (return (reply method 503)) ()))
+    (number (+ (get feed last) 1))]
+    (match (bus/publish (get feed state) (new Change number label))
+      ((Published next) (do (set feed state next) (set feed last number) (reply method 202)))
       (_ (reply method 503)))))
+
+(fn/private delivery-id [(request http/Request) (change Change)] text/T
+  (text/format (get request target) "/" (get change number)))
+
+; Commit the new snapshot only when the worker confirms this exact delivery.
+(fn/private acknowledge [(feed T) (key (bus/Subscription Change)) (request http/Request)] Reply
+  (match (http/header-values request "Change-Id")
+    ((:array id) :when (! (text/= id ""))
+      (match (bus/receive (get feed state) key)
+        ((Received change next) :when (text/= id (delivery-id request change))
+          (do (set feed state next) (reply "POST" 204)))
+        (_ (reply "POST" 409))))
+    (_ (reply "POST" 400))))
 
 (fn/private control [(feed T) (worker Worker) (request http/Request)] Reply
   (let method (get request method)
     (match method
-      ((:or "PUT" "DELETE" "POST") :when (> (byte-array/length (get request body)) 0)
+      ((:or "GET" "POST" "PUT" "DELETE") :when (> (byte-array/length (get request body)) 0)
         (reply method 400))
       ("PUT" (do (join feed worker) (reply method 204)))
       ("DELETE"
@@ -60,25 +80,25 @@
             ((Some key) (do (set feed state (bus/cancel (get feed state) key)) (set worker key (variant _ None))))
             ((None) ()))
           (reply method 204)))
-      ("POST"
+      ((:or "GET" "POST")
         (match (get worker key)
           ((None) (reply method 404))
           ((Some key)
-            (match (bus/receive (get feed state) key)
-              ((Received label next) (do (set feed state next) (reply method 200 :label label)))
-              ((Empty) (reply method 204))
-              (_ (trap))))))
-      (_ (reply method 405 :allow "POST, PUT, DELETE")))))
+            (if (text/= method "POST") (acknowledge feed key request)
+              (match (bus/peek (get feed state) key)
+                ((Some change) (reply method 200 :label (get change label) :id (delivery-id request change)))
+                ((None) (reply method 204)))))))
+      (_ (reply method 405 :allow "GET, POST, PUT, DELETE")))))
 
 ; Creates an independent feed with a one-event queue for each worker.
 (fn create [] T :effects []
-  (let feed (new T (bus/create) (new Worker (variant _ None)) (new Worker (variant _ None)))
+  (let feed (new T (bus/create) 0 (new Worker (variant _ None)) (new Worker (variant _ None)))
     (do
       (join feed (get feed lint))
       (join feed (get feed test))
       feed)))
 
-; Handles a complete HTTP request and commits before the transport writes the response.
+; Handles a complete HTTP request and keeps each delivery queued until acknowledgement or cancellation.
 (fn handle [(feed T) (request http/Request)] (result/T byte-array/T text/T) :effects []
   (match (get request target)
     ("/changes" (publish feed request))
