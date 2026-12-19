@@ -42,6 +42,9 @@ Use `selector/try-select-forms` for the corresponding parsed forms and treat the
 For a batch of inputs, `selector/required-token` gives a literal substring that must occur in each matching document.
 An empty token permits every input.
 Use `selector/required-tokens` to check both the head and the written name before matching a declaration.
+For a parsed request, `selector/required-token-groups` takes its action and returns one group per selector or patch clause.
+Skip an input only if every group lacks at least one token.
+A positive `:expect` gives an empty group so the reader can report a count mismatch even when nothing matches.
 Use `reader/try-validate` before skipping a file to report the same syntax errors as `reader/read` without retaining its forms.
 The library supports structural selectors and [table queries](search.md).
 All three selection functions return `Err` when a table query encounters a missing or ambiguous schema, an unknown field or a malformed row.
@@ -80,7 +83,9 @@ Use one-shot mode for `--write`, `--source`, `--check`, `--forms`, multiline que
 A session keeps one reader generation.
 It enumerates directories and reads selected sources again on each request.
 Structural matches and table lookups reuse the same indexed dX document.
-The session compares all bytes before reusing a parsed tree.
+A narrow query can validate a source without keeping a syntax tree when a required token is absent.
+The first later query that could match builds the tree for reuse.
+The session compares all bytes before reusing a validated source or parsed tree.
 Unchanged files skip UTF-8 decoding and a same-length edit or a repaired file takes effect immediately.
 The cache retains at most 1,024 paths and 8,388,608 UTF-16 code units, counting both input and converted text for JSON views.
 Files beyond either limit still participate without evicting earlier entries in the scan.

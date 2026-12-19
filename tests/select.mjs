@@ -442,9 +442,11 @@ function checkCache(limits) {
   const root = mkdtempSync(join(dir, 'scan-'))
   const files = ['a.dx', 'b.dx', 'c.dx'].map(name => join(root, name))
   const reads = []
-  const scan = selectionSession({...session, document(label, source) {
+  const deferred = []
+  const scan = selectionSession({...session, document(label, source, skip) {
     reads.push(label)
-    return session.document(label, source)
+    if (skip) deferred.push(label)
+    return session.document(label, source, skip)
   }}, [root], limits)
   const query = '(atom x)'
   try {
@@ -458,6 +460,9 @@ function checkCache(limits) {
     writeFileSync(files[0], '(y)')
     assert.equal(scan(query).length, 2)
     assert.deepEqual(reads.splice(0), [files[0], files[2]])
+    assert.deepEqual(deferred, [files[0]])
+    assert.equal(scan('(inside (file "a.dx") (atom y))').length, 1)
+    assert.deepEqual(reads, [])
     writeFileSync(files[0], '(z')
     assert.throws(() => scan(query), /a\.dx:1:/)
     rmSync(files[0])
@@ -500,6 +505,8 @@ async function checkSession() {
   try {
     writeFileSync(path, '(fn a [] i32/T (read 1))', {flag: 'wx'})
     const query = '(enclosing (form fn) (atom read))'
+    const absent = '(patch (remove (atom missing)) (remove (atom elsewhere)))'
+    assert.equal((await compare(absent)).matches.length, 0)
     assert.equal((await compare(query)).matches[0].name, 'a')
     assert.equal((await compare('(at 4)')).matches[0].text, 'a')
     const alternatives = '(any (atom absent) (atom read) (at 18))'
@@ -519,7 +526,12 @@ async function checkSession() {
     writeFileSync(path, '(fn b [] i32/T (read 2))')
     assert.equal((await compare(query)).matches[0].name, 'b')
     assert.equal((await compare('(at 4)')).matches[0].text, 'b')
+    writeFileSync(path, '(fn b [] i32/T (reed 2))')
+    assert.equal((await compare(query)).matches.length, 0)
+    writeFileSync(path, '(fn b [] i32/T (read 2))')
+    assert.equal((await compare(query)).matches[0].name, 'b')
     writeFileSync(extra, '(broken', {flag: 'wx'})
+    assert.equal((await compare(absent)).ok, false)
     assert.equal((await compare(query)).ok, false)
     await compare('(atom absent)')
     writeFileSync(extra, '(fn c [] i32/T (read 3))')
@@ -534,7 +546,11 @@ async function checkSession() {
     assert.equal((await compare('(rows Row)')).matches.length, 1)
     assert.equal((await compare('(atom 3)')).matches.length, 1)
     await compare('(file)')
-    writeFileSync(path, '(field "\\u0061" 1)', {flag: 'wx'})
+    writeFileSync(path, '(field "\\u0061" 1) ((get box op) x)', {flag: 'wx'})
+    assert.equal((await compare(absent)).matches.length, 0)
+    assert.equal((await compare('(exact ((get box op) x))')).matches.length, 1)
+    assert.equal((await compare('(exact (field "\\u0061" 1))')).matches.length, 1)
+    assert.equal((await compare('(exact (field "a" 1))')).matches.length, 0)
     assert.equal((await compare('(form field "a")')).matches.length, 1)
     assert.equal((await compare('(text "a")')).matches[0].text, '"\\u0061"')
     writeFileSync(path, '(field "b" 1)')

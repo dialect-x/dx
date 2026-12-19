@@ -169,10 +169,7 @@
 (fn/private walk [(mode text/T) (labels (array/T text/T)) (request selector/Request)] unit/T
   (let/* [
     (project (text/ends-with (option/value-or (get request file) "") ".json"))
-    (groups (match (get request action)
-      ((Files) (array/literal (array/T text/T)))
-      ((Select query) (array/literal _ (selector/required-tokens query)))
-      ((Replace rules) (array/map rules selector/required-edit-tokens))))
+    (groups (selector/required-token-groups (get request action)))
     (found (repository/directories labels (lambda [directory label progress]
       (let/* [
         (root (path/normalize label))

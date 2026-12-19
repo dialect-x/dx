@@ -903,6 +903,15 @@
 ; Pairs an optional exact basename filter with an operation on each selected file.
 (struct Request [(file (option/T text/T)) (action Action)])
 
+; Lists the literal requirements of each alternative in a source search or edit.
+; A validated document can be skipped only when every group lacks at least one token.
+; A file listing has no groups and an empty group requires examining every document.
+(fn required-token-groups [(action Action)] (array/T (array/T text/T))
+  (match action
+    ((Files) (array/literal (array/T text/T)))
+    ((Select query) (array/literal _ (required-tokens query)))
+    ((Replace rules) (array/map rules required-edit-tokens))))
+
 (fn/private file-name [(items (array/T reader/Form))] (result/T (option/T text/T) text/T)
   (match items
     ((:array _) (variant _ Ok (variant _ None)))

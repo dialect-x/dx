@@ -668,6 +668,23 @@
         (match (spans-of query (read "(fn (id A) _)")) ((:array {start 5 end 7}) true) (_ false)))
       (_ false))))
 
+(fn/private requirements [(expr text/T)] (array/T (array/T text/T))
+  (match (selector/try-parse-request expr)
+    ((Ok {:action}) (selector/required-token-groups action))
+    (_ (trap))))
+
+(test "token groups distinguish listings, selectors and independent patch clauses"
+  (and
+    (match (requirements "(file)") ((:array) true) (_ false))
+    (match (requirements "(inside (form fn/private f) (atom g))")
+      ((:array (:array "fn/private" "f" "g")) true) (_ false))
+    (match (requirements "(exact (f \"\\u0061\"))")
+      ((:array (:array "\"\\u0061\"")) true) (_ false))
+    (match (requirements "(exact ((get box callback) arg))")
+      ((:array (:array "callback")) true) (_ false))
+    (match (requirements "(patch (remove (atom x) :expect 0) (replace (form fn name) other) (remove (atom z) :expect 1))")
+      ((:array (:array "x") (:array "fn" "name") (:array)) true) (_ false))))
+
 (test "the JSON view budget includes a newline and checks input errors first"
   (let fits (lambda [(input text/T) (expected text/T) (bytes i32/T)]
     (and

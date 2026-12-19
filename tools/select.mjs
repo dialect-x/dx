@@ -72,6 +72,10 @@ export function* files(paths, file, metadata, after) {
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
+function skipped(source, required) {
+  return required.every(words => words.some(word => !source.includes(word)))
+}
+
 function document(session, path, raw, deferred) {
   if (path.endsWith('.json')) {
     const {source, roots} = session.jsonDocument(path, raw)
@@ -124,7 +128,9 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
       if (old?.bytes === bytes) return old
       const raw = decoder.decode(bytes)
       if (old) remove(path)
-      const item = document(session, path, raw)
+      const deferred = !path.endsWith('.json') && skipped(raw, request.required)
+      const item = document(session, path, raw, deferred)
+      if (deferred) session.validate(item.roots)
       // Eviction on overflow would discard every hit on the next ordered scan.
       if (entries.size < maxFiles && size + item.units <= maxUnits) {
         entries.set(path, {...item, bytes})
@@ -209,12 +215,10 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
     }
     const adapted = path.endsWith('.json')
     if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
-    const deferred = !cached && !adapted && replacement === undefined
-    const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), deferred)
+    const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), true)
     const {source} = input
-    // One-shot queries normally parse while matching, so skipped files still need validation.
-    if (required.some(token => !source.includes(token))) {
-      if (deferred) session.validate(input.roots)
+    if (skipped(source, required)) {
+      if (!cached) session.validate(input.roots)
       return 0
     }
     if (spans) return session.spans(request, input, batch, emit)

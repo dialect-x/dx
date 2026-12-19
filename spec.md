@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid building full syntax trees for files excluded by [structural queries](docs/spec/selector.md) and patch previews.
-Retain syntax errors, edit counts and fresh matches when a file changes without changing length.
+Check the [text prefix](docs/spec/codecs.md) implementation for safe reads, a safe slice and the longest permitted prefix for every signed limit.
+Include isolated surrogates and run the same check on deliberately broken definitions.
 
 ## Bootstrap details
+
+[Structural searches](docs/spec/selector.md) and patch previews check syntax without retaining trees for files missing required tokens.
+A later query builds the tree on demand and a same-length edit invalidates the cached source.
 
 [Evaluator previews](.claude/skills/dx/references/commands/previews.md) display semantic versions and zoned timestamps.
 Nested text keeps isolated UTF-16 units and ends before a surrogate pair that would cross the limit.
 
 The [in-memory compiler](docs/spec/embedding.md) can reuse checked standard library functions across related module edits.
 It checks callback effects against current arguments and emits a fresh module.
-
-The [selector](docs/spec/selector.md) accepts `(exact FORM)` for complete written expressions.
-Shorthand fields occupy one child position and project to the written keyword.
 
 The [native checks](docs/spec/verification.md) reuse the verified adapter for all emission groups and effect mutations.
 The standalone command still checks the original programs.

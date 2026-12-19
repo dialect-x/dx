@@ -19,7 +19,9 @@ A minimum width computed from the delimiters and leaves rules out short candidat
 The [selector](../../std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
 [Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 
-[Structural search](../../tools/select.mjs) can reject a document that lacks a required head or declaration name.
+The [directory scanner](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip documents that cannot match.
+A patch can skip a document only when every clause lacks a required token.
+A positive `:expect` always requires a count check.
 The [reader](../../std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords or errors.
 [Command tests](../../tests/select.mjs) cover escaped names, malformed field shorthand and missing closers after a successful match.
 
@@ -40,7 +42,8 @@ A directory list shares one pattern and reads successive regular files into the 
 After a failed read, the [launcher](../../dx) uses the [last published root and file](../../tools/repository.dx) to resume with the native diagnostic.
 The [host module](../../tools/search.mjs) shares the SIMD scanner and case folding for longer file lists, mixed inputs, explicit compilers and profiled searches.
 
-Resident structural queries reuse unchanged trees up to the [session limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions).
+[Resident queries](../../tools/select.mjs) retain the validated text of skipped files up to the [session limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions).
+The first query that could match a file builds its tree and subsequent queries reuse it until the contents change.
 The [reader](../../compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
 The [selector](../../std/selector.dx) indexes written atoms on the second query that uses only exact atom or form patterns against a document.
 For `inside`, `child` and `enclosing` steps it walks indexed candidates in source order to find matching ancestors.
