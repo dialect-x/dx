@@ -728,6 +728,9 @@ When the error has no payload, setup can still call `tick` before constructing `
 Both relay calls run setup even when the caller discards the first result.
 The mutation drops the successful callback during propagation and must expose a reachable host call.
 
+The [dX error models](error-exit.dx) compare saved fallback callbacks with those constructed only when an option is missing.
+Their [tests](error-exit.test.dx) distinguish setup from invocation and compare an early raise with a raise in tail position.
+
 Run `node verify/effect.mjs --model raisedErrors --mutate` for 72 programs raising a callback in a match arm.
 Check both a final match and a match in an initializer with a continuing success arm.
 Count setup separately from invocation when discarding the result, matching its error or calling a helper.

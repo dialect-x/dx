@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the error paths for callback factories in dX.
-Check when delayed fallbacks run and when an error propagates through the command and in-memory compiler.
+Generate checks for composed and selected callbacks in dX.
+Compare predictions for setup, invocation and short-circuiting with the effects of compiled programs.
 
 ## Bootstrap details
+
+The [error models](verify/error-exit.dx) check 132 programs that return callbacks on missing options.
+Their [tests](verify/error-exit.test.dx) track eager calls, shadowed aliases and construction through early and tail raises.
 
 The [factory models](verify/factory-payload.dx) check 768 programs returning callbacks in options and results.
 Their [tests](verify/factory-payload.test.dx) distinguish construction from invocation and compare each declared option bound with its inferred counterpart.

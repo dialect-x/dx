@@ -137,6 +137,9 @@ const optionalCaseProducers = new Delivery('optional-case-producers', 'verify/re
 const resultProducers = new Delivery('result-producers', 'verify/result-producer.dx')
 const payloadResults = new Delivery('payload-results', 'verify/factory-payload.dx')
 const optionalResults = new Delivery('optional-results', 'verify/factory-payload.dx')
+const savedFallbacks = new Delivery('saved-fallbacks', 'verify/error-exit.dx')
+const optionFallbacks = new Delivery('option-fallbacks', 'verify/error-exit.dx')
+const raisedErrors = new Delivery('raised-errors', 'verify/error-exit.dx')
 const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
 const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
@@ -931,88 +934,6 @@ function* caseMappers() {
         const via = style === 'twice' ? ['relay', 'wrap', name] : wrapped ? ['wrap', name] : [name]
         const path = setup !== 'none' ? ['root', 'read'] : expected ? ['root', ...via, 'read'] : null
         yield {text, replay: text.replace(' :effects []', ''), runs, expected, path, input: 1, queries}
-      }
-    }
-  }
-}
-
-// The fallback can share a local with a call made before testing the option.
-function* savedFallbacks() {
-  for (const style of ['direct', 'alias', 'shadow']) {
-    const saved = style === 'direct' ? 'h' : 'alias'
-    const bindings = ['(h (lambda [] (f)))']
-    if (style !== 'direct') bindings.push('(alias h)')
-    if (style === 'shadow') bindings.push('(h local)')
-    for (const eager of [false, true]) for (const target of ['local', 'read']) {
-      for (const use of [false, true]) {
-        const steps = eager ? [...bindings, `(_ (${saved}))`] : bindings
-        const text = `(import std/result) (import std/option)
-(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T))
-  (let/* [
-    ${steps.join('\n    ')}]
-    (variant _ Ok (try/option v :error ${saved}))))
-(fn root [(flag bool/T)] i32/T :effects []
-  (let v (if flag (variant (option/T i32/T) Some 5) (variant _ None))
-    (match (make v ${target}) ((Ok n) n) ((Err h) ${use ? '(h)' : '0'}))))`
-        const runs = [0, 1].map(input => ({
-          input, calls: target === 'read' ? Number(eager) + Number(!input && use) : 0,
-          result: input ? 5 : !use ? 0 : target === 'read' ? 7 : 3,
-        }))
-        const expected = runs[0].calls > 0
-        const path = expected ? use ? ['root', 'read'] : ['root', 'make', 'read'] : null
-        const marked = '(-> i32/T :effects [(row 1)])'
-        const queries = [['4 5', `(-> (option/T i32/T) ${marked} (result/T i32/T ${marked}) :effects [${eager ? '(row 1)' : ''}])`]]
-        yield {text, replay: text.replace(' :effects []', ''), runs, queries, path, input: 0, expected}
-      }
-    }
-  }
-}
-
-// Absence constructs the error while the caller decides whether to invoke it.
-function* optionFallbacks() {
-  yield* errorExits('fallback')
-}
-
-// The same callback can leave from a tail arm or skip the rest of a binding sequence.
-function* raisedErrors() {
-  yield* errorExits('early')
-  yield* errorExits('tail')
-}
-
-function* errorExits(style) {
-  const marked = '(-> i32/T :effects [(row 1)])'
-  for (const callback of ['(lambda [] (f))', '(let h (lambda [] (f)) h)', '(lambda [] (+ (f) 1))']) {
-    for (const setup of [false, true]) for (const target of ['local', 'read']) {
-      const reason = setup ? `(do (tick) ${callback})` : callback
-      const bonus = Number(callback.includes('+'))
-      const body = style === 'fallback' ? `(variant _ Ok (try/option v :error ${reason}))`
-        : style === 'tail' ? `(match v ((Some n) (variant _ Ok n)) ((None) (raise ${reason})))`
-        : `(let x (match v ((Some n) n) ((None) (raise ${reason}))) (variant _ Ok x))`
-      for (const mode of ['discard', 'match', 'invoke']) {
-        const match = '(match value ((Ok n) n) ((Err h) (h)))'
-        const use = mode === 'discard' ? '0' : mode === 'invoke' ? '(invoke value)' : match
-        const text = `(import std/result) (import std/option)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T))
-  ${body})
-(fn invoke [(value (result/T i32/T (-> i32/T)))] i32/T ${match})
-(fn root [(flag bool/T)] i32/T :effects [tick]
-  (let/* [
-    (v (if flag (variant (option/T i32/T) Some 5) (variant _ None)))
-    (_ (make v read))
-    (value (make v ${target}))]
-    ${use}))`
-        const runs = [0, 1].map(input => {
-          const calls = Number(!input && mode !== 'discard' && target === 'read')
-          const result = mode === 'discard' ? 0 : input ? 5 : (calls ? 7 : 3) + bonus
-          return {input, calls, result, ticks: !input && setup ? 2 : 0}
-        })
-        const queries = [['5 5', `(-> (option/T i32/T) ${marked} (result/T i32/T ${marked}) :effects [${setup ? 'tick' : ''}])`]]
-        yield {text, replay: text.replace(' :effects [tick]', ''), runs, queries, slot: mode, input: 0, expected: !!runs[0].calls}
       }
     }
   }

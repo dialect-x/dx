@@ -1,0 +1,86 @@
+(import error-exit :as model)
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/json)
+(import std/text)
+
+(test "a discarded fallback still reaches eager setup through an alias after shadowing"
+  (let cases (model/saved-fallbacks)
+    (and
+      (= (array/length cases) 24)
+      (= (array/length (array/filter cases (lambda [item]
+        (match item ((Saved {expected true}) true) (_ false))))) 9)
+      (match (array/get cases 19)
+        ((Saved {text source path (Some (:array "root" "read")) runs (:array {calls 1 result 7} {calls 0 result 5})})
+          (text/contains source "(alias h)\n    (h local)"))
+        (_ false))
+      (match (array/get cases 22)
+        ((Saved {path (Some (:array "root" "make" "read")) queries (:array (:array "4 5" query))
+          runs (:array {calls 1 result 0} {calls 1 result 5})})
+          (text/contains query ")) :effects [(row 1)])"))
+        (_ false))
+      (match (array/get cases 23)
+        ((Saved {path (Some (:array "root" "read")) runs (:array {calls 2 result 7} {calls 1 result 5})}) true)
+        (_ false)))))
+
+(fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
+  (and
+    (= (array/length cases) total)
+    (= (array/length (array/filter cases (lambda [item]
+      (match item ((Missing {expected true}) true) (_ false))))) denied)
+    (array/all cases (lambda [item]
+      (match item
+        ((Missing {text source replay replay input 0 expected reject queries (:array (:array "5 5" query))
+          runs (:array {input 0 calls n ticks setup} {input 1 calls 0 ticks 0})})
+          (and
+            (text/= replay (text/replace source " :effects [tick]" ""))
+            (bool/= reject (= n 1))
+            (bool/= (= setup 2) (text/contains query " :effects [tick]"))))
+        (_ false))))))
+
+(test "an absent option constructs both callbacks even when the caller invokes neither"
+  (let cases (model/option-fallbacks)
+    (and
+      (matrix cases 36 12)
+      (match (array/get cases 9)
+        ((Missing {slot "discard" expected false runs (:array {calls 0 ticks 2 result 0} {result 0})}) true)
+        (_ false))
+      (match (array/get cases 10)
+        ((Missing {slot "match" expected true runs (:array {calls 1 ticks 2 result 7} {result 5})}) true)
+        (_ false))
+      (match (array/get cases 35)
+        ((Missing {slot "invoke" expected true runs (:array {calls 1 ticks 2 result 8} {result 5})}) true)
+        (_ false)))))
+
+(test "an early raise and a tail raise preserve the same setup, call and arithmetic result"
+  (let cases (model/raised-errors)
+    (and
+      (matrix cases 72 24)
+      (iter/all (iter/range 0 36) (lambda [i]
+        (match (array/get cases i)
+          ((Missing {text early runs (:array absent present)})
+            (match (array/get cases (+ i 36))
+              ((Missing {text tail runs (:array other success)})
+                (and
+                  (text/contains early "(let x (match v")
+                  (text/contains tail "(match v ((Some n) (variant _ Ok n))")
+                  (= (get absent calls) (get other calls))
+                  (= (get absent ticks) (get other ticks))
+                  (= (get absent result) (get other result))
+                  (= (get present result) (get success result))))
+              (_ false)))
+          (_ false))))
+      (match (array/get cases 25) ((Missing {runs (:array {calls 0 result 4} _)}) true) (_ false))
+      (match (array/get cases 71) ((Missing {runs (:array {calls 1 ticks 2 result 8} _)}) true) (_ false)))))
+
+(test "only saved bindings carry a path and a constructed error carries the consumer slot"
+  (let samples (array/literal _ (array/get (model/saved-fallbacks) 0) (array/get (model/raised-errors) 35))
+    (match (model/encode samples)
+      ((Array (:array saved raised))
+        (and
+          (match (json/field saved "path") ((Some (Null)) true) (_ false))
+          (match (json/field saved "slot") ((None) true) (_ false))
+          (match (json/field raised "path") ((None) true) (_ false))
+          (match (json/field raised "slot") ((Some (String "invoke")) true) (_ false))))
+      (_ false))))

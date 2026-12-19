@@ -1,0 +1,108 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+; Predicts both eager and conditional reads of a saved fallback.
+(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Keeps error construction separate from calling the returned closure.
+(struct Trace [(input i32/T) (calls i32/T) (result i32/T) (ticks i32/T)] :derive [json/Encode])
+
+; Checks the diagnostic path and inferred row of a saved callback.
+(struct Binding [(text text/T) (replay text/T) (runs (array/T Run)) (queries (array/T (array/T text/T)))
+  (path (option/T (array/T text/T))) (input i32/T) (expected bool/T)] :derive [json/Encode])
+
+; Records where the caller consumes an error callback and which input reaches it.
+(struct Exit [(text text/T) (replay text/T) (runs (array/T Trace)) (queries (array/T (array/T text/T)))
+  (slot text/T) (input i32/T) (expected bool/T)] :derive [json/Encode])
+
+; Distinguishes a saved fallback from an error constructed only on absence.
+(enum Case (Saved Binding) (Missing Exit))
+
+; Encodes the root check, type query and two executions before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T
+  (variant _ Array (array/map cases (lambda [item]
+    (match item ((Saved binding) (json/of binding)) ((Missing exit) (json/of exit)))))))
+
+(fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
+
+(fn/private target [(host bool/T)] text/T (if host "read" "local"))
+
+(fn/private header [(tick bool/T)] text/T
+  (text/format "(import std/result) (import std/option)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+    (if tick "(import/fn tick \"env\" \"tick\" [] i32/T)\n" "")
+    "(fn local [] i32/T 3)\n"
+    "(fn make [(v (option/T i32/T)) (f (-> i32/T))] (result/T i32/T (-> i32/T))\n  "))
+
+(fn/private value [] text/T "(if flag (variant (option/T i32/T) Some 5) (variant _ None))")
+
+; The returned callback always carries the parameter row, even when the factory does no work.
+(fn/private queries [(position text/T) (effects text/T)] (array/T (array/T text/T))
+  (let marked "(-> i32/T :effects [(row 1)])"
+    (array/literal _ (array/literal _ position (text/format
+      "(-> (option/T i32/T) " marked " (result/T i32/T " marked ") :effects [" effects "])")))))
+
+(fn/private saved [(i i32/T)] Case
+  (let/* [
+    (style (i32// i 8))
+    (name (if (= style 0) "h" "alias"))
+    (eager (bit i 2))
+    (host (bit i 1))
+    (use (bit i 0))
+    (source (text/format (header false)
+      "(let/* [\n    (h (lambda [] (f)))"
+      (if (> style 0) "\n    (alias h)" "")
+      (if (= style 2) "\n    (h local)" "")
+      (if eager (text/format "\n    (_ (" name "))") "") "]\n"
+      "    (variant _ Ok (try/option v :error " name "))))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n  (let v " (value) "\n"
+      "    (match (make v " (target host) ") ((Ok n) n) ((Err h) " (if use "(h)" "0") "))))"))
+    (setup (if (and host eager) 1 0))
+    (calls (+ setup (if (and host use) 1 0)))
+    (missing (new Run 0 calls (if use (if host 7 3) 0)))
+    (present (new Run 1 setup 5))
+    (path (if (= calls 0) (variant (option/T (array/T text/T)) None)
+      (variant _ Some (if use (array/literal _ "root" "read") (array/literal _ "root" "make" "read")))))]
+    (variant _ Saved (new Binding source (text/replace source " :effects []" "") (array/literal _ missing present)
+      (queries "4 5" (if eager "(row 1)" "")) path 0 (> calls 0)))))
+
+; Checks direct, aliased and shadowed fallbacks with an optional eager call.
+(fn saved-fallbacks [] (array/T Case) (array/init 24 saved))
+
+(enum/private Style (Fallback) (Early) (Tail))
+
+(fn/private missing [(i i32/T) (style Style)] Case
+  (let/* [
+    (group (i32// i 3))
+    (host (bit group 0))
+    (setup (bit group 1))
+    (form (i32/% (i32// group 4) 3))
+    (callback (match form (0 "(lambda [] (f))") (1 "(let h (lambda [] (f)) h)") (_ "(lambda [] (+ (f) 1))")))
+    (reason (if setup (text/format "(do (tick) " callback ")") callback))
+    (body (match style
+      ((Fallback) (text/format "(variant _ Ok (try/option v :error " reason "))"))
+      ((Early) (text/format "(let x (match v ((Some n) n) ((None) (raise " reason "))) (variant _ Ok x))"))
+      ((Tail) (text/format "(match v ((Some n) (variant _ Ok n)) ((None) (raise " reason ")))"))))
+    (slot (match (i32/% i 3) (0 "discard") (1 "match") (_ "invoke")))
+    (consume "(match value ((Ok n) n) ((Err h) (h)))")
+    (source (text/format (header true) body ")\n"
+      "(fn invoke [(value (result/T i32/T (-> i32/T)))] i32/T " consume ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [tick]\n  (let/* [\n    (v " (value) ")\n"
+      "    (_ (make v read))\n    (value (make v " (target host) "))]\n    "
+      (match slot ("discard" "0") ("invoke" "(invoke value)") (_ consume)) "))"))
+    (discard (text/= slot "discard"))
+    (denied (and host (! discard)))
+    (result (if discard 0 (+ (if host 7 3) (if (= form 2) 1 0))))
+    (absent (new Trace 0 (if denied 1 0) result (if setup 2 0)))
+    (present (new Trace 1 0 (if discard 0 5) 0))]
+    (variant _ Missing (new Exit source (text/replace source " :effects [tick]" "") (array/literal _ absent present)
+      (queries "5 5" (if setup "tick" "")) slot 0 denied))))
+
+; Constructs an error through the fallback of a missing option.
+(fn option-fallbacks [] (array/T Case)
+  (array/init 36 (lambda [i] (missing i (variant _ Fallback)))))
+
+; Raises the error inside a binding before checking the same callback in a tail arm.
+(fn raised-errors [] (array/T Case)
+  (array/init 72 (lambda [i] (missing i (if (< i 36) (variant _ Early) (variant _ Tail))))))
