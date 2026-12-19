@@ -28,6 +28,17 @@
       (bool/! (run (new Row (array/literal _))))
       (bool/! (run (new Row (array/literal _ (variant _ None) (variant _ None))))))))
 
+(test "a projected predicate after a binding checks every remaining field before its guard"
+  (let choose (lambda [(n i32/T) (m i32/T)]
+    (let/* [
+      (row (new Row (array/literal _ (variant _ Some 3) (variant _ Some n) (variant _ Some m))))
+      (guards (array/literal _ 0))]
+      (match row
+        ({cells (:array (Some x) (Some 4) (Some 5))} :when (do (array/set guards 0 x) false) 0)
+        ({cells (:array (Some x) :rest tail)} (+ x (+ (array/length tail) (array/get guards 0))))
+        (_ 0))))
+    (and (= (choose 4 5) 8) (= (choose 4 6) 5) (= (choose 6 5) 5))))
+
 (test "a failed guard can replace an element through an alias"
   (let xs (array/literal _ false)
     (match xs

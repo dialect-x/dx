@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Eliminate redundant boolean masks when matching fields of arrays, records and enum variants.
-Preserve the evaluation order, trapping projections and treatment of host booleans.
+Move the four effect models for unknown, accepted, rejected and catch-all guards to dX.
+Compare guard setup and early returns across both inputs and retain the existing mutation witnesses.
 
 ## Bootstrap details
+
+The [emitter](compiler/emit.dx) combines predicates as it projects record, array and enum fields.
+It evaluates every selected field in order and preserves the payload cast even when no predicate remains.
+[ABI tests](tests/boolean.mjs) pass host booleans through aliases, array elements and enum payloads.
 
 A failed [declaration check](compiler/position.dx) can supply the same diagnostic to a later request on the same editor snapshot.
 The [pipeline tests](compiler/pipeline.test.dx) cover both request orders and preserve separate export and test diagnostics.

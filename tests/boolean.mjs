@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 /** Checks short-circuit evaluation, conditional bindings and aliased boolean operators. */
 export function checkBooleans(compile) {
   checkConditionalBindings(compile)
+  checkProjectedBooleans(compile)
   for (const expr of ['(b/&& false 1)', '(b/|| true 1)', '(b/! 0)']) {
     assert.throws(() => compile(`(import std/bool :as b) (fn f [] b/T ${expr})`), /bool\/T.*i32\/T/)
   }
@@ -18,6 +19,24 @@ export function checkBooleans(compile) {
   }
   assert.equal(api.lazy(1), 1)
   assert.throws(() => api.lazy(0), WebAssembly.RuntimeError)
+}
+
+function checkProjectedBooleans(compile) {
+  const bytes = compile(`
+(type/alias Flag bool/T)
+(import/fn enabled "host" "enabled" [i32/T] Flag)
+(struct Row [(flag Flag)])
+(enum Item (Value Flag) (Empty))
+(fn field [(flag Flag)] bool/T
+  (match (new Row flag) ({flag (:as true active)} active) (_ false)))
+(fn element [(n i32/T)] bool/T
+  (match (array/literal _ (enabled n)) ((:array (:as true active)) active) (_ false)))
+(fn payload [(n i32/T)] i32/T
+  (match (variant Item Value (apply (ref/func enabled) n)) ((Value true) 1) (_ 0)))`)
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {enabled: value => value}}).exports
+  for (const n of [0, 1, 2, -1, -2, -2147483648, 2147483647]) {
+    for (const call of [api.field, api.element, api.payload]) assert.equal(call(n), Number(Boolean(n)))
+  }
 }
 
 function checkConditionalBindings(compile) {

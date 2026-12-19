@@ -1684,6 +1684,32 @@
       (check "0" "i32/T" false)
       (check "(i64/literal \"0\")" "i64/T" true))))
 
+(fn/private field-conjunctions [(n i32/T) (op wasm/Instruction)] i32/T
+  (match op
+    ((Block _ body) (list/fold body n field-conjunctions))
+    ((If _ _ body _) (list/fold body n field-conjunctions))
+    ((I32And) (+ n 1))
+    (_ n)))
+
+(test "projected predicates combine only checked fields"
+  (let check (lambda [(type text/T) (pattern text/T) (count i32/T)]
+    (let bytes (output (editor (text/format
+      "(enum Item (Pair i32/T i32/T) (Empty)) "
+      "(struct Row [(a i32/T) (b i32/T) (flag bool/T)]) "
+      "(fn f [(x " type ")] i32/T (match x (" pattern " 1) (_ 2)))")) false)
+      (match (wasm/defined-functions bytes)
+        ((Ok (:array f)) (= count (array/fold (instructions bytes f) 0 field-conjunctions)))
+        (_ false))))
+    (and
+      (check "Row" "{a x b 7}" 0)
+      (check "Row" "{a 1 b 7}" 1)
+      (check "Row" "{flag true}" 0)
+      (check "Row" "{flag (:as true x)}" 0)
+      (check "(array/T i32/T)" "(:array _ x 1)" 0)
+      (check "(array/T i32/T)" "(:array 2 x 1)" 1)
+      (check "Item" "(Pair x 1)" 0)
+      (check "Item" "(Pair 2 1)" 1))))
+
 (fn/private payload-casts [(total i32/T) (op wasm/Instruction)] i32/T
   (match op
     ((Block _ body) (list/fold body total payload-casts))

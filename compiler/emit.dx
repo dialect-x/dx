@@ -723,6 +723,25 @@
       (constant out 0)
       (vector/push out 11))))
 
+; Visit all selected fields in order, even when an earlier field did not match.
+; Enum payload indices follow the tag and require a cast before every field load.
+(fn/private project-parts [(state State) (index i32/T) (target i32/T) (opcode i32/T)
+  (parts (array/T declaration/Pattern)) (i i32/T) (tested bool/T)] (result/T bool/T signature/Error)
+  (if (= i (array/length parts)) (variant _ Ok tested)
+    (let/* [
+      (out (get state out))
+      (part (array/get parts i))
+      (next (match (get part op)
+        ((Wildcard) tested)
+        (_ (do (read-slot state index)
+          (if (= opcode 2)
+            (do (cast out false (variant _ Ref target))
+              (gc out 2 target)
+              (binary/unsigned out (+ i 1)))
+            (do (constant out i) (gc out opcode target)))
+          (try/result (project-field state part tested))))))]
+      (project-parts state index target opcode parts (+ i 1) next))))
+
 ; Test the length before loading any elements.
 ; All element predicates are pure and each binding captures its value before the guard runs.
 (fn/private array-pattern [(state State) (index i32/T) (subject signature/Type)
@@ -740,16 +759,7 @@
         (_ (do (constant out (array/length parts)) (vector/push out 79))))
       (vector/push out 4)
       (vector/push out 127)
-      (constant out 1)
-      (try/result (array/try-fold parts 0
-        (lambda [(i i32/T) (part declaration/Pattern)] (result/T i32/T signature/Error)
-          (do (match (get part op)
-            ((Wildcard) ())
-            (_ (do (read-slot state index)
-              (constant out i)
-              (gc out load type)
-              (try/result (project-field state part)))))
-            (variant _ Ok (+ i 1))))))
+      (if (try/result (project-parts state index type load parts 0 false)) () (constant out 1))
       (match rest
         ((Capture token) (capture-rest state index type (array/length parts) load token))
         (_ ()))
@@ -757,19 +767,19 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private record-pattern [(state State) (index i32/T) (type signature/Type) (members (array/T declaration/Projection))]
-  (result/T unit/T signature/Error)
-  (let/* [
-    (out (get state out))
-    (entry (try/result (storage/record-layout (get (get state plan) types) (concrete state type))))]
-    (do (constant out 1)
-      (array/try-for-each members (lambda [(member declaration/Projection)] (result/T unit/T signature/Error)
-        (let part (get member pattern)
-          (match (get part op)
-            ((Wildcard) (variant _ Ok ()))
-            (_ (do (read-slot state index)
-              (access out 2 entry (get member field))
-              (project-field state part))))))))))
+(fn/private record-pattern [(state State) (index i32/T) (entry storage/Record)
+  (members (array/T declaration/Projection)) (i i32/T) (tested bool/T)] (result/T unit/T signature/Error)
+  (let out (get state out)
+    (if (= i (array/length members)) (variant _ Ok (if tested () (constant out 1)))
+      (let/* [
+        (member (array/get members i))
+        (part (get member pattern))
+        (next (match (get part op)
+          ((Wildcard) tested)
+          (_ (do (read-slot state index)
+            (access out 2 entry (get member field))
+            (try/result (project-field state part tested))))))]
+        (record-pattern state index entry members (+ i 1) next)))))
 
 ; The validator cannot infer definite assignment across a successful pattern branch.
 ; Conditional reference slots allow null until the matching path initializes them.
@@ -803,14 +813,19 @@
       ()))))
 
 ; A direct binding captures the field before the guard without changing the accumulated test.
-(fn/private project-field [(state State) (part declaration/Pattern)] (result/T unit/T signature/Error)
+; The first predicate provides the test result directly.
+(fn/private project-field [(state State) (part declaration/Pattern) (tested bool/T)] (result/T bool/T signature/Error)
   (let/* [
+    (out (get state out))
     (type (try/result (layout state (get part type))))
     (index (save state (conditional type)))]
     (match (get part op)
-      ((Bind) (variant _ Ok (vector/push (get state slots) (new Binding (get part form) index))))
+      ((Bind)
+        (do (vector/push (get state slots) (new Binding (get part form) index))
+          (variant _ Ok tested)))
       (_ (do (try/result (predicate state index part))
-        (variant _ Ok (vector/push (get state out) 113)))))))
+        (if tested (vector/push out 113) ())
+        (variant _ Ok true))))))
 
 ; Alternatives may bind the same name to different positions.
 ; Copy the first successful choice's values into shared locals.
@@ -860,22 +875,17 @@
 
 ; The tag has matched, but an external value can still have the wrong payload type.
 ; Preserve its cast when all fields are ignored and read only the fields a pattern uses.
-(fn/private project-case [(state State) (index i32/T) (target i32/T) (parts (array/T declaration/Pattern))]
-  (result/T unit/T signature/Error)
-  (let out (get state out)
-    (if (array/all parts (lambda [part] (match (get part op) ((Wildcard) true) (_ false))))
+(fn/private project-case [(state State) (index i32/T) (target i32/T) (parts (array/T declaration/Pattern))
+  (test bool/T :default false)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (tested (if (array/all parts (lambda [part] (match (get part op) ((Wildcard) true) (_ false))))
       (do (read-slot state index)
         (cast out false (variant _ Ref target))
-        (variant _ Ok (vector/push out 26)))
-      (iter/try-for-each (iter/range 0 (array/length parts)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
-        (let part (array/get parts i)
-          (match (get part op)
-            ((Wildcard) (variant _ Ok ()))
-            (_ (do (read-slot state index)
-              (cast out false (variant _ Ref target))
-              (gc out 2 target)
-              (binary/unsigned out (+ i 1))
-              (project-field state part))))))))))
+        (vector/push out 26)
+        false)
+      (try/result (project-parts state index target 2 parts 0 false))))]
+    (variant _ Ok (if (and test (! tested)) (constant out 1) ()))))
 
 (fn/private flat-fields [(fields (array/T declaration/Pattern))] bool/T
   (array/all fields (lambda [field] (match (get field op) ((:or (Bind) (Wildcard)) true) (_ false)))))
@@ -915,8 +925,7 @@
         (let target (binary/case-type group (get item index))
           (do (vector/push out 4)
             (vector/push out 127)
-            (constant out 1)
-            (try/result (project-case state index target parts))
+            (try/result (project-case state index target parts :test true))
             (vector/push out 5)
             (constant out 0)
             (variant _ Ok (vector/push out 11))))))))
@@ -984,7 +993,9 @@
           (try/result (predicate (nested state) index child))
           (variant _ Ok (vector/push out 11))))
       ((Case _ item _ parts) (case-pattern state index (get pattern type) item parts))
-      ((Record _ members) (record-pattern state index (get pattern type) members))
+      ((Record _ members)
+        (let entry (try/result (storage/record-layout (get (get state plan) types) (concrete state (get pattern type))))
+          (record-pattern state index entry members 0 false)))
       ((Array parts rest) (array-pattern state index (get pattern type) parts rest))
       ((Alias inner token)
         (do (vector/push (get state slots) (new Binding token index))
