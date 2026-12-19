@@ -1081,6 +1081,19 @@
     (vector/all (get heap imports) (lambda [item]
       (and (array/all (get item parameters) scalar) (array/all (get item results) scalar))))))
 
+; Host aliases have passed the import checks.
+; A callback can override the declared result and recursive interning can add siblings.
+(fn/private scalar-exports [(heap Heap) (items (array/T Function)) (base i32/T)
+  (count i32/T) (slot (-> i32/T i32/T))] bool/T
+  (if (= count 0) true
+    (let index (- (apply slot (- count 1)) base)
+      (if (or (< index 0)
+        (let item (array/get items index)
+          (and (= (map/size (get heap native-signatures)) 0)
+            (! (map/contains (get heap callbacks) index))
+            (scalar (get item result)) (array/all (get item parameters) scalar))))
+        (scalar-exports heap items base (- count 1) slot) false))))
+
 ; Assign the same local number to each occurrence of the exact same chunk.
 (fn/private marker-id [(numbers (map/T text/T i32/T)) (entry (array/T i32/T))] i32/T
   (let key (text/from-code-units entry 1 (array/length entry))
@@ -1205,8 +1218,10 @@
       (iter/for-each (iter/range count total) (lambda [_]
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
       (unsigned types (- (vector/length entries) (get heap grouped)))
-      (let numbers (if (and command (= last 0) (= (array/length externals) 0)
-        (= table-imports 0) (= imported 0) (private-markers heap))
+      ; A command exports its scalar wrapper in place of the final function.
+      (let numbers (if (and (> (get heap grouped) 0) (= (array/length externals) 0)
+        (= table-imports 0) (= imported 0) (private-markers heap)
+        (scalar-exports heap items base (if command last (+ last 1)) slot))
         (variant option/T Some ((map/create text/T i32/T)))
         (variant _ None))
         (vector/fold entries () (lambda [_ entry] (type-entry types entry numbers))))

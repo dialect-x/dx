@@ -409,6 +409,11 @@
     (and (= first 0) (= second 2) (= (get flags base) 5)
       (= (binary/text-type heap) 8))))
 
+; Exposes the first record through a global so its marker must link across modules.
+(fn/private public-record [(heap binary/Heap)] byte-array/T
+  (binary/module (array/literal _) (array/literal _) heap
+    (array/literal _ (variant _ Imported "host" "record" (variant _ Nullable 0) false))))
+
 (test "marker chunks expand record bytes from high bits first and retain callback parameters"
   (let/* [
     (heap (binary/heap))
@@ -417,7 +422,7 @@
     (marker (array/init 132 (lambda [i] (if (< i 128) 127 (+ 124 (- i 128))))))
     (item (new binary/Member {shape (variant _ Native 0 (array/literal _) false (variant _ None)) :marker}))
     (_ (binary/group heap (array/literal _ item)))
-    (bytes (binary/module (array/literal _) (array/literal _) heap))]
+    (bytes (public-record heap))]
     (match (wasm/type-section bytes)
       ((Ok {types (:array _ _
         {composite (Function {parameters (Link (Numeric (I32)) (Link (Numeric (I64))
@@ -453,7 +458,7 @@
     (names (array/literal _ "_start"))
     (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))
     (local (binary/module names items heap :command true))
-    (full (binary/module names items heap))]
+    (full (public-record heap))]
     (match (wasm/type-section local)
       ((Ok {types compact})
         (match (wasm/type-section full)
@@ -490,15 +495,18 @@
   (let heap (binary/heap)
     (do (binary/aggregate-type heap (array/literal _) (array/repeat 97 32)) heap)))
 
+(fn/private parameter-count [(bytes byte-array/T) (index i32/T :default 1)] i32/T
+  (match (wasm/type-section bytes)
+    ((Ok {:types}) (list/length (parameters-at types index)))
+    (_ (trap))))
+
 (fn/private marker-width [(heap binary/Heap)
   (slots (array/T binary/Global) :default (array/literal _))
   (exports (array/T binary/External) :default (array/literal _)) (index i32/T :default 1)] i32/T
   (let/* [
     (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))
     (bytes (binary/module (array/literal _ "_start") items heap slots :command true :externals exports))]
-    (match (wasm/type-section bytes)
-      ((Ok {:types}) (list/length (parameters-at types index)))
-      (_ (trap)))))
+    (parameter-count bytes index)))
 
 (test "only scalar function imports permit local marker numbers"
   (let/* [
@@ -516,7 +524,39 @@
         (array/literal _ (variant _ Scalar (variant _ I32) false (array/literal _ 65 0)))
         (array/literal _ (new binary/External "g" (variant _ Global) 0))) 128))))
 
-(test "a scalar import exposes the siblings of its assigned or interned function type"
+(test "only visible function slots decide whether reference signatures need public markers"
+  (let/* [
+    (heap (marked-heap))
+    (word (variant binary/Value I32))
+    (empty (array/literal binary/Value))
+    (_ (binary/import-function heap "host" "read" empty (array/literal _ word)))
+    (take (new binary/Function (array/literal _ (variant _ Ref 0)) word empty (array/literal _ 65 0)))
+    (give (new binary/Function empty (variant _ Nullable 0) empty (array/literal _ 208 0)))
+    (items (array/literal _ take give (scalar 0 0 (array/literal _ 65 0))))
+    (names (array/literal _ "first" "last"))
+    (width (lambda [(a binary/FunctionSlot) (b binary/FunctionSlot)] i32/T
+      (parameter-count (binary/module names items heap :indices-by-name (array/literal _ a b)))))
+    (local (variant binary/FunctionSlot Local 2))
+    (host (variant binary/FunctionSlot Host 0))]
+    (and (= (apply width local local) 2)
+      (= (apply width host local) 2)
+      (= (apply width (variant _ Local 0) local) 128)
+      (= (apply width host (variant _ Local 1)) 128))))
+
+(test "exported tables and tags keep full markers alongside scalar functions"
+  (let/* [
+    (heap (marked-heap))
+    (type (variant binary/Value Nullable 0))
+    (_ (binary/add-table heap type false (i64/from-i32 1) (variant _ None) (variant _ Local (array/literal _ 208 0))))
+    (_ (binary/add-tag heap (binary/structural-type heap (array/literal _ type) (array/literal _))))
+    (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))
+    (width (lambda [(kind binary/ExternalKind)] i32/T
+      (parameter-count (binary/module (array/literal _ "number") items heap
+        :externals (array/literal _ (new binary/External "shared" kind 0))))))]
+    (and (= (apply width (variant _ Table)) 128)
+      (= (apply width (variant _ Tag)) 128))))
+
+(test "a scalar import or export exposes the siblings of its assigned or interned function type"
   (let/* [
     (none (array/literal binary/Value))
     (result (array/literal binary/Value (variant _ I32)))
@@ -533,12 +573,20 @@
     (named (apply group false))
     (_ (binary/import-function named "h" "read" none result :signature 0))
     (interned (apply group true))
-    (_ (binary/import-function interned "h" "read" none result))]
+    (_ (binary/import-function interned "h" "read" none result))
+    (assigned (apply group false))
+    (_ (binary/declare-function assigned 0 0))
+    (exported (lambda [(heap binary/Heap)] i32/T
+      (parameter-count (binary/module (array/literal _ "read")
+        (array/literal _ (scalar 0 0 (array/literal _ 65 0))) heap) 4)))]
     ; Two members and two delimiters precede the 32-byte marker.
     (and (= (marker-width local :index 4) 2)
       (= (marker-width plain :index 4) 2)
       (= (marker-width named :index 4) 128)
-      (= (marker-width interned :index 4) 128))))
+      (= (marker-width interned :index 4) 128)
+      (= (apply exported (apply group false)) 2)
+      (= (apply exported assigned) 128)
+      (= (apply exported (apply group true)) 128))))
 
 (test "exported failure readers also keep full marker signatures"
   (let/* [

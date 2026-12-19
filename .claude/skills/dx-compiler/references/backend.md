@@ -193,6 +193,9 @@ With Binaryen 132 available, use `tests/run-wasm.sh --abi --compiler FILE.wasm -
 Run `tests/commands.sh --compiler FILE.wasm command-references` to check which commands can shorten nominal markers.
 Use the final reachable imports and exports for that decision.
 Check the resolved signature index after interning.
+For exports, include two aliases of the same scalar function and a hidden function with a reference signature.
+Use a mutable global and store a record when testing global identity after optimization.
+Binaryen can narrow an immutable null initializer to `nullref`, which links to both nullable record types.
 A scalar import can expose a nominal record through a sibling, a parent or a second callback group.
 Link the same declaration from independent builds and reject an identical layout from a different owner.
 A mixed recursion group can also contain an explicit function type in a marker position.

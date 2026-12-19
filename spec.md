@@ -27,8 +27,8 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten private type markers in standalone modules that export only scalar function signatures.
-Preserve the identity of exported references, declared subtypes and recursive groups across module boundaries.
+Generate the generic helper and result propagation checks in dX.
+Compare diagnostics, host reads and execution results with the existing verification trace.
 
 ## Bootstrap details
 
@@ -38,7 +38,8 @@ Each run retains a separate home and dX caches.
 The [compact JSON writer](std/json.dx) batches adjacent punctuation, string runs and escapes.
 [Encoding tests](tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.
 
-The [binary writer](compiler/binary.dx) checks the resolved type index of each imported function before shortening a command’s private markers.
+The [binary writer](compiler/binary.dx) checks resolved imports and export slots before shortening private markers in a module or command.
+[Binary tests](compiler/binary.test.dx) check scalar aliases, hidden reference functions and public tables and tags.
 The [link tests](tests/command-reachability.mjs) cover scalar signatures with type dependencies through a sibling, a parent or a nested recursion group.
 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md) preserves floating-point bits when a literal initializes a mutable local at function scope.
@@ -385,7 +386,7 @@ The [XML library](std/xml.dx) selects elements on a direct path from the root by
 A [feed example](.claude/skills/dx/references/standard-library.md#selecting-xml-elements) extracts entry titles across nested markup.
 [XML tests](tests/xml.test.dx) cover deep paths, namespace changes, source spans and malformed input after the last match.
 
-The [binary writer](compiler/binary.dx) shortens nominal type markers in commands whose types stay private.
+The [binary writer](compiler/binary.dx) shortens nominal type markers when the types stay private.
 [Binary tests](compiler/binary.test.dx) check chunk identity and [command tests](tests/command-reachability.mjs) exchange values with separately compiled modules.
 The [linking probes](verify/README.md#nominal-record-identity) check raw and optimized Wasm.
 
@@ -1226,8 +1227,10 @@ They preserve their own open or final status and can share a `wasm/rec` group wi
 
 The self-hosted compiler uses direct loops for lexical lookup, heap layout lookup and hashing the immediate arguments of a type.
 The [binary writer](compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
-Commands can number distinct marker chunks locally when the entry point and any linear memories are their only exports.
+Modules and commands can number distinct marker chunks locally when their only exports are scalar functions and linear memories.
 They must also import no globals, tags or tables and pass no references across function imports.
+The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
+A local function export keeps full markers if it has a preassigned signature or recursive function types are available for interning.
 An imported scalar function whose resolved type has siblings or a parent keeps full markers because its Wasm identity includes those types.
 [Command checks](tests/command-reachability.mjs) link callbacks through both direct and nested groups and reject a matching layout from a different owner.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.

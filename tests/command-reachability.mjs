@@ -258,6 +258,18 @@ function checkCommandMarkers(build) {
 (import/fn classify "host" "classify" [(Nullable eq/T)] i32/T)
 (fn main [] unit/T (report (classify (ref/nullable (eq/of-ref (new other/Check 41))))))`), [42], api)
 
+  // A private record could otherwise share the first compact marker with an explicit sibling.
+  const collision = build(`(import model)
+(struct Local [(x i32/T)])
+(fn/type Digit (FnRef f64/T i64/T []))
+(wasm/rec [Local Digit])
+(fn inspect [(choice i32/T)] i32/T
+  (let item (if (= choice 0) (eq/of-ref (new Local 0)) (eq/of-ref (new model/Check 1)))
+    (if (ref/test model/Check item) 1 0)))`, true)
+  const {inspect} = new WebAssembly.Instance(new WebAssembly.Module(collision)).exports
+  assert.equal(inspect(0), 0)
+  assert.equal(inspect(1), 1)
+
   // The scalar callback, its child and a second group all depend on the companion record.
   // Two modules declare the same type names and layouts under different owners.
   const group = `(struct Cell [(n i32/T)])
