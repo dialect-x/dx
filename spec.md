@@ -302,9 +302,11 @@ The launcher checks the output length and compares the source with the open file
 [Launcher tests](tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
 The [editing tests](tests/select.mjs) cover a closed output pipe.
 
-During an editor check the [symbol index](compiler/symbol.dx) can reuse local member lists without type arguments and completed call signatures if their resolution produced no cursor reports.
+During an editor check the [symbol index](compiler/symbol.dx) can reuse completed call signatures that produced no cursor reports.
 Each written call still records its destination.
-[Program tests](compiler/program.test.dx) cover repeated payload references, direct queries and silent cases.
+For a record or enum without type arguments, the checker can reuse the member list when every report resolves a token inside that declaration to a nonlocal definition.
+Each use repeats those reports in the original order until the recording is complete.
+[Program tests](compiler/program.test.dx) cover overlapping reports, direct queries and aliases reached through cyclic imports.
 
 Linux checkouts with `sha256sum` can reuse the same [preview command](tools/preview.dx) across repairs and formatting checks.
 The [launcher](dx) verifies a private copy against the current seed, command and imported sources.
@@ -756,10 +758,6 @@ Only frames with a source location need a path from the host.
 
 [Wasm recovery](tools/wasm-to-dx.dx) transfers module bytes, export names and recovered text through a single 64 KiB page.
 The [recovery benchmark](bench/README.md#wasm-source-recovery) measures dX processing and the complete transfer separately.
-
-The [editor checker](compiler/symbol.dx) shares imported call signatures and closed record and enum members within a recording pass when resolving them emitted no reports for the current document.
-Each written call records its own destination.
-A [cyclic import test](compiler/program.test.dx) checks that resolving an alias back in the observed file still visits its annotations.
 
 [Structural edits](.claude/skills/dx/references/commands.md#applying-a-patch) support `(remove SELECTOR)` alone or alongside `(replace SELECTOR FORM)` in a patch.
 Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.

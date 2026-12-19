@@ -48,12 +48,14 @@
 ; Retains the fully checked fields or cases of a declaration without type arguments.
 (enum Members (Fields (array/T record/Field)) (Cases (array/T variant/Case)))
 
+(struct/private CheckedMembers [(items Members) (first i32/T) (end i32/T)])
+
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
   (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
   (direct (option/T Direct)) (mut checked-storage bool/T)
-  (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey Members))
+  (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey CheckedMembers))
   (callees (map/T (pair/T text/T text/T) function/T))
   (results (map/T (pair/T text/T text/T) signature/Type))
   (ordinary (map/T text/T text/T))
@@ -171,19 +173,55 @@
         (variant _ Some (resolution-key item (signature/display-owner ctx) (! data-only))))
       (_ (variant _ None)))))
 
+; Keep only direct destinations inside the declaration being checked.
+; An alias or imported declaration can produce extra reports during its first resolution.
+(fn/private own-reports [(events (vector/T Report)) (form reader/Form) (i i32/T)] bool/T
+  (or (= i (vector/length events))
+    (match (vector/get events i)
+      ((Destination use _ _ false)
+        (and (>= (get use start) (get form start)) (<= (get use end) (get form end))
+          (own-reports events form (+ i 1))))
+      (_ false))))
+
+(fn/private recorded-members [(index T) (type signature/Type) (before i32/T)] bool/T
+  (match (get index recording)
+    ((Some log)
+      (match (get type head)
+        ((Named item) (and (ref/same (get item source) (get log file))
+          (own-reports (get log events) (get item form) before)))
+        (_ false)))
+    (_ false)))
+
+; Append immutable events in their original order even when the vector grows in place.
+(fn/private repeat-reports [(events (vector/T Report)) (i i32/T) (end i32/T)] unit/T
+  (if (= i end) ()
+    (do
+      (vector/push events (vector/get events i))
+      (repeat-reports events (+ i 1) end))))
+
 ; Retrieves checked members for a caller that has already established visibility.
 (fn members [(ctx signature/Context) (type signature/Type) (data-only bool/T)] (option/T Members)
-  (match (member-key ctx type data-only)
-    ((Some key) (map/get (get (signature/index ctx) members) key))
-    (_ (variant _ None))))
+  (let/* [
+    (key (try/option (member-key ctx type data-only)))
+    (index (signature/index ctx))
+    (saved (try/option (map/get (get index members) key)))]
+    (do
+      (match (get index recording)
+        ((Some {complete false events events}) (repeat-reports events (get saved first) (get saved end)))
+        (_ ()))
+      (variant _ Some (get saved items)))))
 
 ; Shares only successful member checks within the current pass and display namespace.
 ; @param before Counts reports before resolving member annotations.
 (fn remember-members [(ctx signature/Context) (type signature/Type) (data-only bool/T) (value Members)
   (before i32/T)] unit/T
   (match (member-key ctx type data-only)
-    ((Some key) :when (= before (report-count (signature/index ctx)))
-      (map/put (get (signature/index ctx) members) key value))
+    ((Some key)
+      (let/* [
+        (index (signature/index ctx))
+        (end (report-count index))]
+        (if (or (= before end) (recorded-members index type before))
+          (map/put (get index members) key (new CheckedMembers value before end)) ())))
     (_ ())))
 
 ; Retrieves a completed result from the current checking pass.

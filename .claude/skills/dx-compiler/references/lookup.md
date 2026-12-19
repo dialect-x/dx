@@ -297,7 +297,11 @@ Compare mixed type and definition requests with independent one-shot checks on t
 Use `symbol/focus` to resolve a cursor without appending reports to the saved pass.
 Use `symbol/for-pass` for unrelated checks that need fresh inference state.
 Only reuse fields or cases of declarations without type arguments after checking visibility.
-Keep the display namespace and storage mode in the key and bypass reuse when collecting reports or resolving cursors.
+Keep the display namespace and storage mode in the key.
+A recording may share a closed declaration that produced only nonlocal definition reports within its own source span.
+Append those reports in their original order on each hit until `symbol/finish-recording`.
+Skip sharing if a report reached another declaration or included an inferred answer.
+Direct cursors still exclude their entire file and focused cursors bypass sharing.
 Use `./dx test --filter "closed members" compiler/program.test.dx` to check these boundaries.
 Compare a sequence of requests on one snapshot with fresh snapshots and the resident checker, including inferred private results after a full check.
 

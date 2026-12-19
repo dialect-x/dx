@@ -8259,7 +8259,7 @@
       (ref/same slots (fields ctx)) (ref/same tags (cases ctx))
       (! (ref/same slots (fields fresh))) (! (ref/same tags (cases fresh)))
       (ref/same (fields recording) (fields recording)) (ref/same (cases recording) (cases recording))
-      (! (ref/same (fields observed) (fields observed))) (! (ref/same (cases observed) (cases observed)))
+      (ref/same (fields observed) (fields observed)) (ref/same (cases observed) (cases observed))
       (ref/same (fields direct) (fields direct)) (ref/same (cases direct) (cases direct))
       (! (ref/same (fields local) (fields local))) (! (ref/same (cases local) (cases local)))
       (! (ref/same slots (fields focused))) (! (ref/same tags (cases focused)))
@@ -8268,7 +8268,7 @@
       (match (fields other) ((:array {type {name "Value"}}) true) (_ false))
       (match (cases other) ((:array {payload (:array {name "Value"})}) true) (_ false)))))
 
-(test "recording shares silent local cases and callees but repeats every payload report"
+(test "recording shares closed cases and silent callees while repeating each payload report"
   (let/* [
     (input (load-program (text/format
       "(import dep) (enum Mode (On) (Off)) (enum Event (Carry dep/Value)) "
@@ -8296,11 +8296,84 @@
         (first (cases recording event))
         (after (symbol/report-count recording))]
         (and (> after before)
-          (! (ref/same first (cases recording event)))
-          (> (symbol/report-count recording) after)))
+          (ref/same first (cases recording event))
+          (= (- (symbol/report-count recording) after) (- after before))))
       (result/is-ok (program/check input recording))
       (match (symbol/callee recording owner "ping") ((Some _) true) (_ false))
       (match (symbol/callee recording owner "f") ((None) true) (_ false)))))
+
+(test "closed members restore recorded field and case destinations after overlapping reports"
+  (let/* [
+    (input (load-program (text/format
+      "(struct Left []) (struct Right []) (struct Pair [(x Left) (y Right)]) "
+      "(enum Side (Both Left Right)) (fn f [(p Pair) (s Side)] unit/T ())") ""))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (file (get item source))
+    (recording (symbol/recording index file))
+    (decl (match (function/check recording item) ((Ok sig) sig) (_ (trap))))
+    (ctx (get decl body-context))
+    (param (lambda [(i i32/T)] (get (array/get (get decl parameters) i) type)))
+    (fields (lambda []
+      (match (record/fields ctx owner (param 0) file (get item token))
+        ((Ok slots) slots) (_ (trap)))))
+    (cases (lambda []
+      (match (choice/cases ctx (param 1) file (get item token))
+        ((Ok tags) tags) (_ (trap)))))
+    (slots (fields))
+    (tags (cases))
+    (payload (get (array/get tags 0) payload))
+    (types (array/literal signature/Type
+      (get (array/get slots 0) type) (get (array/get slots 1) type)
+      (array/get payload 0) (array/get payload 1)))
+    (correct (lambda [(type signature/Type)]
+      (let cursor (new symbol/Cursor file (get (get type token) start) true "" -1 (variant _ None))
+        (do
+          (symbol/replay recording (array/literal _ cursor))
+          (match (get type head)
+            ((Named target)
+              (and (= (get cursor binder) -1)
+                (text/= (get cursor answer) (source/location file (get (get target token) start)))))
+            (_ false))))))
+    (_ (array/for-each types (lambda [type]
+      (symbol/refer recording file (get type token) file (get item token) :local true))))
+    (before (symbol/report-count recording))]
+    (and
+      (! (array/any types correct))
+      (ref/same slots (fields)) (ref/same tags (cases))
+      (= (+ before 4) (symbol/report-count recording))
+      (array/all types correct)
+      (do
+        (symbol/finish-recording recording)
+        (fields)
+        (cases)
+        (= (+ before 4) (symbol/report-count recording))))))
+
+(test "closed members skip first-use alias reports and inferred answers"
+  (let/* [
+    (input (load-program (text/format
+      "(struct Data []) (type/alias Alias Data) (struct Box [(item Alias)]) "
+      "(type/alias Task (-> i32/T :effects [])) (struct Handler [(run Task)]) "
+      "(fn f [(b Box) (h Handler)] unit/T ())") ""))
+    (index (match (symbol/collect input) ((Ok table) table) (_ (trap))))
+    (owner (get input entry))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (file (get item source))
+    (recording (symbol/recording index file))
+    (decl (match (function/check recording item) ((Ok sig) sig) (_ (trap))))
+    (fields (lambda [(i i32/T)]
+      (let type (get (array/get (get decl parameters) i) type)
+        (match (record/fields (get decl body-context) owner type file (get item token))
+          ((Ok slots) slots) (_ (trap))))))
+    (before (symbol/report-count recording))
+    (first (fields 0))
+    (second (fields 0))]
+    (and
+      (! (ref/same first second))
+      (ref/same second (fields 0))
+      (= (+ before 4) (symbol/report-count recording))
+      (! (ref/same (fields 1) (fields 1))))))
 
 (test "imported signatures that revisit recorded annotations cannot hide reports"
   (let/* [
