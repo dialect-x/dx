@@ -59,7 +59,12 @@ DX
 check_exit_42() {
   local status=0
   "$@" || status=$?
-  [[ $status == 42 ]]
+  if [[ $status != 42 ]]; then
+    printf 'Expected exit status 42, got %s from' "$status" >&2
+    printf ' %q' "$@" >&2
+    printf '\n' >&2
+    return 1
+  fi
 }
 check_exit_42 "$repo/dx" run continuation.dx
 "$repo/dx" build continuation.dx -o continuation.wasm
@@ -67,8 +72,11 @@ check_exit_42 wasmtime run -W stack-switching=y continuation.wasm
 if [[ ${1-} == --native ]]; then
   status=0
   "$repo/dx" build continuation.dx --format native -o continuation 2>err || status=$?
-  [[ $status == 2 && ! -e continuation ]]
-  grep -q 'without stack switching' err
+  if [[ $status != 2 || -e continuation ]] || ! grep -q 'without stack switching' err; then
+    printf 'Expected the native continuation build to reject stack switching with status 2 and no output file, got status %s.\n' "$status" >&2
+    cat err >&2
+    exit 1
+  fi
 fi
 cat > small-pages.dx <<'DX'
 (import std/cli)
@@ -167,7 +175,13 @@ cat > exact-import.dx <<'DX'
 (fn run [] i32/T :effects [step] (step (memory/load-byte tiny 0)))
 DX
 "$repo/dx" build --module exact-import.dx -o exact-import.wasm
-printf 'build\n' | "$repo/dx" build --module --stdio exact-import.dx -o exact-session.wasm | grep -Fxq '{"ok":true}'
+printf 'build\n' | "$repo/dx" build --module --stdio exact-import.dx -o exact-session.wasm >reply
+printf '{"ok":true}\n' | diff -u - reply
 cmp exact-import.wasm exact-session.wasm
 wasm-tools validate --features custom-descriptors,custom-page-sizes exact-import.wasm
-wasm-tools print exact-import.wasm | grep -Fq '(exact (type '
+wasm-tools print exact-import.wasm >exact-import.wat
+if ! grep -Fq '(exact (type ' exact-import.wat; then
+  echo 'Expected an exact function import in exact-import.wasm.' >&2
+  cat exact-import.wat >&2
+  exit 1
+fi
