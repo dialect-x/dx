@@ -263,6 +263,23 @@
         "(let xs (array/literal (immutable-array/T i32/T) (immutable-array/literal i32/T n)) (do "
         call " (array/get (array/get xs 0) 0)))"))}))))
 
+(fn/private nullable-transform [(item text/T) (make (-> text/T text/T)) (value text/T)] Transform
+  (let/* [
+    (wrap (lambda [(x text/T)] (text/format "(ref/nullable " (make x) ")")))
+    (extract (lambda [(x text/T)] (text/format "(match " x " (null -11) ((non-null v) " value "))")))
+    (update (lambda [(step text/T)] (wrap (text/format "(+ " (extract "x") " " step ")"))))]
+    (new Transform {
+      type (text/format "(Nullable " item ")")
+      initial (text/format "(if (< n 0) (ref/null " item ") " (wrap "n") ")")
+      change (update "(read)") local (update "1") extract extract inputs (samples) result updated inline true})))
+
+; Checks data-only nullable primitives, records and arrays on both null and present inputs.
+(fn nullable-data-rows [] (array/T Case)
+  (transformations (array/literal Transform
+    (nullable-transform "i31/T" (lambda [n] (text/format "(i31/from-i32 " n ")")) "(i32/from-i31 v)")
+    (nullable-transform "(data/Point i32/T)" (lambda [n] (text/format "(new (data/Point i32/T) " n ")")) "(get v x)")
+    (nullable-transform "(array/T i32/T)" (lambda [n] (text/format "(array/literal i32/T " n ")")) "(array/get v 0)"))))
+
 ; Compares direct, forwarded and inline helpers on a generic record and an enum carrying that record.
 (fn aggregate-rows [] (array/T Case)
   (let/* [

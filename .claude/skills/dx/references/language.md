@@ -1874,6 +1874,9 @@ The value inputs, helper result and each callback’s inputs and results can use
 - Text and buffers include `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 
 Value positions can also contain immutable records, enums and typed arrays built from these types.
+A nullable reference qualifies when its non-null type qualifies as data.
+For example, a helper can transform `(Nullable Point)` when every field of `Point` contains data.
+A nullable callback remains a callback input.
 The checker follows all type arguments, fields and case payloads in the namespace declaring the contract.
 A hidden representation, mutable field, expanding specialization or nested function prevents this proof.
 

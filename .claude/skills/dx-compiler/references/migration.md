@@ -138,6 +138,8 @@ Use `default/row-payload` for row inference and keep `default/payload` specific 
 Keep the tag in `effect/tagged-option` when a present null and an absent option have identical callback targets.
 Test both a known `Some null` and the `None` fallback before changing this representation.
 Run `node verify/effect.mjs --model nullableRows --model nullableCalls --mutate` for shared and concrete targets.
+For a nullable data input, check its non-null payload with `signature/row-value` or `function/row-data` before using the data proof.
+Run `node verify/effect.mjs --model nullableDataRows --mutate` for null and present data through generic helpers.
 For a result beneath those options, `function/option-result` recognizes one or both callback cases.
 Use `function/row-callback` on the result leaf to check both signatures and `effect/result-input` to restore the abstract option cases.
 Keep the selected tag through `effect/optional-result-targets` for immediate and delayed substitution.

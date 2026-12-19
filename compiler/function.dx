@@ -92,7 +92,7 @@
 (fn/private check-data [(ctx signature/Context) (type signature/Type) (seen (vector/T DataCheck))] bool/T
   (let base (signature/underlying type)
     (match base
-      ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array element)}
+      ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable") args (:array element)}
         (check-data ctx element seen))
       (_ :when (signature/row-value base) true)
       (_ :when (or (record/is-record base) (variant/is-enum base))

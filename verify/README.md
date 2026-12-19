@@ -343,6 +343,11 @@ Exercise inline and named helpers, type aliases and all combinations of closures
 Require identical Wasm for equivalent contracts and count calls to the permitted and unpermitted imports separately.
 Dropping a selected callback during invocation must expose a forbidden host read.
 
+Run `node verify/effect.mjs --model nullableDataRows --mutate` for 144 programs and 288 executions.
+Pass null and present tagged integers, imported records and arrays through generic helpers.
+Check the result of replacing a null input, the effects of choosing a callback and any host read during invocation.
+A skipped transform preserves null.
+
 Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 192 executions.
 Pass an imported generic record or an enum containing that record through a helper with a written callback row.
 Compare direct calls, calls through a receiver and inline helpers that use or ignore the callback.
@@ -427,8 +432,8 @@ An eager mapper can invoke a local callback without reading the host, while a ma
 The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
 The [dX callback helper models](callback-helper.dx) generate `directHelperRows`, `optionalHelperRows` and `resultHelperRows`.
 Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
-The same module generates `packedRows`, `numericRows`, `arrayRows` and `aggregateRows` with a common model of generic transforms.
-These 416 programs compare 384 inferred types and 672 executions and request an effect report even when its expected path is empty.
+The same module generates `packedRows`, `numericRows`, `arrayRows`, `aggregateRows` and `nullableDataRows` with a common model of generic transforms.
+These 560 programs compare 480 inferred types and 960 executions and request an effect report even when its expected path is empty.
 The [dX task patterns](task-pattern.dx) generate `nestedEnumArms`, `delayedEnumArms`, `dispatchedEnumArms`, `aliasedEnumArms`, `alternativeEnumArms`, `recordArms` and `literalGuards`.
 Their [tests](task-pattern.test.dx) distinguish setup, fallback and invocation even when a returned closure is discarded.
 Of the 1,606 programs, 1,174 exceed their host bounds.

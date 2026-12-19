@@ -147,6 +147,20 @@
             (! (text/contains type "data/Batch"))))
         (_ false)))))
 
+(test "nullable data can stay null or become a callback result"
+  (let items (sample/nullable-data-rows)
+    (and
+      (matrix items 144 48 54 transformed)
+      (match (array/get items 0)
+        ({expected true runs (:array {input -11 calls 1 result -4} {input 42 calls 1 result 49})} true)
+        (_ false))
+      (match (array/get items 56)
+        ({expected false runs (:array {input -11 calls 0 result -11} {input 42 calls 0 result 42})} true)
+        (_ false))
+      (match (array/get items 132)
+        ({expected false runs (:array {input -11 calls 0 result -10} {input 42 calls 0 result 43})} true)
+        (_ false)))))
+
 (test "a receiver can report an ignored callback even when the inline transform makes no calls"
   (let/* [
     (cases (sample/aggregate-rows))

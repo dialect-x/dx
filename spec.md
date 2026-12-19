@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow nullable data in helper signatures with callback rows.
-Check null and present values and reject erased references or records carrying additional callbacks.
+Recover private storage for a growable sequence of byte arrays.
+Check the decompression limit and the identity of replaced buffers in a gzip decoder.
 
 ## Bootstrap details
+
+The [effect checker](compiler/function.dx) accepts nullable data in helper signatures whose callback effects depend on an argument.
+The [nullable data model](verify/callback-helper.dx) checks null and present values in 144 programs and compares type queries with host calls.
 
 The [source loader](compiler/source.dx) resumes a [reader snapshot](std/reader.dx) after a complete group in an unchanged prefix.
 A replacement group that still ends at the same offset can share a matching suffix.
@@ -6840,6 +6843,8 @@ Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 The other supported built-in values are `v128/T`, `i31/T`, `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 Packed array writes can change the contents of a buffer without invoking a host function.
 Both `array/T` and `immutable-array/T` qualify when their elements recursively resolve to supported data.
+A `Nullable` reference qualifies as data when its non-null payload qualifies.
+For example, `(Nullable (array/T (Nullable text/T)))` can cross a helper boundary, while `(Nullable any/T)` can conceal a callback.
 A written helper contract can use a concrete record or enum in any value position if the same data check succeeds in the declaring namespace.
 A bare type variable is also allowed in a value position but cannot identify a callback slot.
 An unresolved element type, a callback or an erased reference such as `any/T` prevents this proof.
