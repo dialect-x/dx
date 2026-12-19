@@ -1755,9 +1755,11 @@ The length is i64 when both memories use i64 and i32 otherwise.
 Use a typed callback in an exception payload with `(tag retry [(FnRef i32/T i32/T)])`.
 After `(throw retry (ref/func step))`, a matching arm such as `(catch retry [resume] (resume 41))` can invoke the callback directly.
 The effect checker follows the reference through `catch` and `catch/ref` when the protected expression is a direct throw and the operands are simple values such as literals, local variables and function references.
+The checker also follows immutable fields and enum payloads constructed from these values, including optional fields.
 A call in any operand can throw first and supply different callbacks to the handler.
+This includes calls in fields and payloads the handler ignores.
 The checker leaves the target unresolved in that case.
-When a `try` expression produces a callback, the checker combines the possible targets from the protected expression and its handlers.
+When a `try` expression returns a callback, a record, an enum or an immutable callback array, the checker combines possible targets from the protected expression and its handlers.
 A `throw` or `rethrow` contributes no normal result.
 Both modules must share the same tag instance to catch throws across an import.
 A callback stored in an enum payload can also be called from a pattern guard and its selected body.

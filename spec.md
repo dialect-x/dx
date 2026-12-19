@@ -287,10 +287,14 @@ The [launcher tests](tests/local-compiler.mjs) check an edit during compilation 
 The [emitter](compiler/emit.dx) reads local operands directly and emits arguments already in parameter order without allocating a permutation array.
 The [call tests](compiler/pipeline.test.dx) check that both ordered and reordered calls stop at an unconditional exit.
 
+The [effect checker](compiler/effect.dx) follows callbacks inside caught enum payloads and optional fields.
+A `try` can return a record, enum or immutable callback array through the protected expression or a handler.
+The [execution models](verify/README.md#host-access-through-callbacks) check every result path and throws that replace a payload during construction.
+
 ## Next small milestone
 
-Follow callback values through enum payloads and aggregate results of exception handlers.
-Verify that a throw during argument evaluation can replace the payload before the outer throw runs.
+Reuse the same Wasmtime compiler configuration when switching between test execution and listing.
+Verify both directions after an edit and keep the memory limit for constrained workers.
 
 ## Bootstrap details
 
@@ -5766,9 +5770,10 @@ Typed errors and runtime host grants already cover parts of the problem.
 The static check follows named calls and known callbacks and rejects host imports outside the declared set.
 It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
-It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when every operand is a local variable, literal or function reference, including nullable references.
+It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
+This also works through enum payloads and immutable record fields constructed from those values.
 If an operand can itself throw, the handler may receive different callbacks.
-For a callback returned by a `try` expression, the checker combines the targets of the protected expression with those of every handler.
+For a callback returned directly or inside a record, enum or immutable array, the checker combines the possible results of the protected expression and its handlers.
 A throw or rethrow produces no normal value.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.
 General row unification and quantification in the type checker remain planned.

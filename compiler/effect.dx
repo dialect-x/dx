@@ -1547,8 +1547,9 @@
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (Nullable Parent))]
   (option/T Known)
   (match (get value op)
-    ; Explicit returns are checked at their own sites and cannot contribute to fallthrough.
-    ((:or (Return _) (Trap)) (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
+    ; Neither returns nor exceptional exits contribute a fallthrough value.
+    ((:or (Return _) (Trap) (Throw _ _) (Rethrow _))
+      (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
       :when (match (specialize bindings (get value type))
         ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
@@ -1602,6 +1603,11 @@
         ((Match _ subset) subset)
         (_ arms))
         (branches bindings scope (array/map selected (lambda [arm] (get arm body))) stack)))
+    ((Try input handlers) :when (aggregate-result bindings value)
+      (do
+        (catch-callbacks bindings scope input handlers)
+        (branches bindings scope (array/init (+ 1 (array/length handlers)) (lambda [i]
+          (if (= i 0) input (get (array/get handlers (- i 1)) body)))) stack)))
     ((Let entries result) :when (aggregate-result bindings value)
       (do (learn bindings scope entries) (sequence-tail bindings scope value result stack)))
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
@@ -1631,9 +1637,10 @@
       (match (get arg op)
         ((:or (Local _) (Native _ _) (Function _ _) (Lambda _ _) (Unit) (Bool _)
           (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Text _)
-          (Primitive "ref/null" (:array))) (direct-payloads rest))
-        ((Primitive "ref/nullable" (:array value)) (direct-payloads (list/prepend value rest)))
-        ; Even a discarded or mutable field can throw before construction finishes.
+          (Absent) (Primitive "ref/null" (:array))) (direct-payloads rest))
+        ((:or (Present value) (Primitive "ref/nullable" (:array value))) (direct-payloads (list/prepend value rest)))
+        ; Even a discarded payload or mutable field can throw before construction finishes.
+        ((Variant _ _ args) (direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work)))))
         ((New items) (direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work)))))
         (_ false)))))
 

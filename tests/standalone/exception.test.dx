@@ -22,6 +22,22 @@
     (= (recover-step true (ref/func score)) 42)
     (= (recover-step 40 (ref/func advance)) 42)))
 
+; Carries a pending callback or skips the step.
+(enum Task (Run (FnRef i32/T i32/T)) (Skip))
+
+; Transfers the pending work to the handler.
+(tag schedule [Task])
+
+(fn/private evaluate [(n i32/T)] i32/T :effects []
+  (let task (try (throw schedule (variant Task Run (ref/func advance)))
+    (catch/ref schedule [next err] next))
+    (match task
+      ((Run step) (step n))
+      ((Skip) 0))))
+
+(test "a handler can return a callback inside the caught case"
+  (= (evaluate 41) 42))
+
 (fn/private forward [(n i32/T)] i32/T
   (try
     (throw issue (new Detail n true) (i64/literal "2"))

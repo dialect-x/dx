@@ -578,6 +578,49 @@
     ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
     (_ false)))
 
+(test "a caught case selects its own callback even when the handler returns the payload"
+  (let/* [
+    (program (lambda [(name text/T)] (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(enum Task (Run (FnRef i32/T)) (Skip)) (tag retry [Task]) "
+      "(fn run [] i32/T :effects [] "
+      "  (let task (try (throw retry (variant Task Run (ref/func " name "))) (catch/ref retry [t e] t)) "
+      "    (match task ((Run act) (act)) ((Skip) (read)))))"))))]
+    (and
+      (match (pipeline/check (program "local")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "read"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
+        (_ false)))))
+
+(test "a throw from an ignored optional field can replace a sibling case"
+  (let/* [
+    (program (lambda [(code text/T)] (client (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(enum Task (Run (FnRef i32/T) i32/T) (Skip)) "
+      "(struct Job [(task Task) (code (option/T i32/T) :optional)]) (tag retry [Job]) "
+      "(fn other [] i32/T (throw retry (new Job {task (variant Task Run (ref/func read) 0)}))) "
+      "(fn run [] i32/T :effects [] "
+      "  (try (throw retry (new Job {task (variant Task Run (ref/func local) 0) code " code "})) "
+      "    (catch retry [{:task}] (match task ((Run act _) (act)) ((Skip) 0)))))") "")))]
+    (and
+      (match (pipeline/check (program "1")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "(other)"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false)))))
+
+(test "a callback array returned by a handler can be trusted only when immutable"
+  (let/* [
+    (program (lambda [(kind text/T)] (editor (text/format
+      "(tag retry []) (fn local [] i32/T 42) "
+      "(fn run [] i32/T :effects [] (let result "
+      "  (try (throw retry) (catch/all (" kind "/literal (FnRef i32/T) (ref/func local)))) "
+      "  (apply (" kind "/get result 0))))"))))]
+    (and
+      (match (pipeline/check (program "immutable-array")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "array"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false)))))
+
 (test "try results include both the normal callback and a callback from the handler"
   (let/* [
     (program (lambda [(bound text/T)] (editor (text/format

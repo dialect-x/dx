@@ -566,10 +566,12 @@ Test an erased argument, a typed local and a constant initializer because they s
 For a direct `throw`, match the declaration of the caught tag and map each payload position to the handler binder at the same index.
 The final `catch/ref` binder holds the exception.
 Check every operand before using a known callback because evaluating another argument could throw the same tag first.
-Check every record initializer for the same reason, including mutable fields and fields the handler ignores.
+Check every enum payload and record initializer for the same reason, including omitted or supplied option fields, mutable fields and fields the handler ignores.
 Bind the known value of the entire operand so handler patterns project immutable fields just like local patterns.
-Run `node verify/effect.mjs --model caughtCallbacks --model caughtRecords --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.
-For a callback returned by `try`, combine normal completion and all completing handlers.
+Run `node verify/effect.mjs --model caughtCallbacks --model caughtRecords --model caughtCases --model caughtOptionFields --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.
+Use a separate ignored operand for the earlier throw so an unknown result from a computed callback cannot mask a broken guard.
+For a callback or aggregate returned by `try`, combine normal completion and all completing handlers.
+Check both direct and saved results with `node verify/effect.mjs --model tryResults --model tryAggregates --mutate`.
 Check that explicit returns, throws and rethrows contribute no fallthrough target.
 Use `--model tryResults --model matches --mutate` to verify that each mutation changes the intended set of arms.
 

@@ -315,6 +315,15 @@ Check both callback fields through named binders and nested patterns in `catch` 
 Pass fresh records, saved records and helper parameters with ordinary or nullable references.
 The mutation skips the initializer check and must miss an earlier throw from a discarded mutable field.
 
+Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mutate` for 96 programs and 96 executions.
+Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
+The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
+
+Run `node verify/effect.mjs --model tryAggregates --mutate` for 96 programs and 192 executions.
+Select a callback from a record, enum or immutable array supplied by a protected expression or its handler.
+Check saved and immediate results after a normal return, a throw and a rethrow.
+The mutation ignores handler results and must admit a forbidden call.
+
 Run `node verify/effect.mjs --model tryResults --mutate` for 140 programs and 268 executions.
 Invoke a callback returned by a `try` expression directly and through a local variable.
 Compare normal completion, tagged handlers, catch-all handlers, rethrows and a throw while evaluating a payload.
