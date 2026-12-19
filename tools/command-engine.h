@@ -30,7 +30,7 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   exit(1);
 }
 
-static wasm_engine_t *command_engine(void) {
+static wasm_engine_t *command_engine(bool cache) {
   wasm_config_t *config = wasm_config_new();
   wasmtime_config_wasm_gc_set(config, true);
   wasmtime_config_wasm_memory64_set(config, true);
@@ -42,12 +42,15 @@ static wasm_engine_t *command_engine(void) {
   wasmtime_config_wasm_wide_arithmetic_set(config, true);
   wasmtime_config_wasm_function_references_set(config, true);
   wasmtime_config_wasm_tail_call_set(config, true);
-#if defined(DX_SCRIPT) && defined(WASMTIME_FEATURE_CACHE)
-  // Cache compiled guest code only.
+#ifdef WASMTIME_FEATURE_CACHE
   // Host imports and grants are set up on a fresh store.
   // A bad cache configuration must not block execution.
-  wasmtime_error_t *error = wasmtime_config_cache_config_load(config, NULL);
-  if (error) wasmtime_error_delete(error);
+  if (cache) {
+    wasmtime_error_t *error = wasmtime_config_cache_config_load(config, NULL);
+    if (error) wasmtime_error_delete(error);
+  }
+#else
+  (void)cache;
 #endif
   return wasm_engine_new_with_config(config);
 }

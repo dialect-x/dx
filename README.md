@@ -964,6 +964,9 @@ Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API
 Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
 The recipient can run this executable without installing dX or Wasmtime.
 It uses system libraries such as glibc.
+For faster repeat launches, the host can store compiled guest code in the user's Wasmtime cache.
+Each launch sets up a fresh guest with its own grants.
+Set `DX_NATIVE_CACHE=0` when running the executable to skip the cache.
 To distribute the same build across CPU architectures, ship the `.wasm` file and run it with a compatible WasmGC/WASI runtime on each machine.
 Run `tests/commands.sh` to check the source and portable commands, or `tests/commands.sh --native` to exercise packaging too.
 [Wasmtime releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11)

@@ -256,10 +256,14 @@ The [effect checker](compiler/effect.dx) combines the possible callback results 
 The [result tests](compiler/pipeline.test.dx) check both sides of a branch, returned references and the dependencies of a callback parameter.
 The [execution model](verify/README.md#host-access-through-callbacks) exercises saved and immediately invoked callbacks, including through rethrows.
 
+[Native packages](.claude/skills/dx/references/commands.md#packaging) can reuse compiled guest code through Wasmtime’s optional cache.
+Each launch creates a fresh store and applies its own grants.
+The [packaging checks](tests/commands/packaging.sh) exercise repeated launches, an empty environment, invalid configuration and the `DX_NATIVE_CACHE=0` opt-out.
+
 ## Next small milestone
 
-Reduce repeated startup time for native applications that embed a large Wasm guest.
-Keep each launch independent and check execution with an empty environment or an unavailable cache.
+Resolve references to earlier record and array groups when recovering a Wasm function group.
+Check parent links and local exception tags while preserving the nominal types seen by other modules.
 
 ## Bootstrap details
 

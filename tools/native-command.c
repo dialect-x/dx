@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wasmtime.h>
 #include <wasi.h>
 #ifndef DX_SCRIPT
@@ -19,6 +20,25 @@
 #ifdef DX_PROCESS
 #include "process-host.h"
 #endif
+
+#ifndef DX_SCRIPT
+// Keep empty environments from falling back to the account database.
+static bool cache_location(const char *name) {
+  const char *path = secure_getenv(name);
+  if (!path) path = secure_getenv("HOME");
+  return path && *path == '/';
+}
+#endif
+
+static bool use_cache(void) {
+#ifdef DX_SCRIPT
+  return true;
+#else
+  const char *cache = secure_getenv("DX_NATIVE_CACHE");
+  return (!cache || strcmp(cache, "0")) &&
+    cache_location("XDG_CACHE_HOME") && cache_location("XDG_CONFIG_HOME");
+#endif
+}
 
 static void grant_environment(wasi_config_t *wasi) {
   static const char *const allowed[] = {
@@ -41,7 +61,7 @@ static void grant_environment(wasi_config_t *wasi) {
 }
 
 int main(void) {
-  wasm_engine_t *engine = command_engine();
+  wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);

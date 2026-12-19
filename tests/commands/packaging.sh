@@ -63,6 +63,21 @@ cmp portable.wasm roundtrip.wasm
 if [[ ${1-} == --native ]]; then
   "$repo/dx" build 'source dir/script.dx' --format native -o packaged
   check env -i PATH=/nonexistent ./packaged
+  # Start with a private cache and no tools on the recipient's path.
+  host=(env -i PATH=/nonexistent XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config")
+  check "${host[@]}" DX_NATIVE_CACHE=0 ./packaged
+  check "${host[@]}" XDG_CONFIG_HOME=relative ./packaged
+  mkdir -p config/wasmtime
+  printf '[cache\n' > config/wasmtime/config.toml
+  check "${host[@]}" ./packaged
+  [[ ! -e cache ]]
+  rm config/wasmtime/config.toml
+  check "${host[@]}" ./packaged
+  check "${host[@]}" ./packaged
+  sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+  if grep -q '^#define WASMTIME_FEATURE_CACHE' "$sdk/include/wasmtime/conf.h"; then
+    [[ $(find cache/wasmtime/modules -type f ! -name '*.*' -size +0c | wc -l) == 1 ]]
+  fi
 fi
 cat > 'source dir/bad-name.dx' <<'DX'
 (fn main [] unit/T

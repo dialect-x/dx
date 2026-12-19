@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
   }
   FILE *file = fopen(argv[i], "rb");
   if (!file) { perror(argv[i]); return 1; }
-  wasm_engine_t *engine = command_engine();
+  wasm_engine_t *engine = command_engine(false);
   wasmtime_module_t *module = read_command(engine, file);
   preflight(module, inspect);
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);
