@@ -31,11 +31,11 @@
   (let name (if host "read" "local")
     (if native (text/format "(ref/func " name ")") name)))
 
-(fn/private invoke [(input i32/T) (host bool/T)] Run
-  (if host (new Run input 1 7) (new Run input 0 3)))
+(fn/private invoke [(input i32/T) (host bool/T) (local i32/T :default 3)] Run
+  (if host (new Run input 1 7) (new Run input 0 local)))
 
 ; A callback may be read while making another callback, while applying it or through an unresolved call.
-(enum/private Route (Direct) (Wrap) (Eager) (Indirect))
+(enum/private Route (Direct) (Wrap) (Eager) (Indirect) (Invoke))
 
 (fn/private predict [(source text/T) (runs (array/T Run)) (input i32/T :default 0)
   (route Route :default (variant _ Direct))] Case
@@ -44,6 +44,7 @@
     (expected (or unresolved (array/any runs (lambda [run] (> (get run calls) 0)))))
     (path (if expected (variant (option/T (array/T text/T)) Some (match route
       ((Direct) (array/literal _ "root" "read"))
+      ((Invoke) (array/literal _ "root" "invoke" "read"))
       ((Wrap) (array/literal _ "root" "wrap" "read"))
       ((Eager) (array/literal _ "root" "eager" "read"))
       ((Indirect) (array/literal _ "root")))) (variant _ None)))]
@@ -337,3 +338,153 @@
 
 ; Checks which callback survives matching two enum payloads with identical field types or a fallback.
 (fn matched-inputs [] (array/T Case) (array/init 160 matched-input))
+
+(fn/private hooks [(type text/T)] text/T
+  (text/format "(struct Hooks [(left " type ") (right " type ")])\n"))
+
+(fn/private record [(native bool/T) (reversed bool/T) (left bool/T) (right bool/T)] text/T
+  (let/* [
+    (x (target native left))
+    (y (target native right))
+    (fields (if reversed (text/format "{right " y " left " x "}") (text/format x " " y)))]
+    (text/format "(new Hooks " fields ")")))
+
+(fn/private through-invoke [(source text/T) (runs (array/T Run))] Case
+  (let first (array/find-index runs (lambda [run] (> (get run calls) 0)))
+    (predict source runs (option/value-or first -1) (variant _ Invoke))))
+
+(fn/private branch [(native bool/T) (wrapped bool/T) (reversed bool/T) (right bool/T)
+  (a bool/T) (b bool/T)] Branch
+  (let box (record native reversed a b)
+    (new Branch (if wrapped (text/format "(variant Action Use 0 " box ")") box) (if right b a))))
+
+(fn/private choose-record [(i i32/T) (guarded bool/T)] Case
+  (let/* [
+    (native (bit i 7))
+    (wrapped (bit i 6))
+    (right (bit i 5))
+    (reversed (bit i 4))
+    (yes (branch native wrapped reversed right (bit i 3) (bit i 2)))
+    (no (branch native wrapped (! reversed) right (bit i 1) (bit i 0)))
+    (field (if right "right" "left"))
+    (helper (if wrapped (text/format
+      "(enum Action (Use i32/T Hooks))\n"
+      "(fn invoke [(action Action)] i32/T\n"
+      "  (match action ((Use _ {" field " f}) (apply f))))")
+      (text/format "(fn invoke [(hooks Hooks)] i32/T (apply (get hooks " field ")))")))
+    (choice (if guarded
+      (text/format "(match flag (_ :when flag " (get yes source) ") (_ " (get no source) "))")
+      (text/format "(if flag " (get yes source) " " (get no source) ")")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      (hooks (arrow native))
+      "(fn local [] i32/T 42)\n"
+      helper "\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (invoke " choice "))"))]
+    (through-invoke source (array/literal _ (invoke 0 (get no host) 42) (invoke 1 (get yes host) 42)))))
+
+; Selects a record or wrapped record from two branches with opposite initializer orders.
+(fn branches [] (array/T Case) (array/init 256 (lambda [i] (choose-record i false))))
+
+; Selects the same records through a guarded arm and a fallback.
+(fn arms [] (array/T Case) (array/init 256 (lambda [i] (choose-record i true))))
+
+(struct/private Choice [(tag text/T) (host bool/T)])
+(struct/private Pair [(a Choice) (b Choice)])
+
+(fn/private distinct-pairs [(ordered bool/T)] (array/T Pair)
+  (let/* [
+    (choices (array/literal Choice (new Choice "Skip" false)
+      (new Choice "First" false) (new Choice "First" true)
+      (new Choice "Second" false) (new Choice "Second" true)))
+    (n (array/length choices))
+    (pairs (array/init (* n n) (lambda [i]
+      (new Pair (array/get choices (i32// i n)) (array/get choices (i32/% i n))))))]
+    (array/filter-indexed pairs (lambda [i pair]
+      (and (or ordered (< (i32// i n) (i32/% i n))) (! (text/= (get (get pair a) tag) (get (get pair b) tag))))))))
+
+(fn/private payload [(native bool/T) (choice Choice) (field (option/T text/T) :default (variant _ None))] text/T
+  (let/* [
+    (tag (get choice tag))
+    (first (text/= tag "First"))
+    (host (get choice host))]
+    (if (text/= tag "Skip") "(variant Action Skip)"
+      (let args (match field
+        ((None)
+          (let left (if first host (! host))
+            (text/format (target native left) " " (target native (! left)))))
+        ((Some key)
+          (let/* [
+            (left (if (text/= key "left") host (! host)))
+            (hooks (record native (! first) left (! left)))]
+            (if first (text/format hooks " 0") (text/format "0 " hooks)))))
+        (text/format "(variant Action " tag " " args ")")))))
+
+(fn/private observe [(input i32/T) (item Choice)] Run
+  (if (text/= (get item tag) "Skip") (new Run input 0 0) (invoke input (get item host) 42)))
+
+(fn/private tag-case [(i i32/T) (pairs (array/T Pair))] Case
+  (let/* [
+    (native (>= i 96))
+    (combined (= (i32/% (i32// i 48) 2) 1))
+    (type (arrow native))
+    (pair (array/get pairs (i32/% (i32// i 3) (array/length pairs))))
+    (a (get pair a))
+    (b (get pair b))
+    (slot (i32/% i 3))
+    (repeat (if (text/= (get a tag) "Skip") b a))
+    (c (new Choice (get repeat tag) (= slot 2)))
+    (arms (if combined "((:or (First f _) (Second _ f)) (apply f))"
+      "((First f _) (apply f))\n    ((Second _ f) (apply f))"))
+    (a-expr (payload native a))
+    (b-expr (payload native b))
+    (choice (if (= slot 0) (text/format "(if (= n 0) " a-expr " " b-expr ")")
+      (text/format "(match n (0 " a-expr ") (_ :when (= n 1) " b-expr ") (_ " (payload native c) "))")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(enum Action (First " type " " type ") (Second " type " " type ") (Skip))\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn invoke [(action Action)] i32/T\n"
+      "  (match action\n    " arms "\n    ((Skip) 0)))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (invoke " choice "))"))
+    (runs (if (= slot 0) (array/literal _ (observe 0 a) (observe 1 b))
+      (array/literal _ (observe 0 a) (observe 1 b) (observe 2 c))))]
+    (through-invoke source runs)))
+
+; Repeats one payload tag after a different branch with a fresh choice of callback.
+(fn tags [] (array/T Case)
+  (let pairs (distinct-pairs true)
+    (array/init 192 (lambda [i] (tag-case i pairs)))))
+
+(fn/private whole-case [(i i32/T) (pairs (array/T Pair))] Case
+  (let/* [
+    (native (bit i 6))
+    (field (if (bit i 5) "right" "left"))
+    (pair (array/get pairs (i32/% (i32// i 4) (array/length pairs))))
+    (a (get pair a))
+    (b (get pair b))
+    (guarded (bit i 1))
+    (direct (! (bit i 0)))
+    (binding (if direct (text/format "{" field " f}") "hooks"))
+    (call (if direct "(apply f)" (text/format "(apply (get hooks " field "))")))
+    (action (if guarded (text/format ":when (= " call " 42) 42") call))
+    (key (variant (option/T text/T) Some field))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      (hooks (arrow native))
+      "(enum Action (First Hooks i32/T) (Second i32/T Hooks) (Skip))\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn invoke [(action Action)] i32/T\n"
+      "  (match action\n"
+      "    ((:or (First " binding " _) (Second _ " binding ")) " action ")\n"
+      "    ((Skip) 0)" (if guarded "\n    (_ 7)" "") "))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (invoke (if flag " (payload native b key) " " (payload native a key) ")))"))]
+    (through-invoke source (array/literal _ (observe 0 a) (observe 1 b)))))
+
+; Compares binding a field directly with projecting it from a record bound by either tag.
+(fn whole [] (array/T Case)
+  (let pairs (distinct-pairs false)
+    (array/init 128 (lambda [i] (whole-case i pairs)))))

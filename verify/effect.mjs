@@ -248,132 +248,6 @@ function* patternCases(combined) {
   }
 }
 
-// Check both executions even though the bound must cover their union.
-function* branches() {
-  yield* branchCases(false)
-}
-
-function* arms() {
-  yield* branchCases(true)
-}
-
-function* branchCases(guarded) {
-  for (const native of [false, true]) for (const wrapped of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const branch = (left, right, reversed) => {
-      const fields = reversed ? `{right ${ref(right)} left ${ref(left)}}` : `${ref(left)} ${ref(right)}`
-      const record = `(new Hooks ${fields})`
-      return wrapped ? `(variant Action Use 0 ${record})` : record
-    }
-    for (const field of ['left', 'right']) for (const reversed of [false, true]) {
-      const helper = wrapped
-        ? `(enum Action (Use i32/T Hooks))
-(fn invoke [(action Action)] i32/T
-  (match action ((Use _ {${field} f}) (apply f))))`
-        : `(fn invoke [(hooks Hooks)] i32/T (apply (get hooks ${field})))`
-      for (const a of targets) for (const b of targets) for (const c of targets) for (const d of targets) {
-        const yes = branch(a, b, reversed)
-        const no = branch(c, d, !reversed)
-        const choice = guarded ? `(match flag (_ :when flag ${yes}) (_ ${no}))` : `(if flag ${yes} ${no})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(left ${type}) (right ${type})])
-(fn local [] i32/T 42)
-${helper}
-(fn root [(flag bool/T)] i32/T :effects []
-  (invoke ${choice}))`
-        const selected = field === 'left' ? [c, a] : [d, b]
-        const runs = selected.map((target, input) =>
-          ({input, calls: Number(target === 'read'), result: target === 'read' ? 7 : 42}))
-        const input = selected.indexOf('read')
-        const expected = input !== -1
-        yield {text, expected, path: expected ? ['root', 'invoke', 'read'] : null, input, runs}
-      }
-    }
-  }
-}
-
-// Each constructor carries the opposite callback in the slot selected by the other case.
-// Repeat a payload case in the fallback to exercise joins after another tag has appeared.
-function* tags() {
-  for (const native of [false, true]) for (const combined of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const arms = combined
-      ? '((:or (First f _) (Second _ f)) (apply f))'
-      : '((First f _) (apply f))\n    ((Second _ f) (apply f))'
-    const choices = [{tag: 'Skip', expr: '(variant Action Skip)', calls: 0, result: 0}]
-    for (const tag of ['First', 'Second']) for (const target of targets) {
-      const other = target === 'read' ? 'local' : 'read'
-      const args = tag === 'First' ? [target, other] : [other, target]
-      const expr = `(variant Action ${tag} ${args.map(ref).join(' ')})`
-      choices.push({tag, expr, calls: Number(target === 'read'), result: target === 'read' ? 7 : 42})
-    }
-    for (const a of choices) for (const b of choices) {
-      if (a.tag === b.tag) continue
-      const repeat = a.tag === 'Skip' ? b.tag : a.tag
-      for (const c of [null, ...choices.filter(item => item.tag === repeat)]) {
-        const choice = c
-          ? `(match n (0 ${a.expr}) (_ :when (= n 1) ${b.expr}) (_ ${c.expr}))`
-          : `(if (= n 0) ${a.expr} ${b.expr})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(enum Action (First ${type} ${type}) (Second ${type} ${type}) (Skip))
-(fn local [] i32/T 42)
-(fn invoke [(action Action)] i32/T
-  (match action
-    ${arms}
-    ((Skip) 0)))
-(fn root [(n i32/T)] i32/T :effects []
-  (invoke ${choice}))`
-        const runs = (c ? [a, b, c] : [a, b]).map(({calls, result}, input) => ({input, calls, result}))
-        const input = runs.findIndex(run => run.calls > 0)
-        const expected = input !== -1
-        yield {text, expected, path: expected ? ['root', 'invoke', 'read'] : null, input, runs}
-      }
-    }
-  }
-}
-
-// Compare binding the callback in the pattern with reading it from a shared record binder.
-// The two cases put the record in different slots and initialize its fields in opposite orders.
-function* whole() {
-  for (const native of [false, true]) for (const field of ['left', 'right']) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const choices = [{tag: 'Skip', expr: '(variant Action Skip)', calls: 0, result: 0}]
-    for (const tag of ['First', 'Second']) for (const target of targets) {
-      const other = target === 'read' ? 'local' : 'read'
-      const [left, right] = field === 'left' ? [target, other] : [other, target]
-      const args = tag === 'First'
-        ? `(new Hooks ${ref(left)} ${ref(right)}) 0`
-        : `0 (new Hooks {right ${ref(right)} left ${ref(left)}})`
-      choices.push({tag, expr: `(variant Action ${tag} ${args})`, calls: Number(target === 'read'), result: target === 'read' ? 7 : 42})
-    }
-    for (const [i, a] of choices.entries()) for (const b of choices.slice(i + 1)) {
-      if (a.tag === b.tag) continue
-      const runs = [a, b].map(({calls, result}, input) => ({input, calls, result}))
-      const input = runs.findIndex(run => run.calls > 0)
-      const expected = input !== -1
-      for (const guarded of [false, true]) for (const direct of [true, false]) {
-        const binding = direct ? `{${field} f}` : 'hooks'
-        const call = direct ? '(apply f)' : `(apply (get hooks ${field}))`
-        const action = guarded ? `:when (= ${call} 42) 42` : call
-        const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(left ${type}) (right ${type})])
-(enum Action (First Hooks i32/T) (Second i32/T Hooks) (Skip))
-(fn local [] i32/T 42)
-(fn invoke [(action Action)] i32/T
-  (match action
-    ((:or (First ${binding} _) (Second _ ${binding})) ${action})
-    ((Skip) 0)${guarded ? '\n    (_ 7)' : ''}))
-(fn root [(flag bool/T)] i32/T :effects []
-  (invoke (if flag ${b.expr} ${a.expr})))`
-        yield {text, expected, path: expected ? ['root', 'invoke', 'read'] : null, input, runs}
-      }
-    }
-  }
-}
-
 // Visit the same helper first with a complete value and then with a partial one.
 // Even when the known part is identical, the second visit may reach the host.
 function* partial() {
@@ -1960,6 +1834,10 @@ const inlineFactories = new Delivery('inline-factories', 'verify/callback-result
 const factoryInputs = new Delivery('factory-inputs', 'verify/callback-result.dx')
 const helperResults = new Delivery('helper-results', 'verify/callback-result.dx')
 const matchedInputs = new Delivery('matched-inputs', 'verify/callback-result.dx')
+const branches = new Delivery('branches', 'verify/callback-result.dx')
+const arms = new Delivery('arms', 'verify/callback-result.dx')
+const tags = new Delivery('tags', 'verify/callback-result.dx')
+const whole = new Delivery('whole', 'verify/callback-result.dx')
 const enumResults = new Delivery('enum-results', 'verify/enum-callback.dx')
 const capturedEnums = new Delivery('captured-enums', 'verify/enum-callback.dx')
 const enumParameters = new Delivery('enum-parameters', 'verify/enum-callback.dx')

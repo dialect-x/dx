@@ -2,6 +2,7 @@
 (import std/array)
 (import std/bool)
 (import std/iter)
+(import std/option)
 (import std/set)
 (import std/text)
 
@@ -27,6 +28,8 @@
           (match (get item path)
             ((None) (and (! (get item expected)) (! (get item unresolved))))
             ((Some (:array "root" "read")) (and (get item expected) (! (get item unresolved))))
+            ((Some (:array "root" "invoke" "read"))
+              (and (get item expected) (! (get item unresolved)) (text/contains (get item text) "(fn invoke ")))
             ((Some (:array "root" "wrap" "read"))
               (and (get item expected) (! (get item unresolved)) (text/contains (get item text) "(do (f) local)")))
             ((Some (:array "root" "eager" "read"))
@@ -215,3 +218,69 @@
               ({input 0 runs (:array {calls 1 result 7} {calls 0 result 3})} true)
               ({input 1 runs (:array {calls 0 result 3} {calls 1 result 7})} true)
               (_ false)))))))))
+
+(fn/private first-read [(cases (array/T sample/Case)) (count i32/T) (denied i32/T)] bool/T
+  (and
+    (matrix cases count denied 0)
+    (array/all cases (lambda [item]
+      (let index (array/find-index (get item runs) (lambda [run] (> (get run calls) 0)))
+        (and
+          (= (get item input) (option/value-or index -1))
+          (if (get item expected)
+            (match (get item path) ((Some (:array "root" "invoke" "read")) true) (_ false))
+            true)))))))
+
+(fn/private same-choice [(a sample/Case) (b sample/Case)] bool/T
+  (let/* [
+    (xs (get a runs))
+    (ys (get b runs))]
+    (and
+      (= (get a input) (get b input))
+      (= (array/length xs) 2)
+      (= (array/length ys) 2)
+      (array/all xs (lambda [x]
+        (let y (array/get ys (get x input))
+          (and
+            (= (get x input) (get y input))
+            (= (get x calls) (get y calls))
+            (= (get x result) (get y result)))))))))
+
+(test "guarded and ordinary record branches select the same callback despite reversed initializers"
+  (let/* [
+    (branches (sample/branches))
+    (arms (sample/arms))]
+    (and
+      (first-read branches 256 192)
+      (first-read arms 256 192)
+      (= (array/length (array/filter-indexed branches (lambda [i branch]
+        (let arm (array/get arms i)
+          (and
+            (same-choice branch arm)
+            (text/contains (get branch text) "(invoke (if flag ")
+            (text/contains (get arm text) "(invoke (match flag (_ :when flag ")))))) 256)
+      (match (array/get branches 9)
+        ({input 1 runs (:array {input 0 calls 0 result 42} {input 1 calls 1 result 7})} true)
+        (_ false))
+      (match (array/get arms 5) ({input -1 runs (:array {result 42} {result 42})} true) (_ false)))))
+
+(test "a repeated tag can first reach the host after both the skip and a local payload"
+  (let cases (sample/tags)
+    (and
+      (first-read cases 192 144)
+      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item runs)) 3)))) 128)
+      (match (array/get cases 2)
+        ({input 2 runs (:array {input 0 calls 0 result 0} {input 1 calls 0 result 42} {input 2 calls 1 result 7})} true)
+        (_ false)))))
+
+(test "a guard reads the selected native callback through the bound record or its projected field"
+  (let cases (sample/whole)
+    (and
+      (first-read cases 128 80)
+      (= (array/length (array/filter-indexed cases (lambda [i item]
+        (and (= (i32/% i 2) 1) (same-choice (array/get cases (- i 1)) item))))) 64)
+      (text/contains (get (array/get cases 118) text) "(:or (First {right f} _) (Second _ {right f}))")
+      (text/contains (get (array/get cases 119) text) ":when (= (apply (get hooks right)) 42)")
+      (array/all (array/literal _ (array/get cases 118) (array/get cases 119)) (lambda [item]
+        (match item
+          ({input 1 runs (:array {input 0 calls 0 result 42} {input 1 calls 1 result 7})} true)
+          (_ false)))))))

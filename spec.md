@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check whether redoing a header edit can reuse the verified declarations from an earlier editor request.
-Preserve export checks, fresh build results and the cost of checking an edit before a build.
+Reuse earlier header checks when repeating an edit without losing work needed for a subsequent build.
+Test both commands and plain modules after editing and undoing changes to imported declarations.
 
 ## Bootstrap details
+
+The [callback models](verify/callback-result.dx) cover guarded record choices and repeated payload tags.
+Their [tests](verify/callback-result.test.dx) check which input first reaches a host call, including the third branch of a match.
 
 The [returned field models](verify/field-result.dx) compare inferred and declared callback types, effects, diagnostics and emitted bytes.
 Their [tests](verify/field-result.test.dx) distinguish a missing case grant from a host read on the selected arm.

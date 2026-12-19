@@ -1120,12 +1120,13 @@ Only the second branch calls the host, so dropping it must produce an executable
 Run `node verify/effect.mjs --model branches --mutate` for 256 programs that choose a record with `if`.
 The branches initialize the fields in opposite orders and independently choose a local function or a host import for each field.
 The helper reads one field directly or binds it through a record pattern inside the same enum case on both branches.
-The model varies the selected field, function representation and which branch reverses the initializers.
+The [dX models](callback-result.dx) vary the selected field, function representation and which branch reverses the initializers.
 The bound permits 64 programs where both branches select a local function, regardless of the unused field.
 The verifier runs each unbounded module with both flag values and compares the return value and host call count for each execution.
 
 Run `node verify/effect.mjs --model arms --mutate` for the same 256 choices with a guarded `match`.
 Each module runs once with the guard satisfied and once with the fallback selected.
+The [tests](callback-result.test.dx) compare the first input that reads the host against the corresponding `if` program.
 
 Run `node verify/effect.mjs --model tags --mutate` for 192 programs that choose between distinct enum cases.
 The first two branches cover every ordered pair of `First`, `Second` and `Skip` with different tags.
@@ -1134,6 +1135,7 @@ The unused slot always contains the opposite callback.
 The helper uses separate patterns or a shared `:or` pattern with ordinary functions or native references.
 The 64 conditionals run with both inputs and the 128 guarded matches add a third input that repeats a payload case with an independently chosen callback.
 Only 48 programs avoid the host on every input.
+The third input can be the first host call even when its tag already appeared in a local branch.
 
 Run `node verify/effect.mjs --model whole --mutate` for 64 pairs of programs that differ only in how the `:or` pattern obtains a callback.
 One binds the callback directly and the other binds a whole record and reads the same field in a guard or body.
