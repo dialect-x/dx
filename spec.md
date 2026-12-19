@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse independent declarations on the first editor check after a successful build and a source edit.
-Compare editor responses, diagnostics and subsequent builds with fresh sessions.
+Generate [optional result callbacks](verify/README.md#host-access-through-callbacks) in dX.
+Compare setup, omission, immediate calls and discarded closures with the existing cases.
 
 ## Bootstrap details
+
+A first [editor recording](compiler/position.dx) after an edit can reuse independent functions from a successful command or module build.
+The [revision tests](compiler/revision.test.dx) compare transitive callback edits, a failed edit and test bodies that emission leaves unchecked.
 
 The [row generator](verify/row.dx) supplies the imported option helpers and 72 caller programs.
 The verifier snapshots generated libraries before checking any mutation.
@@ -3004,7 +3007,8 @@ Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
 A resident command or module build can reuse checked functions after an inspection of the same prepared graph and symbol index.
 A direct build after an edit can also use independent bodies from a previous position query or check.
-A successful build of a multi-unit program can also supply one independent baseline for later edits.
+A successful build of a multi-unit program can supply one independent baseline for later edits.
+The first editor check or query after an edit can reuse those functions while checking current test bodies and recording new source positions.
 The [revision planner](compiler/revision.dx) identifies unchanged declarations before the compiler reuses a checked body.
 The baseline includes standard functions reached during lowering.
 If checking or lowering records call target predictions, the next build checks those bodies again to reproduce their metadata.

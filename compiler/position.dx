@@ -655,7 +655,8 @@
 (enum Revision (Verify (-> bool/T) (option/T bool/T)) (Remember (-> Checked unit/T)))
 
 ; Keep entry reports outside the complete pass used for builds and subsequent edits.
-(enum/private Inspection (Ordinary) (Pending Revision) (Verified (option/T bool/T)) (Entry Cache))
+(enum/private Inspection (Ordinary) (Built (array/T body/Function)) (Pending Revision)
+  (Verified (option/T bool/T)) (Entry Cache))
 
 ; Separates a complete checking pass from an optional recording for the entry alone.
 (struct/opaque Cache [(input source/Program) (index symbol/T)
@@ -664,12 +665,13 @@
 ; Starts fresh cursor recording with optional checked bodies from independent files.
 ; A revision plan must establish that all standard dependencies are unchanged.
 ; @param revision Checks changed bodies and current exports or observes the first complete recording.
+; @param built Supplies candidates from a successful build after invalidating changed units and their importers.
 (fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))
-  (revision (option/T Revision) :optional)] Cache
+  (revision (option/T Revision) :optional) (built (option/T (array/T body/Function)) :optional)] Cache
   (new Cache input index previous (variant _ None) (new RowCache (map/create) program/check-definition)
     (match revision
       ((Some plan) :when (match previous ((Some _) true) (_ false)) (variant _ Pending plan))
-      (_ (variant _ Ordinary)))))
+      (_ (match built ((Some functions) (variant _ Built functions)) (_ (variant _ Ordinary)))))))
 
 ; Returns completed bodies without implying that the explicit exports are valid.
 (fn saved [(state Cache)] (option/T Checked) (get state saved))
@@ -707,7 +709,9 @@
       (input (get state input))
       (file (get (array/get (get input units) 0) source))
       (previous (get state previous))
-      (functions (match previous ((Some prior) (get prior functions)) (_ (array/literal body/Function))))
+      (functions (match previous
+        ((Some prior) (get prior functions))
+        (_ (match (get state inspection) ((Built items) items) (_ (array/literal body/Function))))))
       (pass (try/result (apply run input (symbol/recording (get state index) file) functions (dependencies previous))))]
       (do
         (symbol/finish-recording (get pass index))
@@ -733,7 +737,7 @@
     ((Pending (Verify run entry))
       (let ok (apply run)
         (do (set state inspection (if ok (variant _ Verified entry) (variant _ Ordinary))) ok)))
-    ((:or (Ordinary) (Pending (Remember _))) false)
+    ((:or (Ordinary) (Built _) (Pending (Remember _))) false)
     ((:or (Verified _) (Entry _)) true)))
 
 ; Shares an isolated check between an explicit check and a first editor query in either order.
@@ -769,7 +773,7 @@
 (fn/private inspection [(input source/Program) (index symbol/T) (state Cache)] (option/T Cache)
   (if (! (current input index state)) (variant _ None)
     (match (get state inspection)
-      ((:or (Ordinary) (Pending (Remember _))) (variant _ None))
+      ((:or (Ordinary) (Built _) (Pending (Remember _))) (variant _ None))
       ((Entry local) (variant _ Some local))
       ((:or (Pending (Verify _ known)) (Verified known))
         (let/* [

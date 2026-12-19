@@ -414,6 +414,7 @@
       ((Some prior) :when (and plain (match (get (get old graph) resolver) ((None) true) (_ false)))
         (position/cache input index pass
           :revision (editor-revision (get history headers) input index prior (get plan edits) emission)))
+      ((None) (position/cache input index :built (get (try/option built) functions)))
       (_ (position/cache input index pass))))]
     (variant _ Some (new Prepared input index (variant _ None)
       (variant _ Some positions) (variant _ None)

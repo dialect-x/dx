@@ -52,6 +52,9 @@ The revision planner invalidates changed namespaces and their transitive importe
 Check current exports and command requirements even when every body matches.
 Use `./dx test --filter "fresh builds" compiler/revision.test.dx` to cover stale symbols, failed edits and targets that require fresh predictions.
 A successful build can also supply the next [revision plan](../../../../compiler/revision.dx) without recording editor cursors.
+Test the reverse order with a build as the sole request on the original program.
+After editing an import, compare the first check or position response with a fresh session.
+Include an invalid test body that the initial build did not check.
 Only retain a build after lowering because lazy standard bodies can add call target predictions.
 Limit this extra baseline to multi-unit programs with at most 1,048,576 UTF-16 code units across distinct files.
 Time the first edited request as well as warmed medians because retaining large graphs can force the engine to grow its heap.

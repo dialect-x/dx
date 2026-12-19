@@ -443,6 +443,63 @@
     ((Some cache) (position/for-emission cache (get prepared graph) (get prepared index) :baseline true))
     (_ (trap))))
 
+(test "editor requests after a build share only independent functions across a failed edit"
+  (let/* [
+    (run (lambda [(plain bool/T)]
+      (let/* [
+        (history (pipeline/history))
+        (entry "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
+        (first (callback-edit history entry "pure"))
+        (built (build/prepared first plain))
+        (next (callback-edit history entry "read"))
+        (fresh (callback-edit (pipeline/history) entry "read"))
+        (report (lambda [(input pipeline/Prepared)] (pipeline/selector-details input "(atom p/select)")))
+        (query (report next))
+        (broken (callback-edit history entry "missing"))
+        (issue (pipeline/check broken))
+        (repair (lambda [(state pipeline/History)]
+          (callback-edit state (text/format "(fn/private helper [] i32/T 1) " entry) "pure" "\n")))
+        (again (repair history))
+        (control (repair (pipeline/history)))
+        (checked (pipeline/check again))
+        (independent (lambda [(item pipeline/Prepared)]
+          (let items (get (saved item) functions)
+            (array/get items (- (array/length items) 1)))))]
+        (and
+          (result/is-ok built)
+          (! (complete first))
+          (result/is-ok query)
+          (equal/same query (report fresh))
+          (equal/same (pipeline/effects next "app" (array/literal _ "run"))
+            (pipeline/effects fresh "app" (array/literal _ "run")))
+          (match issue ((Err message) (text/contains message "unbound name 'missing'")) (_ false))
+          (result/is-ok checked)
+          (ref/same (independent next) (independent again))
+          (equal/same (report again) (report control))
+          (equal/same (build/prepared again (! plain)) (build/prepared control (! plain)))
+          (! (complete first))))))]
+    (and (run true) (run false))))
+
+(test "editor requests after a build still check test bodies"
+  (let/* [
+    (history (pipeline/history))
+    (entry (text/format
+      "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ())) "
+      "(test \"bad\" (= (run) missing))"))
+    (first (callback-edit history entry "pure"))
+    (built (build/prepared first false))
+    (edited (callback-edit history entry "read"))
+    (fresh (callback-edit (pipeline/history) entry "read"))
+    (answer (pipeline/verify edited))]
+    (and
+      (result/is-ok built)
+      (! (complete first))
+      (match answer
+        ((Err issue) (and (text/contains issue "unbound name 'missing'")
+          (match (pipeline/verify fresh) ((Err expected) (text/= issue expected)) (_ false))))
+        (_ false))
+      (! (complete edited)))))
+
 (test "fresh builds use planned declarations before checking an edit"
   (let/* [
     (history (pipeline/history))
