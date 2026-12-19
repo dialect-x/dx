@@ -1,0 +1,264 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+; Predicts the callback reads and returned value on one input.
+(struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; Distinguishes factory signatures, early exits and generic specializations.
+(enum Evidence
+  (Data text/T)
+  (Fallback text/T)
+  (Exit)
+  (Generic (array/T (array/T text/T)) bool/T))
+
+; Carries the first input reaching a read, if any.
+(struct Case [(text text/T) (runs (array/T Run)) (input (option/T i32/T)) (evidence Evidence)])
+
+(struct/private Report [(make text/T)] :derive [json/Encode])
+
+; Data models omit an absent witness while exit and specialization probes use zero.
+(fn/private encode-case [(item Case)] json/T
+  (let/* [
+    (source (get item text))
+    (fields (vector/single (new json/Member "text" (json/of source))))
+    (add (lambda [(name text/T) (value json/T)] (vector/push fields (new json/Member name value))))
+    (witness (get item input))
+    (expected (match witness ((Some _) true) ((None) false)))
+    (path (if expected (json/of (array/literal _ "root" "read")) (variant json/T Null)))
+    (emit-runs (lambda [] (add "runs" (json/of (get item runs)))))
+    (diagnostic (lambda [(required bool/T)]
+      (do
+        (add "expected" (json/of expected))
+        (match witness
+          ((Some n) (add "input" (json/of n)))
+          ((None) (if required (add "input" (json/of 0)) ()))))))
+    (inspect (lambda [(queries (array/T (array/T text/T)))]
+      (do
+        (add "replay" (json/of (text/replace source " :effects []" "")))
+        (add "queries" (json/of queries)))))
+    (report (lambda [] (add "reports" (json/of (new Report "(effects)")))))]
+    (do
+      (match (get item evidence)
+        ((Data signature)
+          (do
+            (inspect (array/literal _ (array/literal _ "4 5" signature)))
+            (emit-runs)
+            (diagnostic false)
+            (add "path" path)
+            (report)))
+        ((Fallback signature)
+          (do
+            (emit-runs)
+            (diagnostic false)
+            (add "path" path)
+            (inspect (array/literal _ (array/literal _ "6 5" signature)))
+            (report)))
+        ((Exit) (do (emit-runs) (diagnostic true) (add "path" path)))
+        ((Generic queries probe)
+          (do
+            (inspect queries)
+            (emit-runs)
+            (add "path" path)
+            (diagnostic true)
+            (add "cacheProbe" (json/of probe)))))
+      (variant _ Object (array/of-vector fields)))))
+
+; Encodes the selected predictions before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+
+(fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
+(fn/private target [(host bool/T)] text/T (if host "read" "local"))
+
+(fn/private observe [(input i32/T) (hit bool/T) (value i32/T)] Run
+  (if hit (new Run input 1 7) (new Run input 0 value)))
+
+(fn/private sample [(source text/T) (runs (array/T Run)) (evidence Evidence)] Case
+  (let witness (array/find-map runs (lambda [run]
+    (if (> (get run calls) 0) (variant (option/T i32/T) Some (get run input)) (variant _ None))))
+    (new Case source runs witness evidence)))
+
+(fn/private header [(option bool/T)] text/T
+  (text/format "(import std/result)" (if option " (import std/option)" "") "\n(import/fn read \"env\" \"read\" [] i32/T)\n"))
+
+(fn/private local [] text/T "(fn local [] i32/T 3)\n")
+
+(enum/private Source (Failure) (Success) (Conditional) (Partial))
+(enum/private Use (Arm) (Guard) (Discard) (SuccessRead) (Callback))
+
+(fn/private data-case [(i i32/T) (partial bool/T)] Case
+  (let/* [
+    (group (i32// i 5))
+    (form (if partial group (i32// group 3)))
+    (option (= form 2))
+    (type (if option "(option/T i32/T)" "(result/T i32/T i32/T)"))
+    (propagate (match form
+      (0 "(try/result v)")
+      (1 "(try/result v :map-error (lambda [n] (+ n 1)))")
+      (_ "(try/option v :error 5)")))
+    (ok (if option "(variant _ Some 1)" "(variant _ Ok 1)"))
+    (err (if option "(variant _ None)" "(variant _ Err 4)"))
+    (choice (if partial (variant Source Partial)
+      (match (i32/% group 3) (0 (variant _ Failure)) (1 (variant _ Success)) (_ (variant _ Conditional)))))
+    (arg (match choice
+      ((Failure) err)
+      ((Success) ok)
+      ((Conditional) (text/format "(if flag " ok " " err ")"))
+      ((Partial) "v")))
+    (use (match (i32/% i 5)
+      (0 (variant Use Arm))
+      (1 (variant _ Guard))
+      (2 (variant _ Discard))
+      (3 (variant _ SuccessRead))
+      (_ (variant _ Callback))))
+    (callback (match use ((Discard) "read") ((Callback) "read") (_ "local")))
+    (call (text/format "(make " arg " " callback ")"))
+    (source (if partial
+      (text/format "(match (if flag (variant Input Other (get (new Box " ok ") value)) (variant _ Missing " err "))\n"
+        "    ((:or (Missing v) (Other v)) " call "))") call))
+    (success (match use ((Discard) "0") ((SuccessRead) "(read)") (_ "(h)")))
+    (failure (match use
+      ((Arm) "((Err _) (read))")
+      ((Guard) "((Err _) :when (= (read) 7) 7) (_ 0)")
+      (_ "((Err e) e)")))
+    (types (if partial (text/format "\n(enum Input (Missing " type ") (Other " type "))\n(struct Box [(mut value " type ")])") ""))
+    (code (text/format (header true) (local)
+      "(fn make [(v " type ") (f (-> i32/T))] (result/T (-> i32/T) i32/T)\n  (do " propagate " (variant _ Ok f)))"
+      types "\n(fn root [(flag bool/T)] i32/T :effects []\n  (match " source " ((Ok h) " success ") " failure "))"))
+    (no (observe 0 (match use ((Arm) true) ((Guard) true) (_ false)) (if (= form 0) 4 5)))
+    (yes (observe 1 (match use ((SuccessRead) true) ((Callback) true) (_ false)) (match use ((Discard) 0) (_ 3))))
+    (runs (match choice
+      ((Failure) (array/literal _ no))
+      ((Success) (array/literal _ yes))
+      (_ (array/literal _ no yes))))
+    (task "(-> i32/T :effects [(row 1)])")
+    (signature (text/format "(-> " type " " task " (result/T " task " i32/T) :effects [])"))]
+    (sample code runs (variant _ Data signature))))
+
+; Checks callback reachability when only the success arm carries a function.
+(fn data-failures [] (array/T Case) (array/init 45 (lambda [i] (data-case i false))))
+
+; Supplies a success from a mutable field whose known alternative is a failure.
+(fn partial-failures [] (array/T Case) (array/init 15 (lambda [i] (data-case i true))))
+
+(fn/private sequential [(mapped bool/T)] text/T
+  (text/format "(try/option (if (= n 0) (variant (option/T i32/T) None) (variant _ Some 1)) :error (new Issue (variant _ Some a)))\n    "
+    (if mapped
+      "(try/result (if (= n 1) (variant (result/T i32/T Status) Err b) (variant _ Ok 1)) :map-error (lambda [e] (new Issue (variant _ Some e))))"
+      "(try/option (if (= n 1) (variant (option/T i32/T) None) (variant _ Some 1)) :error (new Issue (variant _ Some b)))")))
+
+(fn/private nested [(step i32/T)] text/T
+  (let/* [
+    (a "(new Issue (variant _ Some a))")
+    (b "(new Issue (variant _ Some b))")
+    (inner (match step
+      (0 (text/format "(try/result (if (= n 0) (variant (result/T Issue Issue) Err " a ") (variant _ Ok " b ")))"))
+      (1 (text/format "(try/result (if (= n 0) (variant (result/T Issue Status) Err a) (variant _ Ok " b
+        ")) :map-error (lambda [s] (new Issue (variant _ Some s))))"))
+      (_ (text/format "(try/option (if (= n 0) (variant (option/T Issue) None) (variant _ Some " b ")) :error " a ")"))))]
+    (text/format "(try/option (if (= n 2) (variant (option/T i32/T) Some 1) (variant _ None)) :error " inner ")")))
+
+; The discarded call swaps both statuses and receives the only host callback.
+(fn/private fallback [(i i32/T) (steps text/T)] Case
+  (let/* [
+    (native (bit i 3))
+    (a (bit i 2))
+    (b (bit i 1))
+    (guard (bit i 0))
+    (callback (if native "FnRef" "->"))
+    (marked (text/format "(" callback " i32/T :effects [(row 3)])"))
+    (code (text/format (header true) "(enum Status (Closed) (Open))\n(struct Issue [(cause (option/T Status))])\n" (local)
+      "(fn make [(n i32/T) (a Status) (b Status) (f (" callback " i32/T))] (result/T (" callback " i32/T) Issue)\n"
+      "  (do " steps " (variant _ Ok f)))\n(fn root [(n i32/T)] i32/T :effects []\n  (let/* [\n"
+      "    (a (variant Status " (if a "Open" "Closed") "))\n    (b (variant Status " (if b "Open" "Closed") "))\n"
+      "    (_ (make n b a " (if native "(ref/func read)" "read") "))\n"
+      "    (value (make n a b " (if native "(ref/func local)" "local") "))]\n"
+      "    (match value ((Ok h) (apply h)) ((Err {cause (Some (Open))}) "
+      (if guard ":when (= (read) 7) 7" "(read)") ") (_ 0))))"))
+    (runs (array/literal _ (observe 0 a 0) (observe 1 b 0) (observe 2 false 3)))
+    (signature (text/format "(-> i32/T Status Status " marked " (result/T " marked " Issue) :effects [])"))]
+    (sample code runs (variant _ Fallback signature))))
+
+; Checks two sequential fallback values matched by a nested caller pattern.
+(fn data-fallbacks [] (array/T Case) (array/init 32 (lambda [i] (fallback i (sequential (bit i 4))))))
+
+; Propagates an inner failure directly or supplies its successful payload to an outer error.
+(fn nested-data-fallbacks [] (array/T Case) (array/init 48 (lambda [i] (fallback i (nested (i32// i 16))))))
+
+; The intermediate success containing read never escapes through the final result.
+(fn/private exits [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 3))
+    (first (bit group 2))
+    (second (bit group 1))
+    (failure (bit group 0))
+    (choice (i32/% i 3))
+    (ok (= choice 0))
+    (err (= choice 1))
+    (code (text/format (header false) (local)
+      "(fn make [(n i32/T) (f (-> i32/T)) (g (-> i32/T))] (result/T (-> i32/T) (-> i32/T))\n  (let/* [\n    (alias f)\n"
+      "    (_ (try/result (if (= n 0) (variant _ Err alias) (variant (result/T (-> i32/T) (-> i32/T)) Ok read))))\n"
+      "    (_ (try/result (if (= n 1) (variant _ Err g) (variant (result/T i32/T (-> i32/T)) Ok 1))))]\n"
+      "    (variant _ " (if failure "Err" "Ok") " local)))\n(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (match (make n " (target first) " " (target second) ") ((Ok h) " (if ok "(h)" "0")
+      ") ((Err h) " (if err "(h)" "0") ")))"))
+    (runs (array/literal _
+      (observe 0 (and err first) (if err 3 0))
+      (observe 1 (and err second) (if err 3 0))
+      (observe 2 false (if (if failure err ok) 3 0))))]
+    (sample code runs (variant _ Exit))))
+
+; Checks which of two early failures supplies the callback invoked by the caller.
+(fn failure-results [] (array/T Case) (array/init 24 exits))
+
+(struct/private Argument [(type text/T) (value text/T)])
+
+(fn/private error-type [(wrapped bool/T) (type text/T)] text/T
+  (if wrapped (text/format "(Error " type ")") type))
+
+(fn/private signature [(wrapped bool/T) (type text/T) (scalar bool/T)] text/T
+  (let marked "(-> i32/T :effects [(row 2)])"
+    (text/format "(-> bool/T " type " " marked " (result/T " (if scalar marked "(-> i32/T)") " "
+      (error-type wrapped type) ") :effects [" (if scalar "" "(row 2)") "])")))
+
+; A different type argument can change which part of the result carries a callback.
+(fn/private generic [(i i32/T)] Case
+  (let/* [
+    (wrapped (>= i 36))
+    (index (if wrapped (- i 36) i))
+    (width (if wrapped 12 18))
+    (reverse (>= index width))
+    (arg (match (i32// (i32/% index width) 6)
+      (0 (new Argument "i32/T" "5"))
+      (1 (new Argument "bool/T" "true"))
+      (_ (new Argument "(Error i32/T)" "(variant Error Status 5)"))))
+    (type (get arg type))
+    (host (bit (i32// i 3) 0))
+    (mode (i32/% i 3))
+    (a (text/format "(a (make flag " (get arg value) " " (target host) "))"))
+    (b "(b (make flag read local))")
+    (use (match mode
+      (0 (text/format "(match b ((Ok h) (h)) ((Err " (if wrapped "(Status e)" "e") ") (e)))"))
+      (1 "(match a ((Ok h) (h)) ((Err _) 0))")
+      (_ "0")))
+    (error (error-type wrapped "A"))
+    (code (text/format (header false) (local)
+      "(fn (make A) [(flag bool/T) (v A) (f (-> i32/T))] (result/T (-> i32/T) " error ")\n"
+      "  (let _ (try/result (if flag (variant (result/T i32/T " error ") Ok 0) (variant _ Err "
+      (if wrapped "(variant _ Status v)" "v") ")))\n    (variant _ Ok (lambda [] (f)))))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n  (let/* [\n    " (if reverse b a) "\n    " (if reverse a b) "]\n"
+      "    " use "))\n(enum (Error A) (Status A))"))
+    (queries (array/literal _
+      (array/literal _ "4 6" (signature wrapped "A" false))
+      (array/literal _ (if reverse "10 9" "9 9") (signature wrapped type true))
+      (array/literal _ (if reverse "9 9" "10 9") (signature wrapped "(-> i32/T)" false))))
+    (runs (array/literal _
+      (observe 0 (= mode 0) 0)
+      (observe 1 (and (= mode 1) host) (if (= mode 2) 0 3))))
+    (probe (and (! wrapped) reverse (text/= type "i32/T") host (= mode 2)))]
+    (sample code runs (variant _ Generic queries probe))))
+
+; Compares scalar and callable error specializations in both call orders.
+(fn generic-results [] (array/T Case) (array/init 60 generic))

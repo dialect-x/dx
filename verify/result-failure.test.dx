@@ -1,0 +1,98 @@
+(import result-failure :as model)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+  (and
+    (= (array/length cases) count)
+    (= (array/length (array/filter cases (lambda [item]
+      (match (get item input) ((None) false) ((Some _) true))))) denied)))
+
+(fn/private encoded [(item model/Case)] json/T
+  (match (model/encode (array/literal _ item)) ((Array (:array value)) value) (_ (variant _ Null))))
+
+(test "discarding a successful callback preserves the original or mapped failure value"
+  (let cases (model/data-failures)
+    (and
+      (matrix cases 45 24)
+      (match (array/get cases 12)
+        ({input (None) runs (:array {calls 0 result 4} {calls 0 result 0})} true)
+        (_ false))
+      (match (array/get cases 17) ({runs (:array {input 0 result 5})} true) (_ false))
+      (match (array/get cases 32) ({runs (:array {input 0 result 5})} true) (_ false))
+      (match (array/get cases 44)
+        ({input (Some 1) runs (:array {result 5} {calls 1 result 7})} true)
+        (_ false))
+      (match (json/field (encoded (array/get cases 12)) "input") ((None) true) (_ false)))))
+
+(test "a mutable alternative can reach the success arm even when the known alternative fails"
+  (let cases (model/partial-failures)
+    (and
+      (matrix cases 15 12)
+      (match (array/get cases 1)
+        ({input (Some 0) runs (:array {calls 1 result 7} {calls 0 result 3}) text source}
+          (text/contains source ":when (= (read) 7)"))
+        (_ false))
+      (match (array/get cases 14)
+        ({input (Some 1) runs (:array {calls 0 result 5} {calls 1 result 7}) text source}
+          (text/contains source "((:or (Missing v) (Other v)) (make v read))"))
+        (_ false)))))
+
+(test "the retained fallback uses the original statuses and the local native callback"
+  (let cases (model/data-fallbacks)
+    (and
+      (matrix cases 32 24)
+      (match (array/get cases 3)
+        ({input (Some 1) runs (:array {result 0} {result 7} {result 3})} true)
+        (_ false))
+      (match (array/get cases 12)
+        ({input (Some 0) runs (:array {result 7} {result 0} {result 3}) text source evidence (Fallback query)}
+          (and
+            (text/contains source "(_ (make n b a (ref/func read)))")
+            (text/contains source "(value (make n a b (ref/func local)))")
+            (text/contains query "(FnRef i32/T :effects [(row 3)])")))
+        (_ false)))))
+
+(test "nested fallbacks distinguish the direct error from a supplied outer error"
+  (let cases (model/nested-data-fallbacks)
+    (and
+      (matrix cases 48 36)
+      (match (array/get cases 26)
+        ({input (Some 1) runs (:array {calls 0} {calls 1} {calls 0}) text source}
+          (text/contains source ":map-error (lambda [s]"))
+        (_ false))
+      (match (array/get cases 47)
+        ({input (Some 0) runs (:array {calls 1} {calls 1} {result 3}) text source}
+          (text/contains source ":error (try/option"))
+        (_ false)))))
+
+(test "two independent early exits can carry reads while the intermediate success cannot escape"
+  (let cases (model/failure-results)
+    (and
+      (matrix cases 24 6)
+      (match (array/get cases 7) ({input (Some 1) runs (:array {result 3} {result 7} {result 0})} true) (_ false))
+      (match (array/get cases 22) ({input (Some 0) runs (:array {result 7} {result 7} {result 3})} true) (_ false))
+      (match (array/get cases 23) ({input (None) runs (:array {calls 0} {calls 0} {calls 0})} true) (_ false))
+      (match (json/field (encoded (array/get cases 23)) "input") ((Some (Number "0")) true) (_ false)))))
+
+(test "only the discarded reversed scalar specialization probes stale callback reuse"
+  (let/* [
+    (cases (model/generic-results))
+    (probes (array/filter cases (lambda [item]
+      (match (get item evidence) ((Generic _ probe) probe) (_ false)))))]
+    (and
+      (matrix cases 60 30)
+      (match probes
+        ((:array {input (None) runs (:array {calls 0 result 0} {calls 0 result 0})
+          evidence (Generic (:array (:array "4 6" _) (:array "10 9" scalar) (:array "9 9" callback)) true)})
+          (and
+            (text/contains scalar "(-> bool/T i32/T ")
+            (text/contains callback "(-> bool/T (-> i32/T) ")))
+        (_ false))
+      (match (json/field (encoded (array/get cases 0)) "cacheProbe") ((Some (Bool false)) true) (_ false))
+      (match (json/field (encoded (array/get cases 23)) "cacheProbe") ((Some (Bool true)) true) (_ false))
+      (match (array/get cases 58)
+        ({input (Some 1) runs (:array {result 0} {calls 1 result 7}) text source}
+          (text/contains source "(Error A)"))
+        (_ false)))))

@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the remaining callback failure cases in dX.
-Check all effect models against the host runner and preserve the probe for stale specializations.
+Recover private records with a replaceable byte array.
+Check a split UTF-8 input and reject mutable fields that expose array identity through the module boundary.
 
 ## Bootstrap details
+
+All [effect models](verify/README.md#host-access-through-callbacks) generate programs and predictions in dX.
+The [result failure models](verify/result-failure.dx) also select the [discarded callback](verify/result-failure.test.dx) that detects reuse across different error types.
+The host uses the original predictions for every compiler mutation.
 
 The [result models](verify/result-split.dx) also predict 4,048 executions through saved and forwarded callbacks.
 Their [tests](verify/result-split.test.dx) distinguish reads in a factory from reads by its caller and track setup bypassed during propagation.

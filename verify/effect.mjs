@@ -36,9 +36,7 @@ class Delivery {
 
 // Generate the selected cases once so a mutant cannot change its own inputs.
 function prepareDeliveries(command) {
-  const selected = [...inputs.keys()].filter(source => source instanceof Delivery)
-  if (!selected.length) return
-  const groups = Map.groupBy(selected, model => model.module)
+  const groups = Map.groupBy(inputs.keys(), model => model.module)
   const modules = toolModules(command, ['verify/writer.dx', ...groups.keys()], workerHeap)
   const open = file => new WebAssembly.Instance(modules.get(file)).exports
   const writer = open('verify/writer.dx')
@@ -265,177 +263,12 @@ const intermediateResults = new Delivery('intermediate-results', 'verify/result-
 const savedSplit = new Delivery('saved-split', 'verify/result-split.dx')
 const forwardedOptions = new Delivery('forwarded-options', 'verify/result-split.dx')
 const nestedPropagation = new Delivery('nested-propagation', 'verify/result-split.dx')
-
-// A propagated data error selects a caller arm even when only success carries a callback.
-function* dataFailures(partial = false) {
-  const task = '(-> i32/T :effects [(row 1)])'
-  for (const form of ['result', 'mapped', 'option']) {
-    const option = form === 'option'
-    const type = option ? '(option/T i32/T)' : '(result/T i32/T i32/T)'
-    const propagate = option ? '(try/option v :error 5)' : form === 'mapped'
-      ? '(try/result v :map-error (lambda [n] (+ n 1)))' : '(try/result v)'
-    const ok = option ? '(variant _ Some 1)' : '(variant _ Ok 1)'
-    const err = option ? '(variant _ None)' : '(variant _ Err 4)'
-    const choices = partial ? [['v', [0, 1]]] : [[err, [0]], [ok, [1]], [`(if flag ${ok} ${err})`, [0, 1]]]
-    for (const [arg, inputs] of choices) for (const use of ['arm', 'guard', 'discard', 'success', 'callback']) {
-      const callback = use === 'discard' || use === 'callback' ? 'read' : 'local'
-      const call = `(make ${arg} ${callback})`
-      const source = partial ? `(match (if flag (variant Input Other (get (new Box ${ok}) value)) (variant _ Missing ${err}))
-    ((:or (Missing v) (Other v)) ${call}))` : call
-      const success = use === 'discard' ? '0' : use === 'success' ? '(read)' : '(h)'
-      const failure = use === 'arm' ? '((Err _) (read))' : use === 'guard' ? '((Err _) :when (= (read) 7) 7) (_ 0)' : '((Err e) e)'
-      const text = `(import std/result) (import std/option)
-(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [(v ${type}) (f (-> i32/T))] (result/T (-> i32/T) i32/T)
-  (do ${propagate} (variant _ Ok f)))${partial ? `
-(enum Input (Missing ${type}) (Other ${type}))
-(struct Box [(mut value ${type})])` : ''}
-(fn root [(flag bool/T)] i32/T :effects []
-  (match ${source} ((Ok h) ${success}) ${failure}))`
-      const runs = inputs.map(input => {
-        const hit = input ? use === 'success' || use === 'callback' : use === 'arm' || use === 'guard'
-        if (hit) return {input, calls: 1, result: 7}
-        if (input) return {input, calls: 0, result: use === 'discard' ? 0 : 3}
-        return {input, calls: 0, result: form === 'result' ? 4 : 5}
-      })
-      const expected = runs.some(run => run.calls)
-      const queries = [['4 5', `(-> ${type} ${task} (result/T ${task} i32/T) :effects [])`]]
-      yield {text, replay: text.replace(' :effects []', ''), queries, runs, expected, input: runs.find(run => run.calls)?.input,
-        path: expected ? ['root', 'read'] : null, reports: {make: '(effects)'}}
-    }
-  }
-}
-
-// A mutable field can supply a success even when the only known alternative is a failure.
-function* partialFailures() {
-  yield* dataFailures(true)
-}
-
-// Each missing option supplies an error payload that can select a nested caller pattern.
-function* dataFallbacks() {
-  const first = '(try/option (if (= n 0) (variant (option/T i32/T) None) (variant _ Some 1)) :error (new Issue (variant _ Some a)))'
-  for (const later of [
-    '(try/option (if (= n 1) (variant (option/T i32/T) None) (variant _ Some 1)) :error (new Issue (variant _ Some b)))',
-    '(try/result (if (= n 1) (variant (result/T i32/T Status) Err b) (variant _ Ok 1)) :map-error (lambda [e] (new Issue (variant _ Some e))))',
-  ]) yield* fallbackCases(first + '\n    ' + later)
-}
-
-// An inner failure propagates directly and an inner success supplies the outer failure.
-function* nestedDataFallbacks() {
-  const a = '(new Issue (variant _ Some a))'
-  const b = '(new Issue (variant _ Some b))'
-  for (const inner of [
-    `(try/result (if (= n 0) (variant (result/T Issue Issue) Err ${a}) (variant _ Ok ${b})))`,
-    `(try/result (if (= n 0) (variant (result/T Issue Status) Err a) (variant _ Ok ${b})) :map-error (lambda [s] (new Issue (variant _ Some s))))`,
-    `(try/option (if (= n 0) (variant (option/T Issue) None) (variant _ Some ${b})) :error ${a})`,
-  ]) yield* fallbackCases(`(try/option (if (= n 2) (variant (option/T i32/T) Some 1) (variant _ None)) :error ${inner})`)
-}
-
-function* fallbackCases(steps) {
-  for (const native of [false, true]) {
-    const callback = native ? 'FnRef' : '->'
-    const ref = target => native ? `(ref/func ${target})` : target
-    const marked = `(${callback} i32/T :effects [(row 3)])`
-    for (const a of ['Closed', 'Open']) for (const b of ['Closed', 'Open']) for (const guard of [false, true]) {
-      const text = `(import std/result) (import std/option)
-(import/fn read "env" "read" [] i32/T)
-(enum Status (Closed) (Open))
-(struct Issue [(cause (option/T Status))])
-(fn local [] i32/T 3)
-(fn make [(n i32/T) (a Status) (b Status) (f (${callback} i32/T))] (result/T (${callback} i32/T) Issue)
-  (do ${steps} (variant _ Ok f)))
-(fn root [(n i32/T)] i32/T :effects []
-  (let/* [
-    (a (variant Status ${a}))
-    (b (variant Status ${b}))
-    (_ (make n b a ${ref('read')}))
-    (value (make n a b ${ref('local')}))]
-    (match value ((Ok h) (apply h)) ((Err {cause (Some (Open))}) ${guard ? ':when (= (read) 7) 7' : '(read)'}) (_ 0))))`
-      const runs = [a, b, null].map((status, input) => {
-        const calls = Number(status === 'Open')
-        return {input, calls, result: status === null ? 3 : calls ? 7 : 0}
-      })
-      const hit = runs.find(run => run.calls)
-      const queries = [['6 5', `(-> i32/T Status Status ${marked} (result/T ${marked} Issue) :effects [])`]]
-      yield {text, runs, expected: !!hit, input: hit?.input, path: hit ? ['root', 'read'] : null,
-        replay: text.replace(' :effects []', ''), queries, reports: {make: '(effects)'}}
-    }
-  }
-}
-
-// Each early failure can independently produce the callback invoked by the caller.
-// An intermediate success carrying read never escapes through the final Ok.
-function* failureResults() {
-  for (const first of ['local', 'read']) for (const second of ['local', 'read']) {
-    for (const last of ['Ok', 'Err']) for (const use of ['Ok', 'Err', 'discard']) {
-      const invoke = tag => tag === use ? '(h)' : '0'
-      const text = `(import std/result)
-(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [(n i32/T) (f (-> i32/T)) (g (-> i32/T))] (result/T (-> i32/T) (-> i32/T))
-  (let/* [
-    (alias f)
-    (_ (try/result (if (= n 0) (variant _ Err alias) (variant (result/T (-> i32/T) (-> i32/T)) Ok read))))
-    (_ (try/result (if (= n 1) (variant _ Err g) (variant (result/T i32/T (-> i32/T)) Ok 1))))]
-    (variant _ ${last} local)))
-(fn root [(n i32/T)] i32/T :effects []
-  (match (make n ${first} ${second}) ((Ok h) ${invoke('Ok')}) ((Err h) ${invoke('Err')})))`
-      const runs = [first, second, 'local'].map((target, input) => {
-        const used = use === (input === 2 ? last : 'Err')
-        const calls = Number(used && target === 'read')
-        return {input, calls, result: calls ? 7 : used ? 3 : 0}
-      })
-      const hit = runs.find(run => run.calls)
-      yield {text, runs, expected: !!hit, input: hit?.input ?? 0, path: hit ? ['root', 'read'] : null}
-    }
-  }
-}
-
-// An early error can carry a callable in one specialization and only data in another.
-function* genericResults() {
-  const callback = '(-> i32/T)'
-  const marked = '(-> i32/T :effects [(row 2)])'
-  for (const wrapped of [false, true]) for (const reverse of [false, true]) {
-    const error = t => wrapped ? `(Error ${t})` : t
-    const signature = (t, scalar) => `(-> bool/T ${t} ${marked} (result/T ${scalar ? marked : callback} ${error(t)}) :effects [${scalar ? '' : '(row 2)'}])`
-    const failure = wrapped ? '(variant _ Status v)' : 'v'
-    const pattern = wrapped ? '(Status e)' : 'e'
-    const inputs = [['i32/T', '5'], ['bool/T', 'true']]
-    if (!wrapped) inputs.push(['(Error i32/T)', '(variant Error Status 5)'])
-    for (const [type, value] of inputs) {
-      for (const target of ['local', 'read']) for (const mode of ['error', 'run', 'discard']) {
-        const a = `(a (make flag ${value} ${target}))`
-        const b = '(b (make flag read local))'
-        const use = mode === 'error' ? `(match b ((Ok h) (h)) ((Err ${pattern}) (e)))`
-          : mode === 'run' ? '(match a ((Ok h) (h)) ((Err _) 0))' : '0'
-        const replay = `(import std/result)
-(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn (make A) [(flag bool/T) (v A) (f ${callback})] (result/T ${callback} ${error('A')})
-  (let _ (try/result (if flag (variant (result/T i32/T ${error('A')}) Ok 0) (variant _ Err ${failure})))
-    (variant _ Ok (lambda [] (f)))))
-(fn root [(flag bool/T)] i32/T
-  (let/* [
-    ${reverse ? b : a}
-    ${reverse ? a : b}]
-    ${use}))
-(enum (Error A) (Status A))`
-        const text = replay.replace('root [(flag bool/T)] i32/T', 'root [(flag bool/T)] i32/T :effects []')
-        const queries = [['4 6', signature('A', false)], [reverse ? '10 9' : '9 9', signature(type, true)],
-          [reverse ? '9 9' : '10 9', signature(callback, false)]]
-        const failureCall = mode === 'error'
-        const host = mode === 'run' && target === 'read'
-        const path = failureCall || host ? ['root', 'read'] : null
-        const runs = [{input: 0, calls: Number(failureCall), result: failureCall ? 7 : 0},
-          {input: 1, calls: Number(host), result: mode === 'discard' ? 0 : host ? 7 : 3}]
-        // Checking the discarded scalar result after the callable error needs a fresh specialization.
-        const cacheProbe = !wrapped && reverse && type === 'i32/T' && target === 'read' && mode === 'discard'
-        yield {text, replay, queries, runs, path, expected: failureCall || host, input: Number(host), cacheProbe}
-      }
-    }
-  }
-}
+const dataFailures = new Delivery('data-failures', 'verify/result-failure.dx')
+const partialFailures = new Delivery('partial-failures', 'verify/result-failure.dx')
+const dataFallbacks = new Delivery('data-fallbacks', 'verify/result-failure.dx')
+const nestedDataFallbacks = new Delivery('nested-data-fallbacks', 'verify/result-failure.dx')
+const failureResults = new Delivery('failure-results', 'verify/result-failure.dx')
+const genericResults = new Delivery('generic-results', 'verify/result-failure.dx')
 
 const invokeResult = '(invoke search work (result-input-targets shape tag) (list/empty))'
 const resultDependency = '(result-input-targets shape (get (get dep binding) tag))'
@@ -884,8 +717,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
   return withSession(command, file, worker, run)
 
   async function run(send) {
-    const cases = source instanceof Delivery ? source.cases : source()
-    for (const sample of cases) {
+    for (const sample of source.cases) {
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
       if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
       const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
@@ -1139,7 +971,7 @@ try {
       // Sharing one view across type arguments can now reject safe code even when propagation retains the error.
       const stale = compile.checker(original.replace(specialization, 'true'))()
       const file = sourceLayout(inputs.get(genericResults)).file
-      const probe = Array.from(genericResults()).find(item => item.cacheProbe)
+      const probe = genericResults.cases.find(item => item.cacheProbe)
       assert.ok(!probe.expected && probe.runs.every(run => run.calls === 0))
       const answer = stale.check({...fixtures, [file]: probe.text}, file)
       assert.equal(answer.ok, false)

@@ -92,6 +92,9 @@ The verifier builds every mutation from the same source snapshot.
 It checks and replays the original programs through a standalone command.
 Choose one of `--adapter` and `--compiler` per run.
 
+Every effect model generates its programs and predictions in dX.
+The host loads the selected generators before checking any program and reuses their output for mutations.
+
 Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
 Each selected model runs once and unknown names fail before compilation.
 Independent models run concurrently with up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
@@ -698,6 +701,9 @@ Run `node verify/effect.mjs --model nestedPropagation --mutate` for 256 programs
 Execute the inner failure, outer failure and success paths.
 Check that only the latter two perform the later setup and only the outer failure uses its mapper.
 Keeping just one error exit must allow a forbidden call.
+
+The [result failure models](result-failure.dx) track error payloads, discarded callbacks and independent specializations of one factory.
+Their [tests](result-failure.test.dx) check each concrete failure input and identify the safe program used to detect stale specialization.
 
 Run `node verify/effect.mjs --model dataFailures --mutate` for 45 programs where only the successful result carries a callback.
 Propagate a data error with `try/result`, `:map-error` or `try/option :error` and inspect the factory row and both effect reports.
