@@ -258,6 +258,15 @@
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
 
+; Checks a complete expression and reports empty or incomplete input as a diagnostic.
+(fn expression-type [(expression text/T) (imports (option/T EvaluationImports) :default (variant _ None))]
+  (result/T text/T text/T)
+  (match (try/result (evaluate expression :type-only true :imports imports))
+    ((Typed type) (variant _ Ok type))
+    ((Empty) (raise "expected one expression"))
+    ((Incomplete message) (raise message))
+    ((Compiled _ _ _) (trap))))
+
 (fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
   (array/all (get graph units) (lambda [unit]
     (let file (get unit source)

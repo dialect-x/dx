@@ -788,7 +788,9 @@ function checkEvaluationImports() {
   const args = ['eval', '--import', 'std/path']
   assert.match(invoke(['eval', resolve], {status: 1}), /unbound name 'path\/resolve'/)
   for (const name of ['answer', '../answer', 'std/../answer', 'std/path.dx', 'std/a/b', 'std/path\ncheck']) {
-    assert.match(invoke(['eval', '--import', name, '42'], {status: 2}), /--import expects/)
+    for (const mode of [[], ['--type']]) {
+      assert.match(invoke(['eval', ...mode, '--import', name, '42'], {status: 2}), /--import expects/)
+    }
   }
   assert.match(invoke(['eval', '--import', 'std/missing', '42'], {status: 1}), /std\/missing\.dx: not found/)
   // A workspace directory with the same spelling cannot replace the installation's standard library.
@@ -797,6 +799,7 @@ function checkEvaluationImports() {
   try {
     writeFileSync(join(shadow, 'path.dx'), 'invalid source', {flag: 'wx'})
     assert.equal(invoke([...args, resolve], {selected: ''}), '"src/main.dx" : text/T\n')
+    assert.equal(invoke([...args, '--type', resolve]), 'text/T\n')
     assert.match(invoke([...args, '(answer/get)'], {status: 1}), /unbound name 'answer\/get'/)
   } finally {
     rmSync(shadow, {recursive: true})
@@ -821,6 +824,25 @@ function checkEvaluationImports() {
   for (const mode of [[], ['--type']]) {
     assert.match(invoke(['eval', '--import', 'std/cli', ...mode, '(cli/args)'], {status: 1}),
       /cannot verify :effects \[\]: .*cli\/args .*wasi_snapshot_preview1/)
+  }
+}
+
+// Test a distribution before the Node executable is available.
+function checkDirectTypes() {
+  const args = ['eval', '--type']
+  assert.equal(invoke([...args, '(lambda [(x i32/T)]\n  (i32// x 0))'], {selected: ''}), '(-> i32/T i32/T)\n')
+  const flags = ['--import', 'std/option', '--type', '--import', 'std/path']
+  const expression = '(option/value-or (path/maybe-relative "a" "b") "%s")'
+  assert.equal(invoke(['eval', '--compiler', compiler, ...flags, expression], {selected: 'invalid'}), 'text/T\n')
+  assert.equal(invoke([...args, ''], {status: 1}), 'expected one expression\n')
+  assert.equal(invoke([...args, '\n('], {status: 1}), '<eval>:2:1: unclosed delimiter, expected )\n')
+  assert.equal(invoke([...args, '%s'], {status: 1}), "<eval>:1:1: unbound name '%s'\n")
+  const file = join(checkout, 'std/format-name.dx')
+  writeFileSync(file, '(struct %s [(n i32/T)]) (fn make [] %s (new %s 1))', {flag: 'wx'})
+  try {
+    assert.equal(invoke([...args, '--import', 'std/format-name', '(format-name/make)']), 'format-name/%s\n')
+  } finally {
+    rmSync(file)
   }
 }
 
@@ -1597,6 +1619,7 @@ async function checkLauncher() {
   }
   await checkSourcePreviews()
   checkDirectoryListings()
+  checkDirectTypes()
   checkDirectorySearch()
   symlinkSync(process.execPath, join(bin, 'node'))
   checkSearchResume()

@@ -210,10 +210,15 @@ Editing and navigation still use full documents.
 The [reader](std/wasm.dx) preserves this requirement through calls and re-exports.
 [Linking tests](tests/callback-recovery.mjs) distinguish a function from a subtype with identical parameters and results.
 
+A single [expression type query](dx) can run directly in the standalone [dX command](compiler/lookup.dx).
+The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
+The [checkout tests](tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
+Interactive evaluation, `--stdio` and value execution continue to use the [session host](tools/eval.mjs).
+
 ## Next small milestone
 
-Check a single `dx eval --type` request directly in the standalone compiler.
-Preserve the session diagnostics, standard library grants and behavior after a compiler edit.
+Preserve Wasm function identity when recovering an export from a recursion group that also contains arrays and records.
+Check the rebuilt export with a separately assembled consumer and reject unsupported groups before losing their type identity.
 
 ## Bootstrap details
 

@@ -108,7 +108,6 @@ case $mode in
       fi
     fi ;;
 esac
-if [[ $mode == eval ]]; then exec node "$repo/tools/eval.mjs" "$@"; fi
 if [[ $mode == recover ]]; then exec node "$repo/tools/wasm-to-dx.mjs" "$@"; fi
 if [[ $mode == locate ]]; then
   mode=run
@@ -255,13 +254,7 @@ inspect_source() {
     source=(--entry "${entry##*/}")
     exec </dev/null
   fi
-  if [[ -n $local_seed ]]; then
-    if cached_checkout "$work/dx.wasm" 2>/dev/null; then
-      compiler=$work/dx.wasm
-    else
-      compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
-    fi
-  fi
+  if [[ -n $local_seed ]]; then checkout_for_query; fi
   # Successful replies go directly to stdout.
   # Render failures once with the same usage and source paths as other layouts.
   if { message=$("${plain_compiler[@]}" \
@@ -345,6 +338,60 @@ cached_checkout() {
   local mode=run local_seed= entry=$repo/compiler/lookup.dx run_module=$1 standalone=$repo/lib/dx.wasm
   [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null && cached_inputs --check-times
 }
+# Keep the verified private command alive until the last compiler call.
+checkout_for_query() {
+  if cached_checkout "$work/dx.wasm" 2>/dev/null; then
+    compiler=$work/dx.wasm
+  else
+    compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
+  fi
+}
+# Only complete type requests can bypass the session host.
+expression_type() {
+  local compiler type= status=0 work LC_ALL=C
+  local -a imports=() grant=() standard=()
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} && /$2 != */../* && -f $2 ]] || return 0
+    case $2 in /*) compiler=$2 ;; *) compiler=$PWD/${2#./} ;; esac
+    shift 2
+  elif [[ -z $local_seed || $OSTYPE != linux* ]]; then return 0
+  fi
+  while (( $# > 1 )); do
+    case $1 in
+      --type) [[ -z $type ]] || return 0; type=1 ;;
+      --import)
+        [[ $2 =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
+        imports+=("$2")
+        shift ;;
+      *) return 0 ;;
+    esac
+    shift
+  done
+  [[ -n $type && $# == 1 && $1 != --* && $1 != -h ]] || return 0
+  if (( ${#imports[@]} )); then
+    # Linked entry points can resolve the bundled library from another installation.
+    [[ $repo != *::* && ! -L $repo/tools/eval.mjs && ! -L $repo/tools/standalone-session.mjs &&
+       ! -L $repo/tools/standalone.mjs ]] &&
+      (cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]]) 2>/dev/null || return 0
+    grant=(--dir "$repo/std::std")
+    standard=(--std)
+  fi
+  [[ ${TMPDIR:-/tmp} == /* ]] && type -P wasmtime mktemp rm cat >/dev/null || return 0
+  work=$(mktemp -d 2>/dev/null) || return 0
+  trap 'rm -rf -- "$work"' EXIT
+  if [[ -n $local_seed ]]; then checkout_for_query; fi
+  "${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
+    ${standard[@]+"${standard[@]}"} eval-type -- "$1" ${imports[@]+"${imports[@]}"} </dev/null 2>"$work/error" || status=$?
+  if [[ $status == 0 ]]; then exit 0; fi
+  if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
+  # An older selected compiler may only support the session protocol.
+  rm -rf -- "$work"
+  trap - EXIT
+}
+if [[ $mode == eval ]]; then
+  expression_type "$@"
+  exec node "$repo/tools/eval.mjs" "$@"
+fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   if [[ -n $local_seed && $OSTYPE == linux* ]]; then
     inspect_source --compiler "$local_seed" "$@"

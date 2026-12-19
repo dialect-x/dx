@@ -125,6 +125,9 @@ For repeated calls, compare [compiler snapshots](../../../../bench/README.md#rep
 
 Trace `pipeline/evaluate` through the compiler session in `compiler/lookup.dx` and the [display runtime](../../../../tools/eval-runtime.mjs).
 The session accepts `eval [--type] [--import std/path,std/option] JSON_STRING`.
+For a single `eval --type EXPR`, the launcher can call `eval-type -- EXPR [std/NAME ...]` directly.
+Keep the expression in one literal argument and use the same 32 MiB initial heap and standard loader as the session.
+Exit 3 carries a checked diagnostic verbatim so the launcher can distinguish it from a compiler that needs the session protocol.
 With imports the launcher preopens only the bundled standard library at descriptor 3.
 Validate transitive names before loading them and reuse the session document cache.
 Keep byte comparisons and reads on the same descriptor with symlink following disabled.

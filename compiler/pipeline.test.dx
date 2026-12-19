@@ -1560,6 +1560,18 @@
         ((Ok (Compiled _ (Enum 0 (:array {name "Ok" items (:array (Leaf "i32/T"))} {name "Err" items (:array (Leaf "text/T"))})) _)) true)
         (_ false)))))
 
+(test "single type queries preserve incomplete input and escaped text"
+  (and
+    (match (pipeline/expression-type " ; comment")
+      ((Err "expected one expression") true)
+      (_ false))
+    (match (pipeline/expression-type "\n(")
+      ((Err "<eval>:2:1: unclosed delimiter, expected )") true)
+      (_ false))
+    (match (pipeline/expression-type "(let x \"\\\"%s\"\n (lambda [] x))")
+      ((Ok "(-> text/T)") true)
+      (_ false))))
+
 (test "expression type queries check the body without requiring a displayable result"
   (and
     (match (pipeline/evaluate "(let x 1 (lambda [(y i32/T)] (+ x y)))" :type-only true)
