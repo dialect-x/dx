@@ -38,10 +38,10 @@
     ((InvalidRange start _) (variant ReadError PayloadOutOfBounds start))))
 
 (fn/private read-u32 [(bytes byte-array/T) (at i32/T) (limit i32/T)] (result/T leb128/U32 ReadError)
-  (result/map-error (leb128/read-u32 bytes at limit) leb-error))
+  (variant _ Ok (try/result (leb128/read-u32 bytes at limit) :map-error leb-error)))
 
 (fn/private read-u64 [(bytes byte-array/T) (at i32/T) (limit i32/T)] (result/T leb128/Word64 ReadError)
-  (result/map-error (leb128/read-u64 bytes at limit) leb-error))
+  (variant _ Ok (try/result (leb128/read-u64 bytes at limit) :map-error leb-error)))
 
 ; Diagnoses a failed name or section encoding.
 ; Distinguishes malformed text from a section too large to encode.
@@ -156,11 +156,18 @@
 
 (struct/private FunctionEntries [(start i32/T) (end i32/T) (count i32/T)])
 
+(fn/private first-section [(directory (list/T Section)) (id i32/T)] (option/T Section)
+  (match directory
+    ((Empty) (variant _ None))
+    ((Link section rest)
+      (if (= (get section id) id) (variant _ Some section)
+        (first-section rest id)))))
+
 (fn/private function-directory [(bytes byte-array/T)] (result/T (list/T Section) FunctionSectionError)
-  (result/map-error (sections bytes) (lambda [e] (variant FunctionSectionError Read e))))
+  (variant _ Ok (try/result (sections bytes) :map-error (lambda [e] (variant FunctionSectionError Read e)))))
 
 (fn/private function-entries [(bytes byte-array/T) (directory (list/T Section)) (id i32/T)] (result/T FunctionEntries FunctionSectionError)
-  (match (list/find directory (lambda [s] (= (get s id) id)))
+  (match (first-section directory id)
     ((None) (variant result/T Ok (new FunctionEntries 0 0 0)))
     ((Some section)
       (let/* [
@@ -674,7 +681,7 @@
     (exports-in bytes directory)))
 
 (fn/private exports-in [(bytes byte-array/T) (sections (list/T Section))] (result/T (list/T Export) ExportError)
-  (match (list/find sections (lambda [(s Section)] bool/T (= (get s id) 7)))
+  (match (first-section sections 7)
     ((None) (variant (result/T (list/T Export) ExportError) Ok ((list/empty Export))))
     ((Some section)
       (let start (get section payload-offset)
@@ -771,10 +778,12 @@
     (variant result/T Ok (byte-array/get bytes at))))
 
 (fn/private read-s33 [(bytes byte-array/T) (at i32/T) (end i32/T)] (result/T leb128/Word64 ReadError)
-  (result/map-error (leb128/read-s33 bytes at end) leb-error))
+  (variant _ Ok (try/result (leb128/read-s33 bytes at end) :map-error leb-error)))
 
 (fn/private read-integer [(bytes byte-array/T) (at i32/T) (end i32/T) (wide bool/T)] (result/T leb128/Word64 ReadError)
-  (result/map-error (if wide (leb128/read-s64 bytes at end) (leb128/read-s32 bytes at end)) leb-error))
+  (variant _ Ok
+    (try/result (if wide (leb128/read-s64 bytes at end) (leb128/read-s32 bytes at end))
+      :map-error leb-error)))
 
 (fn/private abstract-heap [(code i32/T) (at i32/T)] (result/T HeapType ValueTypeError)
   (variant (result/T HeapType ValueTypeError) Ok
@@ -958,7 +967,7 @@
     (import-groups-in bytes directory)))
 
 (fn/private import-groups-in [(bytes byte-array/T) (sections (list/T Section))] (result/T (list/T ImportGroup) ImportError)
-  (match (list/find sections (lambda [(s Section)] bool/T (= (get s id) 2)))
+  (match (first-section sections 2)
     ((None) (variant (result/T (list/T ImportGroup) ImportError) Ok ((list/empty ImportGroup))))
     ((Some s)
       (let start (get s payload-offset)
@@ -2127,7 +2136,7 @@
           ((Global (F64) _) (vector/push values (variant GlobalValue ImportedFloat entry true)))
           ((VectorGlobal _) (vector/push values (variant GlobalValue ImportedVector entry)))
           (_ ()))))
-      (match (list/find directory (lambda [s] (= (get s id) 6)))
+      (match (first-section directory 6)
         ((None) (variant result/T Ok (new GlobalReader names values (vector/length values) (variant option/T None) 0 0 0)))
         ((Some section)
           (let/* [
@@ -9517,7 +9526,7 @@
   (new TypeSection (array/literal RecGroup) (array/literal Subtype)))
 
 (fn/private type-section-in [(bytes byte-array/T) (directory (list/T Section)) (check DescriptorCheck)] (result/T TypeSection TypeSectionError)
-  (match (list/find directory (lambda [section] (= (get section id) 1)))
+  (match (first-section directory 1)
     ((None) (variant result/T Ok (empty-type-section)))
     ((Some section)
       (let/* [
@@ -10077,7 +10086,7 @@
   (result/map-error (read-u32 bytes at end) (lambda [e] (variant DeclarationError DataSection at))))
 
 (fn/private declared-data-count [(bytes byte-array/T) (directory (list/T Section)) (actual i32/T)] (result/T i32/T DeclarationError)
-  (match (list/find directory (lambda [s] (= (get s id) 12)))
+  (match (first-section directory 12)
     ((None) (variant result/T Ok 0))
     ((Some section)
       (let/* [
@@ -10315,7 +10324,7 @@
         (lambda [_ i] (do (try/result (declare-tag bindings (+ first-tag i))) (variant result/T Ok ())))))))
 
 (fn/private recover-start [(bytes byte-array/T) (directory (list/T Section)) (bindings DeclarationBindings)] (result/T unit/T DeclarationError)
-  (match (list/find directory (lambda [entry] (= (get entry id) 8)))
+  (match (first-section directory 8)
     ((None) (variant result/T Ok ()))
     ((Some section)
       (let/* [

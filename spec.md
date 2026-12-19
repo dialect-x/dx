@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover programs that read a Wasm module’s function type indices.
-Keep malformed lengths and instruction offsets precise while removing callbacks from section lookup.
+Reduce repeated trait lookups during compilation.
+Check receiver identity and declaration order when traits share a source offset and an imported type changes.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) searches section lists directly and propagates integer decoding errors at the read site.
+[Recovery tests](tests/gc-recovery.mjs) rebuild a function index reader twice and check the offset of a truncated index.
 
 The [effect verifier](verify/effect.mjs) sends adjacent queries about the same source together in an [internal batch session](compiler/lookup.dx).
 The compiler checks one snapshot, preserves each individual reply and validates imports again on the next request.

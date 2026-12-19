@@ -3938,6 +3938,22 @@ function checkListCasts(compile, recover, recoverAll) {
     for (const n of [-1, 0, 1, 42]) assert.equal(api.probe(n), n)
   }
 
+  // The section directory is a private list with no callback escaping its scalar interface.
+  const indices = compile(`(import std/wasm)
+    (fn probe [(n i32/T)] i32/T
+      (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+        0 1 0 3 2 1 (if (< n 0) 128 n) 0 1 0)
+        (match (wasm/function-type-indices bytes)
+          ((Ok (:array index)) index)
+          ((Err (Read (UnexpectedEnd at))) (- 0 at))
+          (_ -7))))`)
+  const indexed = compile(recover(indices, 'probe'))
+  for (const bytes of [indices, indexed, compile(recoverAll(indexed))]) {
+    const api = load(bytes)
+    for (const n of [0, 1, 127]) assert.equal(api.probe(n), n)
+    assert.equal(api.probe(-1), -15)
+  }
+
   // An independent group can reuse the same parent and change just the marker.
   const group = (name, digit) => `(rec
     (type $key${name} (struct (field i32)))
