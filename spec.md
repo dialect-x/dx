@@ -298,10 +298,14 @@ An immutable non-null [function global](.claude/skills/dx/references/wasm-intero
 The [reader](std/wasm.dx) preserves this requirement when recovering imports and exports.
 The [link tests](tests/callback-recovery.mjs) reject a proper subtype and a global with the same function but no exact type guarantee.
 
+The [emitter](compiler/emit.dx) follows chains of earlier globals on an explicit work list.
+The [pipeline tests](compiler/pipeline.test.dx) check the indices of shared dependencies.
+The [Wasm reader](std/wasm.dx) validates a selected callback global through its entire initializer chain in tail position and the [execution tests](tests/callback-recovery.mjs) check function identity.
+
 ## Next small milestone
 
-Build and recover long chains of global references on the default Wasm stack.
-Preserve declaration order, the identity of the referenced function and the original initializer diagnostics.
+Reduce allocation in the compiler’s traversal of expressions by linking pending work directly.
+Verify that guard order, callback storage checks and deep expression handling stay intact.
 
 ## Bootstrap details
 

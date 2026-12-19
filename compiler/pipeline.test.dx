@@ -2559,6 +2559,20 @@
       (same-output direct (program "(apply (do (mark 1) inc) (mark 41))"))
       (same-output direct (program "(let f (let g inc (do (mark 1) g)) (f (mark 41)))")))))
 
+(test "a deep global chain emits dependencies first and reuses an earlier slot"
+  (let/* [
+    (aliases (array/init 4096 (lambda [i] (text/format
+      "(global g" (+ i 1) " i32/T (global/get g" i "))"))))
+    (code (text/format "(global g0 i32/T 42) " (text/join aliases " ")
+      " (global (mut copy) i32/T (global/get g2048)) "
+      "(export \"last\" (global g4096)) (export \"copy\" (global copy)) (export \"shared\" (global g2048))"))]
+    (match (wasm/exports (output (editor code) false))
+      ((Ok exports)
+        (match (array/of-list exports)
+          ((:array {name "last" kind (Global) index 4096} {name "copy" index 4097} {name "shared" index 2048}) true)
+          (_ false)))
+      (_ false))))
+
 (test "unused globals and recursive callbacks leave no host functions or startup code in a command"
   (let/* [
     (main "(fn main [] unit/T ())")

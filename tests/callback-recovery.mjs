@@ -28,6 +28,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSubtypeTables(compile, assemble, recover, recoverAll)
   checkSubtypeGlobals(compile, assemble, recover, recoverAll)
   checkCallbackGlobals(compile, assemble, recover, recoverAll)
+  checkGlobalChain(compile, assemble, recover, recoverAll)
   checkCallbackFields(compile, assemble, recover, recoverAll)
   for (const array of [false, true]) checkSubtypeFields(compile, assemble, recover, recoverAll, array)
   const types = `
@@ -1691,6 +1692,26 @@ function checkSubtypeGlobals(compile, assemble, recover, recoverAll) {
     assert.equal(WebAssembly.validate(bad), false)
     assert.equal(recover(bad, 'bad'), 'unsupported global type')
     assert.equal(recoverAll(bad), 'unsupported global type')
+  }
+}
+
+// Selecting a global checks the entire initializer chain even when no function reads it.
+function checkGlobalChain(compile, assemble, recover, recoverAll) {
+  const count = 4096
+  const copies = Array.from({length: count}, (_, i) => `(global (ref $t) global.get ${i})`)
+  const original = assemble(`(module
+    (type $t (func (result i32)))
+    (func $answer (type $t) i32.const 42)
+    (global (ref $t) ref.func $answer)
+    ${copies.join('\n')}
+    (export "last" (global ${count}))
+    (export "first" (global 0)))`)
+  for (const whole of [false, true]) {
+    const source = whole ? recoverAll(original) : recover(original, 'last')
+    const {last, first} = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
+    assert.equal(last.value(), 42)
+    if (whole) assert.equal(first.value, last.value)
+    else assert.equal(first, undefined)
   }
 }
 

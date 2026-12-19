@@ -9119,7 +9119,8 @@
         ((Seed seed)
           (let [entry ref] (try/result (callback-seed (variant _ Body bindings) reader index seed types ty slot failure))
             (match entry
-              ((Callback _ mutable source) :when selected (try/result (check-callback-global reader bindings seed ref mutable source true)))
+              ((Callback _ mutable source) :when selected
+                (return (check-callback-global reader bindings seed ref mutable source true)))
               (_ ()))))
         ((Named target)
           (let source (try/result (function-reference-heap interface target failure))

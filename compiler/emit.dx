@@ -460,34 +460,34 @@
           (do (vector/push out body)
             (vector/push (get plan queue) (variant _ Callback body "text/literal"))))))))
 
-; A constant initializer can copy the raw Wasm value but cannot run boolean normalization.
 (fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
-  (variant _ Ok (load-global out (try/result (global-slot state target 0)))))
+  (variant _ Ok (load-global out (try/result (global-slot state target)))))
 
 ; The checker permits exact globals only for non-null native functions.
 (fn/private exact-global-index [(layout binary/Value)] i32/T
   (match layout ((Ref index) index) (_ (trap))))
 
-; A mutable text cell starts with the shared reference but owns its subsequent writes.
-(fn/private global-value [(state State) (target cell/T) (expr body/Expr)] (result/T i32/T signature/Error)
-  (let/* [
-    (plan (get state plan))
-    (globals (get plan globals))
-    (type (signature/underlying (get target type)))]
-    (match (get expr op)
-      ((Text value) :when (! (get target mutable)) (variant _ Ok (literal-slot plan value)))
-      (_
-        (let/* [
-          (layout (try/result (storage/value (get plan types) type)))
-          (code ((vector/create i32/T)))
-          (_ (try/result (match (get expr op)
-            ((GlobalGet source) (read-global state source code))
-            (_ (expression (with state {out code initializer true}) expr false)))))
-          (index (vector/length globals))]
-          (do (vector/push globals (if (get target exact)
-            (variant _ Exact (exact-global-index layout) (array/of-vector code))
-            (variant _ Scalar layout (get target mutable) (array/of-vector code))))
-            (variant _ Ok index)))))))
+; Resolve each layout on the way down and emit global.get only after its source has a slot.
+(struct/private GlobalCopy [(target cell/T) (layout binary/Value) (rest (Nullable GlobalCopy))])
+
+(fn/private bind-global [(plan Plan) (target cell/T) (index i32/T)] i32/T
+  (do (vector/push (get plan variables) (new Binding (get (get target item) token) index)) index))
+
+(fn/private add-global [(plan Plan) (target cell/T) (layout binary/Value) (code (vector/T i32/T))] i32/T
+  (let index (vector/length (get plan globals))
+    (do (vector/push (get plan globals) (if (get target exact)
+      (variant _ Exact (exact-global-index layout) (array/of-vector code))
+      (variant _ Scalar layout (get target mutable) (array/of-vector code))))
+      (bind-global plan target index))))
+
+; A constant initializer copies the raw value without normalizing booleans.
+(fn/private copy-globals [(plan Plan) (index i32/T) (copies (Nullable GlobalCopy))] i32/T
+  (match copies
+    (null index)
+    ((non-null {:target :layout :rest})
+      (let code ((vector/create i32/T))
+        (do (load-global code index)
+          (copy-globals plan (add-global plan target layout code) rest))))))
 
 ; Wasm numbers all imported cells before local globals, including pooled literals.
 (fn/private import-global [(plan Plan) (target cell/T)] (result/T unit/T signature/Error)
@@ -503,22 +503,35 @@
             (variant _ Imported owner name layout (get target mutable))))))))
     ((Local _) (trap))))
 
-; Reserve dependencies before their users so global.get is valid in constant expressions.
-(fn/private global-slot [(state State) (target cell/T) (i i32/T)] (result/T i32/T signature/Error)
+; Compare declaration tokens so imported bindings and pooled literal aliases keep their slots.
+(fn/private global-index [(items (vector/T Binding)) (token reader/Form) (i i32/T)] i32/T
+  (if (= i (vector/length items)) -1
+    (let item (vector/get items i)
+      (if (ref/same token (get item token)) (get item index)
+        (global-index items token (+ i 1))))))
+
+; Follow earlier globals without growing the compiler stack.
+(fn/private reserve-global [(state State) (target cell/T) (copies (Nullable GlobalCopy))]
+  (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
-    (variables (get plan variables))
-    (token (get (get target item) token))]
-    (match (vector/maybe-get variables i)
-      ((Some entry)
-        (if (ref/same token (get entry token)) (variant _ Ok (get entry index))
-          (global-slot state target (+ i 1))))
-      ((None)
-        (let/* [
-          (expr (try/result (body/global-initializer (get plan symbols) target)))
-          (index (try/result (global-value state target expr)))]
-          (do (vector/push variables (new Binding token index))
-            (variant _ Ok index)))))))
+    (index (global-index (get plan variables) (get (get target item) token) 0))
+    (_ (if (>= index 0) (return (variant _ Ok (copy-globals plan index copies))) ()))
+    (expr (try/result (body/global-initializer (get plan symbols) target)))
+    ; Only an immutable text cell can share the slot of a pooled literal.
+    (_ (match (get expr op)
+      ((Text value) :when (! (get target mutable))
+        (return (variant _ Ok (copy-globals plan (bind-global plan target (literal-slot plan value)) copies))))
+      (_ ())))
+    (layout (try/result (storage/value (get plan types) (signature/underlying (get target type)))))]
+    (match (get expr op)
+      ((GlobalGet source) (reserve-global state source (ref/nullable (new GlobalCopy target layout copies))))
+      (_ (let code ((vector/create i32/T))
+        (do (try/result (expression (with state {out code initializer true}) expr false))
+          (variant _ Ok (copy-globals plan (add-global plan target layout code) copies))))))))
+
+(fn/private global-slot [(state State) (target cell/T)] (result/T i32/T signature/Error)
+  (reserve-global state target (ref/null GlobalCopy)))
 
 (fn/private save [(state State) (value binary/Value)] i32/T
   (let/* [
@@ -3145,7 +3158,7 @@
       ((GlobalSet target value)
         (do (try/result (expression state value false))
           (vector/push out 36)
-          (binary/unsigned out (try/result (global-slot state target 0)))
+          (binary/unsigned out (try/result (global-slot state target)))
           (variant _ Ok (constant out 0))))
       ((ArraySegment segment allocate args)
         (let/* [
@@ -4050,7 +4063,7 @@
     (let label (get item label)
       (variant _ Ok (match (get item target)
         ((Global cell) (new binary/External label (variant _ Global)
-          (try/result (global-slot (module-state plan (get cell item)) cell 0))))
+          (try/result (global-slot (module-state plan (get cell item)) cell))))
         ((Table table) (new binary/External label (variant _ Table)
           (try/result (table-slot (module-state plan (get table item)) table 0))))
         ((Tag tag) (new binary/External label (variant _ Tag)

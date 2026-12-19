@@ -201,9 +201,15 @@ For a new Wasm proposal, test `./dx build --module` and `./dx build --module --s
 Both commands [validate the binary](../../../../tools/standalone.mjs) before publishing it.
 If the target engine lacks the proposal, verify the output with the corresponding `wasm-tools validate --features` setting and run it on a supporting engine.
 
+For Node probes using `wasmtime run --invoke`, write generated Wasm to a file in the job’s temporary directory.
+On Linux the pipe from Node can be a socket that Wasmtime cannot reopen as `/dev/stdin`.
+
 When changing Wasm import or export types, link each rebuilt module with its original counterpart.
 Rebuilding both ends together can hide a shared signature error.
 For tests asserting source positions in call diagnostics, use `marked` in [the diagnostic suite](../../../../compiler/diagnostic.test.dx) to identify the offending token.
+
+For callback global chains, select the final global itself as well as a function that reads it.
+A function can inline a private initializer and skip the chain validation needed by a [global export](../../../../tests/callback-recovery.mjs).
 
 For changes to recovered GC types, start with `tests/run-wasm.sh gc-recovery` and run `tests/run-wasm.sh wasm-interface` at integration.
 The latter includes GC, callback, atomic and SIMD recovery.
