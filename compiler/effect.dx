@@ -1623,6 +1623,30 @@
 (fn/private known-value [(bindings inference/T) (scope Scope) (value body/Expr)] (option/T Known)
   (descend bindings scope value (ref/null Parent)))
 
+; A computed operand could throw the same tag with different arguments before the outer throw runs.
+(fn/private direct-payload [(arg body/Expr)] bool/T
+  (match (get arg op)
+    ((:or (Local _) (Native _ _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Text _)
+      (Primitive "ref/null" (:array))) true)
+    ((Primitive "ref/nullable" (:array value)) (direct-payload value))
+    (_ false)))
+
+; Only payload binders correspond to operands, even when catch/ref also binds the exception.
+(fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
+  (handlers (array/T (body/Handler body/Expr)))] unit/T
+  (match (get value op)
+    ((Throw tag args) :when (array/all args direct-payload)
+      (array/for-each handlers (lambda [arm]
+        (match (get arm tag)
+          ((Some caught) :when (ref/same (get caught item) (get tag item))
+            (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
+              (let arg (array/get args i)
+                (if (tracked arg)
+                  (bind scope (array/get (get arm binders) i) (variant _ Direct (targets bindings scope arg)))
+                  ())))))
+          (_ ())))))
+    (_ ())))
+
 ; A result can depend on local aliases before the ordinary walk reaches their bindings.
 (fn/private learn [(bindings inference/T) (scope Scope) (entries (array/T body/Binding))] unit/T
   (array/for-each entries (lambda [entry]
@@ -2729,11 +2753,13 @@
         (known (callbacks bindings scope actual))]
         (method-call index search work decl name (apply-type receiver) (array/map inputs apply-type)
           (apply-type (get expr type)) (array/map extra apply-type) known (index-arguments scope actual known))))
-    ((Try _ handlers)
-      (array/for-each handlers (lambda [handler]
-        (match (get handler tag)
-          ((Some tag) (resource search work (get tag item)))
-          (_ ())))))
+    ((Try value handlers)
+      (do
+        (catch-callbacks bindings scope value handlers)
+        (array/for-each handlers (lambda [handler]
+          (match (get handler tag)
+            ((Some tag) (resource search work (get tag item)))
+            (_ ()))))))
     ((Indirect _ _ _) (unknown search work "indirect table call"))
     ((:or (Resume _ _) (ResumeThrow _ _) (Switch _ _ _) (Suspend _ _))
       (unknown search work "continuation transfer"))
@@ -4045,6 +4071,7 @@
         (match (get node op)
           ((Let entries _) (learn bindings scope entries))
           ((Match subject arms) (unpack bindings scope subject arms))
+          ((Try value handlers) (catch-callbacks bindings scope value handlers))
           ((Return value) (vector/push values value))
           ((TryOption _ _ (Some reason))
             (match errors
@@ -4450,6 +4477,7 @@
             (match (get node op)
               ((Let entries _) (learn bindings scope entries))
               ((Match subject arms) (unpack bindings scope subject arms))
+              ((Try value handlers) (catch-callbacks bindings scope value handlers))
               ((:or (New items) (With _ items))
                 (array/for-each items (lambda [input]
                   (field-proof pending (get input field) (get input value)))))

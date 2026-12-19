@@ -248,10 +248,14 @@ For two to four regular files the [launcher](dx) can run the dX search or select
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.
 The [launcher tests](tests/launcher.mjs) cover repeated files and an error after an earlier match.
 
+The [effect checker](compiler/effect.dx) follows native callbacks from the operands of a direct throw to the corresponding handler parameters.
+The [pipeline tests](compiler/pipeline.test.dx) exercise abstract and concrete callers, argument bounds and explicit returns.
+The [callback model](verify/README.md#host-access-through-callbacks) checks that an earlier throw in another operand cannot supply an unchecked target.
+
 ## Next small milestone
 
-Track the target of a callback passed directly from a tagged throw to its matching handler.
-Keep the effect check conservative when computing a payload could itself throw.
+Preserve the targets of callbacks returned as the value of a `try` expression.
+Check ordinary completion, handler results and a computed payload that throws before the outer throw.
 
 ## Bootstrap details
 
@@ -5723,6 +5727,8 @@ Typed errors and runtime host grants already cover parts of the problem.
 The static check follows named calls and known callbacks and rejects host imports outside the declared set.
 It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
+It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when every operand is a local variable, literal or function reference, including nullable references.
+If an operand can itself throw, the handler may receive different callbacks.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.
 General row unification and quantification in the type checker remain planned.
 

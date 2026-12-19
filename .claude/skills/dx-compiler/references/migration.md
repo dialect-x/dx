@@ -563,6 +563,11 @@ For native callbacks, run `node verify/effect.mjs --model native --mutate` and e
 When widening a typed reference, keep the operand’s exact type for emission and expose the widened type to later checks.
 Test an erased argument, a typed local and a constant initializer because they share the ascription path.
 
+For a direct `throw`, match the declaration of the caught tag and map each payload position to the handler binder at the same index.
+The final `catch/ref` binder holds the exception.
+Check every operand before using a known callback because evaluating another argument could throw the same tag first.
+Run `node verify/effect.mjs --model caughtCallbacks --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.
+
 Resolve `(call f)` on a callback result in the enclosing function’s parameter list.
 Give the result proof its own scope so these grants cannot discharge obligations on fields or arguments.
 Carry each actual dependency as an effect only.

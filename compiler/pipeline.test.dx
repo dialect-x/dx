@@ -477,6 +477,62 @@
         ((Err message) (text/contains message "cannot verify :effects [alpha beta]: run -> indirect call"))
         (_ false)))))
 
+(test "a caught callback keeps its input row at an abstract call and its target at concrete calls"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn sample \"env\" \"sample\" [] i32/T) (tag pass [(FnRef i32/T)]) "
+      "(fn route [(work (FnRef i32/T))] i32/T :effects [(call work)] "
+      "  (try (throw pass work) (catch pass [work] (work)))) "
+      "(fn local [] i32/T 42) "
+      "(fn run [] i32/T :effects [] (route (ref/func local))) "
+      "(fn external [] i32/T :effects [sample] (route (ref/func sample)))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "route"))
+        ((Ok "(effects\n  (callback \"work\" (path \"route\")))") true)
+        (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok "(effects)") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "external"))
+        ((Ok "(effects\n  (import/fn \"env\" \"sample\" (path \"external\" \"route\" \"sample\")))") true)
+        (_ false)))))
+
+(test "a caught native reference keeps its target for argument and explicit return contracts"
+  (let/* [
+    (program (lambda [(target text/T) (returning bool/T)]
+      (let handle (text/format "(let work (ref/func " target ") "
+        "(try (throw pass work) (catch/ref pass [f err] " (if returning "(return f)" "(use f)") ")))")
+        (editor (text/format
+          "(import/fn sample \"env\" \"sample\" [] i32/T) (tag pass [(FnRef i32/T)]) "
+          "(fn local [] i32/T 42) (fn use [(f (FnRef i32/T :effects []))] i32/T :effects [] (f)) "
+          (if returning
+            (text/format "(fn run [] (FnRef i32/T :effects []) (do " handle " (ref/func local)))")
+            (text/format "(fn run [] i32/T " handle ")")))))))]
+    (and
+      (match (pipeline/check (program "local" false)) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "local" true)) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "sample" false))
+        ((Err message) (text/contains message "callback argument 'f' must be host-independent: cannot verify :effects []: run -> sample -> env.sample"))
+        (_ false))
+      (match (pipeline/check (program "sample" true))
+        ((Err message) (text/contains message "returned callback must be host-independent: cannot verify :effects []: run -> sample -> env.sample"))
+        (_ false)))))
+
+(test "an earlier throw in a payload can supply a different callback to the same handler"
+  (let/* [
+    (program (lambda [(arg text/T)] (editor (text/format
+      "(import/fn sample \"env\" \"sample\" [] i32/T) "
+      "(tag pass [(FnRef i32/T) i32/T]) (fn local [] i32/T 42) "
+      "(fn supply [] i32/T (throw pass (ref/func sample) 1)) "
+      "(fn run [] i32/T :effects [] "
+      "  (try (throw pass (ref/func local) " arg ") (catch/ref pass [f _ err] (f))))"))))]
+    (and
+      (match (pipeline/check (program "0")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "(supply)"))
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false)))))
+
 (test "nullable callback factories preserve the original dependency through a non-null pattern"
   (let/* [
     (prepared (editor (text/format

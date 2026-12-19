@@ -305,6 +305,11 @@ Query the specialized arrow at each call, including calls through a helper with 
 Compare the first code unit or packed element and count host reads during argument setup and invocation.
 Dropping a substituted callback row must admit an executable forbidden read.
 
+Run `node verify/effect.mjs --model caughtCallbacks --mutate` for 48 programs and 48 executions.
+Compare both callback positions in a tagged throw with a literal or a second throw in the middle operand.
+Exercise ordinary and nullable native references, helper parameters and both kinds of tagged handler.
+The mutation assumes that the outer throw always supplies the callbacks and must disagree with an execution where the middle operand throws first.
+
 Run `node verify/effect.mjs --model nullableCalls --mutate` for 104 programs and 208 executions.
 Compare closures and native references after non-null assertions, matches, immutable field reads and calls to nullable factories.
 Count argument setup even when the helper ignores the callback.

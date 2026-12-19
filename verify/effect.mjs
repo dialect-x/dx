@@ -3966,6 +3966,37 @@ function* unusedOptions() {
   }
 }
 
+// A throw while evaluating an operand reaches the handler before the surrounding throw.
+function* caughtCallbacks() {
+  for (const capture of [false, true]) for (const nullable of [false, true]) {
+    const handler = capture ? 'catch/ref retry [a _ b caught]' : 'catch retry [a _ b]'
+    const type = nullable ? '(Nullable (FnRef i32/T))' : '(FnRef i32/T)'
+    const ref = name => nullable ? `(ref/nullable (ref/func ${name}))` : `(ref/func ${name})`
+    for (const helper of [false, true]) for (const slot of [0, 1]) {
+      const name = slot ? 'b' : 'a'
+      const invoke = nullable ? `(apply (ref/require-non-null ${name}))` : `(${name})`
+      for (const target of ['local', 'read', 'interrupt']) {
+        const unresolved = target === 'interrupt'
+        const outer = target === 'read' ? 'read' : 'local'
+        const other = outer === 'read' ? 'local' : 'read'
+        const left = ref(slot ? other : outer)
+        const right = ref(slot ? outer : other)
+        const value = unresolved ? '(interrupt)' : '0'
+        const body = `(try (throw retry ${helper ? 'x' : left} ${value} ${helper ? 'y' : right}) (${handler} ${invoke}))`
+        const route = helper ? `(fn/private helper [(x ${type}) (y ${type})] i32/T ${body})\n` : ''
+        const text = `(import/fn read "env" "read" [] i32/T)
+(tag retry [${type} i32/T ${type}])
+(fn/private local [] i32/T 3)
+(fn/private interrupt [] i32/T (throw retry ${ref('read')} 0 ${ref('read')}))
+${route}(fn root [] i32/T :effects [] ${helper ? `(helper ${left} ${right})` : body})`
+        const expected = target !== 'local'
+        const path = expected ? ['root', ...(helper ? ['helper'] : []), ...(unresolved ? [] : ['read'])] : null
+        yield {text, expected, unresolved, path, calls: Number(expected), result: expected ? 7 : 3}
+      }
+    }
+  }
+}
+
 // The two callback representations share the same presence and invocation rules.
 function* nullableCalls() {
   for (const kind of ['->', 'FnRef']) {
@@ -6881,6 +6912,7 @@ const models = [
   [arrayRows, 96, '(join out extra)', '()'],
   [numericRows, 64, '(join out extra)', '()'],
   [packedRows, 160, '(join out extra)', '()'],
+  [caughtCallbacks, 48, '(array/all args direct-payload)', 'true'],
   [nullableCalls, 104, '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value))\n      (targets bindings scope value)',
     '(Primitive (:or "ref/nullable" "ref/require-non-null") (:array value)) (list/empty)'],
   [unusedOptions, 96, '(optional-callback (get expr type)) (targets bindings scope value)',
@@ -7391,7 +7423,7 @@ try {
   if (!command) throw new Error('Run node tools/seed.mjs or pass --compiler FILE.wasm')
   if (!statSync(command, {throwIfNoEntry: false})?.isFile()) throw new Error('Expected a compiler file at ' + command)
   const rowModels = new Set([nestedPulls, savedPulls, delayedPayloads, listTails, listReverse, listConcat, listSlices, listFolds, listFilter, listPredicates, listSearch, lazyPulls, caseMappers, optional, eventRows, optionalRows, nullableRows, nestedOptions, omittedResultRows, delayedResultRows, nestedFallbackRows, nestedEnumArms, delayedEnumArms, dispatchedEnumArms, aliasedEnumArms, alternativeEnumArms, recordArms, nestedCases, partialPatterns, orderedAlternatives, armPrefixes, splitArms, coveredCases, remainingCases, literalGuards, unknownGuards, setupGuards, rejectedGuards, catchAllGuards, optionalResults, savedFallbacks, optionFallbacks, raisedErrors, payloadResults, deferredHelpers, capturedResults, capturedEnums, enumParameters, matchedInputs, projectedInputs, aggregateInputs, nestedResults, recordUpdates, recordResults, caseResults, chainedResults, savedPropagation, savedMappers, libraryMappers, inlineMappers, forwardedErrors, mappedResults, splitResults, optionalSplit, savedSplit, forwardedOptions, nativeSplit, splitPropagation, intermediateResults, nestedPropagation, dataFailures, partialFailures, dataFallbacks, nestedDataFallbacks, failureResults, genericResults, enumResults, propagatedResults, namedRows, namedResultRows, pairedRows, mixedResultInputs, independentResults, optionalDelegation, delegatedResults, returnedCases, distinctRows, caseCalls, inferredFields, arrayClosures, resultComposition, resultSequences, resultChoices, resultRows, resultIdentity, helperResults, inlineFactories, factoryInputs, genericHelperRows, relayChoices, inlineRelays, relayRows, forwardRows, mixedForwardRows, receiverRows, aliasRows, slotRows, mixedRows, directHelperRows, optionalHelperRows, resultHelperRows, caseHelperRows, mixedHelperRows, fixedHelperRows, aggregateRows, arrayRows, numericRows, packedRows, unusedOptions, unusedData, namedInputs, ignoredInputs, directChoices, helperChoices, localRows, lambdaRows, helperRows, genericRows, rowChoices, openRows, substitutions])
-  const replay = new Set([...rowModels, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
+  const replay = new Set([...rowModels, caughtCallbacks, nullableCalls, pipelines, pipelineApply, pipelineExits, captureCollisions, helperIndices, lambdaIndices, indexAliases, indexChoices, indexedGrants, indexedInputs, safeLookup, repeatedCallbacks, immutableCallbacks, fields, projections, delayedFields, resultFieldPaths, resultFieldCases, paths, records, nested, computedReceivers, mutable, payloads, patterns, alternatives,
     branches, arms, tags, whole, partial, factories, wrappers, returns, contracts, aliases, higher, selection, eager, permissions, native, optionalBounds, nullableBounds, nestedBounds, resultBounds, producers, nativeProducers, optionalProducers, resultProducers, pairedProducers, fieldBounds, optionalFields, fieldWrites, payloadBounds,
     resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage, storageSetup, constructorAliases])
   const substituted = new Map()
