@@ -1443,10 +1443,15 @@
     (broken (editor history "missing"))
     (input (get broken graph))
     (file (get (array/get (get input units) 3) source))
-    (requests (position/cursors file (array/literal i32/T 21) true))
-    (answer (position/checked input (get broken index) requests (get broken positions)))]
-    (and (! (result/is-ok answer))
-      (text/= (get (array/get requests 0) answer) "stable.dx:1:14")
+    (inspect (lambda []
+      (let/* [
+        (requests (position/cursors file (array/literal i32/T 21) true))
+        (answer (position/checked input (get broken index) requests (get broken positions)))]
+        (and (! (result/is-ok answer))
+          (text/= (get (array/get requests 0) answer) "stable.dx:1:14")))))]
+    (and (inspect)
+      (! (result/is-ok (pipeline/check broken)))
+      (inspect)
       (! (complete broken)))))
 
 (test "query-first revisions share only independent functions and always record the current entry"

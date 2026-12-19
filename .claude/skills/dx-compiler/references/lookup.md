@@ -161,6 +161,8 @@ Only an independently prepared snapshot can replace the baseline, so retained fu
 Keep the baseline’s [standard helper cache](../../../../compiler/program.dx) read-only during edits because each newly checked body retains its revision’s symbol index.
 Compare `node bench/check-session.mjs --position` and `--large` for the same error in the entry and in an import.
 The diagnostic walk can visit modules in a different order, so locate each module’s original functions before checking declaration identity.
+Share a failed declaration diagnostic only within the recording for that graph and symbol index.
+Keep export and test errors separate because a whole check validates exports before tests and a position query skips export validation.
 After a recording fails, retry the requested positions with fresh symbols and dependency state.
 Reuse independent bodies only when every cursor points into the entry source because the planner invalidates all its namespaces together.
 Request a definition inside a retained dependency to check that a cursor outside the entry still visits that body.

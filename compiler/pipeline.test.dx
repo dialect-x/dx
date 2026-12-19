@@ -1270,6 +1270,37 @@
       (! (ref/same prior other-graph))
       (ref/same prior (checked first)))))
 
+(test "failed declaration recordings share one diagnostic with whole checks in both orders"
+  (let run (lambda [(check-first bool/T)]
+    (let/* [
+      (prepared (editor "(fn f [] i32/T missing) (export \"copy\" absent) (test \"bad\" nope)"))
+      (cache (match (get prepared positions) ((Some state) state) (_ (trap))))
+      (record (lambda [] (match (position/record cache) ((Err message) message) (_ (trap)))))
+      (check (lambda [] (match (pipeline/check prepared) ((Err message) message) (_ (trap)))))
+      (first (if check-first (check) (record)))
+      (next (if check-first (record) (check)))]
+      (and
+        (text/contains first "unbound name 'missing'")
+        (ref/same first next)
+        (match (pipeline/query prepared 1 5 true) ((Err issue) (text/= issue first)) (_ false))
+        (ref/same first (record))
+        (match (saved prepared) ((None) true) (_ false)))))
+    (and (run true) (run false))))
+
+(test "failed test recordings never replace export errors in either request order"
+  (let run (lambda [(check-first bool/T)]
+    (let/* [
+      (prepared (editor "(fn f [] i32/T 1) (export \"copy\" absent) (test \"bad\" missing)"))
+      (query (lambda [] (match (pipeline/query prepared 1 5 true)
+        ((Err issue) (text/contains issue "unbound name 'missing'"))
+        (_ false))))
+      (check (lambda [] (match (pipeline/check prepared)
+        ((Err issue) (text/contains issue "unknown function absent"))
+        (_ false))))]
+      (and (if check-first (check) (query)) (query) (check)
+        (match (saved prepared) ((None) true) (_ false)))))
+    (and (run true) (run false))))
+
 (test "a position pass satisfies a later check only after export validation"
   (let prepared (editor "(fn f [] i32/T 42) (export \"copy\" f)")
     (and

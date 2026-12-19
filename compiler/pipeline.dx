@@ -211,7 +211,7 @@
         ; Only a module or cached command can consume a recording deferred by an exact redo.
         (do
           (if (and (get state deferred) owned (or plain cached) (position/verified input (get prepared index) cache))
-            (do (position/record cache check-program) ()) ())
+            (do (position/record cache :exports check-exports) ()) ())
           (position/for-emission cache input (get prepared index)
             :baseline (or (! cached) (match prior ((None) true) (_ false))))))
       (_ (array/literal _))))
@@ -253,23 +253,15 @@
       (vector/push (get declared functions) (new graph/Export "_start" main false))
       (variant _ Ok (new Command main declared)))))
 
-(fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))
-  (dependencies (option/T graph/Dependencies))]
-  (result/T position/Checked text/T)
-  (let/* [
-    (checked (try/result (graph/check input index :previous previous :dependencies dependencies) :map-error signature/format-error))
-    (_ (try/result (explicit-exports input (symbol/without-cursors index) false)))
-    (tests (try/result (test-case/check input index) :map-error signature/format-error))]
-    (variant _ Ok (new position/Checked index (get checked functions) tests dependencies (variant _ None) (variant _ None)))))
+(fn/private check-exports [(input source/Program) (index symbol/T)] (result/T unit/T text/T)
+  (do (try/result (explicit-exports input (symbol/without-cursors index) false)) (variant _ Ok ())))
 
-; A lookup can populate the cache before export validation has run.
-(fn/private validate [(prepared Prepared) (cache position/Cache)] (result/T position/Checked text/T)
-  (match (position/saved cache)
-    ((None) (position/record cache check-program))
-    ((Some pass)
-      (do
-        (try/result (explicit-exports (get prepared graph) (symbol/without-cursors (get pass index)) false))
-        (variant _ Ok pass)))))
+(fn/private check-program [(input source/Program) (index symbol/T)] (result/T position/Checked text/T)
+  (let/* [
+    (checked (try/result (graph/check input index) :map-error signature/format-error))
+    (_ (try/result (check-exports input index)))
+    (tests (try/result (test-case/check input index) :map-error signature/format-error))]
+    (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None)))))
 
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn/private whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
@@ -278,9 +270,9 @@
       (match (get (get prepared snapshot) validation)
         ((Some answer) answer)
         ((None)
-          (let answer (validate prepared cache)
+          (let answer (position/record cache :exports check-exports)
             (do (set (get prepared snapshot) validation (variant _ Some answer)) answer)))))
-    (_ (check-program (get prepared graph) (symbol/for-pass (get prepared index) requests) (array/literal _) (variant _ None)))))
+    (_ (check-program (get prepared graph) (symbol/for-pass (get prepared index) requests)))))
 
 ; Checks the entire program and resolves local bindings in the same pass.
 (fn local-binders [(prepared Prepared) (offsets (array/T i32/T))] (result/T (array/T i32/T) text/T)

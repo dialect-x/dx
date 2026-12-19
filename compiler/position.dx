@@ -658,9 +658,12 @@
 (enum/private Inspection (Ordinary) (Built (array/T body/Function)) (Pending Revision)
   (Verified (option/T bool/T)) (Entry Cache))
 
-; Separates a complete checking pass from an optional recording for the entry alone.
+; Retain a diagnostic only when the shared declaration check fails.
+(enum/private Recording (Unseen) (Rejected text/T) (Recorded Checked))
+
+; Associates a recording and its optional revision proof with one exact graph and symbol index.
 (struct/opaque Cache [(input source/Program) (index symbol/T)
-  (previous (option/T Checked)) (mut saved (option/T Checked)) (rows RowCache) (mut inspection Inspection)])
+  (previous (option/T Checked)) (mut recording Recording) (rows RowCache) (mut inspection Inspection)])
 
 ; Starts fresh cursor recording with optional checked bodies from independent files.
 ; A revision plan must establish that all standard dependencies are unchanged.
@@ -668,13 +671,14 @@
 ; @param built Supplies candidates from a successful build after invalidating changed units and their importers.
 (fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))
   (revision (option/T Revision) :optional) (built (option/T (array/T body/Function)) :optional)] Cache
-  (new Cache input index previous (variant _ None) (new RowCache (map/create) program/check-definition)
+  (new Cache input index previous (variant _ Unseen) (new RowCache (map/create) program/check-definition)
     (match revision
       ((Some plan) :when (match previous ((Some _) true) (_ false)) (variant _ Pending plan))
       (_ (match built ((Some functions) (variant _ Built functions)) (_ (variant _ Ordinary)))))))
 
 ; Returns completed bodies without implying that the explicit exports are valid.
-(fn saved [(state Cache)] (option/T Checked) (get state saved))
+(fn saved [(state Cache)] (option/T Checked)
+  (match (get state recording) ((Recorded pass) (variant _ Some pass)) (_ (variant _ None))))
 
 ; Supplies earlier functions for a fresh build of the current graph and symbol index.
 ; A planned revision can offer independent bodies even before its first check.
@@ -684,9 +688,9 @@
   (if (or (! (current input index state))
     (match (get state previous) ((Some prior) (symbol/has-predictions (get prior index))) (_ false)))
     (array/literal _)
-    (match (get state saved)
-      ((Some pass) :when (! (symbol/has-predictions (get pass index))) (get pass functions))
-      ((None) :when baseline
+    (match (get state recording)
+      ((Recorded pass) :when (! (symbol/has-predictions (get pass index))) (get pass functions))
+      ((:or (Unseen) (Rejected _)) :when baseline
         (match (get state inspection)
           ((:or (Pending _) (Verified _) (Entry _))
             (match (get state previous) ((Some prior) (get prior functions)) (_ (array/literal _))))
@@ -699,23 +703,38 @@
     (match previous ((Some prior) (get prior dependencies)) (_ (variant _ None))) :editor true
     :baseline-index (option/map previous (lambda [prior] (get prior index))))))
 
-; Runs an editor check once and publishes its source reports only after success.
-(fn (record E) [(state Cache)
-  (run (-> source/Program symbol/T (array/T body/Function) (option/T program/Dependencies) (result/T Checked E)))]
-  (result/T Checked E)
-  (match (get state saved)
-    ((Some previous) (variant _ Ok previous))
-    (_ (let/* [
+(fn/private validate [(state Cache) (index symbol/T)
+  (request (option/T (-> source/Program symbol/T (result/T unit/T text/T))))] (result/T unit/T text/T)
+  (match request ((Some check) (apply check (get state input) index)) (_ (variant _ Ok ()))))
+
+; Requests a complete editor recording and publishes cursor reports only after success.
+; A failed declaration check precedes export and test validation in every request order.
+; @param exports Validates exports before testing a new recording or returning an existing one.
+(fn record [(state Cache) (exports (option/T (-> source/Program symbol/T (result/T unit/T text/T))) :optional)]
+  (result/T Checked text/T)
+  (match (get state recording)
+    ((Rejected message) (raise message))
+    ((Recorded previous)
+      (do (try/result (validate state (get previous index) exports)) (variant _ Ok previous)))
+    ((Unseen) (let/* [
       (input (get state input))
       (file (get (array/get (get input units) 0) source))
       (previous (get state previous))
       (functions (match previous
         ((Some prior) (get prior functions))
         (_ (match (get state inspection) ((Built items) items) (_ (array/literal body/Function))))))
-      (pass (try/result (apply run input (symbol/recording (get state index) file) functions (dependencies previous))))]
+      (index (symbol/recording (get state index) file))
+      (deps (dependencies previous))
+      (checked (try/result (program/check input index :previous functions :dependencies deps)
+        :map-error (lambda [issue]
+          (let message (signature/format-error issue)
+            (do (set state recording (variant _ Rejected message)) message)))))
+      (_ (try/result (validate state index exports)))
+      (tests (try/result (test-case/check input index) :map-error signature/format-error))
+      (pass (new Checked index (get checked functions) tests deps (variant _ None) (variant _ None)))]
       (do
-        (symbol/finish-recording (get pass index))
-        (set state saved (variant _ Some pass))
+        (symbol/finish-recording index)
+        (set state recording (variant _ Recorded pass))
         (match (get state inspection) ((Pending (Remember save)) (apply save pass)) (_ ()))
         (set state inspection (variant _ Ordinary))
         (variant _ Ok pass))))))
@@ -728,7 +747,7 @@
     (tests (try/result (test-case/check input index)))]
     (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None)))))
 
-; Tests whether a recording belongs to this exact graph and symbol index.
+; Tests whether an editor recording belongs to this exact graph and symbol index.
 (fn current [(input source/Program) (index symbol/T) (state Cache)] bool/T
   (and (ref/same input (get state input)) (ref/same index (get state index))))
 
@@ -786,8 +805,8 @@
           (_ (set state inspection (variant _ Ordinary)))
           (rows (new RowCache (map/create) (program/inspection-bodies (get prior functions))))
           (local (new Cache (with input {units (array/literal _ entry)}) index (variant _ None)
-            (variant _ None) rows (variant _ Ordinary)))
-          (_ (try/option (option/of-result (record local check-bodies))))]
+            (variant _ Unseen) rows (variant _ Ordinary)))
+          (_ (try/option (option/of-result (record local))))]
           (do
             (set state inspection (variant _ Entry local))
             (variant _ Some local)))))))
@@ -805,7 +824,7 @@
   (let/* [
     (previous (match cache
       ((Some state) :when (current input index state)
-        (match (record state check-bodies)
+        (match (record state)
           ((Ok pass) (do (symbol/replay (get pass index) requests) (return (variant _ Ok pass))))
           (_ (get state previous))))
       (_ (variant _ None))))
@@ -829,7 +848,7 @@
     (items (get pass functions))
     (local (source-functions items requests))
     (rows (match active
-      ((Some {saved (Some prior) rows saved}) :when (and (! definition) (ref/same prior pass))
+      ((Some {recording (Recorded prior) rows saved}) :when (and (! definition) (ref/same prior pass))
         (variant (option/T RowCache) Some saved))
       (_ (variant _ None))))]
     (array/try-map requests (lambda [cursor]

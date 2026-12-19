@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid repeating the same failed declaration check when a position query and a whole check share an editor snapshot.
-Preserve cursor answers and the diagnostic order for invalid declarations, exports and tests.
+Eliminate redundant boolean masks when matching fields of arrays, records and enum variants.
+Preserve the evaluation order, trapping projections and treatment of host booleans.
 
 ## Bootstrap details
+
+A failed [declaration check](compiler/position.dx) can supply the same diagnostic to a later request on the same editor snapshot.
+The [pipeline tests](compiler/pipeline.test.dx) cover both request orders and preserve separate export and test diagnostics.
+A position request still checks its own cursors with fresh symbols.
 
 The [test runner](tools/test-compiler.mjs) prepares cached modules in parallel up to the job limit.
 Its [command checks](tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
