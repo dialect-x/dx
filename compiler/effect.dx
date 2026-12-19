@@ -3740,6 +3740,22 @@
       (restore-result uses target parents))
     (_ (forwarding-body uses expr params original))))
 
+; Substitute only a callback forwarded unchanged from a returned immutable field.
+; The argument and result types on the emitted constructor remain untouched.
+(fn/private forwarded-field [(uses ResultUses) (item body/Initializer)] body/Initializer
+  (match item
+    ({field {mutable false checked false} :value}
+      (let tail (body/result-tail value)
+        (match (get tail op)
+          ((Lambda params body)
+            (match (forwarding-target uses params body)
+              ((Some target) :when (ref/same tail value) (with item {value target}))
+              ((Some _) :when (no-early-exit value)
+                (with item {value (forwarding-result uses value (list/empty))}))
+              (_ item)))
+          (_ item))))
+    (_ item)))
+
 ; Lift setup into the surrounding sequence so an early return bypasses the remaining bindings.
 ; Binder identity keeps a nested setup local distinct from a shadowed name in the suffix.
 (fn/private saved-target [(uses ResultUses) (value body/Expr) (out (vector/T body/Binding))] body/Expr
@@ -3756,7 +3772,7 @@
             (let step (array/get steps i)
               (vector/push out (new body/Binding (with (get step form) {value (variant _ Symbol "_")}) step)))))
           (saved-target uses (array/get steps last) out))))
-    ((:or (TryResult _ _ _) (TryOption _ _ _)) (forwarding-result uses value (list/empty)))
+    ((:or (TryResult _ _ _) (TryOption _ _ _) (New _)) (forwarding-result uses value (list/empty)))
     ; A return leaves the factory before the binding takes effect.
     ; Let the surrounding sequence split those paths before simplifying the continuing arms.
     ((:or (If _ _ _) (Primitive "select" _) (Match _ _) (Present _) (Variant _ {name (:or "Some" "Ok" "Err")} _))
@@ -3791,6 +3807,10 @@
     ((Variant _ {name (:or "Ok" "Err")} (:array value))
       :when (propagation/is-result (get expr type))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
+    ((New items) :when (array/any items (lambda [item]
+      (match (get (body/result-tail (get item value)) op) ((Lambda _ _) true) (_ false))))
+      (restore-result uses (with expr {op (variant _ New
+        (array/map items (lambda [item] (forwarded-field uses item))))}) parents))
     ((Return value) (forwarding-result uses value parents))
     ((Let entries body) (forwarding-sequence uses (saved-results uses expr entries body) body parents))
     ((Do steps) :when (> (array/length steps) 0)
@@ -3872,13 +3892,22 @@
         (or (wrapped success) (wrapped failure))))
     (_ false)))
 
+; Keep a straight-line constructor intact so stored lambdas still account for their captured inputs.
+; Only an explicit return needs the alternatives joined here.
+(fn/private record-choices [(output signature/Type) (expr body/Expr)] bool/T
+  (match (get expr op)
+    ((:or (Let _ _) (Do _) (If _ _ _) (Match _ _) (Return _))
+      (and (record/is-record (signature/underlying output)) (! (no-early-exit expr :allow-error true))))
+    (_ false)))
+
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
 (fn/private effect-body [(forwards Forwarder) (checked body/Function) (output signature/Type) (split bool/T)] body/Function
   (match (get checked body)
-    ((Some expr) :when (or split (optional-arm output) (match (signature/ordinary-reference output)
-      ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
-      (_ false)))
+    ((Some expr) :when (or split (optional-arm output) (record-choices output expr)
+      (match (signature/ordinary-reference output)
+        ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
+        (_ false)))
       (let/* [
         (fallback (and (propagation/error-callback (get (get checked signature) result))
           (single-exit expr :allow-error true)))
@@ -3934,7 +3963,9 @@
               ((Some expr) :when (direct-result (map/create) (list/prepend expr (list/empty)))
                 (option/value-or-else (factory-body (fresh normalized true)) (lambda [] (fresh original false))))
               (_ (fresh original false)))
-            (fresh normalized false)))]
+            (if (and (! (ref/same original normalized)) (record/is-record (signature/underlying output)))
+              (option/value-or-else (factory-body (fresh normalized false)) (lambda [] (fresh original false)))
+              (fresh normalized false))))]
           (do (set entry views (list/prepend view (get entry views))) view))))))
 
 ; Read the original body without recursively normalizing the helper being inspected.

@@ -402,9 +402,9 @@ The same module generates 960 `mixedResultInputs` programs with a fixed permissi
 These programs check separate reports for the consumer, its forwarder and the root.
 The module also generates `pairedRows` and `fixedHelperRows` for 384 pairs of equivalent contract spellings.
 Each pair must emit identical Wasm and preserve the calls and results on both inputs.
-The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers` and `callbackExits`.
-They check 153 programs with two independent callback choices or a closure that travels through the host.
-Another 192 programs distinguish callback exits from code that cannot run.
+The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers`, `callbackExits` and `recordExits`.
+They check 169 programs with two independent callback choices or a closure that travels through the host.
+Another 192 programs distinguish callback exits from code that cannot run and 180 follow records through early returns.
 The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
@@ -1439,13 +1439,19 @@ Vary the position of a host call before and after the exit in a `do` or binding 
 Use both values of the flag to check which callback runs after nested returns, bindings and branch choices.
 Replacing the exit with the unreachable suffix must expose a host call on the selected input.
 
-Run `node verify/effect.mjs --model factories --mutate` for 40 programs that call a record factory twice with independently chosen callbacks.
+Run `node verify/effect.mjs --model factories --mutate` for 48 programs that call a record factory twice with independently chosen callbacks.
 The factory stores the callback directly or through an alias, captures it in a lambda, invokes it during initialization or returns early.
 The consumer reads the field directly or through a named helper.
 The model checks the reported path and bound, then executes each unbounded module to verify the result and number of host calls.
-The early return cases require an unresolved call even when a particular execution only invokes a local function.
+A guard returning a record exposes its callback to the consumer.
+An exit inside an arithmetic operand remains unresolved even when a particular execution only invokes a local function.
 
-Run `node verify/effect.mjs --model wrappers --mutate` for 64 more programs where the outer factory calls an inner factory.
+Run `node verify/effect.mjs --model recordExits --mutate` for 180 programs that return a record from either branch.
+Store an argument directly or through a forwarding lambda and compare both flag values.
+The root invokes the callback, passes the record to a helper or discards it.
+Replacing an early return with the continuation must expose a forbidden call on the selected input.
+
+Run `node verify/effect.mjs --model wrappers --mutate` for 72 more programs where the outer factory calls an inner factory.
 Vary which factory captures a callback, invokes it eagerly or returns early.
 Compare both calls with the executed Wasm even when their arguments have the same types.
 

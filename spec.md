@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track callbacks in records returned early from factories, including through a second factory.
-Verify earlier setup, each invocation path and unresolved targets.
+Share compilation work when several dX verification generators need rebuilding.
+Keep separate source checks, module bytes and diagnostics for each selected generator.
 
 ## Bootstrap details
+
+The [effect checker](compiler/effect.dx) follows immutable callback fields through early record returns.
+The [record tests](compiler/program.test.dx) distinguish construction from invocation and keep recursive or mutable targets unresolved.
 
 The [first build after an edit](compiler/position.dx) can reuse the earlier check without a separate verification request.
 The [revision tests](compiler/revision.test.dx) require fresh diagnostics for invalid edits and for exports that a position query did not validate.
@@ -40,7 +43,7 @@ The [revision tests](compiler/revision.test.dx) require fresh diagnostics for in
 The [effect checker](compiler/effect.dx) follows a returned callback past an unconditional exit in a binding or sequence.
 Its [exit tests](verify/factory.test.dx) distinguish earlier setup, the selected callback and unreachable code.
 
-The [dX factory models](verify/factory.dx) generate 345 programs that return callbacks or store them in records.
+The [dX factory models](verify/factory.dx) generate 541 programs that return callbacks or store them in records.
 The [tests](verify/factory.test.dx) check both invocation paths when an opaque closure passes through the host.
 
 The [layout pass](compiler/layout.dx) and [local binding analysis](compiler/demand.dx) keep collision links in their existing records.

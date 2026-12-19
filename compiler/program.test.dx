@@ -5924,18 +5924,67 @@
           ((Err {message message}) (text/contains message "indirect call"))
           (_ false))))))
 
-(test "host effects leave bypassed and recursive record returns unresolved"
+(test "host effects resolve an early record but keep recursive returns unresolved"
   (let helpers (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
     "(struct Hooks [(run (-> i32/T))]) "
     "(fn early [(flag bool/T)] Hooks (let f (if flag (return (new Hooks read)) local) (new Hooks f))) "
     "(fn recur [(flag bool/T)] Hooks (if flag (recur false) (new Hooks read))) "
     "(fn use [(h Hooks)] i32/T (apply (get h run))) ")
-    (array/all (array/literal text/T "early" "recur") (lambda [name]
+    (let denied (lambda [(name text/T) (reason text/T)] bool/T
       (match (check (text/format helpers
         "(fn bad [] i32/T :effects [] (use (" name " true)))") "")
-        ((Err {message "cannot verify :effects []: bad -> use -> indirect call"}) true)
-        (_ false))))))
+        ((Err {message message}) (text/= message (text/format "cannot verify :effects []: bad -> use -> " reason)))
+        (_ false)))
+      (and (denied "early" "read -> env.read") (denied "recur" "indirect call")))))
+
+(test "a callback in an early record is invoked only by the consumer"
+  (let/* [
+    (prefix (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (struct H [(run (-> i32/T))]) "
+      "(fn local [] i32/T 42) "
+      "(fn make [(flag bool/T) (f (-> i32/T))] H "
+      "(do (if flag (return (new H (lambda [] (f)))) ()) (new H local))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (make flag read) "))
+    (discard (text/format prefix "0))"))
+    (invoke (text/format prefix "(apply (get h run))))"))
+    (denied (lambda [(source text/T) (expected text/T)] bool/T
+      (match (check source "")
+        ((Err {message message}) (text/contains message expected))
+        (_ false))))]
+    (and (result/is-ok (check discard ""))
+      (result/is-ok (check (text/replace invoke ":effects []" ":effects [read]") ""))
+      (denied invoke "root -> read -> env.read")
+      (denied (text/replace discard "(new H (lambda [] (f)))" "(do (tick) (new H (lambda [] (f))))")
+        "root -> make -> tick -> env.tick")
+      (denied (text/replace discard "(lambda [] (f))" "(do (tick) (lambda [] (f)))")
+        "root -> make -> tick -> env.tick"))))
+
+(test "a returned field keeps its setup when it forwards a captured argument"
+  (let/* [
+    (source (text/format "(import/fn tick \"env\" \"tick\" [] i32/T) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct H [(run (-> i32/T))]) (fn local [] i32/T 42) "
+      "(fn make [(flag bool/T) (f (-> i32/T))] H "
+      "(if flag (return (new H (do (tick) (lambda [] (f))))) (new H local))) "
+      "(fn root [(flag bool/T)] i32/T :effects [tick] (let h (make flag read) 0))"))
+    (invoke (text/replace source "read) 0" "read) (apply (get h run))"))]
+    (and (result/is-ok (check source ""))
+      (result/is-ok (check (text/replace invoke "[tick]" "[tick read]") ""))
+      (match (check invoke "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))
+
+(test "record exits keep mutable fields and returns embedded in operands unresolved"
+  (let/* [
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T) (struct H [(mut run (-> i32/T))]) "
+      "(fn local [] i32/T 42) "
+      "(fn make [(flag bool/T)] H (let _ (if flag (return (new H read)) 0) (new H local))) "
+      "(fn root [(flag bool/T)] i32/T :effects [read] (apply (get (make flag) run)))"))
+    (unknown (lambda [(text text/T)] bool/T
+      (match (check text "") ((Err {message message}) (text/contains message "root -> indirect call")) (_ false))))]
+    (and (unknown source)
+      (unknown (text/replace (text/replace source "mut run" "run") "(if flag (return (new H read)) 0)"
+        "(+ 1 (if flag (return (new H read)) 0))")))))
 
 (test "host effects follow generic factory chains and rebind the selected slot"
   (let helpers (text/format

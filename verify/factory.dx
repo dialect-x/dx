@@ -87,11 +87,12 @@
       (2 "(new Hooks (lambda [] (f)))")
       (3 "(let x (f) (new Hooks (lambda [] x)))")
       (4 "(let _ (if flag (return (new Hooks f)) ()) (new Hooks local))")
+      (5 "(let _ (+ 1 (if flag (return (new Hooks f)) 0)) (new Hooks local))")
       (_ "(new Hooks f)")))
     (outer (match mode
-      (5 "(inner flag (lambda [] (f)))")
-      (6 "(let x (f) (inner flag (lambda [] x)))")
-      (7 "(let _ (if flag (return (new Hooks f)) ()) (inner flag local))")
+      (6 "(inner flag (lambda [] (f)))")
+      (7 "(let x (f) (inner flag (lambda [] x)))")
+      (8 "(let _ (if flag (return (new Hooks f)) ()) (inner flag local))")
       (_ "(let alias f (inner flag alias))")))
     (signature "[(flag bool/T) (f (-> i32/T))] Hooks ")
     (definitions (if wrapped
@@ -99,18 +100,31 @@
       (text/format "(fn make " signature body ")")))
     (site (match mode
       (3 (if wrapped (variant Site Inner) (variant _ Outer)))
-      ((:or 4 7) (variant _ Unknown))
-      ((:or 5 6) (variant _ Outer))
+      (5 (variant _ Unknown))
+      ((:or 6 7) (variant _ Outer))
       (_ (variant _ Consumer))))]
     (predict i definitions site :record true)))
 
 ; Constructs two records with independent callback choices.
 (fn factories [] (array/T Case)
-  (array/init 40 (lambda [i] (record-case i false))))
+  (array/init 48 (lambda [i] (record-case i false))))
 
 ; Adds an outer factory that can call, capture or forward each callback.
 (fn wrappers [] (array/T Case)
-  (array/init 64 (lambda [i] (record-case i true))))
+  (array/init 72 (lambda [i] (record-case i true))))
+
+; Selects an input that reaches the forbidden read when only one branch calls the host.
+(fn/private outcomes [(source text/T) (setup bool/T) (via bool/T) (run (-> bool/T Run))] Case
+  (let/* [
+    (no (run false))
+    (yes (run true))
+    (expected (or (> (get no calls) 0) (> (get yes calls) 0)))
+    (path (if expected
+      (variant (option/T (array/T text/T)) Some (if setup (array/literal _ "root" "make" "read")
+        (if via (array/literal _ "root" "invoke" "read") (array/literal _ "root" "read"))))
+      (variant _ None)))]
+    (new Case source expected false path (variant _ None) (array/literal _ no yes)
+      (if (> (get no calls) 0) 0 1))))
 
 ; These paths all leave the sequence but can choose different callbacks.
 (fn/private exit-step [(shape i32/T)] text/T
@@ -147,17 +161,52 @@
       (let/* [
         (use-first (match shape ((:or 3 6) flag) ((:or 4 5) (! flag)) (_ true)))
         (host (if use-first first second))]
-        (new Run (if (or host setup) 1 0) (if host 7 42) false (if flag 1 0)))))
-    (no (run false))
-    (yes (run true))
-    (expected (or (> (get no calls) 0) (> (get yes calls) 0)))
-    (path (if expected
-      (variant (option/T (array/T text/T)) Some (if setup (array/literal _ "root" "make" "read")
-        (if direct (array/literal _ "root" "read") (array/literal _ "root" "invoke" "read"))))
-      (variant _ None)))]
-    (new Case source expected false path (variant _ None) (array/literal _ no yes)
-      (if (> (get no calls) 0) 0 1))))
+        (new Run (if (or host setup) 1 0) (if host 7 42) false (if flag 1 0)))))]
+    (outcomes source setup (! direct) run)))
 
 ; Checks setup before the exit and both outcomes of invoking the chosen callback.
 (fn callback-exits [] (array/T Case)
   (array/init 192 exit-case))
+
+; Each shape returns the first record on true and the second on false.
+(fn/private record-exit [(shape i32/T) (yes text/T) (no text/T)] text/T
+  (match shape
+    (0 (text/format "(let _ (if flag (return " yes ") ()) " no ")"))
+    (1 (text/format "(do (if flag () (return " no ")) " yes ")"))
+    (2 (text/format "(do (match flag (true (return " yes ")) (false ())) " no ")"))
+    (3 (text/format "(let _ (if flag (return " yes ") (return " no ")) " yes ")"))
+    (4 (text/format "(if flag (return " yes ") " no ")"))
+    (_ (text/format "(let saved " yes " (do (if flag (return saved) ()) " no "))"))))
+
+(fn/private stored [(target text/T) (closure bool/T)] text/T
+  (if closure (text/format "(new Hooks (lambda [] (" target ")))") (text/format "(new Hooks " target ")")))
+
+(fn/private record-choice [(i i32/T)] Case
+  (let/* [
+    (closure (bit i 0))
+    (use (i32/% (i32// i 2) 3))
+    (mode (i32/% (i32// i 6) 5))
+    (shape (i32// i 30))
+    (setup (= mode 4))
+    (first (or (= mode 1) (= mode 3)))
+    (second (or (= mode 2) (= mode 3)))
+    (create (record-exit shape (stored "f" closure) (stored "g" closure)))
+    (make (text/format "(make flag " (if first "read" "local") " " (if second "read" "local") ")"))
+    (consume (match use
+      (0 (text/format "(do " make " 0)"))
+      (1 (text/format "(invoke " make ")"))
+      (_ (text/format "(apply (get " make " run))"))))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 42)\n"
+      "(struct Hooks [(run (-> i32/T))])\n"
+      "(fn make [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] Hooks "
+      (if setup (text/format "(do (read) " create ")") create) ")\n"
+      "(fn invoke [(h Hooks)] i32/T (apply (get h run)))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] " consume ")"))
+    (run (lambda [(flag bool/T)] Run
+      (let call (and (!= use 0) (if flag first second))
+        (new Run (if (or setup call) 1 0) (if (= use 0) 0 (if call 7 42)) false (if flag 1 0)))))]
+    (outcomes source setup (= use 1) run)))
+
+; Checks both paths through a record factory and both consumers as well as discarded records.
+(fn record-exits [] (array/T Case)
+  (array/init 180 record-choice))

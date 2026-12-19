@@ -938,7 +938,11 @@ If the mapper returns a callback, its body runs only when invoked.
 ```
 
 A record can keep a callback for later use.
-Put the bound on the field and supply its value explicitly.
+The checker can follow an immutable field through an early return in a guard, even when the other path constructs a different record.
+A lambda that only forwards the arguments to a captured function can defer that call until the field is invoked.
+Code that runs before the record is returned still contributes to the factory's effects.
+
+For a fixed permission list, put the bound on the field and supply its value explicitly.
 
 ```dx
 (import/fn read "env" "read" [] i32/T)

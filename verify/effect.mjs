@@ -1151,6 +1151,7 @@ const returns = new Delivery('returns', 'verify/factory.dx')
 const factories = new Delivery('factories', 'verify/factory.dx')
 const wrappers = new Delivery('wrappers', 'verify/factory.dx')
 const callbackExits = new Delivery('callback-exits', 'verify/factory.dx')
+const recordExits = new Delivery('record-exits', 'verify/factory.dx')
 const indexAliases = new Delivery('index-aliases', 'verify/index.dx')
 const helperIndices = new Delivery('helper-indices', 'verify/index.dx')
 const lambdaIndices = new Delivery('lambda-indices', 'verify/index.dx')
@@ -3153,6 +3154,8 @@ const models = [
   [aliases, 64, '((Some param) (vector/push pending (argument-proof',
     '((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof'],
   [contracts, 48, '(vector/push pending (argument-proof (get arg value) param))', '()'],
+  [recordExits, 180, '(variant body/Op If condition yes (continue-arm parent i no rest))',
+    '(variant body/Op If condition rest (continue-arm parent i no rest))'],
   [callbackExits, 192, '(guarded-result parent (- i 1) i step)', '(guarded-result parent (- i 1) i tail)'],
   [returns, 49, '((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))',
     '((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (TryResult _ _ _) (TryOption _ _ _))'],
@@ -3174,8 +3177,8 @@ const models = [
   [alternatives, 129, '(iter/range 0 (array/length choices))', '(iter/range 0 1)'],
   [patterns, 128, '(same-field (get entry field) (get member field))',
     '(! (same-field (get entry field) (get member field)))'],
-  [wrappers, 64, '(same-callbacks (get entry args) args)', 'true'],
-  [factories, 40, '(! (array/get early 0))', 'true'],
+  [wrappers, 72, '(same-callbacks (get entry args) args)', 'true'],
+  [factories, 48, '(! (array/get early 0))', 'true'],
   [indexedGrants, 48, '(new Run (- i 1) unknown)', '(new Run (- i 1) (single target))'],
   [indexedInputs, 128, '(array/lower-bound-by items (if (< i 0) 2147483647 i)', '(array/lower-bound-by items (+ i 1)'],
   [indexAliases, 144, '(bind-index scope token i)', '(bind-index scope token 0)'],

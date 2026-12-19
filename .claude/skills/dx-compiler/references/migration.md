@@ -363,6 +363,9 @@ The outer expression can have the exit type even though the factory returns a ca
 Use `:nested false` when scanning for exits that bypass the current result.
 Test a nested return with an expected host path and a pure counterpart so an unresolved call cannot pass as a correct rejection.
 Keep all setup expressions in the effect pass and leave the emitted lambda intact.
+Preserve the original record constructor when it has no early return.
+The stored lambda accounts for captured inputs while the checker decides which arguments it can defer.
+Run `node verify/effect.mjs --model factories --model wrappers --model recordExits --mutate` and the stored lambda cases in `compiler/program.test.dx` after changing this analysis.
 For a match with early exits, join the continuing values before analyzing the suffix.
 Test successive multi-arm choices to catch accidental expansion of every possible path.
 Compare host call counts for both inputs to distinguish strict `select` from conditional setup in `if` and `match`.
