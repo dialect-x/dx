@@ -1,0 +1,43 @@
+(import factory)
+(import std/array)
+(import std/map)
+(import std/text)
+
+(test "the same returned callbacks have distinct invocation paths and preserve argument order"
+  (let items (factory/returns)
+    (and (= (array/length items) 49)
+      (match (array/get items 0)
+        ({path (Some (:array "root" "invoke" "read")) runs (:array {calls 1 result 56 exchange false})} true)
+        (_ false))
+      (match (array/get items 7)
+        ({path (Some (:array "root" "read")) runs (:array {calls 1 result 91})} true)
+        (_ false))
+      (match (array/get items 36)
+        ({expected false path (None) reports (Some reports) runs (:array {calls 0 result 126})}
+          (text/= (map/get-or reports "make" "") "(effects)"))
+        (_ false)))))
+
+(test "an offered closure runs once through the root and once after exchange with the host"
+  (match (array/get (factory/returns) 48)
+    ({expected true reports (Some reports) runs (:array {exchange false result 7 calls 1} {exchange true result 7 calls 1})}
+      (and (text/= (map/get-or reports "offer" "") "(effects)")
+        (text/= (map/get-or reports "invoke" "") "(effects\n  (callback \"f\" (path \"invoke\")))")))
+    (_ false)))
+
+(test "record factories distinguish eager reads in the inner and outer constructors"
+  (let/* [
+    (direct (factory/factories))
+    (wrapped (factory/wrappers))]
+    (and (= (array/length direct) 40) (= (array/length wrapped) 64)
+      (match (array/get direct 24)
+        ({path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 56})} true)
+        (_ false))
+      (match (array/get wrapped 24)
+        ({path (Some (:array "root" "make" "inner" "read"))} true)
+        (_ false))
+      (match (array/get wrapped 48)
+        ({path (Some (:array "root" "make" "read"))} true)
+        (_ false))
+      (match (array/get wrapped 60)
+        ({expected true unresolved true path (Some (:array "root" "invoke")) runs (:array {calls 0 result 126})} true)
+        (_ false)))))

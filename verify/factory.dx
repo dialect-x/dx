@@ -1,0 +1,113 @@
+(import std/array)
+(import std/bool)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/text)
+
+; Predicts one execution through the root or a closure passed back through the host.
+(struct Run [(calls i32/T) (result i32/T) (exchange bool/T)] :derive [json/Encode])
+
+; Describes the earliest host access and the outcome of replaying the unbounded program.
+(struct Case [(text text/T) (expected bool/T) (unresolved bool/T) (path (option/T (array/T text/T)))
+  (reports (option/T (map/T text/T text/T))) (runs (array/T Run))] :derive [json/Encode])
+
+; Encodes the selected cases before changing the compiler.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+; A record can call its argument in either constructor or leave it for the consumer.
+(enum/private Site (Consumer) (Outer) (Inner) (Unknown))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(fn/private call [(record bool/T) (direct bool/T) (host bool/T)] text/T
+  (let make (text/format "(make " (if record "true " "") (if host "read" "local") ")")
+    (if direct
+      (text/format "(apply " (if record (text/format "(get " make " run)") make) ")")
+      (text/format "(invoke " make ")"))))
+
+(fn/private predict [(i i32/T) (definitions text/T) (site Site)
+  (record bool/T :default false) (capture bool/T :default false)] Case
+  (let/* [
+    (first (! (bit i 2)))
+    (second (bit i 1))
+    (direct (bit i 0))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      (if record "(struct Hooks [(run (-> i32/T))])" "(struct Hook [(run (-> i32/T))])")
+      "\n(fn local [] i32/T 42)\n" definitions "\n"
+      (if record "(fn invoke [(h Hooks)] i32/T (apply (get h run)))" "(fn invoke [(f (-> i32/T))] i32/T (f))")
+      "\n(fn root [] i32/T :effects []\n  (+ (* 2 " (call record direct first) ") " (call record direct second) "))"))
+    (calls (+ (if first 1 0) (if second 1 0)))
+    (value (+ (* 2 (if first 7 42)) (if second 7 42)))
+    (unknown (match site ((Unknown) true) (_ false)))
+    (path (match site
+      ((Unknown) (variant (option/T (array/T text/T)) Some
+        (if direct (array/literal _ "root") (array/literal _ "root" "invoke"))))
+      (_ :when (= calls 0) (variant _ None))
+      ((Outer) (variant _ Some (array/literal _ "root" "make" "read")))
+      ((Inner) (variant _ Some (array/literal _ "root" "make" "inner" "read")))
+      ((Consumer) (variant _ Some (if direct (array/literal _ "root" "read")
+        (array/literal _ "root" "invoke" "read"))))))
+    (reports (if capture
+      (let m ((map/create text/T text/T))
+        (do (map/put m "make" "(effects)") (variant (option/T (map/T text/T text/T)) Some m)))
+      (variant _ None)))]
+    (new Case source (or unknown (> calls 0)) unknown path reports (array/literal _ (new Run calls value false)))))
+
+; Returning a closure across the host boundary does not invoke it.
+(fn/private exchange [] Case
+  (let/* [
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn offer [] (-> i32/T) read)\n(fn invoke [(f (-> i32/T))] i32/T (f))\n"
+      "(fn root [] i32/T :effects [] (invoke (offer)))"))
+    (reports ((map/create text/T text/T)))
+    (_ (map/put reports "offer" "(effects)"))
+    (_ (map/put reports "invoke" "(effects\n  (callback \"f\" (path \"invoke\")))"))]
+    (new Case source true false (variant _ Some (array/literal _ "root" "invoke" "read"))
+      (variant _ Some reports) (array/literal _ (new Run 1 7 false) (new Run 1 7 true)))))
+
+; Returns two independently chosen callbacks through the same helper or exchanges one with the host.
+(fn returns [] (array/T Case)
+  (array/init 49 (lambda [i]
+    (match (i32// i 8)
+      (0 (predict i "(fn (make A) [(f A)] A f)" (variant _ Consumer)))
+      (1 (predict i "(fn (make A) [(f A)] A (let g f (do () g)))" (variant _ Consumer)))
+      (2 (predict i "(fn (keep A) [(f A)] A f) (fn (make A) [(f A)] A (keep f))" (variant _ Consumer)))
+      (3 (predict i "(fn make [(f (-> i32/T))] (-> i32/T) (get (new Hook f) run))" (variant _ Consumer)))
+      (4 (predict i "(fn make [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))" (variant _ Consumer) :capture true))
+      (5 (predict i "(fn make [(f (-> i32/T))] (-> i32/T) (do (return f) local))" (variant _ Unknown)))
+      (_ (exchange))))))
+
+(fn/private record-case [(i i32/T) (wrapped bool/T)] Case
+  (let/* [
+    (mode (i32// i 8))
+    (body (match mode
+      (1 "(let alias f (new Hooks alias))")
+      (2 "(new Hooks (lambda [] (f)))")
+      (3 "(let x (f) (new Hooks (lambda [] x)))")
+      (4 "(let _ (if flag (return (new Hooks f)) ()) (new Hooks local))")
+      (_ "(new Hooks f)")))
+    (outer (match mode
+      (5 "(inner flag (lambda [] (f)))")
+      (6 "(let x (f) (inner flag (lambda [] x)))")
+      (7 "(let _ (if flag (return (new Hooks f)) ()) (inner flag local))")
+      (_ "(let alias f (inner flag alias))")))
+    (signature "[(flag bool/T) (f (-> i32/T))] Hooks ")
+    (definitions (if wrapped
+      (text/format "(fn inner " signature body ")\n(fn make " signature outer ")")
+      (text/format "(fn make " signature body ")")))
+    (site (match mode
+      (3 (if wrapped (variant Site Inner) (variant _ Outer)))
+      ((:or 4 7) (variant _ Unknown))
+      ((:or 5 6) (variant _ Outer))
+      (_ (variant _ Consumer))))]
+    (predict i definitions site :record true)))
+
+; Constructs two records with independent callback choices.
+(fn factories [] (array/T Case)
+  (array/init 40 (lambda [i] (record-case i false))))
+
+; Adds an outer factory that can call, capture or forward each callback.
+(fn wrappers [] (array/T Case)
+  (array/init 64 (lambda [i] (record-case i true))))

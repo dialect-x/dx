@@ -95,6 +95,8 @@ Repeat `--model` to run several checks together, for example `node verify/effect
 Each selected model runs once and unknown names fail before compilation.
 Independent models run concurrently with up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Set `--jobs N` to change the limit or `--jobs 1` for serial execution.
+Parallel workers can print mutation witnesses in a different order.
+Compare complete witnesses by model or use `--jobs 1` to compare the combined logs byte for byte.
 The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private input file and runs its cases in order.
 Each worker keeps one Wasmtime process and starts a fresh compiler session for each model.
@@ -400,6 +402,9 @@ The same module generates 960 `mixedResultInputs` programs with a fixed permissi
 These programs check separate reports for the consumer, its forwarder and the root.
 The module also generates `pairedRows` and `fixedHelperRows` for 384 pairs of equivalent contract spellings.
 Each pair must emit identical Wasm and preserve the calls and results on both inputs.
+The [dX factory models](factory.dx) generate `returns`, `factories` and `wrappers`.
+They check 153 programs with two independent callback choices or a closure that travels through the host.
+The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.

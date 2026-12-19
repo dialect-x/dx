@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move verification of callback factories and returned functions into dX.
-Preserve independent callback choices, diagnostic paths and the handoff of an opaque closure through the host.
+Resolve a returned callback when a sequence exits before its final expression.
+Preserve earlier work and distinguish conditional exits from a suffix that cannot run.
 
 ## Bootstrap details
+
+The [dX factory models](verify/factory.dx) now generate 153 programs that return callbacks or store them in records.
+The [tests](verify/factory.test.dx) check both invocation paths when an opaque closure passes through the host.
 
 The [layout pass](compiler/layout.dx) and [local binding analysis](compiler/demand.dx) keep collision links in their existing records.
 Lookups still compare the full type or the identity of the binding token.

@@ -24,110 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// A returned function runs at the consumer while a capturing lambda is checked at its definition.
-function* returns() {
-  const definitions = {
-    identity: '(fn (make A) [(f A)] A f)',
-    alias: '(fn (make A) [(f A)] A (let g f (do () g)))',
-    chain: '(fn (keep A) [(f A)] A f) (fn (make A) [(f A)] A (keep f))',
-    field: '(fn make [(f (-> i32/T))] (-> i32/T) (get (new Hook f) run))',
-    capture: '(fn make [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))',
-    early: '(fn make [(f (-> i32/T))] (-> i32/T) (do (return f) local))',
-  }
-  for (const [mode, definition] of Object.entries(definitions)) {
-    for (const first of ['read', 'local']) for (const second of targets) {
-      for (const direct of [false, true]) {
-        const use = name => direct ? `(apply (make ${name}))` : `(invoke (make ${name}))`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hook [(run (-> i32/T))])
-(fn local [] i32/T 42)
-${definition}
-(fn invoke [(f (-> i32/T))] i32/T (f))
-(fn root [] i32/T :effects []
-  (+ (* 2 ${use(first)}) ${use(second)}))`
-        const calls = Number(first === 'read') + Number(second === 'read')
-        const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
-        const consumer = direct ? ['root'] : ['root', 'invoke']
-        const unresolved = mode === 'early'
-        const path = unresolved ? consumer : calls ? [...consumer, 'read'] : null
-        const reports = mode === 'capture' ? {make: '(effects)'} : undefined
-        yield {text, expected: unresolved || calls > 0, path, unresolved, calls, result, reports}
-      }
-    }
-  }
-  // Compare internal forwarding with a host handing the same opaque closure back to dX.
-  yield {
-    text: `(import/fn read "env" "read" [] i32/T)
-(fn offer [] (-> i32/T) read)
-(fn invoke [(f (-> i32/T))] i32/T (f))
-(fn root [] i32/T :effects [] (invoke (offer)))`,
-    expected: true,
-    path: ['root', 'invoke', 'read'],
-    reports: {offer: '(effects)', invoke: '(effects\n  (callback "f" (path "invoke")))'},
-    runs: [
-      {result: 7, calls: 1},
-      {result: 7, calls: 1, execute: ({offer, invoke}) => invoke(offer())},
-    ],
-  }
-}
-
-// Both calls use the same factory with independently selected callback arguments.
-// Early returns may bypass the final local callback and must stay unresolved.
-function* factories() {
-  yield* factoryCases(false)
-}
-
-function* wrappers() {
-  yield* factoryCases(true)
-}
-
-function* factoryCases(wrapped) {
-  const bodies = {
-    direct: '(new Hooks f)',
-    alias: '(let alias f (new Hooks alias))',
-    capture: '(new Hooks (lambda [] (f)))',
-    eager: '(let x (f) (new Hooks (lambda [] x)))',
-    early: '(let _ (if flag (return (new Hooks f)) ()) (new Hooks local))',
-  }
-  if (wrapped) {
-    bodies.outerCapture = '(new Hooks f)'
-    bodies.outerEager = '(new Hooks f)'
-    bodies.outerEarly = '(new Hooks f)'
-  }
-  for (const [mode, body] of Object.entries(bodies)) {
-    const wrapper = {
-      outerCapture: '(inner flag (lambda [] (f)))',
-      outerEager: '(let x (f) (inner flag (lambda [] x)))',
-      outerEarly: '(let _ (if flag (return (new Hooks f)) ()) (inner flag local))',
-    }[mode] ?? '(let alias f (inner flag alias))'
-    const signature = '[(flag bool/T) (f (-> i32/T))] Hooks'
-    const definitions = wrapped
-      ? `(fn inner ${signature} ${body})\n(fn make ${signature} ${wrapper})`
-      : `(fn make ${signature} ${body})`
-    for (const first of ['read', 'local']) for (const second of targets) {
-      for (const direct of [false, true]) {
-        const use = name => direct ? `(apply (get (make true ${name}) run))` : `(invoke (make true ${name}))`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(run (-> i32/T))])
-(fn local [] i32/T 42)
-${definitions}
-(fn invoke [(h Hooks)] i32/T (apply (get h run)))
-(fn root [] i32/T :effects []
-  (+ (* 2 ${use(first)}) ${use(second)}))`
-        const calls = Number(first === 'read') + Number(second === 'read')
-        const result = 2 * (first === 'read' ? 7 : 42) + (second === 'read' ? 7 : 42)
-        const consumer = direct ? ['root'] : ['root', 'invoke']
-        const inner = wrapped ? ['root', 'make', 'inner'] : ['root', 'make']
-        const site = mode === 'eager' ? inner
-          : mode === 'outerCapture' || mode === 'outerEager' ? ['root', 'make'] : consumer
-        const unresolved = mode === 'early' || mode === 'outerEarly'
-        const path = unresolved ? consumer : calls ? [...site, 'read'] : null
-        yield {text, expected: unresolved || calls > 0, path, unresolved, calls, result}
-      }
-    }
-  }
-}
-
 // Exercise the same payloads as observed inputs and as transformed results.
 function* eventRows() {
   const event = '(Event i32/T)'
@@ -1251,6 +1147,9 @@ function prepareDeliveries(command) {
   }
 }
 
+const returns = new Delivery('returns', 'verify/factory.dx')
+const factories = new Delivery('factories', 'verify/factory.dx')
+const wrappers = new Delivery('wrappers', 'verify/factory.dx')
 const indexAliases = new Delivery('index-aliases', 'verify/index.dx')
 const helperIndices = new Delivery('helper-indices', 'verify/index.dx')
 const lambdaIndices = new Delivery('lambda-indices', 'verify/index.dx')
@@ -3452,7 +3351,7 @@ function executeProgram(reply, sample, runtime) {
     events = sample.setup === undefined && run.forbidden === undefined ? undefined : []
     inputs = run.readInputs ? [] : undefined
     steps = run.steps ? [] : undefined
-    const value = run.execute ? run.execute(instance.exports) : instance.exports.root(run.input)
+    const value = run.exchange ? instance.exports.invoke(instance.exports.offer()) : instance.exports.root(run.input)
     assert.equal(value, run.result, text)
     assert.equal(reads, run.calls, text)
     if (inputs) assert.deepEqual(inputs, run.readInputs, text)
