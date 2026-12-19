@@ -402,12 +402,51 @@
       ((Discard) (text/format "(let _ " choice " 0)"))
       (_ choice)))
     (source (text/format (prelude) "(fn root [(flag bool/T)] i32/T :effects [tick] " body ")"))
-    (runs (array/init 2 (lambda [input] (evaluate-guard guard setup mode input left right))))
+    (runs (array/init 2 (lambda [input] (evaluate-guard guard setup mode input left right))))]
+    (reported source runs)))
+
+(fn/private reported [(source text/T) (runs (array/T Run))] Case
+  (let/* [
     (item (predict source runs))
     (report (text/format "(effects"
       (if (get item expected) "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
       (if (array/any runs (lambda [run] (> (get run ticks) 0))) "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\"))" "") ")"))]
     (with item {report (variant _ Some report) unbounded (variant _ Some (get item replay))})))
+
+; Every entered body calls its target once and immediately returns or breaks.
+(fn/private loop-case [(i i32/T) (guard Guard)] Case
+  (let/* [
+    (host (! (bit i 0)))
+    (setup (bit i 1))
+    (stop (bit i 2))
+    (indirect (bit i 3))
+    (name (target host))
+    (call (if indirect "(f)" (text/format "(" name ")")))
+    (body (if stop (text/format "(do " call " (break))") (text/format "(return " call ")")))
+    (test (if setup (text/format "(do (tick) " (get guard code) ")") (get guard code)))
+    (loop (text/format "(do (while " test " " body ") (local))"))
+    (source (text/format (prelude) "(fn root [(flag bool/T)] i32/T :effects [tick] "
+      (if indirect (text/format "(let f " name " " loop ")") loop) ")"))
+    (runs (array/init 2 (lambda [input]
+      (let run (evaluate-guard guard setup (variant _ Direct) input host false)
+        (if stop (with run {result 3}) run)))))]
+    (reported source runs)))
+
+; Counts the first test of a loop even when it rules out every call in the body.
+(fn loop-conditions [] (array/T Case)
+  (array/init 160 (lambda [i]
+    (loop-case i (match (i32// i 16)
+      (0 (new Guard {code "flag" state (variant _ Variable)}))
+      (1 (new Guard {code "false" state (variant _ Off)}))
+      (2 (new Guard {code "(do (tick) (tick) false)" state (variant _ Off) ticks 2}))
+      (3 (new Guard {code "(and flag (do (read) false))" state (variant _ Off) reads 1 when (variant _ OnTrue)}))
+      (4 (new Guard {code "(! (let x (tick) true))" state (variant _ Off) ticks 1}))
+      (5 (new Guard {code "(or flag (do (tick) true))" state (variant _ On) ticks 1 when (variant _ OnFalse)}))
+      (6 (new Guard {code "(! (or flag true))" state (variant _ Off)}))
+      (7 (new Guard {code "(and (do (tick) flag) true)" state (variant _ Variable) ticks 1}))
+      (8 (new Guard {code "true" state (variant _ On)}))
+      (_ (new Guard {code "(and flag (do (tick) false) (do (read) true))"
+        state (variant _ Off) ticks 1 when (variant _ OnTrue)})))))))
 
 ; The first arm bypasses the guard and every later return.
 (fn/private wildcard [(i i32/T) (guard Guard)] Case

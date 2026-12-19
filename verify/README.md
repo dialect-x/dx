@@ -949,6 +949,11 @@ For the direct guard cases compare the inferred import paths on an unbounded rep
 Compare direct calls and early returns with invoking or discarding a selected callback.
 The mutation treats every guard as false and must expose a forbidden call on the true input.
 
+Run `node verify/effect.mjs --model loopConditions --mutate` for 160 programs and 320 executions.
+A loop can call the host while evaluating the condition even when the body never runs.
+Every entered body calls its target once before a return or a break.
+The mutation skips every loop body and must miss a reachable call.
+
 Run `node verify/effect.mjs --model operandGuards --mutate` for 320 programs and 640 executions.
 Compare host calls before and after a decisive operand in `and` and `or`.
 The mutation stops at an unknown operand and misses a call that runs on one input.

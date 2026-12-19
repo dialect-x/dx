@@ -3388,6 +3388,9 @@ In commands, `and` stops at a known `false` and `or` stops at a known `true`.
 For example, `(and (observe) false (missing))` still calls `observe` once and needs no host import for `missing` if that is its only use.
 An unconditional exit also removes the remaining operands.
 A `while` with a known false condition needs no code for its body.
+If the test ends in a known `false`, the effect checker counts calls in the test and skips calls in the body.
+For example, `(while (and flag (do (tick) false)) (send))` needs permission for `tick` alone.
+The command still evaluates the test once and preserves any trap, return or jump to an enclosing loop.
 The checker still validates all operands and the loop body.
 The compiler also removes local slots and closure fields needed only by the discarded arm, including captures forwarded through nested lambdas.
 

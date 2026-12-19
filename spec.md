@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Skip a `while` body whose condition must be false when it completes.
-Keep calls, traps and exits in the condition and validate the complete body.
+Reuse checked functions outside the affected imports after a plain record's fields change.
+Recheck assignments, packed storage and callback permissions and keep a full check for explicit recursive groups.
 
 ## Bootstrap details
+
+The [checker](compiler/demand.dx) and [command optimizer](compiler/fold.dx) skip a loop body when the completed condition must be false.
+The [command tests](tests/known-branch.mjs) preserve traps, returns and jumps to enclosing loops.
+The [loop model](verify/pattern.dx) checks calls during the condition and the first iteration.
 
 On Linux the [launcher tests](tests/bootstrap-worker.mjs) can share the caller's default Wasmtime cache across temporary home directories.
 The [worker checks](tests/bootstrap-worker.test.mjs) exercise configuration overrides, cache isolation and cleanup.

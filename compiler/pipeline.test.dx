@@ -1630,6 +1630,18 @@
       (equal/same empty (compile "(while (and (< 2 1) (missing)) (trap))"))
       (equal/same empty (compile "(let f missing (if (and false (f)) (trap) ()))")))))
 
+(test "a false loop with setup emits only the condition's observable work"
+  (let/* [
+    (compile (lambda [code] (output (editor (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(import/fn missing \"absent\" \"missing\" [] unit/T) "
+      "(fn main [] unit/T " code ")")) true)))
+    (short (compile "(do (tick) ())"))]
+    (and
+      (equal/same short (compile "(while (do (tick) false) (missing))"))
+      (equal/same short (compile "(while :frequency 8 (! (let n (tick) true)) (missing))"))
+      (equal/same short (compile "(let run missing (while (do (tick) false) (run)))")))))
+
 (test "folded booleans keep source bindings without retaining extra command globals"
   (let/* [
     (tail "(fn check [] bool/T (array/get (global/get flags) 0)) (export \"check\" check) (fn main [] unit/T ())")

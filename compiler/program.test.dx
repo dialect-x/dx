@@ -11135,6 +11135,34 @@
       (reject "i32/T (do (choose (variant _ Stop) f) (apply (lambda [] i32/T (f))))"
         "(relay (lambda [] (read)))"))))
 
+(test "false loop conditions keep their own calls and skip only invocation in the body"
+  (let/* [
+    (run (lambda [(test text/T) (action text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(fn expect [(f (-> i32/T :effects []))] unit/T ()) "
+        "(fn root [(flag bool/T)] i32/T :effects [tick] (do (while " test " " action ") 10))") "")))
+    (accept (lambda [test] (result/is-ok (run test "(do (read) (break))"))))
+    (deny (lambda [test action]
+      (match (run test action)
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (accept "false")
+      (accept "(and flag (do (tick) false))")
+      (accept "(! (let n (tick) true))")
+      (accept "(do (if flag (return (tick)) ()) false)")
+      (deny "flag" "(do (read) (break))")
+      (deny "(or flag (do (tick) true))" "(do (read) (break))")
+      (deny "(and flag (do (read) false))" "()")
+      (deny "(do (if flag (return (read)) ()) false)" "()")
+      (match (run "false" "3")
+        ((Err {message "argument 2 of 'while' expects unit/T, got i32/T"}) true)
+        (_ false))
+      (match (run "false" "(expect read)")
+        ((Err {message "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "short-circuit effects stop after the deciding operand and still check every argument"
   (let/* [
     (run (lambda [(expr text/T)]

@@ -1094,7 +1094,7 @@
     (out (get state out))
     (count (array/length (get results slots)))]
     (if (or (<= count 1) (signature/exits (get expr type))) (expression state expr tail)
-      (match (fold/control (get expr op) (get (get state plan) command))
+      (match (fold/control expr (get (get state plan) command))
         ((Block label value)
           (do (vector/push out 2)
             (binary/block-results (get (get state plan) heap) out (get results slots))
@@ -3099,7 +3099,7 @@
         (match rest ((Empty) ()) (_ (if exits (vector/push out 0) ())))
         (branch-steps out tail results discard rest)))
     ((Link (Arm state expr) rest)
-      (match (fold/control (get expr op) (get (get state plan) command))
+      (match (fold/control expr (get (get state plan) command))
         ; A discarded unit block and each leave targeting it pass no values.
         ; Schedule its end with the surrounding branches instead of recursing through the emitter.
         ((Block label value) :when (and discard (match (get expr type) ({head (Builtin) name "unit/T"} true) (_ false)))
@@ -3251,7 +3251,7 @@
       ((Call _ _) (demand/simplify (direct-call state input) total))
       (_ input)))
     (out (get state out))]
-    (let (emitted (result/T unit/T signature/Error)) (match (fold/control (get expr op) (get (get state plan) command))
+    (let (emitted (result/T unit/T signature/Error)) (match (fold/control expr (get (get state plan) command))
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
       ((:as (:or (Let _ _) (Do _) (Interrupted _ _)) op)

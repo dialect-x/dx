@@ -138,6 +138,42 @@ export async function checkKnownBranches(build) {
     assert.deepEqual(log, [1, 2, 3, 4, flag ? 6 : 5])
   }
 
+  // A condition can leave its enclosing loop before it reaches its final false value.
+  const loops = await build(`(import/fn mark "host" "mark" [i32/T] i32/T)
+(import/fn missing "absent" "body" [] unit/T)
+(fn setup [(flag bool/T)] unit/T :effects [mark]
+  (while (and flag (do (mark 1) false)) (missing)))
+(fn leave-early [(flag bool/T)] i32/T :effects [mark]
+  (do (while (do (mark 2) (if flag (return (mark 3)) ()) false) (missing)) 4))
+(fn trap-test [(x i32/T)] unit/T :effects []
+  (while (! (let n (i32// 9 x) true)) (missing)))
+(fn nested [(flag bool/T)] unit/T :effects [mark]
+  (while :outer (= (mark 6) 6)
+    (do
+      (while :frequency 255 (do (mark 7) (if flag (continue :outer) ()) false) (missing))
+      (while (do (if flag () (break :outer)) false) (missing))
+      (trap))))
+(fn main [] unit/T (setup false))
+(export "setup" setup)
+(export "leave" leave-early)
+(export "trap" trap-test)
+(export "nested" nested)`)
+  for (const flag of [0, 1]) {
+    let visits = 0
+    const calls = []
+    const {instance} = await WebAssembly.instantiate(loops, {
+      host: {mark(x) { calls.push(x); return x === 6 && visits++ ? 0 : x }},
+    })
+    const api = instance.exports
+    api._start()
+    api.setup(flag)
+    assert.equal(api.leave(flag), flag ? 3 : 4)
+    api.trap(1)
+    assert.throws(() => api.trap(0), WebAssembly.RuntimeError)
+    api.nested(flag)
+    assert.deepEqual(calls, flag ? [1, 2, 3, 6, 7, 6] : [2, 6, 7])
+  }
+
   // Selecting a value still evaluates both operands, even with a literal condition.
   const eager = await build(`(import/fn observe "host" "observe" [i32/T] i32/T)
 (fn main [] unit/T

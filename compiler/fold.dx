@@ -236,10 +236,17 @@
       (if first (variant _ If subject a b) (variant _ If subject b a)))
     (_ op)))
 
+; Reports whether a completed loop test always skips its body.
+; The condition can still leave an enclosing loop or return from the function.
+(fn never-enters [(test body/Expr)] bool/T
+  (match (body/boolean-tail test)
+    ((:or (Immediate false) (AfterSetup false)) true)
+    (_ false)))
+
 ; Shares command branch selection between local reads, closure captures and Wasm emission.
 ; The checker still sees every operand and both arms.
-(fn control [(input body/Op) (command bool/T)] body/Op
-  (let op (conditional (if command (simplify-match input) input))
+(fn control [(expr body/Expr) (command bool/T)] body/Op
+  (let op (conditional (if command (simplify-match (get expr op)) (get expr op)))
     (if (! command) op
       (match op
         ((If {op (Bool _)} _ _) op)
@@ -250,6 +257,8 @@
         ((While test _)
           (match (condition test)
             ((Bool false) (variant _ Unit))
+            (_ :when (never-enters test)
+              (variant _ Do (array/literal body/Expr test (with expr {op (variant _ Unit)}))))
             (_ op)))
         ((Primitive (:as (:or "and" "or") name) args)
           (let kept (logical-prefix name args :command true)
