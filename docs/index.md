@@ -27,13 +27,14 @@ After moving a page or changing a heading, run the [local link checker](../pkg/R
 
 Read the [current bootstrap](../spec.md#current-bootstrap) and [next milestone](../spec.md#next-small-milestone).
 Use the [compiler stages table](../.claude/skills/dx-compiler/references/migration/stages.md) to find the first test for a change.
+See [compiler verification](../verify/README.md) for effect models, library laws, WasmGC boundaries and conformance data.
 
 | Stage | Reference | Implementation |
 | --- | --- | --- |
 | Read forms and load dependencies | [Front end](../.claude/skills/dx-compiler/references/frontend.md) | [Reader](../std/reader.dx) and [source loader](../compiler/source.dx) |
 | Resolve names and check signatures | [Compiler inspection](../.claude/skills/dx-compiler/references/lookup.md) | [Symbols](../compiler/symbol.dx) and [signatures](../compiler/signature.dx) |
 | Infer types and check calls | [Type checking](../.claude/skills/dx-compiler/references/typing.md) | [Function bodies](../compiler/body.dx) and [inference](../compiler/inference.dx) |
-| Track host effects | [Effect inference](../.claude/skills/dx-compiler/references/migration.md#check-effect-inference) | [Demand](../compiler/demand.dx), [effects](../compiler/effect.dx) and [verification models](../verify/README.md#host-access-through-callbacks) |
+| Track host effects | [Effect inference](../.claude/skills/dx-compiler/references/migration.md#check-effect-inference) | [Demand](../compiler/demand.dx), [effects](../compiler/effect.dx) and [verification models](../verify/models.md) |
 | Emit WasmGC | [Backend](../.claude/skills/dx-compiler/references/backend.md) | [Layout](../compiler/layout.dx), [emitter](../compiler/emit.dx) and [binary writer](../compiler/binary.dx) |
 | Debug an editor session | [Tooling](../.claude/skills/dx-compiler/references/tooling.md) | [Revisions](../compiler/revision.dx) and [positions](../compiler/position.dx) |
 | Check a self-build | [Compiler testing](../.claude/skills/dx-compiler/references/migration.md) | [Command](../compiler/lookup.dx), [adapter](../compiler/adapter.dx) and [bootstrap checks](../tests/bootstrap.mjs) |

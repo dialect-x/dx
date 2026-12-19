@@ -1,0 +1,103 @@
+# Captures and returned functions
+
+[Verification](README.md) · [Effect models](models.md) · [Running the verifier](effects.md)
+
+## Deferred helpers
+
+Run `node verify/effect.mjs --model deferredHelpers --mutate` for 768 pairs of programs and 3,072 executions.
+Compare unannotated callback payloads with independently named rows at the declaration and call site.
+Require identical emitted bytes for each pair.
+Check both result cases with a closure or a native callback forwarded through one or two helpers.
+The second helper uses labeled arguments in a different source order for the two-input cases.
+In 192 pairs a runtime flag chooses the case and local copies carry the callback through the closure and both helpers.
+Half of these pairs also copy the captured result before matching it and must emit the same bytes as their direct counterparts.
+Compare setup calls with zero, one and two invocations and use subtraction to expose swapped arguments.
+In 96 pairs input zero selects the active host callback and input one selects the fallback.
+The 64 pairs that invoke this closure use input zero as the witness.
+Replay removes the root’s tick bound and preserves the helper’s declaration.
+The mutation hides the forwarded target so a pure caller can reach the host.
+
+## Captured results and enum parameters
+
+Run `node verify/effect.mjs --model capturedResults --mutate` for 288 programs and 576 executions.
+Compare closures that match a captured result or option containing a closure or native function reference.
+Check direct and saved closures with an alias shadowing the subject in the successful arm.
+Vary the selected case and invoke the returned closure zero, one or two times.
+Of the 48 programs with a host callback on the false branch alone, 32 invoke it at least once.
+Setup must run once when present and the mutation must expose a forbidden call through the selected payload.
+
+Run `node verify/effect.mjs --model capturedEnums --mutate` for 512 programs and 1,024 executions.
+Compare concrete and generic enums carrying closures or native function references.
+Select different slots of the same type in each arm and check that setup runs even when the closure is discarded.
+The mutation must expose a forbidden call through the selected slot.
+
+Run `node verify/effect.mjs --model enumParameters --mutate` for 512 programs and 1,024 executions.
+The lambda parameter shadows a factory parameter of the same enum type.
+Both enum models require identical Wasm for matching the original input and matching a chain of copies.
+Pass a stopped task before and after the selected task when keeping the result.
+Compare an unused dispatcher with a stopped call that returns 5.
+The 128 programs that discard a dynamic call’s result still execute that call, reaching a denied read in 80 programs.
+The mutation ignores invocation arguments when reusing a previous visit and must miss a reachable host call.
+
+## Sequences, composition and choices
+
+The [dX callback models](callback-combination.dx) predict which arguments contribute to a returned function’s type and which host calls each input reaches.
+Their [tests](callback-combination.test.dx) check table indices, guarded calls, repeated invocations, strict selection and changes to a callback’s argument or result.
+
+Run `node verify/effect.mjs --model resultSequences --mutate` for 128 programs returning a closure that calls two callbacks.
+Compare a directly returned sequence with a closure saved and returned through an alias.
+Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.
+The mutation treats the first call as an exclusive match, dropping later targets and exposing a reachable host call.
+
+Run `node verify/effect.mjs --model arrayClosures --mutate` for 180 programs that return a closure selecting an immutable array element.
+The cases include local index copies, shadowing and calls in computed initializers.
+Compare the factory's inferred type and empty construction report with the caller's host path.
+Each program runs with two inputs to exercise direct invocation, delegation or discarding the closure.
+The mutation considers only the first element at a computed index and must admit a reachable host call.
+
+Run `node verify/effect.mjs --model resultComposition --mutate` for 120 programs that compose scalar calls, add their results or branch on a scalar input or callback result.
+Exercise aliases, shadowing, nested bindings, unread call results and calls in match subjects and guards.
+Execute each with three inputs to compare actual calls with the inferred union.
+The mutation ignores the second alias alternative and must allow an otherwise rejected host call to execute.
+
+Run `node verify/effect.mjs --model resultChoices --mutate` for 336 programs choosing between forwarding lambdas.
+Check guarded returns in matches, multiple continuing arms and a match before the final sequence step.
+Include a return from either branch of a binding initializer and a later binding that shadows a captured callback.
+Compare saving the whole choice with saving each callback before choosing between aliases.
+Check early exits in both a sequence and a nested binding that initialize a saved closure.
+Exercise guards that return from either arm, two explicit returns and a return inside a match arm.
+Compare inferred construction and invocation rows with host calls for both values of the condition.
+Discarding the callback preserves setup, including both operands of a strict `select`.
+The mutation keeps only the first continuing match arm and misses a possible host call.
+
+## Result rows and identity functions
+
+Run `node verify/effect.mjs --model resultRows --mutate` for 640 programs with declared and inferred callback dependencies.
+Compare 224 pairs using `(call f)` and a named `(row E)` on the returned callback.
+Check that removing the result and construction annotations produces identical Wasm in 192 pairs.
+These pairs cover direct returns, local aliases and lambdas forwarding the original or aliased callback.
+Return the lambda directly, through a local binding and through a chain of aliases.
+Compare type queries, construction effects and invocation paths at two independent calls through direct and aliased helpers.
+Discard the first result in half the cases and count actual reads in every replay.
+
+Run `node verify/effect.mjs --model resultIdentity --mutate` to check four programs where the returned function changes its arguments or result.
+Treating the dependency as the actual returned function must expose a forbidden read.
+
+## Helper results and inline factories
+
+Run `node verify/effect.mjs --model helperResults --mutate` for 70 programs that return a helper or its result.
+Choose between two factory arguments and a captured callback through direct calls and aliases.
+A returned helper must retain its invocation row even if the consumer discards the callback it produces.
+Four programs return a local capture on input zero and call the second factory’s host callback only on input one.
+The mutation witness uses input one in those four programs.
+Removing this check must allow a forbidden read inside the factory.
+
+Run `node verify/effect.mjs --model inlineFactories --mutate` for 72 programs with repeated captures at a single lambda site.
+Compare aliases, shadowing, conditional results, calls inside the factory and early returns.
+Two conservative rejections call only local callbacks after early returns.
+Both inputs return 9 without reading the host in those programs.
+Run both branches of every program and require a forbidden host read when the checker treats distinct factory results as equal.
+
+Run `node verify/effect.mjs --model factoryInputs --mutate` to check 48 programs that select a named factory and pass it to a generic function.
+Execute both branches with the result discarded, invoked directly or invoked through an alias.
+Dropping an alternative from the result must allow a forbidden read at runtime.

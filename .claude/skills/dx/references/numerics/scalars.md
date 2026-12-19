@@ -187,7 +187,7 @@ JavaScript hosts pass native Wasm i64 values as BigInt.
   `i64/from-i32-unsigned` zero-extends it.
   Use `(i64/+ wide (i64/from-i32 narrow))` to add a signed i32 to an i64.
   `i64/low-bits` discards the upper 32 bits when converting back.
-  The [optional Z3 check](../../../../../verify/README.md) verifies emitted widening and low-word round trips across the full input domains.
+  The [optional Z3 check](../../../../../verify/arithmetic.md#integer-widening-proof) verifies emitted widening and low-word round trips across the full input domains.
 - `i64/add`, `i64/sub` and `i64/mul` wrap modulo 2⁶⁴.
 - `i64/div` and `i64/rem` use signed operands and truncate the quotient toward zero.
   The minimum i64 divided by −1 traps, and the corresponding remainder is zero.

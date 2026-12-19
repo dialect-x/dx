@@ -30,7 +30,7 @@ Compare the test runners’ group lists before and after the change to catch mis
 | Linear memory and host calls | `memory.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --exports` |
 | Continuations and native result vectors | `body.dx`, `layout.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --continuations --quick` |
 | Scalar and SIMD instructions | `body.dx`, `simd.dx`, `emit.dx` | `node tests/signatures.mjs --numeric --quick` |
-| Host-access bounds | `function.dx`, `program.dx`, `effect.dx`, `demand.dx` | `./dx test compiler/program.test.dx compiler/position.test.dx` and [callback model](../../../../../verify/README.md#host-access-through-callbacks) |
+| Host-access bounds | `function.dx`, `program.dx`, `effect.dx`, `demand.dx` | `./dx test compiler/program.test.dx compiler/position.test.dx` and [callback model](../../../../../verify/models.md) |
 | Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program.test.dx` |
 | Packed objects, trait views and inherited dispatch | `view.dx`, `lookup.dx`, `trait.dx` | `tests/run-wasm.sh trait-objects` |
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |

@@ -1,0 +1,92 @@
+# Effect generators and predictions
+
+[Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
+
+Use the [model index](models.md) to find a check.
+When changing a generator, [compare the new programs and predictions](effects.md#change-a-shared-generator) with the originals.
+
+## Callback delivery
+
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `recordUpdates`.
+When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
+
+Compare [caught payloads](exceptions.md#callbacks-in-caught-payloads), [helper choices](callback-inputs.md#direct-calls-and-helper-choices) and [record updates](records.md#nested-results-and-record-updates) to see how a callback reaches its caller.
+
+## Contracts and row diagnostics
+
+The [dX contract models](contract.dx) predict diagnostics, replay sources, host calls and results for 160 parameterless programs across `contracts`, `aliases` and `higher`.
+The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
+The same module generates `permissions` and `native` for 252 choices whose callback bound applies even when the helper ignores its argument.
+It also generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
+The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
+`distinctRows`, `returnedCases` and `caseCalls` share a generator for independent result case permissions.
+
+Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.
+The contract, row and receiver models return an empty `diagnostics` array for acceptance and otherwise list every shortest permitted diagnostic body.
+Of 68 grant cases that forbid both imports, 63 have two equally short paths.
+The other five keep both imports forbidden during execution but accept only the shorter path to `tick`.
+`openRows` and `rowChoices` also supply a type query at the outer function’s declaration and choose an input that executes a denied read on rejection.
+The contract and row models omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
+
+## Receivers and result delegation
+
+The [dX receiver models](receiver.dx) generate `receiverRows`, `relayRows`, `forwardRows` and `aliasRows`.
+Their 296 programs check the effect path and the callback types at each use.
+They predict the complete diagnostic before repairing a rejected contract for execution.
+In 128 programs the verifier repairs an incompatible contract before execution while keeping the original callback arguments.
+Half of these repaired programs make no host calls.
+
+The same module generates 60 `genericHelperRows` and 640 `resultRows` programs.
+Each group compares equivalent contracts and checks how often the application reads from the host.
+The result cases also check that constructing a callback has an empty effect report, even when invoking it reads from the host.
+
+The [dX result delegation models](result-delegation.dx) generate `independentResults`, `optionalDelegation` and `delegatedResults`.
+All 560 programs check both producer types and the root’s effect report before replaying the unbounded root on each input.
+A fixed result case receives the opposite host callback as its argument so a mistaken input dependency changes the report.
+Of the 1,600 executions, 480 exercise an absent option layer without calling either import.
+
+The same module generates 960 `mixedResultInputs` programs with a fixed permission on one case and a named dependency on the other.
+These programs check separate reports for the consumer, its forwarder and the root.
+The module also generates `pairedRows` and `fixedHelperRows` for 384 pairs of equivalent contract spellings.
+Each pair must emit identical Wasm and preserve the calls and results on both inputs.
+
+## Factories and callback results
+
+The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers`, `callbackExits` and `recordExits`.
+They check 169 programs with two independent callback choices or a closure that travels through the host.
+Another 192 programs distinguish callback exits from code that cannot run and 180 follow records through early returns.
+The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
+
+The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
+Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
+The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.
+It also generates 160 distinct `matchedInputs` programs that select callbacks from enum arguments.
+
+## Error mapping and enum callbacks
+
+The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forwardedErrors`, `libraryMappers`, `savedMappers` and `savedPropagation`.
+Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
+An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
+
+The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
+
+## Helpers and transforms
+
+The [dX callback helper models](callback-helper.dx) generate `directHelperRows`, `optionalHelperRows` and `resultHelperRows`.
+Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
+
+The same module generates `packedRows`, `numericRows`, `arrayRows`, `aggregateRows`, `nullableDataRows`, `declaredArrayRows` and `recursiveArrayRows` with a common model of generic transforms.
+The [data fixture](../tests/fixtures/transform-data.dx) declares the named array types and the helpers that call or skip a transform.
+Each transform checks the result, the host calls and the root’s effect report, including reports with an empty path.
+Named helpers also check the inferred callback type at the call site.
+
+## Task patterns and match arms
+
+The [dX task patterns](task-pattern.dx) generate `nestedEnumArms`, `delayedEnumArms`, `dispatchedEnumArms`, `aliasedEnumArms`, `alternativeEnumArms`, `recordArms` and `literalGuards`.
+Their [tests](task-pattern.test.dx) distinguish setup, fallback and invocation even when a returned closure is discarded.
+Of the 1,606 programs, 1,174 exceed their host bounds.
+
+The [dX pattern models](pattern.dx) generate `nestedCases`, `partialPatterns` and `orderedAlternatives`.
+These 670 programs distinguish 280 forbidden reads from 188 local calls and 202 discarded callbacks.
+The same module generates `armPrefixes`, `splitArms`, `coveredCases` and `remainingCases` for 1,088 programs where a helper selects the callback.
+Only the 256 programs that call it immediately inside `pick` include the helper in the expected diagnostic path.

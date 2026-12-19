@@ -1,0 +1,102 @@
+# WasmGC module boundaries
+
+[Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
+
+Run `tests/run-wasm.sh --abi` to check the local dX compiler.
+Run `tests/run-wasm.sh --abi --compiler dx.wasm` for the standalone checks with Node.js, Wasmtime and wasm-tools.
+Run `tests/run-wasm.sh --abi --compiler dx.wasm --optimized` with Binaryen 132's `wasm-opt` on the search path.
+This checks raw and optimized modules together in both directions and repeats the checks with both sides optimized.
+The ordinary standalone run does not need Binaryen.
+Each verifier accepts the same options for a focused run.
+
+The mixed pairs cover record factories, recursive enum values, generic type arguments, native callbacks and scalar arrays.
+Tests use Wasm imports to reject incompatible providers at link time and erased references to exercise casts at runtime.
+
+## Nominal record identity
+
+Two entry-local records with one i32 field provide the structural baseline.
+
+The [identity encoder](../compiler/identity.dx) joins the UTF-8 package path and type name with byte 0xff, which cannot occur in either encoded component.
+For separately linkable types each byte maps to four parameter types using two bits per parameter.
+Consecutive chunks of up to 32 bytes form sibling function types in the record’s recursion group.
+This preserves every input byte and bounds each marker signature at 128 parameters.
+It adds no instance field.
+
+A command with a private type space can give each distinct chunk a local number in order of first use.
+The [binary writer](../compiler/binary.dx) keeps the same group boundaries and emits an `f64` prefix followed by the positive number in base four, least significant digit first.
+The prefix separates the signature from callback and scalar array markers.
+[Binary tests](../compiler/binary.test.dx) check repeated chunks, all byte values and the conditions for using the full encoding.
+Run `tests/commands.sh --compiler FILE.wasm command-references` to exchange values with a separately compiled module and check that a discarded import leaves the command unchanged.
+
+In the probe, separately compiled copies of `app/a`’s `Point` link under both import orders.
+`app/b`’s `Point` has the same fields and fails the import type check.
+The tests also distinguish different component boundaries, different Unicode spellings and long names differing only in the final chunk.
+The matching group accepts values after Binaryen `-O3`.
+The one-record producer module grows by 49 bytes for `app/a` and `Point`.
+A host declaring just the structural layout fails to match the marked group.
+Mutually recursive records share a group with a delimiter per source node.
+The test reverses their declaration order in a second compilation and checks typed linking, nullable reference tests and trapping casts.
+Anonymous entry-local declarations still need a cross-module identity design.
+
+
+## Scalar array identity
+
+The check compiles producers and consumers independently for seven scalar element types.
+It exercises all 49 typed links and casts, mutates arrays through narrowed bindings and checks how Binaryen optimization affects boolean, integer and unit arrays.
+On the three i32-storage fixtures, the type section occupies 29 bytes for integers, 34 for booleans and 35 for unit.
+The binaries occupy 121, 126 and 127 bytes respectively.
+The extra types add no storage to array instances.
+
+
+## Arrays of package types and enum identity
+
+The [record verifier](nominal-records.mjs) compares eight independently compiled array types across two packages.
+It varies the nullability of the record or inner-array element, checks imports in both parameter and result positions and tests mutation through the narrowed reference.
+Each linking fixture returns an empty array, so type recognition depends only on the Wasm type.
+
+Run `node verify/nominal-enums.mjs` for a recursive enum and record emitted in opposite declaration orders.
+It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests.
+An optimized producer must pass the same checks.
+
+
+The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean.
+It checks `None` and two phantom parameters in both orders.
+For a scalar application the compiler appends byte 0xff and one byte per type argument to the package/name identity.
+In order, codes 0 through 6 denote i32, i64, f32, f64, v128, bool and unit.
+The two-case `app/term` fixture’s type section grows from 30 bytes for an entry-local enum to 85 bytes for a package enum.
+A single phantom scalar parameter takes it to 93 bytes.
+
+
+Run `node verify/generic-records.mjs` to check package records with scalar type arguments.
+Pass `--compiler FILE.wasm` to use the standalone compiler.
+It exercises reordered and phantom arguments and checks the caller observes mutation of the original record.
+The pair fixture links a one-object import and a two-result import, rejects swapped providers and checks ordinary calls, typed references, indirect calls, tail calls and re-exports.
+It uses an i64 above the exact JavaScript Number range so a width or field-order error is observable.
+
+
+The generic record verifier checks every pair of phantom reference and callable arguments through two independent compilations using different import aliases.
+Nullable and array layers have separate prefix bytes.
+A named type argument encodes its kind, UTF-8 package path, declared name and ordered arguments.
+Byte 0xff separates the name components and byte 0xfe closes the nested argument list.
+In the `Tag` fixture, with the same recursive record declaration loaded in both modules, the type section occupies 124 bytes for an i32 argument and 176 bytes for a nullable `app/a` record argument.
+
+
+Callable arguments start with a distinct byte for a closure (36), native function (37) or continuation (38).
+The ordered constituent types include the final result and end with 0xfe.
+Native result vectors start with 39 and end with 0xfe even when empty.
+The fixture distinguishes nested signatures with different arities, calls a boxed callback across modules and runs the continuation comparison in Wasmtime with stack switching enabled.
+
+
+## Native callbacks and closures
+
+Run `node verify/native-callbacks.mjs` to compare boolean, unit and integer positions across independent dX compilations.
+It checks inferred references, direct function exports, typed factory and table imports and captured closure state.
+The default matrix runs against original and optimized providers.
+Pass `--compiler FILE.wasm` to check standalone output directly.
+For one exported identity function, the i32 module uses 6 type-section bytes and the boolean module uses 13.
+The verifier reports total sizes separately because names and other sections vary by compiler.
+The casts exercise erased references, null, recovery of the original exported function and a trap on a different signature.
+Separate invocations cover i64, f32, f64 and v128 results.
+The pattern cases cover nullable and non-null subjects, guarded and shared arms and direct invocation of a narrowed enum field.
+A 129-parameter case crosses a marker chunk boundary.
+A Wasmtime preload test resumes a matching callback as a continuation and rejects the mismatched factory at instantiation.

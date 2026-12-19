@@ -109,7 +109,7 @@ These operations, `list/fold`, `list/reverse` and `list/map` use bounded Wasm ca
 Map visits elements in source order and allocates a reversed intermediate list before restoring the result order.
 
 Prepending preserves both the item and the original tail by identity.
-The [symbolic list laws](../../../../../verify/README.md#list-constructor-laws) cover `head` and `tail` after `prepend`.
+The [symbolic list laws](../../../../../verify/laws.md#list-constructor-laws) cover `head` and `tail` after `prepend`.
 
 Use `iter/of-map` to visit `(pair/T K V)` entries and `iter/of-set` to visit members.
 Each call takes a shallow snapshot in unspecified order, with O(n) space for n entries.

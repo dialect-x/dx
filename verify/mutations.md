@@ -1,0 +1,83 @@
+# Effect checker mutations
+
+[Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
+
+[Select a model](effects.md#select-models) or follow a [counterexample](recursion.md#replay-a-counterexample) from an incorrect verdict to a forbidden host call.
+
+## Run mutation checks
+
+Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.
+When running command checks too, pass `--mutate` to `tests/commands.sh` so the `effect-model` group uses the selected compiler and runs its ordinary cases once.
+The [bootstrap](../tests/bootstrap.mjs) accepts the same option with `--native` or `--commands-only`.
+Even without `--mutate`, the verifier checks that each mutation identifies exactly one location in the checker.
+A focused run reports all missing and ambiguous sites together before compiling any test programs.
+
+The [model table](model.dx) lists the edits for each selector.
+
+One reporting mutation drops reachable imports while leaving enforcement intact.
+The verifier requires a falsely empty report for a graph that reaches `read`.
+
+## Callback identities and bounds
+
+Each model also tests enforcement by making a specific change to the checker.
+The first ignores callback bindings when revisiting a helper.
+A second ignores the helper’s concrete type arguments.
+A third treats all derived methods of the same concrete type as interchangeable.
+A fourth drops the false branch when combining callback targets.
+A fifth omits the result of the guarded match arm.
+A sixth shares successful checks across distinct bounds of equal size.
+
+A seventh reuses the proof for an abstract callback parameter when the caller supplies a concrete target.
+An eighth hides record fields from the checker while leaving the emitted default intact.
+A ninth compares callback targets without checking their parameter slots.
+It can skip a second visit to the first helper when the same two callbacks arrive in opposite slots.
+The replay reaches `read` on that second visit.
+A tenth treats every present callback as absent, so the replay can invoke an import through a supplied optional argument.
+
+## Field identity and construction
+
+An eleventh ignores the field index when selecting a callback from a record.
+The faulty checker accepts a local callback as evidence for a different field that invokes the host.
+A twelfth ignores field identity when comparing visits.
+The resulting executable reaches the forbidden import after a recursive swap.
+
+A thirteenth trusts the last record constructor despite an early return.
+The replay takes the early exit and invokes the import instead of the final local callback.
+A fourteenth caches a factory result by type alone.
+The replay invokes the host through a record that the checker confused with a local one.
+A fifteenth treats all nested record summaries as equal and misses a host call after a swap.
+A sixteenth trusts a mutable field’s initializer even after an alias replaces it with a host callback.
+
+## Enum cases and pattern alternatives
+
+A seventeenth ignores the enum case when comparing visits.
+The same payload now selects a different callback and the replay reaches the forbidden import.
+An eighteenth selects the other field when matching a record pattern inside an enum payload.
+The checker then trusts a local function while the actual pattern binds the host import.
+A nineteenth keeps only the first alternative’s targets.
+The replay selects the second case and invokes the omitted host callback.
+
+A twentieth keeps only the first branch’s targets when combining an immutable field.
+The replay selects the branch that invokes the missing import.
+A twenty-first keeps only the first arm of a guarded match.
+The replay fails the guard and reaches the omitted import in the fallback.
+A twenty-second discards enum cases introduced by the second branch.
+The replay selects a discarded case that invokes the host.
+A twenty-third keeps only the first record when merging alternative bindings.
+The replay selects the second record and calls its host import.
+
+## Partial inputs and callback contracts
+
+A twenty-fourth reuses a complete argument’s proof for a partially known argument.
+The replay supplies the unknown alternative and reaches the host on the second call.
+A twenty-fifth compares record arguments by field identity alone.
+The replay reuses a helper's proof for abstract fields even when the caller supplies a host import in the selected field.
+A twenty-sixth ignores parent field identity when comparing child records.
+The replay swaps the children and reaches the host through the same leaf on the second visit.
+
+A twenty-seventh assumes that every returned callback has already been checked as a lambda.
+The replay calls a host import returned by a generic identity function.
+A twenty-eighth skips the argument proof for host-independent callback parameters.
+The replay passes a host import by label and invokes it inside the helper.
+A twenty-ninth checks only slot zero of each call.
+The replay invokes a host import through an alias that restricts the second slot.

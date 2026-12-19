@@ -1,0 +1,124 @@
+# Helper contracts and generic transforms
+
+[Verification](README.md) · [Effect models](models.md) · [Running the verifier](effects.md)
+
+## Direct, optional and result helpers
+
+Run `node verify/effect.mjs --model directHelperRows --mutate` for 128 programs and 256 executions.
+Compare positional and named rows on closure inputs and native references with zero, one or two results.
+Check the inferred signature of each named helper and replay the emitted module against an independent host call count.
+A native reference with no results can read the host even when it leaves the same return value as a local callback.
+Removing the invocation of a callback slot must expose a forbidden host call.
+
+Run `node verify/effect.mjs --model optionalHelperRows --mutate` for 384 programs and 768 executions.
+Repeat the same comparisons for helpers that match a standard option.
+Pass both a named helper and an inline lambda with reordered arguments.
+Exercise present, absent and conditional callbacks with independent host calls during setup.
+Put the host callback on either branch and select a replay input that reaches it.
+Losing the target of a present callback must permit an executable forbidden read.
+
+Run `node verify/effect.mjs --model resultHelperRows --mutate` for 768 programs and 1,536 executions.
+Compare closure and native signatures with callbacks in either result payload for successful, failed and conditional tasks.
+Check that the data case skips invocation while setup calls remain visible in every case.
+Run the callback on either input for both `Ok` and `Err`.
+Discarding the callback target during row substitution must expose a forbidden host call.
+
+## Fixed bounds and case dependencies
+
+Run `node verify/effect.mjs --model fixedHelperRows --mutate` for 192 programs and 384 executions.
+Pass a fixed callback and a delegated callback in both orders, using closures and native references.
+Call the same helper with a local function and a host import and compare the reported paths with the calls across both executions.
+Named and positional signatures must produce the same types and Wasm bytes.
+In 32 programs the fixed permission is missing on the helper argument itself.
+The diagnostic names `k` and the delegated input position even if the surrounding root has no explicit bound.
+Treating the fixed input as host-independent must let a helper execute an unauthorized import.
+
+Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 768 programs and 1,536 executions.
+Pass the mixed result directly and beneath one or two standard options.
+Compare the inferred types and emitted Wasm of equivalent named and positional helper contracts.
+Exercise both callback orders, a pure or host-calling fallback, inline and named implementations and aliased signatures.
+Only a named implementation adds `invoke` between `use` and the denied read in the diagnostic.
+Removing the projected call from the checker must expose an unauthorized read at runtime.
+
+Run `node verify/effect.mjs --model caseHelperRows --mutate` for 768 programs and 1,536 executions.
+Compare named and positional permissions on a helper whose input carries two callbacks.
+Wrap the result in zero, one or two standard options and check a missing payload at every depth.
+When the helper selects `Err`, only the false input reaches the forbidden read.
+Passing `tick` in the unselected case must leave its host count at zero.
+Check that omitting the receiver’s own row annotations still infers the selected case at both the declaration and the call.
+Exercise inline and named helpers, type aliases and all combinations of closures and native references.
+Require identical Wasm for equivalent contracts and count calls to the permitted and unpermitted imports separately.
+Dropping a selected callback during invocation must expose a forbidden host read.
+
+## Recursive arrays and nullable data
+
+Run `node verify/effect.mjs --model recursiveArrayRows --mutate` for 192 programs and 384 executions.
+Exercise nullable and required elements in both recursive array namespaces.
+Read a self reference through the original mutable array and check the length of an immutable array returned by the callback.
+
+Run `node verify/effect.mjs --model declaredArrayRows --mutate` for 144 programs and 288 executions.
+Check that helpers preserve the identity of a mutable array, return a new array of immutable records and truncate a byte written through a packed subtype.
+Compare each inferred row and host call with the same oracle used for built-in arrays.
+
+Run `node verify/effect.mjs --model nullableDataRows --mutate` for 144 programs and 288 executions.
+Pass null and present tagged integers, imported records and arrays through generic helpers.
+Check the result of replacing a null input, the effects of choosing a callback and any host read during invocation.
+A skipped transform preserves null.
+
+## Aggregates and array transforms
+
+Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 192 executions.
+Pass an imported generic record or an enum containing that record through a helper with a written callback row.
+Compare direct calls, calls through a receiver and inline helpers that use or ignore the callback.
+The receiver must cover the declared row of an inline helper even when it returns the original input.
+Four of these programs report a read even though neither input invokes the callback.
+Two grant the read and two reject it.
+Check host reads in argument setup separately from calls made by the transform.
+
+Run `node verify/effect.mjs --model arrayRows --mutate` for 96 programs and 192 executions.
+Check mutable and immutable arrays and an imported alias for a mutable array of immutable arrays.
+Read the original mutable array after the call to distinguish an in-place update from a copy.
+Compare host reads during argument evaluation and callback invocation even when the helper ignores its callback.
+Dropping the callback row must expose a forbidden read.
+
+## Numeric and packed transforms
+
+Run `node verify/effect.mjs --model numericRows --mutate` for 64 programs using vectors and tagged integers.
+Each program sends two signed inputs through an imported generic helper, directly or through a checked receiver.
+The host sees only scalar inputs and results.
+Check lane two of a four-lane vector and the signed 31-bit payload after adding a host value, including wraparound at each width.
+Skipping the callback must preserve the input and still charge any host read during argument setup.
+
+Run `node verify/effect.mjs --model packedRows --mutate` for 160 programs using text and packed arrays.
+A separate generic library either invokes a transform or returns its input unchanged.
+Query the specialized arrow at each call, including calls through a helper with an explicit row.
+Compare the first code unit or packed element and count host reads during argument setup and invocation.
+Dropping a substituted callback row must admit an executable forbidden read.
+
+## Specialized trait dispatch
+
+Run `node verify/effect.mjs --model genericRows --mutate` to check specialized trait dispatch in 256 programs.
+A generic helper invokes its callback and calls a static trait method selected by the second type argument.
+The method returns a constant for `i32/T` and calls `read` for `bool/T`.
+Each root calls one local alias twice, varying both type arguments, the callbacks and the allowed imports.
+The verifier checks the unspecialized declaration and both call-site types, including calls whose arrows differ only in their host rows.
+It compares all checker replies and emitted modules with substitution disabled.
+Ignoring type arguments in the cache must expose a forbidden call.
+
+## Event callbacks and enum errors
+
+Run `node verify/effect.mjs --model eventRows --mutate` for 360 programs passing a record or an enum to an optional callback.
+The [event generator](callback-helper.dx) compares a scalar observer with concrete and generic transformations that return the same type as the input.
+When the transformation is absent, read the original event instead of the observer’s default zero.
+Exercise a scalar payload, a recursive list, an optional field and an enum case containing a specialized record.
+Compare the inferred slot and executed host calls for closures, native references and omitted arguments.
+A host read during event construction still counts when the callback is absent.
+Removing the contribution of an invoked callback must expose a forbidden host read.
+
+Run `node verify/effect.mjs --model enumResults --mutate` for 256 programs using enum errors and success callbacks.
+Compare direct propagation with conversion from a specialized generic enum to another enum or an immutable error record.
+Read the converted error code both directly and through an enum stored in the record.
+Check both signatures, early returns, discarded results, error values and the number of host calls on each branch.
+When the error has no payload, setup can still call `tick` before constructing `Missing`.
+Both relay calls run setup even when the caller discards the first result.
+The mutation drops the successful callback during propagation and must expose a reachable host call.

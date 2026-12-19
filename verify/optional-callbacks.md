@@ -1,0 +1,107 @@
+# Optional and nullable callbacks
+
+[Verification](README.md) · [Effect models](models.md) · [Running the verifier](effects.md)
+
+## Calls through nullable references
+
+Run `node verify/effect.mjs --model nullableCalls --mutate` for 104 programs and 208 executions.
+Compare closures and native references after non-null assertions, matches, immutable field reads and calls to nullable factories.
+Count argument setup even when the helper ignores the callback.
+The mutation drops a wrapped target and must permit a reachable host read.
+
+## Nullable and optional rows
+
+Run `node verify/effect.mjs --model nullableRows --mutate` for 84 programs.
+The [callback generator](option-callback.dx) pairs a required closure with a nullable closure or native callback.
+Compare shared rows, explicit dependencies and inferred rows with and without substitution.
+Check immediate calls, returned callbacks and discarded closures.
+The mutation drops a non-null pattern binding and must let an undeclared read execute.
+
+Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
+The [callback generator](option-callback.dx) compares a shared row with two explicit callback permissions in 108 pairs.
+For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.
+Pair a required closure with an ordinary or native callback inside a standard option.
+Vary explicit options, omitted arguments and absent defaults.
+Count reads and fallback calls when invoking immediately, invoking a returned closure or discarding it.
+Check that both contracts emit identical Wasm.
+
+Run `node verify/effect.mjs --model optional --mutate` for 144 programs that choose between two optional callbacks.
+The [generator](option-callback.dx) covers ordinary functions and native function references, with and without explicit callback declarations on both helpers.
+The verifier checks the exact reports for each helper as well as the root.
+An unused callback allowance must leave the report empty.
+Each slot holds no callback, a local function or the host import.
+The generator uses either explicit option constructors or optional arguments written in reverse order.
+The selected value passes through a local binding to a helper that either calls the payload or ignores it.
+Execute both branch inputs and check callback counts against the chosen value.
+Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
+The mutation must accept a program that reaches an undeclared import on the selected branch.
+
+## Nested options and delayed results
+
+Run `node verify/effect.mjs --model nestedOptions --mutate` for 72 programs with two or three standard options around an imported helper’s callback.
+The [row generator](row.dx) supplies the imported helpers and selects absence at each depth, a local function or a host import for both closures and native references.
+Check the imported type, distinguish argument setup from invocation in diagnostics and compare the generated Wasm for inferred and named rows.
+Replay every program without its caller bound and count the actual setup and callback calls.
+The mutation drops the target under `Some` and must allow a forbidden host call.
+
+Run `node verify/effect.mjs --model omittedResultRows --mutate` for 160 programs with one or two options around a result.
+The [row generator](row.dx) varies the callback case, closure or native reference, inferred or named row and optional or defaulted argument.
+Compare omission with a plain data payload, a host call during setup, a local callback and a host callback.
+The mutation treats a supplied optional argument as absent and must expose a forbidden call in the emitted module.
+
+Run `node verify/effect.mjs --model delayedResultRows --mutate` for 320 programs returning a closure.
+Compare inferred and declared construction and invocation rows and require identical Wasm within each pair.
+The same [generator](row.dx) uses the arguments from `omittedResultRows` and either invokes or discards each returned closure.
+Setup calls must occur in both cases and callback calls only on invocation.
+Removing the nested dependency must allow a forbidden host call.
+
+## Nested fallback rows
+
+Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
+The [generated closure](row.dx) bypasses the fallback for a present callback and runs it on invocation for an absent option or the other result case.
+Count setup calls separately when the argument itself calls the host.
+The mutation chooses a mismatching arm and must expose a forbidden fallback call.
+
+## Result and nested bounds
+
+The [dX models for imported arguments](imported-bound.dx) generate the selected callers and their `task.dx` or `guard.dx` library.
+Each inline declaration precedes its alias and both rejected forms replay through the same unchecked helper.
+The [model tests](imported-bound.test.dx) distinguish a missing optional argument from an empty inner option that still performs setup.
+
+Run `node verify/effect.mjs --model resultBounds --mutate` for 72 pairs of imported helpers with one bounded result case.
+Compare explicit and aliased closure and native reference permissions on both `Ok` and `Err`.
+Run both branches of a conditional argument and check setup calls even when a helper ignores its input.
+Replay forbidden callbacks through an unchecked helper and compare the host trace with the prediction.
+Removing argument checks must allow a forbidden import to run.
+
+Run `node verify/effect.mjs --model nestedBounds --mutate` for 60 pairs of imported helpers with two option layers.
+Compare inline and aliased bounds on closures and native references through direct calls and `apply`.
+Pass an omitted argument, an explicit inner `None`, a local callback, a permitted import or a forbidden import.
+Check argument setup separately from invoking, delaying or ignoring the callback.
+Replay rejected programs through the unchecked helper and compare emitted bytes for equivalent declarations.
+Removing argument checks must allow a forbidden import to run.
+
+## Nullable and optional bounds
+
+The [dX models for wrapped callbacks](wrapped-bound.dx) generate the next two sets of programs in groups of three.
+Each group uses an inline declaration, a callback alias and an alias of the entire wrapper.
+The [model tests](wrapped-bound.test.dx) compare host calls, helper signatures and the declarations that survive replay.
+
+Run `node verify/effect.mjs --model nullableBounds --mutate` for 64 groups of three programs and 384 executions.
+Compare inline, callback alias and whole wrapper alias forms of a bounded nullable closure or native function reference.
+Pass null, choose between null and a function or choose between a permitted and a forbidden import.
+Invoke or ignore the argument, construct an immutable field or assign a mutable field.
+Check the exact helper signatures and effect reports of accepted programs.
+A field read retains its declared bound even when a direct call with the same value has fewer effects.
+Replay rejected programs without the bound and compare module bytes within each group.
+Skipping argument checks must allow a forbidden host call.
+
+Run `node verify/effect.mjs --model optionalBounds --mutate` for 192 groups of three programs with a bounded callback in a standard option.
+Compare inline bounds, generic payload aliases and aliases of the whole option.
+For rejected cases remove the permission clause while keeping each alias in place for the runtime comparison.
+Check required, optional and defaulted arguments with omitted values, labeled payloads and explicit cases.
+A defaulted slot takes a complete option on both direct and indirect calls.
+Compare closure and native results with the exact host counters even when the helper ignores the argument.
+Skipping the payload check only on defaulted parameters must allow a forbidden call to execute.
+
+For contracts on a returned callback, see [callback producers](producers.md).

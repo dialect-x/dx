@@ -56,7 +56,7 @@ Test an inline field or payload without any bounded aliases so an unrelated decl
 Pair named callbacks with equivalent inline lambdas and a setup call to check the deferred positions in `demand/inspect`.
 Resolve actual field and payload guarantees with `function/storage-type`.
 Unwrap checked aliases without stripping a generic substitution that separates a caller’s bound from a declaration.
-Run the storage models in [the verification guide](../../../../../verify/README.md) and check alias-only programs against both casts and host imports.
+Run the storage models in [the verification guide](../../../../../verify/storage.md) and check alias-only programs against both casts and host imports.
 A result alias must preserve its fixed permissions through private hole inference and reject positional helper rows.
 Run `nullableBounds`, `optionalBounds`, `producers`, `nativeProducers` and `optionalProducers` to compare alias forms with inline bounds.
 Check typed local bindings with and without alias contracts so plain arrows keep their original escape diagnostics.

@@ -14,7 +14,7 @@ Their temporary homes link only that directory and retain separate compiler fixt
 The link requires an absolute home, unset `XDG_CACHE_HOME` and `XDG_CONFIG_HOME`, no Wasmtime configuration file and `DX_NATIVE_CACHE` other than `0`.
 For a cold run, set `XDG_CACHE_HOME` to a new, empty absolute directory.
 
-To include [effect mutations](../../../../../verify/README.md#host-access-through-callbacks), run `tests/commands.sh --compiler FILE.wasm --mutate effect-model` or add `--mutate` to a full command run.
+To include [effect mutations](../../../../../verify/mutations.md), run `tests/commands.sh --compiler FILE.wasm --mutate effect-model` or add `--mutate` to a full command run.
 The bootstrap accepts `--mutate` with `--native` or `--commands-only`.
 The verifier checks ordinary programs once and reuses their predictions for the mutants.
 Keep separate compiler and adapter invocations when comparing the two entry points.

@@ -205,7 +205,7 @@ A [manifest](../compiler/manifest.dx) is a `dx.lib` file that describes a librar
 
 ### Model
 
-A [verification model](../verify/README.md#host-access-through-callbacks) generates programs and predicts their behavior independently of the compiler under test.
+A [verification model](../verify/effects.md#select-models) generates programs and predicts their behavior independently of the compiler under test.
 
 ### Module
 
@@ -214,7 +214,7 @@ A [Wasm module](../README.md#building-a-wasm-module) is a compiled binary with i
 
 ### Mutation witness
 
-A [mutation witness](../verify/README.md#host-access-through-callbacks) is a test case that detects a deliberately introduced error in the implementation.
+A [mutation witness](../verify/mutations.md) is a test case that detects a deliberately introduced error in the implementation.
 
 ### Namespace
 

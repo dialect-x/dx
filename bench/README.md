@@ -818,7 +818,7 @@ The [host adapter](../pkg/technical-analysis/kernel.dx) including all three algo
 A consumer exposing only the [twenty-observation SMA example](../pkg/technical-analysis/README.md) produced a 553-byte module.
 These sizes are uncompressed and exclude the runtime.
 
-For the adapter, run the [Python verification](../verify/README.md#paired-indicators) with `--timings`.
+For the adapter, run the [Python verification](../verify/indicators.md) with `--timings`.
 The median of 19 calls after four warmups was 0.319 ms for SMA, 0.275 ms for EMA and 0.328 ms for RSI on the same CPU with the Wasmtime 51 Python bindings.
 Each call processes 65,536 pairs once and includes the host call, GC allocation and transfers between Wasm linear memory and the GC array.
 Preparing the input in Python, copying it into linear memory and reading the results from Python are outside that timer.

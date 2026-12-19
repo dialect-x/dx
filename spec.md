@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Index the [verification guide](verify/README.md) by task and split the large callback section into smaller topics.
-Check the documented selectors against the [model table](verify/model.dx).
+Split the bootstrap details and implementation notes into topical pages.
+Keep the current bootstrap, language goals and next steps easy to find in this specification.
 
 ## Bootstrap details
+
+The [verification guide](verify/README.md) groups compiler checks by task.
+Its [model index](verify/models.md) links each selector to the command, assumptions and expected result.
 
 The [array](std/array.dx) and [vector](std/vector.dx) search loops take the predicate last so the emitter can call a known predicate directly.
 A loop shared by different predicates still uses the callback supplied by each caller.
@@ -108,7 +111,7 @@ The [DEFLATE decoder](std/deflate.dx) builds its fixed Huffman table with two ar
 The [Wasm reader](std/wasm.dx) recovers private records whose writable fields hold mutable byte arrays.
 [Tests](tests/gc-recovery.mjs) check that replacing a buffer preserves aliases to the old bytes.
 
-All [effect models](verify/README.md#host-access-through-callbacks) generate programs and predictions in dX.
+All [effect models](verify/effects.md#select-models) generate programs and predictions in dX.
 The [result failure models](verify/result-failure.dx) also select the [discarded callback](verify/result-failure.test.dx) that detects reuse across different error types.
 The host uses the original predictions for every compiler mutation.
 
@@ -292,7 +295,7 @@ It compares type queries, reported host paths and results for two event payloads
 The [source reader](std/reader.dx) reuses closed group frames during a parse.
 The [reader tests](tests/reader.test.dx) cover field labels, mismatched closers and source positions after indentation.
 
-The [effect verifier](verify/effect.mjs) compiles stale [generator modules](verify/README.md#host-access-through-callbacks) in one compiler process.
+The [effect verifier](verify/effect.mjs) compiles stale [generator modules](verify/effects.md#load-generators-and-fixtures) in one compiler process.
 Each module keeps its own source checks and cached Wasm.
 
 The [effect checker](compiler/effect.dx) follows immutable callback fields through early record returns.
@@ -338,7 +341,7 @@ The [test runner](tools/test-runtime.mjs) shares workers across ready suites tha
 The [command tests](tests/dx-test.mjs) compare ordered results across a missing host import, repeated test names and a property with a wrapping seed.
 
 The [effect verifier](verify/effect.mjs) checks a producer’s setup call separately from the callback it returns.
-The [replays](verify/README.md#host-access-through-callbacks) check the distinction even when both calls use the same import.
+The [replays](verify/producers.md#closures-and-native-references) check the distinction even when both calls use the same import.
 
 The [record generator](verify/record-call.dx) reads the selected collision and alternative fixtures through a shared [text buffer](verify/writer.dx).
 Its [tests](verify/record-call.test.dx) distinguish a partial callback from a known local callback even when neither concrete input reads from the host.
@@ -370,7 +373,7 @@ A [compiler test](compiler/pipeline.test.dx) checks calls, a division that can t
 The [projection models](verify/projection.dx) check eager reads in both field initializers and delayed calls through immutable array slots.
 Each of the 64 inferred and explicitly granted pairs must emit identical Wasm.
 
-The [dX verification models](verify/README.md#host-access-through-callbacks) pass typed JSON values to a shared [writer](verify/writer.dx).
+The [dX verification models](verify/effects.md#load-generators-and-fixtures) pass typed JSON values to a shared [writer](verify/writer.dx).
 The writer provides the model table before the verifier loads the selected generators, each cached independently.
 A single `module-inputs` stream can compile the writer and then the selected generators under the same directory grants.
 Each request must name a sibling of the initial entry and checks all source digests again.
@@ -472,7 +475,7 @@ An optional [`:expect N`](.claude/skills/dx/references/commands/patch.md) on `re
 Any mismatch rejects the whole patch for that document before it can be written.
 The [launcher tests](tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
 
-The [effect verifier](verify/README.md) supplies the same sealed standard library texts to fresh [compiler adapters](tools/in-memory.mjs).
+The [effect verifier](verify/effects.md#compare-compiler-revisions) supplies the same sealed standard library texts to fresh [compiler adapters](tools/in-memory.mjs).
 Each checker and witness has its own memory, file table and workspace.
 
 The [binary writer](compiler/binary.dx) uses exports to declare function references and emits a separate declaration for each remaining private target.
@@ -497,7 +500,7 @@ The [emitter](compiler/emit.dx) skips conversion of a unit result that cannot re
 The [pipeline tests](compiler/pipeline.test.dx) distinguish a tail call and a trap from a conditional with one normal return.
 
 The [result argument model](verify/result-delegation.dx) predicts both inputs, callback reports and failure paths for a named effect row paired with a fixed callback bound.
-The [effect verifier](verify/README.md) checks the diagnostic even when the consumer discards that callback.
+The [effect verifier](verify/result-rows.md#mixed-result-inputs) checks the diagnostic even when the consumer discards that callback.
 
 The [binary writer](compiler/binary.dx) starts a native function directly when there are no text literals to prepare and no dX unit result to drop.
 [Start function tests](tests/wasm-sections.mjs) check repeated recovery, instantiation and calls to a shared body.
@@ -644,7 +647,7 @@ The [test runner](tools/test.mjs) shares a larger Wasmtime heap across ordinary 
 The [launcher checks](tests/local-compiler.mjs) cover mixed suites, documentation examples, file links and memory limits.
 
 The [effect checker](compiler/effect.dx) follows callbacks selected inside exception arguments.
-The [execution models](verify/README.md#host-access-through-callbacks) check for throws while evaluating the condition or an unselected operand.
+The [execution models](verify/exceptions.md#throws-in-expressions-and-branches) check for throws while evaluating the condition or an unselected operand.
 
 The [dX delivery models](verify/delivery.dx) generate callback programs, predicted effect paths and runtime witnesses for the effect verifier.
 They cover conditional and guarded branches, earlier throws and callbacks carried by records, enum cases, optional fields and arrays.
@@ -694,7 +697,7 @@ Reads and copies retain the declared type and preserve object identity across mo
 
 [Resident builds](tests/build-session.mjs) can reuse checked functions after an inspection or a successful build.
 When an edit leaves a dependency unchanged, the compiler can reuse its checked bodies while rebuilding the output.
-The [effect verifier](verify/README.md#host-access-through-callbacks) keeps related inspections and executable checks together before applying each source bound.
+The [effect verifier](verify/effects.md#parallel-workers-and-compiler-sessions) keeps related inspections and executable checks together before applying each source bound.
 
 The [in-memory compiler](compiler/adapter.dx) reuses checked functions when rebuilding related module snapshots.
 The [editor tests](tests/editor.mjs) compare results with fresh builds after edits, failures and repairs.
@@ -703,10 +706,10 @@ The checker preserves [exact types on fresh allocations](.claude/skills/dx/refer
 The [Wasm reader](std/wasm.dx) reconstructs the annotation from matching function and control results or a direct assignment to an exact local.
 
 The [effect checker](compiler/effect.dx) follows callbacks from immutable array reads into handlers.
-The [verification models](verify/README.md#host-access-through-callbacks) exercise mutable replacements and earlier throws while evaluating the array or index.
+The [verification models](verify/exceptions.md#throws-in-tags-projections-and-initializers) exercise mutable replacements and earlier throws while evaluating the array or index.
 
 A thrown callback can come from a nested record field.
-The [effect model](verify/README.md#host-access-through-callbacks) checks that a receiver cannot hide a competing throw even when the handler ignores its field.
+The [effect model](verify/exceptions.md#throws-in-tags-projections-and-initializers) checks that a receiver cannot hide a competing throw even when the handler ignores its field.
 
 [Evaluator previews](.claude/skills/dx/references/commands/evaluate.md) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
 Each visible item uses one of the 16 slots shared by the preview.
@@ -776,7 +779,7 @@ The [body checker](compiler/body.dx) and [effect checker](compiler/effect.dx) li
 
 The [effect checker](compiler/effect.dx) follows known closures and native function references through nullable wrappers, non-null patterns and assertions.
 [Pipeline tests](compiler/pipeline.test.dx) cover delegated callbacks and unknown alternatives.
-The [nullable callback model](verify/README.md#host-access-through-callbacks) checks setup, selection and invocation against executed Wasm.
+The [nullable callback model](verify/optional-callbacks.md#calls-through-nullable-references) checks setup, selection and invocation against executed Wasm.
 
 The [selector](std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
 [Selector tests](tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
@@ -798,7 +801,7 @@ An explicit workspace keeps the ordinary layout and import rules.
 
 A [fixed callback contract](.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) can constrain a nullable closure or native function reference.
 The [checker tests](compiler/program.test.dx) cover ignored arguments, early returns, writes and inherited fields.
-The [execution comparison](verify/README.md) checks inline annotations and aliases against actual host calls.
+The [execution comparison](verify/optional-callbacks.md#nullable-and-optional-bounds) checks inline annotations and aliases against actual host calls.
 
 After a function body edit, the [resident checker](compiler/program.dx) reuses validated type declarations in modules whose entire import graph stayed unchanged.
 The [revision plan](compiler/revision.dx) still invalidates all affected importers.
@@ -863,7 +866,7 @@ The [launcher](dx) verifies a private copy against the current seed, command and
 If it cannot verify the command, the [source reader](compiler/span.dx) can still repair it from the original input.
 
 A [helper contract](#row-polymorphic-host-effects) can give a closure or native reference a fixed host bound while delegating another input’s effects.
-The [effect model](verify/README.md#host-access-through-callbacks) checks both input orders and compares named rows with positional permissions.
+The [effect model](verify/helper-rows.md#fixed-bounds-and-case-dependencies) checks both input orders and compares named rows with positional permissions.
 [Revision tests](compiler/revision.test.dx) check edits to an imported callback bound.
 
 [Structural search](tools/select.mjs) can reject a document that lacks a required head or declaration name.
@@ -889,7 +892,7 @@ A [feed example](.claude/skills/dx/references/standard-library/markup.md#selecti
 
 The [binary writer](compiler/binary.dx) shortens nominal type markers when the types stay private.
 [Binary tests](compiler/binary.test.dx) check chunk identity and [command tests](tests/command-reachability.mjs) exchange values with separately compiled modules.
-The [linking probes](verify/README.md#nominal-record-identity) check raw and optimized Wasm.
+The [linking probes](verify/abi.md) check raw and optimized Wasm.
 
 The [emitter](compiler/emit.dx) shares the code reference for each closure site while allocating a fresh environment on every evaluation.
 The [pipeline tests](compiler/pipeline.test.dx) keep both forms of test suite lazy and the [closure tests](tests/lambda-inputs.test.dx) check independent captures.
@@ -979,11 +982,11 @@ The [launcher tests](tests/launcher.mjs) cover repeated files and an error after
 
 The [effect checker](compiler/effect.dx) follows native callbacks from the operands of a direct throw to the corresponding handler parameters.
 The [pipeline tests](compiler/pipeline.test.dx) exercise abstract and concrete callers, argument bounds and explicit returns.
-The [callback model](verify/README.md#host-access-through-callbacks) checks that an earlier throw in another operand cannot supply an unchecked target.
+The [callback model](verify/exceptions.md#callbacks-in-caught-payloads) checks that an earlier throw in another operand cannot supply an unchecked target.
 
 The [effect checker](compiler/effect.dx) combines the possible callback results of a `try` expression and its handlers.
 The [result tests](compiler/pipeline.test.dx) check both sides of a branch, returned references and the dependencies of a callback parameter.
-The [execution model](verify/README.md#host-access-through-callbacks) exercises saved and immediately invoked callbacks, including through rethrows.
+The [execution model](verify/exceptions.md#aggregate-and-result-handlers) exercises saved and immediately invoked callbacks, including through rethrows.
 
 [Native packages](.claude/skills/dx/references/commands/packaging.md) can reuse compiled guest code through Wasmtime’s optional cache.
 Each launch creates a fresh store and applies its own grants.
@@ -999,7 +1002,7 @@ The [file tests](tests/scoped-file.mjs) exercise short writes, partial failures 
 
 The [effect checker](compiler/effect.dx) follows callbacks in immutable record fields through a direct `throw` and [handler patterns](.claude/skills/dx/references/wasm-interop/exceptions.md#handler-patterns).
 It checks all field initializers before using the record because an earlier throw can supply different values.
-The [record model](verify/README.md#host-access-through-callbacks) compares saved, fresh and forwarded records with actual host calls.
+The [record model](verify/exceptions.md#callbacks-in-caught-payloads) compares saved, fresh and forwarded records with actual host calls.
 
 The [constructor checker](compiler/body.dx) and [emitter](compiler/emit.dx) keep nested records and enum cases on their work lists through `ref/nullable`.
 [Inference](compiler/inference.dx) reuses a single substitution when a recursive field forwards the same type argument.
@@ -1018,7 +1021,7 @@ The [call tests](compiler/pipeline.test.dx) check that both ordered and reordere
 
 The [effect checker](compiler/effect.dx) follows callbacks inside caught enum payloads and optional fields.
 A `try` can return a record, enum or immutable callback array through the protected expression or a handler.
-The [execution models](verify/README.md#host-access-through-callbacks) check every result path and throws that replace a payload during construction.
+The [execution models](verify/exceptions.md#aggregate-and-result-handlers) check every result path and throws that replace a payload during construction.
 
 The [test runner](tools/test-compiler.mjs) shares a Wasmtime compiler configuration across ordinary listings and execution.
 The [launcher checks](tests/local-compiler.mjs) verify that switching after an edit can reuse compiled code while a smaller worker heap still gets its own warmup.
@@ -1043,7 +1046,7 @@ The [launcher tests](tests/launcher.mjs) check separate binaries, backdated edit
 [Compiler selection tests](tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
 
 The [effect checker](compiler/effect.dx) combines callback targets when an `if` selects between throws to the same handler.
-The [execution checks](verify/README.md#host-access-through-callbacks) cover multiple payload positions, completing branches and a predicate that throws before either branch runs.
+The [execution checks](verify/exceptions.md#throws-in-expressions-and-branches) cover multiple payload positions, completing branches and a predicate that throws before either branch runs.
 
 The [dX compiler](compiler/lookup.dx) can refresh a loose module after an edit without starting Node.
 The [launcher](dx) checks the module header and the validated binary against the digests returned for this compilation.
@@ -1084,13 +1087,13 @@ The [batch tests](tests/dx-test.mjs) reuse one compiled command with fresh WASI 
 The full batch still runs under Wasmtime and the changing-import test still compares against separate Wasmtime runs.
 
 The [effect checker](compiler/effect.dx) follows callbacks thrown by the arms of a `match`, including callbacks bound by a pattern.
-[Generated checks](verify/README.md#host-access-through-callbacks) compare each arm with executed Wasm and cover a throw from the match input or a guard.
+[Generated checks](verify/exceptions.md#throws-in-matches-bindings-and-sequences) compare each arm with executed Wasm and cover a throw from the match input or a guard.
 
 The [CSV cursor](std/csv.dx) attaches a one-based record and field to syntax and input failures on a fallible stream.
 The [column filter](app/csv-columns.dx) and [tape reader](pkg/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
 
 The [effect checker](compiler/effect.dx) follows callbacks through protected `let` bindings and `do` sequences.
-[Generated checks](verify/README.md#host-access-through-callbacks) exercise a competing throw in an earlier step and a throw after an unconditional exit.
+[Generated checks](verify/exceptions.md#throws-in-matches-bindings-and-sequences) exercise a competing throw in an earlier step and a throw after an unconditional exit.
 
 The [Linux bootstrap](tests/bootstrap.mjs) lets launcher and compiler checks reuse Wasmtime code in the job’s own cache.
 [Isolation checks](tests/bootstrap-worker.test.mjs) cover unusable cache paths and the tests still use separate homes and dX caches.
@@ -1446,7 +1449,7 @@ Clause selectors compare the written strings, so different escapes for the same 
 
 A function returning a standard result under consecutive standard options can delegate each callback’s permissions to its inputs.
 The [checker](compiler/effect.dx) removes one option at each `try/option` while preserving the result cases through forwarding and explicit returns.
-The [effect verifier](verify/README.md) compares the declared bounds and inferred types with execution for both cases and each absent option.
+The [effect verifier](verify/result-rows.md#independent-and-delegated-results) compares the declared bounds and inferred types with execution for both cases and each absent option.
 
 The [effect checker](compiler/effect.dx) infers independent invocation effects for unannotated callback pairs in standard results.
 Either case can hold a closure or a native `FnRef`, including a reference returning multiple values.
@@ -1457,43 +1460,43 @@ The [program tests](compiler/program.test.dx) keep setup effects on absent paths
 
 [Forwarding a result](.claude/skills/dx/references/language/optional-results.md) with `try/option` removes one option layer and preserves the inferred invocation effects of both callbacks.
 The [checker](compiler/effect.dx) includes an early `None` in the caller’s choices unless the operand is known to be present.
-The [forwardedOptions model](verify/README.md) counts setup before and after each unwrap and exercises host calls in the caller’s absent arm.
+The [forwardedOptions model](verify/result-propagation.md#saved-forwarded-and-native-callbacks) counts setup before and after each unwrap and exercises host calls in the caller’s absent arm.
 
 The [effect checker](compiler/effect.dx) excludes impossible nested cases even when an earlier pattern or guard is undecided.
 For example, a factory returning `None` or `Some (Some x)` never enters a `Some None` arm.
-The [nestedCases model](verify/README.md) compares guard calls, setup, early returns and callback invocations against emitted Wasm.
+The [nestedCases model](verify/patterns.md#record-arms-and-partial-patterns) compares guard calls, setup, early returns and callback invocations against emitted Wasm.
 
 An unknown field or payload cannot prevent a later immutable mismatch from ruling out a pattern.
-The [partialPatterns model](verify/README.md) exercises both field orders, writes through mutable fields and callbacks returned from the match.
+The [partialPatterns model](verify/patterns.md#record-arms-and-partial-patterns) exercises both field orders, writes through mutable fields and callbacks returned from the match.
 
 For an ordered `:or` pattern, the effect checker keeps every possible binding up to the first alternative that must match.
 That alternative guarantees coverage even when an earlier alternative might supply the callback.
-The [orderedAlternatives model](verify/README.md) checks unknown guards, shadowed callbacks and aliases of match results against emitted Wasm.
+The [orderedAlternatives model](verify/patterns.md#case-coverage-and-ordered-alternatives) checks unknown guards, shadowed callbacks and aliases of match results against emitted Wasm.
 
 The [effect checker](compiler/effect.dx) retains possible arms in order through the first arm that must run if reached.
 An unknown pattern or guard leaves the following arms eligible and a known mismatch excludes the guard as well as the body.
-The [armPrefixes model](verify/README.md) counts setup and guard effects and checks the selected callback after a match.
+The [armPrefixes model](verify/patterns.md#shared-prefixes-and-split-arms) counts setup and guard effects and checks the selected callback after a match.
 A sequence of callback invocations retains every call.
 
 When a match can return early, [both groups of arms](compiler/effect.dx) use the original order to decide which patterns and guards are reachable.
 The continuing arms share one copy of the suffix and only their values flow into its local binding.
-The [splitArms model](verify/README.md) counts guard and continuation calls before invoking or discarding the chosen callback.
+The [splitArms model](verify/patterns.md#shared-prefixes-and-split-arms) counts guard and continuation calls before invoking or discarding the chosen callback.
 
 When the subject can have several known constructors, [effect analysis](compiler/effect.dx) checks each one against the arms in order.
 Separate arms can cover every possible case and exclude the fallback.
-The [coveredCases model](verify/README.md) checks that an unknown nested pattern, a guard that can fail or an additional constructor can still reach the fallback.
+The [coveredCases model](verify/patterns.md#case-coverage-and-ordered-alternatives) checks that an unknown nested pattern, a guard that can fail or an additional constructor can still reach the fallback.
 
 An overlapping `:or` pattern or an alias of the subject sees just the constructors that can reach that arm.
-The [remainingCases model](verify/README.md) checks that a guard which can fail leaves its constructor available to later bindings.
+The [remainingCases model](verify/patterns.md#case-coverage-and-ordered-alternatives) checks that a guard which can fail leaves its constructor available to later bindings.
 The [checker](compiler/effect.dx) shares identical lists of cases across arms and retains each arm’s source position across early returns.
 
 A matching guard that ends in `true` after setup can rule out later arms.
-The [setupGuards model](verify/README.md) checks that the setup still runs when the selected callback is discarded.
+The [setupGuards model](verify/control-flow.md#guard-setup-rejection-and-fallback) checks that the setup still runs when the selected callback is discarded.
 An unresolved result or a possible early exit keeps the fallback eligible.
 
 A guard that ends in `false` can still call the host before rejecting its arm.
 The checker retains that setup when the pattern can match and excludes the arm’s body from both the result and any continuation.
-The [rejectedGuards model](verify/README.md) compares bounds, results and host calls for both invoked and discarded callbacks.
+The [rejectedGuards model](verify/control-flow.md#guard-setup-rejection-and-fallback) compares bounds, results and host calls for both invoked and discarded callbacks.
 
 Command builds [discard impossible match arms](compiler/fold.dx) after checking every arm.
 A literal false guard excludes its arm and a literal true guard on a catch-all excludes the following arms.
@@ -1590,7 +1593,7 @@ Long overlapping matches use slices of the original source at UTF-16 offsets.
 JSON replies and resident queries retain their structured fields.
 The [selector tests](tests/select.mjs) check output across page boundaries, removals, read failures and closed pipes.
 
-The [lexical path argument](verify/README.md#lexical-paths) establishes idempotence of `path/normalize` by induction on the current component stack.
+The [lexical path argument](verify/paths.md#source-argument) establishes idempotence of `path/normalize` by induction on the current component stack.
 The [path tests](tests/path.test.dx) cover 15,624 generated paths and all 65,536 single-unit components.
 Run `bash verify/path-law.sh` to replay a counterexample with a mutated copy of the implementation.
 
@@ -1628,13 +1631,13 @@ Use the [editor benchmark](bench/README.md#editor-check-latency) with `--site ga
 
 A [callback factory](compiler/effect.dx) can return a plain data error before constructing its success callback.
 The effect checker tracks that exit through `try/result`, `:map-error` and `try/option :error` so the caller pays for host calls in reachable error arms and guards.
-The [dataFailures model](verify/README.md) checks the factory and caller separately and runs both outcomes.
+The [dataFailures model](verify/result-propagation.md#data-failures-and-fallbacks) checks the factory and caller separately and runs both outcomes.
 When `try/option :error` supplies an immutable record or enum, the caller can rule out patterns that contradict its known fields and tags.
-The [dataFallbacks model](verify/README.md) covers two possible failures, a successful callback and a discarded call with different arguments.
+The [dataFallbacks model](verify/result-propagation.md#data-failures-and-fallbacks) covers two possible failures, a successful callback and a discarded call with different arguments.
 Unknown data, mutable fields and host calls made while constructing a fallback still count.
 A direct `let` binding or `do` step that must propagate `Err` or `None` rules out the final callback.
 A matching constructor or a local with one fully known case proves that exit.
-Earlier errors and setup effects still count, and the [partialFailures model](verify/README.md) checks that an unknown alternative keeps success reachable.
+Earlier errors and setup effects still count, and the [partialFailures model](verify/result-propagation.md#data-failures-and-fallbacks) checks that an unknown alternative keeps success reachable.
 
 The [declaration checker](compiler/name.dx) distinguishes malformed names from names reserved for module declarations, built-in forms, operations or types.
 [Diagnostic tests](compiler/diagnostic.test.dx) locate the written token and identify a conflicting qualified name when needed.
@@ -1662,7 +1665,7 @@ The [reader tests](tests/reader.test.dx) check child identity across array growt
 
 The effect checker follows successful records and enum values through nested `try/result` and `try/option` expressions.
 When a fallback itself uses propagation, its inner failure returns directly and its inner success supplies the outer failure.
-The [nestedDataFallbacks model](verify/README.md) checks both paths independently against the actual host calls.
+The [nestedDataFallbacks model](verify/result-propagation.md#data-failures-and-fallbacks) checks both paths independently against the actual host calls.
 
 [Wasm recovery](std/wasm.dx) preserves typed continuation references in tag parameters and replies.
 The tag, continuation and underlying function must each be a final root in a singleton recursion group.
@@ -1967,52 +1970,52 @@ A failed check produces no edit records and leaves the file unchanged.
 
 An irrefutable arm with a literal `:when true` ends the reachable part of a match for host effects.
 Earlier branches and subject evaluation still count, even when the guarded arm returns a callback and an earlier arm continues.
-The [catchAllGuards model](verify/README.md) checks both boolean inputs across 256 programs with early returns, discarded closures and setup calls.
+The [catchAllGuards model](verify/control-flow.md#guard-setup-rejection-and-fallback) checks both boolean inputs across 256 programs with early returns, discarded closures and setup calls.
 
 The host effect checker ignores bodies guarded by a known `false` even when the subject is unknown.
 It still checks the subject and computed guards for calls, including expressions that end in `false`.
 The ordinary type checker still checks unreachable bodies.
-The [unknownGuards model](verify/README.md) compares both input values across 96 programs, including early returns and discarded callbacks.
+The [unknownGuards model](verify/control-flow.md#literal-and-unknown-guards) compares both input values across 96 programs, including early returns and discarded callbacks.
 
 When selecting nested arms for a known input, the host effect checker skips literal `false` guards and accepts literal `true` after the pattern matches.
 It also handles those guards on captured values and invocation arguments in returned closures.
 A computed guard such as `(do (ask) true)` can call the host and stays in the ordinary effect walk unless its pattern is proven to fail.
-The [literalGuards model](verify/README.md) compares 326 programs with emitted Wasm.
+The [literalGuards model](verify/control-flow.md#literal-and-unknown-guards) compares 326 programs with emitted Wasm.
 
 The host effect checker follows nested constructor patterns through immutable record fields by declaration identity.
 Reordered fields and overlapping alternatives select the first proven callback even when a returned closure performs the match.
 Unknown or mutable fields cannot establish a constructor from its initializer.
 Continue checking later fields for a definite mismatch even after an earlier field is unknown.
 A later successful test still leaves the earlier field undecided.
-The [recordArms model](verify/README.md) checks 320 programs against emitted Wasm.
+The [recordArms model](verify/patterns.md#record-arms-and-partial-patterns) checks 320 programs against emitted Wasm.
 
 Nested enum matches keep their inferred host effects through `:as` aliases.
 For overlapping `:or` alternatives the checker retains the original binding tokens shared by the guard and body.
 An unresolved alternative can still supply a callback, while a definite match rules out every later alternative.
 If a guard rejects those bindings the next arm runs without retrying the alternatives.
-The [aliasedEnumArms and alternativeEnumArms models](verify/README.md) exercise 640 programs across direct calls, captured messages and repeated invocations.
+The [aliasedEnumArms and alternativeEnumArms models](verify/patterns.md#nested-enum-arms-and-dispatch) exercise 640 programs across direct calls, captured messages and repeated invocations.
 
 Returned closures can defer unguarded nested enum matches on immutable captures or their own inputs.
 The checker keeps argument setup immediate and checks each invocation against its own message.
-The [delayedEnumArms and dispatchedEnumArms models](verify/README.md) compare 240 programs with host calls at runtime.
+The [delayedEnumArms and dispatchedEnumArms models](verify/patterns.md#nested-enum-arms-and-dispatch) compare 240 programs with host calls at runtime.
 
 The host effect checker selects the first proven arm of a nested enum match using constructor identity and declared payload positions.
 A missing child summary or a guard with an unresolved result prevents it from assuming that an arm matches.
-The [nestedEnumArms model](verify/README.md) checks 80 programs with two callback positions separated by a scalar.
+The [nestedEnumArms model](verify/patterns.md#nested-enum-arms-and-dispatch) checks 80 programs with two callback positions separated by a scalar.
 
 A declared callback row on a returned closure now follows nested options to the selected result case.
 A known absent option or data case contributes no callback invocation and an incomplete summary stays unresolved.
 For an unguarded nested constructor match on a captured optional result, the checker infers separate construction and invocation rows.
 For optional results, the checker follows complete singleton cases through the pattern in source order.
 It keeps the union of possible arms when a guard or incomplete evidence prevents a decision.
-The [nestedFallbackRows model](verify/README.md) checks 160 programs with a host fallback and counts setup and invocation calls.
-The [delayedResultRows model](verify/README.md) compares invocation and discard across 320 programs and checks byte equality between inferred and declared variants.
+The [nestedFallbackRows model](verify/optional-callbacks.md#nested-fallback-rows) checks 160 programs with a host fallback and counts setup and invocation calls.
+The [delayedResultRows model](verify/optional-callbacks.md#nested-options-and-delayed-results) compares invocation and discard across 320 programs and checks byte equality between inferred and declared variants.
 
 A parameter can bind a [callback row](.claude/skills/dx/references/language/helper-bounds.md#named-rows) in one result case beneath consecutive standard options.
 The opposite case must carry data.
 Type queries retain both wrappers and mark the callback with the original parameter position.
 Concrete calls keep the nested cases separate so the checker distinguishes argument evaluation from callback invocation.
-For immediate calls, the [omittedResultRows model](verify/README.md) checks implicit option construction and explicit defaults against 160 executable programs.
+For immediate calls, the [omittedResultRows model](verify/optional-callbacks.md#nested-options-and-delayed-results) checks implicit option construction and explicit defaults against 160 executable programs.
 
 [`range-set/maybe-at` and `range-map/maybe-at`](.claude/skills/dx/references/standard-library/ordered.md#sparse-ranges) select a normalized interval by zero-based position in constant and logarithmic time respectively.
 Both return `None` outside the collection.
@@ -2037,7 +2040,7 @@ Checked calls expose the callee signature at `apply` and the result type at `|>`
 The flow reader recognizes computed callees and follows type annotations to the checked source ranges.
 The `pipelineApply` effect model exercises 48 programs with zero or one argument.
 
-The [pipeline effect models](verify/README.md#host-access-through-callbacks) compare reports, bounds and ordered host calls for 576 programs.
+The [pipeline effect models](verify/control-flow.md#pipelines-and-early-exits) compare reports, bounds and ordered host calls for 576 programs.
 The checks cover discarded inputs, mapped errors and option fallbacks and execute a witness for each deliberately missed effect.
 
 The [flow checker](pkg/README.md#running-the-flow-rules) accepts explicit `NAME=PATH` mappings under a single granted directory.
@@ -2159,23 +2162,23 @@ The [definition benchmark](bench/README.md#batched-definition-locations) checks 
 When an aggregate result depends on a predicate call, the [host effect checker](#row-polymorphic-host-effects) can select a branch if every known target returns the same boolean literal.
 This includes named functions, inline lambdas and predicates ending in a literal after setup.
 An early return can bypass the literal and prevents that proof.
-The [filter model](verify/README.md#host-access-through-callbacks) checks callback identities and the calls made while constructing and filtering the input.
+The [filter model](verify/traversals.md#folds-filters-predicates-and-search) checks callback identities and the calls made while constructing and filtering the input.
 
 The [host effect checker](#row-polymorphic-host-effects) follows callbacks through `list/take` and `list/drop` with known inputs and literal counts.
 A helper can compare a known count with a signed integer literal and pass a positive count minus one to its recursive step.
 A shrinking input still has to justify the recursion.
 Unknown counts retain both possible branches and setup effects still apply.
-The [slice model](verify/README.md#host-access-through-callbacks) compares the selected callbacks with executed Wasm.
+The [slice model](verify/traversals.md#slicing-concatenation-and-reversal) compares the selected callbacks with executed Wasm.
 
 The [host effect checker](#row-polymorphic-host-effects) follows callback groups through `list/concat`.
 A nested fold can work on an element type of the enclosing collection.
 A forwarding lambda preserves the named helper’s parameter slots even when arguments are reordered.
-The [concatenation model](verify/README.md#host-access-through-callbacks) compares each selected element with an append chain and a fold over independently ordered groups.
+The [concatenation model](verify/traversals.md#slicing-concatenation-and-reversal) compares each selected element with an append chain and a fold over independently ordered groups.
 
 The [host effect checker](#row-polymorphic-host-effects) tracks callbacks through `list/reverse` and equivalent folds.
 A fold can grow an immutable accumulator while consuming known children of its input.
 Invoking the reversed head requires only the last callback’s permissions, while setup calls still count.
-The [reversal model](verify/README.md#host-access-through-callbacks) checks every position and one past the end with both inline and named steps.
+The [reversal model](verify/traversals.md#slicing-concatenation-and-reversal) checks every position and one past the end with both inline and named steps.
 
 The [test runner](tools/test-compiler.mjs) verifies cached inputs before filtering names.
 It skips Wasm decoding for a cached suite without matching tests.
@@ -2187,36 +2190,36 @@ The [command tests](tests/dx-test.mjs) check that a matching run repairs a broke
 The host effect checker tracks optional callbacks returned by a search such as `list/find`.
 A recursive search may continue when the next input is a known child of the matched value.
 Unknown tails and repeated inputs still prevent a proof.
-The [search model](verify/README.md#host-access-through-callbacks) distinguishes invoking an element inside the predicate from invoking the selected callback later.
+The [search model](verify/traversals.md#folds-filters-predicates-and-search) distinguishes invoking an element inside the predicate from invoking the selected callback later.
 
 The host effect checker follows transforms that invoke callback elements in `list/map` and predicates passed through `list/any`, `list/all` and `list/filter`.
 It distinguishes a direct call inside the traversal step from storing a callback for later.
 Setup calls still count when the list is empty.
-The [traversal models](verify/README.md#host-access-through-callbacks) check mapped values in order and compare possible host effects with actual calls under several predicate thresholds.
+The [traversal models](verify/traversals.md#folds-filters-predicates-and-search) check mapped values in order and compare possible host effects with actual calls under several predicate thresholds.
 
 The host effect checker follows inline and saved steps through `list/fold` and `list/for-each` over finite lists of callbacks.
 It checks the body with the element supplied at each invocation.
 An empty traversal skips the step, while invoking a callback from an unknown tail still requires a proof.
-The [traversal model](verify/README.md#host-access-through-callbacks) compares named, inline and saved steps with Wasm execution.
+The [traversal model](verify/traversals.md#folds-filters-predicates-and-search) compares named, inline and saved steps with Wasm execution.
 
 The host effect checker follows finite chains of enum payloads through immutable constructors and known branches.
 Repeated `list/tail` calls can select a callback at any known position without requiring the effects of its siblings.
-The [list model](verify/README.md#host-access-through-callbacks) checks both branches of a choice between equal-length lists with different closures.
+The [list model](verify/traversals.md#delayed-payloads-and-list-tails) checks both branches of a choice between equal-length lists with different closures.
 Cached case depth rules out unequal shapes before comparing their contents.
 Recursive construction and substitution of unknown tails retain conservative checks.
 
 A helper such as `list/prepend` can forward a callback unchanged into an immutable enum payload.
 The host effect checker follows immutable aliases and argument positions through generic helpers.
-The [effect model](verify/README.md#host-access-through-callbacks) compares direct constructors with helpers that reorder their inputs.
+The [effect model](verify/traversals.md#delayed-payloads-and-list-tails) compares direct constructors with helpers that reorder their inputs.
 
 The host effect checker separates constructing a list of closures from invoking its head.
 A direct lambda in the final returned enum constructor keeps its lexical bindings until the caller invokes it.
 Other arguments still run during construction.
-The [effect model](verify/README.md#host-access-through-callbacks) compares list heads and independent payloads with actual Wasm calls.
+The [effect model](verify/traversals.md#delayed-payloads-and-list-tails) compares list heads and independent payloads with actual Wasm calls.
 
 [Callback rows](.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows) support immutable recursive data such as `(list/T i32/T)`.
 Optional callbacks can infer a row over these values and written helper contracts can carry them between calls.
-The [effect model](verify/README.md#host-access-through-callbacks) checks closures and native references over a recursive enum.
+The [effect model](verify/helper-rows.md#event-callbacks-and-enum-errors) checks closures and native references over a recursive enum.
 The [editor checks](tests/check-session.mjs) change a dependency from plain recursive data to a type carrying a callback and back.
 They also compare inferred types, runtime host calls and missing permissions for `list/map` and `list/filter`.
 
@@ -2369,7 +2372,7 @@ The [recovery tests](tests/cli-recovery.mjs) rebuild whole modules and selected 
 
 For a returned lambda that calls a field on a captured record, the checker keeps calls in a receiver sequence on the invocation row.
 A local copy can preserve the receiver even when another binding shadows its name.
-The [computed receiver checks](verify/README.md) compare the call trace with an equivalent field lookup performed during construction.
+The [computed receiver checks](verify/records.md#computed-receivers-and-mutable-fields) compare the call trace with an equivalent field lookup performed during construction.
 
 A returned closure that forwards its arguments to a callback field on a captured record can be created without invoking the callback, even through mutable fields.
 It observes later writes through aliases.
@@ -4875,7 +4878,7 @@ Run `./dx test --cases 1000 tests/diff.test.dx tests/range-set.test.dx` to check
 
 ### Callback verification
 
-The [callback model](verify/README.md#host-access-through-callbacks) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
+The [callback model](verify/recursion.md#recursive-helpers) checks the standalone compiler on 784 two-helper programs in each of two encodings, using callbacks and static trait methods.
 Two more trait cases revisit the same helper with nested arrays whose outer constructors coincide.
 Each graph must give the model’s exact path to the host or an empty report when its root has no bound.
 Another 2,048 programs vary the written order of named arguments independently of their destinations on recursive calls.
@@ -5001,7 +5004,7 @@ Defer browser state, messages and update loops until a page needs interaction.
 
 ### Recent progress
 
-The [path model](verify/README.md#lexical-paths) checks 15,624 normalization cases, 7,810 resolution cases and 5,625 relative path pairs.
+The [path model](verify/paths.md#executable-checks) checks 15,624 normalization cases, 7,810 resolution cases and 5,625 relative path pairs.
 It distinguishes unresolved relative parents from parents clamped at the absolute root.
 
 The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `node bench/effect.mjs --ignored`.
@@ -5040,45 +5043,45 @@ Multiple effect queries share checked function bodies and keep separate paths fo
 For a local timing comparison, run `dx effects std/iter.dx next fold find any all map filter take` and compare with eight separate calls using the same compiler.
 The session tests check repeated names, missing names and edits in an imported namespace.
 
-The [inferredFields model](verify/README.md#host-access-through-callbacks) compares inferred and written dependencies through record fields.
+The [inferredFields model](verify/records.md#inferred-and-delayed-fields) compares inferred and written dependencies through record fields.
 The live session test switches the selected field in an imported helper and compares both forms with fresh queries.
 
-The [delayedFields model](verify/README.md#host-access-through-callbacks) checks returned closure contracts for both cases of a result field.
+The [delayedFields model](verify/records.md#inferred-and-delayed-fields) checks returned closure contracts for both cases of a result field.
 It compares the caller’s reported effects with executed imports for closures and native references.
 Live checker tests move a returned grant between sibling fields while leaving the implementation pure.
 
-The [caseCalls model](verify/README.md#host-access-through-callbacks) compares direct case grants with named rows for immediate calls and returned closures.
+The [caseCalls model](verify/result-rows.md#calls-and-dependencies-by-case) compares direct case grants with named rows for immediate calls and returned closures.
 A grant overlaps any other permission for the same payload, including the whole parameter.
 
-The [resultFieldCases model](verify/README.md#host-access-through-callbacks) checks each grant separately and both orders of complementary grants.
+The [resultFieldCases model](verify/records.md#result-fields-and-diagnostic-paths) checks each grant separately and both orders of complementary grants.
 The [compiler tests](compiler/program.test.dx) reject overlapping permissions and wrong-case calls through forwarding helpers.
 
-The [resultFieldPaths model](verify/README.md#host-access-through-callbacks) checks result callbacks reached through nested record fields.
+The [resultFieldPaths model](verify/records.md#result-fields-and-diagnostic-paths) checks result callbacks reached through nested record fields.
 The [session tests](tests/check-session.mjs) change a field’s visibility and mutability without changing the caller.
 
 The [effect report tests](compiler/program.test.dx) check separate shortest paths for result cases and distinguish case tags from record field names.
-The [generated checks](verify/README.md#host-access-through-callbacks) compare abstract callback reports with concrete host calls, including delayed calls and mixed fixed and named bounds.
+The [generated checks](verify/result-rows.md#mixed-result-inputs) compare abstract callback reports with concrete host calls, including delayed calls and mixed fixed and named bounds.
 
-The [mixedForwardRows model](verify/README.md#host-access-through-callbacks) compares inline and named contracts at each level of a forwarding function.
+The [mixedForwardRows model](verify/forwarding.md#forwarding-through-relays) compares inline and named contracts at each level of a forwarding function.
 The [position tests](compiler/position.test.dx) check a generic receiver alias at its declaration and specialization.
 
 The [session tests](tests/check-session.mjs) compare resident type queries and diagnostics with a fresh compiler after moving a row, tightening a fixed bound and restoring an imported helper alias.
 
-The [mixedHelperRows model](verify/README.md#host-access-through-callbacks) compares named and positional helper signatures with one fixed callback and one open row.
+The [mixedHelperRows model](verify/helper-rows.md#fixed-bounds-and-case-dependencies) compares named and positional helper signatures with one fixed callback and one open row.
 The [compiler tests](compiler/program.test.dx) check indirect calls and preserve the fixed case even when the helper omits the named grant.
 
-The [mixedResultInputs model](verify/README.md#host-access-through-callbacks) checks direct and forwarded result arguments with a named row in one case and a fixed callback bound in the other.
+The [mixedResultInputs model](verify/result-rows.md#mixed-result-inputs) checks direct and forwarded result arguments with a named row in one case and a fixed callback bound in the other.
 It checks both case orders under zero, one and two options, including helpers that discard the argument.
 
-The [independentResults model](verify/README.md#host-access-through-callbacks) checks two returned callbacks with different dependencies or a fixed bound on either case.
+The [independentResults model](verify/result-rows.md#independent-and-delegated-results) checks two returned callbacks with different dependencies or a fixed bound on either case.
 The [compiler tests](compiler/program.test.dx) also reject cross-case grants in local aliases and early fallbacks.
 
-The [delegatedResults model](verify/README.md#host-access-through-callbacks) follows a closure or native reference through a returned result and another producer.
+The [delegatedResults model](verify/result-rows.md#independent-and-delegated-results) follows a closure or native reference through a returned result and another producer.
 It checks reported effects and types against execution for both named rows and individual callback dependencies.
 
-The [pairedProducers model](verify/README.md#host-access-through-callbacks) checks independent fixed permissions on both result cases through inline and aliased signatures.
-The [pairedStorage model](verify/README.md#host-access-through-callbacks) exercises imported fields, mutable aliases and enum payloads with separate setup and invocation counts.
-The [optionalResultStorage model](verify/README.md#host-access-through-callbacks) repeats these writes through two standard options and checks the selected payload at runtime.
+The [pairedProducers model](verify/producers.md#independent-permissions-by-case) checks independent fixed permissions on both result cases through inline and aliased signatures.
+The [pairedStorage model](verify/storage.md#paired-and-optional-result-storage) exercises imported fields, mutable aliases and enum payloads with separate setup and invocation counts.
+The [optionalResultStorage model](verify/storage.md#paired-and-optional-result-storage) repeats these writes through two standard options and checks the selected payload at runtime.
 The [compiler tests](compiler/program.test.dx) cover forwarding across imports, discarded writes, alias widening and immediate effects of inline error mappers.
 
 [Batch formatting](.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
@@ -5091,27 +5094,27 @@ The [launcher regression](tests/local-compiler.mjs) repairs the compiler entry i
 [Source formatting](.claude/skills/dx/references/commands/check.md) now uses dX for source files and documentation fragments.
 The [formatter tests](tests/formatter.test.dx) check original offsets, shebangs, mixed line endings, nested bindings, modifier ordering and idempotence.
 
-The [storageSetup model](verify/README.md#host-access-through-callbacks) compares inferred imports with host traces for immediate setup and delayed invocation.
+The [storageSetup model](verify/storage.md#effects-during-storage) compares inferred imports with host traces for immediate setup and delayed invocation.
 The [compiler tests](compiler/program.test.dx) also reject forbidden callback bodies in discarded writes through implicit options and local enum constructors.
 
-The [result storage models](verify/README.md#host-access-through-callbacks) check imported fields and enum payloads with fixed callback permissions in one result case.
+The [result storage models](verify/storage.md#result-fields-writes-and-payloads) check imported fields and enum payloads with fixed callback permissions in one result case.
 They cover mutable aliases, discarded writes and error propagation through field reads and patterns.
 
-The [optionalCaseProducers model](verify/README.md#host-access-through-callbacks) checks 360 programs with optional callbacks on both result arms.
+The [optionalCaseProducers model](verify/producers.md#independent-permissions-by-case) checks 360 programs with optional callbacks on both result arms.
 The verifier runs both flag values and compares inline and aliased signatures even when the consumer discards the result.
 
-The [resultProducers model](verify/README.md#host-access-through-callbacks) checks fixed permissions on callbacks returned in either standard result case.
+The [resultProducers model](verify/producers.md#optional-and-result-producers) checks fixed permissions on callbacks returned in either standard result case.
 It compares imported closure and native reference factories across explicit returns, fallthrough and early errors.
 
-The [resultBounds model](verify/README.md#host-access-through-callbacks) checks fixed callback permissions on either case of a standard result parameter.
+The [resultBounds model](verify/optional-callbacks.md#result-and-nested-bounds) checks fixed callback permissions on either case of a standard result parameter.
 It compares direct and aliased declarations, ignored arguments and setup calls against host traces.
 
 [Fixed callback contracts](.claude/skills/dx/references/language/callback-bounds.md) now check every present payload beneath nested options.
-The [nestedBounds model](verify/README.md#host-access-through-callbacks) compares imported helpers with inline and aliased contracts.
+The [nestedBounds model](verify/optional-callbacks.md#result-and-nested-bounds) compares imported helpers with inline and aliased contracts.
 The [program tests](compiler/program.test.dx) check discarded constructors, record updates, mutable assignments and returns.
 
 [Callback rows](.claude/skills/dx/references/language/forwarding.md#passing-a-callback-through-an-option) retain the original parameter slot across nested options.
-[Generated checks](verify/README.md#host-access-through-callbacks) compare inferred and written rows on imported helpers, including concrete host calls and setup effects.
+[Generated checks](verify/optional-callbacks.md#nested-options-and-delayed-results) compare inferred and written rows on imported helpers, including concrete host calls and setup effects.
 
 [Evaluation previews](.claude/skills/dx/references/commands/evaluate.md) now read packed arrays through unsigned WasmGC accessors.
 The [launcher checks](tests/launcher.mjs) cover empty results, truncation at the depth boundary and a fresh budget for the next request.
@@ -5147,7 +5150,7 @@ Skipping a block resets the combining order check.
 Any possible change sends the entire source through normalization so a later mark can still combine with an earlier starter.
 Only ambiguous composition checks compare against normalized text.
 Standalone NFD and NFKD predicates occupy 6,327 and 7,656 bytes respectively.
-Include `NormalizationTest.txt` and `GraphemeBreakTest.txt` in the same [verification directory](verify/README.md#unicode-data-and-conformance) to check every normalization and grapheme boundary vector.
+Include `NormalizationTest.txt` and `GraphemeBreakTest.txt` in the same [verification directory](verify/unicode.md) to check every normalization and grapheme boundary vector.
 The verifier compares unused imports byte for byte and measures each probe independently.
 With the verification bridge, folding occupies 4,243 bytes, uppercase conversion 4,231 and lowercase conversion 8,078.
 The [search tests](tests/search.mjs) exercise full folding across line endings and paths.
@@ -5165,28 +5168,28 @@ The [selector tests](tests/selector.test.dx) compare generated choices with inde
 
 A callback can now pass through another lambda on its way into a lazy factory.
 The checker follows the receiving argument slot to the immutable field and keeps setup calls visible.
-The [nestedPulls model](verify/README.md#host-access-through-callbacks) compares named, inline and saved callbacks for `iter/scan` and `iter/zip-with` across 240 programs.
+The [nestedPulls model](verify/traversals.md#lazy-and-saved-iterator-pulls) compares named, inline and saved callbacks for `iter/scan` and `iter/zip-with` across 240 programs.
 Two scans starting at 5 and adding each item plus one produced `6 6 8 None 8 None` when pulled in order `a b a a b b`.
 The host received `(5 0) (5 0) (6 1) (6 1)`.
 
 A locally saved transform can flow through immutable copies and named wrappers into a lazy iterator.
 The checker follows the defining binder through shadowing and leaves setup calls visible.
-The [savedPulls model](verify/README.md#host-access-through-callbacks) compares 160 programs with host traces, including wrappers that reorder arguments and recursively invoked transforms.
+The [savedPulls model](verify/traversals.md#lazy-and-saved-iterator-pulls) compares 160 programs with host traces, including wrappers that reorder arguments and recursively invoked transforms.
 
 A named factory can defer a lambda in an immutable field of its final record constructor.
 The checker keeps setup effects at construction and resolves the captured environment when a caller invokes the field.
 Both named and inline transforms in `iter/map` can build a stream under `:effects []` and report host access through `iter/next`.
-The [lazyPulls model](verify/README.md#host-access-through-callbacks) checks 80 programs with independent cursors, repeated pulls and exhaustion.
+The [lazyPulls model](verify/traversals.md#lazy-and-saved-iterator-pulls) checks 80 programs with independent cursors, repeated pulls and exhaustion.
 Recursive field calls that keep creating fresh captures can yield an unresolved call.
 
 [Inline mappers](.claude/skills/dx/references/language/forwarding.md) retain their effects through generic helpers and recursive forwarding.
 The verifier compares skipped and active cases with repeated calls, reordered arguments and captured locals.
 
 [Known cases](.claude/skills/dx/references/language/forwarding.md) refine callback effects through ordinary enum matches.
-The [caseMappers model](verify/README.md#host-access-through-callbacks) compares 216 programs against the standard library.
+The [caseMappers model](verify/error-handling.md#callbacks-mapped-by-case) compares 216 programs against the standard library.
 
 [Deferred matches](.claude/skills/dx/references/language/forwarding.md#forwarding-a-captured-callback) distinguish a captured value from a same-named argument through local copies.
-The [effect verifier](verify/README.md#host-access-through-callbacks) checks both paths and accepts repeated `--model` selections.
+The [effect verifier](verify/returned-callbacks.md#captured-results-and-enum-parameters) checks both paths and accepts repeated `--model` selections.
 
 [Emitter tests](compiler/pipeline.test.dx) compare callback aliases with direct calls and verify that nested captures share storage.
 A standalone `(fn forward [(f (-> i32/T))] i32/T (let run f (run)))` now matches the direct version at 65 bytes, down from 76.
@@ -5195,22 +5198,22 @@ A standalone `(fn forward [(f (-> i32/T))] i32/T (let run f (run)))` now matches
 The verifier checks 96 additional pairs with local copies and a runtime choice of case.
 
 [Type queries](compiler/position.test.dx) infer independent result cases through aliases, deferred calls and higher-order helpers.
-The [effect verifier](verify/README.md#host-access-through-callbacks) compares the inferred and written forms at declarations and uses.
+The [effect verifier](verify/helper-rows.md#fixed-bounds-and-case-dependencies) compares the inferred and written forms at declarations and uses.
 
 [Higher-order helper contracts](.claude/skills/dx/references/language/result-cases.md#checking-a-helper-against-one-result-case) support independent permissions for result callbacks.
-The [caseHelperRows verifier](verify/README.md#host-access-through-callbacks) compares named and positional contracts across 768 programs.
+The [caseHelperRows verifier](verify/helper-rows.md#fixed-bounds-and-case-dependencies) compares named and positional contracts across 768 programs.
 
 [Returned callback contracts](.claude/skills/dx/references/language/forwarding.md#forwarding-a-captured-callback) retain the selected result case across imports and edits.
-The [returnedCases verifier](verify/README.md#host-access-through-callbacks) checks both declaration and call-site types and replays both inputs for 56 programs.
+The [returnedCases verifier](verify/result-rows.md#calls-and-dependencies-by-case) checks both declaration and call-site types and replays both inputs for 56 programs.
 
 [Effect analysis](compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
-The [deferredHelpers model](verify/README.md#host-access-through-callbacks) compares direct and chained forwarding across 768 pairs of programs and replays both paths.
+The [deferredHelpers model](verify/returned-callbacks.md#deferred-helpers) compares direct and chained forwarding across 768 pairs of programs and replays both paths.
 
 [Type queries](compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
-The [effect verifier](verify/README.md#host-access-through-callbacks) compares declarations with call sites and replays both paths.
+The [effect verifier](verify/result-rows.md#calls-and-dependencies-by-case) compares declarations with call sites and replays both paths.
 
 Direct functions can grant [separate callback rows](.claude/skills/dx/references/language/result-cases.md) for `Ok` and `Err`.
-The [distinctRows verifier](verify/README.md#host-access-through-callbacks) checks 56 programs and replays both outcomes of each.
+The [distinctRows verifier](verify/result-rows.md#calls-and-dependencies-by-case) checks 56 programs and replays both outcomes of each.
 Granting both cases on a single permission produces an executable counterexample.
 
 [Passive element segments](tests/reference-array-recovery.mjs) initialize all four recursive array layouts in whole-module and selected-export recovery.
@@ -5258,27 +5261,27 @@ Valid edits took 1,780 ms, invalid edits took 1,632 ms and repairs took 1,791 ms
 Both resident checkers agreed with a fresh command on all revisions.
 These local timings include concurrent test activity.
 
-The [effect verifier](verify/README.md#host-access-through-callbacks) now reuses an in-memory compiler for mutations when starting from a command.
+The [effect verifier](verify/effects.md#choose-a-compiler) now reuses an in-memory compiler for mutations when starting from a command.
 A focused Linux x86-64 run built two modified commands in 9.2 seconds including adapter construction, down from 55.7 seconds for separate CLI builds in temporary directories.
 Both commands matched byte for byte.
 The measurement covers the two builds on an i9-9980HK with Node.js 26.15.0 and Wasmtime 48.0.11.
 Keep the standalone replay and self-hosting checks as integration gates.
 
 Both callback payloads of a required `result/T` can now [share a row](.claude/skills/dx/references/language/result-arguments.md).
-The [paired row checks](verify/README.md) compare named and positional permissions for closures and native references across 576 programs.
+The [paired row checks](verify/result-rows.md#paired-and-named-result-rows) compare named and positional permissions for closures and native references across 576 programs.
 Higher-order helper contracts still require a shared row when both payloads bind names.
 
 Nested propagation can return an error callback independently of the enclosing operand’s success and failure callbacks.
-The [nested propagation checks](verify/README.md) cover all three paths in 256 programs with and without an outer error mapper.
+The [nested propagation checks](verify/result-propagation.md#intermediate-results-and-nested-propagation) cover all three paths in 256 programs with and without an outer error mapper.
 
 An intermediate `try/result` can now propagate one callback while its success callback is discarded, invoked or returned.
-The [effect checks](verify/README.md) compare permissions, type queries and actual calls for both outcomes of 384 programs.
+The [effect checks](verify/result-propagation.md#intermediate-results-and-nested-propagation) compare permissions, type queries and actual calls for both outcomes of 384 programs.
 
 Factories returning callbacks in both cases can share the same propagation analysis across permission checks and type queries.
-The [propagation checks](verify/README.md) run 192 programs on success and failure with direct propagation, error mapping and option fallbacks.
+The [propagation checks](verify/result-propagation.md#intermediate-results-and-nested-propagation) run 192 programs on success and failure with direct propagation, error mapping and option fallbacks.
 
 A factory returning callbacks in both cases of `result/T` can now expose separate construction, success and failure rows across guarded early returns.
-The [effect checks](verify/README.md) compare type queries and host calls for both outcomes of 320 programs.
+The [effect checks](verify/result-propagation.md#splitting-results-and-options) compare type queries and host calls for both outcomes of 320 programs.
 
 The CLI uses `selector/try-parse-request` to allow a shared file filter and JSON-RPC uses `selector/try-parse-patch` for a single document.
 Editors can send an unsaved buffer to `dx/patch` and replay the returned edits in reverse source order.
@@ -5507,7 +5510,7 @@ Both reuse the compiled command across runs and isolate each suite’s test arti
 Use `--list` without a seed to see the default groups.
 Pass `--compiler FILE.wasm` to select a particular build.
 
-The [integer proofs](verify/README.md#integer-widening-proof) check the standalone compiler's Wasm directly.
+The [integer proofs](verify/arithmetic.md) check the standalone compiler's Wasm directly.
 The two-word proof also supports an optional optimized run with `wasm-opt`.
 Both proofs replay signedness counterexamples against the original and altered instructions.
 
@@ -5523,9 +5526,9 @@ The [reader checks](tests/reader-emission.mjs) replay the shared scanner and lea
 They compare UTF-16 token spans for valid input, decoded leaf values, binary64 bits and the first diagnostic for malformed input.
 The [dX tests](tests/reader.test.dx) distinguish unfinished strings from invalid escapes and check the sign of zero.
 
-The [list constructor proof](verify/README.md#list-constructor-laws) now runs in dX against the current source.
-The [option laws](verify/README.md#option-laws) cover seven operations, including result conversion and both outcomes of a filter predicate.
-The [result laws](verify/README.md#result-laws) check both constructors and eight operations with independent success and error types.
+The [list constructor proof](verify/laws.md#list-constructor-laws) now runs in dX against the current source.
+The [option laws](verify/laws.md#option-laws) cover seven operations, including result conversion and both outcomes of a filter predicate.
+The [result laws](verify/laws.md#result-laws) check both constructors and eight operations with independent success and error types.
 The [reducer](verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
 The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.
 
@@ -5716,26 +5719,26 @@ An explicit early return and a `raise` must emit identical modules and evaluate 
 
 The checker lowers `raise` to an early return of `Err` after validating its payload against the enclosing result type.
 This lets a returned closure delegate its invocation effects while setup still runs at the raise site.
-The [raised error model](verify/README.md#host-access-through-callbacks) exercises both a final match and a match that can skip a later binding.
+The [raised error model](verify/error-handling.md#raised-and-forwarded-errors) exercises both a final match and a match that can skip a later binding.
 
 A forwarding lambda in an inline `Err` operand of `try/result` can now pass its invocation row to the caller.
 A mapper that calls the lambda still needs the permission during propagation.
-The [forwarded error model](verify/README.md#host-access-through-callbacks) checks both paths with mappers that retain, replace or choose the returned callback.
+The [forwarded error model](verify/error-handling.md#raised-and-forwarded-errors) checks both paths with mappers that retain, replace or choose the returned callback.
 
 A local closure passed as `try/option`’s error fallback can delegate its invocation effects through immutable aliases.
-The [saved fallback model](verify/README.md#host-access-through-callbacks) checks that invoking the alias before unwrapping still requires permission during construction.
+The [saved fallback model](verify/error-handling.md#saved-and-optional-fallbacks) checks that invoking the alias before unwrapping still requires permission during construction.
 A nested lambda has its own return destination.
 
 An inline forwarding lambda in `try/option :error` now contributes its invocation row to the returned error callback.
 Calls that construct the fallback still contribute to the enclosing function.
-The [effect model](verify/README.md#host-access-through-callbacks) checks both option cases and counts setup separately from invocation.
+The [effect model](verify/error-handling.md#saved-and-optional-fallbacks) checks both option cases and counts setup separately from invocation.
 
 A factory returning a callback inside `Err` can defer the callback’s host permissions until invocation.
 The inferred error row includes failures propagated through `try/result`, saved error mappers and the fallback in `try/option :error`.
-The [effect models](verify/README.md#host-access-through-callbacks) compare the rows with Wasm execution for both result cases.
+The [effect models](verify/error-handling.md) compare the rows with Wasm execution for both result cases.
 
 [Result inputs](.claude/skills/dx/references/language/result-arguments.md) can delegate a callback row through `Err` when the success payload is data.
-The [effect models](verify/README.md#host-access-through-callbacks) check both cases with named and positional permissions, native callbacks, shared rows and returned closures.
+The [effect models](verify/result-rows.md#calls-and-dependencies-by-case) check both cases with named and positional permissions, native callbacks, shared rows and returned closures.
 The checker accounts for host calls made while constructing the argument even when the receiving helper skips the callback.
 
 [Callback fields and array elements](tests/callback-recovery.mjs) now retain records referenced only through a stored function signature.
@@ -5778,19 +5781,19 @@ Each arm starts with the declared input types even when the stack holds narrower
 The [runtime checks](tests/wasm-sections.mjs) compare host call order, reference identity, loop backedges and implicit else results.
 
 A [returned lambda](.claude/skills/dx/references/language/returned-callbacks.md) can now match its own enum parameter with different callback payloads at each invocation.
-The [enumParameters model](verify/README.md#host-access-through-callbacks) checks shadowed names, discarded closures and repeated calls with different tags.
+The [enumParameters model](verify/returned-callbacks.md#captured-results-and-enum-parameters) checks shadowed names, discarded closures and repeated calls with different tags.
 
 A [returned closure](.claude/skills/dx/references/language/returned-callbacks.md) can now match a captured user-defined enum and defer calls through the selected payload.
-The [capturedEnums model](verify/README.md#host-access-through-callbacks) checks distinct callback slots with identical types in concrete and generic enums.
+The [capturedEnums model](verify/returned-callbacks.md#captured-results-and-enum-parameters) checks distinct callback slots with identical types in concrete and generic enums.
 
 A [returned closure](.claude/skills/dx/references/language/returned-callbacks.md) can match a captured result or optional callback without charging its invocation to construction.
-The [capturedResults model](verify/README.md#host-access-through-callbacks) compares closure and native payloads across repeated invocations.
+The [capturedResults model](verify/returned-callbacks.md#captured-results-and-enum-parameters) compares closure and native payloads across repeated invocations.
 
 [Named result parameters](.claude/skills/dx/references/language/shared-rows.md#sharing-a-host-row-with-a-result-parameter) can share a row with a direct callback in an immediate or returned bound.
-The [namedResultRows model](verify/README.md#host-access-through-callbacks) compares each shared row with its individual permissions.
+The [namedResultRows model](verify/result-rows.md#paired-and-named-result-rows) compares each shared row with its individual permissions.
 
 [Helper effects](.claude/skills/dx/references/language/result-arguments.md) can now depend on the success callback in a standard result.
-The [resultHelperRows model](verify/README.md#host-access-through-callbacks) compares named helpers with inline lambdas and checks host calls during argument setup separately from invocation.
+The [resultHelperRows model](verify/helper-rows.md#direct-optional-and-result-helpers) compares named helpers with inline lambdas and checks host calls during argument setup separately from invocation.
 
 [Return summaries](pkg/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
 A shadowing local resolves to its own initializer and the resulting parameter slot applies separately at each invocation.
@@ -5814,58 +5817,58 @@ A parameter or a conditional choice remains indirect even if it shadows a known 
 
 Written helper rows now support [native callbacks](.claude/skills/dx/references/language/shared-rows.md#native-callbacks-in-helper-rows) directly or in consecutive standard options.
 Written and inferred rows check each native result slot and type queries render zero slots as `[]`.
-The [directHelperRows and optionalHelperRows models](verify/README.md#host-access-through-callbacks) compare closures with native references returning zero, one or two values.
+The [directHelperRows and optionalHelperRows models](verify/helper-rows.md#direct-optional-and-result-helpers) compare closures with native references returning zero, one or two values.
 
 Written helper rows now accept [closures in consecutive standard options](.claude/skills/dx/references/language/forwarding.md#passing-a-callback-through-an-option).
 A shared name can bind direct and wrapped inputs together.
-The [optionalHelperRows model](verify/README.md#host-access-through-callbacks) checks named and inline helpers over present, absent and conditional callbacks.
+The [optionalHelperRows model](verify/helper-rows.md#direct-optional-and-result-helpers) checks named and inline helpers over present, absent and conditional callbacks.
 Inline matches resolve payloads in the scope of each invocation.
 
 The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.
-The [unusedOptions model](verify/README.md#host-access-through-callbacks) checks named functions, inline lambdas and saved closures with both present and absent values.
+The [unusedOptions model](verify/callback-inputs.md#unused-options-and-data) checks named functions, inline lambdas and saved closures with both present and absent values.
 Constructing an argument can still require host access even when its callback never runs.
 
 Direct calls to helpers over immutable records and enums no longer charge the caller for the body of a provably unused lambda.
-The [unusedData model](verify/README.md#host-access-through-callbacks) compares imported functions, local aliases, inline helpers and choices between lambdas.
+The [unusedData model](verify/callback-inputs.md#unused-options-and-data) compares imported functions, local aliases, inline helpers and choices between lambdas.
 Every target must leave the callback unread and the caller still accounts for argument setup.
 
 Written helper contracts can now describe transformations of immutable records and enums.
-The [aggregateRows model](verify/README.md#host-access-through-callbacks) compares imported helpers and inline lambdas over a record and an enum containing that record.
+The [aggregateRows model](verify/helper-rows.md#aggregates-and-array-transforms) compares imported helpers and inline lambdas over a record and an enum containing that record.
 Written and inferred rows share the same checks for visibility, specialization and recursion.
 
 Optional transforms now share their host row with a helper returning the transformed record or enum.
-The [eventRows model](verify/README.md#host-access-through-callbacks) checks concrete and generic transforms through closures and native references.
+The [eventRows model](verify/helper-rows.md#event-callbacks-and-enum-errors) checks concrete and generic transforms through closures and native references.
 For a helper that directly matches an omitted callback or explicit `None`, the checker can follow a callable field returned by the fallback.
 It still checks the effects of the helper body separately.
 
 Optional callback inputs and result errors can contain nested records, enums and arrays.
 The [type query tests](compiler/position.test.dx) cover mutual recursion, repeated specializations and the traversal limit.
-The [effect models](verify/README.md#host-access-through-callbacks) execute nested events and conversions to records containing enum errors.
+The [effect models](verify/helper-rows.md#event-callbacks-and-enum-errors) execute nested events and conversions to records containing enum errors.
 
 An optional callback can now accept an immutable record of supported built-in values.
 The same check permits such an error record when inferring the callback row of a successful result.
-The [effect models](verify/README.md#host-access-through-callbacks) compare record and enum events and check error conversion through `try/result`.
+The [effect models](verify/helper-rows.md#event-callbacks-and-enum-errors) compare record and enum events and check error conversion through `try/result`.
 
 Typed arrays qualify for callback rows when their elements recursively resolve to supported built-in values.
-The [arrayRows model](verify/README.md#host-access-through-callbacks) checks mutation of the original array, immutable results and nested arrays through an imported alias.
+The [arrayRows model](verify/helper-rows.md#aggregates-and-array-transforms) checks mutation of the original array, immutable results and nested arrays through an imported alias.
 
 The checker accepts `v128/T` and `i31/T` in [callback rows](.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows).
-The [numericRows model](verify/README.md#host-access-through-callbacks) checks imported transforms at signed wraparound boundaries with scalar Wasm entry points.
+The [numericRows model](verify/helper-rows.md#numeric-and-packed-transforms) checks imported transforms at signed wraparound boundaries with scalar Wasm entry points.
 
 Host effect rows now accept text and mutable or immutable packed arrays at both element widths.
-The [packedRows model](verify/README.md#host-access-through-callbacks) checks imported generic helpers, type queries and host calls with and without a forwarding contract.
+The [packedRows model](verify/helper-rows.md#numeric-and-packed-transforms) checks imported generic helpers, type queries and host calls with and without a forwarding contract.
 
 Named dX helpers can now ignore callback arguments under the same rules as local lambdas.
-The [namedInputs model](verify/README.md#host-access-through-callbacks) checks reordered arguments, aliases and choices of named and local targets.
+The [namedInputs model](verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) checks reordered arguments, aliases and choices of named and local targets.
 
 A directly called local helper can ignore a callback without charging the caller for the callback body.
-The [ignoredInputs model](verify/README.md#host-access-through-callbacks) compares two callback slots, argument setup and both outcomes of a helper choice.
+The [ignoredInputs model](verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) compares two callback slots, argument setup and both outcomes of a helper choice.
 
 Direct calls through local helper choices now use the actual callback at each invocation.
-The [directChoices model](verify/README.md#host-access-through-callbacks) checks both branches and both call orders when the same helper also reaches a checked receiver.
+The [directChoices model](verify/callback-inputs.md#direct-calls-and-helper-choices) checks both branches and both call orders when the same helper also reaches a checked receiver.
 
 The self-hosted checker accepts local helper choices passed to parameters with [polymorphic host rows](#row-polymorphic-host-effects).
-The [helperChoices model](verify/README.md#host-access-through-callbacks) checks both inputs of 72 programs against actual host calls.
+The [helperChoices model](verify/callback-inputs.md#direct-calls-and-helper-choices) checks both inputs of 72 programs against actual host calls.
 
 The self-hosted compiler checks and emits [predicted indirect call targets](.claude/skills/dx/references/wasm-interop/hints.md#predicted-call-targets).
 It assigns weights after reachability and import ordering, so metadata alone never keeps a function alive.
@@ -6085,7 +6088,7 @@ The checker retains effects of conditions, guards and setup even when the result
 The self-hosted checker infers an empty construction row for `(fn defer [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))`.
 It places the callback row on the result and checks invocation at the use site.
 A final forwarding lambda can follow bindings and eager setup without losing their effects.
-The [resultRows model](verify/README.md#host-access-through-callbacks) compares inferred and declared bounds with executed host calls.
+The [resultRows model](verify/returned-callbacks.md#result-rows-and-identity-functions) compares inferred and declared bounds with executed host calls.
 
 The [float recovery checks](tests/recovery-fixtures.mjs) compare original Wasm, recovered modules and direct dX conversions with bit patterns computed using integer arithmetic.
 The cases cover both tie directions, adjacent integers and carries across powers of two for signed and unsigned i64 inputs.
@@ -6169,17 +6172,17 @@ Use `tests/commands.sh --compiler FILE.wasm command-references` to check unused 
 Record fields and enum payloads now enforce fixed callback contracts written through type aliases.
 The checker follows aliases across namespaces and through consecutive standard options, even if no field or payload spells out its permissions.
 The [program tests](compiler/program.test.dx) cover writes through another reference and prevent generic substitution from granting a storage guarantee.
-The [effect models](verify/README.md) compare 920 pairs of inline and aliased declarations.
+The [effect models](verify/storage.md#field-bounds-and-writes) compare 920 pairs of inline and aliased declarations.
 
 A fixed callback contract alias can now describe an input or a returned callback, directly or inside consecutive standard options.
 An alias can also name the entire option.
 The [program tests](compiler/program.test.dx) check host identity across namespaces and private result inference.
-The [effect models](verify/README.md) compare the contracts with inline bounds for ignored arguments, early returns and deferred calls.
+The [effect models](verify/optional-callbacks.md#nullable-and-optional-bounds) compare the contracts with inline bounds for ignored arguments, early returns and deferred calls.
 
 Generic type aliases can name callback contracts on function parameters.
 The [program tests](compiler/program.test.dx) check a second namespace forwarding an alias and two distinct declarations of the same host field.
 The [position tests](compiler/position.test.dx) check generic and specialized displays.
-The [helper models](verify/README.md) compare permissions, host calls and Wasm output with inline contracts.
+The [helper models](verify/callback-inputs.md#helper-rows-and-generic-calls) compare permissions, host calls and Wasm output with inline contracts.
 The [generic transform models](verify/callback-helper.dx) compare eager reads and callback invocations for packed values, signed integers, vectors, arrays, records and enums.
 An inline helper can require a read grant even when it returns the input unchanged.
 For callbacks carried by a result, the [handler tests](verify/row.test.dx) compare the inferred type at the declaration and the call.
@@ -6191,19 +6194,19 @@ A returned callback keeps its written upper bound even when its body invokes jus
 
 Named rows can include a required callback and a callback inside a standard option.
 The [program tests](compiler/program.test.dx) check cross-library calls, aliases and effects in fallback branches.
-The [optional row model](verify/README.md) compares direct calls and returned closures with explicit callback dependencies.
+The [optional row model](verify/optional-callbacks.md#nullable-and-optional-rows) compares direct calls and returned closures with explicit callback dependencies.
 
 Helper signatures resolve local callback row names before checking their numeric positions.
 The [program tests](compiler/program.test.dx) cover imports, shadowing and aliases.
-The [effect models](verify/README.md) compare numeric and named rows on ordinary and generic helpers.
+The [effect models](verify/callback-inputs.md#helper-rows-and-generic-calls) compare numeric and named rows on ordinary and generic helpers.
 
 A callback result can share a named row with one or more inputs.
 The [result tests](compiler/program.test.dx) check closure construction separately from invocation, including native and optional results.
-The [effect model](verify/README.md) compares named and positional dependencies through generic functions, aliases and early returns.
+The [effect model](verify/returned-callbacks.md#result-rows-and-identity-functions) compares named and positional dependencies through generic functions, aliases and early returns.
 
 A required callback can bind a named host row in a function signature.
 The [program tests](compiler/program.test.dx) check fresh substitutions through imported helpers and generic aliases.
-The [effect model](verify/README.md) compares named and inferred rows for the same calls, diagnostics, types and Wasm bytes.
+The [effect model](verify/result-rows.md#named-rows) compares named and inferred rows for the same calls, diagnostics, types and Wasm bytes.
 
 Static factories accept `_` in both `method/ref` and `method/static` when the expected result identifies `Self` even through nested constructors.
 For example, `json/read-with` can select the integer decoder from the expected read result.
@@ -6485,7 +6488,7 @@ The host handles file filters, permission checks, concurrent edits and atomic fi
 The [command checks](tests/select.mjs) verify that the complete source transformation passes `:effects []`.
 
 [Host-access checks](.claude/skills/dx/references/language/helper-bounds.md#named-rows) now support `:effects [(call f)]` on higher-order helpers.
-The [effect model](verify/README.md#host-access-through-callbacks) checks concrete calls after checking the helper’s own declaration.
+The [effect model](verify/bounds.md#allowed-imports-and-delegation) checks concrete calls after checking the helper’s own declaration.
 
 [`dx effects FILE NAME`](.claude/skills/dx/references/commands/grants.md#querying-host-access) and the checker session’s `effects NAME` return a sorted S-expression of reachable imports, callback dependencies and unresolved calls.
 The report follows the same paths as explicit bounds before tree shaking.
@@ -6519,94 +6522,94 @@ It observes named fields in written order, reads them back in declaration order 
 The checker resolves the deepest field and case in one editor session.
 
 For `(:or (First {left f}) (Second {right f}))`, the checker follows the field selected by a known case.
-The [alternatives model](verify/README.md#host-access-through-callbacks) checks guard and body calls against actual Wasm executions.
+The [alternatives model](verify/patterns.md#record-patterns-and-alternatives) checks guard and body calls against actual Wasm executions.
 
 For `if` and guarded `match`, a helper that invokes `f` in `(Use {run f})` now sees all possible targets of `run` when each branch constructs `Use`.
 The [session test](tests/check-session.mjs) edits one branch of a 40-level shared record tree to check that the checker reuses repeated pairs within a query and invalidates them across edits.
 
 For `(if flag (variant Action Use (new Hook local read)) (variant Action Skip))`, invoking `run` in the `Use` arm now has an empty host effect report.
-The [tags model](verify/README.md#host-access-through-callbacks) checks both ordinary and native callbacks across distinct cases.
+The [tags model](verify/patterns.md#case-tags-and-partial-arguments) checks both ordinary and native callbacks across distinct cases.
 
 The checker now resolves `(apply (get hook run))` after `(:or (First hook) (Second hook))` as well as `(f)` after `(:or (First {run f}) (Second {run f}))`.
-The [whole record model](verify/README.md#host-access-through-callbacks) checks both spellings in guards and bodies.
+The [whole record model](verify/patterns.md#case-tags-and-partial-arguments) checks both spellings in guards and bodies.
 
 Run `./dx effects std/iter.dx fold` to see the dependency on `items` and its `pull` field through `next` alongside the direct callback `step`.
-The [projections model](verify/README.md#host-access-through-callbacks) checks that a helper’s field bound cannot hide a host call from a concrete caller.
+The [projections model](verify/records.md#fields-and-projections) checks that a helper’s field bound cannot hide a host call from a concrete caller.
 
 Nested callback paths now work in reports and bounds.
 The [session test](tests/check-session.mjs) joins a 40-level record tree with a parameter and reports only the path selected by the program.
 It also verifies that making an imported child opaque invalidates an enclosing field permission.
 
 The checker now follows a callback through 4,000 nested calls to a generic identity function on the default Wasm stack.
-The [returns model](verify/README.md#host-access-through-callbacks) verifies that forwarding a host import this way still requires permission to call it.
+The [returns model](verify/producers.md#invoking-returned-callbacks) verifies that forwarding a host import this way still requires permission to call it.
 
 Named functions now accept required host-independent callback parameters.
-The [contracts model](verify/README.md#host-access-through-callbacks) checks admission even when a callee ignores its argument.
+The [contracts model](verify/bounds.md#contracts-aliases-and-higher-order-calls) checks admission even when a callee ignores its argument.
 A captured lambda is checked once per binding environment in each proof.
 The [editor checks](tests/check-session.mjs) exercise a chain of 2,000 closures with two uses of each predecessor.
 
 Local aliases now preserve callback requirements at direct calls and explicit `apply`.
-The [aliases model](verify/README.md#host-access-through-callbacks) checks both call orders when aliases impose different requirements on one declaration.
+The [aliases model](verify/bounds.md#contracts-aliases-and-higher-order-calls) checks both call orders when aliases impose different requirements on one declaration.
 The editor follows each alias to its immediate binding and rechecks 4,000 links after an imported declaration changes.
 
 Required helper parameters now check callback slots on indirect calls.
-The [higher model](verify/README.md#host-access-through-callbacks) exercises ordinary and constrained helpers with direct and captured calls.
+The [higher model](verify/bounds.md#contracts-aliases-and-higher-order-calls) exercises ordinary and constrained helpers with direct and captured calls.
 An exported parameter cannot rely on a guarantee erased from its Wasm type.
 
 Checked arguments now preserve helper requirements through conditional and pattern choices.
-The [selection model](verify/README.md#host-access-through-callbacks) compares both outcomes with executable Wasm.
+The [selection model](verify/control-flow.md#eager-selection) compares both outcomes with executable Wasm.
 The editor invalidates a choice when an imported arm changes the slot it restricts.
 
 Eager `select` tracks possible callback targets through helpers, factories and immutable fields.
-The [eager model](verify/README.md#host-access-through-callbacks) counts host calls and the [runtime trace](tests/script.mjs) checks operand order with both flag values.
+The [eager model](verify/control-flow.md#eager-selection) counts host calls and the [runtime trace](tests/script.mjs) checks operand order with both flag values.
 
 A checked helper can now pass through the final expression of `do`, `let` or `let/*`.
 The editor follows a 4,000-link argument alias chain and rechecks a change to the imported helper’s body.
 
 Required callback parameters now accept named host permissions through direct calls, aliases and checked helper arguments.
-The [permissions model](verify/README.md#host-access-through-callbacks) compares both branch outcomes and executes a counterexample after weakening the import check.
+The [permissions model](verify/bounds.md#callback-permissions-and-native-references) compares both branch outcomes and executes a counterexample after weakening the import check.
 Editor queries qualify permission names in the caller’s namespace and invalidate a call when its dependency changes its bound.
 
 Required native callbacks now accept empty and named effect bounds, including multi-result references.
-The [native model](verify/README.md#host-access-through-callbacks) checks both outcomes and runs a counterexample after treating native targets as host-independent.
+The [native model](verify/bounds.md#callback-permissions-and-native-references) checks both outcomes and runs a counterexample after treating native targets as host-independent.
 The [self-host suite](tests/script.mjs) checks erasure, export rejection and byte equality with ordinary typed callbacks.
 
 Required and optional parameters now accept a bounded callback in consecutive standard options.
-The [optionalBounds model](verify/README.md#host-access-through-callbacks) checks both representations and counts host calls after replay.
+The [optionalBounds model](verify/optional-callbacks.md#nullable-and-optional-bounds) checks both representations and counts host calls after replay.
 
 A bounded callback in a standard option can default to `(variant _ None)`.
 The [self-host suite](tests/script.mjs) compares its Wasm bytes with an explicit absent argument for both closures and native references.
 
 Named functions can now declare a closure result with empty or named host permissions.
-The [producers model](verify/README.md#host-access-through-callbacks) checks early returns, captured calls and discarded results.
+The [producers model](verify/producers.md#closures-and-native-references) checks early returns, captured calls and discarded results.
 The [editor tests](tests/check-session.mjs) recheck the producer and its consumer after edits to the imported declaration.
 
 Native callback results now use the same permission checks as closures.
-The [nativeProducers model](verify/README.md#host-access-through-callbacks) checks both outcomes of direct and aliased reference choices.
+The [nativeProducers model](verify/producers.md#closures-and-native-references) checks both outcomes of direct and aliased reference choices.
 The [self-host suite](tests/script.mjs) checks the order of host calls and byte equality for a multi-result reference.
 
 Named functions can now return a standard option containing a bounded closure or native callback.
-The [optionalProducers model](verify/README.md#host-access-through-callbacks) checks early returns, forwarding, invocation and discarded results.
+The [optionalProducers model](verify/producers.md#optional-and-result-producers) checks early returns, forwarding, invocation and discarded results.
 The self-host suite compares multi-result native references inside options with the same programs after removing annotations.
 
 Immutable record fields now support direct closure and native callback bounds.
-The [fieldBounds model](verify/README.md#host-access-through-callbacks) verifies initializers and replacements including discarded records.
+The [fieldBounds model](verify/storage.md#field-bounds-and-writes) verifies initializers and replacements including discarded records.
 The self-host suite compares emitted bytes and checks the timing of host calls for captured and replaced callbacks.
 
 Immutable callback fields accept consecutive standard options with explicit values, an optional payload or an absent default.
-The [optionalFields model](verify/README.md#host-access-through-callbacks) checks both representations against host counters.
+The [optionalFields model](verify/storage.md#field-bounds-and-writes) checks both representations against host counters.
 The self-host suite compares annotated and unannotated bytes and checks that clearing a closure and installing a native reference runs only the replacement.
 
 Mutable callback fields now check assignments through direct and aliased receivers.
-The [fieldWrites model](verify/README.md#host-access-through-callbacks) covers closures and native references with and without an option.
+The [fieldWrites model](verify/storage.md#field-bounds-and-writes) covers closures and native references with and without an option.
 The self-host suite checks that a callback read before reassignment still invokes the earlier value.
 
 Enum cases now support callback bounds directly and inside consecutive standard options.
-The [payloadBounds model](verify/README.md#host-access-through-callbacks) checks both payload positions and observes the results and host calls of each program.
+The [payloadBounds model](verify/storage.md#payload-bounds-and-constructor-aliases) checks both payload positions and observes the results and host calls of each program.
 The self-host suite checks a constructor passed to a helper with two independently bounded callback parameters.
 
 Local constructor aliases now carry payload requirements through calls, generic specialization and forwarding.
-The [constructorAliases model](verify/README.md#host-access-through-callbacks) checks both accepted and rejected calls and executes a counterexample with the argument proof removed.
+The [constructorAliases model](verify/storage.md#payload-bounds-and-constructor-aliases) checks both accepted and rejected calls and executes a counterexample with the argument proof removed.
 The self-host suite checks byte equality and invocation timing and the annotation session checks edits to an imported case.
 
 The clean bootstrap can now retain its verified adapter with `--keep-adapter FILE.wasm`.
@@ -6619,71 +6622,71 @@ The [position tests](compiler/position.test.dx) cover multiple slots, repeated c
 The annotation session checks imported signatures, caller diagnostics and incomplete rows.
 
 The checker now substitutes closed callback rows into inferred helper rows during host-bound checks.
-The [substitutions model](verify/README.md#host-access-through-callbacks) compares checker replies and emitted modules with the concrete traversal and runs a counterexample when callback imports are dropped.
+The [substitutions model](verify/forwarding.md#closed-substitution-and-open-rows) compares checker replies and emitted modules with the concrete traversal and runs a counterexample when callback imports are dropped.
 
 Forwarded callback rows now compose by binder identity.
-The [openRows model](verify/README.md#host-access-through-callbacks) checks swapped slots, repeated slots and mixtures of fixed imports and forwarded callbacks.
+The [openRows model](verify/forwarding.md#closed-substitution-and-open-rows) checks swapped slots, repeated slots and mixtures of fixed imports and forwarded callbacks.
 A missing permission still reports the concrete call chain.
 
 The checker now joins the host rows of possible callbacks selected by `if`, `select` and `match`.
-The [rowChoices model](verify/README.md#host-access-through-callbacks) compares the inferred signature and the explicit bound with concrete traversal and executes both branches.
+The [rowChoices model](verify/callback-inputs.md#helper-rows-and-generic-calls) compares the inferred signature and the explicit bound with concrete traversal and executes both branches.
 
 Generic helpers now specialize host rows at calls with scalar type arguments.
-The [genericRows model](verify/README.md#host-access-through-callbacks) checks calls with identical arrow types that dispatch to different trait implementations.
+The [genericRows model](verify/helper-rows.md#specialized-trait-dispatch) checks calls with identical arrow types that dispatch to different trait implementations.
 The annotation session checks that changing imported implementations invalidates their inferred rows.
 
 A unary helper parameter can now promise `:effects [(row 0)]` or combine the callback’s effects with fixed imports.
-The [helperRows model](verify/README.md#host-access-through-callbacks) checks the helper and the receiver independently and replays the concrete calls.
+The [helperRows model](verify/callback-inputs.md#helper-rows-and-generic-calls) checks the helper and the receiver independently and replays the concrete calls.
 
 An inline lambda can now invoke the callback covered by a unary helper’s row.
-The [lambdaRows model](verify/README.md#host-access-through-callbacks) checks repeated calls to a captured closure with different callbacks.
+The [lambdaRows model](verify/callback-inputs.md#local-functions-and-lambda-rows) checks repeated calls to a captured closure with different callbacks.
 An independent test checks two closures created at one site with different captures.
 
 A local lambda now retains the callback relationship when every use passes it to a checked helper parameter.
-The [localRows model](verify/README.md#host-access-through-callbacks) compares extraction, alias chains and shadowing with the inline form.
+The [localRows model](verify/callback-inputs.md#local-functions-and-lambda-rows) compares extraction, alias chains and shadowing with the inline form.
 
 Direct calls of a local unary helper now bind their callbacks independently, including when the same helper is passed as a checked argument.
-The [mixedRows model](verify/README.md#host-access-through-callbacks) checks both call orders and requires the shortest path when both calls reach the same import.
+The [mixedRows model](verify/forwarding.md#aliases-and-mixed-rows) checks both call orders and requires the shortest path when both calls reach the same import.
 
 Written helper types now support multiple callback rows with scalar arguments between them.
-The [slotRows model](verify/README.md#host-access-through-callbacks) varies both the allowed positions and the callbacks actually invoked.
+The [slotRows model](verify/forwarding.md#parameter-slots) varies both the allowed positions and the callbacks actually invoked.
 Imported receivers check the relationship independently of the supplying namespace.
 
 Explicit local aliases of named receivers can now narrow the fixed imports and callback positions allowed to a helper.
 Each alias checks against its immediate source and leaves the original declaration unchanged.
-The [aliasRows model](verify/README.md#host-access-through-callbacks) checks both inline and locally bound lambdas.
+The [aliasRows model](verify/forwarding.md#aliases-and-mixed-rows) checks both inline and locally bound lambdas.
 
 A function can now forward a receiver whose helper depends on one or more callback rows.
-The [receiverRows model](verify/README.md#host-access-through-callbacks) checks declarations and narrowed aliases through both ordinary calls and `apply`.
+The [receiverRows model](verify/forwarding.md#receivers-and-relay-choices) checks declarations and narrowed aliases through both ordinary calls and `apply`.
 
 Typed aliases of forwarding functions now preserve receiver contracts.
-The [forwardRows model](verify/README.md#host-access-through-callbacks) checks both directions of the permission comparison and inspects the alias separately from its original declaration.
+The [forwardRows model](verify/forwarding.md#forwarding-through-relays) checks both directions of the permission comparison and inspects the alias separately from its original declaration.
 
 Function arguments and typed aliases now share the same nested permission comparison.
-The [relayRows model](verify/README.md#host-access-through-callbacks) passes a named forwarder through a function parameter and checks the resulting host calls.
+The [relayRows model](verify/forwarding.md#forwarding-through-relays) passes a named forwarder through a function parameter and checks the resulting host calls.
 A mismatch such as `callback input 0.1` identifies the second input of the first function parameter.
 
 A named relay now supplies its actual receivers to inline and locally bound forwarding lambdas.
-The [inlineRelays model](verify/README.md#host-access-through-callbacks) compares the same closure called with different receivers against the named version and checks captured imports.
+The [inlineRelays model](verify/forwarding.md#receivers-and-relay-choices) compares the same closure called with different receivers against the named version and checks captured imports.
 
 Named relays now preserve forwarding lambdas selected by `if`, `select` and `match`.
-The [relayChoices model](verify/README.md#host-access-through-callbacks) checks direct arguments and local bindings against both runtime branches.
+The [relayChoices model](verify/forwarding.md#receivers-and-relay-choices) checks direct arguments and local bindings against both runtime branches.
 A local choice can take its parameter types from its first checked use.
 
 Generic functions now accept helper contracts such as `(-> (-> A) A :effects [(row 0)])`.
-The [genericHelperRows model](verify/README.md#host-access-through-callbacks) checks explicit and inferred specializations and rejects unproven calls through generic results.
+The [genericHelperRows model](verify/callback-inputs.md#helper-rows-and-generic-calls) checks explicit and inferred specializations and rejects unproven calls through generic results.
 
 A generic function that calls a named factory now preserves the returned callback through local aliases and choices between named factories.
-The [factoryInputs model](verify/README.md#host-access-through-callbacks) checks both branches and distinguishes producer effects from later invocation.
+The [factoryInputs model](verify/returned-callbacks.md#helper-results-and-inline-factories) checks both branches and distinguishes producer effects from later invocation.
 
 The checker follows callbacks returned by zero-argument inline factories through both direct application and generic calls.
-The [inlineFactories model](verify/README.md#host-access-through-callbacks) checks distinct captured values at one lambda site, shadowing, discarded results and early returns.
+The [inlineFactories model](verify/returned-callbacks.md#helper-results-and-inline-factories) checks distinct captured values at one lambda site, shadowing, discarded results and early returns.
 
 Parameterized inline helpers such as `(lambda [make] (make))` now preserve the callback returned by each zero-argument factory.
-The [helperResults model](verify/README.md#host-access-through-callbacks) checks that returning the helper itself preserves its invocation row even when the caller discards its result.
+The [helperResults model](verify/returned-callbacks.md#helper-results-and-inline-factories) checks that returning the helper itself preserves its invocation row even when the caller discards its result.
 
 A returned callback can now declare `:effects [(call f)]` to share the host effects of an enclosing callback parameter.
-The [resultRows and resultIdentity models](verify/README.md#host-access-through-callbacks) check independent instantiation and prevent a shared effect row from implying a shared function identity.
+The [resultRows and resultIdentity models](verify/returned-callbacks.md#result-rows-and-identity-functions) check independent instantiation and prevent a shared effect row from implying a shared function identity.
 
 For an unannotated function returning a callback parameter directly or through aliases, `dx type` now shows the shared row.
 It combines known alternatives and omits the result row if any exit is unresolved.
@@ -7017,10 +7020,10 @@ Retain a path to any offending import and compare emitted Wasm and host traces w
 
 ### Formal verification
 
-Build on the [existing proof checks](verify/README.md) for list operations and integer lowering.
+Build on the [existing proof checks](verify/README.md#library-laws-and-integer-proofs) for list operations and integer lowering.
 Choose a precise law with each suitable library feature and test it with generated examples before attempting a proof.
-The [path law](verify/README.md#lexical-paths) distinguishes a source argument about idempotence from finite checks of the compiled program.
-The [effect model](verify/README.md#host-access-through-callbacks) checks record patterns inside enum payloads against reachable host calls.
+The [path law](verify/paths.md) distinguishes a source argument about idempotence from finite checks of the compiled program.
+The [effect model](verify/patterns.md#record-patterns-and-alternatives) checks record patterns inside enum payloads against reachable host calls.
 
 Prefer checks over the actual dX definitions or emitted Wasm.
 Use SMT solvers for bounded arithmetic and evaluate a proof assistant for structural or type-system arguments.
@@ -7274,7 +7277,7 @@ Implement one feature family at a time and test its supported behavior, diagnost
 | Standard library and packages | Grow from option, result and collections into iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities. Exercise each module from a client. Add source modules, visibility and package dependency resolution as the library requires them. |
 | [Organization and website](#organization-and-website) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass integration checks with pinned `pkg` and `app` revisions and serve tested examples over HTTPS at `dialect-x.com`. |
 | [Row-polymorphic host effects](#row-polymorphic-host-effects) | Infer a shared effect variable for a helper and its callback and specialize it independently at each call across a library boundary. |
-| Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](verify/README.md) covers the scalar rule. The [list constructor laws](verify/README.md#list-constructor-laws) cover the library milestone. |
+| Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](verify/arithmetic.md#integer-widening-proof) covers the scalar rule. The [list constructor laws](verify/laws.md#list-constructor-laws) cover the library milestone. |
 
 Track each feature with its dX spelling, validation rules and executable tests.
 Exercise optional WebAssembly proposals with a runtime or validator that supports them.

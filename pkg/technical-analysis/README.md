@@ -241,4 +241,4 @@ It requires a Wasm runtime with GC, SIMD and tail calls.
 
 The adapter copies the input into one temporary WasmGC array and copies the valid output prefix back.
 Use the dX API for repeated calculations over resident arrays.
-See the [benchmark](../../bench/README.md#paired-indicators) and [independent checks](../../verify/README.md#paired-indicators).
+See the [benchmark](../../bench/README.md#paired-indicators) and [independent checks](../../verify/indicators.md).
