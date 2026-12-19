@@ -503,3 +503,43 @@
           runs (:array {calls 1 ticks 1 result 7})} true)
         (_ false))
       (match (array/get cases 68) ({expected false runs (:array {calls 0 ticks 0 result 0})} true) (_ false)))))
+
+(test "an omitted task and a supplied result keep setup separate from direct invocation"
+  (let cases (row/omitted-result-rows)
+    (and
+      (selection cases 160 64)
+      (= (reports cases "cannot verify :effects []: root -> tick -> env.tick") 32)
+      (= (reports cases "cannot verify :effects []: root -> helper -> read -> env.read") 32)
+      (text/ends-with (get (array/get cases 0) text) "(helper))")
+      (text/ends-with (get (array/get cases 9) text) "(helper :task (variant _ Ok read)))")
+      (text/ends-with (get (array/get cases 18) text) "(helper :task (variant _ Some (variant _ Ok read))))")
+      (match (array/get cases 16) ({expected false runs (:array {result 3 calls 0})} true) (_ false)))))
+
+(test "discarding a returned closure skips invocation but preserves argument setup"
+  (let cases (row/delayed-result-rows)
+    (and
+      (selection cases 320 96)
+      (= (reports cases "cannot verify :effects []: root -> tick -> env.tick") 64)
+      (= (reports cases "cannot verify :effects []: root -> read -> env.read") 32)
+      (match (array/get cases 10) ({expected true runs (:array {ticks 1 calls 0 result 0})} true) (_ false))
+      (match (array/get cases 16) ({expected true runs (:array {ticks 0 calls 1 result 7})} true) (_ false))
+      (match (array/get cases 18) ({expected false runs (:array {ticks 0 calls 0 result 0})} true) (_ false))
+      (match (array/get cases 319)
+        ({text code sameAsPrevious true queries (:array (:array "5 5" type))}
+          (and (text/contains code "(variant _ Some (variant _ Some (variant _ Err (ref/func read))))")
+            (text/ends-with type "(-> i32/T :effects [(row 0)]) :effects [])")))
+        (_ false)))))
+
+(test "a returned fallback runs only on invocation even when setup has already called tick"
+  (let cases (row/nested-fallback-rows)
+    (and
+      (selection cases 160 80)
+      (= (reports cases "cannot verify :effects []: root -> tick -> env.tick") 64)
+      (= (reports cases "cannot verify :effects []: root -> read -> env.read") 16)
+      (array/all cases (lambda [c] (and (! (get c sameAsPrevious)) (= (array/length (get c queries)) 0))))
+      (match (array/get cases 0) ({runs (:array {ticks 1 result 11})} true) (_ false))
+      (match (array/get cases 1) ({runs (:array {ticks 0 result 0})} true) (_ false))
+      (match (array/get cases 4) ({runs (:array {ticks 2 result 11})} true) (_ false))
+      (match (array/get cases 5) ({runs (:array {ticks 1 result 0})} true) (_ false))
+      (match (array/get cases 6) ({runs (:array {calls 0 ticks 0 result 3})} true) (_ false))
+      (match (array/get cases 158) ({runs (:array {calls 1 ticks 0 result 7})} true) (_ false)))))

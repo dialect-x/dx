@@ -24,82 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-function optionLayers(value, count, wrap) {
-  for (let i = 0; i < count; i++) value = wrap(value)
-  return value
-}
-
-// Exercise the implicit outer Some independently of the result tag and any explicit inner option.
-function* optionalResultPrograms() {
-  for (const depth of [1, 2]) for (const kind of ['->', 'FnRef']) for (const tag of ['Ok', 'Err']) {
-    const other = tag === 'Ok' ? 'Err' : 'Ok'
-    const pattern = optionLayers('(' + tag + ' f)', depth, inner => '(Some ' + inner + ')')
-    const input = row => {
-      const callback = '(' + kind + ' i32/T' + row + ')'
-      const pair = tag === 'Ok' ? callback + ' i32/T' : 'i32/T ' + callback
-      return optionLayers('(r/T ' + pair + ')', depth, inner => '(o/T ' + inner + ')')
-    }
-    for (const optional of [true, false]) for (const mode of ['omit', 'data', 'setup', 'local', 'read']) {
-      const marker = optional ? ':optional' : ':default (variant _ None)'
-      const setup = mode === 'setup'
-      const data = setup || mode === 'data'
-      const target = kind === 'FnRef' ? '(ref/func ' + mode + ')' : mode
-      const value = data ? other + (setup ? ' (tick)' : ' 1') : tag + ' ' + target
-      const wrapped = optionLayers('(variant _ ' + value + ')', depth - Number(optional), inner => '(variant _ Some ' + inner + ')')
-      const argument = mode === 'omit' ? '' : ' :task ' + wrapped
-      yield {input, marker, pattern, argument, mode, setup}
-    }
-  }
-}
-
-function* omittedResultRows() {
-  for (const {input, marker, pattern, argument, mode, setup} of optionalResultPrograms()) {
-    for (const named of [false, true]) {
-      const row = named ? ' :effects [(row E)]' : ''
-      const replay = [
-        '(import std/option :as o) (import std/result :as r)',
-        '(import/fn read "env" "read" [] i32/T)',
-        '(import/fn tick "env" "tick" [] i32/T)',
-        '(fn local [] i32/T 3)',
-        '(fn helper [(task ' + input(row) + ' ' + marker + ')] i32/T' + row +
-          ' (match task (' + pattern + ' (apply f)) (_ 0)))',
-        '(fn root [] i32/T (helper' + argument + '))',
-      ].join('\n')
-      const calls = Number(mode === 'read')
-      const text = replay.replace('root [] i32/T', 'root [] i32/T :effects []')
-      const queries = [['5 5', '(-> ' + input(' :effects [(row 0)]') + ' i32/T :effects [(row 0)])']]
-      yield {text, replay, expected: setup || !!calls, denied: [setup ? 'tick' : 'read'], bound: [],
-        via: setup ? '' : 'helper -> ', queries, sameAsPrevious: named,
-        runs: [{calls, ticks: Number(setup), result: mode === 'local' ? 3 : calls * 7}]}
-    }
-  }
-}
-
-// Creating a closure incurs setup effects even when its invocation is discarded.
-function* delayedResultRows() {
-  for (const {input, marker, pattern, argument, mode, setup} of optionalResultPrograms()) {
-    const call = '(helper' + argument + ')'
-    for (const invoke of [true, false]) for (const named of [false, true]) {
-      const row = named ? ' :effects [(row E)]' : ''
-      const construction = named ? ' :effects []' : ''
-      const replay = [
-        '(import std/option :as o) (import std/result :as r)',
-        '(import/fn read "env" "read" [] i32/T)',
-        '(import/fn tick "env" "tick" [] i32/T)',
-        '(fn local [] i32/T 3)',
-        '(fn helper [(task ' + input(row) + ' ' + marker + ')] (-> i32/T' + row + ')' + construction +
-          ' (lambda [] (match task (' + pattern + ' (apply f)) (_ 0))))',
-        '(fn root [] i32/T ' + (invoke ? '(apply ' + call + ')' : '(let _ ' + call + ' 0)') + ')',
-      ].join('\n')
-      const calls = Number(invoke && mode === 'read')
-      const text = replay.replace('root [] i32/T', 'root [] i32/T :effects []')
-      const queries = [['5 5', '(-> ' + input(' :effects [(row 0)]') + ' (-> i32/T :effects [(row 0)]) :effects [])']]
-      yield {text, replay, expected: setup || !!calls, denied: [setup ? 'tick' : 'read'], bound: [], via: '', queries, sameAsPrevious: named,
-        runs: [{calls, ticks: Number(setup), result: invoke && mode === 'local' ? 3 : calls * 7}]}
-    }
-  }
-}
-
 // The scalar between two tasks has no callback summary but still occupies a payload position.
 function* nestedEnumArms() {
   yield* enumArmPrograms('direct')
@@ -287,31 +211,6 @@ function* enumArmPrograms(action, style = 'plain') {
       const text = replay.replace('root [] i32/T', 'root [] i32/T :effects [' + bound.join(' ') + ']')
       yield {text, replay, expected: !!(ticks || calls), bound, via: !setup && action === 'direct' ? 'helper -> ' : '',
         denied: [ticks ? 'tick' : 'read'], runs: [{calls, ticks, result}]}
-    }
-  }
-}
-
-// An outer Some alone never proves that the callback branch wins.
-function* nestedFallbackRows() {
-  for (const {input, marker, pattern, argument, mode, setup} of optionalResultPrograms()) {
-    const call = '(helper' + argument + ')'
-    for (const invoke of [true, false]) {
-      const replay = [
-        '(import std/option :as o) (import std/result :as r)',
-        '(import/fn read "env" "read" [] i32/T)',
-        '(import/fn tick "env" "tick" [] i32/T)',
-        '(fn local [] i32/T 3)',
-        '(fn helper [(task ' + input('') + ' ' + marker + ')] (-> i32/T)' +
-          ' (lambda [] (match task (' + pattern + ' (apply f)) (_ (tick)))))',
-        '(fn root [] i32/T ' + (invoke ? '(apply ' + call + ')' : '(let _ ' + call + ' 0)') + ')',
-      ].join('\n')
-      const calls = Number(invoke && mode === 'read')
-      const fallback = invoke && mode !== 'read' && mode !== 'local'
-      const ticks = Number(setup) + Number(fallback)
-      const result = invoke && mode === 'local' ? 3 : calls * 7 + Number(fallback) * 11
-      const text = replay.replace('root [] i32/T', 'root [] i32/T :effects []')
-      yield {text, replay, expected: !!(ticks || calls), denied: [ticks ? 'tick' : 'read'], bound: [], via: '',
-        runs: [{calls, ticks, result}]}
     }
   }
 }
@@ -1123,6 +1022,9 @@ const higher = new Delivery('higher', 'verify/contract.dx')
 const permissions = new Delivery('permissions', 'verify/row.dx')
 const native = new Delivery('native', 'verify/row.dx')
 const nestedOptions = new Delivery('nested-options', 'verify/row.dx', {library: 'nested-hook'})
+const omittedResultRows = new Delivery('omitted-result-rows', 'verify/row.dx')
+const delayedResultRows = new Delivery('delayed-result-rows', 'verify/row.dx')
+const nestedFallbackRows = new Delivery('nested-fallback-rows', 'verify/row.dx')
 const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 const openRows = new Delivery('open-rows', 'verify/row.dx')

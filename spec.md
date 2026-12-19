@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate [optional result callbacks](verify/README.md#host-access-through-callbacks) in dX.
-Compare setup, omission, immediate calls and discarded closures with the existing cases.
+Move optional and nullable callback row comparisons to dX.
+Keep inferred signatures, effect reports and byte comparisons for equivalent declarations.
 
 ## Bootstrap details
+
+The [row generator](verify/row.dx) checks omitted arguments, delayed callbacks and fallbacks in 640 programs.
+Its [tests](verify/row.test.dx) separate setup from invocation even when both call the same import.
 
 A first [editor recording](compiler/position.dx) after an edit can reuse independent functions from a successful command or module build.
 The [revision tests](compiler/revision.test.dx) compare transitive callback edits, a failed edit and test bodies that emission leaves unchecked.

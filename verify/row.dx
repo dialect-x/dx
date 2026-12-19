@@ -708,6 +708,22 @@
         " (match hook (" (nested "Some" depth "f") " (apply f)) (_ 0)))"))))
     (text/format "(import std/option :as o)\n" (text/join helpers "\n"))))
 
+; The first forbidden tick can come from setup or a fallback after the helper returns.
+(fn/private hook-prediction [(replay text/T) (named bool/T) (run Run) (entry text/T)
+  (queries (array/T (array/T text/T))) (limit text/T :default " :effects []")] Case
+  (let/* [
+    (source (text/replace replay "root [] i32/T" (text/format "root [] i32/T" limit)))
+    (ticked (> (get run ticks) 0))
+    (denied (if ticked "tick" "read"))
+    (expected (or ticked (> (get run calls) 0)))
+    (diagnostics (if expected
+      (array/literal _ (text/format "cannot verify" limit ": root -> "
+        (if (or ticked (text/= entry "")) "" (text/format entry " -> ")) denied " -> env." denied))
+      (array/literal text/T)))]
+    (new Case {text source :replay :expected denied (array/literal _ denied)
+      :diagnostics sameAsPrevious named :queries
+      runs (array/literal _ run)})))
+
 ; One case for each missing layer precedes the fully present read and local callbacks.
 (fn/private hook-case [(depth i32/T) (native bool/T) (i i32/T)] Case
   (let/* [
@@ -722,21 +738,66 @@
     (replay (text/format "(import std/option :as o)\n(import nested-hook)\n" (prelude)
       "(fn root [] i32/T (" entry " " argument "))"))
     (limit (if setup " :effects [read]" " :effects []"))
-    (source (text/replace replay "root [] i32/T" (text/format "root [] i32/T" limit)))
-    (denied (if setup "tick" "read"))
-    (expected (or setup read))
-    (diagnostics (if expected
-      (array/literal _ (text/format "cannot verify" limit ": root -> "
-        (if setup "" (text/format entry " -> ")) denied " -> env." denied))
-      (array/literal text/T)))
     (type (nested "o/T" depth (callback-type native " :effects [(row 0)]")))
     (signature (text/format "(-> " type " i32/T :effects [(row 0)])"))]
-    (new Case {text source :replay :expected denied (array/literal _ denied)
-      :diagnostics sameAsPrevious named queries (array/literal _ (array/literal _ "6 21" signature))
-      runs (array/literal _ (run (if read 1 0) 0 (if setup 1 0)))})))
+    (hook-prediction replay named (run (if read 1 0) 0 (if setup 1 0)) entry
+      (array/literal _ (array/literal _ "6 21" signature)) limit)))
 
 ; Checks each layer of an optional callback and compares equivalent inferred and named rows.
 (fn nested-options [] (array/T Case)
   (array/init 72 (lambda [i]
     (if (< i 32) (hook-case 2 (>= i 16) (i32/% i 16))
       (hook-case 3 (>= i 52) (i32/% (- i 32) 20))))))
+
+; Each group supplies a missing argument, plain data, effectful data and two callback targets.
+(fn/private result-hook [(index i32/T) (named bool/T) (delayed bool/T :default false)
+  (invoke bool/T :default true) (fallback bool/T :default false)] Case
+  (let/* [
+    (mode (i32/% index 5))
+    (shape (i32// index 5))
+    (optional (! (bit shape 0)))
+    (ok (! (bit shape 1)))
+    (native (bit shape 2))
+    (depth (if (bit shape 3) 2 1))
+    (tag (if ok "Ok" "Err"))
+    (pattern (nested "Some" depth (text/format "(" tag " f)")))
+    (input (lambda [(row text/T)]
+      (let f (callback-type native row)
+        (nested "o/T" depth (if ok (text/format "(r/T " f " i32/T)") (text/format "(r/T i32/T " f ")"))))))
+    (marker (if optional ":optional" ":default (variant _ None)"))
+    (value (if (< mode 3)
+      (text/format (if ok "Err" "Ok") (if (= mode 2) " (tick)" " 1"))
+      (text/format tag " " (reference native (if (= mode 3) "local" "read")))))
+    (argument (if (= mode 0) "" (text/format " :task "
+      (nested "variant _ Some" (if optional (- depth 1) depth) (text/format "(variant _ " value ")")))))
+    (call (text/format "(helper" argument ")"))
+    (root (if delayed (if invoke (text/format "(apply " call ")") (text/format "(let _ " call " 0)")) call))
+    (row (if named " :effects [(row E)]" ""))
+    (output (if delayed (text/format "(-> i32/T" row ")" (if named " :effects []" ""))
+      (text/format "i32/T" row)))
+    (body (text/format "(match task (" pattern " (apply f)) (_ " (if fallback "(tick)" "0") "))"))
+    (replay (text/format "(import std/option :as o) (import std/result :as r)\n" (prelude 3)
+      "(fn helper [(task " (input row) " " marker ")] " output " "
+      (if delayed (text/format "(lambda [] " body ")") body) ")\n"
+      "(fn root [] i32/T " root ")"))
+    (normalized " :effects [(row 0)]")
+    (queries (if fallback (array/literal (array/T text/T))
+      (let result (if delayed (text/format "(-> i32/T" normalized ") :effects []") (text/format "i32/T" normalized))
+        (array/literal _ (array/literal _ "5 5" (text/format "(-> " (input normalized) " " result ")"))))))
+    (prediction (if (and invoke (= mode 3)) (new Run 0 0 0 3)
+      (run (if (and invoke (= mode 4)) 1 0) (if (and fallback invoke (< mode 3)) 1 0) (if (= mode 2) 1 0))))]
+    (hook-prediction replay named prediction (if delayed "" "helper") queries)))
+
+; Tests omitted and supplied callback arguments under one or two options around a result.
+(fn omitted-result-rows [] (array/T Case)
+  (array/init 160 (lambda [i] (result-hook (i32// i 2) (bit i 0)))))
+
+; Compares invocation and discard of the closure that matches the optional result.
+(fn delayed-result-rows [] (array/T Case)
+  (array/init 320 (lambda [i]
+    (result-hook (i32// i 4) (bit i 0) :delayed true :invoke (! (bit i 1))))))
+
+; Counts the fallback call separately from argument setup when a returned closure finds no callback.
+(fn nested-fallback-rows [] (array/T Case)
+  (array/init 160 (lambda [i]
+    (result-hook (i32// i 2) false :delayed true :invoke (! (bit i 0)) :fallback true))))

@@ -425,6 +425,8 @@ The same module generates `armPrefixes`, `splitArms`, `coveredCases` and `remain
 Only the 256 programs that call it immediately inside `pick` include the helper in the expected diagnostic path.
 The verifier checks that every dX selector emits distinct source texts before it asks the compiler to check any program.
 Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx verify/pattern.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+Before replacing a shared generator, find every model that calls it, including models defined later in the file.
+Compare each model’s ordered sources, predictions and mutation witnesses against the original with `--jobs 1`.
 The verifier loads only the selected generators and shares the same cases across the original and mutated compilers.
 The [tool loader](../tools/standalone.mjs) checks the writer and each selected generator against the current compiler and source files.
 It compiles the missing or changed modules together in one Wasmtime process and caches their outputs independently.
@@ -863,13 +865,13 @@ Replay every program without its caller bound and count the actual setup and cal
 The mutation drops the target under `Some` and must allow a forbidden host call.
 
 Run `node verify/effect.mjs --model omittedResultRows --mutate` for 160 programs with one or two options around a result.
-Vary the callback case, closure or native reference, inferred or named row and optional or defaulted argument.
+The [row generator](row.dx) varies the callback case, closure or native reference, inferred or named row and optional or defaulted argument.
 Compare omission with a plain data payload, a host call during setup, a local callback and a host callback.
 The mutation treats a supplied optional argument as absent and must expose a forbidden call in the emitted module.
 
 Run `node verify/effect.mjs --model delayedResultRows --mutate` for 320 programs returning a closure.
 Compare inferred and declared construction and invocation rows and require identical Wasm within each pair.
-Use the same arguments as `omittedResultRows` and either invoke or discard each returned closure.
+The same [generator](row.dx) uses the arguments from `omittedResultRows` and either invokes or discards each returned closure.
 Setup calls must occur in both cases and callback calls only on invocation.
 Removing the nested dependency must allow a forbidden host call.
 
@@ -959,7 +961,7 @@ Compare both inputs and count host calls during subject evaluation separately fr
 The mutation drops the shared continuation and must expose a forbidden call on an earlier branch.
 
 Run `node verify/effect.mjs --model nestedFallbackRows --mutate` for 160 programs with a host fallback inside a returned closure.
-A present callback bypasses the fallback, while an absent option or the other result case runs it on invocation.
+The [generated closure](row.dx) bypasses the fallback for a present callback and runs it on invocation for an absent option or the other result case.
 Count setup calls separately when the argument itself calls the host.
 The mutation chooses a mismatching arm and must expose a forbidden fallback call.
 
