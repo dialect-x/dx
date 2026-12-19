@@ -18,6 +18,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkSiblingCallbacks(compile, assemble, recover, recoverAll)
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkMixedFunctionGroups(compile, assemble, recover, recoverAll)
+  checkRecursiveMembers(compile, assemble, recover, recoverAll)
   checkEarlierMembers(compile, assemble, recover, recoverAll)
   checkEarlierStorage(compile, assemble, recover, recoverAll)
   checkFunctionCycles(compile, assemble, recover, recoverAll)
@@ -168,15 +169,20 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
     }
   }
 
-  const mixed = assemble(`(module ${types}
-    (rec (type (array (ref null $open))) (type $open (sub (func))))
+  const nestedGroup = `(rec (type (array (ref null $open))) (type $open (sub (func))))
     (type $root (sub (struct)))
     (type $data (sub final $root (struct (field (ref null $open)))))
     (type $mid (func (param (ref $data))))
-    (type $outer (func (param (ref $mid))))
+    (type $outer (func (param (ref $mid))))`
+  const mixed = assemble(`(module ${types} ${nestedGroup}
     (func (export "run") (param (ref $outer)) (result i32) i32.const 0))`)
-  assert.ok(WebAssembly.validate(mixed))
-  assert.equal(recover(mixed, 'run'), 'signature')
+  const supply = group => new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module ${group}
+    (func (export "supply") (type $outer)))`))).exports.supply
+  for (const bytes of [mixed, compile(recover(mixed, 'run'))]) {
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(run(supply(nestedGroup)), 0)
+    assert.throws(() => run(supply(nestedGroup.replace('array (ref null', 'array (ref'))), TypeError)
+  }
 }
 
 function checkExactTargets(compile, assemble, recover, recoverAll, step) {
@@ -339,6 +345,9 @@ function checkExactFields(compile, assemble, recover, recoverAll) {
     (type $items (array (mut (ref null (exact $row)))))`
   const original = assemble(`(module ${types}
     (type $chain (array (ref null (exact $chain))))
+    (rec (type $node (struct (field (ref null $visit))))
+      (type $nodes (array (ref null (exact $node))))
+      (type $visit (func (param (ref null (exact $node))) (result (ref (exact $nodes))))))
     (global $box (ref $box) i32.const 42 struct.new $row ref.null (exact $bytes) struct.new $box)
     (global $items (ref $items) i32.const 2 array.new_default $items)
     (func (export "read") (result i32) global.get $box struct.get $box 0 struct.get $row 0)
@@ -349,6 +358,9 @@ function checkExactFields(compile, assemble, recover, recoverAll) {
       global.get $items local.get 0 array.get $items)
     (func (export "fill") (param i32)
       global.get $items i32.const 0 i32.const 33 struct.new $row local.get 0 i32.const 1 i32.add array.fill $items)
+    (func $make (type $visit) local.get 0 array.new_fixed $nodes 1)
+    (func (export "recursive") (result i32)
+      ref.null (exact $node) call $make i32.const 0 array.get $nodes ref.is_null)
     (func (export "chain") (result (ref null (exact $chain)))
       i32.const 1 array.new_default $chain i32.const 0 array.get $chain))`)
   const all = recoverAll(original)
@@ -543,6 +555,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(api.read(), 42)
       if (index === fields.length - 1) continue
       assert.equal(api.packed(), 17)
+      assert.equal(api.recursive(), 1)
       assert.equal(api.chain(), null)
       assert.equal(api.item(0), null)
       api.fill(1)
@@ -1450,8 +1463,57 @@ function checkMixedFunctionGroups(compile, assemble, recover, recoverAll) {
   ]) {
     const bytes = assemble(`(module (rec (type $f (func)) ${siblings}) (func (export "f") (type $f)))`)
     assert.equal(WebAssembly.validate(bytes), valid)
-    assert.equal(recover(bytes, 'f'), 'signature')
+    if (!valid) assert.equal(recover(bytes, 'f'), 'signature')
+    else {
+      const receiver = assemble(`(module (rec (type $f (func)) ${siblings})
+        (import "api" "f" (func $f (type $f))) (func (export "run") call $f))`)
+      for (const api of [load(compile(recover(bytes, 'f'))), load(compile(recoverAll(bytes)))]) {
+        load(receiver, {api}).run()
+      }
+    }
   }
+}
+
+function checkRecursiveMembers(compile, assemble, recover, recoverAll) {
+  const row = '(type $row (struct (field (mut (ref $visit))) (field i32)))'
+  const rows = '(type $rows (array (mut (ref null $row))))'
+  const callback = '(func (param (ref $row)) (result (ref $rows)))'
+  const group = `(rec ${row} ${rows} (type $visit ${callback}) (type $other ${callback}))`
+  const provider = assemble(`(module ${group} ${group.replaceAll('$', '$copy')}
+    (func $visit (export "visit") (type $copyvisit) local.get 0 array.new_fixed $rows 1)
+    (func (export "other") (type $other) local.get 0 array.new_fixed $rows 1)
+    (func (export "make") (param i32) (result (ref $row))
+      ref.func $visit local.get 0 struct.new $copyrow)
+    (func (export "run") (param (ref $row)) (result i32)
+      local.get 0 local.get 0 struct.get $copyrow 0 call_ref $visit
+      i32.const 0 array.get $copyrows struct.get $row 1))`)
+  const client = types => new WebAssembly.Module(assemble(`(module ${types}
+    (import "api" "visit" (func (type $visit))))`))
+  const accept = client(group)
+  const swapped = client(group.replace(`${row} ${rows}`, `${rows} ${row}`))
+  const changed = client(group.replace('(ref $visit)', '(ref $other)'))
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const original = load(provider)
+  const source = recoverAll(provider)
+  assert.equal(source.match(/\(wasm\/rec /g)?.length, 1)
+  const rebuilt = compile(source)
+  const selected = {}
+  for (const name of Object.keys(original)) selected[name] = load(compile(recover(provider, name)))[name]
+  for (const api of [original, selected, load(rebuilt), load(compile(recoverAll(rebuilt)))]) {
+    assert.equal(api.run(original.make(42)), 42)
+    assert.equal(original.run(api.make(43)), 43)
+    new WebAssembly.Instance(accept, {api})
+    assert.throws(() => new WebAssembly.Instance(accept, {api: {visit: api.other}}), WebAssembly.LinkError)
+    for (const wrong of [swapped, changed]) {
+      assert.throws(() => new WebAssembly.Instance(wrong, {api}), WebAssembly.LinkError)
+    }
+  }
+
+  const bad = assemble(`(module ${group}
+    (func (export "write") (param (ref $row) (ref $other))
+      local.get 0 local.get 1 struct.set $row 0))`)
+  assert.equal(WebAssembly.validate(bad), false)
+  assert.equal(recover(bad, 'write'), 'invalid')
 }
 
 function checkEarlierMembers(compile, assemble, recover, recoverAll) {

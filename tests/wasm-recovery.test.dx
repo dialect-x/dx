@@ -271,9 +271,27 @@
       (_ false))))
 
 ; Reversing the first two slots moves the callback beyond the array.
-(test "a hidden forward reference prevents both selected and whole recovery"
+(test "a hidden forward reference preserves the array and its later callback"
   (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
     1 12 1 78 3 94 99 1 0 96 0 0 95 0
+    3 2 1 1
+    7 8 1 4 114 101 97 100 0 0
+    10 4 1 2 0 11)
+    (let preserved (lambda [(source text/T)]
+      (and (text/contains source ":wasm/type R0000000001")
+        (text/contains source "(wasm/rec [R0000000000 R0000000001 R0000000002])")
+        (text/contains source "(immutable-array/T (Nullable R0000000001))")))
+      (match (wasm/declaration bytes "read")
+        ((Ok selected)
+          (match (wasm/all-declarations bytes)
+            ((Ok whole) (and (preserved selected) (preserved whole)))
+            (_ false)))
+        (_ false)))))
+
+; The array targets the slot immediately beyond its group.
+(test "an out-of-range sibling prevents both selected and whole recovery"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    1 12 1 78 3 94 99 3 0 96 0 0 95 0
     3 2 1 1
     7 8 1 4 114 101 97 100 0 0
     10 4 1 2 0 11)

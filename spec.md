@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover a recursive group linking a record, a native function signature and an array.
-Start with ordinary references and check identity, nullability and calls across rebuilt modules.
+Recover exact callback fields and array elements in mixed Wasm recursion groups.
+Check typed nulls, calls and import identity across rebuilt modules.
 
 ## Bootstrap details
+
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) recovers cycles between records, arrays and native callbacks.
+The [linking tests](tests/callback-recovery.mjs) check calls across modules and reject a different sibling order or nullability.
 
 [Build sessions](tools/build-session.mjs) reuse the initial Wasmtime heap setting of ordinary project builds when at least 1 GiB is available.
 The [launcher tests](tests/local-compiler.mjs) exercise the memory threshold and check that batch workers keep their smaller heap.
@@ -291,7 +294,7 @@ The launcher preserves the expression as one argument and grants access to the b
 The [checkout tests](tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
 Interactive evaluation, `--stdio` and value execution continue to use the [session host](tools/eval.mjs).
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-independent-records-and-arrays) preserves functions grouped with independent records and arrays in any order.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) preserves functions grouped with records and arrays in any order.
 Selecting one function keeps every sibling that determines its type, including packed fields and parent links.
 The [linking tests](tests/callback-recovery.mjs) pass the recovered function to an independent client and reject a provider that changes a single field width.
 
@@ -304,8 +307,9 @@ WAT assembly still uses the [host](tools/wasm-to-dx.mjs).
 The [change feed](app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements even when a worker rejoins and the label repeats.
 The [loopback tests](tests/listener.mjs) check that reading a label keeps the publisher blocked until the worker confirms it.
 
-A [Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-independent-records-and-arrays) can use earlier functions, records and arrays in signatures and fields.
-The reader compares references by group position and nullability and charges nested callback shapes against the signature limit.
+A [Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) can refer to any sibling function, record or array through signatures, fields and elements.
+Parents still precede their children.
+The reader compares references by group position, nullability and exactness and charges nested callback shapes against the signature limit.
 The [callback tests](tests/callback-recovery.mjs) link independently compiled providers and consumers and reject groups that refer to a different sibling with the same layout.
 
 The [bootstrap heap](tools/standalone.mjs) increases on large Linux hosts for compiler builds, compiler tests and inspections of compiler sources.
@@ -336,7 +340,7 @@ The [execution model](verify/README.md#host-access-through-callbacks) exercises 
 Each launch creates a fresh store and applies its own grants.
 The [packaging checks](tests/commands/packaging.sh) exercise repeated launches, an empty environment, invalid configuration and the `DX_NATIVE_CACHE=0` opt-out.
 
-A [mixed Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-independent-records-and-arrays) can refer to records and arrays in earlier groups through signatures, fields, elements and parent links.
+A [mixed Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-records-and-arrays) can refer to records and arrays in earlier groups through signatures, fields, elements and parent links.
 A [local tag](tests/cli-recovery.mjs) can use a stable signature even when a sibling requires a package identity.
 Imports and exports of the tag still check the whole group.
 

@@ -760,7 +760,7 @@ Equivalent groups share declarations by position.
 Two slots within one group stay distinct even if their parameters and results match.
 The [callback tests](../../../../tests/callback-recovery.mjs) link exports recovered together and separately, reject swapped providers and invoke the chosen type through both a function reference and a table.
 
-### Functions with independent records and arrays
+### Functions with records and arrays
 
 A function can share a recursion group with records and arrays in any order.
 The reader preserves the complete group when parameters, results, fields and array elements use numbers, vectors or supported abstract references.
@@ -768,21 +768,24 @@ Fields and array elements can also use packed storage.
 A function parent must precede its child in the same group.
 A record or array can also extend a type from an earlier group.
 
-Function parameters and results, record fields and array elements can refer to earlier functions, records or arrays in the same group.
-Compare each reference by its relative position and nullability so equivalent groups at different offsets reuse their declarations.
-When checking inherited fields, compare already validated sibling links directly.
+Function parameters and results, record fields and array elements can refer to any function, record or array in the same group.
+For example, a record can hold a callback that takes the record and returns an array of those records.
+A reference to an aggregate can be exact.
+The reader still rejects exact callback fields in this path.
+Compare each reference by relative position, nullability and exactness so equivalent groups at different offsets reuse their declarations.
+While checking inherited fields, compare sibling links by position.
 Looking up the group’s canonical identity at that point would restart its own validation.
 An immutable field can narrow its callback type to a declared child while a mutable field must keep its exact type.
 
 A parameter, result, field or element can also refer to a record or array from an earlier group.
 The reader resolves these groups before comparing positions in the current one.
-A forward reference or a reference to a function from another group prevents recovery through this path.
-The separate rules for [records with recursive callbacks](#records-with-recursive-callbacks) still allow a record and its visitor to refer to one another.
+A reference beyond the group or to a function from another group prevents recovery through this path.
+The separate rules for [records with recursive callbacks](#records-with-recursive-callbacks) describe when a visitor can use an inline signature.
 A function import can still require an unavailable nominal type if a sibling signature mentions a record or declared array.
 
 The reader names each member and lists the names in binary order in a single `wasm/rec`.
 Even an unused packed field affects whether another module can import a selected function.
-The [linking tests](../../../../tests/callback-recovery.mjs) change only its width and check that the import fails.
+The [linking tests](../../../../tests/callback-recovery.mjs) change the field width, swap a record and an array or switch a callback to a same-shaped sibling and check that each incompatible import fails.
 
 ### Recursive functions and continuations
 
@@ -846,7 +849,7 @@ A dynamic cast can target the callback when its parameters, results and ancestor
 
 A trailing callback can also follow a chain of records where each record extends its immediate predecessor.
 When a parameter or result refers to the last record and a field refers back to the callback, the reader emits the trailing callback inline.
-Without that field, the function can use a [named declaration for an earlier record](#functions-with-independent-records-and-arrays).
+Without that field, the function can use a [named declaration for an earlier record](#functions-with-records-and-arrays).
 That reference can appear in any position.
 Other parameters and results may refer to ancestors of the last record.
 Other slots can mix numbers, vectors, supported abstract references, further references to the same record and earlier types.
@@ -1253,7 +1256,7 @@ The source compiler may inline unnamed values.
 Use `(wasm/all-declarations bytes)` to recover every local function and export.
 The reader schedules definitions in function-index order and writes each body once, including unused helpers.
 A local function can use a standalone function type with or without a parent, a member of a [group of function types](#groups-of-function-types), a [recursive continuation’s callback](#recursive-functions-and-continuations) or the function type of a [record with a recursive callback](#records-with-recursive-callbacks).
-It can also share a group with [independent records and arrays](#functions-with-independent-records-and-arrays).
+It can also share a group with [records and arrays](#functions-with-records-and-arrays).
 An unsupported body fails the whole request.
 Named export selections can omit an unrelated unsupported body.
 Recovered definitions are private, and multi-value modules declare `(module/exports explicit)` so `std/pair` dependencies do not add host exports.
@@ -2053,7 +2056,7 @@ At level 16, scalar and supported abstract reference slots still work.
 
 To bound the size of the inline types it emits, the reader allows 4,096 units of expansion per enclosing signature.
 Each nested function costs one unit plus one per parameter and result.
-A [record or array grouped with functions](#functions-with-independent-records-and-arrays) costs one unit plus one per field or element slot.
+A [record or array grouped with functions](#functions-with-records-and-arrays) costs one unit plus one per field or element slot.
 An earlier callback used as a field or array element also counts its signature expansion at the nested depth.
 A parameter or result that refers to another signature also incurs the cost of expanding that signature.
 Repeated uses count separately even when the binary shares one type index.

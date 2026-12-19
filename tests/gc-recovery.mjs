@@ -2414,10 +2414,6 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
       (func (export "run") (result (ref 0)) struct.new_default 0))`)
     assert.ok(WebAssembly.validate(input), type)
     const source = recover(input, 'run')
-    if (type.includes('(func)')) {
-      assert.equal(source, 'signature')
-      continue
-    }
     assert.match(source, /\(wasm\/rec /)
     const client = new WebAssembly.Module(assemble(`(module ${type}
       (import "api" "run" (func $run (result (ref 0))))
@@ -2530,7 +2526,9 @@ function checkConcreteCallbacks(compile, recover, recoverAll) {
       }
     }
   }
-  const bad = assemble(`(module (rec (type (array (ref null $open))) (type $open (sub (func)))) (type $root (sub (struct)))
+  // A mixed group's array element still cannot name a callback from an earlier group.
+  const bad = assemble(`(module (type $prior (func))
+    (rec (type (array (ref null $prior))) (type $open (sub (func)))) (type $root (sub (struct)))
     (type $t (sub final $root (struct (field (ref null $open)))))
     (type $f (func (param (ref $t))))
     (func (export "run") (param (ref $f))))`)
@@ -2688,15 +2686,21 @@ function checkRecursiveCallbacks(compile, recover, recoverAll) {
     assert.throws(() => link(bytes), WebAssembly.LinkError)
     assert.equal(link(bytes, reader).run(), 42)
   }
-  for (const body of [
-    `(rec ${record} (type $callback (sub (func (param (ref $node)) (result (ref $node)))))) ${identity}`,
-    `${group} (func (export "identity") (param (ref $node)) (result (ref $node)) local.get 0)`,
-    `(rec ${record} ${callback} (type (struct))) ${identity}`,
+  for (const changed of [
+    `(rec ${record} (type $callback (sub (func (param (ref $node)) (result (ref $node))))))`,
+    `(rec ${record} ${callback} (type (struct)))`,
   ]) {
-    const wrong = assemble(`(module ${body})`)
-    assert.throws(() => link(wrong), WebAssembly.LinkError)
-    assert.equal(recover(wrong, 'identity'), 'signature')
+    const input = assemble(`(module ${changed} ${identity})`)
+    const matching = consumerFor(changed)
+    for (const bytes of [input, compile(recover(input, 'identity')), compile(recoverAll(input))]) {
+      assert.throws(() => link(bytes), WebAssembly.LinkError)
+      assert.equal(link(bytes, matching).run(), 1)
+    }
   }
+  const outside = assemble(`(module ${group}
+    (func (export "identity") (param (ref $node)) (result (ref $node)) local.get 0))`)
+  assert.throws(() => link(outside), WebAssembly.LinkError)
+  assert.equal(recover(outside, 'identity'), 'signature')
 }
 
 function checkCallbackResults(compile, recover, recoverAll) {
@@ -3120,11 +3124,8 @@ function checkCallbackRecordGroups(compile, recover, recoverAll) {
     const raw = assemble(`(module ${group} (type $id (func (result (ref $a))))
       (func (export "run") (param (ref $id)) (result i32) local.get 0 call_ref $id ref.is_null))`)
     const source = recover(raw, 'run')
-    if (group.includes('(func)')) assert.equal(source, 'signature')
-    else {
-      assert.match(source, /\(wasm\/rec /)
-      assert.ok(WebAssembly.validate(compile(source)))
-    }
+    assert.match(source, /\(wasm\/rec /)
+    assert.ok(WebAssembly.validate(compile(source)))
   }
 }
 

@@ -1026,6 +1026,7 @@ for (const types of [
   '(rec (type $open (sub (func))) (type (sub final $open (func))))',
   '(rec (type $open (sub (func))) (type (array i32)))',
   '(rec (type $open (sub (func))) (type (array (ref null $open))))',
+  '(rec (type (array (ref null $open))) (type $open (sub (func))))',
 ]) {
   const instances = recoveredModules(`(module ${types}
     (type $root (sub (struct)))
@@ -1045,11 +1046,12 @@ for (const types of [
   }
 }
 
-// A forward reference from an array element still prevents recovery of the complete group.
-const opaqueRecord = `(rec (type (array (ref null $open))) (type $open (sub (func))))
+// A callback reference from a mixed group to an earlier group still prevents recovery.
+const opaqueRecord = `(type $prior (func))
+  (rec (type (array (ref null $prior))) (type $open (sub (func))))
   (type $root (sub (struct))) (type $opaque (sub final $root (struct (field (ref null $open)))))`
 for (const [type, body, opcode, position] of [
-  ['(rec (type (func (param (ref $a)))) (type $a (sub (array i8))))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
+  ['(type $prior (func)) (rec (type (func (param (ref $prior)))) (type $a (sub (array i8))))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
   [opaqueRecord, 'ref.null $open struct.new $opaque ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:
@@ -1271,7 +1273,7 @@ for (const module of recoveredModules(`(module
 for (const body of [
   opaqueRecord + ' (table 1 (ref null $opaque))',
   opaqueRecord + ' (func (param (ref null $opaque)) (result (ref null $opaque)) local.get 0)',
-  '(rec (type $node (struct (field (ref $cb)))) (type $cb (sub (func (param (ref $node)))))) (func (type $cb))',
+  '(type $prior (func)) (rec (type $node (struct (field (ref $cb)))) (type $cb (sub (func (param (ref $node) (ref $prior)))))) (func (type $cb))',
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
     `(module (func (export "ok") (result i32) i32.const 42) ${body})`})
@@ -1553,8 +1555,13 @@ for (const module of recoveredModules(importedExports, ['record', 'alias', 'samp
   }
 }
 
-// Even disconnected siblings determine the callback's type at the link boundary.
-for (const siblings of ['(type (struct))', '(type (struct)) (type (struct))', '(type (array i32))']) {
+// The sibling order and each field reference determine the callback's identity when linking.
+for (const siblings of [
+  '(type (struct))',
+  '(type (struct)) (type (struct))',
+  '(type (array i32))',
+  '(type (struct (field (ref $f)))) (type (struct))',
+]) {
   const signature = '(type $f (func (param i32)))'
   const group = `(rec ${signature} ${siblings})`
   const hosts = type => recoveredModules(`(module ${type} (func (export "f") (type $f)))`, ['f'])
@@ -1569,7 +1576,8 @@ for (const siblings of ['(type (struct))', '(type (struct)) (type (struct))', '(
 }
 
 {
-  const signature = '(rec (type (struct (field (ref $f)))) (type (struct)) (type $f (func (param i32))))'
+  // A hidden callback signature still requires the record's package identity.
+  const signature = '(rec (type $r (struct (field (ref $f)))) (type (func (param (ref $r)))) (type $f (func (param i32))))'
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
     input: `(module ${signature} (import "host" "f" (func (type $f))) (export "field" (func 0)))`,
   })

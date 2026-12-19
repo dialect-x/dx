@@ -3106,8 +3106,13 @@
                   (_ (raise fail)))))))
           (slot (lambda [(rest (list/T AggregateTask)) (value ValueType)] (result/T (list/T AggregateTask) ExpressionError)
             (match value
-              ((Reference {heap (TypeIndex target)}) (earlier rest target))
-              ((Reference {heap (Exact _)}) (raise fail))
+              ; Storage and signatures can close a cycle through any sibling.
+              ; Parents are still checked separately in declaration order.
+              ((Reference {heap (Exact target)}) :when (! (match (indexed-heap-kind types target)
+                ((Some (:or (Struct) (Array))) true)
+                (_ false))) (raise fail))
+              ((Reference {heap (:or (TypeIndex target) (Exact target))})
+                (if (in-group group target) (variant _ Ok rest) (earlier rest target)))
               (_ (variant _ Ok rest)))))
           (next (match (get member supertype)
             ((Some parent) (try/result (earlier tasks parent)))
@@ -3544,7 +3549,7 @@
   (writable (set/T i32/T)) (widths (map/T i32/T i32/T))] bool/T
   (let/* [
     (fields (get base fields))
-    ; Earlier sibling links are already checked but the group has no canonical index yet.
+    ; Sibling links use declared positions before the group has a canonical index.
     (widens (lambda [(target SlotType) (source SlotType)]
       (match target
         ((Callback {type {heap (TypeIndex i)}}) :when (in-group group i)
