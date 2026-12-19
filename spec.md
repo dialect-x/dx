@@ -104,6 +104,8 @@ The tests distinguish that conservative path from a forbidden read that executes
 
 The [row models](verify/row.dx) count calls to `read` and `tick` separately and compare the Wasm emitted for numeric rows, named rows and generic aliases.
 When a helper ignores its input, the checker can reject a missing `read` grant even if the helper executes only a permitted `tick`.
+The forwarding cases compare inferred signatures with actual calls.
+Passing the same callback twice can contribute a single row variable while making two calls at runtime.
 
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.

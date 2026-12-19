@@ -4,19 +4,24 @@
 (import std/set)
 (import std/text)
 
-(fn/private programs [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
+(fn/private matrix [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) count)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
       (array/all cases (lambda [item]
-        (match item
-          ({text source replay replay runs (:array {calls calls ticks ticks result result})}
-            (and
-              (set/insert seen source)
-              (= result (+ (* 7 calls) (* 11 ticks)))
-              (if (get item expected) (! (text/contains replay ":effects")) (text/= source replay))))
-          (_ false)))))))
+        (and
+          (set/insert seen (get item text))
+          (if (get item expected)
+            (! (text/contains (get item replay) ":effects"))
+            (text/= (get item text) (get item replay)))))))))
+
+(fn/private programs [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
+  (and (matrix cases count rejected)
+    (array/all cases (lambda [item]
+      (match (get item runs)
+        ((:array {input 0 calls calls ticks ticks result result}) (= result (+ (* 7 calls) (* 11 ticks))))
+        (_ false))))))
 
 (test "the captured helper must check tick even when the same closure also calls a local function"
   (let cases (row/lambda-rows)
@@ -63,3 +68,54 @@
           (and (text/contains source "(+ 0 (tick))") (text/contains source "i32/T :effects [tick] ")))
         (_ false)))))]
     (and (= (array/length ignored) 18) (= (array/length ticking) 6))))
+
+(fn/private signatures [(cases (array/T row/Case)) (count i32/T)] bool/T
+  (let types ((set/create text/T))
+    (and
+      (array/all cases (lambda [item]
+        (match (get item type)
+          ((Some type) (do (set/insert types type) true))
+          (_ false))))
+      (= (set/size types) count))))
+
+(test "forwarding the same slot twice contributes one row variable and two host calls"
+  (let cases (row/open-rows)
+    (and
+      (programs cases 256 30)
+      (signatures cases 7)
+      (= (array/length (array/filter cases (lambda [item]
+        (match item
+          ({type (Some "(-> (-> i32/T :effects [(row 0)]) (-> i32/T) i32/T :effects [(row 0)])")
+            runs (:array {calls 0 ticks 2 result 22})} true)
+          (_ false))))) 4))))
+
+(test "a scalar flag shifts the forwarded slot while the selected input witnesses read"
+  (let cases (row/row-choices)
+    (and
+      (matrix cases 192 42)
+      (signatures cases 14)
+      (array/all cases (lambda [item]
+        (match item
+          ({runs (:array {input 0} {input 1}) input (:or 0 1)}
+            (or (! (get item expected)) (= (get (array/get (get item runs) (get item input)) calls) 1)))
+          (_ false))))
+      (array/any cases (lambda [item]
+        (match item
+          ({text source expected true input 1
+            type (Some "(-> bool/T (-> i32/T) (-> i32/T :effects [(row 2)]) i32/T :effects [read tick (row 2)])")
+            runs (:array {calls 0 ticks 2 result 0} {calls 1 ticks 2 result 7})}
+            (text/contains source "(select (do (tick) read) y (do (tick) flag))"))
+          (_ false)))))))
+
+(test "only select evaluates the unchosen operand when the helper ignores its callback"
+  (let cases (array/filter (row/row-choices) (lambda [item]
+    (and (text/contains (get item text) "(do (tick) flag)")
+      (text/contains (get item text) "i32/T 0)\n(fn outer"))))
+    (and
+      (= (array/length cases) 48)
+      (array/all cases (lambda [item]
+        (match item
+          ({text source expected false type (Some "(-> bool/T (-> i32/T) (-> i32/T) i32/T :effects [tick])")
+            runs (:array {calls 0 ticks ticks result 0} {calls 0 ticks 2 result 0})}
+            (= ticks (if (text/contains source "(select ") 2 1)))
+          (_ false)))))))

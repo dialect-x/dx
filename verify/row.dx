@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/json)
+(import std/option)
 (import std/text)
 (import std/transfer)
 
@@ -8,14 +9,16 @@
 (export "units" transfer/unit-count) ; Counts output code units.
 (export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
-; Predicts the two import counts and result of a nullary root.
-(struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+; Predicts the two import counts and result for one input of the root.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Pairs a callback contract with a runnable program and its expected denial.
 ; Omits the path field because these cases check bounds without requesting an effect report.
 ; The verifier uses sameAsPrevious to compare Wasm across equivalent contract spellings.
-(struct Case [(text text/T) (expected bool/T) (denied (array/T text/T)) (replay text/T)
-  (runs (array/T Run)) (sameAsPrevious bool/T)] :derive [json/Encode])
+; Forwarded rows also predict the inferred type of the outer function and select an input for the mutation.
+(struct Case [(text text/T) (expected bool/T) (denied (array/T text/T))
+  (replay text/T) (runs (array/T Run)) (sameAsPrevious bool/T :default false)
+  (type (option/T text/T) :optional) (input i32/T :default 0)] :derive [json/Encode])
 
 ; Encodes the selected models once before compiling any mutant.
 (fn encode [(cases (array/T Case))] text/T
@@ -32,8 +35,13 @@
     "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
     "(fn local [] i32/T 0)\n"))
 
-(fn/private bound [(first text/T) (second text/T)] text/T
-  (text/format " :effects [" first (if (or (text/= first "") (text/= second "")) "" " ") second "]"))
+(fn/private bound [(first text/T) (second text/T) (x text/T :default "") (y text/T :default "")] text/T
+  (let names (array/literal _ first second x y)
+    (text/format " :effects [" (text/join (array/filter names (lambda [s] (! (text/= s "")))) " ") "]")))
+
+; A tick while choosing a callback contributes to the import count but its return value is discarded.
+(fn/private run [(calls i32/T) (ticks i32/T) (setup i32/T :default 0) (input i32/T :default 0)] Run
+  (new Run input calls (+ ticks setup) (+ (* 7 calls) (* 11 ticks))))
 
 (fn/private contract [(type text/T) (fixed bool/T) (named bool/T)] text/T
   (text/format "(-> (-> " type (if named " :effects [(row E)]" "") ") " type
@@ -43,9 +51,9 @@
   (rejected bool/T) (denied text/T) (calls i32/T) (ticks i32/T)] Case
   (let/* [
     (source (render (contract "i32/T" fixed false) limit))
-    (replay (if rejected (render "(-> (-> i32/T) i32/T)" "") source))
-    (run (new Run calls ticks (+ (* 7 calls) (* 11 ticks))))]
-    (new Case source rejected (array/literal _ denied) replay (array/literal _ run) false)))
+    (replay (if rejected (render "(-> (-> i32/T) i32/T)" "") source))]
+    (new Case {text source expected rejected denied (array/literal _ denied) :replay
+      runs (array/literal _ (run calls ticks))})))
 
 (fn/private uses [(left text/T) (right text/T) (name text/T)] i32/T
   (+ (if (text/= left name) 1 0) (if (text/= right name) 1 0)))
@@ -111,3 +119,82 @@
       (limits (if (and reads (or (! tick) fixed)) 2 1))]
       (iter/flat-map (iter/range 0 limits) (lambda [omit]
         (helper-group fixed tick count reads alias (= omit 1)))))))))
+
+(fn/private argument [(slot text/T)] text/T
+  (if (text/= slot "") "(-> i32/T)" (text/format "(-> i32/T :effects [" slot "])")))
+
+; The caller's parameter order fixes each row number even if the callee swaps or repeats its arguments.
+(fn/private signature [(left text/T) (right text/T) (flag bool/T :default false)
+  (setup bool/T :default false)] text/T
+  (let/* [
+    (x (if (= (uses left right "x") 0) "" (if flag "(row 1)" "(row 0)")))
+    (y (if (= (uses left right "y") 0) "" (if flag "(row 2)" "(row 1)")))
+    (read (if (= (uses left right "read") 0) "" "read"))]
+    (text/format "(-> " (if flag "bool/T " "") (argument x) " " (argument y) " i32/T"
+      (bound read (if setup "tick" "") x y) ")")))
+
+(fn/private forwarded [(source text/T) (clause text/T) (type text/T) (runs (array/T Run))
+  (allow bool/T :default false) (input i32/T :default 0)] Case
+  (let expected (and (! allow) (array/any runs (lambda [run] (> (get run calls) 0))))
+    (new Case {text source :expected denied (array/literal _ "read")
+      replay (if expected (text/replace source clause "") source) :runs :type :input})))
+
+(fn/private open-row [(f text/T) (g text/T) (i i32/T)] Case
+  (let/* [
+    (first (bit i 2))
+    (second (bit i 3))
+    (allow (bit i 1))
+    (clause (if allow " :effects [(call x) (call y) read]" " :effects [(call x) (call y)]"))
+    (call (if (bit i 0) (text/format "(let alias inner (alias " f " " g "))")
+      (text/format "(inner :g " g " :f " f ")")))
+    (source (text/format (prelude)
+      "(fn inner [(f (-> i32/T)) (g (-> i32/T))] i32/T (+ " (if first "(f)" "0") " " (if second "(g)" "0") "))\n"
+      "(fn outer [(x (-> i32/T)) (y (-> i32/T))] i32/T" clause "\n  " call ")\n"
+      "(fn root [] i32/T (outer tick local))"))
+    (left (if first f ""))
+    (right (if second g ""))
+    (runs (array/literal _ (run (uses left right "read") (uses left right "x"))))]
+    (forwarded source clause (signature left right) runs :allow allow)))
+
+(fn/private pairs [(count i32/T) (make (-> text/T text/T i32/T Case))] (array/T Case)
+  (let names (array/literal text/T "x" "y" "read" "local")
+    (array/init (* 16 count) (lambda [i]
+      (let pair (i32// i count)
+        (make (array/get names (i32// pair 4)) (array/get names (i32/% pair 4)) (i32/% i count)))))))
+
+; Forwards two callbacks to a named call or a local alias under both permissions for read.
+(fn open-rows [] (array/T Case) (pairs 16 open-row))
+
+(enum/private Choice (Conditional) (Select) (Match))
+
+(fn/private choice-row [(kind Choice) (left text/T) (right text/T) (i i32/T)] Case
+  (let/* [
+    (invoke (! (bit i 1)))
+    (prepare (bit i 0))
+    (flag (if prepare "(do (tick) flag)" "flag"))
+    (first (if prepare (text/format "(do (tick) " left ")") left))
+    (choice (match kind
+      ((Conditional) (text/format "(if " flag " " first " " right ")"))
+      ((Select) (text/format "(select " first " " right " " flag ")"))
+      ((Match) (text/format "(match " flag " (true " first ") (false " right "))"))))
+    (clause " :effects [(call x) (call y) tick]")
+    (source (text/format (prelude)
+      "(fn inner [(f (-> i32/T))] i32/T " (if invoke "(f)" "0") ")\n"
+      "(fn outer [(flag bool/T) (x (-> i32/T)) (y (-> i32/T))] i32/T" clause "\n  (inner " choice "))\n"
+      "(fn root [(flag bool/T)] i32/T (outer flag tick local))"))
+    (yes (if invoke left ""))
+    (no (if invoke right ""))
+    (eager (match kind ((Select) true) (_ false)))
+    (runs (array/init 2 (lambda [input]
+      (let/* [
+        (chosen (if (= input 1) yes no))
+        (setup (if prepare (if (or eager (= input 1)) 2 1) 0))]
+        (run (if (text/= chosen "read") 1 0) (if (text/= chosen "x") 1 0) setup input)))))]
+    (forwarded source clause (signature yes no :flag true :setup prepare) runs
+      :input (if (text/= left "read") 1 0))))
+
+; Compares both outcomes of callback selection with eager and conditional operand evaluation.
+(fn row-choices [] (array/T Case)
+  (let kinds (array/literal Choice (variant _ Conditional) (variant _ Select) (variant _ Match))
+    (pairs 12 (lambda [left right i]
+      (choice-row (array/get kinds (i32/% i 3)) left right (i32// i 3))))))

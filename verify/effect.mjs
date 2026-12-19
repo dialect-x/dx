@@ -3962,85 +3962,8 @@ const helperChoices = new Delivery('helper-choices')
 const localRows = new Delivery('local-rows')
 const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
-
-// Identify free slots independently of both the callee order and the concrete root.
-function* openRows() {
-  const choices = ['x', 'y', 'read', 'local']
-  for (const f of choices) for (const g of choices) for (let mask = 0; mask < 4; mask++) {
-    const used = [f, g].filter((_, slot) => mask & (1 << slot))
-    const slots = []
-    const params = ['x', 'y'].map((name, slot) => {
-      if (!used.includes(name)) return '(-> i32/T)'
-      const variable = `(row ${slot})`
-      slots.push(variable)
-      return `(-> i32/T :effects [${variable}])`
-    })
-    const calls = used.filter(name => name === 'read').length
-    const ticks = used.filter(name => name === 'x').length
-    const labels = calls ? ['read', ...slots] : slots
-    const suffix = ` :effects [${labels.join(' ')}]`
-    const type = `(-> ${params.join(' ')} i32/T${suffix})`
-    for (const allow of [false, true]) for (const call of [
-      `(inner :g ${g} :f ${f})`, `(let alias inner (alias ${f} ${g}))`,
-    ]) {
-      const clause = ` :effects [(call x) (call y)${allow ? ' read' : ''}]`
-      const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn inner [(f (-> i32/T)) (g (-> i32/T))] i32/T (+ ${mask & 1 ? '(f)' : '0'} ${mask & 2 ? '(g)' : '0'}))
-(fn outer [(x (-> i32/T)) (y (-> i32/T))] i32/T${clause}
-  ${call})
-(fn root [] i32/T (outer tick local))`
-      const expected = !allow && calls > 0
-      yield {text, expected, type, replay: expected ? text.replace(clause, '') : text,
-        runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
-    }
-  }
-}
-
-// Account for evaluating a choice independently of the callback chosen at runtime.
-function* rowChoices() {
-  const names = ['x', 'y', 'read', 'local']
-  for (const left of names) for (const right of names) {
-    for (const invoke of [true, false]) for (const prepare of [false, true]) {
-      const flag = prepare ? '(do (tick) flag)' : 'flag'
-      const first = prepare ? `(do (tick) ${left})` : left
-      for (const [strict, choice] of [
-        [false, `(if ${flag} ${first} ${right})`],
-        [true, `(select ${first} ${right} ${flag})`],
-        [false, `(match ${flag} (true ${first}) (false ${right}))`],
-      ]) {
-        const clause = ' :effects [(call x) (call y) tick]'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn inner [(f (-> i32/T))] i32/T ${invoke ? '(f)' : '0'})
-(fn outer [(flag bool/T) (x (-> i32/T)) (y (-> i32/T))] i32/T${clause}
-  (inner ${choice}))
-(fn root [(flag bool/T)] i32/T (outer flag tick local))`
-        const runs = [right, left].map((name, input) => {
-          const calls = Number(invoke && name === 'read')
-          const invoked = Number(invoke && name === 'x')
-          const ticks = invoked + (prepare ? 1 + Number(strict || input) : 0)
-          return {input, calls, ticks, result: 7 * calls + 11 * invoked}
-        })
-        const expected = runs.some(run => run.calls > 0)
-        const slots = []
-        const params = ['x', 'y'].map((name, i) => {
-          if (!invoke || ![left, right].includes(name)) return '(-> i32/T)'
-          const variable = `(row ${i + 1})`
-          slots.push(variable)
-          return `(-> i32/T :effects [${variable}])`
-        })
-        const labels = [...(expected ? ['read'] : []), ...(prepare ? ['tick'] : []), ...slots]
-        const suffix = ` :effects [${labels.join(' ')}]`
-        const type = `(-> bool/T ${params.join(' ')} i32/T${suffix})`
-        yield {text, expected, type, runs, input: Number(left === 'read'),
-          replay: expected ? text.replace(clause, '') : text}
-      }
-    }
-  }
-}
+const openRows = new Delivery('open-rows', 'verify/row.dx')
+const rowChoices = new Delivery('row-choices', 'verify/row.dx')
 
 // The same lambda can capture different callbacks at successive calls.
 function* inlineFactories() {

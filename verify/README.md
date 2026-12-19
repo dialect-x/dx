@@ -191,6 +191,7 @@ Each argument can be one of the outer parameters, a host import or a local funct
 The outer helper calls the declaration with reversed argument labels or invokes a local alias positionally.
 Two possible permissions for the fixed import give 256 programs.
 The model checks both the inferred type and the explicit bound and replays the program with distinct concrete callbacks.
+Passing the same outer callback twice contributes one row variable even when both calls execute.
 When no callback parameter contributes to the outer row, the expected type still shows the fixed imports or an explicit empty row.
 It compares both replies and the emitted bytes with substitution disabled.
 The mutation allows fixed imports whenever a row has a free slot and must expose a forbidden call.
@@ -325,7 +326,8 @@ The mutations skip checking an enum argument or an optional initializer that can
 
 The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `localRows`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
-The [dX row models](row.dx) generate `lambdaRows` and `helperRows` with separate counts for `read` and `tick`.
+The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows` and `rowChoices` with separate counts for `read` and `tick`.
+The two forwarding models also predict the outer function’s type and choose an input that executes a denied read on rejection.
 They omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
 Run `./dx test verify/delivery.test.dx verify/row.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
@@ -452,7 +454,8 @@ Each side can be a forwarded parameter, a host import or a local function.
 The helper can invoke the selected callback or ignore it.
 In half the programs, the condition and the first operand each call `tick`.
 The verifier runs each program once with a true condition and once with a false condition.
-Only `select` evaluates both operands, so the host counters distinguish it from `if` and `match`.
+Only `select` evaluates both operands, so the host counters distinguish it from `if` and `match` even when the helper ignores its argument.
+In the inferred type, the leading flag shifts the callback slots to `(row 1)` and `(row 2)`.
 The verifier compares inferred types, bound diagnostics and emitted modules against concrete traversal.
 Dropping the alternatives’ rows must expose a call to `read` without permission.
 
