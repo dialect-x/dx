@@ -3391,37 +3391,6 @@ function* slotRows() {
   }
 }
 
-// A receiver must accept every helper its forwarding function can supply.
-function* receiverRows() {
-  const arrow = '(-> (-> i32/T) (-> i32/T) i32/T'
-  const type = rows => `(-> ${arrow} :effects [${rows}]) i32/T)`
-  const both = '(row 0) (row 1)'
-  for (const slot of [0, 1]) for (const host of [0, 1]) for (const alias of [false, true]) {
-    for (const apply of [false, true]) for (const offered of ['(row 0)', '(row 1)', both]) {
-      for (const allow of [false, true]) {
-        const required = `(row ${slot})`
-        const run = type(required)
-        const call = `(${apply ? 'apply ' : ''}run (lambda [x y] (${slot ? 'y' : 'x'})))`
-        const bound = allow ? ' :effects [read]' : ' :effects []'
-        const program = (rows, limit) => `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k ${arrow} :effects [${alias ? both : rows}]))] i32/T (k ${host ? 'local read' : 'read local'}))
-(fn/private pass [(run ${run})] i32/T
-  ${call})
-(fn root [] i32/T${limit} ${alias ? `(let (safe ${type(rows)}) use (pass safe))` : '(pass use)'})`
-        const mismatch = !offered.includes(required)
-        const calls = Number(slot === host)
-        const expected = mismatch || (!!calls && !allow)
-        const text = program(offered, bound)
-        const unbounded = program(mismatch ? both : offered, '')
-        yield {text, expected, slot: mismatch ? 'receiver' : 'root', unbounded,
-          path: calls ? ['root', 'pass', 'use', 'read'] : null, queries: [['4 20', run]],
-          replay: expected ? unbounded : text, calls, result: calls ? 7 : 3}
-      }
-    }
-  }
-}
-
 // Evaluating a choice and invoking its result are separate sources of host access.
 function* relayChoices() {
   const run = '(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)'
@@ -3488,36 +3457,6 @@ function* inlineRelays() {
   }
 }
 
-// The relay supplies a receiver to a forwarder, which supplies a helper to that receiver.
-function* relayRows() {
-  const rows = ['(row 0)', '(row 1)', '(row 0) (row 1)']
-  const helper = allowed => `(-> (-> i32/T) (-> i32/T) i32/T :effects [${allowed}])`
-  const run = allowed => `(-> ${helper(allowed)} i32/T)`
-  const forward = allowed => `(-> ${run(allowed)} i32/T)`
-  for (const slot of [0, 1]) for (const host of [0, 1]) for (const apply of [false, true]) {
-    for (const middle of rows) for (const wide of [true, false]) for (const allow of [false, true]) {
-      const required = rows[slot]
-      const offered = wide ? rows[2] : required
-      const program = (contract, limit) => `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k ${helper(offered)})] i32/T (k ${host ? 'local read' : 'read local'}))
-(fn/private pass [(run ${run(required)})] i32/T (run (lambda [x y] (${slot ? 'y' : 'x'}))))
-(fn/private relay [(f ${forward(contract)})] i32/T
-  (${apply ? 'apply ' : ''}f use))
-(fn root [] i32/T${limit} (relay pass))`
-      const mismatch = !offered.includes(middle) ? 'receiver' : !middle.includes(required) ? 'forwarder' : null
-      const calls = Number(host === slot)
-      const expected = !!mismatch || (!!calls && !allow)
-      const text = program(middle, allow ? ' :effects [read]' : ' :effects []')
-      const checked = mismatch ? required : middle
-      const unbounded = program(checked, '')
-      yield {text, expected, slot: mismatch, unbounded, replay: expected ? unbounded : text,
-        path: calls ? ['root', 'relay', 'pass', 'use', 'read'] : null, calls, result: calls ? 7 : 3,
-        queries: [[apply ? '6 10' : '6 4', forward(checked)]]}
-    }
-  }
-}
-
 // Each input arrow reverses which side must accept the other side's fixed permission.
 function* mixedForwardRows() {
   const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
@@ -3560,61 +3499,6 @@ ${named ? `(type/alias Handler ${handler(last)})
           queries: [['10 9', inferred(mismatch || middle)], ['11 5', inferred(mismatch || original)]],
           runs: [{input: 1, calls: 1, ticks: 0, result: 7}, {input: 0, calls: 0, ticks: Number(last), result: last ? 11 : 3}]}
       }
-    }
-  }
-}
-
-// Each arrow reverses the inclusion check.
-// The alias must cover the original helper and the actual receiver must in turn cover the alias.
-function* forwardRows() {
-  const rows = ['(row 0)', '(row 1)', '(row 0) (row 1)']
-  const helper = allowed => `(-> (-> i32/T) (-> i32/T) i32/T :effects [${allowed}])`
-  const receiver = allowed => `(-> ${helper(allowed)} i32/T)`
-  const inferred = allowed => `(-> (-> ${helper(allowed)} i32/T :effects [(row 0)]) i32/T :effects [(row 0)])`
-  for (const slot of [0, 1]) for (const host of [0, 1]) for (const alias of rows) {
-    for (const actual of rows) for (const allow of [false, true]) {
-      const original = rows[slot]
-      const program = (middle, outer, limit) => `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k ${helper(outer)})] i32/T (k ${host ? 'local read' : 'read local'}))
-(fn/private pass [(run ${receiver(original)})] i32/T (run (lambda [x y] (${slot ? 'y' : 'x'}))))
-(fn root [] i32/T${limit}
-  (let (forward (-> ${receiver(middle)} i32/T))
-    pass
-    (forward use)))`
-      const mismatch = !alias.includes(original) ? 'alias' : !actual.includes(alias) ? 'receiver' : null
-      const calls = Number(slot === host)
-      const expected = !!mismatch || (!!calls && !allow)
-      const text = program(alias, actual, allow ? ' :effects [read]' : ' :effects []')
-      const middle = mismatch === 'alias' ? original : alias
-      const unbounded = program(middle, mismatch ? rows[2] : actual, '')
-      yield {text, expected, slot: mismatch, unbounded, replay: expected ? unbounded : text,
-        path: calls ? ['root', 'pass', 'use', 'read'] : null, calls, result: calls ? 7 : 3,
-        queries: [['6 9', inferred(middle)], ['7 5', inferred(original)], ['8 6', inferred(middle)]]}
-    }
-  }
-}
-
-// An alias chooses which callback the receiver may charge to the caller.
-function* aliasRows() {
-  for (const slot of [0, 1]) for (const host of [0, 1]) for (const local of [false, true]) {
-    for (const declared of [true, false]) for (const allow of [false, true]) {
-      const arrow = '(-> (-> i32/T) (-> i32/T) i32/T'
-      const original = declared ? ' :effects [(row 0) (row 1)]' : ''
-      const alias = `(-> ${arrow} :effects [(row ${slot})]) i32/T)`
-      const lambda = `(lambda [(x (-> i32/T)) (y (-> i32/T))] (${slot ? 'y' : 'x'}))`
-      const call = local ? `(let h ${lambda} (safe h))` : `(safe ${lambda})`
-      const bound = allow ? ' :effects [read]' : ' :effects []'
-      const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private use [(k ${arrow}${original}))] i32/T (k ${host ? 'local read' : 'read local'}))
-(fn root [] i32/T${bound}
-  (let (safe ${alias}) use ${call}))`
-      const calls = Number(slot === host)
-      const expected = !!calls && !allow
-      const unbounded = text.replace(bound, '')
-      yield {text, expected, path: calls ? ['root', 'use', 'read'] : null, unbounded,
-        replay: expected ? unbounded : text, queries: [['5 9', alias]], calls, result: calls ? 7 : 3}
     }
   }
 }
@@ -3964,6 +3848,10 @@ const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 const openRows = new Delivery('open-rows', 'verify/row.dx')
 const rowChoices = new Delivery('row-choices', 'verify/row.dx')
+const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
+const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
+const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
+const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
 
 // The same lambda can capture different callbacks at successive calls.
 function* inlineFactories() {

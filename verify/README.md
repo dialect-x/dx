@@ -329,7 +329,11 @@ When a callback can be allowed or denied, the effect query drops the bound and e
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows` and `rowChoices` with separate counts for `read` and `tick`.
 The two forwarding models also predict the outer function’s type and choose an input that executes a denied read on rejection.
 They omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
-Run `./dx test verify/delivery.test.dx verify/row.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+The [dX receiver models](receiver.dx) generate `receiverRows`, `relayRows`, `forwardRows` and `aliasRows`.
+Their 296 programs check the effect path and the callback types at each use.
+In 128 programs the verifier repairs an incompatible contract before execution while keeping the original callback arguments.
+Half of these repaired programs make no host calls.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.

@@ -107,6 +107,9 @@ When a helper ignores its input, the checker can reject a missing `read` grant e
 The forwarding cases compare inferred signatures with actual calls.
 Passing the same callback twice can contribute a single row variable while making two calls at runtime.
 
+The [receiver models](verify/receiver.dx) distinguish a rejected callback contract from a forbidden host call.
+To check the runtime prediction of an incompatible contract, they widen the affected callback positions and replay the original arguments.
+
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.
 

@@ -1,0 +1,181 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Predicts a receiver check, the repaired effect path, type queries and one execution.
+; The outer option distinguishes a missing diagnostic slot from an explicit null.
+(struct Case [(text text/T) (expected bool/T) (unbounded text/T) (replay text/T)
+  (path (option/T (array/T text/T))) (queries (array/T (array/T text/T)))
+  (calls i32/T) (result i32/T) (slot (option/T (option/T text/T)))] :derive [json/Encode])
+
+; The derived encoder writes both empty option layers as null.
+; Keep null paths for effect queries but omit the slot on direct receiver aliases.
+(fn/private message [(sample Case)] json/T
+  (let value (json/of sample)
+    (match (get sample slot)
+      ((Some _) value)
+      ((None) (match value
+        ((Object fields)
+          (variant _ Object (array/filter fields (lambda [field] (! (text/= (get field key) "slot"))))))
+        (_ (trap)))))))
+
+; Encodes the selected cases once before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write (array/map cases message))
+    ((Ok line) line)
+    (_ (trap))))
+
+(enum/private Row (First) (Second) (Both))
+(enum/private Route (Direct) (Pass) (Forward) (Relay))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(fn/private row [(i i32/T)] Row
+  (match i (0 (variant _ First)) (1 (variant _ Second)) (_ (variant _ Both))))
+
+(fn/private includes [(outer Row) (inner Row)] bool/T
+  (match outer
+    ((Both) true)
+    ((First) (match inner ((First) true) (_ false)))
+    ((Second) (match inner ((Second) true) (_ false)))))
+
+(fn/private helper [(allowed Row) (declared bool/T :default true)] text/T
+  (let labels (match allowed
+    ((First) "(row 0)")
+    ((Second) "(row 1)")
+    ((Both) "(row 0) (row 1)"))
+    (text/format "(-> (-> i32/T) (-> i32/T) i32/T"
+      (if declared (text/format " :effects [" labels "]") "") ")")))
+
+(fn/private receiver [(allowed Row)] text/T
+  (text/format "(-> " (helper allowed) " i32/T)"))
+
+(fn/private forwarder [(allowed Row)] text/T
+  (text/format "(-> " (receiver allowed) " i32/T)"))
+
+(fn/private inferred [(allowed Row)] text/T
+  (text/format "(-> (-> " (helper allowed) " i32/T :effects [(row 0)]) i32/T :effects [(row 0)])"))
+
+(fn/private bound [(allow bool/T)] text/T
+  (if allow " :effects [read]" " :effects []"))
+
+(fn/private use [(host i32/T) (allowed Row) (declared bool/T :default true)] text/T
+  (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn local [] i32/T 3)\n"
+    "(fn/private use [(k " (helper allowed declared) ")] i32/T (k "
+    (if (= host 0) "read local" "local read") "))\n"))
+
+(fn/private pass [(slot i32/T) (split bool/T :default false) (apply bool/T :default false)] text/T
+  (text/format "(fn/private pass [(run " (receiver (row slot)) ")] i32/T"
+    (if split "\n  " " ") "(" (if apply "apply " "") "run (lambda [x y] ("
+    (if (= slot 0) "x" "y") "))))\n"))
+
+(fn/private query [(at text/T) (type text/T)] (array/T text/T)
+  (array/literal _ at type))
+
+(fn/private check [(route Route) (source text/T) (unbounded text/T) (reads bool/T) (allow bool/T)
+  (queries (array/T (array/T text/T))) (fault text/T :default "")] Case
+  (let/* [
+    (mismatch (! (text/= fault "")))
+    (expected (or mismatch (and reads (! allow))))
+    (path (if (! reads) (variant (option/T (array/T text/T)) None)
+      (variant _ Some (match route
+        ((Direct) (array/literal _ "root" "use" "read"))
+        ((Relay) (array/literal _ "root" "relay" "pass" "use" "read"))
+        (_ (array/literal _ "root" "pass" "use" "read"))))))
+    (slot (match route
+      ((Direct) (variant (option/T (option/T text/T)) None))
+      ((Pass) (variant _ Some (variant _ Some (if mismatch fault "root"))))
+      (_ (variant _ Some (if mismatch (variant _ Some fault) (variant _ None))))))]
+    (new Case source expected unbounded (if expected unbounded source) path queries
+      (if reads 1 0) (if reads 7 3) slot)))
+
+(fn/private combinations [(count i32/T) (make (-> i32/T i32/T i32/T Case))] (array/T Case)
+  (array/init (* 4 count) (lambda [i]
+    (let pair (i32// i count)
+      (make (i32// pair 2) (i32/% pair 2) (i32/% i count))))))
+
+(fn/private receiver-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+  (let/* [
+    (group (i32// i 6))
+    (alias (bit group 1))
+    (apply (bit group 0))
+    (offered (row (i32/% (i32// i 2) 3)))
+    (allow (bit i 0))
+    (required (row slot))
+    (valid (includes offered required))
+    (render (lambda [(rows Row) (limit text/T)]
+      (text/format (use host (if alias (variant _ Both) rows)) (pass slot true apply)
+        "(fn root [] i32/T" limit " "
+        (if alias (text/format "(let (safe " (receiver rows) ") use (pass safe))") "(pass use)") ")")))]
+    (check (variant _ Pass) (render offered (bound allow)) (render (if valid offered (variant _ Both)) "")
+      (= slot host) allow (array/literal _ (query "4 20" (receiver required))) (if valid "" "receiver"))))
+
+; Tests a receiver passed directly or through a typed alias with ordinary calls and apply.
+(fn receiver-rows [] (array/T Case) (combinations 24 receiver-row))
+
+(fn/private relay-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+  (let/* [
+    (apply (>= i 12))
+    (middle (row (i32/% (i32// i 4) 3)))
+    (required (row slot))
+    (offered (if (bit i 1) required (variant _ Both)))
+    (allow (bit i 0))
+    ; The receiver must accept every slot promised by the relay before checking the forwarder.
+    (fault (if (! (includes offered middle)) "receiver" (if (includes middle required) "" "forwarder")))
+    (checked (if (text/= fault "") middle required))
+    (render (lambda [(contract Row) (limit text/T)]
+      (text/format (use host offered) (pass slot)
+        "(fn/private relay [(f " (forwarder contract) ")] i32/T\n  (" (if apply "apply " "") "f use))\n"
+        "(fn root [] i32/T" limit " (relay pass))")))]
+    (check (variant _ Relay) (render middle (bound allow)) (render checked "") (= slot host) allow
+      (array/literal _ (query (if apply "6 10" "6 4") (forwarder checked))) fault)))
+
+; Checks both sides of a relay and restores its intermediate contract for execution.
+(fn relay-rows [] (array/T Case) (combinations 24 relay-row))
+
+(fn/private forward-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+  (let/* [
+    (alias (row (i32// i 6)))
+    (actual (row (i32/% (i32// i 2) 3)))
+    (allow (bit i 0))
+    (original (row slot))
+    ; The alias must first cover the original helper and then fit the supplied receiver.
+    (valid (includes alias original))
+    (fault (if (! valid) "alias" (if (includes actual alias) "" "receiver")))
+    (middle (if valid alias original))
+    (outer (if (text/= fault "") actual (variant _ Both)))
+    (render (lambda [(contract Row) (rows Row) (limit text/T)]
+      (text/format (use host rows) (pass slot) "(fn root [] i32/T" limit
+        "\n  (let (forward " (forwarder contract) ")\n    pass\n    (forward use)))")))
+    (type (inferred middle))]
+    (check (variant _ Forward) (render alias actual (bound allow)) (render middle outer "") (= slot host) allow
+      (array/literal _ (query "6 9" type) (query "7 5" (inferred original)) (query "8 6" type)) fault)))
+
+; Checks the binder, initializer and call of an aliased forwarding function.
+(fn forward-rows [] (array/T Case) (combinations 18 forward-row))
+
+(fn/private alias-row [(slot i32/T) (host i32/T) (i i32/T)] Case
+  (let/* [
+    (local (bit i 2))
+    (declared (! (bit i 1)))
+    (allow (bit i 0))
+    (type (receiver (row slot)))
+    (body (text/format "(lambda [(x (-> i32/T)) (y (-> i32/T))] (" (if (= slot 0) "x" "y") "))"))
+    (call (if local (text/format "(let h " body " (safe h))") (text/format "(safe " body ")")))
+    (render (lambda [(limit text/T)]
+      (text/format (use host (variant _ Both) declared) "(fn root [] i32/T" limit
+        "\n  (let (safe " type ") use " call "))")))]
+    (check (variant _ Direct) (render (bound allow)) (render "") (= slot host) allow
+      (array/literal _ (query "5 9" type)))))
+
+; Narrows a receiver to one callback under a typed alias and replays a local or inline lambda.
+(fn alias-rows [] (array/T Case) (combinations 8 alias-row))

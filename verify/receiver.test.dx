@@ -1,0 +1,112 @@
+(import receiver)
+(import std/array)
+(import std/json)
+(import std/set)
+(import std/text)
+
+(fn/private ordinary [(program text/T)] text/T
+  (text/replace (text/replace program " :effects []" "") " :effects [read]" ""))
+
+; Rewrite only the annotation on a particular source line.
+(fn/private update [(lines (array/T text/T)) (index i32/T) (target text/T)] unit/T
+  (let/* [
+    (line (array/get lines index))
+    (current (if (text/contains line "(row 0) (row 1)") "(row 0) (row 1)"
+      (if (text/contains line "(row 0)") "(row 0)" "(row 1)")))]
+    (array/set lines index (text/replace line current target))))
+
+; An invalid alias changes the intervening type and the receiver.
+; A relay repairs the intervening type only, even when the receiver reports the error.
+(fn/private repaired [(item receiver/Case)] bool/T
+  (let/* [
+    (source (get item text))
+    (lines (text/split (ordinary source) "\n"))
+    (both "(row 0) (row 1)")
+    (required (if (text/contains source "(x))") "(row 0)" "(row 1)"))]
+    (do
+      (match (get item slot)
+        ((Some (Some "alias")) (do (update lines 2 both) (update lines 5 required)))
+        ((Some (Some "forwarder")) (update lines 4 required))
+        ((Some (Some "receiver"))
+          (if (text/contains source "(fn/private relay") (update lines 4 required)
+            (update lines (if (text/contains source "(let (safe ") 5 2) both)))
+        (_ ()))
+      (text/= (text/join lines "\n") (get item unbounded)))))
+
+(fn/private execution [(item receiver/Case)] bool/T
+  (let/* [
+    (source (get item text))
+    (first (text/contains source "(k read local)"))
+    (read (if (text/contains source "(x))") first (! first)))
+    (relay (text/contains source "(fn/private relay"))
+    (pass (text/contains source "(fn/private pass"))]
+    (match item
+      ({calls 0 result 3 path (None)} (! read))
+      ({calls 1 result 7 path (Some (:array "root" "use" "read"))} (and read (! pass)))
+      ({calls 1 result 7 path (Some (:array "root" "pass" "use" "read"))} (and read pass (! relay)))
+      ({calls 1 result 7 path (Some (:array "root" "relay" "pass" "use" "read"))} (and read relay))
+      (_ false))))
+
+(fn/private matrix [(cases (array/T receiver/Case)) (count i32/T) (rejected i32/T) (repairs i32/T)] bool/T
+  (let/* [
+    (seen ((set/create text/T)))
+    (changed (array/filter cases (lambda [item] (! (text/= (ordinary (get item text)) (get item unbounded))))))]
+    (and
+      (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
+      (= (array/length changed) repairs)
+      (= (array/length (array/filter changed (lambda [item] (= (get item calls) 0)))) (i32// repairs 2))
+      (array/all changed (lambda [item] (get item expected)))
+      (array/all cases (lambda [item]
+        (and (set/insert seen (get item text))
+          (execution item)
+          (repaired item)
+          (text/= (get item replay) (if (get item expected) (get item unbounded) (get item text)))))))))
+
+(test "receiver repairs keep both callback arguments and their host path"
+  (and
+    (matrix (receiver/receiver-rows) 96 48 32)
+    (matrix (receiver/relay-rows) 96 60 48)
+    (matrix (receiver/forward-rows) 72 54 48)
+    (matrix (receiver/alias-rows) 32 8 0)))
+
+(test "a relay checks the repaired forwarder at the call or apply position"
+  (array/all (receiver/relay-rows) (lambda [item]
+    (match (get item queries)
+      ((:array (:array at type))
+        (and (text/= at (if (text/contains (get item text) "(apply f use)") "6 10" "6 4"))
+          (text/contains (get item replay) (text/format "(fn/private relay [(f " type ")]"))))
+      (_ false)))))
+
+(fn/private slots [(cases (array/T receiver/Case)) (missing i32/T) (empty i32/T)] bool/T
+  (match (json/read (receiver/encode cases))
+    ((Ok (Array items))
+      (and
+        (= (array/length items) (array/length cases))
+        (= (array/length (array/filter items (lambda [item]
+          (match (json/field item "slot") ((None) true) (_ false))))) missing)
+        (= (array/length (array/filter items (lambda [item]
+          (match (json/field item "slot") ((Some (Null)) true) (_ false))))) empty)
+        (= (array/length (array/filter items (lambda [item]
+          (match (json/field item "path") ((Some (Null)) true) (_ false))))) (i32// (array/length cases) 2))
+        (array/all items (lambda [item]
+          (match (json/field item "path") ((Some _) true) (_ false))))))
+    (_ false)))
+
+(test "receiver messages preserve empty effect queries and distinguish absent slots from null"
+  (and
+    (slots (receiver/alias-rows) 32 0)
+    (slots (receiver/forward-rows) 0 24)
+    (slots (receiver/relay-rows) 0 48)
+    (slots (receiver/receiver-rows) 0 0)))
+
+(test "a forwarding alias uses the repaired contract at the binder and call but the original at pass"
+  (let widened (array/filter (receiver/forward-rows) (lambda [item]
+    (text/contains (array/get (text/lines (get item replay)) 5) "(row 0) (row 1)")))
+    (and
+      (= (array/length widened) 24)
+      (array/all widened (lambda [item]
+        (match (get item queries)
+          ((:array (:array "6 9" binder) (:array "7 5" original) (:array "8 6" call))
+            (and (text/= binder call) (! (text/= binder original))))
+          (_ false)))))))
