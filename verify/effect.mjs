@@ -3771,78 +3771,14 @@ const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
 const nestedResults = new Delivery('nested-results', 'verify/callback-result.dx')
 const recordResults = new Delivery('record-results', 'verify/callback-result.dx')
 const caseResults = new Delivery('case-results', 'verify/callback-result.dx')
+const inlineFactories = new Delivery('inline-factories', 'verify/callback-result.dx')
+const factoryInputs = new Delivery('factory-inputs', 'verify/callback-result.dx')
+const helperResults = new Delivery('helper-results', 'verify/callback-result.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
 const savedMappers = new Delivery('saved-mappers', 'verify/error-mapper.dx')
 const savedPropagation = new Delivery('saved-propagation', 'verify/error-mapper.dx')
-
-// The same lambda can capture different callbacks at successive calls.
-function* inlineFactories() {
-  const bodies = {
-    direct: 'f',
-    alias: '(let g f (let f local g))',
-    shadow: '(let f local f)',
-    choice: '(if (= flag 1) f local)',
-    eager: '(do (f) local)',
-    early: '(do (return f) local)',
-  }
-  for (const [mode, body] of Object.entries(bodies)) {
-    for (const x of ['local', 'read']) for (const y of ['read', 'local']) {
-      for (const use of ['direct', 'alias', 'discard']) {
-        const call = name => {
-          const make = `(wrap flag ${name})`
-          if (use === 'discard') return `(let _ ${make} 0)`
-          return use === 'direct' ? `(apply ${make})` : `(let f ${make} (f))`
-        }
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn/private (produce A) [(make (-> A))] A (make))
-(fn/private wrap [(flag i32/T) (f (-> i32/T))] (-> i32/T)
-  (produce (lambda [] ${body})))
-(fn root [(flag i32/T)] i32/T :effects []
-  (+ (* 2 ${call(x)}) ${call(y)}))`
-        const runs = [0, 1].map(input => {
-          const invoke = use !== 'discard' && mode !== 'shadow' && (mode !== 'choice' || input === 1)
-          const reads = name => name === 'read' && (mode === 'eager' || invoke)
-          const value = name => use === 'discard' ? 0 : mode !== 'eager' && reads(name) ? 7 : 3
-          return {input, calls: Number(reads(x)) + Number(reads(y)), result: 2 * value(x) + value(y)}
-        })
-        const unresolved = mode === 'early' && use !== 'discard'
-        const expected = unresolved || runs.some(run => run.calls)
-        const path = unresolved ? ['root'] : !expected ? null
-          : mode === 'eager' ? ['root', 'wrap', 'read'] : ['root', 'read']
-        yield {text, expected, runs, input: 1, path, unresolved}
-      }
-    }
-  }
-}
-
-function* factoryInputs() {
-  for (const x of ['host', 'safe']) for (const y of ['safe', 'host']) {
-    for (const alias of [false, true]) for (const explicit of [false, true]) {
-      for (const mode of ['call', 'alias', 'discard']) {
-        const produce = explicit ? '(produce (-> i32/T))' : 'produce'
-        const make = `(${produce} (if (= flag 1) ${x} ${y}))`
-        const body = mode === 'discard' ? `(let _ ${make} 0)`
-          : mode === 'alias' ? `(let f ${make} (f))` : `(apply ${make})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn safe [] (-> i32/T) local)
-(fn host [] (-> i32/T) read)
-(fn/private (produce A) [(make (-> A))] A
-  ${alias ? '(let g make (g))' : '(make)'})
-(fn root [(flag i32/T)] i32/T :effects [] ${body})`
-        const runs = [y, x].map((name, input) => {
-          const calls = Number(mode !== 'discard' && name === 'host')
-          return {input, calls, result: mode === 'discard' ? 0 : calls ? 7 : 3}
-        })
-        const expected = runs.some(run => run.calls)
-        yield {text, expected, runs, input: runs[1].calls ? 1 : 0, path: expected ? ['root', 'read'] : null}
-      }
-    }
-  }
-}
 
 // The same arrow can have different host requirements at two sites in one proof.
 // The same spelling denotes slot zero inside the helper and slot one outside it.
@@ -3891,43 +3827,6 @@ function* positionalHelperRows() {
 (fn root [] i32/T :effects [] (apply (${use} ${k} make)))`
       const replay = text.replace(' :effects []', '')
       yield {text, expected: true, replay, path: ['root', 'read'], calls: 1, result: 7}
-    }
-  }
-}
-
-// Returning the helper itself preserves its invocation row independently of its result.
-function* helperResults() {
-  const prefix = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(fn safe [] (-> i32/T) local)
-(fn host [] (-> i32/T) read)
-(fn eager [] (-> i32/T) (do (read) local))`
-  for (const make of ['eager', 'safe', 'host']) for (const discard of [true, false]) {
-    const call = `(apply ((keep (-> i32/T)) (lambda [g] (g))) ${make})`
-    const text = `${prefix}
-(fn/private (keep A) [(k (-> (-> A) A :effects [(row 0)]))] (-> (-> A) A) k)
-(fn root [] i32/T :effects [] ${discard ? `(let _ ${call} 0)` : `(apply ${call})`})`
-    const expected = make === 'eager' || (!discard && make === 'host')
-    const path = make === 'eager' ? ['root', 'eager', 'read'] : expected ? ['root', 'read'] : null
-    yield {text, expected, path, calls: Number(expected), result: discard ? 0 : make === 'host' ? 7 : 3}
-  }
-  for (const x of ['safe', 'host']) for (const y of ['safe', 'host']) {
-    for (const capture of ['local', 'read']) for (const alias of [false, true]) {
-      for (const body of ['(x)', '(y)', '(let g y (let y x (g)))', '(if (= flag 1) (y) saved)']) {
-        const helper = `(lambda [x y] ${body})`
-        const run = k => `(apply (use ${k} ${x} ${y}))`
-        const text = `${prefix}
-(fn/private (use A) [(k (-> (-> A) (-> A) A :effects [(row 0) (row 1)])) (x (-> A)) (y (-> A))] A
-  :effects [(call x) (call y)] (k x y))
-(fn root [(flag i32/T)] i32/T :effects []
-  (let saved ${capture} ${alias ? `(let k ${helper} ${run('k')})` : run(helper)}))`
-        const runs = [0, 1].map(input => {
-          const calls = Number(body.startsWith('(if') && !input ? capture === 'read' : (body === '(x)' ? x : y) === 'host')
-          return {input, calls, result: calls ? 7 : 3}
-        })
-        const expected = runs.some(run => run.calls)
-        yield {text, expected, runs, path: expected ? ['root', 'read'] : null}
-      }
     }
   }
 }

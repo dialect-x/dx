@@ -338,6 +338,7 @@ In 128 programs the verifier repairs an incompatible contract before execution w
 Half of these repaired programs make no host calls.
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
+The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.
 The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forwardedErrors`, `libraryMappers`, `savedMappers` and `savedPropagation`.
 Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
 An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
@@ -726,10 +727,14 @@ Treating the dependency as the actual returned function must expose a forbidden 
 Run `node verify/effect.mjs --model helperResults --mutate` for 70 programs that return a helper or its result.
 Choose between two factory arguments and a captured callback through direct calls and aliases.
 A returned helper must retain its invocation row even if the consumer discards the callback it produces.
+Four programs return a local capture on input zero and call the second factory’s host callback only on input one.
+The mutation witness uses input one in those four programs.
 Removing this check must allow a forbidden read inside the factory.
 
 Run `node verify/effect.mjs --model inlineFactories --mutate` for 72 programs with repeated captures at a single lambda site.
 Compare aliases, shadowing, conditional results, calls inside the factory and early returns.
+Two conservative rejections call only local callbacks after early returns.
+Both inputs return 9 without reading the host in those programs.
 Run both branches of every program and require a forbidden host read when the checker treats distinct factory results as equal.
 
 Run `node verify/effect.mjs --model factoryInputs --mutate` to check 48 programs that select a named factory and pass it to a generic function.

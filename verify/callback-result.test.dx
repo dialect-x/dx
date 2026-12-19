@@ -5,22 +5,32 @@
 (import std/set)
 (import std/text)
 
-; Every rejection supplies a concrete input that reads the host, including the indirect calls.
-(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (indirect i32/T)] bool/T
+(fn/private silent [(item sample/Case)] bool/T
+  (and (get item expected) (array/all (get item runs) (lambda [run] (= (get run calls) 0)))))
+
+; The selected input must reach the host unless the case is a conservative indirect call.
+(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (indirect i32/T)
+  (conservative i32/T :default 0)] bool/T
   (let sources ((set/create text/T))
     (and
       (= (array/length cases) count)
+      (= (array/length (array/filter cases silent)) conservative)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
       (= (array/length (array/filter cases (lambda [item] (get item unresolved)))) indirect)
       (array/all cases (lambda [item]
         (and
           (set/insert sources (get item text))
           (if (get item expected)
-            (array/any (get item runs) (lambda [run] (and (= (get run input) (get item input)) (= (get run calls) 1))))
+            (or (and (silent item) (get item unresolved))
+              (array/any (get item runs) (lambda [run] (and (= (get run input) (get item input)) (> (get run calls) 0)))))
             (array/all (get item runs) (lambda [run] (= (get run calls) 0))))
           (match (get item path)
             ((None) (and (! (get item expected)) (! (get item unresolved))))
             ((Some (:array "root" "read")) (and (get item expected) (! (get item unresolved))))
+            ((Some (:array "root" "wrap" "read"))
+              (and (get item expected) (! (get item unresolved)) (text/contains (get item text) "(do (f) local)")))
+            ((Some (:array "root" "eager" "read"))
+              (and (get item expected) (! (get item unresolved)) (text/contains (get item text) "(keep (-> i32/T))")))
             ((Some (:array "root")) (and (get item expected) (get item unresolved)))
             (_ false))))))))
 
@@ -91,3 +101,74 @@
           (match item
             ({input 0 runs (:array run)} (outcome run 0 (value code false)))
             (_ false))))))))
+
+(fn/private pair [(run sample/Run) (code text/T) (input i32/T)] bool/T
+  (let/* [
+    (calls (text/split code "(wrap flag "))
+    (x (text/starts-with (array/get calls 1) "read"))
+    (y (text/starts-with (array/get calls 2) "read"))
+    (discard (text/contains code "(let _ (wrap flag "))
+    (eager (text/contains code "(do (f) local)"))
+    (skip (or (text/contains code "(let f local f)")
+      (and (= input 0) (text/contains code "(if (= flag 1) f local)"))))
+    (reads (if (or eager (and (! skip) (! discard))) (+ (if x 1 0) (if y 1 0)) 0))
+    (result (if discard 0 (if (or skip eager) 9 (+ (if x 14 6) (if y 7 3)))))]
+    (and (= (get run input) input) (= (get run calls) reads) (= (get run result) result))))
+
+(test "both closures keep their own captures and only eager setup reads a discarded result"
+  (let cases (sample/inline-factories)
+    (and (matrix cases 72 35 8 2)
+      (array/all cases (lambda [item]
+        (match item
+          ({input 1 text code runs (:array first second)}
+            (and (pair first code 0) (pair second code 1)
+              (if (and (get item expected) (text/contains code "(do (f) local)"))
+                (match (get item path) ((Some (:array "root" "wrap" "read")) true) (_ false))
+                true)))
+          (_ false)))))))
+
+(test "two early returns remain indirect despite both captures being local"
+  (let local (array/filter (sample/inline-factories) silent)
+    (and (= (array/length local) 2)
+      (array/all local (lambda [item]
+        (match item
+          ({unresolved true path (Some (:array "root")) runs (:array {result 9} {result 9})}
+            (and (text/contains (get item text) "(do (return f) local)")
+              (! (text/contains (get item text) "(wrap flag read)"))))
+          (_ false))))
+      (array/any local (lambda [item] (text/contains (get item text) "(let f (wrap")))
+      (array/any local (lambda [item] (text/contains (get item text) "(apply (wrap"))))))
+
+(test "a selected factory reaches only the callback returned by the chosen branch"
+  (let cases (sample/factory-inputs)
+    (and (matrix cases 48 24 0)
+      (array/all cases (lambda [item]
+        (let/* [
+          (code (get item text))
+          (discard (text/contains code "(let _ "))
+          (x (if discard 0 (if (text/contains code "(if (= flag 1) host ") 7 3)))
+          (y (if discard 0 (if (text/contains code " host)") 7 3)))]
+          (match (get item runs)
+            ((:array first second) (and (outcome first 0 y) (outcome second 1 x)))
+            (_ false))))))))
+
+(test "a returned eager helper reads even when its caller discards the local callback"
+  (let cases (sample/helper-results)
+    (and (matrix cases 70 39 0)
+      (array/any cases (lambda [item]
+        (match item
+          ({path (Some (:array "root" "eager" "read")) runs (:array {input 0 calls 1 result 0})}
+            (text/contains (get item text) "(let _ (apply ((keep "))
+          (_ false)))))))
+
+(test "four helpers need input one to reach the denied second factory instead of the local capture"
+  (let cases (array/filter (sample/helper-results) (lambda [item]
+    (let code (get item text)
+      (and (text/contains code "(let saved local ") (text/contains code "(if (= flag 1) (y) saved)")
+        (text/contains code " host))")))))
+    (and (= (array/length cases) 4)
+      (array/all cases (lambda [item]
+        (match item
+          ({input 1 expected true path (Some (:array "root" "read"))
+            runs (:array {input 0 calls 0 result 3} {input 1 calls 1 result 7})} true)
+          (_ false)))))))

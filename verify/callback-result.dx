@@ -41,14 +41,20 @@
 (fn/private invoke [(input i32/T) (host bool/T)] Run
   (if host (new Run input 1 7) (new Run input 0 3)))
 
-; The last run selects the payload when a flag can skip the call.
-(fn/private predict [(source text/T) (runs (array/T Run)) (unresolved bool/T :default false)] Case
+; A callback may be read while making another callback, while applying it or through an unresolved call.
+(enum/private Route (Direct) (Wrap) (Eager) (Indirect))
+
+(fn/private predict [(source text/T) (runs (array/T Run)) (input i32/T :default 0)
+  (route Route :default (variant _ Direct))] Case
   (let/* [
+    (unresolved (match route ((Indirect) true) (_ false)))
     (expected (or unresolved (array/any runs (lambda [run] (> (get run calls) 0)))))
-    (path (if unresolved (variant (option/T (array/T text/T)) Some (array/literal _ "root"))
-      (if expected (variant _ Some (array/literal _ "root" "read")) (variant _ None))))
-    (witness (array/get runs (- (array/length runs) 1)))]
-    (new Case source expected unresolved path (get witness input) runs)))
+    (path (if expected (variant (option/T (array/T text/T)) Some (match route
+      ((Direct) (array/literal _ "root" "read"))
+      ((Wrap) (array/literal _ "root" "wrap" "read"))
+      ((Eager) (array/literal _ "root" "eager" "read"))
+      ((Indirect) (array/literal _ "root")))) (variant _ None)))]
+    (new Case source expected unresolved path input runs)))
 
 (fn/private fields [(swap bool/T) (named bool/T :default false)] text/T
   (let/* [
@@ -105,7 +111,7 @@
       "      ((Both x y) " (match slot (0 "(x)") (1 "(y)") (_ "0")) ")\n"
       "      ((Skip) 1))))"))
     (present (if (= slot 2) (new Run 1 0 0) (invoke 1 (selected incoming saved swap (= slot 1)))))]
-    (predict source (array/literal _ (new Run 0 0 1) present))))
+    (predict source (array/literal _ (new Run 0 0 1) present) 1)))
 
 ; Distinguishes either callback in a returned enum from ignoring both payloads or skipping the case.
 (fn case-results [] (array/T Case) (array/init 48 case-result))
@@ -141,7 +147,7 @@
     (unresolved (and mutable second))
     (host (or unresolved (if (or (= slot 1) (and second shared)) incoming saved)))
     (absent (if (and second (! mutable)) (new Run 0 0 0) (invoke 0 host)))]
-    (predict source (array/literal _ absent (invoke 1 host)) unresolved)))
+    (predict source (array/literal _ absent (invoke 1 host)) 1 (if unresolved (variant _ Indirect) (variant _ Direct)))))
 
 ; Each layer points twice to the same child and doubles the number of possible projection paths.
 (fn/private layered [(host bool/T)] Case
@@ -168,3 +174,128 @@
 ; Exercises shared and distinct record payloads, writes through aliases and two deeply shared results.
 (fn nested-results [] (array/T Case)
   (array/init 98 (lambda [i] (if (< i 96) (nested-result i) (layered (= i 96))))))
+
+(enum/private Use (Apply) (Bind) (Discard))
+(enum/private Capture (Original) (Alias) (Shadow) (Choice) (Read) (Early))
+
+(fn/private usage [(i i32/T)] Use
+  (match (i32/% i 3) (0 (variant _ Apply)) (1 (variant _ Bind)) (_ (variant _ Discard))))
+
+(fn/private consume [(use Use) (call text/T)] text/T
+  (match use
+    ((Apply) (text/format "(apply " call ")"))
+    ((Bind) (text/format "(let f " call " (f))"))
+    ((Discard) (text/format "(let _ " call " 0)"))))
+
+(fn/private capture-body [(mode Capture)] text/T
+  (match mode
+    ((Original) "f")
+    ((Alias) "(let g f (let f local g))")
+    ((Shadow) "(let f local f)")
+    ((Choice) "(if (= flag 1) f local)")
+    ((Read) "(do (f) local)")
+    ((Early) "(do (return f) local)")))
+
+; Eager construction can read the host even when the returned callback is discarded.
+(fn/private captured [(mode Capture) (use Use) (host bool/T) (input i32/T)] Run
+  (let discarded (match use ((Discard) true) (_ false))
+    (match mode
+      ((Read) (new Run input (if host 1 0) (if discarded 0 3)))
+      (_ (if discarded (new Run input 0 0)
+        (invoke input (and host (match mode ((Shadow) false) ((Choice) (= input 1)) (_ true)))))))))
+
+(fn/private inline-factory [(i i32/T)] Case
+  (let/* [
+    (mode (match (i32// i 12)
+      (0 (variant Capture Original)) (1 (variant _ Alias)) (2 (variant _ Shadow))
+      (3 (variant _ Choice)) (4 (variant _ Read)) (_ (variant _ Early))))
+    (group (i32// i 3))
+    (x (bit group 1))
+    (y (! (bit group 0)))
+    (use (usage i))
+    (call (lambda [(host bool/T)] (consume use (text/format "(wrap flag " (target false host) ")"))))
+    (source (text/format (prelude)
+      "(fn/private (produce A) [(make (-> A))] A (make))\n"
+      "(fn/private wrap [(flag i32/T) (f (-> i32/T))] (-> i32/T)\n"
+      "  (produce (lambda [] " (capture-body mode) ")))\n"
+      "(fn root [(flag i32/T)] i32/T :effects []\n"
+      "  (+ (* 2 " (call x) ") " (call y) "))"))
+    (runs (array/init 2 (lambda [input]
+      (let/* [
+        (first (captured mode use x input))
+        (second (captured mode use y input))]
+        (new Run input (+ (get first calls) (get second calls))
+          (+ (* 2 (get first result)) (get second result)))))))
+    (route (match mode
+      ((Read) (variant Route Wrap))
+      ((Early) (match use ((Discard) (variant _ Direct)) (_ (variant _ Indirect))))
+      (_ (variant _ Direct))))]
+    (predict source runs 1 route)))
+
+; Checks two closures built at the same site with different captures and weighted return values.
+(fn inline-factories [] (array/T Case) (array/init 72 inline-factory))
+
+(fn/private factories [] text/T
+  (text/format (prelude) "(fn safe [] (-> i32/T) local)\n(fn host [] (-> i32/T) read)\n"))
+
+(fn/private producer [(read bool/T)] text/T (if read "host" "safe"))
+
+(fn/private factory-input [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 3))
+    (x (! (bit group 3)))
+    (y (bit group 2))
+    (alias (bit group 1))
+    (explicit (bit group 0))
+    (use (usage i))
+    (produce (if explicit "(produce (-> i32/T))" "produce"))
+    (call (text/format "(" produce " (if (= flag 1) " (producer x) " " (producer y) "))"))
+    (source (text/format (factories)
+      "(fn/private (produce A) [(make (-> A))] A\n  " (if alias "(let g make (g))" "(make)") ")\n"
+      "(fn root [(flag i32/T)] i32/T :effects [] " (consume use call) ")"))
+    (first (captured (variant _ Original) use y 0))
+    (second (captured (variant _ Original) use x 1))]
+    (predict source (array/literal _ first second) (if (> (get second calls) 0) 1 0))))
+
+; Follows a selected factory through direct or aliased calls with inferred or explicit type arguments.
+(fn factory-inputs [] (array/T Case) (array/init 48 factory-input))
+
+(fn/private helper-prelude [] text/T
+  (text/format (factories) "(fn eager [] (-> i32/T) (do (read) local))\n"))
+
+(fn/private returned-helper [(i i32/T)] Case
+  (let/* [
+    (eager (< i 2))
+    (host (>= i 4))
+    (use (if (bit i 0) (variant Use Apply) (variant _ Discard)))
+    (call (text/format "(apply ((keep (-> i32/T)) (lambda [g] (g))) " (if eager "eager" (producer host)) ")"))
+    (source (text/format (helper-prelude)
+      "(fn/private (keep A) [(k (-> (-> A) A :effects [(row 0)]))] (-> (-> A) A) k)\n"
+      "(fn root [] i32/T :effects [] " (consume use call) ")"))
+    (run (captured (if eager (variant _ Read) (variant _ Original)) use (or eager host) 0))]
+    (predict source (array/literal _ run) 0 (if eager (variant _ Eager) (variant _ Direct)))))
+
+(fn/private helper-result [(i i32/T)] Case
+  (let/* [
+    (x (bit i 5))
+    (y (bit i 4))
+    (saved (bit i 3))
+    (alias (bit i 2))
+    (slot (i32/% i 4))
+    (body (match slot (0 "(x)") (1 "(y)") (2 "(let g y (let y x (g)))") (_ "(if (= flag 1) (y) saved)")))
+    (helper (text/format "(lambda [x y] " body ")"))
+    (run (text/format "(apply (use " (if alias "k" helper) " " (producer x) " " (producer y) "))"))
+    (source (text/format (helper-prelude)
+      "(fn/private (use A) [(k (-> (-> A) (-> A) A :effects [(row 0) (row 1)])) (x (-> A)) (y (-> A))] A\n"
+      "  :effects [(call x) (call y)] (k x y))\n"
+      "(fn root [(flag i32/T)] i32/T :effects []\n"
+      "  (let saved " (target false saved) " " (if alias (text/format "(let k " helper " " run ")") run) "))"))
+    (second (if (= slot 0) x y))
+    (first (if (= slot 3) saved second))
+    ; Prefer input zero unless only the true branch reaches the host.
+    (input (if (and (! first) second) 1 0))]
+    (predict source (array/literal _ (invoke 0 first) (invoke 1 second)) input)))
+
+; Distinguishes immediate reads by a returned helper from later calls through its result.
+(fn helper-results [] (array/T Case)
+  (array/init 70 (lambda [i] (if (< i 6) (returned-helper i) (helper-result (- i 6))))))
