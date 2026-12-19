@@ -3791,9 +3791,42 @@
         "(fn f [(x (:wasm/exact (immutable-array/T (FnRef i32/T))))] i32/T :effects [] "
         "(apply (array/get x 0)))")))
       (! (accept "(fn/type A (FnRef Row Exact) :wasm/open) (fn/type B (FnRef Exact Row) :wasm/parent A)"))
-      (! (accept "(global bad (Nullable Exact) (ref/null Exact))"))
       (! (accept "(type/alias Bad (:wasm/exact arrayref))"))
       (! (accept "(enum E (A)) (type/alias Bad (:wasm/exact E))")))))
+
+(test "immutable exact globals keep the declared heap across fresh allocations, imports and copies"
+  (let/* [
+    (pre (text/format
+      "(struct Row [(n i32/T)] :wasm/open) "
+      "(struct Child [(n i32/T)] :wasm/parent Row) "
+      "(type/alias Strict (:wasm/exact Row)) "
+      "(type/alias Sub (:wasm/exact Child)) "
+      "(type/alias Words (:wasm/exact (array/T i32/T))) "
+      "(import/global seed \"env\" \"seed\" Strict) "))
+    (accept (lambda [body] (result/is-ok (check (text/format pre body) ""))))]
+    (and
+      (accept "(global cell Strict (as Strict (new Row 42))) (fn read [] Strict (global/get cell))")
+      (accept "(global copy Strict (global/get seed)) (global maybe (Nullable Strict) (global/get copy))")
+      (accept "(global absent (Nullable Strict) (ref/null Strict))")
+      (accept "(global absent (Nullable Strict) (ref/null none/T))")
+      (accept "(global plain Row (global/get seed))")
+      (accept (text/format
+        "(global words Words (as Words (array/literal _ 1))) "
+        "(fn set-first [] unit/T (array/set (global/get words) 0 42))"))
+      (! (accept "(import/global (mut g) \"env\" \"g\" Strict)"))
+      (! (accept "(global (mut g) (Nullable Words) (ref/null Words))"))
+      (! (accept "(global g Strict (new Row 42))"))
+      (! (accept "(global g (Nullable Strict) (ref/null Row))"))
+      (! (accept "(global g (Nullable Strict) (ref/null Sub))"))
+      (! (accept "(global g Strict (global/get seed) :wasm/exact)"))
+      (! (accept "(global g Strict (as Row (global/get seed)))"))
+      (! (accept "(global g Row (global/get seed)) (global copy Strict (global/get g))"))
+      (! (accept "(import/global g \"env\" \"g\" (Nullable Strict)) (global copy Strict (global/get g))"))
+      (! (accept "(import/global g \"env\" \"g\" Sub) (global copy Strict (global/get g))"))
+      (! (accept "(fn replace [] unit/T (global/set seed (global/get seed)))"))
+      (! (accept (text/format
+        "(struct Hooks [(run (-> i32/T :effects []))]) "
+        "(import/global hooks \"env\" \"hooks\" (:wasm/exact Hooks))"))))))
 
 (test "exact allocations require a direct constructor for the same heap"
   (let/* [

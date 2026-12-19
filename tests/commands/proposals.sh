@@ -188,7 +188,11 @@ fi
 cat > exact-global.dx <<'DX'
 (fn/private answer [] i32/T 42)
 (global saved (FnRef i32/T) (ref/func answer) :wasm/exact)
+(type/alias Bytes (:wasm/exact immutable-byte-array/T))
+(global bytes Bytes (as Bytes (immutable-byte-array/literal 42)))
+(global copy (Nullable Bytes) (global/get bytes))
 (export "saved" (global saved))
+(export "copy" (global copy))
 DX
 "$repo/dx" build --module exact-global.dx -o exact-global.wasm
 printf 'build\n' | "$repo/dx" build --module --stdio exact-global.dx -o exact-global-session.wasm >global-reply
@@ -197,6 +201,8 @@ cmp exact-global.wasm exact-global-session.wasm
 wasm-tools validate --features custom-descriptors exact-global.wasm
 wasm-tools print exact-global.wasm >exact-global.wat
 grep -Fq '(ref (exact ' exact-global.wat
+grep -Fq '(ref null (exact ' exact-global.wat
+grep -Fq 'global.get ' exact-global.wat
 cat > exact-target.dx <<'DX'
 (fn/type Step (FnRef i32/T i32/T) :wasm/open)
 (fn accepts [(f funcref)] bool/T (ref/test :wasm/exact Step f))

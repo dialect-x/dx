@@ -118,6 +118,25 @@
         ((Err (Expression (UnsupportedOperandType 3))) true)
         (_ false)))))
 
+(test "nullable exact globals keep their heap on both the declaration and the null initializer"
+  (let/* [
+    (qualified (byte-array/literal 0 97 115 109 1 0 0 0
+      1 3 1 95 0
+      6 9 1 99 98 0 0 208 98 0 11
+      7 5 1 1 103 3 0))
+    (plain (byte-array/literal 0 97 115 109 1 0 0 0
+      1 3 1 95 0
+      6 8 1 99 98 0 0 208 0 11
+      7 5 1 1 103 3 0))]
+    (and
+      (match (wasm/declaration qualified "g")
+        ((Ok source)
+          (text/contains source "(global g0 (Nullable (:wasm/exact R0000000000)) (ref/null (:wasm/exact R0000000000)))"))
+        (_ false))
+      (match (wasm/declaration plain "g")
+        ((Err (Expression (Globals (UnsupportedType 0)))) true)
+        (_ false)))))
+
 (fn/private saved-callback [(kind i32/T)] byte-array/T
   (byte-array/literal 0 97 115 109 1 0 0 0
     1 6 1 96 1 127 1 127

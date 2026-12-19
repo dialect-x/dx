@@ -463,7 +463,8 @@
 (fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
   (variant _ Ok (load-global out (try/result (global-slot state target)))))
 
-; The checker permits exact globals only for non-null native functions.
+; The trailing exact marker applies only to non-null native functions.
+; Exact record and array globals already carry the qualifier in their value type.
 (fn/private exact-global-index [(layout binary/Value)] i32/T
   (match layout ((Ref index) index) (_ (trap))))
 

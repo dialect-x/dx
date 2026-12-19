@@ -731,13 +731,14 @@ A direct allocation can supply its own exact type without a runtime cast.
 Write an explicit `as` as in `make` above or annotate the binding as in `(let (r Strict) (new Row 1) r)`.
 This works for `new`, record copies with `with` and array constructors including literals, repeats and segment loads.
 The allocation must create the declared heap itself.
-An ordinary binding, call result or global read still needs a check.
+An ordinary binding, call result or read of an ordinary global still needs a check.
 A function result annotation alone leaves ordinary constructors unchanged.
 
 An exact array qualifies the array itself.
 For example, `(:wasm/exact (array/T Row))` still stores ordinary rows and `(array/T Strict)` stores only exact rows.
 Element mutability and packed widths stay unchanged.
-Exact record and array globals and direct exact table element annotations are unsupported.
+An [immutable global](#module-globals) can keep an exact record or array reference.
+Direct exact table element annotations are unsupported.
 Execution requires [custom descriptors support](#host-function-imports).
 
 ### Exact function references
@@ -1002,6 +1003,28 @@ For example, `(global (mut handler) funcref (ref/func handle))` stores the curre
 Export it with `(export "handler" (global handler))`, then import it in a client with `(import/global (mut callback) "env" "handler" funcref)`.
 Writing `(global/set callback (ref/null-func))` clears the same cell in both instances.
 Access its current function or null from JavaScript via `.value`.
+
+An immutable global can hold an [exact record or array](#exact-record-and-array-references), including a nullable one.
+Use the exact type on both an import and its local copy.
+
+```dx
+(struct Row [(n i32/T)] :wasm/open :wasm/structural)
+(type/alias Strict (:wasm/exact Row))
+
+(import/global shared "env" "shared" Strict)
+(global copy Strict (global/get shared))
+(global saved Strict (as Strict (new Row 42)))
+(global absent (Nullable Strict) (ref/null Strict))
+
+(fn read [] Strict (global/get copy))
+```
+
+Both `shared` and `copy` refer to the same object.
+Reading either global preserves its exact type.
+An ordinary provider or a provider of a proper subtype fails to link even if its current value has the expected fields.
+After widening to an ordinary global, copying the value back into an exact global is invalid.
+An exact global cannot be reassigned.
+The referenced record or array still permits updates to mutable fields or elements.
 
 Append `:wasm/exact` to an immutable non-null `FnRef` global to retain the exact dynamic function type across a module boundary.
 For example, `(import/global shared "env" "shared" Step :wasm/exact)` requires a global with the exact named function type `Step`.

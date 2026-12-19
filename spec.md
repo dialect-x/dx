@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Support immutable globals holding exact record and array references.
-Check their initializers and linking against independent Wasm consumers and preserve exactness through recovery.
+Allow exact record and array references as table elements.
+Exercise nullable defaults, reads, writes and copies across local and imported tables and verify the recovered modules.
 
 ## Bootstrap details
+
+Immutable [record and array globals](.claude/skills/dx/references/wasm-interop.md#module-globals) can hold exact references, including nullable ones.
+Reads and copies retain the declared type and preserve object identity across module boundaries.
 
 A resident module build can reuse functions from a successful inspection on the same graph.
 The [effect verifier](verify/README.md#host-access-through-callbacks) keeps related inspections and executable checks together before applying each source bound.
@@ -5064,6 +5067,9 @@ Recovery preserves aliases, nested records and per-instance allocation for `stru
 
 The self-hosted compiler and reader support [concrete record and array globals](.claude/skills/dx/references/wasm-reader.md#concrete-record-and-array-globals).
 Immutable imports can supply global initializers and table defaults.
+An immutable record or array global can declare `(:wasm/exact T)` or `(Nullable (:wasm/exact T))` as its value type.
+The checker preserves that type on a read and rejects an ordinary reference as an exact initializer.
+Storage inside the referenced object can remain mutable.
 Widening a concrete reference to `structref` or `arrayref` preserves nullability and requires no runtime cast.
 
 The self-hosted compiler and reader support [concrete record and array tables](.claude/skills/dx/references/wasm-interop.md#concrete-record-and-array-tables).

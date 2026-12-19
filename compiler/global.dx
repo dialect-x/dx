@@ -47,9 +47,9 @@
     (exact (get parts exact))
     (_ (match (reference/heap type)
       ({head (Builtin) name ":wasm/exact"}
-        (raise (signature/error ctx annotation (if (text/= (reference/kind type) "funcref")
-          "use a trailing :wasm/exact on an immutable non-null FnRef global"
-          "exact record and array globals are unsupported"))))
+        (if (text/= (reference/kind type) "funcref")
+          (raise (signature/error ctx annotation "use a trailing :wasm/exact on an immutable non-null FnRef global"))
+          (if mutable (raise (signature/error ctx annotation "an exact record or array global must be immutable")) ())))
       (_ ())))
     (_ (if (and exact (or mutable (match (signature/underlying type)
       ({head (Builtin) name "FnRef"} false)
@@ -61,7 +61,7 @@
       ((:or {head (Named _)}
         {head (Builtin) name (:or "array/T" "immutable-array/T" "recursive-array/T" "recursive-array/Required"
           "immutable-recursive-array/T" "immutable-recursive-array/Required" "byte-array/T" "immutable-byte-array/T" "u16-array/T" "immutable-u16-array/T"
-          "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable")})
+          "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "FnRef" "cont/T" "extern/T" "i31/T" "eq/T" "any/T" "none/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T" "arrayref" "structref" "exception" "funcref" "non-null-funcref" "Nullable" ":wasm/exact")})
         (do
           (symbol/refer index source token (get item source) (get item token))
           (match (symbol/cursors-at index source token false)

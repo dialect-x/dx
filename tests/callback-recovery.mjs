@@ -285,29 +285,39 @@ function checkExactGlobals(compile, assemble, recover, recoverAll, step) {
 
   const original = assemble(`(module ${step}
     ${step.replace('$step', '$alias')}
+    (type $row (sub (struct (field i32))))
     (import "host" "strict" (func $strict (exact (type $step))))
     (import "host" "seed" (global $seed (ref (exact $step))))
+    (import "host" "row" (global $cell (ref (exact $row))))
+    (global (export "saved") (ref (exact $row)) global.get $cell)
+    (global (export "absent") (ref null (exact $row)) ref.null (exact $row))
     (global $copy (export "copy") (ref (exact $alias)) global.get $seed)
     (global (export "direct") (ref (exact $step)) ref.func $strict)
     (func (export "call") (param i32) (result i32) local.get 0 global.get $copy call_ref $step))`)
   const all = recoverAll(original)
   const selected = recover(original, 'call')
   assert.match(all, /\(import\/global .*"seed" .* :wasm\/exact\)/)
+  assert.match(all, /\(import\/global .*"row" \(:wasm\/exact \S+\)\)/)
+  assert.match(all, /\(global \S+ \(:wasm\/exact \S+\) \(global\/get /)
+  assert.match(all, /\(ref\/null \(:wasm\/exact /)
   assert.match(all, /\(global .*\(ref\/func .* :wasm\/exact\)/)
   assert.match(selected, /\(global .*\(global\/get .* :wasm\/exact\)/)
-  assert.doesNotMatch(selected, /"strict"/)
+  assert.doesNotMatch(selected, /"strict"|"row"|ref\/null/)
   const rebuilt = compile(all)
   const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
   for (const [index, input] of clients.entries()) {
     execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
     const wat = execFileSync('wasm-tools', ['print', '--skeleton'], {input, encoding: 'utf8'})
-    assert.equal(wat.match(/\(ref \(exact /g).length, index === clients.length - 1 ? 2 : 3)
+    assert.equal(wat.match(/\(ref \(exact /g).length, index === clients.length - 1 ? 2 : 5)
   }
 
   for (const declaration of [
     '(import "host" "g" (global $bad (mut (ref (exact $step)))))',
     '(import "host" "g" (global $bad (ref null (exact $step))))',
-    '(type $r (struct)) (import "host" "g" (global $bad (ref (exact $r))))',
+    '(type $r (struct)) (import "host" "g" (global $bad (mut (ref (exact $r)))))',
+    '(type $r (struct)) (import "host" "g" (global (ref $r))) (global $bad (ref (exact $r)) global.get 0)',
+    '(type $a (array i8)) (global $bad (ref null (exact $a)) ref.null $a)',
+    '(type $a (array i8)) (global $bad (mut (ref (exact $a))) array.new_fixed $a 0)',
     '(import "host" "f" (func (type $step))) (global $bad (ref (exact $step)) ref.func 0)',
     '(import "host" "g" (global (ref $step))) (global $bad (ref (exact $step)) global.get 0)',
     '(type $sub (sub $step (func (param i32) (result i32)))) ' +
@@ -363,6 +373,11 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
   // A strict import checks the dynamic type even if all parameter and result slots match.
   const provider = assemble(`(module ${step}
     (type $child (sub $step (func (param i32) (result i32))))
+    (type $row (sub (struct (field i32))))
+    (type $item (sub final $row (struct (field i32))))
+    (global (export "row") (ref (exact $row)) i32.const 42 struct.new $row)
+    (global (export "plain") (ref $row) i32.const 42 struct.new $row)
+    (global (export "item") (ref (exact $item)) i32.const 42 struct.new $item)
     (func $parent (export "parent") (type $step) local.get 0 i32.const 1 i32.add)
     (func $child-fn (export "child") (type $child) local.get 0 i32.const 2 i32.add)
     (global (export "base") (ref (exact $step)) ref.func $parent)
@@ -380,7 +395,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     const assert = require('node:assert/strict')
     const [[provider, contract, alias], clients, globals, targets] = JSON.parse(require('node:fs').readFileSync(0))
       .map(group => group.map(data => new WebAssembly.Module(Buffer.from(data, 'base64'))))
-    const {parent, child, split, base, unmarked, derived, empty} = new WebAssembly.Instance(provider).exports
+    const {parent, child, split, base, unmarked, derived, empty, row, plain, item} = new WebAssembly.Instance(provider).exports
     const checked = new WebAssembly.Instance(alias).exports
     assert.deepEqual([parent, child, null].map(checked.test), [1, 0, 0])
     assert.deepEqual([parent, child, null].map(checked.rank), [1, 2, 0])
@@ -403,7 +418,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     }
     assert.equal(unmarked.value, parent)
     for (const [index, client] of globals.entries()) {
-      const link = seed => new WebAssembly.Instance(client, {host: {seed, strict: parent}}).exports
+      const link = (seed, value = row) => new WebAssembly.Instance(client, {host: {seed, strict: parent, row: value}}).exports
       assert.throws(() => link(derived), WebAssembly.LinkError)
       assert.throws(() => link(unmarked), WebAssembly.LinkError)
       const api = link(base)
@@ -412,6 +427,10 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       else {
         assert.equal(api.copy.value, parent)
         assert.equal(api.direct.value, parent)
+        assert.equal(api.saved.value, row.value)
+        assert.equal(api.absent.value, null)
+        assert.throws(() => link(base, plain), WebAssembly.LinkError)
+        assert.throws(() => link(base, item), WebAssembly.LinkError)
       }
     }
     // The children have identical layouts and a shared parent but different slots in one group.

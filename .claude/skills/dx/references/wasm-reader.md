@@ -1332,7 +1332,10 @@ The named type preserves open declarations, parents and supported recursion grou
 An immutable non-null [function global](wasm-interop.md#module-globals) with an exact heap type also retains `:wasm/exact` on its import or definition.
 Its initializer must supply the same exact type, including the position within a recursion group.
 The reader rejects a proper subtype even when the parameters and results match.
-Mutable or nullable exact globals and exact globals of other heap types remain unsupported.
+Immutable [record and array globals](wasm-interop.md#module-globals) carry `(:wasm/exact T)` in the value type, optionally wrapped in `Nullable`.
+Their initializers can allocate the matching heap, supply a compatible null or copy an earlier immutable global.
+An exact read retains the declared heap and nullability.
+Mutable exact globals and nullable exact function globals remain unsupported.
 
 For a supported indexed target, the reader preserves an exact dynamic test or cast with `:wasm/exact` before the target type.
 The same check reconstructs the matching path of `br_on_cast` and `br_on_cast_fail`.
@@ -1344,8 +1347,8 @@ An exact child reference can widen to its ordinary parent but cannot stand in fo
 The reader annotates a direct `struct.new`, `struct.new_default` or array construction with `as` when the function result, current control result or immediately assigned local calls for the same exact heap.
 The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
-Function constants and global reads expose the ordinary dX reference type.
-Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or `global.get`.
+Function constants and native function global reads expose the ordinary dX callback type.
+Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
 Exact continuation references in signatures, exact field and table types, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.

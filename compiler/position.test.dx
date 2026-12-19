@@ -1221,6 +1221,17 @@
       (at code 3 31 "(global (mut i32/T))" false)
       (at code 3 31 "sample.dx:2:14"))))
 
+(test "exact record global queries preserve the type on the declaration and its read"
+  (let/* [
+    (code (text/format
+      "(struct Row [(n i32/T)])\n"
+      "(global cell (:wasm/exact Row) (as (:wasm/exact Row) (new Row 1)))\n"
+      "(fn read [] Row (global/get cell))"))
+    (ty "(global (:wasm/exact Row))")]
+    (and (at code 2 9 ty false)
+      (at code 3 29 ty false)
+      (at code 3 29 "sample.dx:2:9"))))
+
 (test "wide table queries preserve the index type and exact unsigned limits"
   (let/* [
     (code "(table slots i64/T funcref 4294967296 (i64/literal \"-1\"))\n(fn run [] i64/T (table/size slots))")
