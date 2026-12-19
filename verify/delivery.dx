@@ -570,3 +570,81 @@
 ; Checks repeated arrays and throws from unselected elements and counts.
 (fn initialized-throws [] (array/T Case)
   (accesses (array/literal _ (variant _ Repeat) (variant _ Element) (variant _ Count))))
+
+(enum/private Returned (Callable bool/T bool/T) (Job) (Task) (ArraySlot))
+
+(fn/private returned [(kind Returned) (read bool/T)] text/T
+  (let ref (payload (variant _ Callback) read)
+    (match kind
+      ((Callable native nullable)
+        (let value (if native ref (target read))
+          (if nullable (text/format "(ref/nullable " value ")") value)))
+      ((Job) (payload (variant _ Record) read))
+      ((Task) (payload (variant _ CaseValue) read))
+      ((ArraySlot) (text/format "(immutable-array/literal (FnRef i32/T) " ref ")")))))
+
+(fn/private use-result [(kind Returned) (saved bool/T) (expr text/T)] text/T
+  (let/* [
+    (name (match kind ((Callable _ _) "action") (_ "result")))
+    (value (if saved name expr))
+    (call (match kind
+      ((Callable _ true) (text/format "(apply (ref/require-non-null " value "))"))
+      ((Callable _ false) (text/format "(apply " value ")"))
+      ((Job) (text/format "(apply (get " value " work))"))
+      ((Task) (text/format "(match " value " ((Run action) (action)) ((Skip) 3))"))
+      ((ArraySlot) (text/format "(apply (immutable-array/get " value " 0))"))))]
+    (if saved (text/format "(let " name " " expr " " call ")") call)))
+
+; A normal return and a handler select callbacks independently.
+(fn/private completed [(kind Returned) (saved bool/T) (n i32/T)] Case
+  (let/* [
+    (first (bit n 3))
+    (other (bit n 2))
+    (clause (i32/& n 3))
+    (handler (match clause (1 "catch/ref retry [caught]") (2 "catch/all") (_ "catch retry []")))
+    (branch (text/format "(if flag " (returned kind first) " (throw retry))"))
+    (body (if (= clause 3) (text/format "(try " branch " (catch/ref retry [err] (rethrow err)))") branch))
+    (expr (text/format "(try " body " (" handler " " (returned kind other) "))"))
+    (declarations (match kind
+      ((Callable _ _) "(fn/private local [] i32/T 3)\n(tag retry [])")
+      (_ (text/format
+        "(struct Job [(work (FnRef i32/T))])\n"
+        "(enum Task (Run (FnRef i32/T)) (Skip))\n"
+        "(tag retry [])\n(fn/private local [] i32/T 3)"))))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n" declarations "\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] " (use-result kind saved expr) ")"))]
+    (forecast source false (if first 1 0) (array/literal _ other first) :reverse true)))
+
+; An earlier throw in the second operand can replace the first callback.
+(fn/private retry-result [(nullable bool/T) (saved bool/T) (n i32/T)] Case
+  (let/* [
+    (kind (variant Returned Callable true nullable))
+    (type (if nullable "(Nullable (FnRef i32/T))" "(FnRef i32/T)"))
+    (interrupt (= n 2))
+    (arg (if interrupt "(interrupt)" "0"))
+    (expr (text/format "(try (throw retry " (returned kind (= n 1)) " " arg ") (catch retry [f _] f))"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(tag retry [" type " i32/T])\n"
+      "(fn/private interrupt [] i32/T (throw retry " (returned kind true) " 0))\n"
+      "(fn root [] i32/T :effects [] " (use-result kind saved expr) ")"))]
+    (forecast source interrupt 0 (array/literal _ (!= n 0)))))
+
+; Selects an aggregate from a protected expression or its handler and invokes its callback.
+(fn try-aggregates [] (array/T Case)
+  (let kinds (array/literal Returned (variant _ Job) (variant _ Task) (variant _ ArraySlot))
+    (array/init 96 (lambda [i] (completed (array/get kinds (i32/>>> i 5)) (bit i 4) i)))))
+
+; Exercises immediate and saved callbacks returned by try expressions and interrupted throws.
+(fn try-results [] (array/T Case)
+  (array/init 140 (lambda [i]
+    (let/* [
+      (group (i32// i 35))
+      (nullable (bit group 1))
+      (saved (bit group 0))
+      (n (i32/% i 35))]
+      (if (< n 32)
+        (completed (variant _ Callable (bit n 4) nullable) saved n)
+        (retry-result nullable saved (- n 32)))))))

@@ -89,3 +89,14 @@
 
 (test "initializer deliveries include throws from unselected elements and counts"
   (matrix (delivery/initialized-throws) 2 8 8 32))
+
+(test "handlers and ordinary completions supply callbacks through all three aggregate shapes"
+  (matrix (delivery/try-aggregates) 2 24 72 0))
+
+(test "returned callbacks cover both flag values and interrupted throws"
+  (let/* [
+    (cases (delivery/try-results))
+    (flagged (lambda [(item delivery/Case)] (text/contains (get item text) "(fn root [(flag bool/T)]")))]
+    (and
+      (matrix (array/filter cases flagged) 2 32 96 0)
+      (matrix (array/filter cases (lambda [item] (! (flagged item)))) 1 4 4 4))))

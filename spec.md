@@ -61,6 +61,7 @@ The [execution models](verify/README.md#host-access-through-callbacks) check for
 
 The [dX delivery models](verify/delivery.dx) generate callback programs, predicted effect paths and runtime witnesses for the effect verifier.
 They cover conditional and guarded branches, earlier throws and callbacks carried by records, enum cases, optional fields and arrays.
+The models for `try` compare both ordinary returns and handler results, including cases where a second throw replaces the callback.
 Their [tests](verify/delivery.test.dx) check program uniqueness, complete input coverage and a witness for each rejected call.
 
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
