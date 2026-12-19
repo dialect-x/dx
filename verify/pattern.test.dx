@@ -1,0 +1,104 @@
+(import pattern)
+(import std/array)
+(import std/set)
+(import std/text)
+
+(fn/private discarded [(item pattern/Case)] bool/T
+  (array/all (get item runs) (lambda [run] (= (get run result) 0))))
+
+(fn/private witness [(item pattern/Case)] bool/T
+  (let/* [
+    (runs (get item runs))
+    (drop (discarded item))
+    (first (array/find-index runs (lambda [run] (> (get run calls) 0))))]
+    (and
+      (match item
+        ({bound (:array "tick") via ""} true)
+        (_ false))
+      (text/= (text/replace (get item text) " :effects [tick]" "") (get item replay))
+      (match runs
+        ((:array {input 0} {input 1}) true)
+        ((:array {input 0} {input 1} {input 2}) true)
+        ((:array {input 0} {input 1} {input 2} {input 3}) true)
+        (_ false))
+      (match first
+        ((Some index) (and (get item expected) (= (get item input) index)))
+        ((None) (and (! (get item expected)) (= (get item input) 0))))
+      (array/all runs (lambda [run]
+        (match run
+          ({calls 0 result value} (= value (if drop 0 3)))
+          ({calls 1 result 7} (! drop))
+          (_ false)))))))
+
+(fn/private matrix [(cases (array/T pattern/Case)) (count i32/T) (denied i32/T) (ignored i32/T)] bool/T
+  (let sources ((set/create text/T))
+    (and (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+      (= (array/length (array/filter cases discarded)) ignored)
+      (array/all cases (lambda [item]
+        (and (set/insert sources (get item text)) (witness item)))))))
+
+(test "a first read, a local call and an ignored callback have different predictions"
+  (and
+    (matrix (pattern/nested-cases) 256 150 64)
+    (matrix (pattern/partial-patterns) 144 60 48)
+    (matrix (pattern/ordered-alternatives) 270 70 90)))
+
+(test "reversing the two factory shapes moves the guard and the selected read independently"
+  (let/* [
+    (cases (pattern/nested-cases))
+    (reversed (array/filter cases (lambda [item]
+      (text/contains (get item text) "(if (= n 0) (variant _ Empty) (variant _ Pack (variant _ Cold)))"))))]
+    (and (= (array/length reversed) 32)
+      (array/all reversed (lambda [item]
+        (match (get item runs)
+          ((:array {input 0 ticks 1} {input 1 ticks 2}) true)
+          (_ false))))
+      (match (array/get cases 136)
+        ({input 1 runs (:array {calls 0 ticks 2} {calls 1 ticks 1})} true)
+        (_ false))
+      (match (array/get cases 168)
+        ({input 0 runs (:array {calls 1 ticks 1} {calls 0 ticks 2})} true)
+        (_ false))
+      (match (array/get cases 179)
+        ({expected false runs (:array {calls 0 result 0 ticks 1} {calls 0 result 0 ticks 2})} true)
+        (_ false)))))
+
+(test "a mutable first field cannot bypass the known mismatch in the second"
+  (let cases (pattern/partial-patterns)
+    (and
+      (match (array/get cases 102)
+        ({input 1 text code runs (:array {ticks 0 result 3} {ticks 1 result 7})}
+          (text/contains code "(set item first x)"))
+        (_ false))
+      (match (array/get cases 104)
+        ({expected false runs (:array {ticks 0 result 0} {ticks 1 result 0})} true)
+        (_ false))
+      (match (array/get cases 114)
+        ({expected false runs (:array {ticks 0 result 3} {ticks 0 result 3})} true)
+        (_ false)))))
+
+; The three selected groups have the same pattern and the same evaluated guard.
+; Changing only the host callback slot selects different witnesses.
+(test "a guaranteed later alternative still defers to the first match"
+  (let cases (pattern/ordered-alternatives)
+    (and
+      (match (array/get cases 15)
+        ({input 3 runs (:array {calls 0} {calls 0} {calls 0} {calls 1})} true)
+        (_ false))
+      (match (array/get cases 24)
+        ({input 2 runs (:array {calls 0} {calls 0} {calls 1} {calls 0})} true)
+        (_ false))
+      (match (array/get cases 33)
+        ({expected false runs (:array {result 3} {result 3} {result 3} {result 3})} true)
+        (_ false)))))
+
+(test "only a matched pattern runs the guard even when both paths take the fallback"
+  (let cases (pattern/ordered-alternatives)
+    (and
+      (match (array/get cases 132)
+        ({input 0 runs (:array {ticks 1 calls 1} {ticks 2 calls 1} {ticks 1 calls 1} {ticks 2 calls 0})} true)
+        (_ false))
+      (match (array/get cases 107)
+        ({expected false runs (:array {ticks 1 result 0} {ticks 2 result 0} {ticks 1 result 0} {ticks 2 result 0})} true)
+        (_ false)))))

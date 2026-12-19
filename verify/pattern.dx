@@ -1,0 +1,213 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Counts host reads and setup or guard ticks for one factory input.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Predicts a bounded match, its unbounded replay and the first input that reaches the host.
+; An accepted match has no such input and uses the verifier's default of zero.
+(struct Case [(text text/T) (runs (array/T Run)) (expected bool/T) (input i32/T)
+  (bound (array/T text/T)) (via text/T) (replay text/T)] :derive [json/Encode])
+
+; Encodes the selected cases once before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(fn/private predict [(source text/T) (runs (array/T Run))] Case
+  (let witness (array/find runs (lambda [run] (> (get run calls) 0)))
+    (new Case source runs
+      (match witness ((Some _) true) (_ false))
+      (match witness ((Some run) (get run input)) (_ 0))
+      (array/literal _ "tick") "" (text/replace source " :effects [tick]" ""))))
+
+(fn/private prelude [] text/T
+  (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+    "(fn local [] i32/T 3)\n"))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(enum/private Mode (Direct) (Early) (Invoke) (Discard))
+
+(fn/private mode [(i i32/T)] Mode
+  (match (i32/% i 3) (0 (variant _ Direct)) (1 (variant _ Invoke)) (_ (variant _ Discard))))
+
+(fn/private target [(host bool/T)] text/T
+  (if host "read" "local"))
+
+(fn/private invoke [(action Mode) (name text/T)] text/T
+  (match action
+    ((:or (Direct) (Early)) (text/format "(" name ")"))
+    (_ name)))
+
+(fn/private execution [(input i32/T) (action Mode) (host bool/T) (ticks i32/T)] Run
+  (match action
+    ((Discard) (new Run input 0 ticks 0))
+    (_ (new Run input (if host 1 0) ticks (if host 7 3)))))
+
+(enum/private Shape (Task) (Cold) (Empty))
+
+; When no message carries a callback, vary the order of the two remaining shapes.
+(fn/private shapes [(group i32/T) (host bool/T)] (array/T Shape)
+  (let/* [
+    (task (variant Shape Task))
+    (cold (variant Shape Cold))
+    (empty (variant Shape Empty))]
+    (match group
+      (0 (array/literal _ task cold))
+      (1 (array/literal _ task empty))
+      (2 (if host (array/literal _ empty cold) (array/literal _ cold empty)))
+      (_ (array/literal _ task cold empty)))))
+
+(fn/private factory [(choices (array/T Shape)) (host bool/T)] text/T
+  (let/* [
+    (values (array/map choices (lambda [choice]
+      (match choice
+        ((Task) (text/format "(variant _ Pack (variant _ Run " (target host) "))"))
+        ((Cold) "(variant _ Pack (variant _ Cold))")
+        ((Empty) "(variant _ Empty)")))))
+    (fallback (match values
+      ((:array _ second third) (text/format "(if (= n 1) " second " " third ")"))
+      (_ (array/get values 1))))]
+    (text/format "(if (= n 0) " (array/get values 0) " " fallback ")")))
+
+; Within each shape group the callback choices precede arm order and execution mode.
+(fn/private nested [(i i32/T)] Case
+  (let/* [
+    (task (bit i 5))
+    (cold (bit i 4))
+    (empty (bit i 3))
+    (choices (shapes (i32// i 64) task))
+    (action (match (i32/% i 4)
+      (0 (variant Mode Direct)) (1 (variant _ Early)) (2 (variant _ Invoke)) (_ (variant _ Discard))))
+    (run-arm (text/format "((Pack (Run f)) " (invoke action "f") ")"))
+    (value (invoke action (target cold)))
+    (early (match action ((Direct) value) (_ (text/format "(return " value ")"))))
+    (guard (text/format " ((Pack (Cold)) :when (do (tick) true) " early ") ((Pack (Cold)) " value ") "))
+    (empty-arm (text/format "((Empty) " (invoke action (target empty)) ")"))
+    (arms (if (bit i 2) (text/format empty-arm guard run-arm) (text/format run-arm guard empty-arm)))
+    (select (text/format "(match (make n) " arms ")"))
+    (root "(fn root [(n i32/T)] i32/T :effects [tick] ")
+    (body (match action
+      ((:or (Direct) (Early)) (text/format root select ")"))
+      (_ (text/format "(fn helper [(n i32/T)] (-> i32/T) (let h " select " (lambda [] (h))))\n"
+        root "(let h (helper n) " (match action ((Invoke) "(h)") (_ "0")) "))"))))
+    (source (text/format (prelude)
+      "(enum Task (Run (-> i32/T)) (Cold))\n"
+      "(enum Message (Pack Task) (Empty))\n"
+      "(fn make [(n i32/T)] Message (do (tick) " (factory choices task) "))\n" body))
+    (runs (array/init (array/length choices) (lambda [input]
+      (match (array/get choices input)
+        ((Task) (execution input action task 1))
+        ((Cold) (execution input action cold 2))
+        ((Empty) (execution input action empty 1))))))]
+    (predict source runs)))
+
+; Checks nested enum factories with a guarded arm and an optional early return.
+(fn nested-cases [] (array/T Case) (array/init 256 nested))
+
+; The same field and callback choices apply to enums, immutable records and mutable records.
+(fn/private partial [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 3))
+    (kind (i32// i 48))
+    (pair (= kind 0))
+    (mutable (= kind 2))
+    (reverse (bit group 3))
+    (on (! (bit group 2)))
+    (yes (bit group 1))
+    (no (bit group 0))
+    (action (mode i))
+    (type (if pair "(enum Pair (Both State State))"
+      (text/format "(struct Pair [(" (if mutable "mut " "") "first State) (second State)])")))
+    (pattern (if pair "(Both (On) (On))"
+      (if reverse "{second (On) first (On)}" "{first (On) second (On)}")))
+    (fixed (if on "(variant State On)" "(variant State Off)"))
+    (build (if pair
+      (text/format "(variant Pair Both " (if reverse (text/format fixed " x") (text/format "x " fixed)) ")")
+      (text/format "(new Pair " (if mutable "(variant _ Off)" "x") " " fixed ")")))
+    (select (text/format "(match item (" pattern " (do (tick) " (invoke action (target yes)) ")) (_ "
+      (invoke action (target no)) "))"))
+    (body (match action
+      ((Direct) select)
+      (_ (text/format "(let f " select " " (match action ((Invoke) "(f)") (_ "0")) ")"))))
+    (source (text/format (prelude)
+      "(enum State (On) (Off))\n" type "\n"
+      "(fn root [(flag bool/T)] i32/T :effects [tick]\n"
+      "  (let/* [(x (if flag (variant State On) (variant State Off))) (item " build ")]\n    "
+      (if mutable (text/format "(do (set item first x) " body ")") body) "))"))
+    (runs (array/init 2 (lambda [input]
+      (if (and on (= input 1)) (execution input action yes 1) (execution input action no 0)))))]
+    (predict source runs)))
+
+; Checks an unknown field before or after a known match or mismatch.
+(fn partial-patterns [] (array/T Case) (array/init 144 partial))
+
+(enum/private State (Variable) (On) (Off))
+
+(fn/private states [(i i32/T)] (array/T State)
+  (let/* [
+    (x (variant State Variable))
+    (on (variant State On))
+    (off (variant State Off))]
+    (match i
+      (0 (array/literal _ x on on))
+      (1 (array/literal _ x off on))
+      (2 (array/literal _ x off off))
+      (3 (array/literal _ off on x))
+      (4 (array/literal _ off x on))
+      (_ (array/literal _ on x on)))))
+
+; Slot three is the fallback when none of the three alternatives matches.
+(fn/private first-match [(tags (array/T State)) (input i32/T)] i32/T
+  (match (array/find-index tags (lambda [tag]
+    (match tag ((Variable) (bit input 0)) ((On) true) ((Off) false))))
+    ((Some index) index)
+    (_ 3)))
+
+(fn/private ordered [(i i32/T)] Case
+  (let/* [
+    (tags (states (i32// i 45)))
+    ; The host occupies one callback slot or none when the index is negative.
+    (host (- (i32/% (i32// i 9) 5) 1))
+    (guard (i32/% (i32// i 3) 3))
+    (dynamic (= guard 2))
+    (action (mode i))
+    (args (array/init 3 (lambda [k]
+      (let state (match (array/get tags k)
+        ((Variable) "x") ((On) "(variant State On)") ((Off) "(variant State Off)"))
+        (text/format state " " (target (= host k)))))))
+    (pattern "(:or (Pack (On) f _ _ _ _) (Pack _ _ (On) f _ _) (Pack _ _ _ _ (On) f))")
+    (condition (match guard (0 "") (1 " :when true") (_ " :when (do (tick) (>= n 2))")))
+    (select (text/format "(match item (" pattern condition " " (invoke action "f") ") (_ "
+      (invoke action (target (= host 3))) "))"))
+    (body (match action
+      ((Direct) select)
+      (_ (text/format "(let chosen " select " (let alias chosen " (match action ((Invoke) "(alias)") (_ "0")) "))"))))
+    (source (text/format (prelude)
+      "(enum State (On) (Off))\n"
+      "(enum Message (Pack State (-> i32/T) State (-> i32/T) State (-> i32/T)))\n"
+      "(fn root [(n i32/T)] i32/T :effects [tick]\n"
+      "  (let/* [(x (if (= (i32/& n 1) 1) (variant State On) (variant State Off)))\n"
+      "          (item (do (tick) (variant Message Pack " (text/join args " ") ")))]\n    " body "))"))
+    ; Only a matched pattern evaluates its guard, even if the guard then sends control to the fallback.
+    (runs (array/init (if dynamic 4 2) (lambda [input]
+      (let/* [
+        (first (first-match tags input))
+        (selected (if (and dynamic (< input 2)) 3 first))
+        (ticks (if (and dynamic (< first 3)) 2 1))]
+        (execution input action (= selected host) ticks)))))]
+    (predict source runs)))
+
+; Checks the first matching alternative and the fallback selected by a guard.
+(fn ordered-alternatives [] (array/T Case) (array/init 270 ordered))

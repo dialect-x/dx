@@ -1635,119 +1635,6 @@ function* alternativeEnumArms() {
   for (const action of ['direct', 'invoke', 'discard', 'dispatch']) yield* enumArmPrograms(action, 'alternative')
 }
 
-// Vary which arms return before the shared continuation, including the dead suffix.
-// A factory constructs two or three message shapes, each with a different callback.
-function* nestedCases() {
-  for (const mask of [3, 5, 6, 7]) for (const run of targets) for (const cold of targets) for (const empty of targets) {
-    const shapes = ['(variant _ Pack (variant _ Run ' + run + '))', '(variant _ Pack (variant _ Cold))', '(variant _ Empty)']
-    const choices = shapes.filter((_, i) => mask & (1 << i))
-    const body = choices.reduceRight((rest, item, i) => `(if (= n ${i}) ${item} ${rest})`)
-    for (const reverse of [false, true]) for (const mode of ['direct', 'return', 'invoke', 'discard']) {
-      const delayed = mode === 'invoke' || mode === 'discard'
-      const use = name => delayed ? name : `(${name})`
-      const early = name => mode === 'direct' ? use(name) : `(return ${use(name)})`
-      const runArm = `((Pack (Run f)) ${use('f')})`
-      const coldArms = `((Pack (Cold)) :when (do (tick) true) ${early(cold)}) ((Pack (Cold)) ${use(cold)})`
-      const emptyArm = `((Empty) ${use(empty)})`
-      const arms = reverse ? [emptyArm, coldArms, runArm] : [runArm, coldArms, emptyArm]
-      const match = `(match (make n) ${arms.join(' ')})`
-      const helper = delayed ? `(fn helper [(n i32/T)] (-> i32/T) (let h ${match} (lambda [] (h))))\n` : ''
-      const call = delayed ? `(let h (helper n) ${mode === 'invoke' ? '(h)' : '0'})` : match
-      const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(enum Task (Run (-> i32/T)) (Cold))
-(enum Message (Pack Task) (Empty))
-(fn make [(n i32/T)] Message (do (tick) ${body}))
-${helper}(fn root [(n i32/T)] i32/T ${call})`
-      const text = replay.replace('(fn root [(n i32/T)] i32/T ', '$&:effects [tick] ')
-      const runs = choices.map((choice, input) => {
-        const i = shapes.indexOf(choice)
-        const calls = Number(mode !== 'discard' && [run, cold, empty][i] === 'read')
-        return {input, calls, ticks: 1 + Number(i === 1), result: mode === 'discard' ? 0 : 3 + 4 * calls}
-      })
-      const witness = runs.find(run => run.calls)
-      yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: '', replay}
-    }
-  }
-}
-
-// An unknown field cannot prove a match, but a different field can prove a mismatch.
-function* partialPatterns() {
-  for (const shape of ['enum', 'record', 'mutable']) for (const reverse of [false, true]) {
-    const pair = shape === 'enum'
-    const mutable = shape === 'mutable'
-    const type = pair ? '(enum Pair (Both State State))'
-      : `(struct Pair [(${mutable ? 'mut ' : ''}first State) (second State)])`
-    const pattern = pair ? '(Both (On) (On))'
-      : reverse ? '{second (On) first (On)}' : '{first (On) second (On)}'
-    for (const certain of ['On', 'Off']) {
-      const fixed = `(variant State ${certain})`
-      const build = pair ? `(variant Pair Both ${reverse ? fixed + ' x' : 'x ' + fixed})`
-        : `(new Pair ${mutable ? '(variant _ Off)' : 'x'} ${fixed})`
-      for (const yes of targets) for (const no of targets) for (const mode of ['call', 'invoke', 'discard']) {
-        const action = name => mode === 'call' ? `(${name})` : name
-        const select = `(match item (${pattern} (do (tick) ${action(yes)})) (_ ${action(no)}))`
-        const use = mode === 'call' ? select : `(let f ${select} ${mode === 'invoke' ? '(f)' : '0'})`
-        const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(enum State (On) (Off))
-${type}
-(fn root [(flag bool/T)] i32/T
-  (let/* [(x (if flag (variant State On) (variant State Off))) (item ${build})]
-    ${mutable ? '(do (set item first x) ' + use + ')' : use}))`
-        const text = replay.replace('i32/T\n  (let/*', 'i32/T :effects [tick]\n  (let/*')
-        const runs = [0, 1].map(input => {
-          const matched = input === 1 && certain === 'On'
-          const calls = Number(mode !== 'discard' && (matched ? yes : no) === 'read')
-          return {input, calls, ticks: Number(matched), result: mode === 'discard' ? 0 : 3 + 4 * calls}
-        })
-        const witness = runs.find(run => run.calls)
-        yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: '', replay}
-      }
-    }
-  }
-}
-
-// A guaranteed later alternative can cover the arm while an earlier one can still supply its callback.
-function* orderedAlternatives() {
-  const cases = ['x11', 'x01', 'x00', '01x', '0x1', '1x1']
-  const pattern = '(:or (Pack (On) f _ _ _ _) (Pack _ _ (On) f _ _) (Pack _ _ _ _ (On) f))'
-  for (const tags of cases) for (const denied of [-1, 0, 1, 2, 3]) {
-    const target = i => denied === i ? 'read' : 'local'
-    const args = [...tags].map((tag, i) =>
-      (tag === 'x' ? 'x' : tag === '1' ? '(variant State On)' : '(variant State Off)') + ' ' + target(i))
-    for (const guard of ['', ' :when true', ' :when (do (tick) (>= n 2))']) {
-      for (const mode of ['call', 'invoke', 'discard']) {
-        const use = f => mode === 'call' ? '(' + f + ')' : f
-        const select = '(match item (' + pattern + guard + ' ' + use('f') + ') (_ ' + use(target(3)) + '))'
-        const body = mode === 'call' ? select
-          : '(let chosen ' + select + ' (let alias chosen ' + (mode === 'invoke' ? '(alias)' : '0') + '))'
-        const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(enum State (On) (Off))
-(enum Message (Pack State (-> i32/T) State (-> i32/T) State (-> i32/T)))
-(fn root [(n i32/T)] i32/T
-  (let/* [(x (if (= (i32/& n 1) 1) (variant State On) (variant State Off)))
-          (item (do (tick) (variant Message Pack ${args.join(' ')})))]
-    ${body}))`
-        const text = replay.replace('i32/T\n  (let/*', 'i32/T :effects [tick]\n  (let/*')
-        const dynamic = guard.includes('tick')
-        const runs = (dynamic ? [0, 1, 2, 3] : [0, 1]).map(input => {
-          const first = tags.replace('x', String(input & 1)).indexOf('1')
-          const selected = first < 0 || (dynamic && input < 2) ? 3 : first
-          const calls = Number(mode !== 'discard' && selected === denied)
-          return {input, calls, ticks: 1 + Number(dynamic && first >= 0), result: mode === 'discard' ? 0 : 3 + 4 * calls}
-        })
-        const witness = runs.find(run => run.calls)
-        yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: '', replay}
-      }
-    }
-  }
-}
-
 // A later certain arm can rule out a suffix without ruling out the earlier arm.
 function* armPrefixes() {
   yield* prefixCases(['call', 'return', 'invoke', 'discard', 'early'])
@@ -3713,6 +3600,9 @@ const capturedResults = new Delivery('captured-results', 'verify/enum-callback.d
 const directHelperRows = new Delivery('direct-helper-rows', 'verify/callback-helper.dx')
 const optionalHelperRows = new Delivery('optional-helper-rows', 'verify/callback-helper.dx')
 const resultHelperRows = new Delivery('result-helper-rows', 'verify/callback-helper.dx')
+const nestedCases = new Delivery('nested-cases', 'verify/pattern.dx')
+const partialPatterns = new Delivery('partial-patterns', 'verify/pattern.dx')
+const orderedAlternatives = new Delivery('ordered-alternatives', 'verify/pattern.dx')
 const inlineMappers = new Delivery('inline-mappers', 'verify/error-mapper.dx')
 const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx')
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')

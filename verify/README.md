@@ -349,8 +349,10 @@ An eager mapper can invoke a local callback without reading the host, while a ma
 The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
 The [dX callback helper models](callback-helper.dx) generate `directHelperRows`, `optionalHelperRows` and `resultHelperRows`.
 Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
+The [dX pattern models](pattern.dx) generate `nestedCases`, `partialPatterns` and `orderedAlternatives`.
+Their 670 programs distinguish 280 forbidden reads from 188 local calls and 202 discarded callbacks.
 The verifier checks that every dX selector emits distinct source texts before it asks the compiler to check any program.
-Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx verify/error-mapper.test.dx verify/enum-callback.test.dx verify/callback-helper.test.dx verify/pattern.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.
@@ -832,6 +834,7 @@ Retaining only the first remaining constructor must expose a forbidden call thro
 Run `node verify/effect.mjs --model orderedAlternatives --mutate` for 270 programs and 720 executions.
 An unknown constructor can precede a guaranteed match, a mismatch or both.
 Count setup and guard calls and compare the first selected callback with a direct call or a call through an alias.
+A failed guard and an unmatched pattern can both select the fallback, but only the failed guard adds a tick.
 Prematurely treating the unknown alternative as certain must expose a forbidden call.
 
 Run `node verify/effect.mjs --model recordArms --mutate` for 320 programs matching two immutable task fields.
@@ -845,6 +848,7 @@ Forgetting an earlier unknown field must admit a forbidden call through the fall
 
 Run `node verify/effect.mjs --model nestedCases --mutate` for 256 factories and 576 executions.
 Each factory returns two or three possible message shapes.
+When no message contains a callback, vary the factory order of `Cold` and `Empty` independently of the match arm order.
 Check both arm orders, a guard with a host call, early returns and the effects of calling or discarding a saved callback.
 Treating a possible tag as certain must expose a forbidden call in another case.
 
