@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private record identities that span multiple marker fields in a Wasm recursion group.
-Reject observable marker references and preserve casts across distinct and equivalent groups.
+Generate callback pipeline programs and their predicted host traces in dX.
+Check that eager setup, early exits and delayed invocation agree across the standalone compiler and the in-memory adapter.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) preserves private record identities with several compact markers in the same recursion group.
+[Recovery tests](tests/gc-recovery.mjs) distinguish changes to the first and last markers and round-trip a LEB128 reader.
 
 The [effect checker](compiler/demand.dx) distinguishes building a record or enum payload from calling its closure when `select` discards the value.
 The [conditional models](verify/pattern.dx) check captured inputs and both setup prefixes across direct calls, bindings, records and enum payloads.
@@ -3801,6 +3804,8 @@ Writable fields and mutable packed arrays remain excluded from the structural la
 A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a standalone packed or numeric array.
 The earlier record can be a sibling in the same group, as in the tail field of a list link.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
+Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
+Every marker contributes to the group's identity and must remain unused as a callback.
 The reader checks every import and export even for single-export recovery.
 Only scalar functions and exported linear memory may cross this boundary.
 Fresh nominal records preserve the module's observable casts and traps without promising external linkage for those private types.

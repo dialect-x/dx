@@ -819,8 +819,10 @@ The same scalar restriction applies to exported functions.
 Reject tables, element segments, tags, descriptors and continuations.
 Private globals can hold only immutable bindings to allocated packed arrays, including pooled strings.
 
-Each record group must end with a single unused function in the compiler's compact marker encoding.
-A retained use of that callback type through an equivalent group also blocks this path.
+Each record group must end with one or more unused compact marker functions.
+The compiler splits a long nominal identity into 32-byte chunks, as in the result type of `leb128/read-u32`.
+The reader compares every chunk in order when deciding which records share an identity.
+A retained use of any marker as a callback blocks this path, including uses through an equivalent group.
 Regular functions have singleton types.
 Immutable record fields can hold numbers and vectors.
 An immutable field can also hold an ordinary reference to an earlier record or a standalone final array.

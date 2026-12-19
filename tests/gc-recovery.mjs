@@ -2432,6 +2432,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPackedFields(compile, recover, recoverAll)
   checkCompactMarkers(compile, recover, recoverAll)
   checkPrivateCasts(compile, recover, recoverAll)
+  checkPrivateChunks(compile, recover, recoverAll)
   checkListCasts(compile, recover, recoverAll)
   checkPrivateNumericArrays(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
@@ -3556,6 +3557,51 @@ function checkCompactMarkers(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(both))
     assert.equal(recover(both, 'both'), error)
   }
+}
+
+function checkPrivateChunks(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // The identity of this result type spans two compact markers.
+  const original = compile(`(import std/byte-array)
+    (import std/leb128)
+    (fn read [(n i32/T)] i32/T
+      (let data (leb128/encode-u32 n)
+        (match (leb128/read-u32 data 0 (byte-array/length data))
+          ((Ok item) (get item value))
+          (_ -7))))`)
+  const source = recover(original, 'read')
+  assert.match(source, /\(namespace recovered-layout/)
+  const rebuilt = compile(source)
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = load(bytes)
+    for (const n of [-2147483648, -1, 0, 127, 128, 2147483647]) assert.equal(api.read(n), n)
+  }
+
+  const group = (s, first, last) => `(rec (type $base${s} (sub (struct)))
+    (type $row${s} (sub final $base${s} (struct)))
+    (type $first${s} (func (param f64 ${first})))
+    (type $last${s} (func (param f64 ${last}))))`
+  const module = (extra = '', after = '', first = 'i64', last = 'f32') => assemble(`(module
+    ${group('A', 'i64', 'f32')} ${group('B', first, last)} ${extra}
+    (func $make (result (ref $baseA)) struct.new $rowA)
+    (func (export "probe") (result i32) call $make ref.test (ref $rowB) ${after}))`)
+  for (const [first, last, expected] of [['i64', 'f32', 1], ['f64', 'f32', 0], ['i64', 'f64', 0]]) {
+    const bytes = module('', '', first, last)
+    assert.equal(load(bytes).probe(), expected)
+    assert.equal(load(compile(recoverAll(bytes))).probe(), expected)
+  }
+  for (const hidden of [
+    '(func (export "unused") (param (ref null $firstB)))',
+    '(func (export "unused") (result (ref null $lastB)) ref.null $lastB)',
+    '(type (array (mut (ref null $firstB))))',
+  ]) {
+    const bytes = module(hidden)
+    assert.ok(WebAssembly.validate(bytes))
+    assert.equal(recover(bytes, 'probe'), 'invalid')
+  }
+  const used = module('', 'f64.const 0 i64.const 0 ref.null $firstB call_ref $firstB')
+  assert.ok(WebAssembly.validate(used))
+  assert.equal(recover(used, 'probe'), 'signature')
 }
 
 function checkPrivateCasts(compile, recover, recoverAll) {

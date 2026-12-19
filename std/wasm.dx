@@ -7191,6 +7191,17 @@
               (_ false)))
           (_ false)))))))
 
+; Each 32-byte chunk of a nominal identity contributes a separate trailing marker.
+(fn/private local-marker-start [(entries (array/T Subtype)) (first i32/T) (end i32/T)] i32/T
+  (if (= first end) end
+    (let i (- end 1)
+      (match (array/get entries i)
+        ({final true supertype (None) descriptor (None) describes (None)
+          composite (Function {parameters (Link (Numeric (F64)) rest) results (Empty)})}
+          :when (local-marker-digits rest 0)
+          (local-marker-start entries first i))
+        (_ end)))))
+
 (fn/private local-layout-group [(types TypeSection) (group RecGroup)] bool/T
   (let/* [
     (_ (if (= (get group count) 0) (return true) ()))
@@ -7198,19 +7209,17 @@
     (last (- (+ first (get group count)) 1))
     (entries (get types types))
     (tail (array/get entries last))]
-    (and (root-type tail)
-      (if (= first last)
+    (if (= first last)
+      (and (root-type tail)
         (match (get tail composite)
           ((Array {storage (:or (I8) (I16) (Value (Numeric _)))}) true)
           ((Function sig)
             (let valid (lambda [v] (raw-data-slot types first v))
               (and (list/all (get sig parameters) valid) (list/all (get sig results) valid))))
-          (_ false))
-        (and (match (get tail composite)
-          ((Function {parameters (Link (Numeric (F64)) rest) results (Empty)})
-            (local-marker-digits rest 0))
-          (_ false))
-          (iter/all (iter/range first last) (lambda [i]
+          (_ false)))
+      (let markers (local-marker-start entries first (+ last 1))
+        (and (< first markers) (<= markers last)
+          (iter/all (iter/range first markers) (lambda [i]
             (match (array/get entries i)
               ({descriptor (None) describes (None) composite (Struct fields)}
                 (list/all fields (lambda [field]
