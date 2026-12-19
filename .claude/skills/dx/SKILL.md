@@ -82,6 +82,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   Compare fresh and resident builds with `node bench/build-session.mjs 7` before attributing a delay to code generation.
 - Format related files together with `./dx fmt FILE...` or check the whole checkout with `node tools/indent-dx.mjs --check`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
+  Pipe a quick test into `./dx test -` or [test an unsaved revision](references/commands.md#running-tests) with `./dx test --workspace . --stdin-file PATH.test.dx`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).
   Use [pkg/](../../../pkg) and a separate `dx.lib` for libraries that can move to another checkout.
   Before integration, run `./dx check std/NAME.dx` and `./dx test tests/NAME.test.dx`.

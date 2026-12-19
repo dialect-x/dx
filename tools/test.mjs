@@ -4,11 +4,16 @@ import {join, resolve} from 'node:path'
 import {isTestFile, readFile} from './check-source.mjs'
 import {catalogReader} from './documentation.mjs'
 import {availableParallelism} from 'node:os'
-import {compileTests} from './test-compiler.mjs'
+import {compileTests, compileTestSource} from './test-compiler.mjs'
 import {runTests} from './test-runtime.mjs'
 import {largeTest, testHeap} from './standalone.mjs'
 
-const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
+const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx]'
+function invalidUsage() {
+  console.error(usage)
+  process.exit(2)
+}
+let stdin
 let list = false
 let filter = ''
 let firstSeed = 0
@@ -23,7 +28,10 @@ if (args[0] === '--workspace' && args[1]) standalone.workspace = resolve(args.sp
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]
   if (arg === '--list') list = true
-  else if (arg === '--filter' && i + 1 < args.length) filter = args[++i]
+  else if (arg === '-' || arg === '--stdin-file') {
+    if (stdin || (arg === '--stdin-file' && !args[i + 1]?.endsWith('.dx'))) invalidUsage()
+    stdin = arg === '-' ? '-' : args[++i]
+  } else if (arg === '--filter' && i + 1 < args.length) filter = args[++i]
   else if (arg === '--seed' || arg === '--cases' || arg === '--jobs') {
     const raw = args[++i]
     const n = Number(raw)
@@ -41,11 +49,10 @@ for (let i = 0; i < args.length; i++) {
   } else if (arg === '--') {
     paths.push(...args.slice(i + 1))
     break
-  } else if (arg.startsWith('-')) {
-    console.error(usage)
-    process.exit(2)
-  } else paths.push(arg)
+  } else if (arg.startsWith('-')) invalidUsage()
+  else paths.push(arg)
 }
+if (stdin && paths.length) invalidUsage()
 
 const files = new Map()
 function discover(path) {
@@ -122,7 +129,12 @@ function* suites() {
 try {
   if (!standalone.compiler) Object.assign(standalone, localCommand())
   standalone.lowMemory = jobs > memoryJobs
-  for (const path of paths.length ? paths : ['.']) discover(path)
+  if (stdin) {
+    const suite = compileTestSource(stdin, readFile(0), list, standalone)
+    await run(stdin === '-' ? '<stdin>' : stdin, suite, standalone.lowMemory ? 1 : jobs)
+  } else {
+    for (const path of paths.length ? paths : ['.']) discover(path)
+  }
   if (files.size) {
     const broken = new Set()
     for await (const {file, result, error, workers} of compileTests(suites(), list, jobs, standalone, matchesFilter)) {

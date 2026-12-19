@@ -130,6 +130,10 @@ function help() {
   if (['check', 'type', 'definition', 'references', 'rename', 'effects', 'bindings', 'calls'].includes(topic)) {
     console.log('Use - to read dX from stdin. Use --workspace DIR for local imports.\n')
   }
+  if (topic === 'test') {
+    console.log('Use - to read one test suite from stdin. Use --workspace DIR for local imports.')
+    console.log('Use --stdin-file FILE.dx to resolve imports as if the suite were saved at that path.\n')
+  }
   if (topic === 'check') {
     console.log('With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.')
     console.log('Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).')
