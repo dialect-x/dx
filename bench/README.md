@@ -455,7 +455,7 @@ A long session can then retain more memory between edits.
 The same 32 KiB input and 1 GiB memory thresholds raise the session heap to 256 MiB.
 Either the saved entry or the first request can meet the size threshold.
 This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
-When querying this checkout’s compiler, it starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.
+When querying this checkout’s compiler, it normally starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.
 Evaluation sessions and ordinary batch workers start with 32 MiB.
 For a project entry, `build --stdio` starts with 128 MiB or 256 MiB when the saved entry is at least 32 KiB.
 It falls back to 32 MiB if less than 1 GiB of memory is available.
@@ -470,6 +470,9 @@ On Linux it starts at 1.5 GiB when at least 32 GiB is available and every visibl
 Any visible `memory.high` or `memory.max` limit or an unreadable controller keeps the smaller setting.
 Compiling or listing this checkout’s compiler suites uses the bootstrap heap, capped at 512 MiB when the runner has less than 1 GiB per requested worker.
 Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` share the bootstrap heap.
+On hosts eligible for the 1.5 GiB setting, `check --stdio` and `build --stdio` also use it for a saved regular file of at least 64 KiB in this checkout’s compiler directory.
+This can save an engine warmup after a compiler rebuild, while switching from a smaller session can require another warmup.
+Each active session can retain the full heap across edits.
 With at least 1 GiB available, other one-shot checks and inspection queries in the same compiler directory can share it too.
 This includes source overlays and stdin with an explicit `--workspace compiler`.
 Wasmtime caches each initial heap size separately, so a subsequent compiler test can reuse the code compiled for the inspection.

@@ -261,6 +261,7 @@ When a compiler suite slows down sharply, compare [heap sizes](../../../../bench
 Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
 For a checkout heap change, time a compiler edit followed by `./dx check` and a filtered `./dx test` in the same Wasmtime cache.
 A heap size that saves memory for a single check can force the next command to compile the same compiler again.
+For resident sessions, compare edits on both sides of a size threshold and repeat startup after a smaller session with the same explicit `--compiler`.
 Record the actual heap in the engine arguments and sample the combined resident memory of concurrent workers.
 Check the direct launcher and standalone helper with both a visible parent limit and an unrestricted host.
 

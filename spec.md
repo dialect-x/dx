@@ -620,8 +620,11 @@ When discovery finds a regular `.test.dx` file of at least 64 KiB outside the la
 Documentation examples and their reader use the same setting.
 A symlink to a test file cannot trigger the larger heap.
 Ordinary test listings, execution and documentation collection fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
-Resident checks of this checkout’s compiler sources use 256 MiB, with the bootstrap heap for compiler test suites and bootstrap entries.
+Resident checks of this checkout’s compiler sources normally use 256 MiB.
+Compiler test suites and bootstrap entries use the bootstrap heap.
 The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.
+On that larger tier, resident checks and public builds of regular files of at least 64 KiB in this checkout’s compiler directory share the bootstrap heap.
+The [launcher checks](tests/local-compiler.mjs) exercise both sides of this threshold.
 Compiler test workers keep 512 MiB when the runner has less than 1 GiB per requested worker.
 See [compiler heap sizing](bench/README.md#compiler-heap-sizing) for the benchmark settings.
 

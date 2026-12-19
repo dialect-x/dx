@@ -38,7 +38,10 @@ checkHeap('app', 'lookup.dx', 'session', bootstrapMiB, {heap: bootstrapHeap})
 checkHeap('app', 'lookup.dx', 'session', sessionMiB, {lowMemory: false}, ['check'])
 checkHeap('app', 'lookup.dx', 'session', 64, {lowMemory: true}, ['check'])
 checkHeap('compiler', 'lookup.dx', 'session', bootstrapMiB, {}, ['check'])
-checkHeap('compiler', 'body.dx', 'session', 256, {}, ['check'])
+const largeCompilerMiB = bootstrapMiB === 1536 ? bootstrapMiB : 256
+checkHeap('compiler', 'body.dx', 'session', largeCompilerMiB, {}, ['check'])
+checkHeap('compiler', 'body.dx', 'session', 256, {lowMemory: true}, ['check'])
+checkHeap('compiler', 'missing.dx', 'session', 256, {inputBytes: 64 * 1024}, ['check'])
 checkHeap('compiler', 'program.test.dx', 'session', bootstrapMiB, {}, ['check'])
 checkHeap('compiler', 'program.test.dx', 'session', 32)
 checkHeap('app/compiler', 'body.dx', 'session', sessionMiB, {lowMemory: false}, ['check'])
@@ -47,6 +50,11 @@ checkHeap('compiler', 'body.dx', 'session', 32)
 const builder = {builder: true, lowMemory: false}
 checkHeap('app', 'lookup.dx', 'session', 128, builder)
 checkHeap('compiler', 'lookup.dx', 'session', bootstrapMiB, builder)
+checkHeap('compiler', 'body.dx', 'session', largeCompilerMiB, builder)
+checkHeap('compiler', 'missing.dx', 'session', 128, builder)
+checkHeap('compiler', 'body.dx', 'session', 32, {...builder, lowMemory: true})
+checkHeap('compiler', 'body.dx', 'session', 32, {}, ['--', '--batch', 'other.dx'])
+checkHeap('compiler', 'body.dx', 'session', bootstrapMiB, {...builder, lowMemory: true, heap: bootstrapHeap})
 checkHeap('app', 'lookup.dx', 'session', 32, {...builder, lowMemory: true})
 checkHeap('app', 'lookup.dx', 'session', 32, {lowMemory: false}, ['--', '--batch', 'other.dx'])
 checkHeap('app', 'lookup.dx', 'session', bootstrapMiB, {...builder, heap: bootstrapHeap})
@@ -69,7 +77,7 @@ checkHeap('app', 'entry.dx', 'session', 256, large, ['check'])
 checkHeap('app', 'entry.dx', 'session', 64, {...large, lowMemory: true}, ['check'])
 checkHeap('app', 'entry.dx', 'session', bootstrapMiB, {...large, heap: bootstrapHeap}, ['check'])
 checkHeap('app', 'entry.dx', 'session', 32, large)
-checkHeap('compiler', 'body.dx', 'session', 256, large, ['check'])
+checkHeap('compiler', 'body.dx', 'session', largeCompilerMiB, large, ['check'])
 for (const query of ['tests', 'test-list']) {
   checkHeap('compiler', 'rename.test.dx', query, bootstrapMiB)
   checkHeap('compiler', 'rename.test.dx', query, 128, {block: true})
@@ -200,6 +208,20 @@ exec "$ENGINE" "$@"`)
       env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
     })
     assert.deepEqual(JSON.parse(result), {ok: true})
+  }
+  // Public compiler sessions choose their heap from the saved entry at the 64 KiB boundary.
+  const available = (bootstrapMiB === 1536 ? 32 : 1) * 2 ** 30
+  const budget = 'data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + available)
+  for (const [size, mib] of [[65535, 256], [65536, largeCompilerMiB]]) {
+    const source = join(root, 'compiler', 'entry-' + size + '.dx')
+    writeFileSync(source, '(fn main [] unit/T ())'.padEnd(size), {flag: 'wx'})
+    for (const mode of ['check', 'build']) {
+      const result = execFileSync(dx, [mode, '--compiler', resolve(seed), '--stdio', source], {
+        cwd: app, input: mode + '\n', encoding: 'utf8',
+        env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
+      })
+      assert.deepEqual(JSON.parse(result), {ok: true})
+    }
   }
   // Exercise the direct launcher with an isolated view of Linux memory and cgroup files.
   if (process.platform === 'linux') {

@@ -151,18 +151,17 @@ const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source',
 
 const builds = new Set(['build', 'build-inputs', 'mapped-build', 'module', 'module-inputs', 'emit', 'emit-inputs', 'component-inputs'])
 
-// Use the same size threshold for a saved entry and an unsaved first request.
+const largeProjectBytes = 32 * 1024
+
 // A virtual stdin entry has no corresponding file in the workspace.
-function largeInput(entry, stdin, inputBytes = 0) {
-  const limit = 32 * 1024
-  if (inputBytes >= limit) return true
-  if (stdin) return false
+function sourceBytes(entry, stdin) {
+  if (stdin) return 0
   try {
     const file = lstatSync(entry, {throwIfNoEntry: false})
-    return file?.isFile() && file.size >= limit
+    return file?.isFile() ? file.size : 0
   } catch {
     // Leave missing or unreadable inputs to the compiler.
-    return false
+    return 0
   }
 }
 
@@ -171,16 +170,20 @@ function queryHeap(entry, query, names, {inputBytes, lowMemory, builder}, stdin)
   const checkout = dirname(entry) === compilerDir
   const session = query === 'session'
   if (session) {
-    if (names[0] !== 'check') {
-      // A public build session can share the project's engine without increasing the heap of each batch worker.
-      if (!builder || (lowMemory ?? process.availableMemory() < 2 ** 30)) return workerHeap
-      return largeInput(entry, stdin) ? largeCheckerHeap : projectHeap
+    const checking = names[0] === 'check'
+    // Keep the dedicated batch workers small even when a public session could share a larger engine.
+    if (!checking && (!builder || (lowMemory ?? process.availableMemory() < 2 ** 30))) return workerHeap
+    if (checking && checkout && compilerSuite(entry)) return bootstrapHeap
+    if (checkout || !checking) {
+      const bytes = sourceBytes(entry, stdin)
+      // Only large checkout sources on the high-memory tier share the bootstrap engine.
+      if (checkout && bytes >= 64 * 1024 && !lowMemory && bootstrapHeap !== baseBootstrapHeap) return bootstrapHeap
+      return checking || bytes >= largeProjectBytes ? largeCheckerHeap : projectHeap
     }
-    if (checkout) return compilerSuite(entry) ? bootstrapHeap : largeCheckerHeap
   } else if (!inspections.has(query) && (checkout || !builds.has(query))) return projectHeap
   if (lowMemory ?? process.availableMemory() < 2 ** 30) return session ? checkerHeap : projectHeap
   if (checkout) return bootstrapHeap
-  if (largeInput(entry, stdin, inputBytes)) return largeCheckerHeap
+  if (inputBytes >= largeProjectBytes || sourceBytes(entry, stdin) >= largeProjectBytes) return largeCheckerHeap
   return session ? heaps.checker : projectHeap
 }
 
