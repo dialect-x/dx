@@ -10,6 +10,21 @@
 (import std/text)
 (import std/vector)
 
+; Checks whether a plain source load retained the complete document and every resolved unit.
+; The entry alone cannot reveal a changed transitive import.
+(fn unchanged [(before source/Program) (after source/Program)] bool/T
+  (and
+    (ref/same (get before document) (get after document))
+    (match (get before resolver) ((None) true) (_ false))
+    (match (get after resolver) ((None) true) (_ false))
+    (text/= (get before entry) (get after entry))
+    (let/* [
+      (left (get before units))
+      (right (get after units))
+      (size (array/length left))]
+      (and (= size (array/length right))
+        (iter/all (iter/range 0 size) (lambda [i] (ref/same (array/get left i) (array/get right i))))))))
+
 ; Require the same resolved imports even when the source itself did not change.
 (fn/private same-unit [(before source/Unit) (after source/Unit)] bool/T
   (let/* [

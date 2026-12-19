@@ -276,6 +276,55 @@
     ((Some cache) (match (position/saved cache) ((Some pass) pass) (_ (trap))))
     (_ (trap))))
 
+(test "retained documents reuse the checked pass until a transitive input changes"
+  (let/* [
+    (documents (source/cache))
+    (history (pipeline/history))
+    (load (lambda [(body text/T)]
+      (graph (text/format "(fn helper [] i32/T " body ")") :documents documents)))
+    (prepare (lambda [(input source/Program)]
+      (match (pipeline/prepare-edit history input "check" "")
+        ((Ok prepared) prepared)
+        (_ (trap)))))
+    (before (load "1"))
+    (original (prepare before))
+    (_ (pipeline/check original))
+    (first (saved original))
+    (same (load "1"))
+    (again (prepare same))
+    (answer (pipeline/query again 1 36 true))
+    (second (saved again))
+    (edited (load "false"))
+    (invalid (pipeline/check (prepare edited)))
+    (repaired (prepare (load "2")))]
+    (and
+      (revision/unchanged before same)
+      (ref/same first second)
+      (match answer ((Ok "bridge.dx:1:21") true) (_ false))
+      (ref/same (get before document) (get edited document))
+      (! (revision/unchanged before edited))
+      (match invalid ((Err message) (text/starts-with message "worker.dx:")) (_ false))
+      (result/is-ok (pipeline/check repaired))
+      (! (ref/same first (saved repaired)))
+      (ref/same first (saved original)))))
+
+(test "a matching entry cannot hide a changed graph or a custom resolver"
+  (let/* [
+    (before (edit "1"))
+    (units (get before units))
+    (custom (new source/Resolver
+      (lambda [_ name _] (variant _ Ok name))
+      (lambda [name] (text/format name ".dx"))
+      (lambda [_ path load] (apply load path))))
+    (resolved (with before {resolver (variant _ Some custom)}))]
+    (and
+      (revision/unchanged before before)
+      (! (revision/unchanged before (with before {entry "other"})))
+      (! (revision/unchanged before (with before {document (get (edit "2") document)})))
+      (! (revision/unchanged before (with before {units (array/literal _ (array/get units 0))})))
+      (! (revision/unchanged before resolved))
+      (! (revision/unchanged resolved before)))))
+
 (test "a compound result keeps independent bodies across edits to a returned callback"
   (let/* [
     (history (pipeline/history))

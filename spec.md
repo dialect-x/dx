@@ -1444,6 +1444,8 @@ A snapshot and its descendants share one syntax cache for the last successfully 
 Checks and builds reuse parsed documents only when both the path and text agree.
 A failed load leaves the last complete graph available for recovery.
 Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
+When the plain source loader retains the entry document and every resolved unit, the [editor](compiler/pipeline.dx) can reuse that entire baseline.
+This avoids rechecking a program after an edit outside its import graph.
 Edits to function bodies across several files can reuse checked functions outside the changed files and their reverse imports.
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.

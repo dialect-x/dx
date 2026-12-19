@@ -481,6 +481,7 @@
 (fn/private incremental [(history History) (expanded source/Program)] (option/T Prepared)
   (let/* [
     (old (try/option (get history baseline)))
+    (_ (if (revision/unchanged (get old graph) expanded) (return (variant _ Some old)) ()))
     (cache (try/option (get old positions)))
     (pass (try/option (position/saved cache)))
     (input (try/option (revision/plan (get old graph) expanded)))
