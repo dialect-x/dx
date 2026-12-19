@@ -43,60 +43,6 @@ function* storageContracts(examples) {
   }
 }
 
-// The read happens while choosing a callback and tick runs only on invocation.
-function* storageSetup() {
-  for (const shape of ['nested', 'result', 'direct']) {
-    const hook = '(-> i32/T :effects [tick])'
-    const closure = '(lambda [] (tick))'
-    const [type, yes, no, invoke] = {
-      nested: [`(o/T (o/T ${hook}))`, `(variant _ Some (variant _ Some ${closure}))`,
-        '(variant _ None)', '(match value ((Some (Some f)) (f)) (_ 5))'],
-      result: [`(r/T i32/T ${hook})`, `(variant _ Err ${closure})`,
-        '(variant _ Ok 5)', '(match value ((Err f) (f)) ((Ok n) n))'],
-      direct: [hook, closure, '(lambda [] 5)', '(value)'],
-    }[shape]
-    const choices = [
-      `(match flag (_ :when (do (read) flag) ${yes}) (_ ${no}))`,
-      `(match (do (read) flag) (true ${yes}) (false ${no}))`,
-      `(if (do (read) flag) ${yes} ${no})`,
-      `(do (read) (if flag ${yes} ${no}))`,
-      `(let n (read) (if (and flag (= n 7)) ${yes} ${no}))`,
-      `(select ${yes} ${no} (do (read) flag))`,
-      `(if flag ${yes} ${no})`,
-    ]
-    for (const value of choices) for (const write of ['new', 'copy', 'set', 'variant', 'apply']) {
-      const event = write === 'variant' || write === 'apply'
-      const init = {
-        new: `(new Box ${value})`,
-        copy: `(with (new Box ${no}) {run ${value}})`,
-        set: `(let b (new Box ${no}) (do (set b run ${value}) b))`,
-        variant: `(variant Event Run ${value})`,
-        apply: `(apply (variant/fn Event Run) ${value})`,
-      }[write]
-      const decl = event ? '(enum Event (Run Hook))' : `(struct Box [(${write === 'set' ? 'mut ' : ''}run Hook)])`
-      const consume = event ? `(match item ((Run value) ${invoke}))` : `(let value (get item run) ${invoke})`
-      for (const used of [false, true]) {
-        const expected = value.includes('(read)')
-        const bound = used ? ['tick'] : []
-        const header = ` :effects [${bound.join(' ')}] `
-        const text = `(import std/option :as o)
-(import std/result :as r)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(type/alias Hook ${type})
-${decl}
-(fn root [(flag bool/T)] i32/T${header}(let item ${init} ${used ? consume : '0'}))`
-        const unbounded = text.replace(header, ' ')
-        const names = expected ? ['read', ...bound] : bound
-        const report = '(effects' + names.map(name => `\n  (import/fn "env" "${name}" (path "root" "${name}"))`).join('') + ')'
-        const runs = [0, 1].map(input => ({input, calls: Number(expected), ticks: used ? input : 0,
-          result: !used ? 0 : input ? 11 : 5}))
-        yield {text, expected, bound, via: '', report, runs, unbounded, replay: expected ? unbounded : text}
-      }
-    }
-  }
-}
-
 function* resultStorageTypes() {
   for (const tag of ['Ok', 'Err']) for (const native of [false, true]) {
     const id = tag + (native ? 'Native' : 'Closure')
@@ -801,6 +747,7 @@ const logicalGuards = new Delivery('logical-guards', 'verify/pattern.dx')
 const operandGuards = new Delivery('operand-guards', 'verify/pattern.dx')
 const loopConditions = new Delivery('loop-conditions', 'verify/pattern.dx')
 const conditionalCalls = new Delivery('conditional-calls', 'verify/pattern.dx')
+const storageSetup = new Delivery('storage-setup', 'verify/pattern.dx')
 const setupGuards = new Delivery('setup-guards', 'verify/pattern.dx')
 const rejectedGuards = new Delivery('rejected-guards', 'verify/pattern.dx')
 const catchAllGuards = new Delivery('catch-all-guards', 'verify/pattern.dx')

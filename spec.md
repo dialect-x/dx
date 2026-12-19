@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the callback storage setup model to dX.
-Check each predicted effect report, diagnostic and host call against the existing verifier.
+Recover compact, unused function signatures that distinguish otherwise identical groups of Wasm records.
+Preserve group order, exclude callable uses and verify identity across modules.
 
 ## Bootstrap details
+
+The [storage setup generator](verify/pattern.dx) predicts host calls for 210 programs that store callbacks in fields and enum payloads.
+The [tests](verify/pattern.test.dx) keep the callback contract when the verifier removes the root bound for replay.
 
 The [effect checker](compiler/demand.dx) tracks direct calls in the selected arm of an `if` with a known test result.
 The [condition model](verify/pattern.dx) compares 320 programs with early returns, setup and eager `select` values.

@@ -330,3 +330,30 @@
       (match (array/get cases 256)
         ({expected false runs (:array {calls 0 result 3} {calls 0 result 3})} true)
         (_ false)))))
+
+(test "storing a callback separates setup reads from later ticks"
+  (let cases (pattern/storage-setup)
+    (and
+      (= (array/length cases) 210)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 180)
+      (match (array/get cases 0)
+        ({expected true bound (:array) report (Some report)
+          runs (:array {calls 1 ticks 0 result 0} {calls 1 ticks 0 result 0})}
+          (text/= report "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))"))
+        (_ false))
+      (match (array/get cases 75)
+        ({expected true bound (:array "tick") replay source unbounded (Some plain)
+          runs (:array {calls 1 ticks 0 result 5} {calls 1 ticks 1 result 11})}
+          (and (text/= source plain)
+            (text/contains source "(set b run")
+            (text/contains source "(type/alias Hook (r/T i32/T (-> i32/T :effects [tick])))")
+            (! (text/contains source "[(flag bool/T)] i32/T :effects"))))
+        (_ false))
+      (match (array/get cases 208)
+        ({expected false report (Some "(effects)") replay source text written}
+          (text/= source written))
+        (_ false))
+      (match (array/get cases 209)
+        ({expected false report (Some report) runs (:array {ticks 0 result 5} {ticks 1 result 11})}
+          (text/= report "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))"))
+        (_ false)))))

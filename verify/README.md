@@ -1354,6 +1354,8 @@ Compare diagnostics for rejected pairs and require identical Wasm for accepted p
 Replay rejected inputs without bounds to observe the forbidden calls.
 
 Run `node verify/effect.mjs --model storageSetup --mutate` to compare the reported imports with 420 executions of 210 programs.
+The [dX generator](pattern.dx) predicts 180 denials and 30 accepted programs.
+Its [tests](pattern.test.dx) check that removing the root bound for replay leaves the callback's own contract intact.
 Store direct, nested optional and result callbacks through construction, copying, assignment and direct or applied enum constructors.
 Compare a discarded write with a later invocation under both input flags.
 The setup import runs in a guard, match subject, condition, sequence, binding or selection.

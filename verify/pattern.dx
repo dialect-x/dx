@@ -6,8 +6,8 @@
 ; Counts host reads and setup or guard ticks for one match input.
 (struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
-; Predicts a bounded match, its unbounded replay and the first input that reaches the host.
-; An accepted match has no such input and uses the verifier's default of zero.
+; Predicts a bounded program, its replay and the first input that reaches a forbidden import.
+; An accepted program has no such input and uses the verifier's default of zero.
 ; A report requests an independent effect query on the unbounded source.
 (struct Case [(text text/T) (runs (array/T Run)) (expected bool/T) (input i32/T)
   (bound (array/T text/T)) (via text/T) (replay text/T)
@@ -405,13 +405,14 @@
     (runs (array/init 2 (lambda [input] (evaluate-guard guard setup mode input left right))))]
     (reported source runs)))
 
+(fn/private report [(reads bool/T) (runs (array/T Run))] text/T
+  (text/format "(effects"
+    (if reads "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
+    (if (array/any runs (lambda [run] (> (get run ticks) 0))) "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\"))" "") ")"))
+
 (fn/private reported [(source text/T) (runs (array/T Run))] Case
-  (let/* [
-    (item (predict source runs))
-    (report (text/format "(effects"
-      (if (get item expected) "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
-      (if (array/any runs (lambda [run] (> (get run ticks) 0))) "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\"))" "") ")"))]
-    (with item {report (variant _ Some report) unbounded (variant _ Some (get item replay))})))
+  (let item (predict source runs)
+    (with item {report (variant _ Some (report (get item expected) runs)) unbounded (variant _ Some (get item replay))})))
 
 ; Every entered body calls its target once and immediately returns or breaks.
 (fn/private loop-case [(i i32/T) (guard Guard)] Case
@@ -578,3 +579,66 @@
 ; Checks an unconditional wildcard before a guarded fallback and a shared continuation.
 (fn catch-all-guards [] (array/T Case)
   (array/init 256 (lambda [i] (wildcard i (new Guard {code "true" state (variant _ On)})))))
+
+; The callback can travel directly, inside nested options or as an error payload.
+(struct/private Hook [(type text/T) (yes text/T) (no text/T) (invoke text/T)])
+
+(fn/private hook [(i i32/T)] Hook
+  (let/* [
+    (type "(-> i32/T :effects [tick])")
+    (closure "(lambda [] (tick))")]
+    (match i
+      (0 (new Hook (text/format "(o/T (o/T " type "))")
+        (text/format "(variant _ Some (variant _ Some " closure "))")
+        "(variant _ None)" "(match value ((Some (Some f)) (f)) (_ 5))"))
+      (1 (new Hook (text/format "(r/T i32/T " type ")") (text/format "(variant _ Err " closure ")")
+        "(variant _ Ok 5)" "(match value ((Err f) (f)) ((Ok n) n))"))
+      (_ (new Hook type closure "(lambda [] 5)" "(value)")))))
+
+(fn/private choose-hook [(choice i32/T) (yes text/T) (no text/T)] text/T
+  (match choice
+    (0 (text/format "(match flag (_ :when (do (read) flag) " yes ") (_ " no "))"))
+    (1 (text/format "(match (do (read) flag) (true " yes ") (false " no "))"))
+    (2 (text/format "(if (do (read) flag) " yes " " no ")"))
+    (3 (text/format "(do (read) (if flag " yes " " no "))"))
+    (4 (text/format "(let n (read) (if (and flag (= n 7)) " yes " " no "))"))
+    (5 (text/format "(select " yes " " no " (do (read) flag))"))
+    (_ (text/format "(if flag " yes " " no ")"))))
+
+(fn/private store [(i i32/T)] Case
+  (let/* [
+    (slot (hook (i32// i 70)))
+    (choice (i32/% (i32// i 10) 7))
+    (write (i32/% (i32// i 2) 5))
+    (use (bit i 0))
+    (value (choose-hook choice (get slot yes) (get slot no)))
+    (item (match write
+      (0 (text/format "(new Box " value ")"))
+      (1 (text/format "(with (new Box " (get slot no) ") {run " value "})"))
+      (2 (text/format "(let b (new Box " (get slot no) ") (do (set b run " value ") b))"))
+      (3 (text/format "(variant Event Run " value ")"))
+      (_ (text/format "(apply (variant/fn Event Run) " value ")"))))
+    (container (if (>= write 3) "(enum Event (Run Hook))"
+      (text/format "(struct Box [(" (if (= write 2) "mut " "") "run Hook)])")))
+    (consume (if (! use) "0"
+      (if (>= write 3) (text/format "(match item ((Run value) " (get slot invoke) "))")
+        (text/format "(let value (get item run) " (get slot invoke) ")"))))
+    (header (if use " :effects [tick]" " :effects []"))
+    (prefix (text/format "(import std/option :as o)\n(import std/result :as r)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(type/alias Hook " (get slot type) ")\n" container "\n"
+      "(fn root [(flag bool/T)] i32/T"))
+    (body (text/format " (let item " item " " consume "))"))
+    (source (text/format prefix header body))
+    ; The unbounded root keeps the callback's contract.
+    (unbounded (text/format prefix body))
+    (expected (!= choice 6))
+    (runs (array/init 2 (lambda [input]
+      (new Run input (tick expected) (if use input 0) (if use (if (= input 1) 11 5) 0)))))]
+    (new Case {text source :runs :expected input 0
+      bound (if use (array/literal text/T "tick") (array/literal text/T)) via ""
+      replay (if expected unbounded source) report (variant _ Some (report expected runs))
+      unbounded (variant _ Some unbounded)})))
+
+; Separates calls while storing a callback from calls during its later invocation.
+(fn storage-setup [] (array/T Case) (array/init 210 store))
