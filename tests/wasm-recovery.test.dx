@@ -78,6 +78,19 @@
           (text/contains source "(immutable-array/T (Nullable ")))
       (_ false))))
 
+; The local tag carries an integer while a sibling refers to the earlier open record.
+(test "a local tag preserves its mixed group and the external record parent"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    1 24 2 80 0 95 0 78 3 96 1 127 0 96 1 99 0 0 79 1 0 95 1 99 0 0
+    13 3 1 0 1)
+    (match (wasm/all-declarations bytes)
+      ((Ok source)
+        (and (text/contains source "(tag tag0 :wasm/type R0000000001)")
+          (text/contains source "(wasm/rec [R0000000001 R0000000002 R0000000003])")
+          (text/contains source "(FnRef (Nullable R0000000000) [])")
+          (text/contains source ":wasm/parent R0000000000")))
+      (_ false))))
+
 ; Reversing the first two slots moves the callback beyond the array.
 (test "a hidden forward reference prevents both selected and whole recovery"
   (let bytes (byte-array/literal 0 97 115 109 1 0 0 0

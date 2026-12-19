@@ -260,10 +260,14 @@ The [execution model](verify/README.md#host-access-through-callbacks) exercises 
 Each launch creates a fresh store and applies its own grants.
 The [packaging checks](tests/commands/packaging.sh) exercise repeated launches, an empty environment, invalid configuration and the `DX_NATIVE_CACHE=0` opt-out.
 
+A [mixed Wasm recursion group](.claude/skills/dx/references/wasm-reader.md#functions-with-independent-records-and-arrays) can refer to records and arrays in earlier groups through signatures, fields, elements and parent links.
+A [local tag](tests/cli-recovery.mjs) can use a stable signature even when a sibling requires a package identity.
+Imports and exports of the tag still check the whole group.
+
 ## Next small milestone
 
-Resolve references to earlier record and array groups when recovering a Wasm function group.
-Check parent links and local exception tags while preserving the nominal types seen by other modules.
+Reduce host calls and copying for binary writes.
+Verify partial progress, error propagation and file replacement across the scratch page boundary.
 
 ## Bootstrap details
 

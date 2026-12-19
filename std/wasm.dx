@@ -2905,7 +2905,7 @@
 
 ; Resolve earlier groups first.
 ; References inside a group use relative positions until the entire ordered group has been compared.
-(enum/private AggregateTask (Visit i32/T bool/T) (Inspect i32/T) (Emit RecGroup i32/T Visibility))
+(enum/private AggregateTask (Visit i32/T bool/T) (Inspect i32/T) (Emit RecGroup i32/T Visibility) (Mixed RecGroup i32/T))
 
 (fn/private dependency [(types TypeSection) (index i32/T) (pending (list/T AggregateTask))] (list/T AggregateTask)
   (match (indexed-heap-kind types index)
@@ -3021,6 +3021,48 @@
           (ordered-arrays types group start widths (+ at 1) child nullable writable))
         false))))
 
+; Resolve outside records and arrays on the same work list as aggregate fields.
+; A mixed group can be reached first through any of its function or storage members.
+(fn/private mixed-dependencies [(types TypeSection) (group RecGroup) (pending (list/T AggregateTask))]
+  (result/T (list/T AggregateTask) ExpressionError)
+  (let/* [
+    (first (get group first))
+    (fail (variant ExpressionError UnsupportedSignature))
+    (limit (variant ExpressionError CallbackSizeLimit (callback-size-limit)))
+    (budget (signature-budget))]
+    (iter/try-fold (iter/range first (+ first (get group count))) pending
+      (lambda [(tasks (list/T AggregateTask)) (index i32/T)] (result/T (list/T AggregateTask) ExpressionError)
+        (let/* [
+          (member (array/get (get types types) index))
+          (earlier (lambda [(rest (list/T AggregateTask)) (target i32/T)] (result/T (list/T AggregateTask) ExpressionError)
+            (if (! (i32/less-unsigned target index)) (raise fail)
+              (if (>= target first) (variant _ Ok rest)
+                (match (indexed-heap-kind types target)
+                  ((Some (:or (Struct) (Array))) (variant _ Ok (dependency types target rest)))
+                  (_ (raise fail)))))))
+          (slot (lambda [(rest (list/T AggregateTask)) (value ValueType)] (result/T (list/T AggregateTask) ExpressionError)
+            (match value
+              ((Reference {heap (TypeIndex target)}) (earlier rest target))
+              ((Reference {heap (Exact _)}) (raise fail))
+              (_ (variant _ Ok rest)))))
+          (next (match (get member supertype)
+            ((Some parent) (try/result (earlier tasks parent)))
+            (_ tasks)))]
+          ; Bound the pending list before expanding nested callback signatures.
+          (match (get member composite)
+            ((Function sig)
+              (if (reserve-signature budget sig)
+                (list/try-fold (get sig results) (try/result (list/try-fold (get sig parameters) next slot)) slot)
+                (raise limit)))
+            (_ (let/* [
+              (fields (try/result (member-fields types index (array-at types index) fail)))
+              (left (reserve-slots fields (- (get budget left) 1)))
+              (_ (if (< left 0) (raise limit) (set budget left left)))]
+              (list/try-fold fields next (lambda [rest field]
+                (match (get field storage)
+                  ((Value value) (slot rest value))
+                  (_ (variant _ Ok rest)))))))))))))
+
 (fn/private visit-group [(bindings DeclarationBindings) (index i32/T) (is-array bool/T)
   (rest (list/T AggregateTask)) (fail ExpressionError)] (result/T (list/T AggregateTask) ExpressionError)
   (let/* [
@@ -3041,9 +3083,8 @@
       (match (iter/find (iter/range first end) (lambda [i]
         (match (get (array/get (get types types) i) composite) ((Function _) true) (_ false))))
         ((Some target)
-          (do (try/result (function-member bindings group target 1 (signature-budget))
-            :map-error (lambda [error] (signature-failure error fail)))
-            (return (variant _ Ok rest))))
+          (return (result/map-error (mixed-dependencies types group (list/prepend (variant AggregateTask Mixed group target) rest))
+            (lambda [error] (signature-failure error fail)))))
         (_ ())) ()))
     (graph (if (= count 1) (variant (option/T (digraph/T i32/T)) None)
       (variant option/T Some ((digraph/create i32/T)))))
@@ -3257,6 +3298,9 @@
     ((Empty) (variant _ Ok ()))
     ((Link task rest)
       (let next (match task
+        ((Mixed group target)
+          (do (try/result (function-member bindings group target 1 (signature-budget) :ready true)
+            :map-error (lambda [error] (signature-failure error fail))) rest))
         ((Emit group members visibility)
           (match (resolve-group bindings group members visibility fail)
             ((Ok _) rest)
@@ -3398,21 +3442,14 @@
   (let types (get (get bindings interface) types)
     (or (accepts-entry types expected actual)
       (match expected
-        ((Continuation _) (signature-slot-fits (variant _ Body bindings) types actual expected))
+        ; Follow canonical parents even when the child belongs to a group still being checked.
+        ((:or (Continuation _) (Gc {heap (TypeIndex _)} _))
+          (signature-slot-fits (variant _ Body bindings) types actual expected))
         ((Callback {type dest}) :when (declared-callback types dest)
           (match actual
             ((Callback {type source})
               (and (or (get dest nullable) (! (get source nullable)))
                 (callback-accepts-heap (variant _ Body bindings) types (get source heap) (get dest heap))))
-            (_ false)))
-        ((Gc {heap (TypeIndex parent) nullable optional} _)
-          (match actual
-            ((Gc {heap (TypeIndex child) nullable source-nullable} _)
-              (and (or optional (! source-nullable))
-                (or (indexed-subtype types child parent)
-                  (match (map/get (get bindings aggregates) child)
-                    ((Some layout) (layout-fits layout parent))
-                    (_ false)))))
             (_ false)))
         (_ false)))))
 
@@ -4998,7 +5035,7 @@
 (enum/private GroupMember (Callable CallSignature) (Storage AggregateLayout))
 
 (fn/private group-members [(bindings DeclarationBindings) (group RecGroup) (depth i32/T) (budget SignatureBudget)
-  (continuations bool/T)] (result/T (array/T GroupMember) ExpressionError)
+  (continuations bool/T) (ready bool/T)] (result/T (array/T GroupMember) ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
     (first (get group first))
@@ -5009,6 +5046,8 @@
       (return (variant _ Ok (array/map (try/result (group-signatures bindings group depth budget continuations))
         (lambda [shape] (variant _ Callable shape))))) ()))
     (fail (variant ExpressionError UnsupportedSignature))
+    (_ (if ready ()
+      (try/result (resolve-aggregates bindings (try/result (mixed-dependencies types group (list/empty))) (set/create) fail))))
     (path (signature-path group false))
     (visibility (new Visibility true (variant _ None) (variant _ None)))
     (layouts ((map/create i32/T AggregateLayout)))
@@ -5017,35 +5056,22 @@
     (array/try-init count (lambda [(i i32/T)] (result/T GroupMember ExpressionError)
       (let/* [
         (index (+ first i))
-        (member (array/get (get types types) index))
-        ; A concrete slot can name only a member already validated in this group.
-        (supported (lambda [(value ValueType)]
-          (match value
-            ((Reference {heap (TypeIndex target)}) (and (in-group group target) (i32/less-unsigned target index)))
-            ((Reference {heap (Exact _)}) false)
-            (_ true))))
-        (_ (match (get member supertype)
-          ((Some parent) :when (! (in-group group parent)) (raise fail))
-          (_ ())))]
+        (member (array/get (get types types) index))]
         (match (get member composite)
-          ((Function sig)
-            (if (and (list/all (get sig parameters) supported) (list/all (get sig results) supported))
-              (variant _ Ok (variant _ Callable (try/result (sibling-shape bindings group index path depth budget :root true))))
-              (raise fail)))
+          ((Function _)
+            (variant _ Ok (variant _ Callable (try/result (sibling-shape bindings group index path depth budget :root true)))))
           (_ (let/* [
             (is-array (array-at types index))
             (fields (try/result (member-fields types index is-array fail)))
             (left (reserve-slots fields (- (get budget left) 1)))
             (_ (if (< left 0) (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) (set budget left left)))
-            (_ (if (list/all fields (lambda [field]
-              (match (get field storage) ((Value value) (supported value)) (_ true)))) () (raise fail)))
             (layout (try/result (resolve-aggregate bindings group visibility index is-array true fields prior callback fail)))]
             (do (map/put layouts index layout)
               (variant _ Ok (variant _ Storage layout)))))))))))
 
 ; Intern the complete ordered group and keep equal members distinct by position.
 (fn/private function-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T)
-  (depth i32/T) (budget SignatureBudget)]
+  (depth i32/T) (budget SignatureBudget) (ready bool/T :default false)]
   (result/T (pair/T i32/T CallSignature) ExpressionError)
   (let/* [
     (groups (get bindings functions))
@@ -5077,7 +5103,7 @@
       (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) ()))
     (local (new SignatureBudget (get budget left) depth))
     (mixed (has-continuation types group))
-    (shapes (try/result (group-members bindings group depth local mixed)))
+    (shapes (try/result (group-members bindings group depth local mixed ready)))
     (stable (iter/all (iter/range 0 count) (lambda [i]
       (match (array/get shapes i)
         ((Callable shape) (stable-member bindings (+ first i) shape))
@@ -9133,7 +9159,12 @@
         (native (try/result (native-annotation bindings type-index sig) :map-error (lambda [_] failure)))
         (_ (if (text/= native "")
           (if (final-root-type types type-index) () (raise failure))
-          (if (stable-group bindings type-index) () (raise failure))))
+          (if (stable-group bindings type-index) ()
+            ; A local tag can name a stable slot even when a sibling has a private record.
+            ; Imports and exports still require a stable identity for the whole group.
+            (match (map/get (get (get bindings functions) members) type-index)
+              ((Some [_ shape]) :when (and (>= index (vector/length imports)) (stable-signature bindings shape)) ())
+              (_ (raise failure))))))
         (scope (tag-scope bindings))
         (out (get bindings source))]
         (do (text/append out (match entry ((Some _) "(import/tag ") (_ "(tag ")))
@@ -9161,6 +9192,9 @@
     (match (map/get (get interface names) name)
       ((Some (Tag index))
         (do (try/result (declare-tag bindings index))
+          (match (vector/maybe-get (get bindings local-tags) (- index (vector/length (get interface tags))))
+            ((Some ty) :when (! (stable-group bindings ty)) (raise (variant DeclarationError UnsupportedTag index)))
+            (_ ()))
           (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Tag)))))
       ((Some (Table index))
         (do (try/result (declare-table bytes bindings index) :map-error (lambda [e] (variant DeclarationError Expression e)))

@@ -18,6 +18,7 @@ export function checkCallbackRecovery(compile, {assemble, recover, recoverAll}) 
   checkFunctionGroups(compile, assemble, recover, recoverAll)
   checkMixedFunctionGroups(compile, assemble, recover, recoverAll)
   checkEarlierMembers(compile, assemble, recover, recoverAll)
+  checkEarlierStorage(compile, assemble, recover, recoverAll)
   checkFunctionCycles(compile, assemble, recover, recoverAll)
   checkGroupSubtypes(compile, assemble, recover, recoverAll)
   checkRecordGroupSubtypes(compile, assemble, recover, recoverAll)
@@ -1008,13 +1009,10 @@ function checkMixedFunctionGroups(compile, assemble, recover, recoverAll) {
     ['(type (struct (field (ref null $next)))) (type $next (func))', true],
     ['(type (func (param (ref $a)))) (type $a (array i32))', true],
     ['(type $a (array (ref null $a)))', true],
-    ['(type (array (ref null $outside)))', true],
-    ['(type (sub final $outside (array i32)))', true],
     ['(type $a (sub (array i32))) (type (sub final $a (array i64)))', false],
     ['(type $a (struct)) (type (sub final $a (struct)))', false],
   ]) {
-    const bytes = assemble(`(module (type $outside (sub (array i32)))
-      (rec (type $f (func)) ${siblings}) (func (export "f") (type $f)))`)
+    const bytes = assemble(`(module (rec (type $f (func)) ${siblings}) (func (export "f") (type $f)))`)
     assert.equal(WebAssembly.validate(bytes), valid)
     assert.equal(recover(bytes, 'f'), 'signature')
   }
@@ -1099,6 +1097,57 @@ function checkEarlierMembers(compile, assemble, recover, recoverAll) {
       assert.equal(load(bytes).run(api.make()), 42)
     }
   }
+}
+
+function checkEarlierStorage(compile, assemble, recover, recoverAll) {
+  const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
+  const outside = assemble(`(module (type $outside (sub (array i32)))
+    (rec (type $f (func)) (type (array (ref null $outside))) (type (sub final $outside (array i32))))
+    (func (export "f") (type $f)))`)
+  assert.ok(WebAssembly.validate(outside))
+  assert.equal(load(compile(recover(outside, 'f'))).f(), undefined)
+  const roots = `(rec
+    (type $first (func (result i32)))
+    (type $a (sub (struct (field i32)))) (type $b (sub (struct (field i32))))
+    (type $box (sub (struct (field (ref null $a)))))
+    (type $array (sub (array i32))))`
+  const group = `(rec
+    (type $run (func (result i32)))
+    (type $sibling (func (param (ref $a)) (result (ref null $array))))
+    (type $child (sub final $a (struct (field i32))))
+    (type $narrow (sub final $box (struct (field (ref $child)))))
+    (type $entries (array (ref null $array)))
+    (type $row (sub final $array (array i32))))`
+  // Resolve the duplicate first so the narrowed field must find the canonical parent of the child.
+  const source = `(module ${roots.replaceAll('$', '$other')}${roots}${group}
+    (func (export "first") (type $otherfirst) i32.const 41)
+    (func (export "run") (type $run) i32.const 42)
+    (func (export "make") (param i32) (result (ref $narrow))
+      local.get 0 struct.new $child struct.new $narrow)
+    (func (export "read") (param (ref $box)) (result i32)
+      local.get 0 struct.get $box 0 struct.get $a 0))`
+  const bytes = assemble(source)
+  const consumer = types => assemble(`(module ${roots}${types}
+    (import "api" "run" (func (type $run))) (export "run" (func 0)))`)
+  const right = consumer(group)
+  const wrong = consumer(group.replace('(param (ref $a))', '(param (ref $b))'))
+  const original = load(bytes)
+  const whole = recoverAll(bytes)
+  assert.equal(whole.match(/\(wasm\/rec /g)?.length, 2)
+  const rebuilt = compile(whole)
+  const copies = [original, load(rebuilt), load(compile(recoverAll(rebuilt)))]
+  for (const api of copies) {
+    assert.equal(api.read(original.make(41)), 41)
+    assert.equal(original.read(api.make(42)), 42)
+  }
+  for (const api of [...copies, load(compile(recover(bytes, 'run')))]) {
+    assert.equal(load(right, {api}).run(), 42)
+    assert.throws(() => load(wrong, {api}), WebAssembly.LinkError)
+  }
+  assert.equal(recover(right, 'run'), 'signature')
+  const invalid = assemble(source.replace('sub final $a ', 'sub final $b '))
+  assert.equal(WebAssembly.validate(invalid), false)
+  assert.equal(recover(invalid, 'run'), 'signature')
 }
 
 function checkGroupSubtypes(compile, assemble, recover, recoverAll) {

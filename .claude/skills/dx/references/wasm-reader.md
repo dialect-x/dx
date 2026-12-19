@@ -716,7 +716,8 @@ The [callback tests](../../../../tests/callback-recovery.mjs) link exports recov
 A function can share a recursion group with records and arrays in any order.
 The reader preserves the complete group when parameters, results, fields and array elements use numbers, vectors or supported abstract references.
 Fields and array elements can also use packed storage.
-Each parent must be an earlier member of the same group.
+A function parent must precede its child in the same group.
+A record or array can also extend a type from an earlier group.
 
 Function parameters and results, record fields and array elements can refer to earlier functions, records or arrays in the same group.
 Compare each reference by its relative position and nullability so equivalent groups at different offsets reuse their declarations.
@@ -724,7 +725,9 @@ When checking inherited fields, compare already validated sibling links directly
 Looking up the group’s canonical identity at that point would restart its own validation.
 An immutable field can narrow its callback type to a declared child while a mutable field must keep its exact type.
 
-An indexed slot outside this group or a forward reference prevents recovery through this path.
+A parameter, result, field or element can also refer to a record or array from an earlier group.
+The reader resolves these groups before comparing positions in the current one.
+A forward reference or a reference to a function from another group prevents recovery through this path.
 The separate rules for [records with recursive callbacks](#records-with-recursive-callbacks) still allow a record and its visitor to refer to one another.
 A function import can still require an unavailable nominal type if a sibling signature mentions a record or declared array.
 
@@ -1219,6 +1222,8 @@ Each can be local or imported.
 Tag aliases preserve exception identity and payload order.
 The reader writes ordinary final signatures inline, including suspension tags with multiple reply values.
 For an open, derived, self-recursive or grouped function it preserves the [named tag signature](wasm-interop.md#named-tag-signatures) with `:wasm/type`.
+A local tag can use a stable signature even if another function in its group mentions a record without a package identity.
+Importing or exporting the tag still requires stable signatures throughout the group.
 Two functions with the same parameters and results occupy distinct positions within a group.
 The [link tests](../../../../tests/cli-recovery.mjs) verify that selecting the wrong position still fails to link.
 `TagSection` reports a malformed descriptor at a byte offset and `UnsupportedTag` identifies an unsupported tag index or type.
