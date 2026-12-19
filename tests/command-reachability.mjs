@@ -344,6 +344,27 @@ try {
     execFileSync(dx, ['build', ...(module ? ['--module'] : []), source, '-o', wasm])
     return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
   }
+  // A named procedure call supplies a unit value locally while a first-class reference needs a callable adapter.
+  {
+    const bytes = build(`(import/fn send "host" "send" [i32/T] unit/T)
+(import/fn next "host" "next" [i32/T] i32/T)
+(import/fn flag "host" "flag" [bool/T] unit/T)
+(global native funcref (ref/values send))
+(export "native" (global native))
+(fn handle [] (FnRef i32/T unit/T) (ref/func send))
+(fn run [(x bool/T)] unit/T (do (send (next 1)) (flag x) (send (next 2))))`, true)
+    const events = []
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {
+      send(n) { events.push(n); return 42 },
+      next(n) { events.push('next ' + n); return n + 10 },
+      flag(n) { events.push('flag ' + n) }
+    }}).exports
+    assert.equal(api.run(2), 0)
+    assert.equal(api.handle()(13), 0)
+    assert.equal(api.native.value(14), undefined)
+    assert.deepEqual(events, ['next 1', 11, 'flag 1', 'next 2', 12, 13, 14])
+  }
+
   checkCommandMarkers(build)
   const empty = '(fn main [] unit/T ())'
   const reader = build(`(import std/cli)

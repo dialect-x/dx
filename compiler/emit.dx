@@ -238,10 +238,13 @@
   (do
     (match work
       ((User {target (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target)} _)
-        (match (try/result (direct-host (get state plan) target false))
-          ((Some index)
-            (do (call-op state tail)
-              (return (variant _ Ok (binary/host-index (get state out) index)))))
+        (match (try/result (direct-host (get state plan) target false :allow-empty true))
+          ((Some binding)
+            ; A procedure supplies no Wasm result, so produce the dX unit after a normal call.
+            (let unit (= (array/length (get binding slots)) 0)
+              (do (call-op state (and tail (! unit)))
+                (binary/host-index (get state out) (get binding index))
+                (return (variant _ Ok (if unit (binary/unit (get state out)) ()))))))
           (_ ())))
       (_ ()))
     (variant _ Ok (call state work tail))))
@@ -3400,7 +3403,7 @@
           (plan (get state plan))
           (parts (get (concrete state (get expr type)) args))
           (_ (match (try/result (direct-host plan target (vector-result parts)))
-            ((Some index) (do (binary/reference (get plan heap) out (variant _ Host index)) (return (variant _ Ok false))))
+            ((Some {:index}) (do (binary/reference (get plan heap) out (variant _ Host index)) (return (variant _ Ok false))))
             (_ ())))
           (base (try/result (callback-index state (get expr type))))
           (boundary (iter/any (iter/range 0 (- (array/length parts) 1)) (lambda [i]
@@ -3561,22 +3564,23 @@
           ((Tag _ _ _) (vector/push out (variant _ Tag))))))
       (array/of-vector out))))
 
-(fn/private direct-slot [(sig declaration/Function) (binding HostBinding) (native bool/T) (reexport bool/T)] bool/T
+(fn/private direct-slot [(sig declaration/Function) (binding HostBinding) (native bool/T) (allow-empty bool/T)] bool/T
   (let slots (get binding slots)
-    (! (or (and (! native) (! reexport) (= (array/length slots) 0))
+    (! (or (and (! native) (! allow-empty) (= (array/length slots) 0))
       (and native (= (array/length slots) 1))
       (boolean-boundary sig slots)))))
 
-; Only cross the boundary directly when no boolean normalization or unit conversion is needed.
-(fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T) (reexport bool/T :default false)]
-  (result/T (option/T i32/T) signature/Error)
+; A named call can supply a missing unit and a re-export can keep an empty result vector.
+; Ordinary function references still require a wrapper that returns the dX unit.
+(fn/private direct-host [(plan Plan) (target symbol/Definition) (native bool/T) (allow-empty bool/T :default false)]
+  (result/T (option/T HostBinding) signature/Error)
   (match (get (get target form) value)
     ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
       (let/* [
         (sig (get (try/result (checked plan target)) signature))
         (binding (try/result (host-binding plan sig)))]
-        (variant _ Ok (if (direct-slot sig binding native reexport)
-          (variant _ Some (get binding index)) (variant _ None)))))
+        (variant _ Ok (if (direct-slot sig binding native allow-empty)
+          (variant _ Some binding) (variant _ None)))))
     (_ (variant _ Ok (variant _ None)))))
 
 (fn/private emit-host-call [(state State) (binding HostBinding)] unit/T
@@ -4031,8 +4035,8 @@
   (component bool/T :default false)]
   (result/T binary/FunctionSlot signature/Error)
   (let/* [
-    (_ (match (try/result (direct-host plan target native :reexport true))
-      ((Some index) (return (variant _ Ok (variant _ Host index))))
+    (_ (match (try/result (direct-host plan target native :allow-empty true))
+      ((Some {:index}) (return (variant _ Ok (variant _ Host index))))
       (_ ())))
     (sig (get (try/result (checked plan target)) signature))
     (_ (if (function/restricted sig)

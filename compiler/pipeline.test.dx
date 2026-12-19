@@ -2282,6 +2282,25 @@
       ((Ok sig) sig)
       (_ (trap)))))
 
+(test "a direct host procedure produces a unit only at the final call"
+  (let bytes (output (editor (text/format
+    "(import/fn send \"host\" \"send\" [i32/T] unit/T) "
+    "(fn run [(n i32/T)] unit/T (do (send n) (send 7)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array body))
+        (match (instructions bytes body)
+          ((:array (LocalGet 0) (Call _ 0) (I32Const 7) (Call _ 0) (I32Const 0) (End)) true)
+          (_ false)))
+      (_ false))))
+
+(test "returning from a procedure argument leaves its import out of the command"
+  (let prepared (editor (text/format
+    "(import/fn send \"host\" \"send\" [i32/T] unit/T) "
+    "(fn main [] unit/T (do (send (return ())) ()))"))
+    (match (wasm/imports (output prepared true))
+      ((Ok (Empty)) true)
+      (_ false))))
+
 (test "native unit aliases share one wrapper and re-export the import directly"
   (let bytes (output (editor (text/format
     "(import/fn sink \"host\" \"sink\" [i32/T] unit/T) "

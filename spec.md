@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Call a zero-result host import directly when the caller can supply the dX unit value.
-Preserve argument order, early exits, boolean normalization and first-class function references.
+Forward exception payloads directly to an enclosing block when every catch arm branches with the original values in order.
+Preserve handler priority, branch depth and the behavior of discarded unit blocks.
 
 ## Bootstrap details
+
+[Named host calls](compiler/emit.dx) supply a dX unit after a zero-result import only when the caller uses that value.
+[Command tests](tests/command-reachability.mjs) keep a typed `ref/func` adapter and a native `ref/values` entry for the same import.
 
 The [binary writer](compiler/binary.dx) omits the unit result of an effectful operation when the next instruction drops it.
 [Emitter tests](compiler/pipeline.test.dx) retain both writes in a sequence, the final unit value and literal zero offsets in data segments.
@@ -2185,7 +2188,7 @@ Lambda parameters use square brackets and a malformed parameter list is diagnose
 Opaque constructor errors show the caller’s known type arguments and omit unresolved declaration parameters.
 
 Named calls to compatible `import/fn` declarations use the host slot directly, including calls nested inside other operands.
-The emitter keeps adapters for boolean normalization, unit conversion and packing native results into pairs.
+The emitter keeps adapters for boolean normalization, ordinary function references that must return a unit value and packing native results into pairs.
 It emits a counted loop for [derived enumeration](bench/README.md#derived-enumeration) above eight cases.
 The [pipeline tests](compiler/pipeline.test.dx) check code size in modules and commands and verify that a type query leaves both outputs unchanged.
 
