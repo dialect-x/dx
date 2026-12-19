@@ -2274,6 +2274,11 @@ These calls return `(result/T byte-array/T cli/ByteReadError)` with `InputLimit`
 Set `:follow false` on a file read to reject a final symlink.
 For hashes and packaged assets, test a file larger than 4,096 bytes and compare the final bytes.
 
+Use `(cli/file-equals-at directory path bytes)` for a single exact comparison.
+For repeated comparisons, save `(cli/file-content bytes)` once and pass the result to `(cli/file-matches-at directory path saved)`.
+The saved contents are independent of later mutations to the byte array.
+Both comparisons return `(result/T bool/T i32/T)` and accept `:follow false` to reject a final symlink.
+
 `(cli/open-read "relative/path")` returns `(result/T cli/File i32/T)`.
 `cli/read-file` reads up to 4,096 bytes, with an empty successful chunk at EOF.
 `cli/close-file` releases the descriptor.

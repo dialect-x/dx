@@ -1,4 +1,5 @@
 (import std/argument)
+(import std/byte-array)
 (import std/directory)
 (import std/duration)
 (import std/vector)
@@ -235,24 +236,86 @@
       (= (byte-array/get bytes (+ at 3)) (memory/load-byte scratch (+ start 3)))
       (matches-scratch bytes (+ at 4) (+ start 4) (- left 4)))))
 
+; Retains the exact contents of a file for repeated comparisons.
+(struct/opaque FileContent [(length i32/T) (words (array/T i64/T))])
+
+(fn/private snapshot-tail [(bytes byte-array/T) (at i32/T)] i64/T
+  (if (= at (byte-array/length bytes)) (i64/from-i32 0)
+    (i64/| (i64/from-i32 (byte-array/get bytes at))
+      (i64/<< (snapshot-tail bytes (+ at 1)) (i64/from-i32 8)))))
+
+(fn/private fill-content [(bytes byte-array/T) (words (array/T i64/T)) (i i32/T)] unit/T
+  (if (= i (array/length words)) ()
+    (let at (i32/<< i 3)
+      (if (< (- (byte-array/length bytes) at) 8)
+        (array/set words i (snapshot-tail bytes at))
+        (do
+          (array/set words i (i64/from-bits (byte-array/get-i32-le bytes (+ at 4)) (byte-array/get-i32-le bytes at)))
+          (fill-content bytes words (+ i 1)))))))
+
+; Saves the exact bytes for later comparisons with file-matches-at.
+; Copies the bytes without retaining the caller's mutable array.
+(fn file-content [(bytes byte-array/T)] FileContent
+  (let/* [
+    (length (byte-array/length bytes))
+    (complete (i32/>>> length 3))
+    (size (if (= (i32/& length 7) 0) complete (+ complete 1)))
+    (words (array/repeat (i64/from-i32 0) size))]
+    (do
+      (fill-content bytes words 0)
+      (new FileContent length words))))
+
+; A short read can end inside a word and leave the next comparison unaligned.
+(fn/private matches-words [(words (array/T i64/T)) (at i32/T) (start i32/T) (left i32/T)] bool/T
+  (if (or (< left 32) (!= (i32/& at 7) 0))
+    (or (= left 0)
+      (let/* [
+        (word (array/get words (i32/>>> at 3)))
+        (shift (i64/from-i32 (i32/<< (i32/& at 7) 3)))
+        (byte (i32/& (i64/low-bits (i64/>>> word shift)) 255))]
+        (and (= byte (memory/load-byte scratch start))
+          (matches-words words (+ at 1) (+ start 1) (- left 1)))))
+    (let i (i32/>>> at 3)
+      (and
+        (i64/= (array/get words i) (memory/load-i64 scratch start))
+        (i64/= (array/get words (+ i 1)) (memory/load-i64 scratch (+ start 8)))
+        (i64/= (array/get words (+ i 2)) (memory/load-i64 scratch (+ start 16)))
+        (i64/= (array/get words (+ i 3)) (memory/load-i64 scratch (+ start 24)))
+        (matches-words words (+ at 32) (+ start 32) (- left 32))))))
+
 ; Keep the first read small for early mismatches and allow later reads to fill the scratch page.
 ; One extra byte suffices to detect a longer file.
-(fn/private matches-file [(fd i32/T) (bytes byte-array/T) (offset i32/T)] (result/T bool/T i32/T)
+(fn/private matches-file [(fd i32/T) (length i32/T) (compare (-> i32/T i32/T bool/T)) (offset i32/T)]
+  (result/T bool/T i32/T)
   (let/* [
-    (left (- (byte-array/length bytes) offset))
+    (left (- length offset))
     (limit (if (= offset 0) 4096 65520))
     (n (try/result (read-scratch fd 16 (if (< left limit) (+ left 1) limit))))]
     (if (= n 0) (variant _ Ok (= left 0))
-      (if (and (i32/<= n left) (matches-scratch bytes offset 16 n))
-        (matches-file fd bytes (+ offset n))
+      (if (and (i32/<= n left) (compare offset n))
+        (matches-file fd length compare (+ offset n))
         (variant _ Ok false)))))
+
+(fn/private compare-file [(directory i32/T) (path text/T) (follow bool/T) (length i32/T)
+  (compare (-> i32/T i32/T bool/T))] (result/T bool/T i32/T)
+  (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
+    (lambda [file] (matches-file (get file fd) length compare 0))
+    (lambda [e] e)))
 
 ; Compares a file under a directory grant with exact bytes, stopping at the first difference.
 ; @returns false for a length or content mismatch and Err for an I/O failure.
 (fn file-equals-at [(directory i32/T) (path text/T) (bytes byte-array/T) (follow bool/T :default true)]
   (result/T bool/T i32/T)
-  (scoped-file (open-file path 0 2 :lookup (if follow 1 0) :directory directory)
-    (lambda [file] (matches-file (get file fd) bytes 0)) (lambda [e] e)))
+  (compare-file directory path follow (byte-array/length bytes)
+    (lambda [at n] (matches-scratch bytes at 16 n))))
+
+; Checks that a file still holds the exact saved bytes, stopping at the first difference.
+; Returns an I/O error if the file cannot be read or closed.
+; Set :follow false to reject a final symlink.
+(fn file-matches-at [(directory i32/T) (path text/T) (saved FileContent) (follow bool/T :default true)]
+  (result/T bool/T i32/T)
+  (compare-file directory path follow (get saved length)
+    (lambda [at n] (matches-words (get saved words) at 16 n))))
 
 ; Scopes file reads to a callback.
 ; Opens the file for reading and closes it after use while preserving callback errors.

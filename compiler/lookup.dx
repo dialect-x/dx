@@ -458,7 +458,7 @@
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
-(struct/private Watched [(directory i32/T) (path text/T) (bytes (option/T byte-array/T))])
+(struct/private Watched [(directory i32/T) (path text/T) (saved (option/T cli/FileContent))])
 
 ; Strings decoded from files and compiler messages contain only valid scalars.
 (fn/private encoded [(value text/T)] byte-array/T
@@ -467,9 +467,9 @@
 (fn/private watch [(entry Input) (path text/T) (content (option/T text/T))] Watched
   (let/* [
     (std (and (get entry separate) (text/starts-with path "std/")))
-    (bytes (option/map content encoded))]
-    (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) bytes)
-      (new Watched 3 path bytes))))
+    (saved (option/map content (lambda [input] (cli/file-content (encoded input)))))]
+    (if std (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved)
+      (new Watched 3 path saved))))
 
 (struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared) (paths (array/T text/T))
   (mut answers (map/T text/T byte-array/T))])
@@ -483,9 +483,9 @@
 ; Recheck every read including the absence of an optional lockfile.
 ; Library paths under std/ carry a ./ prefix to distinguish the two preopens.
 (fn/private unchanged [(file Watched)] bool/T
-  (match (get file bytes)
-    ((Some bytes)
-      (match (cli/file-equals-at (get file directory) (get file path) bytes)
+  (match (get file saved)
+    ((Some saved)
+      (match (cli/file-matches-at (get file directory) (get file path) saved)
         ((Ok same) same)
         (_ false)))
     (_ (match (cli/read-file-text (get file path))

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of checking watched files between editor requests.
-Keep exact byte comparisons and cover unaligned short reads, length changes and read or close failures.
+Recover casts on a list or expression tree whose immutable payload refers to an earlier member of its own recursion group.
+Keep the scalar boundary checks and preserve the identities of distinct instantiations with identical storage.
 
 ## Bootstrap details
+
+The [file watcher](compiler/lookup.dx) compares each file with an [immutable copy](std/cli.dx) of its bytes, reading four 64-bit words at a time where possible.
+The [file tests](tests/scoped-file.mjs) cover short reads across word boundaries, length changes and mutations of the original byte array.
 
 The [Wasm reader](std/wasm.dx) checks cast branches using canonical indices for both the target and its declared source.
 [Cross-module tests](tests/gc-recovery.mjs) pass records and arrays between original and rebuilt functions with duplicate parent declarations.

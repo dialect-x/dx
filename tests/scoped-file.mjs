@@ -38,11 +38,17 @@ export function checkScopedFile(compile) {
   (if (= i (byte-array/length bytes)) bytes
     (do (byte-array/set bytes i i) (fill bytes (+ i 1)))))
 ; Compares a byte pattern with the asset after an optional one-byte change.
-(fn compare [(size i32/T) (change i32/T)] i32/T
+(fn compare [(size i32/T) (change i32/T) (save i32/T)] i32/T
   (let bytes (fill (byte-array/repeat 0 size) 0)
     (do
       (if (< change 0) () (byte-array/set bytes change (+ change 1)))
-      (match (cli/file-equals-at 9 "asset" bytes :follow false)
+      (match (if (= save 0)
+        (cli/file-equals-at 9 "asset" bytes :follow false)
+        (let saved (cli/file-content bytes)
+          (do
+            ; A later mutation of the caller's array must not change the comparison.
+            (if (= size 0) () (byte-array/set bytes 0 255))
+            (cli/file-matches-at 9 "asset" saved :follow false))))
         ((Ok same) (if same 1 0))
         ((Err code) (- 0 code))))))
 (fn/private payload [] byte-array/T (fill (byte-array/repeat 0 ${total}) 0))
@@ -197,19 +203,31 @@ export function checkScopedFile(compile) {
   occurred('open', 'read', 'read', 'read', 'close')
   mode = 'compare'
   function compare(size, counts, expected, change = -1) {
-    readAt = 0
-    reads.push(...counts)
-    assert.equal(api.compare(size, change), expected)
-    occurred('open', ...counts.map(() => 'read'), 'close')
+    for (const save of [0, 1]) {
+      readAt = 0
+      reads.push(...counts)
+      assert.equal(api.compare(size, change, save), expected)
+      occurred('open', ...counts.map(() => 'read'), 'close')
+    }
   }
+  openError = 44
+  for (const save of [0, 1]) {
+    assert.equal(api.compare(0, -1, save), -44)
+    occurred('open')
+  }
+  openError = 0
   compare(0, [0], 1)
   compare(0, [1], 0)
-  for (const n of [1, 2, 3, 4, 5, 7, 8, 9, 4095, 4096]) {
+  for (const n of [...Array.from({length: 96}, (_, i) => i + 1), 255, 256, 257, 4095, 4096]) {
     compare(n, [n, 0], 1)
     compare(n, [n], 0, 0)
     compare(n, [n], 0, n - 1)
   }
-  for (let i = 1; i < 7; i++) compare(8, [8], 0, i)
+  for (let i = 1; i < 95; i++) compare(96, [96], 0, i)
+  for (let i = 1; i < 8; i++) {
+    compare(257, [i, 257 - i, 0], 1)
+    compare(257, [i, 257 - i], 0, 128 + i)
+  }
   // A short first read leaves an unaligned offset for the next complete scratch page.
   compare(page, [1, page - 1, 0], 1)
   compare(page + 1, [1, page, 0], 1)
@@ -225,6 +243,7 @@ export function checkScopedFile(compile) {
   closeError = 29
   compare(9, [1, -5], -5)
   compare(9, [9, 0], -29)
+  compare(9, [9], -29, 8)
   closeError = 0
   mode = 'whole'
   assert.equal(api.whole(-1), -1000)

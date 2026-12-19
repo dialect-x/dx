@@ -58,7 +58,8 @@
 
 ; Loads a signed 32-bit little-endian field at a byte offset and traps if four bytes do not fit.
 (fn get-i32-le [(data byte-array/T) (offset i32/T)] i32/T
-  (i32/| (u16-le data offset) (i32/<< (u16-le data (+ offset 2)) 16)))
+  (i32/| (i32/| (byte-array/get data offset) (i32/<< (byte-array/get data (+ offset 1)) 8))
+    (i32/| (i32/<< (byte-array/get data (+ offset 2)) 16) (i32/<< (byte-array/get data (+ offset 3)) 24))))
 
 ; Inspects a little-endian signed 32-bit field.
 ; Reads 4 bytes at the offset or returns None if the field does not fit.
