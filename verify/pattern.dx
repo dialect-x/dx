@@ -437,6 +437,19 @@
       (1 (new Guard {code "false" state (variant _ Off)}))
       (_ (new Guard {code "(do (tick) flag)" state (variant _ Variable) ticks 1})))))))
 
+; Checks nested negations before and after setup, with two possible values of the flag.
+(fn negated-guards [] (array/T Case)
+  (array/init 256 (lambda [i]
+    (guarded i (match (i32// i 32)
+      (0 (new Guard {code "(! (do (tick) false))" state (variant _ On) ticks 1}))
+      (1 (new Guard {code "(bool/! (let n (tick) true))" state (variant _ Off) ticks 1}))
+      (2 (new Guard {code "(! (do (read) true))" state (variant _ Off) reads 1}))
+      (3 (new Guard {code "(! false)" state (variant _ On)}))
+      (4 (new Guard {code "(bool/! true)" state (variant _ Off)}))
+      (5 (new Guard {code "(! (let x (tick) (! flag)))" state (variant _ Variable) ticks 1}))
+      (6 (new Guard {code "(do (tick) (! (do (tick) (! false))))" state (variant _ Off) ticks 2}))
+      (_ (new Guard {code "(! (bool/! (do (read) true)))" state (variant _ On) reads 1})))))))
+
 ; Counts setup in an accepted guard separately from calls in the chosen arm.
 (fn setup-guards [] (array/T Case)
   (array/init 352 (lambda [i]

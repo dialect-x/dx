@@ -25,6 +25,8 @@ export async function checkKnownBranches(build) {
     const direct = await choose(`(if flag ${yes} ${no})`)
     for (const bytes of matches) assert.deepEqual(bytes, direct)
     assert.deepEqual(await choose(`(match flag (true :when true ${yes}) (false ${no}) (_ ${no}))`), direct)
+    assert.deepEqual(await choose(`(match flag (true :when (! false) ${yes}) (false ${no}) (_ ${no}))`), direct)
+    assert.deepEqual(await choose(`(match flag (_ :when (! true) ${no}) (_ ${yes}))`), await choose(`(do flag ${yes})`))
     assert.deepEqual(await choose(`(match flag (_ :when false ${no}) (_ ${yes}))`), await choose(`(do flag ${yes})`))
     assert.deepEqual(await build(`(import/fn missing "absent" "missing" [] unit/T)
 (fn main [] unit/T (match false (true (missing)) (false ())))`), folded)
@@ -53,6 +55,12 @@ export async function checkKnownBranches(build) {
 (fn single [] i32/T
   (match (mark 40) (_ :when (do (mark 41) false) (missing)) (_ 42)))
 (export "single" single)
+(fn negated [(n i32/T)] i32/T
+  (match (mark n)
+    (0 :when (! (do (mark 51) true)) (missing))
+    (_ :when (do (mark 52) (bool/! (do (if (= n 2) (return (mark 53)) ()) false))) (mark 54))
+    (_ (missing))))
+(export "negated" negated)
 (fn main [] unit/T (match (mark 30) (_ :when true (do (mark 31) ())) (_ (do (missing) ()))))`)
   const observedGuards = []
   const {instance: guardedMatch} = await WebAssembly.instantiate(guarded, {
@@ -65,6 +73,9 @@ export async function checkKnownBranches(build) {
   assert.equal(guardedMatch.exports.single(), 42)
   assert.deepEqual([0, 1, 2].map(n => guardedMatch.exports['pair-case'](n)), [2, 3, 12])
   assert.deepEqual(observedGuards, [40, 41, 0, 10, 11, 0, 1, 11, 1, 2, 11, 12])
+  observedGuards.length = 0
+  assert.deepEqual([0, 1, 2].map(n => guardedMatch.exports.negated(n)), [54, 54, 53])
+  assert.deepEqual(observedGuards, [0, 51, 52, 54, 1, 52, 54, 2, 52, 53])
 
   // The host supplies only the reachable prefix, even through a local callback.
   const logical = await build(`(import/fn observe "host" "observe" [i32/T] bool/T)

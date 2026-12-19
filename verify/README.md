@@ -946,6 +946,11 @@ For the direct guard cases compare the inferred import paths on an unbounded rep
 Compare direct calls and early returns with invoking or discarding a selected callback.
 The mutation treats every guard as false and must expose a forbidden call on the true input.
 
+Run `node verify/effect.mjs --model negatedGuards --mutate` for 256 programs and 512 executions.
+Compare direct and nested negation around bindings, sequences and a variable.
+A read in the guard still counts when the arm fails or its callback is discarded.
+The mutation inverts the final boolean after setup and must permit a forbidden callback.
+
 Run `node verify/effect.mjs --model setupGuards --mutate` for 352 programs and 704 executions.
 Compare reports and bounds after nested setup with a constant or input-dependent result.
 Count calls in the subject and guard separately from invoking or discarding the chosen callback.

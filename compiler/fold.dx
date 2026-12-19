@@ -166,7 +166,7 @@
 
 (fn/private known-guard [(arm body/Arm)] bool/T
   (match (get arm guard)
-    ((Some check) (match (get (body/result-tail check) op) ((Bool _) true) (_ false)))
+    ((Some check) (match (body/boolean-tail check) ((Dynamic) false) (_ true)))
     (_ false)))
 
 ; Setup inside a successful pattern must run before the body, even if it exits early.
@@ -175,18 +175,16 @@
   (match (get arm guard)
     ((None) (variant _ Some arm))
     ((Some check)
-      (let/* [
-        (tail (body/result-tail check))
-        (value (get arm body))]
-        (match (get tail op)
-          ((Bool false)
-            (if (ref/same tail check) (variant _ None)
-              (variant _ Some (body/reject-arm arm))))
-          ((Bool true)
-            (let body (if (ref/same tail check) value
-              (with value {op (variant _ Do (array/literal body/Expr check value))}))
-              (variant _ Some (with arm {guard (variant _ None) body body}))))
-          (_ (variant _ Some arm)))))))
+      (match (body/boolean-tail check)
+        ((Immediate false) (variant _ None))
+        ((Immediate true) (variant _ Some (with arm {guard (variant _ None)})))
+        ((AfterSetup false) (variant _ Some (body/reject-arm arm)))
+        ((AfterSetup true)
+          (let/* [
+            (value (get arm body))
+            (body (with value {op (variant _ Do (array/literal body/Expr check value))}))]
+            (variant _ Some (with arm {guard (variant _ None) body body}))))
+        ((Dynamic) (variant _ Some arm))))))
 
 ; The checker has already validated every arm, including any that cannot run.
 (fn/private guarded [(arms (array/T body/Arm)) (i i32/T) (out (vector/T body/Arm))] (array/T body/Arm)

@@ -142,6 +142,25 @@
     ((Do steps) :when (> (array/length steps) 0) (result-tail (array/get steps (- (array/length steps) 1))))
     (_ expr)))
 
+; Distinguishes a constant boolean from a known final value that requires earlier evaluation.
+(enum BooleanTail (Immediate bool/T) (AfterSetup bool/T) (Dynamic))
+
+(fn/private boolean-result [(expr Expr) (inverted bool/T) (setup bool/T)] BooleanTail
+  (let/* [
+    (tail (result-tail expr))
+    (prior (or setup (! (ref/same expr tail))))]
+    (match (get tail op)
+      ((Bool flag)
+        (let value (bool/!= flag inverted)
+          (if prior (variant _ AfterSetup value) (variant _ Immediate value))))
+      ((Primitive (:or "!" "bool/!") (:array operand))
+        (boolean-result operand (! inverted) prior))
+      (_ (variant _ Dynamic)))))
+
+; Follows boolean negations and the final values of bindings and sequences.
+; An earlier exit can bypass the final value and must still run.
+(fn boolean-tail [(expr Expr)] BooleanTail (boolean-result expr false false))
+
 ; Retains the pattern and guard of an arm that cannot supply a result.
 ; A trap needs an exit type so emission marks the branch unreachable even for multiple results.
 (fn reject-arm [(arm Arm)] Arm

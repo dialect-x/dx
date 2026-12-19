@@ -29,10 +29,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recognize negated constant guards when checking host effects.
-Keep calls made during guard evaluation and preserve uncertainty for unknown conditions and early returns.
+Recognize a match guard whose final result is forced by a short-circuit boolean expression.
+Keep calls, traps and early exits in the evaluated prefix.
 
 ## Bootstrap details
+
+The [effect checker](compiler/effect.dx) follows negated constants in guards and callback predicates.
+The [command optimizer](compiler/fold.dx) keeps setup and earlier exits when it removes an unreachable arm.
+A [guard model](verify/pattern.dx) compares 256 programs with their execution on both inputs.
 
 The [dX pattern generator](verify/pattern.dx) predicts setup calls and early returns in 1,024 programs with match guards.
 Its [tests](verify/pattern.test.dx) check host calls during setup, rejection and invocation separately.

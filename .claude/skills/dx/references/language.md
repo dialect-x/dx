@@ -2599,6 +2599,9 @@ A command drops the unused `read` import if this is its only reference.
 A guard can run setup before returning a known boolean.
 For example, `(match flag (_ :when (do (tick) false) (read)) (_ 3))` needs permission for `tick` alone.
 The command still calls `tick` and omits `read` if it has no other use.
+Negation with `!` or `bool/!` reverses a known guard result.
+For example, `(match flag (_ :when (! (do (tick) false)) 3) (_ (read)))` also needs permission for `tick` alone.
+A return in the setup can bypass the negation.
 A guard with an unresolved result or an unknown nested case can keep the fallback reachable.
 When the pattern itself cannot match, its guard never runs.
 The checker keeps earlier uncertain arms and stops at the first arm that must run if reached.

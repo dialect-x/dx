@@ -1403,6 +1403,10 @@ The local step stack can discard a literal callback after processing any enclosi
 For a fresh failure, `propagate-failure` constructs the destination variant and emits an exit at the current depth.
 Use `strict` when the parent can discard its remaining work on an unconditional exit.
 Use `expression` at a conditional arm or callback boundary so a local exit cannot suppress the caller’s continuation.
+For known guards, keep `body/boolean-tail` consistent across `effect/constant-boolean` and `fold/simplify-arm`.
+A known final value can follow calls or an early exit.
+Test both the effect report and a command with no implementation for the unreachable import.
+
 When pruning branches, use the same decision in `fold/control` for local reads, direct lambda captures and emission.
 Keep pre-optimization checks on the full expression.
 Compare a command with its minimal equivalent and run a dynamic prefix with a host callback and a trapping operand.

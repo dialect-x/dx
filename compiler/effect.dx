@@ -1463,10 +1463,10 @@
 
 ; An early return in a binding or sequence can bypass the final literal.
 (fn/private constant-boolean [(body body/Expr)] (option/T bool/T)
-  (let tail (body/result-tail body)
-    (match (get tail op)
-      ((Bool value) :when (or (ref/same tail body) (no-early-exit body)) (variant _ Some value))
-      (_ (variant _ None)))))
+  (match (body/boolean-tail body)
+    ((Immediate value) (variant _ Some value))
+    ((AfterSetup value) :when (no-early-exit body) (variant _ Some value))
+    (_ (variant _ None))))
 
 ; Only the return value controls the branch.
 ; The ordinary call walk still inspects the predicate and its arguments.

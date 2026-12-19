@@ -20,7 +20,7 @@
     (match path
       ("app.dx" (variant _ Ok input))
       ("dep.dx" (variant _ Ok dependency))
-      ((:or "std/i32.dx" "std/i64.dx" "std/immutable-array.dx") (variant _ Ok ""))
+      ((:or "std/bool.dx" "std/i32.dx" "std/i64.dx" "std/immutable-array.dx") (variant _ Ok ""))
       ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
       ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
       ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
@@ -9092,6 +9092,9 @@
       (result/is-ok (run "(invoke (decide reject))"))
       (result/is-ok (run "(invoke (decide (if flag reject (lambda [] false))))"))
       (result/is-ok (run "(let skip (lambda [] false) (invoke (decide skip)))"))
+      (result/is-ok (run "(invoke (decide (lambda [] (! true))))"))
+      (denied "(invoke (decide (lambda [] (! (do (read) true)))))")
+      (denied "(invoke (decide (lambda [] (! (let n (if flag (return true) 0) true)))))")
       (denied "(do (invoke (decide (lambda [] false))) (invoke (decide (lambda [] true))))")
       (denied "(invoke (decide (lambda [] (do (read) false))))")
       (denied "(invoke (decide (lambda [] (let n (if flag (return true) 0) false))))")
@@ -11092,6 +11095,30 @@
         "(relay (lambda [] (read)))")
       (reject "i32/T (do (choose (variant _ Stop) f) (apply (lambda [] i32/T (f))))"
         "(relay (lambda [] (read)))"))))
+
+(test "negated guards distinguish unreachable arms from calls in the guard"
+  (let/* [
+    (run (lambda [(guard text/T) (yes text/T) (no text/T)]
+      (check (text/format
+        "(import std/bool :as b) "
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(fn local [] i32/T 3) "
+        "(fn root [(flag bool/T)] i32/T :effects [tick] "
+        "  (let f (match flag (_ :when " guard " " yes ") (_ " no ")) (f)))") "")))
+    (deny (lambda [(guard text/T) (yes text/T) (no text/T)]
+      (match (run guard yes no)
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (run "(! false)" "local" "read"))
+      (result/is-ok (run "(b/! true)" "read" "local"))
+      (result/is-ok (run "(! (do (tick) false))" "local" "read"))
+      (result/is-ok (run "(let x (tick) (b/! (do (tick) (! false))))" "read" "local"))
+      (deny "(! (do (read) true))" "local" "local")
+      (deny "(b/! (let x (read) false))" "local" "local")
+      (deny "(! flag)" "local" "read")
+      (deny "(! flag)" "read" "local")
+      (deny "(! (do (if flag (return (read)) ()) true))" "local" "local"))))
 
 (test "a true guard after setup keeps eager calls and rules out only an unreachable fallback"
   (let/* [
