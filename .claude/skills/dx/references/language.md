@@ -905,6 +905,9 @@ The caller needs both permissions if it invokes whichever callback arrives.
 A caller that invokes only the success callback needs just `read` in addition to any effects of constructing the result.
 Put the permission list on the callback itself.
 The producer checks explicit returns, the final value and any error callbacks supplied by `try/result`, `:map-error` or `try/option :error`.
+A result can itself be optional and either case can hold an optional callback.
+For example, storing `(o/T (r/T i32/T (o/T (-> i32/T :effects [read]))))` in a checked field does not call `read`.
+Passing or forwarding the same value also checks the callback separately from any work done to construct it.
 These checks apply even when nobody uses the result.
 An inline error mapper runs during propagation.
 If the mapper returns a callback, its body runs only when invoked.

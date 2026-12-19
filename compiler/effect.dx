@@ -232,10 +232,7 @@
     ((Some inner)
       (match (signature/underlying inner)
         ({head (Builtin) name "Nullable"} (optional-callback inner))
-        (_ (match (propagation/parts inner)
-          ((Some {success success failure failure})
-            (or (signature/callable (default/row-leaf success)) (signature/callable (default/row-leaf failure))))
-          (_ (tagged-option inner))))))
+        (_ (or (function/callback-arms inner) (tagged-option inner)))))
     (_ false)))
 
 (fn/private tracked [(expr body/Expr)] bool/T
@@ -3780,7 +3777,7 @@
 (fn/private forwarding-result [(uses ResultUses) (expr body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
-      :when (or (optional-callback (get expr type)) (function/option-result (get expr type)))
+      :when (or (optional-callback (get expr type)) (tagged-option (get expr type)))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
     ((TryOption _ operand _)
       :when (and (or (optional-callback (get operand type)) (function/option-result (get operand type)))

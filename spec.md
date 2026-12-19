@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep callback construction separate from invocation when an outer option wraps a result with optional callbacks.
-Check eager setup during storage, argument passing and forwarding through helpers.
+Reuse host effect proofs for unchanged functions when inserting or removing a declaration shifts their positions.
+Compare fresh checks after edits to the functions, their dependencies and their host imports.
 
 ## Bootstrap details
+
+[Checked writes](compiler/demand.dx) and [forwarded arguments](compiler/effect.dx) now defer the callback body through options around both a result and its payload.
+The [tests](compiler/program.test.dx) also require the caller to account for work that runs during construction.
 
 [Map lookup](std/map.dx) with `map/get-or` returns a stored value, including a null, or a ready default for an absent key.
 The [symbol index](compiler/symbol.dx) and [sparse sampler](std/random.dx) now use it.

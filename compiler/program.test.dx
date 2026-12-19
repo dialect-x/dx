@@ -7907,6 +7907,43 @@
       (bad (text/replace mapped "(variant (o/T (-> i32/T)) Some (lambda [] (read)))"
         "(do (read) (variant (o/T (-> i32/T)) Some (lambda [] (read))))") "pass -> read -> env.read"))))
 
+(test "checked arguments and fields defer callbacks across an outer option and an optional result arm"
+  (let/* [
+    (prefix (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (o/T (r/T (o/T (-> i32/T :effects [read])) i32/T))) "
+      "(fn take [(job Job)] i32/T 0) (struct Box [(mut job Job)]) (enum Item (Save Job)) "
+      "(fn run [] i32/T :effects [] "))
+    (value "(variant _ Some (variant _ Ok (variant _ Some (lambda [] (read)))))")
+    (bad (lambda [(code text/T) (reason text/T)] bool/T
+      (match (check code "") ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (array/all (array/literal text/T "(take VALUE)" "(do (new Box VALUE) 0)" "(do (variant Item Save VALUE) 0)"
+      "(let b (new Box (variant _ None)) (do (set b job VALUE) 0))"
+      "(let b (new Box (variant _ None)) (do (with b {job VALUE}) 0))")
+      (lambda [body]
+        (let source (text/format prefix (text/replace body "VALUE" value) ")")
+          (and (result/is-ok (check source ""))
+            (bad (text/replace source "(read)" "(tick)") "tick -> env.tick")
+            (bad (text/replace source "(lambda [] (read))" "(do (tick) (lambda [] (read)))")
+              "run -> tick -> env.tick")))))))
+
+(test "forwarding an optional result defers the callback and preserves eager work in the original helper"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn original [] (o/T (r/T i32/T (o/T (-> i32/T)))) "
+      "(variant _ Some (variant _ Err (variant _ Some (lambda [] (read)))))) "
+      "(fn pass [] (o/T (r/T i32/T (o/T (-> i32/T :effects [read])))) :effects [] "
+      "(let saved (original) saved)) "
+      "(fn run [] i32/T :effects [read] (match (pass) ((Some (Err (Some f))) (f)) (_ 0)))"))
+    (bad (lambda [(code text/T) (reason text/T)] bool/T
+      (match (check code "") ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and (result/is-ok (check source ""))
+      (bad (text/replace source "(read)" "(tick)") "tick -> env.tick")
+      (bad (text/replace source "(lambda [] (read))" "(do (tick) (lambda [] (read)))")
+        "pass -> original -> tick -> env.tick")
+      (bad (text/replace source "run [] i32/T :effects [read]" "run [] i32/T :effects []") "read -> env.read"))))
+
 (test "a missing optional callback is legal where a stored or discarded host callback is forbidden"
   (let/* [
     (prefix (text/format "(import std/result :as r) (import std/option :as o) "

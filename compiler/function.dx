@@ -137,6 +137,13 @@
         ({head (Builtin) name "[values]" args slots} (array/all slots accept))
         (_ (apply accept arg)))))))
 
+; Recognizes a standard result that stores direct or wrapped callbacks.
+(fn callback-arms [(type signature/Type)] bool/T
+  (match (propagation/parts type)
+    ((Some {success success failure failure})
+      (or (signature/callable (default/row-leaf success)) (signature/callable (default/row-leaf failure))))
+    (_ false)))
+
 ; Recognizes a result with callbacks beneath one or more standard options.
 (fn option-result [(type signature/Type)] bool/T
   (match (default/payload type)

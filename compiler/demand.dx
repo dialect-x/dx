@@ -351,13 +351,18 @@
         rest))
     (_ (need value rest))))
 
+; Defer the same callback values when forwarding an argument and inspecting a checked write.
+(fn/private stored-callback [(type signature/Type)] bool/T
+  (let leaf (default/row-leaf type)
+    (or (function/closure-input leaf) (function/callback-arms leaf))))
+
 ; Follow only values that can become the forwarder.
 ; Conditions, guards and earlier expressions are ordinary reads even when the result is ignored.
 (fn/private forward-use [(uses T) (value body/Expr) (rest Steps)
   (capture (-> reader/Form body/Expr unit/T))] Steps
   (match (get value op)
     ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
-      :when (or (function/closure-input (get value type)) (function/option-result (get value type)))
+      :when (stored-callback (get value type))
       (forward-use uses inner rest capture))
     ((Variant _ {name (:or "Ok" "Err")} (:array inner))
       :when (and (propagation/is-result (get value type)) (function/closure-input (get inner type)))
@@ -724,7 +729,7 @@
               ((Lambda _ _) :when (or (! nested) (and defer-fields (! ordinary)) (deferred live expr)) rest)
               ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
                 :when (and defer-fields (! ordinary)
-                  (or (function/closure-input (get expr type)) (function/option-result (get expr type))))
+                  (stored-callback (get expr type)))
                 (field-step true inner rest))
               ((Variant _ {name (:or "Ok" "Err")} (:array inner))
                 :when (and defer-fields (! ordinary) (propagation/is-result (get expr type)))

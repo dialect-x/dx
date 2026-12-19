@@ -3210,7 +3210,7 @@ const models = [
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
-  [optionalCaseProducers, 360, '(or (signature/callable (default/row-leaf success)) (signature/callable (default/row-leaf failure)))',
+  [optionalCaseProducers, 360, '(function/callback-arms inner)',
     '(propagation/callback-result inner)'],
   [pairedProducers, 192, '(new Contract "Ok" ok) (new Contract "Err" err)', '(new Contract "Ok" ok)'],
   [resultProducers, 128, '(errors (if (text/= tag "Err")', '(errors (if false'],
