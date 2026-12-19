@@ -1,0 +1,94 @@
+(import result-mapper :as model)
+(import std/array)
+(import std/text)
+
+(fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+  (and
+    (= (array/length cases) count)
+    (= (array/length (array/filter cases (lambda [item]
+      (match item
+        ((Propagated sample) (get sample expected))
+        ((Chained sample) (get sample expected))
+        ((Converted sample) (get sample expected))
+        ((Mapped sample) (get sample expected)))))) denied)))
+
+(test "failure skips the second setup tick and both callback calls"
+  (let cases (model/propagated-results)
+    (and
+      (matrix cases 256 96)
+      (match (array/get cases 6)
+        ((Propagated {slot "relay" input 1 runs (:array {calls 0 result 0} {calls 1 result 0})}) true)
+        (_ false))
+      (match (array/get cases 11)
+        ((Propagated {slot "direct" runs (:array {calls 0 ticks 1 result 5} {calls 1 ticks 2 result 7})}) true)
+        (_ false))
+      (match (array/get cases 255)
+        ((Propagated {queries (:array (:array "6 5" query)) runs (:array {calls 0 ticks 2 result 16} {calls 2 ticks 2 result 7})})
+          (and
+            (text/contains query "(result/T (FnRef i32/T :effects [(row 1)]) i32/T)")
+            (text/contains query " :effects [tick (row 1)]")))
+        (_ false)))))
+
+(test "an absent option keeps its shape without a mapper and becomes an error after conversion"
+  (let cases (model/propagated-results)
+    (and
+      (match (array/get cases 135)
+        ((Propagated {queries (:array (:array _ query)) runs (:array {ticks 0 result 5} {calls 2})})
+          (text/contains query "(option/T (-> i32/T :effects [(row 1)]))"))
+        (_ false))
+      (match (array/get cases 151)
+        ((Propagated {queries (:array (:array _ query)) runs (:array {ticks 1 result 16} {calls 2})})
+          (text/contains query "(result/T (-> i32/T :effects [(row 1)]) i32/T)"))
+        (_ false)))))
+
+(test "chaining separates a captured callback from setup and skips both on the opposite tag"
+  (let cases (model/chained-results)
+    (and
+      (matrix cases 256 92)
+      (match (array/get cases 40)
+        ((Chained {path (Some (:array "root" "read")) queries (:array (:array "4 5" query))})
+          (and (text/contains query "(row 2)") (! (text/contains query "(row 1)"))))
+        (_ false))
+      (match (array/get cases 74)
+        ((Chained {path (Some (:array "root" "make" "result/or-else" "read"))
+          runs (:array {calls 1 result 3} {calls 1 result 3} {input 2 calls 0 result 1})}) true)
+        (_ false))
+      (array/all (array/literal i32/T 90 218 254) (lambda [i]
+        (match (array/get cases i)
+          ((Chained {runs (:array {calls 2 result 7} {calls 1 result 5} {calls 0 result 1})}) true)
+          (_ false)))))))
+
+(test "an aliased mapper can read before it returns a local replacement or a discarded callback"
+  (let cases (model/mapped-results)
+    (and
+      (matrix cases 48 20)
+      (match (array/get cases 29)
+        ((Converted {path (Some (:array "root" "read")) runs (:array {calls 2 result 7} {calls 0 result 1})}) true)
+        (_ false))
+      (match (array/get cases 36)
+        ((Converted {path (Some (:array "root" "make" "convert" "read")) runs (:array {calls 1 result 3} _)}) true)
+        (_ false))
+      (match (array/get cases 47)
+        ((Converted {text source runs (:array {calls 1 result 0} _)})
+          (text/contains source ":map-error mapper"))
+        (_ false)))))
+
+(test "inactive variants suppress mapping but keep argument setup and active relays map twice"
+  (let cases (model/case-mappers)
+    (and
+      (matrix cases 216 156)
+      (match (array/get cases 9)
+        ((Mapped {expected false runs (:array {calls 0 result 5} {calls 0 result 5})}) true) (_ false))
+      (match (array/get cases 11)
+        ((Mapped {path (Some (:array "root" "read")) runs (:array {calls 1 result 5} {calls 1 result 5})}) true) (_ false))
+      (match (array/get cases 142)
+        ((Mapped {path (Some (:array "root" "relay" "wrap" "result/map-error" "read"))
+          runs (:array {calls 0 result 5} {calls 2 result 7})}) true)
+        (_ false))
+      (match (array/get cases 214)
+        ((Mapped {path (Some (:array "root" "relay" "wrap" "option/map" "read"))
+          queries (:array (:array "3 5" _) (:array "4 5" _) (:array "5 5" _))}) true) (_ false))
+      (array/all (array/literal i32/T 71 143 215) (lambda [i]
+        (match (array/get cases i)
+          ((Mapped {input 1 runs (:array {calls 1 result 5} {calls 3 result 7})}) true)
+          (_ false)))))))

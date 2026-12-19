@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Predict callback effects through option and result propagation in dX.
-Check when setup runs even if the input skips a mapping operation.
+Emit the last unguarded wildcard as a direct match result and let a failed guard skip its arm.
+Check the generated control flow and preserve exits, bindings and side effects.
 
 ## Bootstrap details
+
+The [mapper models](verify/result-mapper.dx) check 776 programs that propagate, chain or map options and results.
+Their [tests](verify/result-mapper.test.dx) cover skipped callbacks, eager setup and the inferred effects of replacing one callback with another.
 
 The [command library](std/cli.dx) reads a UTF-8 [file snapshot](.claude/skills/dx/references/commands.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
 The [file tests](tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
