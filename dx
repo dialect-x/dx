@@ -275,7 +275,7 @@ prepare_stream_tool() {
     return
   fi
   [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 1
-  work=$(mktemp -d 2>/dev/null) || return 1
+  work=$(mktemp -d "${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX" 2>/dev/null) || return 1
   trap 'rm -rf -- "$work"' EXIT
   run_module=$work/$1.wasm
   # Repairs use the seed even when the checkout compiler is broken.
@@ -289,16 +289,29 @@ prepare_stream_tool() {
   node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 &&
     cached_inputs 2>/dev/null
 }
-# Feed the tool a single stream without granting access to its directory.
+# Grant only a requested directory and keep single streams on stdin.
 stream_tool() {
-  local tool=$1 input=$2 status=0 work= run_module
+  local tool=$1 input=$2 status=0 work= run_module message
   shift 2
   if prepare_stream_tool "$tool"; then
-    if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
-    if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
-    else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
+    if [[ ${4-} == directory ]]; then
+      # Publish rows directly and reserve stderr for a diagnostic or a resume path.
+      if { message=$("${plain_compiler[@]}" --dir="$input::." "$run_module" "$@" </dev/null 2>&1 >&3 3>&-); } 3>&1; then
+        exit 0
+      else status=$?
+      fi
+      if [[ $status != 3 ]]; then
+        if [[ -n $message ]]; then printf '%s\n' "$message" >&2; fi
+        exit "$status"
+      fi
+      after=$message
+    else
+      if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
+      if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
+      else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
+      fi
+      exit "$status"
     fi
-    exit "$status"
   fi
   if [[ -n $work ]]; then
     rm -rf -- "$work"
@@ -306,7 +319,7 @@ stream_tool() {
   fi
 }
 if [[ $mode == select ]]; then
-  source=
+  after= source=
   if [[ $# == 2 && $1 != --* ]]; then
     view=list query=$1 source=$2
   elif [[ $# == 3 && ( $1 == --forms || $1 == --spans || $1 == --json || $1 == --source ) && $2 != --* ]]; then
@@ -314,8 +327,15 @@ if [[ $mode == select ]]; then
   fi
   if [[ $source == - || ( $source != *.json && -f $source && ! -L $source && -r $source ) ]]; then
     stream_tool select "$source" "$view" "$query" "$source"
+  elif [[ -n $source && $view != source && $source != *::* && /$source/ != */../* &&
+          -d $source && ! -L $source && -r $source && -x $source ]]; then
+    # Avoid a second startup for common directory patches and JSON views.
+    case $query in
+      '(replace '*|'(remove '*|'(patch '*|'(inside (file "'*'.json")'*) ;;
+      *) stream_tool select "$source" "$view" "$query" "$source" directory ;;
+    esac
   fi
-  exec node "$repo/tools/select.mjs" "$@"
+  exec node "$repo/tools/select.mjs" "$after" "$@"
 fi
 if [[ $mode == fix || $mode == fmt ]]; then
   input=

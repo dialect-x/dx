@@ -41,14 +41,22 @@ export function replaceFile(path, before, after) {
 /**
  * Enumerates structural query candidates in sorted directory order.
  * Skips hidden entries, build output and installed Node dependencies.
+ * @param after Relative path components of the last file already printed for a directory query.
  */
-export function* files(paths, file, metadata) {
-  function* visit(path, directory, nested) {
+export function* files(paths, file, metadata, after) {
+  function* visit(path, directory, nested, boundary) {
     if (directory) {
       const entries = readdirSync(path, {withFileTypes: true})
       entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
       for (const entry of entries) {
         if (entry.name.startsWith('.') || entry.name === '_build' || entry.name === 'node_modules') continue
+        // Skip the already published prefix, even if a previous entry disappeared.
+        if (boundary && entry.name <= boundary[0]) {
+          if (entry.name === boundary[0] && entry.isDirectory() && boundary.length > 1) {
+            yield* visit(join(path, entry.name), true, true, boundary.slice(1))
+          }
+          continue
+        }
         if (entry.isDirectory() || entry.isFile()) yield* visit(join(path, entry.name), entry.isDirectory(), true)
       }
     } else if ((file === undefined || basename(path) === file) &&
@@ -56,7 +64,7 @@ export function* files(paths, file, metadata) {
       yield path
     }
   }
-  for (const root of paths) yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false)
+  for (const root of paths) yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false, after)
 }
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
@@ -133,8 +141,9 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
 /**
  * Runs a structural query and prints matches or previews edits.
  * Only `--write` applies replacements.
+ * @param after Resumes a directory query after the given relative path components.
  */
-export function run(args, session, print) {
+export function run(args, session, print, after) {
   let json = false, forms = false, spans = false, revised = false, write = false, check = false, workspace
   while (args[0]?.startsWith('--')) {
     const flag = args.shift()
@@ -166,11 +175,11 @@ export function run(args, session, print) {
   }
   print ??= revised ? writePreview : line
   const emit = json ? hit => print(JSON.stringify(hit)) : print
-  const options = {json, forms, spans, batch, revised, write, check, workspace}
+  const options = {json, forms, spans, batch, revised, write, check, workspace, after}
   return execute(session, session.compileRequest(query), paths, options, emit, flush)
 }
 
-function execute(session, request, paths, {json, forms, spans, batch, revised, write, check, workspace, cached}, emit, flush) {
+function execute(session, request, paths, {json, forms, spans, batch, revised, write, check, workspace, cached, after}, emit, flush) {
   const {replacement, file, metadata, required} = request
   const mode = revised ? 'source' : forms ? 'forms' : json || cached ? 'details' : 'preview'
   if (spans && (metadata || replacement !== undefined)) throw new Error('--spans requires a read-only query over source forms')
@@ -183,7 +192,7 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
   if (write && replacement === undefined) throw new Error('--write requires a patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
-  for (const path of files(paths, file, metadata)) {
+  for (const path of files(paths, file, metadata, after)) {
     count += scan(path)
     // Publish this file before the next input can block or fail.
     flush?.()
@@ -247,11 +256,14 @@ async function serve(session, paths) {
 
 if (import.meta.main) {
   try {
-    const args = process.argv.slice(2)
+    const [progress, ...args] = process.argv.slice(2)
     const compiler = takeCompiler(args) ?? localCompiler()
     const session = standaloneReader(compiler)
     if (args[0] === '--stdio') await serve(session, args.slice(1))
-    else if (!run(args, session)) process.exitCode = 1
+    else {
+      const after = progress ? JSON.parse(progress).split('/') : undefined
+      if (!run(args, session, undefined, after) && !after) process.exitCode = 1
+    }
   } catch (error) {
     console.error(error.message)
     process.exitCode = 2

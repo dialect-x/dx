@@ -1,5 +1,8 @@
+(import repository)
 (import std/array)
 (import std/cli)
+(import std/directory)
+(import std/iter)
 (import std/json)
 (import std/line-index)
 (import std/option)
@@ -90,13 +93,15 @@
             (print-rows edits (lambda [edit]
               (render (get edit form) (variant _ Some (get edit replacement)))))))))))
 
-(fn/private list-matches [(mode text/T) (label text/T) (source text/T) (query selector/T)] unit/T
+(fn/private list-matches [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T
   (match (selector/try-select-source query label source)
-    ((Err message) (fail message))
-    ((Ok (:array)) (cli/exit 1))
+    ((Err message) (do (fail message) false))
+    ((Ok (:array)) false)
     ((Ok forms)
       (let render (writer mode label source)
-        (print-rows forms (lambda [form] (render form (variant _ None))))))))
+        (do
+          (print-rows forms (lambda [form] (render form (variant _ None))))
+          true)))))
 
 (fn/private included [(label text/T) (filter (option/T text/T))] bool/T
   (match filter
@@ -119,23 +124,66 @@
     ((Err _) (fail "cannot read source"))
     ((Ok source) (use source))))
 
+(fn/private source-name [(name text/T)] bool/T
+  (or (text/= name "dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
+
+; Resume in the host after the last published file so a failed read keeps its native diagnostic.
+(fn/private resume [(last text/T)] text/T
+  (do
+    (if (text/= last "") () (cli/eprintln (json/quote last)))
+    (cli/exit 3)
+    last))
+
+(fn/private visit [(mode text/T) (root text/T) (request selector/Request) (words (array/T text/T))
+  (last text/T) (step directory/Step)] text/T
+  (match step
+    ((Err _) (resume last))
+    ((Ok {:name}) :when (bool/! (included name (get request file))) last)
+    ((Ok {:path :name})
+      (let label (if (text/= root ".") path (path/join root path))
+        (match (get request action)
+          ((Files) (do (list-file mode label) path))
+          ((Select query) :when (source-name name)
+            (match (cli/read-file-text path :follow false)
+              ((Err (InvalidUtf8 _)) (do (fail "The encoded data was not valid for encoding utf-8") last))
+              ((Err _) (resume last))
+              ((Ok source) :when (array/any words (lambda [word] (bool/! (text/contains source word))))
+                (match (reader/try-validate source)
+                  ((Err error) (do (fail (reader/format-error label source error)) last))
+                  (_ last)))
+              ((Ok source) (if (list-matches mode label source query) path last))))
+          (_ last))))))
+
+(fn/private walk [(mode text/T) (label text/T) (request selector/Request)] unit/T
+  (let/* [
+    (root (path/normalize label))
+    (words (match (get request action)
+      ((Files) (array/literal text/T))
+      ((Select query) :when (bool/! (text/ends-with (option/value-or (get request file) "") ".json"))
+        (selector/required-tokens query))
+      (_ (do (cli/exit 3) (array/literal text/T)))))
+    (last (iter/fold (repository/files "." cli/read-directory) ""
+      (lambda [last step] (visit mode root request words last step))))]
+    (if (text/= last "") (cli/exit 1) ())))
+
 ; Resolve the mode and basename before reading a source stream.
-(fn/private run [(mode text/T) (label text/T) (request selector/Request)] unit/T
+(fn/private run [(mode text/T) (label text/T) (request selector/Request) (tree bool/T)] unit/T
   (match (get request action)
     ((:or (Files) (Replace _)) :when (text/= mode "spans")
       (fail "--spans requires a read-only query over source forms"))
     ((Replace _) :when (text/= mode "forms") (fail "--forms requires a read-only query"))
     ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
+    (_ :when tree (walk mode label request))
     (_ :when (bool/! (included label (get request file))) (cli/exit 1))
     ((Files) (list-file mode label))
-    ((Select plan) (with-source (lambda [source] (list-matches mode label source plan))))
+    ((Select plan) (with-source (lambda [source] (if (list-matches mode label source plan) () (cli/exit 1)))))
     ((Replace rules) (with-source (lambda [source] (preview mode label source rules))))))
 
-; Lists matches or previews a structural edit over one input stream.
+; Lists matches in a directory or stream and previews edits to one input stream.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array mode expr label)
+    ((:as (:or (:array mode expr label) (:array mode expr label "directory")) args)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))
-        ((Ok request) (run mode label request))))
+        ((Ok request) (run mode label request (= (array/length args) 4)))))
     (_ (fail "Expected a mode, query and source label"))))

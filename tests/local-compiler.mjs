@@ -582,6 +582,8 @@ exec "$ENGINE" "$@"`)
     const cold = run()
     assert.equal(cold.status, 0, cold.stderr)
     const input = '(fn app [] unit/T ())'
+    const directory = mkdtempSync(join(work, 'selector tree '))
+    writeFileSync(join(directory, 'example.dx'), input, {flag: 'wx'})
     const select = (...flags) => spawnSync(dx, ['select', ...flags, '--forms', '(form fn app)', '-'],
       {cwd: app, env, input, encoding: 'utf8'})
     function checkListing(...flags) {
@@ -615,6 +617,8 @@ exec "$ENGINE" "$@"`)
     queries.forEach((query, i) => compare(query, expected[i]))
     const warm = run()
     checkListing()
+    assert.equal(execFileSync(dx, ['select', '--forms', '(form fn app)', directory],
+      {cwd: app, env, encoding: 'utf8'}), input + '\n')
     check(0, /^$/)
     assert.equal(piped().status, 0)
     const diagnostic = piped('(fn app [] unit/T false)')

@@ -1329,6 +1329,77 @@ async function checkSourcePreviews() {
   rmSync(join(app, name))
 }
 
+// Directory listings must work without Node and publish earlier files before a later error.
+function checkDirectoryListings() {
+  const auto = {selected: ''}
+  const tree = join(app, 'tree')
+  const scope = './tree//.'
+  const first = 'tree/a.dx'
+  const second = 'tree/b/🙂.sexp'
+  const third = 'tree/b/\ue000.dx'
+  mkdirSync(tree)
+  try {
+    for (const name of ['b', '.hidden', 'node_modules', '_build']) mkdirSync(join(tree, name))
+    write(first, '\ufeff(f a)\r\n')
+    write(second, '(f b)')
+    write(third, '(f c)')
+    write('tree/dx.lib', '(f lib)')
+    write('tree/otherdx.lib', '(')
+    write('tree/data.json', Buffer.from([0xff]))
+    for (const name of ['.hidden', 'node_modules', '_build']) write('tree/' + name + '/skip.dx', '(')
+    symlinkSync('a.dx', join(tree, 'link.dx'))
+    symlinkSync('b', join(tree, 'link'))
+    const forms = ['select', '--forms', '(form f)', scope]
+    const expected = '(f a)\n(f b)\n(f c)\n(f lib)\n'
+    assert.equal(invoke(forms, auto), expected)
+    const names = [first, second, third, 'tree/data.json', 'tree/dx.lib', 'tree/otherdx.lib']
+    assert.equal(invoke(['select', '--json', '(file)', scope], auto),
+      names.map(path => JSON.stringify({path}) + '\n').join(''))
+    assert.equal(invoke(['select', '--spans', '(inside (file "a.dx") (form f))', scope], auto),
+      '(span "tree/a.dx" 1 6)\n')
+    assert.equal(invoke(['select', '(atom absent)', scope], {...auto, status: 1}), '')
+    write('tree/z.dx', '(broken')
+    const partial = spawnSync(dx, forms, {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+    assert.equal(partial.status, 2, partial.stderr)
+    assert.equal(partial.stdout, expected)
+    assert.match(partial.stderr, /^tree\/z\.dx:1:1: unclosed delimiter/)
+    assert.equal(invoke(['select', '(inside (file "dx.lib") (form f))', scope], auto), 'tree/dx.lib:1:1: (f lib)\n')
+  } finally {
+    rmSync(tree, {recursive: true, force: true})
+  }
+}
+
+// An invalid directory entry requires the host reader after a nested file has already printed.
+function checkDirectoryResume() {
+  if (process.platform !== 'linux') return
+  const tree = join(app, 'resume')
+  const bad = Buffer.concat([Buffer.from(tree + '/z/'), Buffer.from([0xff]), Buffer.from('.dx')])
+  mkdirSync(tree)
+  try {
+    for (const name of ['a', 'z']) mkdirSync(join(tree, name))
+    write('resume/a/quoted "\t\\\n.dx', '(f earlier)')
+    write('resume/a.dx', '(f sibling)')
+    write('resume/z/b.dx', '(f last)')
+    writeFileSync(bad, '(f invalid)', {flag: 'wx'})
+    const list = (...args) => spawnSync(dx, ['select', ...args, '--forms', '(form f)', 'resume'],
+      {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+    const direct = list()
+    const live = list('--compiler', compiler)
+    assert.equal(direct.status, 2)
+    assert.equal(direct.stdout, '(f earlier)\n(f sibling)\n(f last)\n')
+    assert.equal(direct.stderr, live.stderr)
+    // With the sibling gone, the resume path itself needs JSON escaping.
+    rmSync(join(tree, 'a.dx'))
+    const nested = list()
+    assert.equal(nested.status, 2)
+    assert.equal(nested.stdout, '(f earlier)\n(f last)\n')
+    assert.equal(nested.stderr, live.stderr)
+  } finally {
+    rmSync(bad, {force: true})
+    rmSync(tree, {recursive: true, force: true})
+  }
+}
+
 async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
@@ -1369,7 +1440,9 @@ async function checkLauncher() {
     symlinkSync(resolve(path), join(bin, tool))
   }
   await checkSourcePreviews()
+  checkDirectoryListings()
   symlinkSync(process.execPath, join(bin, 'node'))
+  checkDirectoryResume()
   if (focus === '--previews') {
     await checkPreviews()
     console.log('Standalone launcher preview checks passed')

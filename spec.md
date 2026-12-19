@@ -147,7 +147,9 @@ The [writer tests](tests/scoped-file.mjs) exercise partial writes, invalid count
 The [dX selector](tools/select.dx) lists matches and previews simultaneous edits for one input stream.
 It supports filename filters, JSON output and `--source`.
 The [launcher](dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
-The [full command](tools/select.mjs) handles explicit compiler selection, directories, multiple inputs, JSON views, file writes and type checks.
+The same command can [search a directory](.claude/skills/dx/references/commands.md#directory-and-data-queries) for files and forms.
+It streams matches in sorted depth-first order and hands filesystem errors to the [full command](tools/select.mjs) after the last published file.
+The full command handles explicit compiler selection, multiple inputs, JSON views, file writes, directory patch previews and type checks.
 Both paths use the same [structural queries](std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](tests/local-compiler.mjs) check invalidation and the [launcher tests](tests/launcher.mjs) exercise edits without Node.
 
@@ -168,9 +170,9 @@ On Linux, [`dx check -`](dx) reuses a verified checkout compiler before reading 
 
 ## Next small milestone
 
-Stream file and form matches from a single requested directory in dX.
-Preserve sorted traversal, filter behavior, output before a later filesystem error and diagnostics for malformed input.
-Measure time to the first match as well as completion on small and large directories.
+Preview maps and sets in [`dx eval`](.claude/skills/dx/references/commands.md#evaluating-expressions).
+Bound the work on sparse tables as well as the number of values displayed.
+Keep private fields hidden, show the exact number of omitted entries and avoid running user hash or equality callbacks.
 
 ## Bootstrap details
 

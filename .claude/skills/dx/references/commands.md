@@ -2408,6 +2408,7 @@ Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--sou
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
+It can also [search one directory](#directory-and-data-queries) directly for files and source forms.
 A downstream reader can stop a listing early.
 If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
@@ -2848,6 +2849,9 @@ It skips hidden entries, `node_modules`, `_build` and links encountered while wa
 `(file "NAME")` filters by exact basename.
 Place that filter first in `inside` to restrict which files are opened.
 Source selectors on directories read `.dx`, `.sexp` and `dx.lib` by default.
+The launcher grants the selector only the requested directory and opens files for reading.
+A single-file query still receives only that file's contents.
+An error stops the search and keeps the results from earlier files.
 Use `-` to read dX or S-expression text from stdin.
 Writes require one explicit regular source file.
 
