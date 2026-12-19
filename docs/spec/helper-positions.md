@@ -1,0 +1,83 @@
+# Callback positions and variance
+
+[Specification](../../spec.md) · [Typed effects](index.md#typed-effects) · [Glossary](../glossary.md)
+
+A required helper parameter of type `(-> (-> i32/T) i32/T :effects [(row 0)])` ties its upper bound to its input.
+The checker verifies each supplied helper even when the receiver ignores it.
+Inside the receiver each call instantiates the row with its own callback and always includes the helper’s fixed imports.
+A helper can mix closures, native function references and value inputs.
+A closure or native reference input may appear directly or in either case of one standard result.
+Consecutive standard options may wrap the callback or the result.
+The opposite result payload must pass the data check in the declaring namespace or be a second callback.
+In the latter case check both callback signatures and preserve the known case during substitution.
+
+When one callback has a fixed bound, a positional grant must select the other case explicitly.
+The helper needs its own permission for any imports it may invoke through the fixed callback.
+The same rule applies when a fixed closure or native function reference and a delegated callback occupy separate inputs.
+For example, `(-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])` requires a host-independent first input and delegates the second.
+Only a delegated input can supply a row.
+Check each fixed input against its own bound and prove the helper with every import allowed by that bound, even if one caller supplies a local function.
+For `(result/T i32/T (-> i32/T))`, a known `Ok` contributes no callback imports and a possible `Err` contributes the fallback callback’s imports.
+Bind a local row name on the payload arrow or refer to the position of the entire wrapper.
+A known `None` contributes no callback imports while a possible `Some` contributes the payload’s imports.
+The helper’s own imports and the effects of evaluating the argument still apply.
+Its result and the inputs and result slots of each callback must independently qualify as supported data or type variables.
+A bare type variable never declares a callback position, even if a caller specializes it to a closure.
+
+Write `(row i)` for a whole position or use `(row i Ok)` and `(row i Err)` for individual callbacks in a pair, counting all inputs from zero.
+The checker rejects duplicate positions, non-callback positions and positions outside the input list.
+Type queries and diagnostics show the fixed imports followed by the positions in ascending order.
+At a call the receiver accounts for every listed callback even when a particular helper omits one.
+A supplied helper cannot invoke an unlisted callback.
+When a receiver is passed to a forwarding function, the receiver must accept every helper the forwarder may supply.
+Compare the forwarder’s permitted slots and imports as a subset of those accepted by the receiver.
+Use the alias type for this comparison when the receiver has been narrowed.
+Resolve named receiver inputs in the namespace of their declaration.
+A receiver with checked inputs needs a call boundary and cannot escape through a return, record field or enum payload.
+
+An alias of the forwarder can require a more capable receiver.
+At each bounded input the original helper’s permissions must be a subset of those written on the alias.
+The alias permissions must in turn be a subset of those accepted by the supplied receiver.
+Keep each bounded input in place across alias chains.
+Reject adding a restriction to a previously unrestricted receiver input because the original forwarder could supply an unchecked helper.
+
+Each further step into a function input reverses the permission comparison.
+Check each branch producing a forwarder because its ordinary function type can hide a missing receiver restriction.
+The bound applies to direct input arrows and does not authorize returning or storing a restricted function.
+
+The inner row shown by type queries remains implicit in source.
+A lambda supplied at this boundary is checked using a fresh binding for its callback.
+For a local lambda, inspect every read through aliases and nested closures before deferring the body.
+If every use is a direct call or checked argument, follow direct calls with their actual callbacks and use each receiver’s declared bound for checked arguments.
+For a checked argument or a direct call target, follow each possible helper through choices and immutable aliases.
+Check each argument against the parameter contract and inspect each direct target with the supplied callbacks.
+Count condition, guard and arm setup effects in the caller.
+A direct invocation adds no named step to the diagnostic path.
+For a helper over supported data and callbacks over that data, a slot is unused only if every possible target leaves the corresponding parameter unread.
+The proof covers a direct closure or consecutive standard options around it, including an implicit wrapper for a supplied optional argument.
+Check aggregate visibility in the lexical context of the call, including when a captured lambda runs in another function.
+Follow named declarations across imports and use the checked parameter slot even when arguments are reordered.
+Missing bodies and unknown targets prevent the proof.
+A declared callback contract still applies to an unused input.
+Count references inside nested closures and distinguish shadowed names by binder identity.
+An unused slot does not invoke the body of an inline or locally bound callback.
+Keep setup effects and inspect any other uses independently.
+Escaping uses retain the conservative walk.
+Effects of evaluating the initializer still count in the enclosing function.
+The receiver accounts for the promised effects when it invokes the helper, including after returning it through a factory.
+Captured functions retain their own obligations.
+
+When a named function takes a forwarder, inspect an inline forwarding lambda with its original bindings and the actual receiver at each invocation.
+A locally bound lambda can use the same proof when its uses stay within checked calls.
+For a choice of forwarders, combine all possible invocation targets.
+Check effects of conditions, match subjects, guards and earlier initializer expressions even when the relay ignores the result.
+An inferred local choice retains the receiver contract at later uses.
+Forwarding the same closure recursively can reuse a previous visit.
+When recursion creates new forwarding closures, inspect their bodies conservatively to keep the search finite.
+
+Current row polymorphism is limited to host imports indexed by callback position.
+Generalize row variables in function signatures and instantiate them freshly at each use.
+Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.
+Count a repeated host import once and keep unresolved rows distinct from the empty row.
+Check inferred requirements against explicit `:effects` upper bounds.
+Retain a path to any offending import and compare emitted Wasm and host traces with the original checker.

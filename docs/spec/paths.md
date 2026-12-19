@@ -1,0 +1,63 @@
+# Paths, argument parsing and command examples
+
+[Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
+
+[Path resolution](../../.claude/skills/dx/references/standard-library/paths.md) combines a directory and a child path with `path/resolve`.
+The compiler uses it for manifests, dependency snapshots and library sources.
+Use `path/join` when the original spelling of dot components matters.
+Use `path/maybe-relative` for one target or `path/relative-from` to prepare a base directory once.
+Dependency reports reuse that base for every manifest, source directory, command and component world.
+
+## Command examples
+
+The [file summary command](../../app/file-summary.dx) walks a granted directory and reports regular files by extension as CSV.
+It uses `path/extension` for the final suffix and `map/entries` for a snapshot in ascending key order.
+The pure traversal accepts a supplied reader so the same code can be tested without filesystem access.
+
+[Path patterns](../../.claude/skills/dx/references/standard-library/paths.md#path-patterns) compile once with `glob/try-compile`.
+The pure `glob/matches` function uses one row of prefix matches at each level to avoid recursive wildcard backtracking.
+The [file finder](../../tools/find-files.dx) accepts `--glob` alongside suffix filters and applies `--first` after both.
+
+[Semantic versions](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) retain arbitrary-length decimal components and build metadata.
+`semver/try-parse` checks the complete spelling and `semver/compare` orders versions independently of build metadata.
+The [latest command](../../app/latest.dx) selects the first highest version in a single pass without changing pinned dependency resolution.
+
+The [replace command](../../app/replace.dx) previews `text/replace` on UTF-8 input with a read grant.
+It rejects a final symlink, skips unchanged files and requires both `--write` and a writable grant to change a file.
+`cli/replace-file` creates a sibling exclusively, closes it after writing and renames it over the destination.
+The [file access guide](../../.claude/skills/dx/references/commands/streams.md) describes cleanup errors, new permissions and the limits under concurrent access or a crash.
+Run `tests/run-wasm.sh scoped-file` for injected I/O failures and `tests/commands.sh --native files` for directory grants.
+
+[`diagnostic/process`](../../.claude/skills/dx/references/standard-library/validation.md#structured-diagnostics) emits typed failures and progress snapshots independently of rendering.
+The [directory commands](../../app/README.md#directory-diagnostics-and-progress) share `--json` and `--progress` on stderr.
+Check interval boundaries, empty phases and early stopping with `./dx test tests/diagnostic.test.dx` and `tests/commands.sh codec`.
+
+[`directory/read-files`](../../.claude/skills/dx/references/commands/directories.md#walking-a-directory) pulls typed results for regular files and preserves listing and reader failures with their paths.
+[check-directory](../../app/check-directory.dx) reuses the server configuration validator and emits one JSON report per failing file.
+Run `tests/commands.sh codec` to exercise the complete command with a directory grant.
+
+The [ASCII helpers](../../std/ascii.dx) convert ASCII letter case and compare text without folding non-ASCII characters.
+The [HTTP reader and writer](../../std/http.dx) use that comparison for field names.
+`http/header-values` retains ordered duplicate values and the request keeps the original method and target.
+
+The [reindent command](../../app/reindent.dx) uses `text/dedent` and `text/indent` to move a block to a new margin.
+Both operations preserve blank lines and exact line endings.
+The [text tests](../../tests/text.test.dx) cover mixed spaces and tabs, non-ASCII content and a final unterminated line.
+
+## Argument conversion and timing
+
+[Monotonic timing](../../.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) separates pure signed durations from clock reads.
+`text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`.
+The [timing command](../../app/time.dx) measures a child process and checks an optional `--max` threshold after it exits.
+[Named and positional durations](../../.claude/skills/dx/references/commands/cli.md) support required, optional, defaulted and repeated values without importing a clock.
+Scripts and native builds use an explicit [clock grant](../../.claude/skills/dx/references/commands/grants.md#monotonic-clock).
+
+[CLI argument conversion](../../bench/README.md#cli-argument-conversion) is independent of argument position.
+Named and positional integers share bounds checking and conversion.
+Each explicit occurrence is validated as it arrives.
+Typed storage is allocated on the first successful conversion, and defaults stay separate from explicit values.
+Commands without integer declarations can omit the signed integer parser.
+
+[Positional decimals](../../.claude/skills/dx/references/commands/cli.md) support required, optional, defaulted and trailing values.
+Use `--` before negative positionals.
+Every value must be finite, including a default with an explicit override.

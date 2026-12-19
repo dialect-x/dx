@@ -1,0 +1,92 @@
+# Compiler pipeline coverage
+
+[Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
+
+The [field tests](../../tests/fields.test.dx) check evaluation order and the [pipeline tests](../../compiler/pipeline.test.dx) compare implicit array defaults with explicit initializers.
+The [session checks](../../tests/check-session.mjs) track inferred types across edits to an imported declaration whose alias reverses type parameters.
+The [array checks](../../tests/reference-arrays.mjs) exercise captured closures across the host boundary.
+
+The [reachability checks](../../tests/command-reachability.mjs) verify that pure standard modules introduce no host imports and that importing the whole library leaves the empty command unchanged.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) cover imported trait signatures, overridden defaults, array literals and named arguments.
+The [pipeline tests](../../compiler/pipeline.test.dx) compare inferred and explicit array layouts and verify that ordinary builds omit named tests.
+The [argument tests](../../tests/discards.test.dx) check evaluation order across skipped defaults.
+
+The [pipeline tests](../../compiler/pipeline.test.dx) compare imported record shorthand with explicit option constructors and default values in both modules and commands.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) check field locations, partial type inference, opaque records and names visible in each failing file.
+The [session tests](../../tests/check-session.mjs) compare fresh and resident checks after changes to generic bounds and unused bodies.
+The [source map tests](../../tests/source-map.mjs) follow nested named arguments in evaluation order across two specializations of an imported function.
+
+The [pipeline tests](../../compiler/pipeline.test.dx) check unused generic bodies in dependencies and distinguish implicit entry exports from explicit reexports.
+The [Wasm tests](../../tests/standalone/wasm.test.dx) distinguish an empty recovery request from an unknown export.
+The [link tests](../../tests/link.mjs) verify import order and function identity across aliases of a multi-result host function.
+
+The [program tests](../../compiler/program.test.dx) check missing reference patterns, cast eligibility through nested callbacks and opacity after narrowing.
+The [reference tests](../../tests/standalone/reference.test.dx) distinguish generic applications even without payloads.
+The [link tests](../../tests/link.mjs) exercise recursive callback signatures, nullable i31 imports and direct host references across independently compiled modules.
+
+The [specialization tests](../../tests/standalone/specialization.test.dx) exercise packed methods returning `Self` and default methods returning a fixed record type.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) check trait object visibility, inherited requirements and distinct packed types with identical methods.
+
+The [continuation checks](../../tests/signatures.mjs) exercise partial binding, imported tags, aliased reply types and native reply destructuring.
+The [program tests](../../compiler/program.test.dx) distinguish exception payloads from suspension replies and check switch signatures, handler scope and wide arithmetic operands.
+
+The [import tests](../../tests/standalone/import.test.dx) exercise qualified short-circuit operators and indexed conversions through aliased iterators.
+The [alias tests](../../tests/standalone/alias.test.dx) exercise derived operations on opaque keys and reordered generic arguments.
+The [CLI diagnostics](../../tests/cli-diagnostics.mjs) locate visitor errors in local and imported code.
+The [trait diagnostics](../../tests/cli-diagnostics-traits.mjs) trace nested requirements through fields, payloads and handwritten implementations.
+The [emission checks](../../tests/signatures.mjs) verify that byte and floating-point loads retain the maximum Memory64 offset and trap on address overflow.
+
+The [pipeline tests](../../compiler/pipeline.test.dx) compare pair parameters with explicit bindings and check packed masks on fresh nested records.
+The [aggregate tests](../../tests/aggregate.mjs) verify initializer order, traps and delayed reads through shared references.
+The [link tests](../../tests/link.mjs) compare native procedure identities and call two-result entries through table defaults and overrides.
+The [program tests](../../compiler/program.test.dx) verify that a reported missing constructor pattern completes its original match.
+
+The [diagnostic suite](../../compiler/diagnostic.test.dx) checks source positions after sequential binding expansion, nested trait requirements, conditional joins and match coverage in imported files.
+The [checker session](../../tests/check-session.mjs) exercises aliases, generic inference and iterator errors across revisions.
+The [branch hint tests](../../tests/branch-hint.mjs) verify that a return in the condition leaves no prediction metadata.
+
+The [pipeline tests](../../compiler/pipeline.test.dx) check command entry validation, shared native unit exports and tail calls that forward two results.
+The [program tests](../../compiler/program.test.dx) preserve private implementation bounds when either the trait or receiver is private.
+The [lookahead tests](../../tests/lookahead.test.dx) exercise unsigned byte reads, optional elements, signed ranges and typed folds.
+The [command checks](../../tests/command-reachability.mjs) verify that a file reader omits rename and unlink imports.
+
+The [diagnostic suite](../../compiler/diagnostic.test.dx) checks opaque enum access, deep call chains, nested constructors and projections.
+The [queue tests](../../tests/queue.test.dx) combine persistent updates with iterator selection, scanning and collection.
+The [Wasm reader tests](../../tests/standalone/wasm.test.dx) inspect an exported function by name, index and byte offset.
+The [pipeline tests](../../compiler/pipeline.test.dx) verify native result types for opaque enums and text.
+
+The [diagnostic tests](../../compiler/diagnostic.test.dx) track callback types through multiple results, exception payloads, nullable slots and array transfers.
+The [table tests](../../tests/standalone/table.test.dx) copy native callbacks into nullable arrays and replace them from a passive segment.
+The [exception tests](../../tests/standalone/exception.test.dx) invoke a typed callback from a generic handler.
+The [session tests](../../tests/check-session.mjs) check vector encapsulation, element bounds and iterator collection through import aliases.
+
+The [pipeline tests](../../compiler/pipeline.test.dx) inspect every reference in a 3,000-link record chain and distinguish cyclic dependencies from finished siblings.
+They compare public and private recursive array layouts and check native tail calls.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) check relaxed lane selection at every integer width and enforce callback signatures in globals, imports, tables and element segments.
+
+The [pipeline tests](../../compiler/pipeline.test.dx) inspect callback adapter reuse and compare diamond dispatch with a direct ancestor call.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) cover nested nullability and generic bounds on references in functions, globals, tables and element segments.
+The [specialization tests](../../tests/standalone/specialization.test.dx) resolve generic default methods through the declaring namespace's import alias.
+The [session tests](../../tests/check-session.mjs) distinguish equality, hashing and ordering requirements on map keys.
+The [map tests](../../tests/map.test.dx) enumerate ordered keys with unordered values.
+The [source tests](../../compiler/source.test.dx) verify that a cyclic import graph reads each file once.
+
+The [session tests](../../tests/check-session.mjs) build and run a 10,000-link alias chain, follow a definition in the middle and check edits that introduce and repair a cycle.
+They also verify that making a record opaque prevents construction through an unchanged alias in another namespace.
+The [alias tests](../../tests/standalone/alias.test.dx) exercise nominal identity, recursive layouts and nested native references.
+
+The [pipeline tests](../../compiler/pipeline.test.dx) decode emitted Wasm to check signature sharing, grouped locals, parameter indices, tail calls and conditional arms.
+The [link checks](../../tests/link.mjs) exercise arithmetic operand order, host exceptions and boolean normalization in modules and commands.
+
+The [pipeline checks](../../compiler/pipeline.test.dx) preserve export diagnostics across position queries and count displayed columns after non-BMP text.
+The [command checks](../../tests/command-exports.mjs) locate invalid exports in plain modules and commands.
+The [evaluator](../../tests/launcher.mjs) recovers from out-of-range literals and invalid calls in one session.
+The [in-memory checks](../../tests/in-memory.mjs) instantiate empty modules and verify that comment-only input produces identical bytes.
+
+The [reader checks](../../tests/reader-emission.mjs) replay the shared scanner and leaf fixtures through the generated reader.
+They compare UTF-16 token spans for valid input, decoded leaf values, binary64 bits and the first diagnostic for malformed input.
+The [dX tests](../../tests/reader.test.dx) distinguish unfinished strings from invalid escapes and check the sign of zero.
+
+The [frontend suite](../../tests/frontend.mjs) checks reader diagnostics and symbol lookup across independently emitted modules during clean bootstrap.
+It checks all six reader errors, scalar columns at UTF-16 offsets, declaration locations, visibility and invalid names.
+The [reader tests](../../tests/reader.test.dx) also cover synthetic collection heads, escaped strings and numeric spellings.

@@ -1,0 +1,103 @@
+# Selectors and literal search
+
+[Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
+
+The [dX selector](../../tools/select.dx) reads a JSON file or an exact basename in a directory as a read-only S-expression.
+Both the launcher and the [live reader](../../compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-json-view`](../../std/selector.dx).
+
+The [dX selector](../../tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
+An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) on `replace` or `remove` checks the original match count for that clause in each selected document.
+Any mismatch rejects the whole patch for that document before it can be written.
+The [launcher tests](../../tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
+
+The [selector](../../std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
+[Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
+
+[Structural search](../../tools/select.mjs) can reject a document that lacks a required head or declaration name.
+The [reader](../../std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords or errors.
+[Command tests](../../tests/select.mjs) cover escaped names, malformed field shorthand and missing closers after a successful match.
+
+The [dX selector](../../tools/select.dx) lists matches and previews simultaneous edits in a source stream or directory.
+It supports filename filters, JSON output and `--source`.
+The [launcher](../../dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
+The same command can [search directories](../../.claude/skills/dx/references/commands/search.md#directory-and-data-queries) for files and forms.
+It streams matches in sorted depth-first order and hands filesystem errors to the [full command](../../tools/select.mjs) after the last published file.
+The full command handles explicit compiler selection, mixed inputs, longer file lists, file writes and type checks.
+Both paths use the same [structural queries](../../std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
+The [checkout tests](../../tests/local-compiler.mjs) check invalidation and the [launcher tests](../../tests/launcher.mjs) exercise edits without Node.
+
+The [search command](../../tools/search.dx) reads one regular file or stdin directly without a directory grant.
+It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.
+Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
+The same command walks the requested directories in order or the current tree followed by `.claude/skills` for a default repository search.
+A directory list shares one pattern and reads successive regular files into the same linear memory.
+After a failed read, the [launcher](../../dx) uses the [last published root and file](../../tools/repository.dx) to resume with the native diagnostic.
+The [host module](../../tools/search.mjs) shares the SIMD scanner and case folding for longer file lists, mixed inputs, explicit compilers and profiled searches.
+
+Resident structural queries reuse unchanged trees up to the [session limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions).
+The [reader](../../compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
+The [selector](../../std/selector.dx) indexes written atoms on the second query that uses only exact atom or form patterns against a document.
+For `inside`, `child` and `enclosing` steps it walks indexed candidates in source order to find matching ancestors.
+An `any` query over exact patterns checks each relevant bucket once and preserves the written order of matching atoms and groups.
+Indexed queries verify each spelling and preserve source order even when unrelated tokens share a hash.
+Requests for forms, spans or revised source use offsets alone.
+Larger scans still read and validate every selected file without displacing earlier entries.
+The [selector checks](../../tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
+
+The [reader](../../compiler/span.dx) prepares read-only JSON documents without copying the rendered text back into the parser through JavaScript.
+[`sexp/json-view`](../../std/sexp.dx) writes a single S-expression directly from validated JSON, preserving duplicate keys, number spellings and the depth limit of the tagged tree.
+The 64 MiB budget includes a final newline.
+Near that boundary [`utf8/encoded-length`](../../std/utf8.dx) counts the bytes in an i64 without allocating a byte array.
+The [distribution tests](../../tests/launcher.mjs) check exact number spellings and diagnostic offsets outside the checkout.
+
+The structural reader compiles listings, source selectors and patches once with `selector/try-parse-request`.
+The [selector library](../../std/selector.dx) checks that every replacement has the same file scope and keeps each replacement's original spelling.
+
+[Structural edits](../../.claude/skills/dx/references/commands/patch.md) support `(remove SELECTOR)` alone or alongside `(replace SELECTOR FORM)` in a patch.
+Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.
+The [selector checks](../../tests/select.mjs) replay mixed edits through the CLI and JSON-RPC.
+
+The [structural reader](../../compiler/span.dx) prints span records in packed batches and sends raw form offsets one page at a time.
+The host slices the original source at those offsets so overlapping forms retain their exact spelling.
+Source-only edits return the count and revised text without reporting individual ranges.
+[Projection tests](../../tests/select.mjs) check quoted file names, ordered output, partial failures and closed pipes.
+
+The [dX reader](../../compiler/span.dx) formats default selector rows and patch previews in batches.
+Long overlapping matches use slices of the original source at UTF-16 offsets.
+JSON replies and resident queries retain their structured fields.
+The [selector tests](../../tests/select.mjs) check output across page boundaries, removals, read failures and closed pipes.
+
+The [search scanner](../../tools/search.dx) batches complete command-line rows in one page of scratch memory per scanner.
+It copies the path prefix and writes the line number alongside the original bytes, then reports the number of matches.
+Oversized rows, path listings and custom printers keep individual callbacks.
+Use the [search benchmark](../../bench/README.md#cached-repository-search) to compare path listings with dense output.
+
+[One-shot selectors](../../.claude/skills/dx/references/commands/select.md) can match exact atoms and forms while the reader parses the source.
+Both `dx select` and the [dX span tool](../../tools/select-span.dx) use this path.
+The reader still checks skipped files and preserves the context needed by shorthand fields.
+Repeated queries reuse their original documents and token indexes.
+
+The [dX search scanner](../../tools/search.dx) skips 16 bytes at a time with standard Wasm SIMD when no partial match is in progress.
+A candidate byte, line ending or non-ASCII folded input returns control to the scalar matcher.
+The [search tests](../../tests/search.mjs) cross every vector lane and stop at the last byte of a memory page.
+
+[Literal text search](../../std/text.dx) scans a one-unit needle without allocating a prefix table.
+[Tests](../../tests/text.test.dx) check the first matching UTF-16 offset even when the needle is one half of a surrogate pair.
+Longer needles still use the linear-time prefix search.
+
+The [resident selector](../../tools/select.mjs) compares every file with its last successful byte sequence before decoding it again.
+It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.
+[Session tests](../../tests/select.mjs) cover a split UTF-8 character, invalid input, recovery, truncation and growth.
+
+The [`nth` selector](../../.claude/skills/dx/references/commands/select.md) extracts children by written position, counting backward from the end for negative indices.
+For example, `(nth (form fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](../../std/array.dx).
+[Selector tests](../../tests/selector.test.dx) check nested groups and edits whose projected children appear in a different order from their parents.
+
+[`std/selector`](../../std/selector.dx) resolves `rows`, `where` and `column` against the same indexed document as other selectors.
+Use `selector/try-select` for spans and `selector/try-select-forms` for parsed forms.
+Both report schema and row errors before returning matches.
+The CLI and editor service can combine cell edits with ordinary replacements in one patch.
+
+[`./dx search -i`](../../tools/search.dx) matches Unicode case folds while reporting original lines.
+The scanner keeps the byte offsets of each line, folds an ASCII prefix directly and decodes the remaining UTF-8 with replacement.
+The default scanner matches literal bytes and omits Unicode conversion.

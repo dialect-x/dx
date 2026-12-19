@@ -1,0 +1,55 @@
+# Installation, native packages and upgrades
+
+[Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
+
+[Native packages](../../.claude/skills/dx/references/commands/packaging.md) can reuse compiled guest code through Wasmtime’s optional cache.
+Each launch creates a fresh store and applies its own grants.
+The [packaging checks](../../tests/commands/packaging.sh) exercise repeated launches, an empty environment, invalid configuration and the `DX_NATIVE_CACHE=0` opt-out.
+
+The [Linux installer](../../install.sh) manages a complete release under the user’s home directory.
+Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
+Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
+[`dx help --sexp std`](../../.claude/skills/dx/references/commands/scripts.md) emits module and member forms with queryable signatures and quoted Markdown.
+Use `dx help --file FILE [SYMBOL]` for public declarations in a local module or `--file -` for unsaved source.
+The same `--sexp` format uses the supplied path or `<stdin>` in place of the standard library name.
+Local documentation requires no compiler, import resolution or execution.
+Each local member carries `(location LINE FORM-OFFSET NAME-OFFSET)` in its structured output.
+The line counts from one and both offsets count UTF-16 units from zero in the original source.
+The [help tests](../../tests/help.mjs) compare form positions with selector spans and name positions with compiler definitions.
+Use `(clause :effects [])` in a structural selector to find groups with an explicit empty host bound.
+Select quoted strings with `(text)` or match a decoded value with `(text "name")` while retaining the original source spelling.
+Module pages and search include scalar arithmetic, comparisons, integer bit operations and both mutable and immutable array operations.
+Function signatures retain declared `:effects` clauses.
+The [release test](../../tests/help.mjs) checks the built-in calls without imports, instantiates generic examples and validates the resulting Wasm.
+
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `effects`, `bindings`, `calls`, `type`, `definition`, `references` or `rename` to select the [standalone dX compiler](../../README.md#bootstrap-the-standalone-compiler).
+Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
+An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
+Both selections use the supplied binary directly.
+Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](../../tools/local-compiler.mjs).
+The build cache checks the seed and compiler input graph including standard library imports.
+A cached self-build can reuse the seed digest when its bytes match exactly.
+The [standalone cache](../../tools/standalone-cache.mjs) uses the selected bytes for a cache miss.
+The [test compiler](../../tools/test-compiler.mjs) verifies the command file again before publishing newly compiled tests.
+Search, test and source query commands select the checkout compiler in the process that serves the request.
+The [launcher checks](../../tests/local-compiler.mjs) count host starts and exercise failed rebuilds.
+Each session keeps one compiler generation and a failed rebuild stops the new invocation.
+If the seed is missing, commands that need a compiler stop with setup instructions.
+
+`dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]` writes [recovered dX source](../../.claude/skills/dx/references/wasm-reader.md) to standard output.
+It uses the launcher’s compiler selection to build the reader and treats the input module as data.
+The `--wat` flag selects WAT for stdin and files regardless of their names.
+Pass `--custom-descriptors` before the input to allow ordinary cast branches between types in the same reference hierarchy.
+The default rule requires the target to be a subtype of the source.
+The default stdin format is binary, including when the header is malformed.
+A failed selection reports a diagnostic without emitting partial source.
+WAT syntax diagnostics retain the input file name and source location.
+Assembly drops source comments.
+Header and section directory errors report the cause and zero-based byte offset in the binary.
+Duplicate exports and unknown function indices identify the offending name or index.
+
+A distribution uses its bundled binary directly.
+The [distribution tool](../../tools/distribute.mjs) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
+The resulting directory can move independently of the source checkout.
+The [clean bootstrap test](../../tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
+Formatting, inspection and running prebuilt Wasm bypass compiler selection.

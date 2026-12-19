@@ -1,0 +1,62 @@
+# Executable Wasm checks
+
+[Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
+
+The [exception tests](../../tests/standalone/exception.test.dx) exercise rethrow identity, early exits, handler patterns and shared result inference.
+[Binary checks](../../tests/signatures.mjs) inspect imported tag ordering and direct `throw_ref` emission.
+The [SIMD tests](../../tests/standalone/simd.test.dx) combine masks, shifts, saturation and shuffling.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) check the first invalid extraction and replacement lane for each vector shape.
+
+The [memory tests](../../tests/standalone/memory.test.dx) check truncation and extension at each packed i64 width on 32-bit and 64-bit memories.
+The [emission checks](../../tests/signatures.mjs) compare signed and unsigned reads with independent integer conversions and inspect the selected instructions.
+The [session tests](../../tests/check-session.mjs) trace missing ordering and equality implementations through generic calls and enum payloads.
+
+The [reference tests](../../tests/standalone/reference.test.dx) cover identity, nullable generic records, narrowing, equality patterns and signed and unsigned i31 reads.
+The [emission checks](../../tests/signatures.mjs) count null tests in both arm orders and check that a wildcard needs none.
+
+The [inference suite](../../tests/standalone/inference.test.dx) executes complementary enum payloads, guarded matches, phantom record arguments and generic callbacks specialized by other branches or fields.
+The [diagnostic suite](../../compiler/diagnostic.test.dx) checks callback ambiguity and invalid `select` operands after early returns.
+
+The [block tests](../../tests/standalone/block.test.dx) exercise local bindings in deferred exits, same-named loops and eager evaluation of `select`.
+The [session checks](../../tests/check-session.mjs) nest blocks with ambiguous exits in both orders to catch repeated checking of unrelated prefixes.
+
+The [allocation tests](../../tests/standalone/allocation.test.dx) check single evaluation of lengths, byte offsets and copies from typed function segments into nullable slots.
+The [array emission checks](../../tests/signatures.mjs) compare inferred and explicit type arguments for default allocation, initialization, mapping, search and folding.
+[Segment diagnostics](../../compiler/diagnostic.test.dx) number arguments from the first written operand and still check later operands after an early exit.
+
+The [pattern tests](../../tests/standalone/pattern.test.dx) exercise gaps, captured enum payloads and adjacent i64 intervals beyond binary64 precision.
+The [emission checks](../../tests/signatures.mjs) verify branch tables at both i32 limits, preserve tail calls and compare inferred nested callbacks with annotated ones.
+The [command checks](../../tests/command-exports.mjs) observe one subject evaluation per call while the selected arm returns two native results.
+
+The [emission tests](../../tests/signatures.mjs) compare inferred constructors and callbacks with their fully specialized forms byte for byte.
+They check the bits of a signaling NaN and negative zero before comparing annotated global initializers with the same literals.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) check that type annotations preserve constant restrictions and unreachable operands still receive their declared types.
+
+The [namespace tests](../../tests/namespace.test.dx) exercise same-named declarations through aliases, recursive payloads, trait bounds and sequential shadowing.
+The [export checks](../../tests/command-exports.mjs) combine local and imported globals with the same name in a Wasm initializer.
+The [resident checker](../../tests/check-session.mjs) drops an alias suggestion when the dependency makes a function private or changes it to a global.
+
+The [global initializer checks](../../tests/command-exports.mjs) compare wide arithmetic against an independent integer calculation and verify that data and element offsets use the initialized global.
+A private function stored in a global and a table has the same identity through both paths.
+The [operand checks](../../tests/signatures.mjs) reject a narrow import in a wide constant expression.
+
+The [indirect call tests](../../tests/standalone/table.test.dx) pass nullable functions and caught exceptions through erased tables and exercise 100,000 tail calls with an exact i64 result.
+The [host checks](../../tests/command-exports.mjs) compare zero-result and ordinary unit exports, observe function identity and check native result order.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) distinguish native result lists from ordinary result types and locate aliased call annotations.
+
+The [propagation tests](../../tests/propagation.test.dx) exercise generic recovery with a new error type while [compiler checks](../../tests/propagation.mjs) reject changed success types and invalid raises in unused generic functions.
+The [table tests](../../tests/standalone/table.test.dx) exercise overlapping copies, widening, dropped segments and growth.
+The [host checks](../../tests/command-exports.mjs) verify forward exports, imported table identity and unchanged entries after failed copies.
+
+The [Wasm reader tests](../../tests/standalone/wasm.test.dx) check reference-call offsets and signature indices along with active, passive and declarative element contents.
+The [text tests](../../tests/text.test.dx) compose field operations and the [decimal tests](../../tests/decimal.test.dx) cover both signed integer widths.
+The [compiler checks](../../tests/signatures.mjs) verify the source location and argument type reported for invalid calls.
+
+The [data segment checks](../../tests/command-exports.mjs) compare builds with and without unused passive data and drop a segment through its declaring namespace.
+The [integer checks](../../tests/integer-data.mjs) compare packed bytes with independently encoded words.
+The [floating-point and vector checks](../../tests/data-runs.mjs) compare memory contents with Wasm stores for both float widths and all six lane shapes.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) reject invalid typed runs even in unused segments.
+
+The [linear memory tests](../../tests/standalone/memory.test.dx) exercise mixed-width copies, overlapping ranges, stores, growth and early exits.
+The [host checks](../../tests/signatures.mjs) inspect the largest static offsets and verify that effective addresses trap on overflow.
+The [decimal tests](../../tests/decimal.test.dx) cover exact exponent cancellation, long fractional tails and underflow.

@@ -1,0 +1,61 @@
+# In-memory compiler and transfers
+
+[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+
+An [in-memory compiler](../../README.md#compile-dx-in-memory) snapshot reports host access by function name or structural selector.
+The [effect verifier](../../verify/effect.mjs) uses independent adapters for the reporting, specialization and collision checks while comparing row substitution in standalone commands.
+
+The in-memory adapter exposes `detailsAtOffsets` and `selectDetails` on both the compiler and its snapshots.
+Both use the same dX queries as the CLI and preserve workspace-relative definition paths.
+An invalid offset leaves the last successful checking pass intact.
+
+The [in-memory compiler](../../compiler/adapter.dx) exchanges sources, signed offsets and results through one fixed 64 KiB page.
+It reads 32,768 UTF-16 units or 16,384 signed offsets per full page.
+The [transfer tests](../../tests/in-memory.mjs) split a pair across pages and reject writes through a sealed input handle.
+Its [binding](../../tools/in-memory.mjs) preserves raw UTF-16 replies and owns the bytes returned from each build.
+Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COMMAND.wasm` before using it as a seed.
+
+The in-memory adapter accepts sequential document changes via [snapshot.withChanges](../../README.md#compile-dx-in-memory).
+The pure [text change API](../../std/text-change.dx) checks each half-open range in the preceding revision using zero-based UTF-16 positions.
+Each ranged edit copies the retained prefix, replacement and suffix directly into one packed buffer.
+An isolated surrogate from foreign text occupies one column and an edit may join two isolated units into a pair.
+
+Whole replacements reset the document and invalid ranges fail the batch without affecting the previous snapshot.
+A snapshot and its descendants share one syntax cache for the last successfully loaded source graph.
+Checks and builds reuse parsed documents only when both the path and text agree.
+A failed load leaves the last complete graph available for recovery.
+Related editor snapshots also share one independently prepared baseline with the same reuse rules as the resident checker.
+When the plain source loader retains the entry document and every resolved unit, the [editor](../../compiler/pipeline.dx) can reuse that entire baseline.
+This avoids rechecking a program after an edit outside its import graph.
+After an undo, a reparsed file can also match the baseline by its path, exact text, namespaces and resolved imports.
+The editor keeps only the current independent baseline even when an older revision returns.
+
+Edits to free functions, type aliases and plain record fields across several files can reuse checked functions outside the changed files and their reverse imports.
+Field edits require an unchanged written record header without generic parameters or modifiers.
+If an affected namespace contains a `wasm/rec` group, a field edit requires independent preparation.
+
+The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
+A single reverse traversal from all edited files visits shared importers once.
+The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
+A changed declaration count, header, type alias or field list requires ordinary checking of the affected units.
+So does an edit to a function with an inferred result.
+The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
+After a successful recording the editor can retain one summary of changed headers, eligible declaration identities and entry specialization.
+This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.
+
+When the same graph returns, the editor still checks exports because a previous cursor query may have skipped them.
+A subsequent plain module or cacheable command can request a full recording for the current graph and symbol index.
+When a planned edit lacks a current recording or usable prior build, the checker can reuse independent function bodies before or after verifying the edit.
+It invalidates changed namespaces and their importers before comparing declaration identities.
+The build checks exports, excludes passes with predicted call targets and retains no new baseline above the cache limit.
+Replacing the independent snapshot clears the summary.
+Plain module builds from related adapter snapshots use the same revision planner with a separate baseline.
+The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.
+The [snapshot benchmark](../../bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.
+Each ranged edit currently rebuilds the line index for its input.
+
+Each compiler source builds its [line index](../../std/line-index.dx) on demand.
+A resident checker reuses the index with the parsed document while the path and text are unchanged.
+The same index supplies one-based Unicode scalar positions for diagnostics and zero-based UTF-16 positions for source maps.
+The index checks neighboring entries before falling back to binary search for distant positions.
+The [definition benchmark](../../bench/README.md#batched-definition-locations) checks repeated lookups after a long comment prefix.

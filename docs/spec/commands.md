@@ -1,0 +1,72 @@
+# Command entry points, builds and imports
+
+[Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
+
+Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
+Multiple host names for one function share its Wasm index.
+Both checkers validate explicit exports even without a `main` function.
+Export labels share a namespace across functions, memories, globals, tables and tags.
+The standalone compiler locates a duplicate explicit export at its quoted label and an unknown target at its written name.
+Malformed targets point to the target form and malformed declarations point to the opening parenthesis.
+A plain module check includes generated test names and implicitly exported functions in that namespace.
+Use `(module/exports explicit)` to suppress implicit function exports.
+In plain modules explicit exports retain their declaration order across functions, tables, memories, globals and tags.
+Command builds instead reserve `_start` and reject empty export labels.
+
+A standalone module can declare one `(start initialize)` across the local import graph.
+Instantiation prepares literal globals and initializes local text cells before calling the start function.
+Calling `_start` runs `main` without repeating module initialization.
+
+The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
+
+Standalone runs and builds without source maps share compiled commands in `_build/dx-standalone-v2/`.
+The `build-inputs` query returns the executable and the hashes of the source snapshots checked in that compilation.
+The launcher verifies the compiler bytes, workspace, command record and every input before reuse.
+Library inputs include manifests, the presence and contents of the lockfile and every verified file in pinned dependencies.
+Standalone search, selection, bracket repair, source mapping and Wasm inspection reuse compiled tools in `_build/dx-modules-v2/`.
+The `emit-inputs` and `module-inputs` queries report the same source hashes for named exports and declared module exports respectively.
+The cache distinguishes export order and never stores the files being inspected as tool inputs.
+The ordinary `build`, `emit` and `module` queries still emit raw Wasm.
+The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
+
+The Linux launcher can record a successful loose-file check in `_build/dx-check-v1/`.
+It binds the check to the installation’s standard directory even when the entry has no standard imports.
+A hit still verifies the compiler and every input against the recorded hashes.
+Compilers without `check-inputs` always perform a fresh check.
+
+For a loose script that needs only WASI Preview 1 functions, the Linux launcher can store a validated command in `_build/dx-run-v1/`.
+A plain Wasm build can reuse the same validated command as a run.
+Loose module builds use a separate `_build/dx-module-v1/` record.
+Each build verifies a private copy before writing the requested output.
+The index binds the Wasm bytes to the ordered paths and SHA-256 digests of the compiler, entry and imported sources.
+With a checkout build the index covers the seed and the compiler’s source graph as well.
+Each run verifies a private copy against the index and applies the current environment and directory grants.
+After an edit the launcher can ask the dX compiler to return a rebuilt command or module and the digests of the sources it read.
+It checks the matching `dx-run-v1` or `dx-module-v1` header, validates the private binary with `wasm-tools` and verifies its digest before publishing the binary and its input record.
+A missing tool, unsupported compiler or unsupported layout falls back to the ordinary build path.
+Libraries, source maps and commands that need the clock, process or TCP host use the ordinary path.
+
+Use [`./dx deps --compiler FILE.wasm`](../../.claude/skills/dx/references/commands/dependencies.md) to inspect local libraries as S-expressions or JSON.
+The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
+Pass `--workspace DIR` after the compiler path or directly after the command when using `DX_COMPILER` to include sibling libraries.
+The compiler defaults to the entry directory and never passes its workspace grant to the script.
+The standalone compiler verifies version 2 Git lockfiles offline using [SHA-256](../../std/sha256.dx).
+The fetch adapter uses Git to retrieve committed sources and asks the selected compiler to validate the candidate lockfile before replacing the current one.
+
+[Shell completion](../../.claude/skills/dx/references/commands/completion.md) works in Bash, Zsh and Fish.
+The adapters pass arguments through the cursor to the same dX parser.
+The command exits after writing candidates and skips the handler.
+
+## Namespace checks on exports
+
+Checks and builds validate explicit exports in each declaring namespace.
+Only the entry namespace supplies [host function labels](../../.claude/skills/dx/references/language/functions.md).
+
+## Exporting globals, tables and tags
+
+The compiler accepts `import/global` and `(export "count" (global count))` for numeric cells, text and supported function references.
+An exported global and its initializer dependencies stay live even when no function reads the cell.
+The compiler supports local table and exception tag exports, including declarations reached through a namespace alias.
+An exported table retains its initializer and active element segments even when no function reads it.
+Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
+The compiler retains these bindings even when no function uses them.

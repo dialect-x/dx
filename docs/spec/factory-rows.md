@@ -1,0 +1,49 @@
+# Summaries for closure factories
+
+[Specification](../../spec.md) · [Higher-order effects](index.md#higher-order-effects) · [Glossary](../glossary.md)
+
+The checker follows locally saved choices of forwarding closures through aliases.
+It keeps setup in the factory and combines invocation rows across branches, including choices between previously saved closures.
+An unused alias no longer counts as an escape.
+The same separation applies when the whole option containing a callback is saved before return.
+
+A saved closure can follow setup in a `do` or a nested binding initializer.
+The checker charges setup to construction and keeps the forwarding closure’s calls on the result.
+An early return in setup can bypass the binding and the remaining steps.
+
+The checker follows a locally saved forwarding closure into a direct or optional result through immutable aliases.
+Calling an alias before returning the closure charges construction as well.
+Passing an alias to another consumer or storing it in a mutable field keeps the conservative construction check.
+
+The checker infers invocation rows for a closure or native reference returned inside consecutive standard options.
+The type query puts the row on the payload and preserves the option around it.
+The same callback slot can pass through an optional parameter and an optional result.
+
+Returned scalar closures now follow local bindings and aliases through shadowing and choices.
+An unused callback alias adds no call, while an initializer such as `(read)` contributes its effect even when its result is unused.
+A dynamically selected array element stays unresolved at invocation.
+
+A returned closure can invoke several captured callbacks in a sequence, a scalar expression or the branches of an `if`.
+The invocation row includes every possible call while the construction row retains setup outside the lambda.
+The checker also follows sequences of scalar-returning calls forwarding the same higher-order parameters in order.
+
+A `match` in a binding initializer or an intermediate `do` step can return a callback from one arm and continue from several others.
+The effect checker joins the continuing values before inspecting the suffix once.
+Subject and guard calls contribute to construction and each arm retains its own payload bindings.
+
+An `if` in a `let` or `let/*` initializer can return a callback from either branch.
+Only the continuing arm supplies the binding and executes subsequent setup.
+A return inside a nested lambda belongs to that lambda and does not interrupt the enclosing factory.
+
+The effect checker follows a conditional return in a `do` sequence through the remaining steps of its continuing arm.
+It combines the possible callback targets even when both final arms return explicitly.
+An unknown exit prevents inference of a complete result row.
+
+A factory can choose between forwarding lambdas with `if`, `match` or `select`.
+Its result row combines the possible invocation effects.
+The checker retains effects of conditions, guards and setup even when the result is discarded.
+
+The self-hosted checker infers an empty construction row for `(fn defer [(f (-> i32/T))] (-> i32/T) (lambda [] (f)))`.
+It places the callback row on the result and checks invocation at the use site.
+A final forwarding lambda can follow bindings and eager setup without losing their effects.
+The [resultRows model](../../verify/returned-callbacks.md#result-rows-and-identity-functions) compares inferred and declared bounds with executed host calls.

@@ -1,0 +1,53 @@
+# Binary sections and debug names
+
+[Specification](../../spec.md) · [Wasm types and recovery](index.md#wasm-types-and-recovery) · [Glossary](../glossary.md)
+
+The [Wasm reader](../../std/wasm.dx) searches section lists directly and propagates integer decoding errors at the read site.
+[Recovery tests](../../tests/gc-recovery.mjs) rebuild a function index reader twice and check the offset of a truncated index.
+
+[Binary recovery](../../tools/recover.dx) reads a regular file or stdin through the script launcher without a directory grant.
+The cached script and [in-memory reader](../../tools/wasm-to-dx.dx) use the same [source formatter and diagnostics](../../tools/recovery.dx).
+The [launcher tests](../../tests/launcher.mjs) check warm file and stdin requests without Node and invalidate the script on a same-size edit to the shared reader.
+WAT assembly still uses the [host](../../tools/wasm-to-dx.mjs).
+
+The [Wasm library](../../.claude/skills/dx/references/wasm-reader/metadata.md#target-features) reads and writes ordered `target_features` metadata.
+The [dX inspector](../../tools/wasm-features.dx) lists the declarations from stdin without running the module.
+
+[Wasm recovery](../../tools/wasm-to-dx.dx) transfers module bytes, export names and recovered text through a single 64 KiB page.
+The [recovery benchmark](../../bench/README.md#wasm-source-recovery) measures dX processing and the complete transfer separately.
+
+Use `dx recover module.wat` for WebAssembly text or `dx recover module.wasm` for a binary.
+A one-shot core module or command build can write Wasm or WAT to stdout with `-o -`.
+For example, `dx build --module counter.dx -o - | dx recover - increment` recovers one export without an intermediate file.
+Use `dx recover --wat -` to read text from stdin.
+Only WAT input needs `wasm-tools parse`.
+Both inputs use the same dX reader and export selection.
+The [recovery tests](../../tests/cli-recovery.mjs) rebuild whole modules and selected exports and compare their results.
+
+[Producer metadata](../../.claude/skills/dx/references/wasm-reader/metadata.md#producer-metadata) is optional.
+`wasm/producers` reads ordered fields from all matching sections and `wasm/encode-producers` writes one complete custom section.
+Both preserve duplicate names and empty versions.
+
+`wasm/target-features` reads used and disallowed features in section order and `wasm/encode-target-features` emits a single section.
+These declarations preserve unfamiliar names and carry no authority to change the enabled Wasm proposals.
+
+[Wasm debug names](../../.claude/skills/dx/references/wasm-reader/sections.md) now cover types, struct fields, control labels, element segments and data segments.
+The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
+
+[Segment recovery](../../.claude/skills/dx/references/wasm-reader/sections.md) preserves eligible data and passive element names across declarations, bulk operations, array construction and initialization and drops.
+Positional fallback labels retain the original segment indices.
+
+[Struct field recovery](../../.claude/skills/dx/references/wasm-reader/aggregates.md) shares field labels across equivalent Wasm types.
+Debug names affect declarations and field accesses only after the reader determines structural identity.
+For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove ordinary membership by its parent chain.
+An exact target still requires dynamic identity.
+For a dynamic check using a structural layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
+Every named member of those groups must be a record or declared array with [checked immutable storage](../../.claude/skills/dx/references/types/subtyping.md).
+The reader preserves a trailing compact marker only when no retained code or declaration needs its callback type, including through an equivalent group.
+A record field may reference a standalone immutable packed array, retaining its width, nullability and exactness.
+Writable fields and mutable packed arrays remain excluded from the structural layout.
+[Branch tests](../../tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
+
+[Wasm record and array names](../../.claude/skills/dx/references/wasm-reader/aggregates.md) survive recovery for singleton groups.
+GC slot equality and recursive array checks use typed references independently of their source names.
+Booleans can now be map keys and participate in derived hashes.

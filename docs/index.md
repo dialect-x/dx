@@ -1,7 +1,7 @@
 # dX documentation
 
 Start with the [quick start](../README.md#quick-start) to run a program or the [glossary](glossary.md) to look up a term and its implementation.
-Each subject index links to individual topics.
+The [specification index](spec/index.md) links to implementation details, verification checks and open design work.
 After moving a page or changing a heading, run the [local link checker](../pkg/README.md#checking-markdown-links) from the repository root.
 
 ## Write a program

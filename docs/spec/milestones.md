@@ -1,0 +1,25 @@
+# Feature milestones and exit conditions
+
+[Specification](../../spec.md) · [Direction and open work](index.md#direction-and-open-work) · [Glossary](../glossary.md)
+
+Each row has an observable exit condition.
+Implement one feature family at a time and test its supported behavior, diagnostics and runtime results.
+
+| Area | Working milestone |
+|---|---|
+| Typed scalar functions (landed) | Factorial compiles, runs and rejects a non-boolean condition. A forward call resolves to the intended function. |
+| GC records and lexical bindings (landed) | Pass a nominal record between functions, bind an inferred local, read and update a mutable field and reject an invalid field or mutation. |
+| Algebraic data and matching (nested constructor patterns landed) | Represent an enum, destructure payloads with exhaustive matches and run a recursive list traversal. Reject a missing case. |
+| MoonBit-style polymorphism (initial milestone landed) | Instantiate a generic enum and function at two types, infer arguments from calls and diagnose inconsistent substitutions. Check trait implementations, bounds and method resolution with generic equality. |
+| Higher-order functions and errors | Run a capturing closure through a function-typed parameter. Type-check and execute typed raises, propagation and handlers. Cover package visibility, methods and signature checking across modules. |
+| Scalar and control coverage | Cover all integer and float widths, conversions, multiple results, loops, branches, blocks, tail and indirect calls. Compare signedness, traps and result values with executable WebAssembly fixtures. Preserve literal precision across widths. |
+| WasmGC and module coverage | Cover recursion groups, subtyping, arrays, nullability, casts, function references, tables, globals, imports/exports, memories and segments. Validate representative positive and negative modules with a Wasm validator. |
+| Remaining instruction and proposal coverage | Exercise exception handling, bulk memory, memory64, multiple memories, SIMD, atomics, stack switching, wide arithmetic, hints, custom pages and opt-in extensions. Check each family’s feature flags and validation behavior. |
+| Binary and tooling parity | Exercise assembly, validation, decoding and reverse conversion through the standalone toolchain. Round-trip dX, WAT and Wasm fixtures with metadata. Cover source diagnostics, recovery, source maps, editor and CLI workflows with acceptance cases. |
+| Standard library and packages | Grow from option, result and collections into iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities. Exercise each module from a client. Add source modules, visibility and package dependency resolution as the library requires them. |
+| [Organization and website](../../spec.md#organization-and-website) | Rebuild the toolchain from a fresh `dialect-x/dx` checkout, pass integration checks with pinned `pkg` and `app` revisions and serve tested examples over HTTPS at `dialect-x.com`. |
+| [Row-polymorphic host effects](../../spec.md#row-polymorphic-host-effects) | Infer a shared effect variable for a helper and its callback and specialize it independently at each call across a library boundary. |
+| Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](../../bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](../../verify/arithmetic.md#integer-widening-proof) covers the scalar rule. The [list constructor laws](../../verify/laws.md#list-constructor-laws) cover the library milestone. |
+
+Track each feature with its dX spelling, validation rules and executable tests.
+Exercise optional WebAssembly proposals with a runtime or validator that supports them.

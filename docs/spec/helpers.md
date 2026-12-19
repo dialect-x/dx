@@ -1,0 +1,72 @@
+# Higher-order and optional helpers
+
+[Specification](../../spec.md) · [Higher-order effects](index.md#higher-order-effects) · [Glossary](../glossary.md)
+
+Written helper rows now support [native callbacks](../../.claude/skills/dx/references/language/shared-rows.md#native-callbacks-in-helper-rows) directly or in consecutive standard options.
+Written and inferred rows check each native result slot and type queries render zero slots as `[]`.
+The [directHelperRows and optionalHelperRows models](../../verify/helper-rows.md#direct-optional-and-result-helpers) compare closures with native references returning zero, one or two values.
+
+Written helper rows now accept [closures in consecutive standard options](../../.claude/skills/dx/references/language/forwarding.md#passing-a-callback-through-an-option).
+A shared name can bind direct and wrapped inputs together.
+The [optionalHelperRows model](../../verify/helper-rows.md#direct-optional-and-result-helpers) checks named and inline helpers over present, absent and conditional callbacks.
+Inline matches resolve payloads in the scope of each invocation.
+
+The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.
+The [unusedOptions model](../../verify/callback-inputs.md#unused-options-and-data) checks named functions, inline lambdas and saved closures with both present and absent values.
+Constructing an argument can still require host access even when its callback never runs.
+
+Direct calls to helpers over immutable records and enums no longer charge the caller for the body of a provably unused lambda.
+The [unusedData model](../../verify/callback-inputs.md#unused-options-and-data) compares imported functions, local aliases, inline helpers and choices between lambdas.
+Every target must leave the callback unread and the caller still accounts for argument setup.
+
+Written helper contracts can now describe transformations of immutable records and enums.
+The [aggregateRows model](../../verify/helper-rows.md#aggregates-and-array-transforms) compares imported helpers and inline lambdas over a record and an enum containing that record.
+Written and inferred rows share the same checks for visibility, specialization and recursion.
+
+Optional transforms now share their host row with a helper returning the transformed record or enum.
+The [eventRows model](../../verify/helper-rows.md#event-callbacks-and-enum-errors) checks concrete and generic transforms through closures and native references.
+For a helper that directly matches an omitted callback or explicit `None`, the checker can follow a callable field returned by the fallback.
+It still checks the effects of the helper body separately.
+
+Optional callback inputs and result errors can contain nested records, enums and arrays.
+The [type query tests](../../compiler/position.test.dx) cover mutual recursion, repeated specializations and the traversal limit.
+The [effect models](../../verify/helper-rows.md#event-callbacks-and-enum-errors) execute nested events and conversions to records containing enum errors.
+
+An optional callback can now accept an immutable record of supported built-in values.
+The same check permits such an error record when inferring the callback row of a successful result.
+The [effect models](../../verify/helper-rows.md#event-callbacks-and-enum-errors) compare record and enum events and check error conversion through `try/result`.
+
+Typed arrays qualify for callback rows when their elements recursively resolve to supported built-in values.
+The [arrayRows model](../../verify/helper-rows.md#aggregates-and-array-transforms) checks mutation of the original array, immutable results and nested arrays through an imported alias.
+
+The checker accepts `v128/T` and `i31/T` in [callback rows](../../.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows).
+The [numericRows model](../../verify/helper-rows.md#numeric-and-packed-transforms) checks imported transforms at signed wraparound boundaries with scalar Wasm entry points.
+
+Host effect rows now accept text and mutable or immutable packed arrays at both element widths.
+The [packedRows model](../../verify/helper-rows.md#numeric-and-packed-transforms) checks imported generic helpers, type queries and host calls with and without a forwarding contract.
+
+Named dX helpers can now ignore callback arguments under the same rules as local lambdas.
+The [namedInputs model](../../verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) checks reordered arguments, aliases and choices of named and local targets.
+
+A directly called local helper can ignore a callback without charging the caller for the callback body.
+The [ignoredInputs model](../../verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) compares two callback slots, argument setup and both outcomes of a helper choice.
+
+Direct calls through local helper choices now use the actual callback at each invocation.
+The [directChoices model](../../verify/callback-inputs.md#direct-calls-and-helper-choices) checks both branches and both call orders when the same helper also reaches a checked receiver.
+
+The self-hosted checker accepts local helper choices passed to parameters with [polymorphic host rows](../../spec.md#row-polymorphic-host-effects).
+The [helperChoices model](../../verify/callback-inputs.md#direct-calls-and-helper-choices) checks both inputs of 72 programs against actual host calls.
+
+## Optional helpers
+
+A [callback row](../../.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) can depend on a nullable closure or native function reference.
+[Type queries](../../compiler/position.test.dx) keep the wrapper around the callback.
+The [checker](../../compiler/program.test.dx) distinguishes an absent option from a present null callback when a helper chooses a fallback.
+
+A [fixed callback contract](../../.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) can constrain a nullable closure or native function reference.
+The [checker tests](../../compiler/program.test.dx) cover ignored arguments, early returns, writes and inherited fields.
+The [execution comparison](../../verify/optional-callbacks.md#nullable-and-optional-bounds) checks inline annotations and aliases against actual host calls.
+
+A [helper contract](../../spec.md#row-polymorphic-host-effects) can give a closure or native reference a fixed host bound while delegating another input’s effects.
+The [effect model](../../verify/helper-rows.md#fixed-bounds-and-case-dependencies) checks both input orders and compares named rows with positional permissions.
+[Revision tests](../../compiler/revision.test.dx) check edits to an imported callback bound.

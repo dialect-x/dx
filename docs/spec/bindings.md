@@ -1,0 +1,90 @@
+# Binding snapshots, calls and flow analysis
+
+[Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
+
+The [unit checker](../../pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
+The [tests](../../pkg/flow-lint.test.dx) distinguish calls in guards and scrutinees from producers and check nested arm spans, pattern shadowing and the exact traversal budget.
+
+The resident checker now serves binding and call snapshots from the same validated graph as cursor queries.
+[Session tests](../../tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.
+Changing just a declaration comment refreshes the imported revision even when the file length stays the same.
+The [query benchmark](../../bench/README.md#analysis-snapshots) measures unchanged requests separately from startup.
+
+The [analysis library](../../pkg/analysis) follows possible values through both conditional arms, sequence tails and local binding bodies.
+It keeps a shortest explanation for each producer and receiving slot.
+The [unit checker](../../pkg/README.md#checking-unit-annotations) reports unknown alternatives and budget exhaustion independently while retaining known mismatches.
+
+`dx calls --bindings FILE` captures calls and resolved local reads in one check.
+The [unit checker](../../pkg/README.md#checking-unit-annotations) follows simple immutable initializers through shadowing and closure captures.
+Each warning gives the read ranges in producer-to-consumer order.
+Projections, mutable field loads and arithmetic remain unknown.
+
+The [analysis library](../../pkg/analysis) verifies all referenced source revisions and joins nested call results to parameter slots.
+The [unit checker](../../pkg/README.md#checking-unit-annotations) uses leading documentation to compare result and parameter labels.
+It reports unknown inputs separately and leaves the language’s type rules unchanged.
+
+[`dx calls FILE`](../../.claude/skills/dx/references/commands/analysis.md#call-snapshots) reports checked calls, declaration identities and result spans in the entry file.
+Supplied arguments retain source order and carry their formal slots.
+Omitted slots have no caller span.
+The binding query stays independent of call extraction.
+
+The [analysis package](../../pkg/analysis) validates binding snapshots and reports unread names in source order.
+Closure captures count as reads.
+An unused name never justifies an automatic deletion of its initializer.
+
+`dx bindings FILE` exposes explicit local declarations and resolved reads on demand before optimization.
+The report includes the entry file revision and half-open UTF-16 spans.
+Ordinary builds skip the snapshot entirely.
+
+## Flow analysis
+
+The [analysis library](../../pkg/analysis/call.dx) stops treating a helper as a forwarding function when `raise`, `try/option` or `try/result` can return before its last expression.
+The [call tests](../../pkg/analysis/call.test.dx) distinguish a return inside a nested lambda from one in the helper and cover a bare propagation stage in a pipeline.
+
+The [analysis library](../../pkg/analysis/README.md#linking-nested-results-to-parameters) traces results through `try` and each exception handler.
+The [call tests](../../pkg/analysis/call.test.dx) check scope, early exits, diagnostic spans and a limited traversal budget.
+
+The [flow checker](../../pkg/README.md#running-the-flow-rules) accepts explicit `NAME=PATH` mappings under a single granted directory.
+It validates the command-line mappings before reading files and checks source digests under their original snapshot names.
+
+The flow checker follows immutable local callback aliases through their checked bindings.
+Each rule summarizes a lambda once and uses the supplied arguments of each invocation independently.
+Explanations distinguish the original lambda definition from the call site.
+
+The flow checker traces unchanged arguments through immediately applied lambdas in `apply` and pipelines.
+Every result path must reach the same checked parameter binding.
+Explanations retain both the invocation range and the original lambda range.
+
+The [flow checker](../../pkg/analysis/README.md#linking-nested-results-to-parameters) resolves chains of direct helpers that return one parameter unchanged.
+Each rule builds its own return slots so explicit annotations stop only the corresponding rule.
+Recursive dependencies, ambiguous return paths and omitted forwarded arguments leave the enclosing helper unresolved.
+
+The [call reader](../../pkg/analysis/call.dx) reconstructs intermediate pipeline results from the entry source.
+Flow searches and diagnostic checks distinguish results by both UTF-16 offsets because consecutive stages can share their start.
+
+[Checked return summaries](../../pkg/analysis/README.md#linking-nested-results-to-parameters) and argument tracing now share the selection of result expressions in local bindings, conditionals, sequences and matches.
+The [summary tests](../../pkg/analysis/call.test.dx) require every arm to return the same parameter and reject shadowing or early exits in guards and discarded expressions.
+
+[Conditional return summaries](../../pkg/analysis/README.md#linking-nested-results-to-parameters) follow both arms to the same parameter through checked immutable aliases.
+Each shared initializer is expanded once per summary.
+The [flow tests](../../pkg/flow-lint.test.dx) exercise both rules on repeated calls with reordered arguments and leave different parameters or constants unknown.
+
+[Return summaries](../../pkg/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
+A shadowing local resolves to its own initializer and the resulting parameter slot applies separately at each invocation.
+An early return in an initializer prevents the summary even when the binding itself goes unused.
+This includes `raise`, `try/option` and `try/result`, including propagation in a pipeline.
+A nested lambda has its own return destination.
+A protected expression and each handler can forward a result.
+A direct `throw`, `rethrow` or `trap` contributes no result.
+A summary requires at least one completing path and the same parameter on every completing path.
+
+The [flow diagnostic reader](../../pkg/analysis/README.md#reading-flow-diagnostics) checks source revisions and reconstructs ordered paths from `check-flow --sexp`.
+Warnings, incomplete alternatives and budget exhaustion remain distinguishable in the same report.
+
+The [flow rules](../../pkg/analysis/README.md#checking-typed-annotations) share a call index and validate each referenced declaration once.
+The [command](../../pkg/check-flow.dx) checks both unit mismatches and repeated encoding with separate visit budgets.
+A matching decoder stops the encoding trace while a different codec leaves it incomplete.
+The [snapshot benchmark](../../bench/README.md#flow-rules) compares both rules together with two independent runs.
+
+`dx calls` now resolves chains of immutable aliases to a named function or native reference by binder identity.
+A parameter or a conditional choice remains indirect even if it shadows a known alias.

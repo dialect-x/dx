@@ -1,0 +1,70 @@
+# Ordered indexes, sorting and text prefixes
+
+[Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
+
+[`range-set/maybe-at` and `range-map/maybe-at`](../../.claude/skills/dx/references/standard-library/ordered.md#sparse-ranges) select a normalized interval by zero-based position in constant and logarithmic time respectively.
+Both return `None` outside the collection.
+The [preview planner](../../compiler/preview.dx) uses the same indexed operations for intervals and ordered trees.
+Each endpoint and map value shares the existing display budget and the outer length counts normalized intervals.
+
+## Persistent ordered collections
+
+The [ordered index and bag](../../.claude/skills/dx/references/standard-library/ordered.md) share unchanged subtrees and cache occurrence counts.
+The [median command](../../app/median.dx) removes the oldest observation from each sliding window and selects by rank without sorting.
+Run `tests/commands.sh median` for independent comparisons and `./dx test tests/rb-tree.test.dx tests/bag.test.dx` for model and snapshot checks.
+
+## Sparse spans and sorted streams
+
+[Sparse ranges](../../.claude/skills/dx/references/standard-library/ordered.md#sparse-ranges) support membership and immutable set operations over half-open intervals.
+[Sorted comparison](../../.claude/skills/dx/references/standard-library/ordered.md#sorted-stream-comparison) pairs matching keys lazily and preserves duplicates.
+Run `./dx test --cases 1000 tests/diff.test.dx tests/range-set.test.dx` to check both against independent models.
+
+[`std/range-map`](../../.claude/skills/dx/references/standard-library/ordered.md#labeling-ranges) associates values with half-open intervals in a persistent red-black tree.
+New writes replace overlaps, retain unaffected fragments and join equal neighbors.
+Run `./dx test --cases 1000 tests/range-map.test.dx` to check replacements and removals against per-position labels and exercise UTF-16 token boundaries.
+Use `tests/commands.sh --compiler FILE.wasm command-references` to check unused standard library imports.
+
+## Ordering and comparator search
+
+[64-bit keys](../../tests/i64-hash.test.dx) work in maps, sets and records deriving `hash/Hash`.
+The hash uses both halves of the integer, and `duration/T` keys retain nanosecond precision.
+
+[Boolean ordering](../../tests/bool-order.test.dx) places `false` before `true` in ordered collections, derived comparisons and stable projection sorts.
+
+[Custom comparators](../../tests/sort.test.dx) let `array/sort-with` reorder an array in place and `array/sorted-with` return a shallow copy.
+Both preserve ties and share the merge sort used by `array/sorted-by`, which still computes each key once.
+The [compiler](../../compiler/layout.dx) renders each recursive group member’s name once and sorts by UTF-16 length with code units breaking ties.
+
+[Binary search with a comparator](../../.claude/skills/dx/references/standard-library/ordering.md) accepts different item and key types.
+`array/lower-bound-with`, `array/upper-bound-with` and `array/equal-range-with` share the logarithmic search used for natural and projected keys.
+A [bound generic method](../../tests/fixtures/bound-method.dx) can supply the same ordering to sorting and search.
+
+## Composable ordering
+
+Use `order/by`, `order/by-with`, `order/reverse` and `order/then` for [custom ordering](../../.claude/skills/dx/references/standard-library/ordering.md).
+The compiler orders recursive heap members by UTF-16 name length and then by code units.
+Run `./dx test tests/order.test.dx` to exercise the same comparator across sorting, searching and lazy alignment.
+
+## Sorted array snapshots
+
+[Sorted arrays](../../.claude/skills/dx/references/standard-library/ordered.md#sorted-array-snapshots) cache projected keys for repeated probes.
+Insertion preserves equal-key order and merging rejects a change in key.
+`sorted-array/maybe-at` reads an item by its zero-based position and returns `None` outside the snapshot.
+It uses the stored order without calling the projection or comparator.
+Run `./dx test --cases 1000 tests/sorted-array.test.dx` to compare every update with a linear model.
+
+## Stored text prefixes
+
+The [compressed radix trie](../../.claude/skills/dx/references/standard-library/source.md) supports exact membership and shortest, longest or all stored prefixes at a UTF-16 offset.
+Run `./dx test --cases 1000 tests/radix-trie.test.dx` for model comparisons and `tests/run-wasm.sh text` for host-supplied surrogate boundaries.
+Use `node bench/prefix.mjs` to compare repeated lookups with a linear scan before changing an existing caller.
+
+## Spelling suggestions
+
+The compiler and argument parser use `text/one-edit-apart` for a single Unicode scalar insertion, deletion, substitution or adjacent transposition.
+Both callers suppress ambiguous hints and apply their own name eligibility rules.
+Run `tests/run-wasm.sh text args` for exhaustive short strings and option diagnostics.
+
+`text/levenshtein` measures general scalar edit distance with one row of working storage.
+It counts an adjacent swap as two edits.
+The text suite checks it against an independent full matrix.

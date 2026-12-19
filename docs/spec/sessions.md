@@ -1,0 +1,89 @@
+# Resident checks and session inputs
+
+[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+
+The [REPL loader](../../compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.
+The [launcher tests](../../tests/launcher.mjs) edit a dependency without changing its length or timestamp and corrupt a UTF-8 character across a read boundary.
+
+The [file watcher](../../compiler/lookup.dx) compares each file with an [immutable copy](../../std/cli.dx) of its bytes, reading four 64-bit words at a time where possible.
+The [file tests](../../tests/scoped-file.mjs) cover short reads across word boundaries, length changes and mutations of the original byte array.
+
+[Build sessions](../../tools/build-session.mjs) reuse the initial Wasmtime heap setting of ordinary project builds when at least 1 GiB is available.
+The [launcher tests](../../tests/local-compiler.mjs) exercise the memory threshold and check that batch workers keep their smaller heap.
+
+The public resident checker uses `session check` to validate requests in [dX](../../compiler/session-request.dx).
+It preserves selector text and source overlays and rejects build and evaluation requests without closing the session.
+
+The resident checker accepts `type --sexp [--with-definition] --select QUERY` for saved and unsaved entries.
+The `forms` field holds the same text as the one-shot command without the final newline.
+The [overlay tests](../../tests/check-session.mjs) compare local and standard definitions and revalidate edited dependencies.
+
+The [resident checker](../../tools/standalone-session.mjs) considers the entry size and the first request when choosing its starting heap.
+If either spans at least 32 KiB and the system has at least 1 GiB available, a project check starts with 256 MiB to hold its snapshot during an edit.
+Later edits keep the same worker and the [launcher tests](../../tests/local-compiler.mjs) check the threshold and low-memory behavior.
+
+The [session host](../../tools/standalone-session.mjs) separates UTF-8 records on LF, CRLF or CR across read boundaries.
+Unicode line and paragraph separators inside a string survive a [rename preview](../../tests/check-session.mjs) without changing the next request.
+The public selector, evaluator and builder use the same framing on pipes.
+
+With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, position queries, effects and analysis snapshots.
+Send `bindings`, `calls` or `calls --bindings` to retrieve the same S-expression as the corresponding standalone command.
+Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
+Checks, queries and builds share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
+The prepared graph stores the result of whole-program validation, including a deterministic diagnostic if validation failed.
+Display path overrides can reuse validation and selector spans for the same graph and symbol index.
+Replacing either input requires a fresh check and source positions.
+Cursor queries can still resolve symbols independently.
+The session also checks whether a previously absent lockfile appeared.
+An edit or read failure invalidates the current replies.
+The session keeps one independently prepared snapshot as a baseline and resolves all inputs before considering reuse.
+On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
+It resolves imports and checks declarations again.
+Resident builds use the same source validation and syntax reuse as checks.
+The session stores the complete encoded replies for command builds and module builds under separate keys.
+The launcher [validates the Wasm and checks the output path](../../tests/build-session.mjs) on every publication, including a repeated build after an independent change to the output.
+Successful builds report distinct input paths before namespace expansion, including manifests and present lockfiles.
+Field, argument and function result mismatches show both types using the caller’s import aliases.
+For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
+It keeps `std/option/T` when another namespace owns `option`.
+The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
+
+The default [resident checker](../../.claude/skills/dx/references/commands/check.md) verifies inputs before reusing either a success or a diagnostic.
+The [editor benchmark](../../bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
+The self-hosted checker reuses unchanged source text and syntax across edits.
+Editor requests can reuse independent checked bodies after additions, removals and replacements of `fn` and `fn/private` declarations.
+Comments and separators between declarations can also change.
+If a file or namespace changes its declaration count, every other kind of form must remain unchanged and in its original order.
+The loader shares the original top-level forms across namespaces from each file.
+The planner compares them in written order, including every import and module directive.
+
+An isolated check requires the complete header to stay byte-identical, including generic parameters, trait constraints, effect permissions and priority hints.
+The result may be a simple name, a type application or a callback type.
+An edit to a function with an inference hole at any depth in its result requires ordinary checking of its file and every importer.
+
+The [revision planner](../../compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespaces, including cycles.
+It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
+Otherwise, effect analysis can reuse standard helper bodies checked in the independent baseline.
+
+The [effect checker](../../compiler/effect.dx) reuses a completed proof only when every function with an explicit `:effects` bound retains its checked body in the same relative order.
+A single scan of the earlier functions allows unrelated helpers to shift a bounded function to a different slot.
+The checker repeats the proof in declaration order when a bounded function is new, changes its checked body or moves past another bounded function.
+The checker still validates callback arguments and results in [edited functions](../../compiler/revision.test.dx).
+It can reuse a list of generic references and method calls only for the identical checked function in its original slot.
+Every pass rebuilds the specialization graph and revalidates growth, exports and tests.
+Generic declarations, calls to local generic functions and method dispatches remain candidates whenever the graph includes a generic declaration.
+For other callers only checked standard generic declarations can contribute a specialization.
+The [revision tests](../../compiler/revision.test.dx) check collisions, saturated masks and the distinction between growth and effect diagnostics.
+Namespaces in the same source file are rechecked together.
+
+Position queries and analysis reports share the recorded pass with checks in any request order.
+A resident command or module build can reuse checked functions after an inspection of the same prepared graph and symbol index.
+A direct build after an edit can also use independent bodies from a previous position query or check.
+A successful build of a multi-unit program can supply one independent baseline for later edits.
+The first editor check or query after an edit can reuse those functions while checking current test bodies and recording new source positions.
+The [revision planner](../../compiler/revision.dx) identifies unchanged declarations before the compiler reuses a checked body.
+The baseline includes standard functions reached during lowering.
+If checking or lowering records call target predictions, the next build checks those bodies again to reproduce their metadata.
+The compiler limits the extra build baseline to 1,048,576 UTF-16 code units across the loaded source files.
+On a reply cache miss it checks exports and layout and emits a new binary.
+A repeated build of the same kind can reuse a successful reply after rechecking the inputs.

@@ -1,0 +1,116 @@
+# Collection traversal, folds and iterators
+
+[Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
+
+The [array](../../std/array.dx) and [vector](../../std/vector.dx) search loops take the predicate last so the emitter can call a known predicate directly.
+A loop shared by different predicates still uses the callback supplied by each caller.
+
+The [list](../../std/list.dx) and [array](../../std/array.dx) modules traverse list spines directly for reversal, concatenation and copying into arrays.
+[Recovery tests](../../tests/gc-recovery.mjs) rebuild a program that combines these operations twice and check that the last group remains shared.
+
+[Map lookup](../../std/map.dx) with `map/get-or` returns a stored value, including a null, or a ready default for an absent key.
+The [symbol index](../../compiler/symbol.dx) and [sparse sampler](../../std/random.dx) now use it.
+
+[Maps](../../std/map.dx) provide `update-or-insert` to change an existing value or insert an initial one.
+[Group counts](../../std/fold.dx) and the [file summary](../../app/file-summary.dx) share one increment function across each traversal.
+
+[Maps](../../std/map.dx) append values to per-key vectors with `map/push`.
+A missing key starts with [`vector/single`](../../std/vector.dx) and subsequent pushes preserve the vector.
+[Map tests](../../tests/map.test.dx) cover colliding keys, growth and removal.
+
+[Vector append](../../std/vector.dx) copies the occupied part of another vector in order.
+The compiler uses it to assemble Wasm sections, callback bodies and declaration lists.
+The [vector tests](../../tests/vector.test.dx) cover self-appends across growth and preserve the length seen by existing cursors.
+`vector/append-range` copies an array range into a vector and checks the bounds before changing it.
+The [Wasm encoder](../../compiler/binary.dx) copies runs of finished bytes between function references, source markers, delayed loads and hints.
+The [encoder tests](../../compiler/binary.test.dx) check exact bytes and source offsets at the boundaries.
+
+[Array maps](../../std/array.dx) apply the callback directly in ascending index order.
+The [traversal tests](../../tests/array-traversal.test.dx) exercise changes to later elements, empty inputs and failure on the first or a subsequent call.
+
+[`vector/get`](../../std/vector.dx) reads a zero-based index and traps outside the current length, including spare capacity.
+[`vector/maybe-get`](../../.claude/skills/dx/references/standard-library/sequences.md) remains available for uncertain indices.
+The [emitter](../../compiler/emit.dx) searches local slots from the most recent binding and forwards captures from enclosing functions without allocating an option per slot.
+
+[Maps](../../std/map.dx) store nullable links to entries without extra wrappers.
+A missing key returns `None` and a stored null still returns `Some` from both `map/get` and `map/take`.
+Use `(map/update-or-insert table key initial change)` to store `initial` on a miss or call `change` once on the current value.
+The callback can change the same table before returning the final value for that key.
+[Map tests](../../tests/map.test.dx) exercise collisions, growth, nested updates, replacement and removal.
+The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
+
+[`array/filter-map`](../../.claude/skills/dx/references/standard-library/packed.md#array-traversal) transforms each element once, collecting the values in `Some` and skipping `None`.
+[Traversal tests](../../tests/array-traversal.test.dx) exercise mutations, nullable elements and long runs of skipped values.
+The [selector](../../std/selector.dx) uses it to collect written declaration names.
+
+[`std/immutable-array`](../../std/immutable-array.dx) provides `maybe-get`, `fold` and `try-fold`.
+Use `iter/of-immutable-array` for lazy traversal or `array/of-immutable-array` for independently writable slots.
+Immutable arrays implement both `fold/Foldable` and `fold/TryFold`.
+
+`equal/same` compares mutable byte arrays by their current lengths and contents.
+`ref/same` checks buffer identity.
+
+## Shared folds and collection contracts
+
+`vector/append` extends the first vector in place with the original elements of the second.
+Appending a vector to itself duplicates its original contents once and preserves element identity.
+[Vector searches](../../tests/vector.test.dx) visit the original elements in order and ignore later appends.
+`vector/any`, `vector/all` and `vector/find` stop as soon as the result is known.
+`array/find-index` and `vector/find-index` return the zero-based position of the first match or `None`.
+The compiler uses these operations to locate declaration parameters, detect duplicate bounds and check for overlapping implementations.
+
+[Shared folds](../../.claude/skills/dx/references/standard-library/folds.md) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, queues, iterators, homogeneous pairs and user-defined collections.
+Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`.
+The command binary stays identical when the import is unused.
+
+[Reductions](../../tests/fold.test.dx) start with the first item and combine the remaining items from left to right.
+`fold/reduce` returns an option and `fold/try-reduce` wraps that option in a result to distinguish empty input from a failed step.
+`fold/min` and `fold/max` use the ordering methods of the item type.
+`fold/min-by` and `fold/max-by` evaluate each key once and keep the first item on a tie.
+
+[Grouping](../../tests/group.test.dx) evaluates the key once per item and requires only the key to implement `hash/Hash`.
+`fold/group-by` preserves traversal order in a fresh vector per key.
+`fold/count-by` keeps an `i32/T` count per key without storing the items.
+`fold/try-group-by` and `fold/try-count-by` return the complete map on success or the first key error.
+The failing item is consumed and later items remain available.
+
+[Shared searches](../../tests/fold.test.dx) use `fold/TryFold` for `fold/any`, `fold/all`, `fold/find`, `fold/find-index` and `fold/find-map`.
+Queues preserve arrival order and remain available for another traversal.
+[Sequence searches](../../tests/sequence-search.test.dx) count positions from zero at the beginning of each search.
+`list/any` and `list/all` short-circuit and `list/find-index` returns the first matching position.
+`iter/find-index` consumes through the match and leaves the remaining items available.
+
+[Fallible iteration](../../tests/unfold.test.dx) starts with `iter/try-unfold` and a state transition returning `(result/T (option/T (pair/T Item State)) E)`.
+The iterator yields an `Ok` per item and at most one final `Err`.
+Normal exhaustion produces no further item and neither terminal case calls the transition again.
+`iter/fold-results` combines successful items with a plain step and returns the first error without pulling again.
+The [fallible collectors](../../tests/collect.test.dx) expose `try-of-iter` in the array, vector, list, queue, map and set namespaces.
+They preserve the ordering and duplicate rules of `of-iter` and return either the complete collection or the original error payload.
+
+[List sizing](../../tests/list.test.dx) uses `list/length` for full counts and `list/compare-length` for a bounded comparison with an `i32/T` count.
+The latter returns `order/T` without requiring the elements to implement `order/Ord`.
+The compiler counts repeated callback sites and the Wasm reader checks result arity with these operations.
+
+`list/for-each` and `list/try-for-each` visit items in order with bounded call-stack space.
+The fallible traversal stops at the first error and preserves its identity.
+Both skip the callback on empty input.
+Use `fold/for-each` for code that works across collection types.
+
+`list/append` shares the right tail and reuses the nonempty input if either side is empty.
+`list/concat` and `list/flat-map` join groups in linear time and share the last nonempty group.
+`list/flat-map` evaluates each callback once in input order.
+
+[Folding a collection of results](../../.claude/skills/dx/references/standard-library/folds.md) uses `fold/try-values`.
+A `fold/TryFold` receiver with item `(result/T A E)` supplies both the callback input and the error type.
+Traversal stops on the first input or callback error and leaves the rest of an iterator unread.
+
+## Iterating and batching
+
+[Mutable cursors](../../.claude/skills/dx/references/standard-library/iterators.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`.
+CSV rows, decoded CLI input, streamed lines and words return optional items directly.
+Iterators and lookahead cursors share this contract.
+The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
+
+[Iterator batches](../../.claude/skills/dx/references/standard-library/iterators.md) collect consecutive items into independent arrays on demand with `iter/chunks`.
+For overlapping runs, `iter/windows` yields complete windows and advances by one item between results.
+The [cursor tests](../../tests/cursor.test.dx) verify exact pull counts, early termination, nonpositive sizes and a short final batch.

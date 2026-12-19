@@ -1,0 +1,43 @@
+# Component worlds and named targets
+
+[Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
+
+Component targets accept `bool/T` for WIT Boolean parameters and results.
+Use `export/values` when the WIT function returns no values.
+The [component checks](../../tests/component.mjs) exercise both Boolean inputs and call through a typed dX reference.
+Component checks and builds reuse the same adapted core module while the compiler and dX inputs remain unchanged.
+Each invocation still resolves the target and validates the current WIT packages before publishing any output.
+Declare each local WIT dependency inside the selected `world` with `(depend (path "..."))`.
+The [component checks](../../tests/component.mjs) revisit a transitive include after edits even on a core cache hit.
+
+The self-hosted compiler supports [named commands](../../.claude/skills/dx/references/commands/targets.md#named-commands) in the current directory's `dx.lib`.
+Use `--target NAME` in place of the source file for one-shot checks, builds and runs.
+The compiler resolves the name to a sibling file and the launcher applies the ordinary library and workspace rules.
+Keep loose scripts and direct file builds working.
+
+The [application directory](../../app) contains loose commands and a [named command](../../app/outline/dx.lib) that imports a sibling package.
+The self-hosted `dx deps` lists command targets in S-expression and JSON reports without reading editable command sources.
+Each library owns its names and command paths are relative to the requested root.
+
+The [motion example](../../wit/README.md#motion) wraps a core dX module in the `dx:motion/simulation@0.1.0` world with wasm-tools.
+The standalone component test checks scalar results against the core module and rejects unknown worlds, incorrect versions and mismatched export signatures.
+
+[Named components](../../.claude/skills/dx/references/commands/targets.md#named-components) select one world from a local WIT package.
+List additional package directories explicitly on the world, including transitive dependencies.
+The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
+The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
+The `component-inputs` query emits standalone core signatures for Boolean imports and forwards marked exports through an adapter shared by aliases.
+Typed dX references and ordinary core modules retain their original function identities.
+Checks discard the bytes and builds publish only after validation.
+Direct commands and plain modules remain independent of component tooling.
+
+The [viewport host](../../host/README.md#viewport) supplies a scalar WIT import only with an explicit grant.
+The motion component still runs without any grants.
+
+The [label component](../../wit/README.md#label) accepts one or two UTF-8 strings through the canonical ABI.
+The `measure`, `starts-with` and `initial` exports share a 64 KiB page and reject calls exceeding that combined input limit.
+The `initial` export returns the first Unicode scalar as text and retains the page until the component runtime calls its post-return hook.
+Both `measure` and `initial` use `utf8/scalar-count` to validate the complete buffer without constructing decoded text.
+The `inspect` export accepts arbitrary bytes as `list<u8>` and returns a scalar count or the first malformed byte offset as `result<u32, u32>`.
+An error result releases the page through the same post-return hook as a successful count.
+The [host test](../../tests/component-string.c) alternates all four exports on one instance and checks each allocation trap in a fresh store.

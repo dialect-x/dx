@@ -1,0 +1,47 @@
+# Source maps and mapped traps
+
+[Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
+
+The [dX source mapper](../../tools/source-map.dx) resolves instruction markers, fallback positions and unmapped gaps between functions.
+Mapped builds transfer module bytes and encoded segments through linear memory in the same process that requested the build.
+Mapped runs defer position lookup until a trap.
+The mapper sorts requested byte offsets, resolves them in one pass over the same validated markers and renders frames in their original order.
+Only frames with a source location need a path from the host.
+
+The [binary writer](../../compiler/binary.dx) attaches test locations and source digests to a completed module by copying its packed bytes.
+[Custom section tests](../../compiler/binary.test.dx) check repeated names, non-ASCII labels, empty data and independence from the input buffers.
+
+[Source maps](../../.claude/skills/dx/references/commands/wasm.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, table dispatch, explicit traps, integer division and remainder and trapping float-to-integer conversions.
+With `./dx build FILE --source-map`, [nested divisions](../../tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
+The self-hosted compiler also maps bounds checks for array, byte-array, table and linear memory accesses, including bulk operations and passive segment reads.
+Each location spans the opcode and any prefix, indices, alignment, offset and SIMD lane immediates.
+Nested accesses on the same line have independent locations.
+Text code unit reads and checked reference casts point to the written operation.
+A failed `ref/cast` and a failed `ref/require-non-null` have separate locations even when one consumes the other's result directly.
+
+[`./dx run --source-map FILE`](../../.claude/skills/dx/references/commands/wasm.md#source-maps) appends source locations to recognized Wasmtime traps.
+A caller frame identifies which call reached the failing function, even for two invocations of the same captured closure.
+A failed `table/call` or `table/call-values` dispatch points to the call itself.
+A successful tail dispatch replaces the caller’s frame.
+Both the CLI and embedded runner preserve the guest’s exit status.
+[Run tests](../../tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
+
+[Instruction position lookup](../../bench/README.md#repeated-call-positions) searches from the last match for the same name within a function.
+Type checking skips this data.
+A later mapped build in the same session reparses any user modules that lack it.
+
+The build tool uses [std/source-map](../../.claude/skills/dx/references/standard-library/encoding.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX.
+The encoder validates each segment before changing its state.
+Use `result/is-ok` to check success or match the error for details.
+
+[`./dx locate OFFSET... < FILE.wasm.map`](../../.claude/skills/dx/references/commands/wasm.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index.
+[`std/source-map`](../../std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
+
+The standalone compiler supports `dx build FILE --source-map` and `dx run --source-map FILE`.
+[Instruction markers](../../compiler/line-map.dx) survive closure capture insertion and resolve after function index encoding.
+The launcher uses the selected compiler to build the [source map reader](../../tools/source-map.dx).
+Ordinary builds omit markers and mapped builds append a sidecar URL without changing the instruction bytes.
+
+Mapped standalone builds add function names to the same Wasm name section as an explicit module name.
+The [source map tests](../../tests/source-map.mjs) follow both specializations of a capturing lambda and distinguish named adapters from source bodies.
+Ordinary builds omit generated names.

@@ -1,0 +1,49 @@
+# Reading and reusing source forms
+
+[Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
+
+The [reader](../../std/reader.dx) scans the edited text directly when checking whether a group closes at its previous boundary.
+[Reader tests](../../tests/reader.test.dx) compare fresh parses with edits where a token, comment or string crosses that boundary.
+
+The [source loader](../../compiler/source.dx) resumes a [reader snapshot](../../std/reader.dx) after a complete group in an unchanged prefix.
+A replacement group that still ends at the same offset can share a matching suffix.
+The reader checks that boundary directly in the edited text and retries from the last complete group if a token crosses it.
+The [reader tests](../../tests/reader.test.dx) check closing order, field shorthand and edits that cross a group boundary.
+The [source tests](../../compiler/source.test.dx) check that reused syntax still receives fresh declaration identities after a file changes.
+
+The [source reader](../../std/reader.dx) reuses closed group frames during a parse.
+The [reader tests](../../tests/reader.test.dx) cover field labels, mismatched closers and source positions after indentation.
+
+The [source loader](../../compiler/source.dx) skips the occurrence index for dependencies in one-shot builds.
+The [reader](../../std/reader.dx) scans past an already checked initial character while retaining full validation for UTF-16 surrogate pairs.
+[Source tests](../../compiler/source.test.dx) check entry positions and promotion of a cached dependency to the entry file.
+
+The [source reader](../../std/reader.dx) recognizes a lone minus as a symbol and single decimal digits directly.
+It reports an unpaired surrogate in an atom at its original offset and shares the JSON scanner for string literals.
+An unfinished string still takes precedence over invalid escapes until its closing quote arrives.
+The [reader tests](../../tests/reader.test.dx) preserve the original UTF-16 spans around decoded strings.
+The [pipeline tests](../../compiler/pipeline.test.dx) check that an escaped surrogate paired with a raw unit in foreign text leaves later error locations intact.
+[Position queries](../../compiler/position.dx) reject the boundary inside a surrogate pair and allow either side of an isolated unit.
+[Local renames](../../compiler/rename.dx) and [structural edits](../../std/selector.dx) preserve the original UTF-16 units in comments and string spellings.
+Clause selectors compare the written strings, so different escapes for the same scalar can match different queries.
+
+The [source reader](../../std/reader.dx) keeps pending children in one growable array.
+Each open group remembers its starting index so a closing delimiter can replace just that suffix with the completed group.
+The [reader tests](../../tests/reader.test.dx) check child identity across array growth and shorthand fields in nested pipelines.
+`reader/read-one` skips collecting the separate list of written occurrences.
+
+The [source cache](../../compiler/source.dx) reuses collected namespaces for identical text at the same path and owner when neither load uses a custom resolver.
+A fresh editor check can share declaration scopes for those units under the same entry.
+The [revision planner](../../compiler/revision.dx) separately invalidates checked bodies throughout the reverse import closure, including cycles.
+The [source](../../compiler/source.test.dx) and [revision tests](../../compiler/revision.test.dx) check changes to owners, resolvers, standard helpers and host permissions.
+
+The self-hosted compiler uses direct loops for lexical lookup, heap layout lookup and hashing the immediate arguments of a type.
+The [binary writer](../../compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
+Modules and commands can number distinct marker chunks locally when their only exports are scalar functions and linear memories.
+They must also import no globals, tags or tables and pass no references across function imports.
+The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
+A local function export keeps full markers if it has a preassigned signature or recursive function types are available for interning.
+An imported scalar function whose resolved type has siblings or a parent keeps full markers because its Wasm identity includes those types.
+[Command checks](../../tests/command-reachability.mjs) link callbacks through both direct and nested groups and reject a matching layout from a different owner.
+A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
+[Layout tests](../../compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.

@@ -1,0 +1,68 @@
+# Channels, retries and deadlines
+
+[Specification](../../spec.md) · [Services and data](index.md#services-and-data) · [Glossary](../glossary.md)
+
+[Channels](../../std/channel.dx) and [broadcast subscriptions](../../std/broadcast.dx) offer `peek` to inspect the next item without removing it.
+The [change feed](../../app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements even when a worker rejoins and the label repeats.
+The [loopback tests](../../tests/listener.mjs) check that reading a label keeps the publisher blocked until the worker confirms it.
+
+The [Node supervisor](../../app/supervise.mjs) honors shared signals even when a prior listener stops event propagation.
+Cancellation during setup reaches [dX](../../app/supervise.dx) before the first job starts and a tied deadline wins.
+
+The [dX supervisor](../../app/supervise.dx) checks the deadline when claiming a job and before each paced launch or retry.
+The [host adapter](../../app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
+
+The [loopback change feed](../../app/README.md#relay-file-changes-to-local-workers) keeps each delivery queued through repeated reads.
+A worker acknowledges its current `Change-Id` or cancels its subscription before the publisher can refill that slot.
+The [handler tests](../../app/change-feed.test.dx) cover lost replies, stale acknowledgements and rejoining without replay.
+The [listener checks](../../tests/listener.mjs) drive the same state across independent HTTP connections.
+
+[`std/broadcast`](../../.claude/skills/dx/references/standard-library/channels.md#broadcasting-events) publishes to independent bounded queues in one pure transition.
+A full queue rejects the event for all subscribers so a retry cannot duplicate a partial delivery.
+The [model tests](../../tests/broadcast.test.dx) compare reader histories against independent cursors on an append-only log.
+
+[Serial work](../../.claude/skills/dx/references/standard-library/tasks.md) admits bounded waiting jobs and reserves one worker until termination.
+Separate submission tickets and dispatch leases let callers remove queued work, request cancellation and ignore stale completions.
+[Lifecycle tests](../../tests/serial.test.dx) cover shutdown, replayed snapshots and repeated payloads.
+
+[Bounded channels](../../.claude/skills/dx/references/standard-library/channels.md) preserve rejected items and drain buffered values after closing.
+Circular selection leaves the inputs intact and lets callers rotate fairly across ready producers.
+[Model tests](../../tests/channel.test.dx) compare all eight-step send, receive and close schedules at capacities one through four against an array.
+
+## Bounded work and scheduling
+
+[Rate-limited batches](../../app/README.md#pace-launches-and-retries) share one token bucket across fresh launches and retries.
+Only the first waiter arms a refill timer and an early wakeup checks the remaining delay without spending credit.
+[Host checks](../../tests/supervise.mjs) cover simultaneous waiters, deadline ties, cancellation and failure while waiting.
+
+[Token buckets](../../.claude/skills/dx/references/standard-library/retries.md#token-bucket-rate-limits) track fractional credit with integer arithmetic and return an exact whole-nanosecond wait.
+A request can consume multiple tokens and a rejected request never reserves future capacity.
+[Rate tests](../../tests/token-bucket.test.dx) compare short request schedules with a tick-by-tick model and check the largest representable refill time.
+
+[Supervised retries](../../app/README.md#retry-transient-failures) require an explicit classification and apply the shared batch deadline to every attempt.
+Waiting jobs retain their slots and yield to cancellation even for immediate retries.
+[Host tests](../../tests/supervise.mjs) cover early wakeups, exhausted budgets, synchronous failure, sibling cancellation and cleanup.
+
+[Retry policies](../../.claude/skills/dx/references/standard-library/retries.md) cap exponential delays before addition can overflow.
+Each wakeup rechecks cancellation and requires enough time to start the next attempt before the deadline.
+[Schedule tests](../../tests/retry.test.dx) cover every initial delay through each cap from zero to 64 nanoseconds and signed boundary cases.
+Task groups and retry waits share the saturating `duration/remaining` calculation.
+
+[Bounded batches](../../app/README.md#supervise-asynchronous-jobs) claim jobs in input order from dX as worker slots become available.
+Each admission binds an input position to a new handle so delayed completions cannot release a reused slot.
+[Host checks](../../tests/supervise.mjs) measure peak concurrency and verify caller cancellation, ordered results and cleanup with work still queued.
+
+[Supervised host jobs](../../app/README.md#supervise-asynchronous-jobs) use a single host timer and opaque WasmGC handles.
+The dX supervisor checks elapsed time before admission, paced attempts, retries and completion so a delayed timer cannot turn a timeout into success.
+The native `claim` result returns the input index, opaque job and stop requests from one clock reading.
+The native `charge` result pairs the wait duration with any stop requests due at that instant.
+[Host checks](../../tests/supervise.mjs) exercise early and stale wakeups, synchronous launch failures and asynchronous cleanup with a real timer.
+
+[Task group deadlines](../../.claude/skills/dx/references/standard-library/tasks.md#task-group-deadlines) use a shared duration budget and caller-supplied elapsed time.
+A timeout requests cancellation once and waits for every acknowledgement before reporting `TimedOut`.
+At a tie the caller chooses whether to process the deadline or the completion first.
+[Clock integration](../../tests/commands/clock.sh) checks the final nanosecond and expiry with a controlled monotonic clock and verifies that pure checks need no host imports.
+
+[Bounded task groups](../../.claude/skills/dx/references/standard-library/tasks.md#bounded-task-groups) track independently completing workers and report stop requests on the first failure or cancellation.
+Final outcomes wait for every worker to terminate.
+[Schedule tests](../../tests/task-group.test.dx) cover all three-worker completion orders and failure combinations with cancellation before, between or after completions.

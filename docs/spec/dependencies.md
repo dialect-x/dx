@@ -1,0 +1,40 @@
+# Libraries, names and dependency resolution
+
+[Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
+
+An [inline namespace](../../.claude/skills/dx/references/language/namespaces.md) and an imported file share a resolver.
+A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
+
+[Local libraries](../../.claude/skills/dx/references/language/namespaces.md#local-libraries) support direct and transitive path dependencies between separate checkouts.
+A shared provider has one nominal identity across callers.
+Library cycles and conflicting identities report the dependency chains.
+The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root.
+Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
+
+[`dx deps`](../../.claude/skills/dx/references/commands/dependencies.md) uses the compiler resolver and presents the graph as an S-expression or JSON.
+It reads manifests and verifies pinned inputs without compiling source files.
+A trailing slash on a directory preserves its identity.
+
+[`dx fetch`](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
+Only the root authorizes repositories.
+Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
+The root `dx.lock` and local snapshots let ordinary commands run offline.
+Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
+
+## Namespace aliases and binders
+
+The [resolver](../../compiler/symbol.dx) checks the complete suffix after the first slash before resolving an imported member.
+The [tests](../../compiler/symbol.test.dx) cover slash operators, nested spellings and aliases that name ordinary modules.
+
+An import alias for `std/array`, `std/byte-array` or `std/text` qualifies the type, built-in operations and library functions together.
+Argument and arity errors use the operation name written in the call.
+Text indexing, slicing and conversion respect early exits while checking the types of later operands.
+
+Generic declarations share the [type parameter naming rules](../../.claude/skills/dx/references/types/generic.md) used for receivers.
+The checker rejects qualified or reserved parameters at the binder, including in unused declarations and imported aliases.
+Private helpers can infer results internally, but both `export` and `export/values` require a complete written result.
+The editor can still show an inferred type to help fill the missing annotation.
+
+Extracting an aliased inline namespace into its own file preserves the Wasm bytes for both commands and libraries.
+The [editor checks](../../tests/check-session.mjs) keep the caller in place while the definition moves between files and changes lines.
+Returning to the inline form drops diagnostics from the unused file.

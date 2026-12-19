@@ -1,0 +1,124 @@
+# Expression evaluation and value previews
+
+[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+
+[Evaluator previews](../../.claude/skills/dx/references/commands/evaluate.md) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
+Each visible item uses one of the 16 slots shared by the preview.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews hash maps and sets through `map/preview` and `set/preview`.
+Each key, value or member costs one slot in the shared budget of 16.
+The evaluator visits at most 64 buckets per table without hashing or comparing keys.
+A sparse table can display fewer entries than fit and still reports the exact omitted count.
+
+The [evaluator](../../compiler/evaluation.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
+[Session tests](../../tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) shows standard dates, local datetimes, UTC timestamps, durations and UUIDs as quoted text while preserving the inferred type.
+The [preview planner](../../compiler/preview.dx) calls the existing dX formatter inside a checked wrapper or an accessor for the selected leaf.
+A nested value uses one display slot and an absent nullable value stays `null`.
+[Compiler tests](../../compiler/pipeline.test.dx) check formatter effects and reject unrelated opaque types even when they implement `text/Display`.
+
+A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
+The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
+The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
+Interactive evaluation, `--stdio` and value execution continue to use the [session host](../../tools/eval.mjs).
+
+[Evaluator previews](../../compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
+Each occurrence consumes one of the 16 slots shared by the entire preview.
+The [launcher checks](../../tests/launcher.mjs) cover nested bags and the exact omission count for 2,147,483,647 copies.
+
+The [evaluator](../../tools/eval-runtime.mjs) shares a [dX-generated text reader](../../compiler/text-op.dx) across expressions in the same worker.
+It reads full text results through one 64 KiB page and preserves every UTF-16 unit across page boundaries.
+Expression instances stay fresh and nested previews still read at most 128 units.
+Each compiled reply with a reachable text leaf carries the reader so evaluation can resume in a new worker after an interrupt.
+
+The [evaluation planner](../../compiler/preview.dx) uses the public dX enum declaration to display options and results.
+It shares constructor order, recursive references and the preview budget with other enums.
+The [planner tests](../../compiler/pipeline.test.dx) exercise recursive aliases and the [launcher checks](../../tests/launcher.mjs) cover inactive branches and payloads hidden by the slot limit.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) shows persistent ordered trees in ascending key order.
+The preview uses `rb-tree/size` and `rb-tree/maybe-at` so repeated keys contribute to the total without expanding the tree.
+Keys and values each consume one of the 16 shared slots before their nested contents.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews public record fields in declaration order and enum payloads in constructor order.
+Recursive values reuse the enclosing type’s accessors, including nested JSON values and reader forms.
+Generated accessors share the 16-slot budget with nested containers.
+Opaque record and enum layouts remain hidden.
+
+`dx eval` previews growable vectors using `vector/length` and `vector/maybe-get`.
+The reported length counts appended elements and the shared display budget applies to nested vector elements.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) displays standard lists in order as `(list item ...)`.
+Each element shares the 16-slot budget with nested containers.
+The evaluator checks the next tag for truncation and omits the total length so it never scans the remaining tail.
+
+The evaluator displays `std/pair/T` as `(Pair first second)`.
+Try `dx eval --import std/text '(text/split-once "a=b" "=")'` to see `(Some (Pair "a" "b"))`.
+Each field costs one slot and the preview finishes the first field before reading the second.
+
+The evaluator displays standard results as `(Ok value)` or `(Err error)`.
+Try `dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 255))'` to see `(Err 1) : (std/result/T text/T i32/T)`.
+The [preview planner](../../compiler/preview.dx) reads option and result constructors from their public enum declarations.
+It checks every payload type and emits an accessor for each payload the preview can reach.
+The host reads only the selected branch.
+
+The evaluator displays standard options as `(Some value)` or `(None)`, including options nested in arrays.
+Try `dx eval --import std/path '(path/maybe-relative "a" "b")'` to see `(Some "../b") : (std/option/T text/T)`.
+A present payload costs one preview slot and an absent option never reads its payload.
+
+A resident evaluator reuses the expanded standard library and checked function bodies for effect analysis while the imports and dependency contents stay unchanged.
+Each request checks the expression and its host effect bound afresh.
+Display accessors use the same source snapshot as type inference.
+
+Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.
+Repeat `--import` for more namespaces or add `--type` to inspect the inferred type.
+
+Use [`dx eval --type`](../../.claude/skills/dx/references/commands/evaluate.md) to inspect an expression without running it.
+The compiler checks the body and returns the inferred type before planning display accessors or emitting Wasm.
+Functions and opaque references can be inspected even when the evaluator cannot display their values.
+
+The evaluator displays `i31/T` as a signed integer after truncating the source to 31 bits.
+Nullable integer references, text and arrays display `null` when absent, including inside nested arrays.
+An absent array has no length and the compiler still checks whether its element type can be displayed.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) displays `v128/T` as 16 hexadecimal bytes in lane order.
+The generated Wasm binds each vector once and packs its bytes before returning to the host.
+Vectors nested in arrays use the same 16-slot preview budget as packed byte arrays.
+
+`dx eval` displays unsigned hexadecimal elements for mutable and immutable byte and 16-bit arrays.
+Packed values participate in the same 16-slot budget as nested ordinary arrays.
+
+[`./dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) uses a standalone compiler session without directory grants by default.
+With explicit imports the compiler receives only the bundled standard library directory.
+The launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
+Only `reader/Unclosed` requests another line in an interactive or plain piped session.
+The launcher keeps `--stdio` requests independent and treats an open group as a failed request.
+The compiler checks one form under `:effects []` with an inferred private result and returns its type.
+Only value requests also return Wasm bytes.
+The launcher checks for imports and runs each result in a fresh instance.
+The optional [execution deadline](../../.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) covers only the call into the expression.
+Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
+
+[Evaluation previews](../../.claude/skills/dx/references/commands/evaluate.md) now read packed arrays through unsigned WasmGC accessors.
+The [launcher checks](../../tests/launcher.mjs) cover empty results, truncation at the depth boundary and a fresh budget for the next request.
+The [pipeline checks](../../compiler/pipeline.test.dx) verify the packed type and accessor depth.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
+The reply reports truncation throughout the tree and includes a length for outer arrays, vectors, ordered bags, hash maps, hash sets, ordered trees, range sets and range maps.
+Bag and tree lengths count occurrences including duplicates.
+The [launcher tests](../../tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) previews up to 16 scalar or text array elements and reports the original length and any truncation.
+It evaluates the expression once and uses [specialized accessors](../../.claude/skills/dx-compiler/references/tooling/evaluation.md) to read the visible prefix.
+
+[`dx eval --timeout MS`](../../.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) bounds execution independently for each expression.
+The [launcher tests](../../tests/launcher.mjs) verify that deadlines and terminal interrupts leave the next request usable.
+The [benchmark](../../bench/eval.mjs) accepts the same timeout flag.
+
+[`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.
+The [reader tests](../../tests/reader.test.dx) distinguish incomplete groups from extra roots, invalid closers and unfinished strings.
+The launcher tests exercise pasted input, cancellation, EOF and strict JSON request boundaries.
+
+The standalone [evaluator](../../tools/eval.mjs) displays typed scalar, text and array results in single requests and resident sessions.
+The [launcher checks](../../tests/launcher.mjs) exercise isolation, precision and recovery after errors and traps.
+Compare fresh and resident latency with [the evaluation benchmark](../../bench/README.md#expression-evaluation).

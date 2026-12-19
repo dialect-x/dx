@@ -1,0 +1,22 @@
+# Formatting and delimiter repair
+
+[Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
+
+`dx fix`, `dx fmt` and the repository formatting check use [std/formatter](../../.claude/skills/dx/references/standard-library/source.md#source-formatting).
+A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
+An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files.
+An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
+The host reads and writes files while the dX documentation reader selects and formats Markdown fences.
+`dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
+The `std/wasm` declaration functions keep their compact output.
+For writes, `dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
+
+[Batch formatting](../../.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
+The [editing checks](../../tests/select.mjs) cover failed batches and the [packaged launcher](../../tests/launcher.mjs) accepts paths containing spaces.
+
+[Delimiter repair](../../.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
+The reader checks both the original and the proposed source.
+The [launcher regression](../../tests/local-compiler.mjs) repairs the compiler entry itself using the installed seed.
+
+[Source formatting](../../.claude/skills/dx/references/commands/check.md) now uses dX for source files and documentation fragments.
+The [formatter tests](../../tests/formatter.test.dx) check original offsets, shebangs, mixed line endings, nested bindings, modifier ordering and idempotence.

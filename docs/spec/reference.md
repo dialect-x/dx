@@ -1,0 +1,65 @@
+# Private records, arrays and identity
+
+[Specification](../../spec.md) · [Wasm types and recovery](index.md#wasm-types-and-recovery) · [Glossary](../glossary.md)
+
+The [Wasm reader](../../std/wasm.dx) recovers growable vectors of private records in modules with scalar interfaces.
+[Recovery tests](../../tests/gc-recovery.mjs) decode a directory page and check its cookie, incomplete record and malformed name length.
+
+The [Wasm reader](../../std/wasm.dx) recovers arrays of private records such as the ranges returned by `wasm/code-bodies`.
+[Recovery tests](../../tests/gc-recovery.mjs) check both code offsets and the error positions for short and oversized bodies.
+
+The [Wasm reader](../../std/wasm.dx) recovers private storage for growable sequences of byte arrays.
+[Recovery tests](../../tests/gc-recovery.mjs) check the gzip output limit and verify that aliases observe a replacement while the old array stays independent.
+
+The [Wasm reader](../../std/wasm.dx) recovers private records whose writable fields hold mutable byte arrays.
+[Tests](../../tests/gc-recovery.mjs) check that replacing a buffer preserves aliases to the old bytes.
+
+The [Wasm reader](../../std/wasm.dx) recovers writable references to records from earlier recursion groups in closed modules.
+[Tests](../../tests/gc-recovery.mjs) replace decoder state through an alias and reject references exposed by other exports.
+
+The [Wasm reader](../../std/wasm.dx) recovers writable scalar fields in private records of closed modules.
+[Alias checks](../../tests/gc-recovery.mjs) cover inherited fields and a UTF-16 decoder that holds a partial surrogate between reads.
+
+The [Wasm reader](../../std/wasm.dx) recognizes the case count in private enums represented by a single immutable tag.
+[Recovery tests](../../tests/gc-recovery.mjs) check nominal identities and reject any interface that could expose a count as a function.
+
+The [Wasm reader](../../std/wasm.dx) preserves private record identities with several compact markers in the same recursion group.
+[Recovery tests](../../tests/gc-recovery.mjs) distinguish changes to the first and last markers and round-trip a LEB128 reader.
+
+The [Wasm reader](../../std/wasm.dx) recovers private records with immutable fields that point to numeric arrays.
+[Tests](../../tests/gc-recovery.mjs) cover writes to the underlying arrays and reject reference imports and exports even when only one function is selected.
+
+The [Wasm reader](../../std/wasm.dx) can recover a list link that refers to the earlier list root in its own recursion group.
+[Tests](../../tests/gc-recovery.mjs) distinguish lists with identical item storage and preserve a shared tail.
+
+The [Wasm reader](../../std/wasm.dx) checks cast branches using canonical indices for both the target and its declared source.
+[Cross-module tests](../../tests/gc-recovery.mjs) pass records and arrays between original and rebuilt functions with duplicate parent declarations.
+
+The [Wasm reader](../../std/wasm.dx) recovers private records containing strings in modules with scalar function boundaries.
+[Recovery tests](../../tests/gc-recovery.mjs) cover equal layouts, distinct siblings and reference exports outside the selected functions.
+
+The [Wasm reader](../../std/wasm.dx) preserves unused compact identity markers at the end of structural record groups.
+[Cross-module tests](../../tests/gc-recovery.mjs) distinguish identical record layouts and reject active callback slots.
+
+The [record checker](../../compiler/record.dx) and [Wasm reader](../../std/wasm.dx) preserve immutable packed array references in structural records.
+The [link tests](../../tests/gc-recovery.mjs) exchange records with recovered modules and reject a different packed width.
+
+The [Wasm reader](../../std/wasm.dx) can preserve declared arrays with immutable numeric storage across direct imports and indirect calls.
+[Recovery tests](../../tests/gc-recovery.mjs) check packed fields, parent groups and mismatched siblings across a call boundary.
+
+The [reader](../../std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group meets the [structural storage rules](../../.claude/skills/dx/references/types/subtyping.md).
+[Link tests](../../tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](../../tests/cli-recovery.mjs) distinguish equal-looking siblings.
+
+The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) recovers cycles between records, arrays and native callbacks.
+The [linking tests](../../tests/callback-recovery.mjs) check calls across modules and reject a different sibling order or nullability.
+
+The [Wasm reader](../../std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to a structural record or declared array.
+[Execution tests](../../tests/gc-recovery.mjs) exchange packed records between original and recovered modules and check that incompatible layouts still trap.
+
+Wasm recovery uses the operand’s declared ancestry to reconstruct casts to a known record or array parent.
+On a failed cast branch the value has the instruction’s source type and excludes null if the target accepts it.
+[Recovery checks](../../tests/cli-recovery.mjs) verify both branch directions, reference identity across modules and single evaluation of the operand.
+
+The [Wasm reader](../../std/wasm.dx) recovers `br_on_non_null` with external, GC, function, exception and continuation references.
+A known null still requires every preceding branch operand to match the destination.
+The [execution checks](../../tests/cli-recovery.mjs) compare host object identity, reference widening and exception propagation.

@@ -1,0 +1,115 @@
+# Row polymorphism and proof obligations
+
+[Specification](../../spec.md) · [Typed effects](index.md#typed-effects) · [Glossary](../glossary.md)
+
+dX supports row polymorphism for host imports tied to callback positions.
+In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
+The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
+Both direct functions and higher-order helpers can receive that result in consecutive standard options.
+One case can carry data and the other a callback, or both cases can carry callbacks with shared or independent rows.
+The outer option may be required, optional or defaulted to `None`.
+A supplied `:optional` argument gains exactly one `Some` layer and a defaulted parameter accepts the whole option.
+A bare result with a named callback row still requires a supplied argument.
+The checker follows `Some` through every layer before selecting the callback case.
+The opposite payload can carry data or a callback with a fixed host bound.
+A direct function can bind different names on the two callback payloads and grant either or both in its own bound.
+Use `(call task Ok)` or `(call task Err)` to select a payload directly in either the immediate or returned bound.
+
+A shared name or `(call task)` covers both payloads.
+Only a shared name ties the two inputs together for inference.
+Without annotations the checker infers separate dependencies for the two cases.
+Returned callback contracts can grant either or both case names independently.
+A returned bound can also name an immutable callback field with `(call (get box task))` and select a result payload with `(call (get box task) Ok)`.
+The checker follows the field path on the actual argument at each call.
+An inferred return can combine field dependencies with direct callback positions.
+Repeated reads of the same field contribute one dependency.
+A mutable step or an unresolved alternative prevents the checker from reporting a complete inferred path.
+Creating the closure still checks setup effects separately from invoking it.
+
+Higher-order helper types can select one callback by name or by position and case.
+An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.
+The checker follows a known `->` or `FnRef` through `ref/nullable`, `ref/require-non-null` and `non-null` patterns.
+A nullable callback can supply a named row or a dependency written as `(call f)`.
+A dependency can also select an immutable field that holds the nullable callback.
+Each enclosing standard option stays visible in the inferred type.
+A null reference contributes no callback target.
+`None` and `Some null` can select different fallback expressions.
+The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
+An unknown nullable callback keeps an indirect call unresolved even when another branch has a known target.
+An enclosing `:effects [(row E)]` permits the helper to invoke any callback binding that name.
+Multiple binders contribute their union and each call substitutes its own arguments.
+The name is local to the function and occupies a separate namespace from types and values.
+The checker rejects unknown names and duplicate permissions for the same callback.
+Rows cannot yet be quantified independently of callback parameters and there are no user-defined effect handlers.
+
+For a helper that logs and invokes a callback with host effect row `ε`, the inferred requirement is `{log} ∪ ε`.
+The [query notation](../../.claude/skills/dx/references/language/helper-bounds.md#named-rows) uses `(row 0)` for the first parameter and numbers subsequent positions from there.
+Repeated invocations share a slot and each invoked closure parameter contributes its own slot.
+The compiler derives this information on demand from the checked body and renders imports in the querying namespace.
+Unknown operations leave the type unrestricted.
+Type queries do not change emitted code.
+
+When checking a host bound, the compiler can prove a call by combining the helper’s fixed imports with those of each invoked callback.
+It substitutes each call independently and merges imports by declaration identity.
+Two declarations targeting the same host field still require distinct permissions.
+This proof accepts the built-in values listed below as helper results, value parameters, generic arguments and callback inputs or results.
+These values cannot carry a callback across a call.
+A required closure or native function reference can supply a row, as can an unbounded callback inside consecutive standard options or one standard result.
+A result with two callbacks uses one parameter position for both cases and checks the data restrictions on both signatures.
+The option parameter may be required, optional or defaulted to the absent case.
+The helper and callback may take or return nested immutable records, enums and typed arrays.
+For an `array/type` declaration, check the element in its declared storage type, including through aliases and nested arrays.
+Packed elements contain integers and mutable array elements follow the same data restriction as immutable ones.
+The four built-in [recursive arrays](../../.claude/skills/dx/references/standard-library/arrays.md) qualify because each non-null element has the same type as its array.
+The proof needs no traversal of the stored values, even if a mutable array contains itself.
+
+The same data check applies to generic arguments after substitution.
+Check all type arguments, specialized fields and case payloads in the helper’s namespace.
+Within one proof, visit each declaration with the same resolved arguments once.
+An exact recursive edge introduces no new obligations, but the first visit still checks every other field and case.
+Fall back to concrete traversal on expanding recursion, a mutable field, an inaccessible or unresolved type or an unsupported leaf.
+Limit each proof to 128 distinct record, enum or declared array types and fall back if it needs more.
+
+For a generic helper, check the inputs and results after substitution at each call.
+Only a callback declared inside the option supplies a row, even when a bare payload variable resolves to a callback.
+An omitted callback contributes no invocation but host imports in the fallback still count.
+Type queries use the resolved arguments at the call site to select trait implementations.
+The checker caches each declaration’s rows separately for each ordered sequence of type arguments.
+An unspecialized declaration whose trait dispatch is unresolved stays unrestricted.
+Each invoked callback can resolve to one or more named functions or forwarded parameters with supported inputs and results.
+A choice joins all their imports and caller slots.
+An unresolved alternative prevents a proof from the remaining alternatives.
+An unused parameter contributes no invocation effects, even when its argument is a choice.
+A forwarded parameter contributes its slot in the caller’s signature.
+Substitution is simultaneous, so swapping two arguments swaps their dependencies and passing one argument twice contributes one slot.
+A checked `(call f)` permission covers only the corresponding binder.
+Any fixed imports remain separate obligations even if the caller also grants a callback permission.
+Supported scalars are `unit/T`, `bool/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+The other supported built-in values are `v128/T`, `i31/T`, `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
+Packed array writes can change the contents of a buffer without invoking a host function.
+
+Both `array/T` and `immutable-array/T` qualify when their elements recursively resolve to supported data.
+A `Nullable` reference qualifies as data when its non-null payload qualifies.
+For example, `(Nullable (array/T (Nullable text/T)))` can cross a helper boundary, while `(Nullable any/T)` can conceal a callback.
+A written helper contract can use a concrete record or enum in any value position if the same data check succeeds in the declaring namespace.
+A bare type variable is also allowed in a value position but cannot identify a callback slot.
+An unresolved element type, a callback or an erased reference such as `any/T` prevents this proof.
+Other calls and any unsuccessful proof use the concrete traversal, which retains a shortest diagnostic path.
+The caller still accounts for effects incurred while evaluating its arguments.
+
+A type alias for a callback arrow can carry fixed host imports and local row positions.
+Check each alias body with its own type variables and resolve permissions in its declaring namespace.
+A parameter using an alias enforces the expanded contract, including through another alias or a typed local binding.
+Fixed callback contracts also work on function results, record fields and enum payloads.
+Use `(Nullable (-> i32/T :effects []))` for a null reference or a host-independent closure.
+A nullable `FnRef` can likewise restrict the imports a native function may call.
+The checker follows an alias of the callback or its nullable wrapper and checks every supplied value even for an unused argument.
+A nullable callback result can also depend on the enclosing function’s inputs through `(call f)`.
+Each position accepts consecutive standard options around a fixed contract.
+A helper row that depends on input positions still requires a checked parameter.
+The checker rejects contract aliases inside arbitrary generic containers.
+
+In a helper parameter, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])` binds `E` to the helper’s first input.
+A helper with local row binders resolves its row names only against its own inputs.
+Those names can shadow an enclosing function’s rows and never escape the helper.
+A shared name expands to all matching positions before the checker validates duplicates and callback types.

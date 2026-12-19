@@ -1,0 +1,68 @@
+# References, renaming and positions
+
+[Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
+
+[Go to definition](../../.claude/skills/dx/references/commands/types.md) follows function references across namespaces and imports.
+Local uses resolve to their lexical bindings, including captured parameters, sequential bindings, pattern variables and inlined function aliases.
+Field labels and enum cases lead to declarations on the resolved type, including generic instances and imported aliases.
+Named type annotations lead to the written declaration, preserving aliases as separate steps and respecting type parameter shadowing.
+`dx definition FILE LINE COLUMN` and the resident checker's `definition LINE COLUMN` use the same one-based Unicode coordinates as type queries.
+
+Trait references lead to the named trait.
+Method and associated type labels lead to their declaring trait’s member, even through inheritance.
+Implementation and default function references lead to the function body.
+See the [four targets in one implementation](../../.claude/skills/dx/references/commands/types.md).
+
+The standalone compiler supports position queries for functions, ordinary locals, record fields and enum cases.
+It preserves definition links for generic aliases and callbacks that disappear during specialization.
+On an inherited call, the trait name leads to the requested trait and the method name leads to its declaring parent.
+Implementation and default function references lead to the functions they name.
+A method signature in a trait retains `Self` and its associated types.
+The same method in an implementation shows the receiver and associated types with the method’s own generic parameters still open.
+Type queries on written `_` annotations show the inferred type in private results, local bindings, lambdas, array literals and record or enum constructors.
+Constructor arguments follow the written order even when a type alias reverses them.
+An inferred enum owner has no definition link of its own.
+The case name links to its declaration.
+A shorthand record label and its local can occupy the same source range.
+Definition queries on the shorthand select the field while later uses select the local binder.
+
+After a rename, the [editor checks](../../tests/check-session.mjs) verify both the inferred parameter type and the definition selected by the call.
+
+The [session tests](../../tests/check-session.mjs) compare resident type queries and diagnostics with a fresh compiler after moving a row, tightening a fixed bound and restoring an imported helper alias.
+
+Successful editor checks and position queries share checked bodies on the same snapshot.
+The [pipeline tests](../../compiler/pipeline.test.dx) cover both request orders, failed checks and invalid exports that still permit symbol lookup.
+Use `node bench/type-query.mjs --large --check --adapter ADAPTER.wasm` to time the check and the first cursor move separately.
+
+The resident checker and in-memory compiler reuse checked function and test bodies across cursor moves.
+The [symbol index](../../compiler/symbol.dx) records type and definition reports for the entry before specialization can erase written names.
+The [position tests](../../compiler/position.test.dx) compare both query kinds at every offset of a generic alias fixture and check isolation across programs.
+Use [the large position benchmark](../../bench/README.md) to separate initial checking from new and repeated cursor positions.
+
+The [in-memory compiler](../../tools/in-memory.mjs) previews local renames on unsaved snapshots by position, offset or selector.
+The same dX implementation serves the command and editor with dependencies from the original graph.
+Each revision shares one checking pass for exports, tests and local binder resolution.
+The [rename benchmark](../../bench/rename.mjs) exercises different replacements on the same snapshot.
+The [editor checks](../../tests/editor.mjs) compare output and diagnostics through dependency changes, invalid edits and recovery.
+
+The [local rename command](../../compiler/rename.dx) previews changes to explicit local bindings and required parameters without writing files.
+It rechecks the proposed source with the original dependencies and compares local binder offsets for both spellings after adjusting for every edit.
+The [regressions](../../compiler/rename.test.dx) include type-correct capture in both directions, nested closures and shared field shorthand.
+
+The self-hosted `dx references` command finds same-spelling symbols in the entry file that resolve to one definition.
+The [position tests](../../compiler/position.test.dx) cover captures and the initializer of a shadowing local.
+The editor and in-memory APIs accept a position or a selector that identifies one symbol.
+
+The [type and definition commands](../../tools/type.mjs) accept `--select QUERY` to resolve atom matches in source order.
+The compiler indexes the entry’s original written forms on demand and checks all hits against the same graph.
+The [editor tests](../../tests/editor.mjs) exercise moved matches, dependency edits and whitespace in quoted selectors.
+
+The [self-hosted checker](../../compiler/position.dx) resolves a batch of type or definition queries in one checking pass.
+Use `--offsets N ...` with either command or the resident session.
+The [in-memory API](../../tools/in-memory.mjs) accepts ordered offset arrays and keeps duplicate hits and misses.
+[Position tests](../../compiler/position.test.dx) compare answers with separate queries for generic calls, shadowed bindings and symbols erased by lowering.
+
+The [position checker](../../compiler/position.dx) resolves selector offsets directly in the original source.
+Use `--offset N` with `type` or `definition` in the self-hosted launcher and checker session.
+The [in-memory compiler](../../tools/in-memory.mjs) exposes the same queries on immutable snapshots.
+The checker rejects offsets outside the source or inside a surrogate pair and accepts a cursor at the end.

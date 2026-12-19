@@ -1,0 +1,89 @@
+# Discovering and building tests
+
+[Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
+
+The [clean bootstrap](../../tests/bootstrap.mjs) chooses up to 16 workers based on available CPUs and a budget of one GiB of available memory per worker.
+Use `--check-jobs N` to override the limit for example and adapter builds, independent checks and native command groups.
+Each pool starts at most one worker per task.
+Use `--check-jobs 1` to isolate failures within these pools.
+Each suite gets its own temporary directory and dX cache.
+
+The [test runner](../../tools/test-compiler.mjs) verifies cached inputs before filtering names.
+It skips Wasm decoding for a cached suite without matching tests.
+When excluded tests are the only users of a missing host function, the runner can cache one narrowed module per saved suite alongside the full record.
+The narrowed record must match the requested filter and pass the same input checks.
+An unresolved import still required by the selected tests or by startup reports its kind, module and symbol before instantiation.
+The [command tests](../../tests/dx-test.mjs) check that a matching run repairs a broken payload and that a filtered run still diagnoses missing dependencies.
+
+Run `./dx test` to discover `*.test.dx` files recursively from the working directory.
+Pass a file explicitly to run tests in any dX source or Markdown document.
+
+[Test compilation](../../bench/README.md#test-runner-feedback) uses up to twelve workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
+Uncached loose suites in the same directory can share a compiler process with identical workspace grants.
+Each group contains at most four entries.
+Documentation blocks can share a batch with other blocks, including different examples from the same file.
+Library suites and large compiler suites keep separate invocations.
+The compiler builds an independent source graph per suite and returns its module, listing or diagnostic before processing the next entry.
+The [command tests](../../tests/dx-test.mjs) compare the framed bytes with individual compilations across an intervening failure.
+The runner gives each case a fresh instance and reports results in discovery order.
+Imported suites run serially.
+The runner shares workers across ready suites without Wasm imports.
+It splits large selections at test boundaries and drains pending results before a host call, a file error or the next validation batch.
+All seeds of a property run in order and stop at the first failure.
+If a worker runs out of stack space, the main thread retries the affected case.
+A host that forbids worker threads runs tests serially.
+Use `./dx test --jobs 1` for a serial comparison.
+
+Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](../../README.md#bootstrap-the-standalone-compiler).
+The same runner handles filtering, ordered reporting and property replay.
+Pass a Markdown file explicitly to compile its named examples independently.
+The standalone compiler checks each file or example and resolves standard library sources from the launcher’s checkout.
+The runner caches compiled suites and checked listings.
+The compiler hashes each source snapshot before returning the suite.
+The runner verifies the compiler bytes and every input hash before reuse and runs each selected case again.
+Suites in one synchronous validation batch share hashes of imported dX files.
+Every record still checks the canonical path and its own expected digest.
+Entries, documentation blocks, manifests and lockfiles are checked independently.
+Each Markdown block has its own record keyed by document path and block number.
+Library suites also track the granted workspace, each manifest, the presence and contents of `dx.lock` and every verified Git snapshot file.
+For `--list` it returns test names and source ranges without generating Wasm.
+The runner filters after checking all test bodies and reports locations in Unicode scalar columns.
+
+[File-based CLI checks](../../bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
+Diagnostics share one compiler build across four isolated projects.
+
+The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `node bench/effect.mjs --ignored`.
+The `captureCollisions` model checks all pairs of three-argument permutations and detects reuse across different slot assignments.
+The `indexed` benchmark checks 500 calls through 500 conditional aliases and now reuses one helper proof per local binding.
+Only the proof is shared across calls and each invocation still carries its own index.
+The `indexAliases` model checks 144 programs against 288 Wasm executions and detects a substituted index.
+The `indexChoices` model checks 192 conditional helpers against 384 Wasm executions and detects a dropped branch.
+The `helperIndices` and `lambdaIndices` models exercise 288 programs with 576 Wasm executions.
+The `indexedInputs` model compares 64 pairs of annotated and inferred programs and detects a shifted array index.
+The `indexedGrants` model checks 48 programs and detects a grant extended to a neighboring slot.
+The `safeLookup` model compares 288 programs with 1,152 Wasm executions.
+The [compiler tests](../../compiler/program.test.dx) cover generic construction, different literal indices in one caller and mutable storage.
+
+The [focused test catalog](../../tools/test-group.dx) now exposes immutable slots through a lazy iterator.
+The [immutable-array tests](../../tests/immutable-array.test.dx) cover negative and extreme indices, empty input, shared references, stopping on failure and a 100,000-element fold.
+The resident checker verifies callback paths through both public folds under a namespace alias.
+
+The [release checks](../../tests/release.sh) recover a module with the installed launcher and rebuild it byte for byte.
+
+Run `command-references` and `command-exports` to check reachability and exported adapters.
+The latter runs the shared optimization cases through the resident dX compiler.
+
+The [command runner](../../tests/commands.mjs) and [Wasm runner](../../tests/run-wasm.sh) build the self-hosted compiler from the checkout seed by default.
+Both reuse the compiled command across runs and isolate each suite’s test artifacts in a private temporary directory.
+Use `--list` without a seed to see the default groups.
+Pass `--compiler FILE.wasm` to select a particular build.
+
+The [standalone launcher checks](../../tests/launcher.mjs) compare warm and cold diagnostics for missing transitive dependencies and invalid generic declarations.
+Failed builds preserve the last successful output and restoring its inputs reuses the cached bytes.
+Even a complete compiler reply cannot populate the cache if the process exits unsuccessfully.
+Replacing the compiler during a build leaves that request on its original snapshot and invalidates the next cache lookup.
+Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for a focused check.
+
+The launcher tests synchronize two cache misses after repairing an invalid transitive dependency.
+Both outputs must match a fresh compilation.
+With further compilation disabled, `build` and `run` must reuse the result while arguments and environment permissions change on each launch.

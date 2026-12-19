@@ -1,0 +1,70 @@
+# Reproducing the command and adapter
+
+[Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
+
+A fresh checkout needs one compatible WasmGC seed for its [first build](../../README.md#bootstrap-the-standalone-compiler).
+Subsequent builds can use the local compiler.
+Use the pinned release for the launcher and CI so a later release cannot change the result of checking out an older commit.
+The standalone bootstrap helper uses the latest release when invoked without a local seed.
+Keep local seeds usable offline.
+Keep repeated builds and byte comparisons in verification.
+Run `tests/commands.sh --compiler FILE.wasm --timings` to exercise the portable commands and mapped traps with the rebuilt command.
+Select `launcher build-session search search-cache select source-ranges git-graph git-libraries source-map arithmetic-map` to check the standalone tools without rebuilding the compiler.
+Select `libraries` for sibling workspace grants, local dependency edits and diamond imports.
+Select `tree-tools test-report completion format-errors` for tree adapters, dependency inspection and scripting tools.
+Select `command-references` to execute compacted commands with callbacks, tables, global aliases and host imports.
+
+Select `command-exports deps type-query` for standalone export, dependency and editor checks.
+Select `check-edits` for cache reuse, suggestions, propagation, annotations, specialization growth, associated types and derived traits.
+Select `callback-edits` for local functions, constructors, bindings, exits and private results or `pattern-edits` for pattern changes.
+Select `project-edits` for dependency changes, default arguments, recovery after invalid imports and the final request at end of input.
+Use `--jobs 1` for a serial command run or `--list` to see the available groups.
+
+On Linux x86-64, add `--native` to the `--compiler` run to exercise embedded commands, process execution and capability grants.
+Run `tests/run-wasm.sh --compiler FILE.wasm` for the complete standalone Wasm suite, including file imports, diagnostics and recovery.
+
+Run `node tests/bootstrap.mjs SEED.wasm --native` to exercise the Wasm and command suites with a clean rebuild.
+For a release built from an older seed, add `--save-command FILE.wasm` and pass that verified command to `tools/release.sh`.
+The first build can still reflect the older compiler's code generation.
+
+The primary CI job uses the same pinned command as a fresh checkout.
+Change the version and digest together after verifying a milestone release against a clean local build.
+
+Migrate pure behavior tests to named dX suites and retain host tests for independent oracles, wire formats, interop and process behavior.
+
+Track the compiler build and the default toolchain separately.
+Verify the build from a clean source tree with a trusted Wasm seed.
+Run `./dx test --compiler dx.wasm compiler` and compile every example with that build.
+Exercise the ordinary launcher from a fresh checkout without cached artifacts.
+Cover build, run, test discovery, checking, type and definition queries, dependencies and source tools.
+Check the full conformance suite including failing programs, diagnostic locations and host behavior.
+
+Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
+The [release workflow](../../.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
+The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
+
+The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.
+Publication requires the Linux Wasm and command suites plus the Apple Silicon installation and execution checks.
+The Linux jobs run in parallel on the same downloaded candidate.
+One reproduces the compiler byte for byte and runs the Wasm checks while the other tests the downloaded compiler in an isolated checkout.
+The native checks use the checksum-verified Wasmtime C API SDK.
+A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
+The [archive test](../../tests/release.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
+It checks source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
+The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
+Downloads from the latest release channel check `dx.wasm.sha256` before execution.
+The [bootstrap test](../../tests/bootstrap.mjs) requires that candidate to reproduce its own bytes.
+It then builds every example in the clean checkout, runs a mapped greeting and executes the source and documentation suites.
+The published `dx.wasm` is the tested standalone compiler command.
+The [bootstrap tool](../../tools/bootstrap.mjs) also accepts a trusted in-memory compiler with the current adapter interface and no host imports.
+It builds the WASI command by default or the import-free adapter with `--module`.
+An in-memory seed needs only Node.js for either output.
+A command seed runs under Wasmtime with a temporary copy of the dX sources.
+The launcher uses the command format at `lib/dx.wasm`.
+
+Run `tests/commands.sh --compiler FILE.wasm script` to check external scripts with the selected command.
+The [script checks](../../tests/script.mjs) exercise host access, effect bounds, deep expressions, mapped traps and position queries.
+
+The [bootstrap test](../../tests/bootstrap.mjs) starts from a trusted command such as `lib/dx.wasm`.
+The first build can differ from later builds when the seed predates a change to the emitter.
+The second and third commands must match byte for byte.

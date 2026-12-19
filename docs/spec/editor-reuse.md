@@ -1,0 +1,62 @@
+# Incremental checks after edits
+
+[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+
+[Incremental checks](../../compiler/revision.test.dx) now handle generic functions and declarations with effect and priority clauses.
+[Session tests](../../tests/check-session.mjs) compare expanding generic calls, undeclared host effects and repairs against fresh compiler instances.
+The [generic editor benchmark](../../bench/README.md#editor-check-latency) dropped from 1,074 to 129 ms per edit at the median.
+
+Public body edits now [recheck every importer](../../compiler/revision.test.dx) while retaining independent functions.
+[Session checks](../../tests/check-session.mjs) verify that adding a host call updates inferred effects and invalidates a caller with a narrower bound.
+The median check after editing [a public function in the compiler](../../bench/README.md#editor-check-latency) fell from 1,054 to 123 ms.
+
+Private body edits now support [compound results](../../compiler/revision.test.dx) including nested options and returned callbacks.
+This extends the signature check to 707 more private functions in the compiler, before dependency checks.
+On the [compound result benchmark](../../bench/README.md#editor-check-latency), the median check fell from 987 to 120 ms.
+
+The resident checker now shares recorded positions across [checks and queries](../../compiler/revision.test.dx) after eligible edits.
+On the [compiler workload](../../bench/README.md#editor-check-latency), median latency after a check fell from 1,400 to 14 ms for the first type query and from 1,629 to 163 ms for the first call report.
+All replies matched fresh sessions.
+
+The resident checker now [reuses independent function bodies](../../compiler/revision.test.dx) across eligible private edits.
+In a [paired compiler benchmark](../../bench/README.md#editor-check-latency) against `ebe1155`, median valid edits fell from 1,454 to 218 ms, invalid edits from 1,716 to 149 ms and repairs from 1,513 to 248 ms.
+Both sessions agreed with fresh checks on every revision.
+These local measurements used Wasmtime 48.0.11 on Linux x86-64 during concurrent tests.
+
+Each namespace now indexes preferred aliases and each match resolves its subject’s enum constructors once on demand.
+A [paired compiler benchmark](../../bench/README.md#editor-check-latency) against `2c52914` reduced median valid edits from 2,118 to 1,227 ms, invalid edits from 1,740 to 1,154 ms and repairs from 2,173 to 1,250 ms.
+Repeats stayed near 8 ms and both sessions agreed with fresh checks throughout.
+Concurrent tests affected these local timings.
+[Heap tuning](../../bench/README.md#compiler-heap-sizing) also covers checks and sessions on the two compiler entry files in this checkout.
+
+The [large editor benchmark](../../bench/README.md#editor-check-latency) now edits an imported compiler module while checking `lookup.dx`.
+On Linux x86-64 with Wasmtime 48.0.11, the median repeated type error fell from 1,959 ms at `fc2e596` to 8.6 ms after caching validation on the prepared graph.
+An unchanged success took 7.7 ms.
+Valid edits took 1,780 ms, invalid edits took 1,632 ms and repairs took 1,791 ms at the median.
+Both resident checkers agreed with a fresh command on all revisions.
+These local timings include concurrent test activity.
+
+The [resident project checks](../../tests/check-session.mjs) switch a dependency between two loaded providers by editing only a manifest.
+They compare the resulting direct and inferred type errors with a fresh check and verify recovery after restoring the original binding.
+The [dependency checks](../../tests/deps.mjs) share an opaque type across a diamond even when its defining library contains a namespace cycle.
+
+[Library reports](../../compiler/library.test.dx) remain readable as dX data when the workspace moves and dependency declarations change order.
+[Manifest](../../compiler/manifest.test.dx) and [lockfile](../../compiler/lock.test.dx) tests check relative HTTPS paths and prevent pinned providers from granting repository access or adding editable dependencies.
+
+Resident command and module builds reuse validated syntax and prepared declarations.
+The [build session checks](../../tests/build-session.mjs) compare bytes and source paths with one-shot builds, reorder imports and verify publication after errors.
+The [build benchmark](../../bench/build-session.mjs) measures both modes with a standalone compiler and an optional baseline.
+
+The resident checker reuses decoded text and parsed documents for unchanged files across edits.
+The [source tests](../../compiler/source.test.dx) exercise syntax identity, changed namespace resolution, eviction and repair.
+The [edit benchmark](../../bench/check-session.mjs) can compare two standalone sessions against fresh one-shot checks with `DX_BASELINE`.
+
+The self-hosted session validates exact file bytes before reusing prepared declarations or replies.
+The [file comparison](../../std/cli.dx) reads up to 4 KiB first and then fills the remaining scratch page on long matches.
+It stops on a mismatch and reads at most one byte beyond the expected length.
+[Scoped file tests](../../tests/scoped-file.mjs) cover short reads, a partial last group of bytes, an extra byte and read or close errors.
+The [query benchmark](../../bench/query-session.mjs) measures first visits and repeated requests separately.
+Use `node tests/check-session.mjs --compiler FILE.wasm --reuse` to compare mixed queries with fresh sessions across edits.
+
+The [payment benchmark](../../bench/README.md#structured-text-and-dependency-edits) now checks library edits against an independent result.
+One-shot source checkout builds, checks and runs select the current compiler inside the same Node process that invokes it.

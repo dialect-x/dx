@@ -1,0 +1,69 @@
+# Packed bytes, text and stream I/O
+
+[Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
+
+The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
+The [file tests](../../tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
+
+A pair of 64-bit loads checks all sixteen high bits in each full [ASCII block](../../std/cli.dx).
+[Input checks](../../tests/stdin-lines.mjs) exercise both descriptors, every byte lane and all shorter suffixes.
+
+The [command library](../../std/cli.dx) checks 16 bytes at a time before widening complete ASCII blocks when reading a whole file or standard input.
+The [input tests](../../tests/stdin-lines.mjs) cover partial UTF-8 sequences, absolute byte offsets and host read errors after skipped blocks.
+
+The [UTF-8 codec](../../std/utf8.dx) handles ASCII directly and validates surrogate pairs while computing the encoded length.
+Strict decoding fills a fresh packed UTF-16 buffer after validating the byte range.
+`utf8/decode-lossy` emits one U+FFFD for each maximal subpart of an ill-formed sequence as described in [Unicode §3.9.6](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/).
+Both decoders preserve a leading byte order mark and embedded NULs.
+The [stream tests](../../tests/utf8-stream.test.dx) check original error offsets and independence from the input bytes.
+
+The [ASCII helpers](../../std/ascii.dx) trim space and codes 9 through 13 at either or both ends of text.
+Trimming and letter case conversion preserve all non-ASCII UTF-16 units, including unpaired surrogates from a host.
+The Unicode table generator and documentation tools share the same trimming rules.
+
+[Text joins and builder snapshots](../../std/text.dx) copy fragments directly into packed UTF-16 storage.
+Splits, replacements, line readers and indentation preserve unpaired units from host text.
+An empty separator keeps each valid surrogate pair together.
+The [text tests](../../tests/text.test.dx) exercise isolated units and surrogate pairs formed across chunk boundaries.
+`text/slice-code-units` preserves every selected unit even when a boundary splits a surrogate pair.
+The checked primitives `text/slice` and `text/from-code-units` still require valid UTF-16.
+
+The [text module](../../std/text.dx) uses `text/format` for both signed integer widths.
+Conversions and `Display` share the emitter’s packed decimal writer.
+[Decimal tests](../../tests/decimal.test.dx) cover the signed limits, powers of ten and generated bit patterns.
+
+[Base64 encoding](../../std/base64.dx) writes ASCII units into a fresh packed array and returns the finished text without copying.
+The [stream tests](../../tests/base64.test.dx) check that reusing the input buffer and encoding more chunks leave earlier results intact.
+
+[Streaming UTF-8](../../.claude/skills/dx/references/standard-library/encoding.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
+The CLI supplies the descriptor read and owns file cleanup.
+The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
+The [UTF-8 tests](../../tests/utf8.mjs) compare every first byte and every second byte after a legal multibyte lead with a strict streaming decoder.
+A malformed prefix fails immediately even when it is shorter than the indicated sequence length.
+
+[Base64](../../.claude/skills/dx/references/standard-library/encoding.md) supports canonical padded encoding and strict decoding in one call or incrementally.
+The [command](../../app/base64.dx) encodes stdin without a newline.
+Use `-d` for all-or-nothing decoding or `-d --stream` to emit complete groups before the input ends.
+Base64 errors carry an absolute UTF-16 offset of type `i64/T`.
+Use `finish-encode` and `finish-decode` for the two stream directions.
+
+The [UTF-16 library](../../.claude/skills/dx/references/standard-library/packed.md#utf-16-code-units) validates packed code units before copying a buffer to text or text to a mutable buffer.
+It reports unpaired surrogates in original slot coordinates.
+The [byte stream decoder](../../.claude/skills/dx/references/standard-library/packed.md#utf-16-bytes-and-streams) accepts either byte order and reports absolute byte offsets across chunk boundaries.
+
+The [16-bit array library](../../.claude/skills/dx/references/standard-library/packed.md#packed-16-bit-arrays) supports checked reads, independent clones and checked slices in slot units.
+One import alias covers the type, built-in operations and library functions.
+
+## Command streams
+
+The [CLI library](../../std/cli.dx) lends a `Writer` for standard output through `cli/stdout`.
+The [copy command](../../app/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
+The [writer tests](../../tests/scoped-file.mjs) exercise partial writes, invalid counts and reuse after a failed write.
+
+The [CLI byte reader](../../std/cli.dx) combines short reads in a scratch page before copying complete pages into the result.
+A whole-stream read of oversized stdin consumes one byte beyond the limit and leaves all later bytes for the next read.
+The [stream tests](../../tests/stdin-lines.mjs) cover partial words, page boundaries, exact limits and failures after complete pages.
+
+The [CLI byte writer](../../std/cli.dx) fills the first scratch page before writing the next slice.
+It retries only the unwritten suffix and reports a host error on invalid progress.
+The [file tests](../../tests/scoped-file.mjs) exercise short writes, partial failures and path restoration during replacement.

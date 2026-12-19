@@ -1,0 +1,71 @@
+# JSON and typed encoders
+
+[Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
+
+The [compact JSON writer](../../std/json.dx) batches adjacent punctuation, string runs and escapes.
+[Encoding tests](../../tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.
+
+[JSON string operations](../../std/json.dx) scan ordinary UTF-16 runs together and size quoted strings before allocating the output.
+[Decoder tests](../../tests/json-decode.test.dx) check offsets across escapes and [encoder tests](../../tests/json-encode.test.dx) cover pairs next to unpaired surrogates.
+
+The [JSON Lines examples](../../.claude/skills/dx/references/standard-library/decoding.md) report syntax errors in Unicode scalar columns.
+[Chunk tests](../../tests/json-lines.test.dx) check split text, UTF-8, CRLF and early termination after errors.
+
+The [JSON decoder](../../std/json.dx) shares one string scanner across standalone tokens, values and object keys.
+It validates a plain prefix before copying it and decodes escapes into a packed UTF-16 buffer.
+The [decoder tests](../../tests/json-decode.test.dx) cover a surrogate pair across buffer growth and the offset of an earlier unmatched surrogate.
+
+[`json/try-format`](../../.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
+[format-json](../../app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
+Each replacement is independent and requires an explicit write flag.
+Run `./dx test tests/json-format.test.dx` and `tests/commands.sh codec` for the pure operation and command checks.
+
+`json/decode-parsed` lifts a string parser into typed JSON decoding.
+UUIDs, calendar dates, local date-times and timestamps support both JSON traits.
+The [latest event command](../../app/README.md#latest-event-per-uuid) groups JSON Lines by UUID and compares instants at nanosecond precision.
+
+## Derivation and validation
+
+[Typed JSON encoding](../../.claude/skills/dx/references/standard-library/json.md#typed-json-encoding) maps scalar values, containers and records to `json/T`.
+Records can derive `json/Encode` with inferred field bounds.
+JSON-RPC uses explicit implementations to preserve omitted keys.
+`json/write` accepts any encodable value directly and checks number tokens and JSON tree cycles.
+
+[Enums](../../.claude/skills/dx/references/standard-library/decoding.md#json-for-enums) can derive `json/Encode` and `json/Decode` independently.
+Bare constructors use their exact names as strings.
+Constructors with payloads use arrays starting with the constructor name.
+A decoder checks the field count before decoding the payload and reports errors at the original JSON indices.
+[Round trips](../../tests/json-derive.test.dx) cover mixed, generic and recursive enums.
+
+[Typed JSON decoders](../../.claude/skills/dx/references/standard-library/decoding.md) are ordinary dX functions.
+Compose text, boolean, signed integer, nullable and array decoders with record constructors.
+Structural errors preserve the field names and array indices leading to the problem.
+
+`((json/read-as Type) source)` combines parsing and typed decoding.
+Its `json/ReadError` distinguishes `Syntax` with a UTF-16 offset from `Decode` with a nested error.
+The [JSON Lines totals command](../../app/json-total.dx) displays typed decoding errors through `text/Display`.
+It distinguishes syntax positions from paths through parsed values and reports the input line.
+
+`json/read-with` applies a supplied decoder to a complete document.
+`json/try-lines` applies it to each line of a fallible text stream and stops at the first input, syntax or decoding error.
+`Syntax` carries a one-based line and Unicode scalar column alongside the original zero-based UTF-16 offset within that line.
+`Input` and `Decode` retain the line number and the original cause.
+Use `json/line-position` for the same coordinates when reading a single line.
+The [JSON Lines to CSV filter](../../app/json-csv.dx) uses `json/decode-fields` to select required keys in order.
+It writes null as an empty cell and reports missing or non-scalar fields by line and path.
+
+The self-hosted compiler supports [derived record defaults](../../.claude/skills/dx/references/standard-library/defaults.md#derived-record-defaults).
+Written defaults and optional omissions take precedence over trait calls.
+The checker rejects eager construction cycles, including cycles through generic parameters.
+For a record containing `(map/T K V)`, deriving `default/T` requires `hash/Hash` for `K` and imposes no constraint on `V`.
+If another field stores a required `K` directly, the key also needs `default/T`.
+Run `./dx test tests/fixtures/default.dx` to exercise this extension.
+
+[Record decoding](../../.claude/skills/dx/references/standard-library/decoding.md) supports `:derive [json/Decode]` and handwritten implementations.
+The payments command decodes an entire batch before calculating its total.
+Derived decoders require every declared key, accept explicit null for options and reject packed fields at compile time.
+For configuration files, `json/decode-field-or-else` lets a handwritten decoder supply a lazy fallback for a missing key.
+Present values still pass through the decoder and retain their full error paths.
+
+[Custom JSON decoders](../../.claude/skills/dx/references/standard-library/decoders.md) can return `Validation` with a reason when an otherwise valid input violates a domain rule.
+Combinators retain the field and index path.

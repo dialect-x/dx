@@ -69,7 +69,7 @@ jobs:
       - name: Exercise the fresh checkout with its pinned compiler seed
         run: |
           test "$(./dx run app/hello.dx standalone)" = standalone
-          ./dx test README.md
+          ./dx test README.md docs/spec/*.md
           ./dx deps --workspace . app/outline
       - name: Rebuild from the trusted seed and verify the resulting command
         run: |

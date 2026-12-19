@@ -1,0 +1,88 @@
+# Launcher paths and loose scripts
+
+[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+
+The [launcher](../../dx) passes one-shot command and library streams directly to a selected Wasmtime compiler when wasm-tools is available.
+It validates the staged binary before writing an output and [retries validation](../../tools/standalone.mjs) without rereading stdin.
+
+The [launcher](../../dx) accepts command source on stdin with `dx build -`.
+[Command tests](../../tests/launcher.mjs) check the entry point, local import grants, unused host imports and output preservation.
+
+The [launcher](../../dx) can search or select across several directories in one dX process with a separate grant for each path.
+The [directory traversal](../../tools/repository.dx) keeps repeated paths and remembers the last published file for a host retry.
+
+The Linux [launcher](../../dx) reads each cache record in one pass and checks every listed input before using the saved command.
+The [cache tests](../../tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
+
+[Checkout compiler selection](../../tools/local-compiler.mjs) shares the verified command bytes with the build cache and the digest with the test runner for the current invocation.
+[Launcher tests](../../tests/local-compiler.mjs) change file contents while preserving length and timestamps and check that a failed compiler cache write is reported.
+
+With a packaged or explicitly selected compiler, [`dx check -`](../../dx) sends piped input straight to the dX command.
+A Linux checkout can also do so after verifying its cached compiler against the seed and every source input.
+A newer source can rule out a cache hit early.
+Matching timestamps alone never select a command.
+The [launcher tests](../../tests/launcher.mjs) check access to the standard library, isolation from nearby files and source locations for broken imports.
+An explicit workspace keeps the ordinary layout and import rules.
+
+Large project checks, inspections and builds share a [compiler heap setting](../../bench/README.md#compiler-heap-sizing) so Wasmtime can reuse its compiled code.
+The [launcher](../../dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
+The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
+
+Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or short lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.
+On Linux, `dx fmt FILE.dx` can use the same command to format a single regular file.
+The launcher checks the output length and compares the source with the open file before writing through its original descriptor.
+[Launcher tests](../../tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
+The [editing tests](../../tests/select.mjs) cover a closed output pipe.
+
+Linux checkouts with `sha256sum` can reuse the same [preview command](../../tools/preview.dx) across repairs and formatting checks.
+The [launcher](../../dx) verifies a private copy against the current seed, command and imported sources.
+If it cannot verify the command, the [source reader](../../compiler/span.dx) can still repair it from the original input.
+
+On Linux, [`dx check -`](../../dx) reuses a verified checkout compiler before reading the first byte of input.
+[Checkout tests](../../tests/local-compiler.mjs) cover changes to the seed, a damaged copy, backdated dependencies and a compiler that no longer builds.
+
+The [launcher](../../dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](../../tools/type.mjs).
+The [request validator](../../compiler/session-request.dx) rejects invalid queries before reading piped source.
+A direct inspection can print its usage without invoking Node.
+
+A [loose file check](../../.claude/skills/dx/references/commands/check.md) can return directly to the dX compiler after an edit on Linux.
+The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
+The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
+
+For two to four regular files the [launcher](../../dx) can run the dX search or selection command on each file in argument order without a directory grant.
+An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.
+The [launcher tests](../../tests/launcher.mjs) cover repeated files and an error after an earlier match.
+
+## Loose scripts
+
+For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.
+The [native runner](../../tools/native-command.c) receives the current permissions on every invocation.
+
+With `sha256sum` and `wasm-tools` on Linux an edited loose script can return directly to the dX compiler after a prior plain run.
+The [emitter](../../compiler/emit.dx) reports the retained host functions and the [launcher](../../dx) validates the compiled bytes before running them.
+The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
+
+On Linux a [plain Wasm build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
+The [launcher tests](../../tests/launcher.mjs) check separate binaries, backdated edits and damaged outputs.
+[Compiler selection tests](../../tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
+
+The [dX compiler](../../compiler/lookup.dx) can refresh a loose module after an edit without starting Node.
+The [launcher](../../dx) checks the module header and the validated binary against the digests returned for this compilation.
+[Integration tests](../../tests/local-compiler.mjs) edit an import during a build and compare the resulting record with a fresh compilation.
+
+Short `dx fmt --check` lists can reuse the [dX preview command](../../tools/preview.dx) without granting directory access.
+[Launcher tests](../../tests/launcher.mjs) check diagnostic order and failures that precede clean files.
+
+Use `dx build -` to compile a command or `dx build --module -` to compile a library from stdin.
+Wasm and WAT default to stdout.
+A native command requires `-o FILE` and a source map requires a file entry.
+For example, `dx build --module counter.dx -o - | dx recover - increment | dx build --module - -o rebuilt.wasm` rebuilds one export.
+The compiler resolves standard imports directly and loose local imports only under an explicit `--workspace DIR`.
+It labels stream diagnostics `<stdin>` and rejects empty input so an upstream failure cannot turn into an empty module.
+The launcher bypasses the file cache for this virtual entry.
+
+The self-hosted launcher runs executable scripts beginning with `#!/usr/bin/env dx`.
+The reader ignores a leading `#!` line at offset zero and preserves source offsets.
+[Shared cases](../../tests/reader-boundary.test.dx) check the reader and [Tree-sitter](../../tree-sitter-dx/test/boundary.mjs) against the same written forms and UTF-16 ranges.
+An extensionless script can import a sibling `.dx` module of the same name.
+Arguments after the entry path belong to the guest, including strings that look like grants.

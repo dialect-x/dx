@@ -1,0 +1,116 @@
+# Test workers, caches and host setup
+
+[Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
+
+On Linux the [launcher tests](../../tests/bootstrap-worker.mjs) can share the caller's default Wasmtime cache across temporary home directories.
+The [worker checks](../../tests/bootstrap-worker.test.mjs) exercise configuration overrides, cache isolation and cleanup.
+
+The [launcher](../../tests/launcher.mjs) and [local compiler](../../tests/local-compiler.mjs) checks run independent operations in separate directories.
+The [worker tests](../../tests/bootstrap-worker.test.mjs) check that a failed check reports its diagnostic after both copies are idle.
+
+The [test runner](../../tools/test-compiler.mjs) prepares cached modules in parallel up to the job limit.
+Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
+
+The [test runner](../../tools/test-runtime.mjs) shares workers across ready suites that have no Wasm imports.
+The [command tests](../../tests/dx-test.mjs) compare ordered results across a missing host import, repeated test names and a property with a wrapping seed.
+
+The [test compiler](../../compiler/suite.dx) can emit only the selected test roots while checking every test body.
+The [runner](../../tools/test-compiler.mjs) retries a partial selection that needs an unavailable import and keeps its cache entry separate from the complete suite.
+
+On Linux, [bootstrap checks](../../.claude/skills/dx-compiler/references/tooling/commands.md) accept `--engine-cache DIR` to share compiled Wasmtime code across runs.
+Each run retains a separate home and dX caches.
+
+The [test runner](../../tools/test-compiler.mjs) verifies the compiler once before caching the first eligible result from each completed worker process.
+Each result still checks its own source and workspace inputs.
+
+The [test runner](../../tools/test.mjs) shares a larger Wasmtime heap across ordinary suites when discovery finds a large test file.
+The [launcher checks](../../tests/local-compiler.mjs) cover mixed suites, documentation examples, file links and memory limits.
+
+The [test compiler](../../tools/test-compiler.mjs) keys a suite by its resolved source directory and the supplied file name.
+A directory link shares the suite with its physical path.
+The [source map writer](../../tools/source-map.mjs) computes relative URLs from the physical output directory, including when a link names that directory.
+
+The [bootstrap heap](../../tools/standalone.mjs) increases on large Linux hosts for compiler builds, compiler tests and inspections of compiler sources.
+The [launcher tests](../../tests/local-compiler.mjs) exercise the memory threshold, parent limits and limits at the cgroup mount root.
+Ordinary projects keep the same settings.
+
+The [test runner](../../tools/test-compiler.mjs) shares a Wasmtime compiler configuration across ordinary listings and execution.
+The [launcher checks](../../tests/local-compiler.mjs) verify that switching after an edit can reuse compiled code while a smaller worker heap still gets its own warmup.
+
+The [test runner](../../tools/test.mjs) uses the same Wasmtime heap to build the checkout documentation reader and compile its examples.
+[Launcher tests](../../tests/local-compiler.mjs) compare the effective settings at ordinary and constrained worker budgets.
+
+The [batch tests](../../tests/dx-test.mjs) reuse one compiled command with fresh WASI instances for the expected frames.
+The full batch still runs under Wasmtime and the changing-import test still compares against separate Wasmtime runs.
+
+The [Linux bootstrap](../../tests/bootstrap.mjs) lets launcher and compiler checks reuse Wasmtime code in the job’s own cache.
+[Isolation checks](../../tests/bootstrap-worker.test.mjs) cover unusable cache paths and the tests still use separate homes and dX caches.
+
+Batched test compilation rereads each source and shares parsed documents and UTF-8 digests with the last complete import graph when the path and text match.
+Each suite checks inline namespace conflicts and builds its own declaration index.
+The [changing import test](../../tests/dx-test.mjs) compares module bytes, input hashes and diagnostics with independent compilations after edits and recovery.
+
+Large test modules materialize text literals on first use and reuse each reference within the instance.
+Literals used by global initializers keep direct reads at every site.
+Ordinary modules and commands keep their original literal layout.
+
+The [test host](../../tests/fixture.mjs) reuses compiled code with private streams and a fresh WASI instance for each runtime, ABI, signature and emission query.
+Parallel Wasm runs schedule the function interface checks separately from the other runtime checks.
+Depth checks still exercise Wasmtime's default stack.
+[Checker edit tests](../../tests/check-session.mjs) compare the resident CLI with fresh compiler instances and keep separate launcher checks for filesystem errors, library roots and overlays.
+The command runner, Wasm suite and clean bootstrap default to at most 16 workers within CPU and memory limits.
+When multiple test workers need the same compiler and initial heap, [the runner](../../tools/test-compiler.mjs) starts it once without directory grants to populate Wasmtime’s cache.
+An existing test record for the same compiler and initial heap can skip this step even when an input changed.
+The [effect verifier](../../verify/effect.mjs) starts the other workers after the first compiler reply.
+Use `--jobs 1` on either suite for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
+
+The [test runner](../../tools/test-compiler.mjs) batches cold listings and documentation examples under identical directory grants.
+Repeated paths keep separate source text, locations and input hashes.
+The [batch checks](../../tests/dx-test.mjs) compare Wasmtime output for each module, listing and diagnostic with a fresh WASI instance of the same compiler.
+For documentation the instance reads one block on its own input stream.
+
+[Script checks](../../tests/script.mjs) share the [inference suite](../../tests/step-inference.test.dx) with ordinary dX test discovery.
+The launcher checks both types and definitions in the same snapshot and exercises guest execution, exit status and source mapping.
+
+[Launcher tests](../../tests/launcher.mjs) share a process for printed previews with identical imports.
+The packaged checker and [standalone checks](../../tests/check-session.mjs) exercise the same [callback edits](../../tests/session-edits.mjs) and compare exact diagnostics.
+Native integration schedules the long launcher and effect model groups early.
+
+[Text tests](../../tests/text.test.dx) check that repeated reads in a test instance share the original value even when a mutable global changes.
+[Compiler checks](../../compiler/pipeline.test.dx) compare data segments in large test suites and standalone modules.
+
+The [test runner](../../tools/test-runtime.mjs) can run independent cases from a large import-free suite on spare workers.
+For at least 32 emitted tests the runner requests one function table and indexes it in declaration order.
+A filtered suite with an unavailable host function can omit the tests that require it.
+The narrowed table uses its own declaration order and keeps module initialization intact.
+Each case and property seed still gets a fresh instance.
+The ordinary standalone `tests` query keeps its named exports.
+The test cache uses `dx-tests-v3` to keep table indices separate from records consumed by older runners.
+A compiled suite or documentation example belongs to its standard library root, even if two installations share the entry path, compiler and cache directory.
+[Runner checks](../../tests/dx-test.mjs) compare reports, property replay and fresh state across serial and concurrent execution.
+
+The [test compiler](../../tools/test-compiler.mjs) can warm distinct Wasmtime heap configurations together before starting multiple workers.
+Preparation respects the requested job count and runs serially under memory pressure.
+The [example checks](../../tests/doc-test.mjs) preserve locations across LF, CRLF and CR input.
+Addresses and escaped examples in test strings no longer trigger a catalog build.
+
+The [test emitter](../../compiler/emit.dx) follows the test result through setup forms and nested `and` operands.
+Short-circuit evaluation lets only the first false operand record comparison details.
+Comparisons inside `or` or `!` can fail without making the test fail, so they never record operands.
+
+The [test compiler](../../compiler/text-op.dx) shares the text equality loop with a prefix reader for failed comparisons.
+The [writer](../../compiler/binary.dx) emits one set of text readers per test module that captures text.
+The [runner](../../tools/test-runtime.mjs) asks Wasm for the matching UTF-16 length, adjusts the offset to a scalar boundary and reads only nearby excerpts.
+Validation failures still include the complete report.
+
+The [clean bootstrap](../../tests/bootstrap.mjs) builds the standalone adapter while the first example warms the launcher.
+The launcher then builds the other adapter alongside the remaining examples.
+Both phases respect `--check-jobs` and wait for active work to finish before editing or removing sources.
+The bootstrap still compares both adapters and reproduces the command from the pinned seed.
+
+The [focused Wasm runner](../../tests/focused.mjs) accepts `--adapter` for `continuation-recovery`, `values-recovery` and `float-recovery`.
+It builds the reader and recovered modules with the same in-memory compiler.
+With `--compiler` these groups reuse the compiled command and give each fixture fresh imports and an isolated instance.
+
+The [test runner](../../tools/test-compiler.mjs) uses the native filesystem resolver to check every cached input path.
+Even a [filtered-out suite](../../tests/dx-test.mjs) reports a dependency moved outside the compiler's directory grant when the new file has the same contents and timestamp.

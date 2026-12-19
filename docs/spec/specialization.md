@@ -1,0 +1,27 @@
+# Specialization and generic layouts
+
+[Specification](../../spec.md) · [Traits and generics](index.md#traits-and-generics) · [Glossary](../glossary.md)
+
+The [specialization checker](../../compiler/instance.dx) can skip callers whose only generic references lead to standard helpers outside the checked graph.
+The [regressions](../../compiler/revision.test.dx) distinguish declarations at the same offset and check both partial and saturated masks.
+
+The [specialization checker](../../compiler/instance.dx) skips a non-generic caller when its recorded targets rule out every checked generic declaration.
+Method calls and collisions between declaration offsets keep the full reference walk and declaration identity checks.
+
+The [specialization checker](../../compiler/instance.dx) resolves a direct call or native reference to a local definition before substituting type arguments.
+Method dispatch still uses the receiver and the current graph.
+[Collision tests](../../compiler/program.test.dx) distinguish declarations with the same name and offset in different modules.
+
+The [specialization checker](../../compiler/instance.dx) reuses the generic references of unchanged checked functions from one independent editor pass.
+Each edit still resolves method calls and checks for growing types in the current program.
+The [editor tests](../../compiler/pipeline.test.dx) change a caller to select an expanding default method in an unchanged dependency.
+
+Heap layout follows reachable type dependencies with an explicit stack.
+Long record chains no longer consume a compiler call frame per field.
+Recursive groups preserve declaration identity, nullability and the ordering of array and record layouts.
+
+[Type aliases](../../.claude/skills/dx/references/language/namespaces.md#type-aliases) can forward through long chains of bare names without consuming a call frame per link.
+The checker shares successful expansions within one pass and resolves them again after edits.
+
+Recursive calls and layouts can reuse one type in several parameter positions and later specialize those positions independently.
+The [specialization tests](../../tests/standalone/specialization.test.dx) exercise finite permutations, forwarded wrappers and resets in emitted Wasm.

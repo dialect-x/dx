@@ -1,0 +1,30 @@
+# Library proofs and executable laws
+
+[Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
+
+The [variant reducer](../../verify/variant-law.dx) checks the option and result conversions and the success predicate with symbolic payloads.
+The [mutation tests](../../tests/commands/list-law.sh) type-check every edited module before verifying that its law fails.
+
+The [result proof](../../verify/result-law.dx) checks which payload reaches a callback and whether its reply is returned directly or wrapped.
+The [runtime examples](../../verify/result-law.test.dx) exercise both reply constructors with distinct reference values.
+
+The [list law checker](../../verify/list-law.dx) checks the list declaration, option import and generic signatures before reducing the constructor laws.
+The [option law checker](../../verify/option-law.dx) checks both constructors, callback counts and the identity of a retained `Some`.
+The [mutation tests](../../tests/commands/list-law.sh) include type-correct restrictions on the generic signatures of `tail` and `and-then`.
+
+The [lexical path argument](../../verify/paths.md#source-argument) establishes idempotence of `path/normalize` by induction on the current component stack.
+The [path tests](../../tests/path.test.dx) cover 15,624 generated paths and all 65,536 single-unit components.
+Run `bash verify/path-law.sh` to replay a counterexample with a mutated copy of the implementation.
+
+The [path model](../../verify/paths.md#executable-checks) checks 15,624 normalization cases, 7,810 resolution cases and 5,625 relative path pairs.
+It distinguishes unresolved relative parents from parents clamped at the absolute root.
+
+The [integer proofs](../../verify/arithmetic.md) check the standalone compiler's Wasm directly.
+The two-word proof also supports an optional optimized run with `wasm-opt`.
+Both proofs replay signedness counterexamples against the original and altered instructions.
+
+The [list constructor proof](../../verify/laws.md#list-constructor-laws) now runs in dX against the current source.
+The [option laws](../../verify/laws.md#option-laws) cover seven operations, including result conversion and both outcomes of a filter predicate.
+The [result laws](../../verify/laws.md#result-laws) check both constructors and eight operations with independent success and error types.
+The [reducer](../../verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
+The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.

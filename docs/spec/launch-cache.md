@@ -1,0 +1,86 @@
+# Compiler caches and launch latency
+
+[Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
+
+Small interactive checks can [reuse compiled code](../../bench/README.md#compiler-heap-sizing) from ordinary queries on Linux hosts with ample memory.
+The [editing benchmark](../../bench/check-session.mjs) includes the Wasm recovery helper when building a temporary project.
+
+The single-source commands `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` accept `-` for stdin.
+Diagnostics and local definitions retain `<stdin>`.
+Standard imports work directly and loose local imports require `--workspace DIR`.
+Rename rechecks edited text against the original dependency snapshot.
+The external project checks pipe a rename into a check and verify that a rejected edit leaves stdout empty.
+Resident sessions use a file path to resolve imports.
+Send `check-source` followed by a JSON string to `dx check --stdio FILE` to check one unsaved revision.
+Append a checker query after the JSON string to inspect the same revision, for example `type --with-definition --select (atom total)`.
+The next plain request reads the saved file.
+Use `node bench/query-session.mjs --unsaved` to time mixed queries on the same unsaved source.
+Repeated identical revisions reuse answers only after validating dependencies, including manifests and lockfiles.
+Use `node bench/check-session.mjs --unsaved` to measure repeated edits against `dx check -`.
+
+The launcher defaults to a 128 MiB Wasmtime compiler heap for one-shot queries, test listings and test execution.
+Evaluation sessions and ordinary batch workers start with 32 MiB.
+For a project entry, `build --stdio` starts with 128 MiB or 256 MiB when the saved entry is at least 32 KiB.
+It falls back to 32 MiB if less than 1 GiB of memory is available.
+Small `check --stdio` sessions use 64 MiB by default.
+On Linux hosts eligible for the 1.5 GiB bootstrap heap they use 128 MiB to reuse compiled code across project queries.
+A long session can then retain more memory between edits.
+The checkout builds the documentation reader with the same heap as its examples so Wasmtime can reuse one compilation.
+The [standalone helper](../../tools/standalone.mjs) uses 256 MiB for one-shot project checks, inspections and builds when the entry spans at least 32 KiB and the host reports at least 1 GiB available.
+A resident checker can also meet the size threshold with its first request.
+When discovery finds a regular `.test.dx` file of at least 64 KiB outside the launcher’s compiler directory, ordinary suites share a 256 MiB heap setting for that invocation.
+Documentation examples and their reader use the same setting.
+A symlink to a test file cannot trigger the larger heap.
+Ordinary test listings, execution and documentation collection fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
+Resident checks of this checkout’s compiler sources normally use 256 MiB.
+Compiler test suites and bootstrap entries use the bootstrap heap.
+The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.
+On that larger tier, resident checks and public builds of regular files of at least 64 KiB in this checkout’s compiler directory share the bootstrap heap.
+The [launcher checks](../../tests/local-compiler.mjs) exercise both sides of this threshold.
+Compiler test workers keep 512 MiB when the runner has less than 1 GiB per requested worker.
+See [compiler heap sizing](../../bench/README.md#compiler-heap-sizing) for the benchmark settings.
+
+The [command, module and test caches](../../tools/artifact.mjs) store raw Wasm after a JSON metadata line.
+A single SHA-256 digest covers both fields.
+Within the test cache a listing can reuse an executable record, while an entry with no Wasm bytes can serve only another listing.
+
+A successful `dx check FILE` records the source hashes reported by `check-inputs`.
+The launcher checks the selected compiler, directory grants and every source digest before reusing that result.
+Unused imports, library manifests and the absence of a lockfile participate in invalidation.
+Failed checks, source streams and editor requests never publish a successful file check.
+The [SHA-256 implementation](../../std/sha256.dx) reads complete blocks with [signed word getters](../../std/byte-array.dx) to avoid allocating an option per word.
+Use `read-i32-be` or `read-i32-le` when four bytes might be missing.
+
+Checkout evaluation, recovery and resident checks and builds select the compiler in the command process.
+The [startup tests](../../tests/local-compiler.mjs) count launches, check complete rebuild diagnostics and protect compiler aliases from session output.
+The shell rejects invalid session input and output paths before rebuilding.
+
+The launcher uses [the dX import reader](../../tools/host-import.dx) after fallback validation for modules the host engine cannot inspect directly.
+It decodes the full import section before reporting any functions, including those after memory64 limits and custom page sizes.
+The compiler adapter, source and documentation readers, host import reader, source mapper and recovery tool use [one fixed transfer page per instance](../../std/transfer.dx).
+`transfer/seal-text` shares the packed input as text and prevents further writes through the original handle.
+The compiler and both readers validate the sealed text before accepting it, including pairs that cross page boundaries.
+The [source reader](../../compiler/span.dx) reports invalid labels, source files and selectors separately.
+The [range tests](../../tests/source-ranges.mjs) exercise surrogate pairs across page boundaries and isolated units in separate fields.
+
+On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory can share the bootstrap heap with compiler test workers.
+This lets Wasmtime reuse compiled code across an edit, a check and a focused test.
+The [launcher tests](../../tests/local-compiler.mjs) check both sides of the file size threshold and the low-memory fallback.
+
+The [module cache](../../tools/standalone-cache.mjs) keeps one build for the bundled seed and one for another compiler per entry and export selection.
+Alternating `dx select` with `dx fmt` or `dx fix` can reuse both builds while editing the compiler.
+[Cache tests](../../tests/search-cache.mjs) check reuse across equivalent compilers and invalidation after edits to the reader or its dependencies.
+
+The [focused launch benchmark](../../bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`.
+[Scripts with host grants](../../bench/README.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code.
+A loose Linux script with `--read-dir` or `--write-dir` can use the [same input checks](../../dx) as a plain run when its imports need no separate clock, process or TCP adapter.
+Each invocation validates the guest and rebuilds the host with fresh permissions.
+The [directory tests](../../tests/commands/directory.sh) change the grant between runs with Node blocked on the second invocation.
+
+Keep the 50 ms goal open and preserve compiler and source invalidation.
+
+On Linux with `sha256sum`, repeated checks and runs of loose files can skip Node startup.
+The launcher hashes the compiler or checkout seed and every recorded input.
+A newer timestamp can reject a saved check or run but cannot establish a cache hit.
+The [launcher checks](../../tests/launcher.mjs) block Node on a cache hit and require a fresh check or build after an input changes.
+The [checkout checks](../../tests/local-compiler.mjs) cover changes to the compiler’s own dependencies.

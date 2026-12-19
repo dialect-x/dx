@@ -1,0 +1,62 @@
+# Branches, block exits and tail calls
+
+[Specification](../../spec.md) · [Code generation](index.md#code-generation) · [Glossary](../glossary.md)
+
+The [emitter](../../compiler/emit.dx) lets a suspension branch directly to an enclosing block when every argument including the captured continuation reaches the matching native slot unchanged.
+[Continuation tests](../../tests/continuation-recovery.mjs) check direct transfers, computed handlers and switch clauses without labels.
+
+The [emitter](../../compiler/emit.dx) forwards exception payloads straight to matching block labels when every arm passes its binders in order.
+The [handler tests](../../tests/exception.mjs) check aliased tags, ordered pairs, outer values and labels with different result counts.
+
+[Unconditional loops](../../compiler/emit.dx) omit the test for a literal `true` while keeping the break and continue targets.
+The [Wasm interface tests](../../tests/wasm-sections.mjs) check that the loop frequency survives recovery and that a second recovery produces the same bytes.
+
+[Consecutive integer matches](../../.claude/skills/dx/references/types/constructors.md#match-dispatch) can branch straight to surrounding blocks with a shared constant.
+The [emission checks](../../tests/signatures.mjs) exercise every index of a 257-entry table, negative selectors and values above the last index.
+
+The [match emitter](../../compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
+Guards and bindings keep their original order and terminate each group.
+
+The [pattern emitter](../../compiler/emit.dx) uses a conditional branch per alternative when no values need binding.
+[Pattern tests](../../tests/standalone/pattern.test.dx) check that nested choices keep an outer alias and evaluate the guard once.
+
+The [emitter](../../compiler/emit.dx) can turn a direct tail call to the same function specialization into a branch to a typed loop.
+It evaluates changed arguments in source order before replacing any parameters.
+[Recursive tests](../../tests/tail-recursion.test.dx) cover named arguments, captured values, early returns, reference identity and handler scope.
+[Emission tests](../../compiler/pipeline.test.dx) check the loop and call site positions and retain calls with explicit hints.
+
+## Tail position in blocks
+
+The [block exit tests](../../tests/command-exports.mjs) exercise 100,000 calls through labeled blocks with scalar and mixed-width results.
+The tests check the following paths after independent Wasm validation.
+
+| dX expression in a final block | Expected Wasm behavior |
+|---|---|
+| `(leave :done (scalar n))` inside an operand | A direct `return_call` bypasses the abandoned operand. |
+| A final direct call in an `export/values` body | A `return_call` forwards the i32 and i64 results. |
+| `(leave :done (table/call-values slots 0 [i32/T] Reply n))` | A `return_call_indirect` forwards both results. |
+| `(leave :done (apply (ref/values target) n))` | A `return_call_ref` forwards both results. |
+
+Calls inside a protected expression retain the handler.
+A call supplying a block with work left after it returns normally.
+[Branch recovery tests](../../tests/cli-recovery.mjs) also exercise conditional branches and table dispatch with mixed-width values.
+
+## Dense matches and guarded bindings
+
+[Dense matches](../../.claude/skills/dx/references/types/constructors.md#match-dispatch) can use one Wasm branch table for reordered i32 literals, alternatives or flat enum tags.
+Tables that introduce one block per arm have at most 256 entries and at least half the slots occupied.
+A zero-based sequence of unguarded literals followed by a wildcard can branch to existing block labels when every arm leaves with the same i32 constant or with `()`.
+The emitter places the shared value below the selector and uses one table without an intermediate block for each arm.
+Guards, sparse integer labels and nested payload tests keep ordered matching.
+A run of at least twelve unguarded text literals can skip impossible UTF-16 lengths before checking equality in source order.
+The emitter checks one shared length directly or dispatches on the low three bits of different lengths.
+Guards and bindings end the run.
+Ordered matches and branch tables skip wildcard field reads while retaining the enum tag and payload cast checks.
+Direct bindings save their field before the guard runs without testing the saved value.
+When every field binds a name or ignores its value, the tag selects the branch that reads the payload.
+An alternative with bindings can use the same branch to initialize its shared locals.
+
+## Boolean matches
+
+A match on `true` and `false` lowers to a single conditional in either arm order when both guards are absent or folded away.
+The checker still validates both arms before the command compiler removes unreachable code.

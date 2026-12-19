@@ -1,0 +1,49 @@
+# HTTP and JSON-RPC
+
+[Specification](../../spec.md) · [Services and data](index.md#services-and-data) · [Glossary](../glossary.md)
+
+The [HTTP listener](../../app/http-server.dx) now continues after an accepted peer times out or disconnects while other slots remain.
+Both [TCP server functions](../../.claude/skills/dx/references/standard-library/tcp.md#serving-requests) expose opt-in recovery through `:on-peer-error`.
+[Loopback tests](../../tests/listener.mjs) cover interrupted reads, late replies, connection resets, callback permissions and port reuse in one guest instance.
+
+The [HTTP header API](../../.claude/skills/dx/references/standard-library/http.md#http-requests) uses `http/Headers` for requests and responses.
+The [JSON media-type check](../../app/shared/json-http.dx) instantiates the same generic function on both sides of the exchange.
+[Client tests](../../tests/tcp.mjs) separate framing errors, unexpected status, media-type failures and invalid JSON.
+
+The [request writer](../../.claude/skills/dx/references/standard-library/http.md#http-requests) validates typed requests and calculates framing before sending any bytes.
+Both writers use `http/WriteError`.
+The JSON-RPC client supplies Host and Content-Type while the loopback adapter enforces the separate 65,536-byte transport budget.
+
+The [response reader](../../.claude/skills/dx/references/standard-library/http.md#http-responses) accepts one complete fixed-length HTTP/1.1 reply.
+The reader and writer count generated fields toward the same 128-field limit.
+The [typed client](../../app/request.dx) now accepts `--http` for a JSON-RPC call over the bounded loopback exchange.
+[Transport checks](../../tests/tcp.mjs) verify the byte count of a Unicode request and reject malformed replies before JSON decoding.
+
+The [HTTP server](../../app/http-server.dx) now exposes `POST /rpc` using the [same handler](../../app/shared/rpc.dx) as the line command and TCP service.
+The [router tests](../../app/http-server.test.dx) preserve numeric IDs, notification semantics and UTF-8 byte lengths.
+The [listener checks](../../tests/listener.mjs) compare replay and loopback bytes for nine requests using one compiled replay command.
+
+[HTTP replay](../../app/http.dx) runs the server router on the first request from stdin without a socket grant.
+Use `--mode summary` for the default description, `--mode echo` for binary echo or `--mode replay` for the full router.
+[Stream checks](../../tests/http.mjs) separate malformed requests from application errors and verify completion before EOF.
+[Listener checks](../../tests/listener.mjs) compare the raw response bytes for identical requests over stdin and TCP.
+
+The [HTTP router](../../app/shared/http-route.dx) now accepts a complete request independently of TCP framing and returns a complete encoded response.
+[Application tests](../../app/http-server.test.dx) exercise query normalization, malformed input, HEAD responses and escaped delimiters without a listener.
+The self-host suite checks that the inferred host effect set of `route` is empty.
+
+## JSON-RPC
+
+The [JSON-RPC handler](../../app/shared/rpc.dx) can reuse one document index across an array of selectors.
+It bounds query count, total selector length and total matches before returning results in request order.
+
+The [patch preview](../../app/shared/rpc.dx) accepts `dx/replace` with a selector, source and replacement form.
+It returns original UTF-16 spans and one replacement string after checking the edited syntax and output length.
+For simultaneous changes, `dx/patch` accepts a patch expression and the original document.
+It returns an array of replacement strings in rule order and a source-ordered array of `[start, end, rule]` triples.
+The replacement string for a removal is empty.
+The handler bounds rule count, selector length, expression size, total matches and edited length before returning a preview.
+[CLI comparisons](../../tests/select.mjs) apply the spans backwards and check the result against `dx select --write`.
+
+The [JSON-RPC handler](../../app/shared/rpc.dx) now answers `dx/select` queries on supplied source over standard streams, loopback TCP and HTTP.
+The reply contains only match spans so nested matches never duplicate source text.
