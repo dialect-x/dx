@@ -3,7 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {test} from 'node:test'
-import {bootstrapCache, bootstrapJobs, engineCache, runChecks, runPool} from './bootstrap-worker.mjs'
+import {bootstrapCache, bootstrapJobs, engineCache, runChecks, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 
 test('synthetic homes share only an existing absolute Linux engine cache', () => {
   const work = mkdtempSync(resolve(tmpdir(), 'dx test home '))
@@ -79,6 +79,17 @@ test('a failed worker stops dispatch and waits for its active sibling', async ()
   await checked
   assert.deepEqual(started, ['fail', 'active'])
   assert.deepEqual(events, ['active', 'rejected'])
+})
+
+test('paired checks drain the worker after a synchronous failure and preserve the first diagnostic', async () => {
+  const first = 'data:text/javascript,' + encodeURIComponent("throw new Error('worker failed')")
+  const second = () => { throw new Error('local failed') }
+  let exited = false
+  process.once('worker', worker => worker.once('exit', () => { exited = true }))
+  await assert.rejects(runWorkerCheck(first, {}, second), /worker failed/)
+  assert.equal(exited, true)
+  await assert.rejects(runWorkerCheck('data:text/javascript,', {}, second), /local failed/)
+  await assert.rejects(runWorkerCheck('data:text/javascript,process.exit(7)', {}, () => {}), {actual: 7, expected: 0})
 })
 
 test('checks isolate temporary files and caches and preserve failed output', async () => {

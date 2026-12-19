@@ -12,8 +12,8 @@ import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {Worker, workerData} from 'node:worker_threads'
-import {engineCache} from './bootstrap-worker.mjs'
+import {workerData} from 'node:worker_threads'
+import {engineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 
 const [, , flag, seed, focus] = process.argv
 if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews'].includes(focus) || process.argv.length > 5) {
@@ -1944,6 +1944,20 @@ async function checkLauncher() {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }
+  if (focus) return checkDirect()
+
+  // Session edits change the installed library while cache checks replace the compiler and engine.
+  // Start evaluation and checking together in separate copies of the distribution.
+  const sessions = mkdtempSync(join(work, 'sessions '))
+  for (const path of [app, bin, checkout, compiler]) {
+    cpSync(path, join(sessions, basename(path)), {recursive: true, errorOnExist: true, force: false})
+  }
+  symlinkSync(process.execPath, join(bin, 'node'))
+  await runWorkerCheck(import.meta.url, {home, work: sessions}, checkCommands)
+  console.log('Standalone distribution passed with automatic and explicit compiler selection')
+}
+
+async function checkDirect() {
   await checkSourcePreviews()
   checkJsonViews()
   checkDirectoryListings()
@@ -1960,6 +1974,11 @@ async function checkLauncher() {
     return
   }
   checkCatalog()
+  if (focus === '--cache') return checkCommands()
+  await checkSessions()
+}
+
+function prepareApplication() {
   write('dx.wasm', 'a project file is not a compiler')
   write('answer.dx', '(fn get [] i32/T 42)\n')
   write('main.dx', '(import std/cli)\n(import answer)\n(fn main [] unit/T (cli/println (answer/get)))\n')
@@ -1967,20 +1986,6 @@ async function checkLauncher() {
   // A source project cannot choose the compiler used by a separate launcher.
   mkdirSync(join(app, 'lib'))
   write('lib/dx.wasm', 'untrusted project file')
-  if (focus === '--cache') return checkCommands()
-
-  // Session edits change the installed library while cache checks replace the compiler and engine.
-  // Start evaluation and checking together in separate copies of the distribution.
-  const sessions = mkdtempSync(join(work, 'sessions '))
-  for (const path of [app, bin, checkout, compiler]) {
-    cpSync(path, join(sessions, basename(path)), {recursive: true, errorOnExist: true, force: false})
-  }
-  const worker = new Worker(new URL(import.meta.url), {argv: process.argv.slice(2), workerData: {home, work: sessions}})
-  const finished = once(worker, 'exit').then(([code]) => assert.equal(code, 0))
-  for (const check of await Promise.allSettled([finished, checkCommands()])) {
-    if (check.status === 'rejected') throw check.reason
-  }
-  console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 
 async function checkProtocolLines() {
@@ -1999,6 +2004,7 @@ async function checkProtocolLines() {
 }
 
 async function checkSessions() {
+  prepareApplication()
   await checkProtocolLines()
   await checkExecutionLimits()
   checkShebang()
@@ -2012,6 +2018,7 @@ async function checkSessions() {
 }
 
 async function checkCommands() {
+  prepareApplication()
   invoke(['check', 'main.dx'])
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
@@ -2367,7 +2374,7 @@ function checkDependencies() {
 }
 
 try {
-  if (workerData) await checkSessions()
+  if (workerData) await checkDirect()
   else await checkLauncher()
 } finally {
   if (!workerData) rmSync(work, {force: true, recursive: true})

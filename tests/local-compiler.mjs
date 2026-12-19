@@ -4,8 +4,9 @@ import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readd
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {workerData} from 'node:worker_threads'
 import {bootstrapHeap, compilerArgs, compilerHeaps, largeTest} from '../tools/standalone.mjs'
-import {engineCache} from './bootstrap-worker.mjs'
+import {bootstrapJobs, engineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
 const [, , flag, seed] = process.argv
@@ -97,14 +98,15 @@ for (const query of ['tests', 'test-list']) {
 }
 
 // The launcher's warm path requires physical checkout and workspace names.
-const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx development ')))
+const home = workerData?.home ?? realpathSync.native(mkdtempSync(join(tmpdir(), 'dx development ')))
+const work = workerData?.work ?? home
 const root = join(work, 'source')
 const bin = join(work, 'bin')
 const app = join(work, 'app')
 const local = join(root, 'lib/dx.wasm')
 const dx = join(root, 'dx')
-const env = {HOME: work, PATH: bin + ':' + process.env.PATH, ...engineCache(),
-  ENGINE: execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
+const env = {HOME: home, PATH: bin + ':' + process.env.PATH, ...engineCache(),
+  ENGINE: workerData?.engine ?? execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
 function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
   const result = spawnSync(dx, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
   assert.equal(result.status, status, result.stderr)
@@ -200,6 +202,23 @@ if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "
   exit 1
 fi
 exec "$ENGINE" "$@"`)
+  if (workerData) checkExplicit()
+  else {
+    if (bootstrapJobs() === 1) {
+      checkExplicit()
+      checkCheckout(shim)
+    } else {
+      // Explicit checks need an unseeded copy while the checkout edits its compiler and library.
+      const separate = mkdtempSync(join(work, 'explicit '))
+      await runWorkerCheck(import.meta.url, {home, work: separate, engine: env.ENGINE}, () => checkCheckout(shim))
+    }
+    console.log('Local compiler selection and rebuild checks passed')
+  }
+} finally {
+  if (!workerData) rmSync(work, {recursive: true, force: true})
+}
+
+function checkExplicit() {
   // The public builder selects a project heap only when the worker has at least one GiB.
   for (const [available, mib] of [[2 ** 30 - 1, 32], [2 ** 30, 128]]) {
     const budget = 'data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + available)
@@ -619,6 +638,9 @@ exec "$ENGINE" "$@"`)
       assert.equal(new Set(launches.map(heap)).size, 1)
     }
   }
+}
+
+function checkCheckout(shim) {
   // Exercise a linked compiler even when the caller supplied a regular file.
   const selected = join(work, 'selected.wasm')
   symlinkSync(resolve(seed), selected)
@@ -994,7 +1016,4 @@ exec "$ENGINE" "$@"`)
     assert.equal(search('--compiler', local), match)
     checkSourcePreviews(launches)
   }
-  console.log('Local compiler selection and rebuild checks passed')
-} finally {
-  rmSync(work, {recursive: true, force: true})
 }

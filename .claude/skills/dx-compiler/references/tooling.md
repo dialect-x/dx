@@ -406,7 +406,10 @@ The command runner and clean bootstrap default to at most 16 workers, bounded by
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
-Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run.
+Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
+The launcher and local compiler groups can still run independent checks inside separate copies of the checkout.
+When a worker fails, wait for its exit and the other check to finish before removing either copy.
+Use `node --test tests/bootstrap-worker.test.mjs` to check failure order and cleanup.
 Without `--timings`, results print in the order requested.
 A failed group reports its name and exit code and the suite returns a failure after collecting the other results.
 When limiting output, save both streams to a temporary log and check the exit status.

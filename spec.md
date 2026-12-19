@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce elapsed time for the local compiler and launcher command checks.
-Isolate mutable fixtures, preserve the first diagnostic and wait for every worker to exit before cleanup.
+Exclude unreachable operands of `and` and `or` from inferred host calls.
+Check the types of every operand and preserve earlier calls, traps and returns.
 
 ## Bootstrap details
+
+The [launcher](tests/launcher.mjs) and [local compiler](tests/local-compiler.mjs) checks run independent operations in separate directories.
+The [worker tests](tests/bootstrap-worker.test.mjs) check that a failed check reports its diagnostic after both copies are idle.
 
 The [revision planner](compiler/revision.dx) rechecks the affected import graph when a type alias changes.
 The [revision tests](compiler/revision.test.dx) change an alias in an import cycle, switch nominal types under a generic call and narrow a callback permission.

@@ -1,8 +1,10 @@
+import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {accessSync, closeSync, constants, mkdirSync, openSync, readFileSync, statSync} from 'node:fs'
 import {availableParallelism} from 'node:os'
 import {join, resolve} from 'node:path'
+import {Worker} from 'node:worker_threads'
 
 /** Shares an existing Linux Wasmtime cache with synthetic homes while keeping dX caches separate. */
 export function engineCache({XDG_CACHE_HOME: cache} = process.env) {
@@ -56,6 +58,20 @@ export async function runPool(tasks, jobs, run) {
   }
   await Promise.all(Array.from({length: Math.min(jobs, tasks.length)}, worker))
   if (stopped) throw failure
+}
+
+/** Runs the first check in its own worker and drains both checks before reporting a failure. */
+export async function runWorkerCheck(script, workerData, check) {
+  const worker = new Worker(new URL(script), {argv: process.argv.slice(2), workerData})
+  // An error can arrive before the worker has finished using the temporary copy.
+  const finished = new Promise((resolve, reject) => {
+    let failure
+    worker.once('error', error => { failure = {error} })
+    worker.once('exit', code => failure ? reject(failure.error) : resolve(code))
+  }).then(code => assert.equal(code, 0))
+  for (const result of await Promise.allSettled([finished, Promise.resolve().then(check)])) {
+    if (result.status === 'rejected') throw result.reason
+  }
 }
 
 /** Runs independent checks with private caches and replays each log in declaration order. */
