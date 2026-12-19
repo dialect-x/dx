@@ -1,0 +1,84 @@
+(import record-call :as sample)
+(import std/array)
+(import std/json)
+(import std/set)
+(import std/text)
+
+(fn/private matrix [(cases (array/T sample/Case)) (total i32/T) (denied i32/T) (silent i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) total)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
+      (= (array/length (array/filter cases (lambda [c]
+        (match c ({expected true runs (:array {calls 0})} true) (_ false))))) silent)
+      (array/all cases (lambda [c]
+        (and
+          (set/insert seen (get c text))
+          (match c
+            ({path (None) expected false unresolved false runs (:array {calls 0})} true)
+            ({path (Some _) expected true runs (:array run)} (or (get c unresolved) (> (get run calls) 0)))
+            (_ false))))))))
+
+(fn/private rotations [(cases (array/T sample/Case)) (suffix text/T)] bool/T
+  (and
+    (matrix cases 128 80 0)
+    (array/all cases (lambda [c]
+      (match c
+        ({unresolved false reports (Some report) runs (:array run)}
+          (and
+            (text/contains (get report invoke) suffix)
+            (match (json/field (json/of run) "steps") ((None) true) (_ false))))
+        (_ false))))
+    (match (array/get cases 10)
+      ({path (Some (:array "root" "rotate" "rotate" "via" "invoke" "read"))
+        runs (:array {calls 1 result 91})} true)
+      (_ false))
+    (match (array/get cases 11)
+      ({path (Some (:array "root" "rotate" "via" "invoke" "read"))
+        runs (:array {calls 1 result 56})} true)
+      (_ false))))
+
+(test "the first and second recursive visits yield different paths even with one host call"
+  (and
+    (rotations (sample/records) "\" (path \"invoke\")")
+    (rotations (sample/nested) "\" \"run\" (path \"invoke\")")))
+
+(test "a receiver outside a lambda runs once even when the caller discards the callback"
+  (let cases (sample/computed-receivers)
+    (and
+      (matrix cases 72 40 0)
+      (array/all cases (lambda [c]
+        (match c
+          ({reports (None) runs (:array run)}
+            (match (json/field (json/of run) "steps")
+              ((Some (Array steps)) (= (array/length steps) (get run calls)))
+              (_ false)))
+          (_ false))))
+      (match (array/get cases 6)
+        ({path (None) runs (:array {steps (Some (:array)) result 0})} true)
+        (_ false))
+      (match (array/get cases 30)
+        ({path (Some (:array "root" "make" "read")) runs (:array {steps (Some (:array (:array 1 2))) result 0})} true)
+        (_ false))
+      (array/all (array/literal i32/T 8 20 44 56) (lambda [i]
+        (match (get (array/get cases i) runs)
+          ((:array {steps (Some (:array (:array 1 2) (:array 3 4) (:array 1 2) (:array 3 4))) result 8}) true)
+          (_ false))))
+      (match (get (array/get cases 68) runs)
+        ((:array {steps (Some (:array (:array 1 2) (:array 3 4) (:array 3 4))) result 8}) true)
+        (_ false)))))
+
+(test "a copied callback keeps the original field while a captured receiver sees the write"
+  (let cases (sample/mutable)
+    (and
+      (matrix cases 80 48 24)
+      (array/all cases (lambda [c]
+        (match c
+          ({reports (None) unresolved true path (Some (:array "root" "invoke"))} true)
+          ({reports (Some {invoke "(effects)"}) unresolved true path (Some (:array "root"))} true)
+          ({reports (Some {invoke "(effects)"}) unresolved false path (None) runs (:array {result 0})} true)
+          (_ false))))
+      (match (array/get cases 2) ({runs (:array {calls 1 result 7})} true) (_ false))
+      (match (array/get cases 4) ({runs (:array {calls 0 result 42})} true) (_ false))
+      (match (array/get cases 77) ({runs (:array {calls 0 result 42})} true) (_ false))
+      (match (array/get cases 79) ({runs (:array {calls 1 result 7})} true) (_ false)))))

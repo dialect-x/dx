@@ -24,130 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// One recursive edge visits every permutation reachable under the chosen swap.
-// Weight the first result to distinguish the two invocation orders at runtime.
-function* records() {
-  yield* recordCases(false)
-}
-
-function* nested() {
-  yield* recordCases(true)
-}
-
-function* recordCases(boxed) {
-  yield* rotations(boxed, '(fn via [(h Hooks)] i32/T (let alias h (invoke alias)))', '(via h)')
-  yield* rotations(boxed,
-    '(fn (via A) [(h A) (f (-> A i32/T))] i32/T :effects [(call f)] (let alias h (f alias)))',
-    '(via h invoke)')
-}
-
-function* rotations(boxed, helper, use) {
-  for (const native of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const call = native ? '(apply f)' : '(f)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const value = name => boxed ? `(new Box ${ref(name)})` : ref(name)
-    const fieldType = boxed ? 'Box' : type
-    const select = field => boxed ? `(get (get h ${field}) run)` : `(get h ${field})`
-    for (const first of targets) for (const second of targets) {
-      for (const reversed of [false, true]) for (const swap of [false, true]) {
-        const args = reversed
-          ? `{second ${value(second)} first ${value(first)}}`
-          : `${value(first)} ${value(second)}`
-        const next = swap ? '(new Hooks (get h second) (get h first))' : 'h'
-        for (const field of ['first', 'second']) {
-          const reports = {invoke: boxed
-            ? `(effects\n  (callback "h" "${field}" "run" (path "invoke")))`
-            : `(effects\n  (callback "h" "${field}" (path "invoke")))`}
-          const text = `(import/fn read "env" "read" [] i32/T)
-${boxed ? `(struct Box [(run ${type})])\n` : ''}(struct Hooks [(first ${fieldType}) (second ${fieldType})])
-(fn local [] i32/T 42)
-(fn invoke [(h Hooks)] i32/T (let f ${select(field)} ${call}))
-${helper}
-(fn rotate [(h Hooks) (n i32/T)] i32/T
-  (let x ${use}
-    (if (= n 0) x (+ (* 2 x) (rotate ${next} (- n 1))))))
-(fn root [] i32/T :effects [] (rotate (new Hooks ${args}) 1))`
-          const before = field === 'first' ? first : second
-          const after = swap ? (field === 'first' ? second : first) : before
-          const calls = Number(before === 'read') + Number(after === 'read')
-          const result = 2 * (before === 'read' ? 7 : 42) + (after === 'read' ? 7 : 42)
-          const prefix = before === 'read' ? ['root', 'rotate'] : ['root', 'rotate', 'rotate']
-          const path = calls ? [...prefix, 'via', 'invoke', 'read'] : null
-          yield {text, expected: calls > 0, path, calls, result, reports}
-        }
-      }
-    }
-  }
-}
-
-// Distinct arguments reveal exactly when the receiver and its selected callback run.
-function* computedReceivers() {
-  for (const kind of ['->', 'FnRef']) for (const mode of ['inside', 'saved', 'outside']) {
-    for (const setup of [false, true]) for (const host of [true, false]) for (const count of [0, 1, 2]) {
-      // Keep a known call in the union so dropping the field cannot trigger the conservative fallback.
-      const receiver = setup ? '(do (read 1 2) box)' : '(do (local 1 2) box)'
-      const outside = mode === 'outside'
-      const field = `(get ${receiver} run)`
-      const body = outside ? field : mode === 'inside'
-        ? `(lambda [] (apply ${field} 3 4))`
-        : `(lambda [] (let saved ${receiver} (apply (get saved run) 3 4)))`
-      const callback = host ? 'read' : 'local'
-      const value = kind === '->' ? callback : `(ref/func ${callback})`
-      const invoke = outside ? '(apply job 3 4)' : '(job)'
-      const text = `(import/fn read "env" "read" [i32/T i32/T] i32/T)
-(struct Box [(run (${kind} i32/T i32/T i32/T))])
-(fn local [(x i32/T) (y i32/T)] i32/T (+ x y))
-(fn make [(box Box)] ${outside ? `(${kind} i32/T i32/T i32/T)` : '(-> i32/T)'} ${body})
-(fn root [] i32/T :effects []
-  (let job (make (new Box ${value})) ${count === 0 ? '0' : count === 1 ? invoke : `(do ${invoke} ${invoke})`}))`
-      const steps = outside && setup ? [[1, 2]] : []
-      for (let i = 0; i < count; i++) {
-        if (!outside && setup) steps.push([1, 2])
-        if (host) steps.push([3, 4])
-      }
-      const path = !steps.length ? null : outside && !(host && count) ? ['root', 'make', 'read'] : ['root', 'read']
-      yield {text, path, expected: !!path, runs: [{steps, calls: steps.length, result: !count ? 0 : host ? 8 : 7}]}
-    }
-  }
-}
-
-// Replace either the record or its callback through an alias before invoking the original.
-function* mutable() {
-  for (const native of [false, true]) for (const outer of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    for (const initial of targets) for (const replacement of ['read', 'local']) {
-      const update = outer
-        ? `(set alias hooks (new Hooks ${ref(replacement)}))`
-        : `(set (get alias hooks) run ${ref(replacement)})`
-      const field = '(get (get w hooks) run)'
-      const program = (resultType, body, saved, use) => `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(${outer ? '' : 'mut '}run ${type})])
-(struct Wrapper [(${outer ? 'mut ' : ''}hooks Hooks)])
-(fn local [] i32/T 42)
-(fn invoke [(w Wrapper)] ${resultType} ${body})
-(fn root [] i32/T :effects []
-  (let/* [
-    (w (new Wrapper (new Hooks ${ref(initial)})))
-    (alias w)${saved ? '\n    (saved (invoke w))' : ''}]
-    (do ${update} ${use})))`
-      const text = program('i32/T', `(apply ${field})`, false, '(invoke w)')
-      yield {text, expected: true, unresolved: true, path: ['root', 'invoke'],
-        calls: Number(replacement === 'read'), result: replacement === 'read' ? 7 : 42}
-      // Copying the field saves the old callback while capturing the receiver observes the write.
-      for (const copy of [false, true]) for (const invoke of [false, true]) {
-        const resultType = copy ? type : '(-> i32/T)'
-        const factory = copy ? field : `(lambda [] (apply ${field}))`
-        const text = program(resultType, factory, true, invoke ? '(apply saved)' : '0')
-        const calls = Number(invoke && (copy ? initial : replacement) === 'read')
-        yield {text, expected: invoke, unresolved: invoke, path: invoke ? ['root'] : null,
-          reports: {invoke: '(effects)'}, calls, result: !invoke ? 0 : calls ? 7 : 42}
-      }
-    }
-  }
-}
-
 // Keep the collision witnesses runnable through the normal effects command.
 function boundedFixture(name) {
   const file = `tests/fixtures/${name}.dx`
@@ -283,62 +159,6 @@ ${decl}
       const calls = Number(target === 'read')
       yield {text, expected: true, unresolved: true, path: ['root', 'choose', 'invoke'],
         runs: [{input: 0, calls, result: calls ? 49 : 84}, {input: 1, calls: 0, result: 84}]}
-    }
-  }
-}
-
-// Count evaluation separately from invoking the resulting callback.
-function* eager() {
-  const values = ['local', 'read', 'prepare']
-  for (const native of [false, true]) for (const strict of [true, false]) {
-    const ref = name => native ? `(ref/func ${name})` : name
-    const value = name => name === 'prepare' ? `(do (read) ${ref('local')})` : ref(name)
-    for (const left of values) for (const right of values) {
-      for (const test of [false, true]) for (const call of [true, false]) {
-        const flag = test ? '(do (read) flag)' : 'flag'
-        const choice = strict ? `(select ${value(left)} ${value(right)} ${flag})`
-          : `(if ${flag} ${value(left)} ${value(right)})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 42)
-(fn root [(flag bool/T)] i32/T :effects []
-  ${call ? `(apply ${choice})` : `(do ${choice} 0)`})`
-        const runs = [right, left].map((name, input) => {
-          const evaluated = strict ? [left, right] : [name]
-          const calls = Number(test) + evaluated.filter(item => item === 'prepare').length
-            + Number(call && name === 'read')
-          return {input, calls, result: call ? (name === 'read' ? 7 : 42) : 0}
-        })
-        const expected = runs.some(run => run.calls > 0)
-        yield {text, runs, expected, input: Number(runs[0].calls === 0),
-          replay: expected ? text.replace(' :effects []', '') : text, path: expected ? ['root', 'read'] : null}
-      }
-    }
-  }
-}
-
-// The helper can access the host even though its argument must be independent.
-function* selection() {
-  const names = ['invoke', 'loose', 'host']
-  for (const left of names) for (const right of names) {
-    for (const choice of [`(if flag ${left} ${right})`, `(select ${left} ${right} flag)`, `(if/let true flag ${left} ${right})`,
-      `(do 0 (if flag ${left} ${right}))`, `(let alias ${left} (if flag alias ${right}))`,
-      `(let/* [(a ${left}) (b ${right})] (select a b flag))`,
-      `(match flag (true ${left}) (false ${right}))`, `(match flag (_ :when flag ${left}) (_ ${right}))`]) {
-      for (const apply of [false, true]) {
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 42)
-(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
-(fn/private loose [(f (-> i32/T))] i32/T (+ 1 (f)))
-(fn/private host [(f (-> i32/T :effects []))] i32/T (read))
-(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local))
-(fn root [(flag bool/T)] i32/T :effects [] (${apply ? 'apply ' : ''}pass ${choice}))`
-        const expected = left === 'host' || right === 'host'
-        const runs = [right, left].map((name, input) =>
-          ({input, calls: Number(name === 'host'), result: name === 'host' ? 7 : name === 'loose' ? 43 : 42}))
-        const unbounded = text.replace(' :effects [] (', ' (')
-        yield {text, expected, runs, input: Number(left === 'host'), unbounded,
-          replay: expected ? unbounded : text, path: expected ? ['root', 'pass', 'host', 'read'] : null}
-      }
     }
   }
 }
@@ -1790,6 +1610,12 @@ const inferredFields = new Delivery('inferred-fields', 'verify/field-result.dx')
 const delayedFields = new Delivery('delayed-fields', 'verify/field-result.dx')
 const resultFieldCases = new Delivery('result-field-cases', 'verify/field-result.dx')
 const resultFieldPaths = new Delivery('result-field-paths', 'verify/field-result.dx')
+const records = new Delivery('records', 'verify/record-call.dx')
+const nested = new Delivery('nested', 'verify/record-call.dx')
+const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
+const mutable = new Delivery('mutable', 'verify/record-call.dx')
+const eager = new Delivery('eager')
+const selection = new Delivery('selection')
 const fields = new Delivery('fields', 'verify/projection.dx')
 const indexedInputs = new Delivery('indexed-inputs', 'verify/projection.dx')
 const projections = new Delivery('projections', 'verify/projection.dx')

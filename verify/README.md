@@ -1073,7 +1073,7 @@ The Wasm replay weights the first result twice and counts calls to the host.
 The [projection tests](projection.test.dx) distinguish a host call on the first visit from one on the second even when both executions make a single host call.
 
 Run `node verify/effect.mjs --model records --mutate` to check 128 recursive programs with record arguments.
-A helper calls one field through two forwarding steps, then calls itself once with either the original record or a record with the two fields exchanged.
+The [dX models](record-call.dx) follow a helper that calls one field through two forwarding steps, then calls itself once with either the original record or a record with the two fields exchanged.
 The forwarding step uses either a concrete helper or a generic helper with a callback parameter.
 Both visits invoke the selected field.
 Querying the field reader on its own must identify the callback field on its record parameter.
@@ -1083,13 +1083,17 @@ The checker must report the shortest path to a host call, including the second v
 Run `node verify/effect.mjs --model nested --mutate` for another 128 rotations with each callback inside its own record.
 The field reader alone reports the selected parent field followed by `run`.
 Compare the two visits even when only a nested field changes.
+
 Run `node verify/effect.mjs --model computedReceivers --mutate` for 72 programs that compute a callback field’s receiver inside or outside a returned lambda.
 Distinct host arguments identify receiver evaluation and callback invocation.
+The [tests](record-call.test.dx) distinguish an empty argument trace from a parameterless call.
+A receiver outside a lambda runs once even when the caller discards the callback.
 Compare the trace for zero, one and two invocations with the report and bound check.
 Dropping the selected field from the inferred targets must allow a forbidden callback to run.
 
 Run `node verify/effect.mjs --model mutable --mutate` for 80 programs that replace the callback or its enclosing record through an alias.
 Every call through a mutable link without a declared field bound must stay unresolved.
+The checker rejects all 48 such calls under the empty bound, including 24 with no host reads in the concrete replay.
 A direct call and a closure capturing the receiver observe the replacement.
 A callback copied before the write observes the original value.
 Check the return value and host call count for both representations and verify that discarding either callback runs neither host function.
@@ -1218,14 +1222,14 @@ Check accepted modules unchanged and remove the requirements from denied modules
 Skipping the indirect check lets a constrained helper call a host import.
 
 Run `node verify/effect.mjs --model eager --mutate` for 144 programs that invoke or discard an ordinary callback or native function reference.
-Compare `select` with `if` for both flag values.
+The [dX models](delivery.dx) compare `select` with `if` for both flag values.
 Count reads in each evaluated operand, the flag expression and the invoked callback separately when computing the expected total.
 The [host trace](../tests/script.mjs) also records the order of these evaluations.
 
 Run `node verify/effect.mjs --model selection --mutate` for 144 programs that choose a helper with a conditional, a pattern or an eager selection.
 Repeat choices inside sequences and local bindings to test how the receiving requirement reaches the result.
 Compare the report with the union of both possible targets.
-For rejected programs remove only the root bound so the helper requirements stay active.
+For rejected programs remove only the root bound so the [three helper requirements](delivery.test.dx) stay active.
 Run both flag values and check the result and host calls independently.
 Ignoring the second target lets a forbidden import run when the flag is false.
 

@@ -685,13 +685,15 @@
   (if setup (text/format "(do (read) " value ")") value))
 
 ; The effect query always drops the bound while runtime checks retain every accepted bound.
-(fn/private reported [(source text/T) (allow bool/T) (path (option/T (array/T text/T)))
+(fn/private checked [(source text/T) (unbounded text/T) (allow bool/T) (path (option/T (array/T text/T)))
   (runs (array/T Run)) (input i32/T)] Case
-  (let/* [
-    (expected (match path ((Some _) (! allow)) (_ false)))
-    (unbounded (text/replace source (permission allow) ""))]
+  (let expected (match path ((Some _) (! allow)) (_ false))
     (new Case source expected false path input runs
       (variant _ Some unbounded) (variant _ Some (if expected unbounded source)))))
+
+(fn/private reported [(source text/T) (allow bool/T) (path (option/T (array/T text/T)))
+  (runs (array/T Run)) (input i32/T)] Case
+  (checked source (text/replace source (permission allow) "") allow path runs input))
 
 (fn/private bounded [(source text/T) (allow bool/T) (reached bool/T) (runs (array/T Run))
   (through bool/T :default false) (receiver text/T :default "use") (input i32/T :default 1)] Case
@@ -891,6 +893,91 @@
     ((Guarded) (text/format "(match " subject " (_ :when " test " " yes ") (_ " no "))"))
     ((Eager) (choice true test yes no))
     ((Lazy) (choice false test yes no))))
+
+(struct/private Operand [(source text/T) (setup bool/T) (host bool/T)])
+
+(fn/private operand [(native bool/T) (i i32/T)] Operand
+  (let/* [
+    (setup (= i 2))
+    (host (= i 1))
+    (item (if native (payload (variant _ Callback) host) (target host)))]
+    (new Operand (argument setup item) setup host)))
+
+(fn/private eager-run [(input i32/T) (strict bool/T) (test bool/T) (invoke bool/T)
+  (selected Operand) (ignored Operand)] Run
+  (let/* [
+    (setup (reads (get selected setup) (and strict (get ignored setup))))
+    (calls (+ setup (reads test (and invoke (get selected host)))))
+    (result (if invoke (if (get selected host) 7 42) 0))]
+    (new Run input calls result)))
+
+(fn/private eager-case [(i i32/T)] Case
+  (let/* [
+    (native (>= i 72))
+    (strict (! (bit (i32// i 36) 0)))
+    (yes (operand native (i32/% (i32// i 12) 3)))
+    (no (operand native (i32/% (i32// i 4) 3)))
+    (test (bit i 1))
+    (invoke (! (bit i 0)))
+    (item (choice strict (argument test "flag") (get yes source) (get no source)))
+    (body (if invoke (text/format "(apply " item ")") (text/format "(do " item " 0)")))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n  " body ")"))
+    (first (eager-run 0 strict test invoke no yes))
+    (last (eager-run 1 strict test invoke yes no))
+    (reached (> (+ (get first calls) (get last calls)) 0))]
+    (bounded source false reached (array/literal _ first last) :input (if (= (get first calls) 0) 1 0))))
+
+; Counts setup in each evaluated operand and flag separately from the selected callback.
+(fn eager [] (array/T Case) (array/init 144 eager-case))
+
+(fn/private pass-choice [(i i32/T) (yes text/T) (no text/T)] text/T
+  (match i
+    (0 (choice false "flag" yes no))
+    (1 (choice true "flag" yes no))
+    (2 (text/format "(if/let true flag " yes " " no ")"))
+    (3 (text/format "(do 0 " (choice false "flag" yes no) ")"))
+    (4 (text/format "(let alias " yes " (if flag alias " no "))"))
+    (5 (text/format "(let/* [(a " yes ") (b " no ")] (select a b flag))"))
+    (6 (text/format "(match flag (true " yes ") (false " no "))"))
+    (_ (pick (variant _ Guarded) "flag" yes no))))
+
+(fn/private pass-run [(input i32/T) (name text/T)] Run
+  (match name
+    ("host" (new Run input 1 7))
+    ("loose" (new Run input 0 43))
+    (_ (new Run input 0 42))))
+
+(fn/private select-helper [(i i32/T) (names (array/T text/T))] Case
+  (let/* [
+    (yes (array/get names (i32// i 48)))
+    (no (array/get names (i32/% (i32// i 16) 3)))
+    (item (pass-choice (i32/% (i32// i 2) 8) yes no))
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))\n"
+      "(fn/private loose [(f (-> i32/T))] i32/T (+ 1 (f)))\n"
+      "(fn/private host [(f (-> i32/T :effects []))] i32/T (read))\n"
+      "(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T (k local))\n"
+      "(fn root [(flag bool/T)] i32/T"))
+    (tail (text/format " (" (if (bit i 0) "apply " "") "pass " item "))"))
+    ; Remove only the root bound, keeping the three requirements inside the helper signatures.
+    (source (text/format head " :effects []" tail))
+    (unbounded (text/format head tail))
+    (first (pass-run 0 no))
+    (last (pass-run 1 yes))
+    (reached (> (+ (get first calls) (get last calls)) 0))
+    (path (if reached (variant (option/T (array/T text/T)) Some (array/literal _ "root" "pass" "host" "read"))
+      (variant _ None)))]
+    (checked source unbounded false path (array/literal _ first last) (get last calls))))
+
+; Applies the selected helper to a local callback while preserving its own host access.
+(fn selection [] (array/T Case)
+  (let names (array/literal text/T "invoke" "loose" "host")
+    (array/init 144 (lambda [i] (select-helper i names)))))
 
 (fn/private callback-prelude [] text/T
   (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n" "(fn local [] i32/T 3)\n"))

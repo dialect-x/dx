@@ -130,7 +130,7 @@
       (or called (= value (if data 35 3)) (and nullable (= value 5)))
       (= (get run calls) (+ (if setup 1 0) (if called 1 0))))))
 
-(fn/private sources [(item delivery/Case)] bool/T
+(fn/private sources [(item delivery/Case) (pass bool/T)] bool/T
   (match item
     ({text text unresolved false unbounded (Some unbounded) replay (Some replay)}
       (let/* [
@@ -138,7 +138,8 @@
         (reject (and (! allow) (match (get item path) ((Some _) true) (_ false))))]
         (and
           (if reject (get item expected) (! (get item expected)))
-          (text/= unbounded (text/replace text (if allow " :effects [read]" " :effects []") ""))
+          (text/= unbounded (if pass (text/replace text " :effects [] (" " (")
+            (text/replace text (if allow " :effects [read]" " :effects []") "")))
           (text/= replay (if reject unbounded text)))))
     (_ false)))
 
@@ -167,12 +168,12 @@
     (_ false)))
 
 (fn/private grants [(cases (array/T delivery/Case)) (count i32/T) (denied i32/T)
-  (check (-> delivery/Case bool/T))] bool/T
+  (check (-> delivery/Case bool/T)) (pass bool/T :default false)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) count)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
-      (array/all cases (lambda [item] (and (set/insert seen (get item text)) (sources item) (check item)))))))
+      (array/all cases (lambda [item] (and (set/insert seen (get item text)) (sources item pass) (check item)))))))
 
 (test "nullable callback setup and invocation report different effect paths"
   (grants (delivery/nullable-calls) 104 34 permitted))
@@ -216,6 +217,36 @@
     (and
       (grants cases 96 30 direct)
       (= (array/length (array/filter cases silent-rejection)) 12))))
+
+(fn/private chosen [(item delivery/Case) (passing bool/T)] bool/T
+  (match item
+    ({input input runs (:array {input 0 calls first} {input 1 calls last})}
+      (let reached (> (+ first last) 0)
+        (and
+          (if passing (= input last) (= input (if (= first 0) 1 0)))
+          (match (get item path)
+            ((None) (! reached))
+            ((Some (:array "root" "read")) (and reached (! passing)))
+            ((Some (:array "root" "pass" "host" "read")) (and reached passing))
+            (_ false)))))
+    (_ false)))
+
+(test "select evaluates the discarded operand but if skips its eager setup"
+  (let cases (delivery/eager)
+    (and
+      (grants cases 144 124 (lambda [item] (chosen item false)))
+      (match (get (array/get cases 25) runs) ((:array {calls 1 result 0} {calls 1 result 0}) true) (_ false))
+      (match (get (array/get cases 61) runs) ((:array {calls 0 result 0} {calls 1 result 0}) true) (_ false))
+      (match (get (array/get cases 106) runs) ((:array {calls 3 result 42} {calls 3 result 42}) true) (_ false)))))
+
+(test "unbounding a helper selection removes only the root requirement"
+  (let cases (delivery/selection)
+    (and
+      (grants cases 144 80 (lambda [item] (chosen item true)) true)
+      (match (array/get cases 95)
+        ({input 0 unbounded (Some unbounded) runs (:array {calls 1 result 7} {calls 0 result 43})}
+          (= (array/length (text/split unbounded " :effects []")) 4))
+        (_ false)))))
 
 (fn/private selected [(item delivery/Case)] bool/T
   (match item

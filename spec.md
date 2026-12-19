@@ -34,6 +34,9 @@ Test both commands and plain modules after editing and undoing changes to import
 
 ## Bootstrap details
 
+The [record models](verify/record-call.dx) check when an assignment changes a callback seen through a field.
+The [selection models](verify/delivery.dx) distinguish evaluating an operand from invoking the callback it returns.
+
 The [layout pass](compiler/layout.dx) uses null for a missing node or a type that needs further lowering.
 A [compiler test](compiler/pipeline.test.dx) checks that nullable Wasm types keep their representation and recursive layouts preserve nominal and generic identities.
 
