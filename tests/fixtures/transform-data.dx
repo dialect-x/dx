@@ -1,0 +1,26 @@
+; Groups an array of immutable rows under a generic alias.
+(type/alias (Batch A) (array/T (immutable-array/T A)))
+
+; Carries a scalar through a generic callback.
+(struct (Point A) [(x A)])
+
+; Carries a record through a generic callback.
+(enum (Event A) (Move (Point A)))
+
+; Stores values that a callback can replace in place.
+(array/type Row (array/T i32/T))
+
+; Stores immutable references to records.
+(array/type Points (immutable-array/T (Point i32/T)))
+
+; Provides the packed storage of a packet.
+(array/type Bytes byte-array/T :wasm/open)
+
+; Preserves the array subtype when a helper passes it back.
+(array/type Packet byte-array/T :wasm/parent Bytes)
+
+; Applies the argument once.
+(fn (through A) [(x A) (f (-> A A))] A (f x))
+
+; Returns the original value without calling the argument.
+(fn (skip A) [(x A) (f (-> A A))] A x)

@@ -209,7 +209,9 @@ Use a private receiver and a public scalar entry point for Wasm replays because 
 
 Allow type variables in value positions when validating a written helper row in `function/row-slots`.
 Use `signature/row-value` for the built-in types permitted in callback rows.
-Use `function/row-data` with the declaring context to check concrete records and enums in written and inferred rows.
+Use `function/row-data` with the declaring context to check concrete records, enums and declared arrays in written and inferred rows.
+Use `record/layout-fields` to inspect the single element slot of a declared array and keep the immutability check on record fields.
+Run `node verify/effect.mjs --model declaredArrayRows --mutate` for imported mutable, immutable and packed arrays.
 Keep the visited set local to one data proof.
 An exact back edge discharges only that child and the enclosing proof still has to check every sibling.
 Exercise both case orders, including a callback after the recursive edge and a different specialization of the same declaration.
@@ -449,6 +451,7 @@ This lets an inner fold consume a newly constructed group without permitting pol
 For a lambda forwarding enum parameters to a named helper, map each callee slot to its source binder and specialize the helper at the actual call.
 Keep evaluation of setup effects separate from the returned value.
 Run `listConcat` with `--mutate` to check reordered arguments against a host call.
+After replacing a library fold with direct traversal, rerun the matching model with `--mutate` and keep an explicit inline fold when its callback mapping is under test.
 Construct the input independently so the mutation cannot change the group order before reaching the step.
 Restore the previous subject when returning to the caller.
 A growing accumulator cannot justify another step or prevent descent through the shrinking input.

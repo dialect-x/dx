@@ -520,9 +520,10 @@
     (checked-fields ctx owner type source use pattern data-only label (try/result (ancestors ctx type)))))
 
 ; Resolves storage slots for records and the single element slot of a declared array.
+; Data proofs inspect the written types without checking nested contracts again.
 (fn layout-fields [(ctx signature/Context) (owner text/T) (type signature/Type)
-  (source source/Source) (use reader/Form)] (result/T (array/T declaration/Field) signature/Error)
-  (checked-fields ctx owner type source use false false (variant _ None) (try/result (ancestors ctx type))))
+  (source source/Source) (use reader/Form) (data-only bool/T :default false)] (result/T (array/T declaration/Field) signature/Error)
+  (checked-fields ctx owner type source use false data-only (variant _ None) (try/result (ancestors ctx type))))
 
 ; Structural fields can expose numbers or an immutable packed array without a nominal identity.
 ; Every parent contributes to the runtime type even when the child has no additional fields.

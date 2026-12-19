@@ -273,6 +273,24 @@
       initial (text/format "(if (< n 0) (ref/null " item ") " (wrap "n") ")")
       change (update "(read)") local (update "1") extract extract inputs (samples) result updated inline true})))
 
+; Checks mutable aliases, immutable records and truncating stores in an imported packed subtype.
+(fn declared-array-rows [] (array/T Case)
+  (transformations (array/literal Transform
+    (new Transform {type "data/Row" initial "xs" inputs (samples) result updated inline true
+      change "(do (array/set x 0 (+ (array/get x 0) (read))) x)"
+      local "(do (array/set x 0 (+ (array/get x 0) 1)) x)"
+      extract (lambda [call] (text/format "(let xs (array/type/literal data/Row n) (do " call " (array/get xs 0)))"))})
+    (new Transform {type "data/Points" initial "(array/type/literal data/Points (new (data/Point i32/T) n))"
+      inputs (samples) result updated inline true
+      change "(array/type/literal data/Points (new (data/Point i32/T) (+ (get (array/get x 0) x) (read))))"
+      local "(array/type/literal data/Points (new (data/Point i32/T) (+ (get (array/get x 0) x) 1)))"
+      extract (lambda [call] (text/format "(get (array/get " call " 0) x)"))})
+    (new Transform {type "data/Packet" initial "(array/type/literal data/Packet (+ n 212))" inputs (samples) inline true
+      result (lambda [n host invoked] (i32/& (+ 212 (updated n host invoked)) 255))
+      change "(do (byte-array/set x 0 (+ (byte-array/get x 0) (read))) x)"
+      local "(do (byte-array/set x 0 (+ (byte-array/get x 0) 1)) x)"
+      extract (lambda [call] (text/format "(byte-array/get " call " 0)"))}))))
+
 ; Checks data-only nullable primitives, records and arrays on both null and present inputs.
 (fn nullable-data-rows [] (array/T Case)
   (transformations (array/literal Transform

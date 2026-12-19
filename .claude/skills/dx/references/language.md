@@ -1874,6 +1874,8 @@ The value inputs, helper result and each callback’s inputs and results can use
 - Text and buffers include `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 
 Value positions can also contain immutable records, enums and typed arrays built from these types.
+An array declared with `array/type` qualifies if every element is data.
+This includes packed arrays and mutable arrays of data, such as `(array/type Points (array/T Point))`.
 A nullable reference qualifies when its non-null type qualifies as data.
 For example, a helper can transform `(Nullable Point)` when every field of `Point` contains data.
 A nullable callback remains a callback input.
@@ -2197,7 +2199,7 @@ Both can also take and return nested enums, immutable records and typed arrays.
 For example, `(struct (Event A) [(value (option/T A))])` qualifies at `(Event i32/T)`.
 The checker follows every type argument, field and case payload to a supported built-in value.
 A mutable field or an opaque representation outside its defining namespace prevents this inference.
-The checker examines up to 128 distinct record or enum specializations per input, result, error type or generic argument.
+The checker examines up to 128 distinct record, enum or declared array types per input, result, error type or generic argument.
 Repeated uses of the same specialization count once.
 For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.
 A recursive link to the same specialization adds no new fields.

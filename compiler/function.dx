@@ -95,7 +95,7 @@
       ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable") args (:array element)}
         (check-data ctx element seen))
       (_ :when (signature/row-value base) true)
-      (_ :when (or (record/is-record base) (variant/is-enum base))
+      (_ :when (or (record/is-record base) (variant/is-enum base) (signature/named-array base))
         (match (vector/find seen (lambda [entry] (signature/same (get entry type) base)))
           ((Some _) true)
           (_ :when (>= (vector/length seen) 128) false)
@@ -109,13 +109,14 @@
               (_ (vector/push seen entry))
               (safe (lambda [(child signature/Type)] (check-data ctx child seen)))]
               (and (array/all (get base args) safe)
-                (if (record/is-record base)
-                  (match (record/fields ctx (signature/owner ctx) base (get base source) (get base token) :data-only true)
-                    ((Ok fields) (array/all fields (lambda [field]
-                      (and (! (get field mutable)) (safe (get field type))))))
-                    (_ false))
+                (if (variant/is-enum base)
                   (match (variant/cases ctx base (get base source) (get base token) :data-only true)
                     ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) safe))))
+                    (_ false))
+                  (match (record/layout-fields ctx (signature/owner ctx) base (get base source) (get base token) :data-only true)
+                    ; Like built-in arrays, a declared array can only store elements of its checked type.
+                    ((Ok fields) (array/all fields (lambda [field]
+                      (and (or (! (get field mutable)) (signature/named-array base)) (safe (get field type))))))
                     (_ false)))
                 (do (set entry complete true) true))))))
       (_ false))))

@@ -9761,6 +9761,42 @@
       (bad "(enum Job (End) (More (Nullable Job) (Nullable (-> i32/T))))")
       (bad "(struct Job [(data (array/T (Nullable (FnRef i32/T))))])"))))
 
+(test "declared arrays in a callback row require data in every element position"
+  (let/* [
+    (alias "(type/alias Helper (-> Job (-> Job Job) Job :effects [(row 1)])) ")
+    (run (lambda [(decl text/T)] (check (text/format alias decl) "")))
+    (bad (lambda [(decl text/T)]
+      (match (run decl)
+        ((Err {message message}) (text/contains message "a callback row requires"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(array/type Job byte-array/T)"))
+      (result/is-ok (run "(array/type Job (array/T (Nullable Job)))"))
+      (result/is-ok (run "(array/type Job (immutable-array/T Point)) (struct Point [(x i32/T)])"))
+      (result/is-ok (run "(array/type Base u16-array/T :wasm/open) (array/type Job u16-array/T :wasm/parent Base)"))
+      (bad "(array/type Job (array/T any/T))")
+      (bad "(array/type Job (immutable-array/T (FnRef i32/T)))")
+      (bad "(array/type Job (array/T Helper))")
+      (bad "(array/type Job (array/T Step)) (array/type Step (array/T (Nullable (-> i32/T))))")
+      (bad "(array/type Job (array/T Task)) (struct Task [(jobs Job) (run (-> i32/T))])"))))
+
+(test "array rows inspect storage aliases in the declaring namespace and respect opaque elements"
+  (let/* [
+    (code (text/format
+      "(import dep) (struct Item [(run (-> i32/T))]) (type/alias Batch dep/Rows) "
+      "(type/alias Helper (-> Batch (-> Batch Batch) Batch :effects [(row 1)]))"))
+    (run (lambda [(decl text/T)]
+      (check code (text/format decl " (type/alias Storage (array/T Item)) (array/type Rows Storage)"))))
+    (bad (lambda [(decl text/T)]
+      (match (run decl)
+        ((Err {message message}) (text/contains message "a callback row requires"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(struct Item [(x i32/T)])"))
+      (bad "(struct Item [(run (-> i32/T))])")
+      (bad "(struct/opaque Item [(x i32/T)])")
+      (bad "(struct Item [(mut x i32/T)])"))))
+
 (test "host effects accept recursive data contracts only after checking all payloads"
   (let/* [
     (alias "(type/alias Helper (-> Job (-> Job Job) Job :effects [(row 1)])) ")

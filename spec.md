@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check declared WasmGC arrays in generic callback effect rows.
-Follow the element type through aliases and reject callbacks hidden in nested arrays.
+Group the verifier’s inspections of one unsaved source in the compiler’s internal batch session.
+Check the individual replies byte for byte and validate imports again on each new request.
 
 ## Bootstrap details
+
+The [effect checker](compiler/function.dx) follows the element type of a declared WasmGC array in a callback row.
+The [declared array model](verify/callback-helper.dx) checks in-place updates, returned arrays of records and packed stores through a subtype.
 
 The [revision planner](compiler/revision.dx) skips a second scan of shared reader forms after checking file paths, namespace owners and resolved imports.
 A [revision test](compiler/revision.test.dx) renames a record field and checks the old shorthand inside a retained test body.
@@ -6830,12 +6833,14 @@ A required closure or native function reference can supply a row, as can an unbo
 A result with two callbacks uses one parameter position for both cases and checks the data restrictions on both signatures.
 The option parameter may be required, optional or defaulted to the absent case.
 The helper and callback may take or return nested immutable records, enums and typed arrays.
+For an `array/type` declaration, check the element in its declared storage type, including through aliases and nested arrays.
+Packed elements contain integers and mutable array elements follow the same data restriction as immutable ones.
 The same data check applies to generic arguments after substitution.
 Check all type arguments, specialized fields and case payloads in the helper’s namespace.
 Within one proof, visit each declaration with the same resolved arguments once.
 An exact recursive edge introduces no new obligations, but the first visit still checks every other field and case.
 Fall back to concrete traversal on expanding recursion, a mutable field, an inaccessible or unresolved type or an unsupported leaf.
-Limit each proof to 128 distinct record or enum specializations and fall back if it needs more.
+Limit each proof to 128 distinct record, enum or declared array types and fall back if it needs more.
 For a generic helper, check the inputs and results after substitution at each call.
 Only a callback declared inside the option supplies a row, even when a bare payload variable resolves to a callback.
 An omitted callback contributes no invocation but host imports in the fallback still count.

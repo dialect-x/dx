@@ -343,6 +343,10 @@ Exercise inline and named helpers, type aliases and all combinations of closures
 Require identical Wasm for equivalent contracts and count calls to the permitted and unpermitted imports separately.
 Dropping a selected callback during invocation must expose a forbidden host read.
 
+Run `node verify/effect.mjs --model declaredArrayRows --mutate` for 144 programs and 288 executions.
+Check that helpers preserve the identity of a mutable array, return a new array of immutable records and truncate a byte written through a packed subtype.
+Compare each inferred row and host call with the same oracle used for built-in arrays.
+
 Run `node verify/effect.mjs --model nullableDataRows --mutate` for 144 programs and 288 executions.
 Pass null and present tagged integers, imported records and arrays through generic helpers.
 Check the result of replacing a null input, the effects of choosing a callback and any host read during invocation.
@@ -432,7 +436,8 @@ An eager mapper can invoke a local callback without reading the host, while a ma
 The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
 The [dX callback helper models](callback-helper.dx) generate `directHelperRows`, `optionalHelperRows` and `resultHelperRows`.
 Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
-The same module generates `packedRows`, `numericRows`, `arrayRows`, `aggregateRows` and `nullableDataRows` with a common model of generic transforms.
+The same module generates `packedRows`, `numericRows`, `arrayRows`, `aggregateRows`, `nullableDataRows` and `declaredArrayRows` with a common model of generic transforms.
+The [data fixture](../tests/fixtures/transform-data.dx) declares the array types and the helpers that call or skip a transform.
 These 560 programs compare 480 inferred types and 960 executions and request an effect report even when its expected path is empty.
 The [dX task patterns](task-pattern.dx) generate `nestedEnumArms`, `delayedEnumArms`, `dispatchedEnumArms`, `aliasedEnumArms`, `alternativeEnumArms`, `recordArms` and `literalGuards`.
 Their [tests](task-pattern.test.dx) distinguish setup, fallback and invocation even when a returned closure is discarded.

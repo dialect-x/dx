@@ -147,6 +147,22 @@
             (! (text/contains type "data/Batch"))))
         (_ false)))))
 
+(test "declared array transforms observe aliases, replacements and packed overflow"
+  (let items (sample/declared-array-rows)
+    (and
+      (matrix items 144 48 54 transformed)
+      (match (array/get items 0)
+        ({text code expected true runs (:array {calls 1 result -4} {calls 1 result 49})}
+          (text/contains code "(do (data/through xs change) (array/get xs 0))"))
+        (_ false))
+      (match (array/get items 84)
+        ({expected false runs (:array {calls 0 result -10} {calls 0 result 43})} true)
+        (_ false))
+      (match (array/get items 97)
+        ({queries (:array (:array _ type)) runs (:array {calls 1 result 208} {calls 1 result 5})}
+          (text/contains type "data/Packet"))
+        (_ false)))))
+
 (test "nullable data can stay null or become a callback result"
   (let items (sample/nullable-data-rows)
     (and
