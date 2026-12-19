@@ -17,6 +17,17 @@ export function engineCache({XDG_CACHE_HOME: cache} = process.env) {
   }
 }
 
+/** Prepares a reusable Linux Wasmtime cache only when the bootstrap requests one. */
+export function bootstrapCache(directory) {
+  if (directory === undefined) return {}
+  if (process.platform !== 'linux' || !directory) throw new Error('--engine-cache requires a directory on Linux')
+  const root = resolve(directory)
+  mkdirSync(join(root, 'wasmtime'), {recursive: true})
+  const env = engineCache({XDG_CACHE_HOME: root})
+  if (!env.XDG_CACHE_HOME) throw new Error('Cannot write to the Wasmtime cache in ' + root)
+  return env
+}
+
 /** Budgets one GiB of available memory per worker for concurrent compiler and native builds. */
 export function bootstrapJobs(requested, cpus = availableParallelism(), bytes = process.availableMemory()) {
   if (requested === undefined) return Math.max(1, Math.min(16, cpus, Math.floor(bytes / 2 ** 30)))

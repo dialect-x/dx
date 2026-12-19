@@ -6,23 +6,24 @@ import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
-import {bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
+import {bootstrapCache, bootstrapJobs, runChecks, runPool} from './bootstrap-worker.mjs'
 import {moduleExamples} from './application.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
-const {values: {candidate, native, 'check-jobs': checkJobs, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
+const {values: {candidate, native, 'check-jobs': checkJobs, 'engine-cache': cache, 'native-wasm': nativeWasm, 'commands-only': commandsOnly, 'keep-adapter': keepAdapter, 'save-command': saveCommand}, positionals} = parseArgs({
   allowPositionals: true, options: {
     candidate: {type: 'boolean'}, native: {type: 'boolean'}, 'native-wasm': {type: 'boolean'}, 'commands-only': {type: 'boolean'},
-    'check-jobs': {type: 'string'}, 'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
+    'check-jobs': {type: 'string'}, 'engine-cache': {type: 'string'}, 'keep-adapter': {type: 'string'}, 'save-command': {type: 'string'},
   },
 })
 const [seed, ...groups] = positionals
 const outputs = [keepAdapter, saveCommand].filter(path => path !== undefined)
 const includeNative = native || nativeWasm || commandsOnly
 const jobs = bootstrapJobs(checkJobs)
+const engine = bootstrapCache(cache)
 if (!seed || outputs.includes('') || (native && nativeWasm) ||
     (commandsOnly ? candidate || native || nativeWasm || outputs.length : groups.length > 0)) {
-  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--check-jobs N] [GROUP ...]')
+  throw new Error('Usage: node tests/bootstrap.mjs SEED.wasm [--candidate] [--check-jobs N] [--engine-cache DIR] [--native | --native-wasm] [--keep-adapter FILE.wasm] [--save-command FILE.wasm] | COMPILER.wasm --commands-only [--check-jobs N] [--engine-cache DIR] [GROUP ...]')
 }
 
 if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) {
@@ -89,7 +90,7 @@ async function verify() {
     symlinkSync(resolve(path), join(bin, tool))
   }
   for (const tool of ['bash', 'cp', 'mktemp', 'rm', 'wasmtime']) linkTool(tool)
-  const env = {HOME: work, PATH: bin}
+  const env = {HOME: work, PATH: bin, ...engine}
   function run(command, ...args) {
     execFileSync(command, args, {cwd, env, stdio: 'inherit'})
   }
@@ -234,8 +235,8 @@ async function verify() {
       join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11'))
     if (!commandsOnly) run('tests/run-wasm.sh', '--compiler', compiler, '--jobs', String(jobs))
     if (!nativeWasm) {
-      // Nested homes can reuse this bootstrap's private cache after the adapter or native checks.
-      if (process.platform === 'linux') env.XDG_CACHE_HOME = join(work, '.cache')
+      // Nested homes can reuse an explicit engine cache or the one populated in this checkout.
+      if (process.platform === 'linux') env.XDG_CACHE_HOME ??= join(work, '.cache')
       run('tests/commands.sh', '--compiler', compiler, '--native', '--timings', '--jobs', String(jobs), ...groups)
     }
   }

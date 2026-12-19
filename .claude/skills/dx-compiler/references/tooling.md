@@ -295,10 +295,12 @@ See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](..
 
 ## Command integration tests
 
-On Linux the [bootstrap](../../../../tests/bootstrap.mjs) gives command checks a private `XDG_CACHE_HOME`.
-The launcher and local compiler tests can share an existing writable Wasmtime cache there while keeping their dX caches separate.
-When timing these groups, record whether another group or the adapter build has already compiled the command in this cache.
-Use a fresh home and an empty cache when checking cold startup.
+On Linux the [bootstrap](../../../../tests/bootstrap.mjs) gives command checks a private `XDG_CACHE_HOME` by default.
+For repeated runs, add `--engine-cache DIR` to share Wasmtime’s compiled code across clean checkouts.
+Pass a dedicated directory under your control to both `--native-wasm` and `--commands-only` to reuse the same engine cache.
+The bootstrap creates `DIR/wasmtime` and still gives each run a fresh home and separate dX caches.
+Record whether the cache already contains the command when timing these groups.
+Omit the option when checking cold startup.
 
 After changing compiler selection, test the packaged archive with `tests/release.sh RELEASE_DIRECTORY` and the affected checkout groups with `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP ...`.
 

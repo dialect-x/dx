@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let repeated Linux bootstrap checks share compiled Wasmtime code by explicit request.
-Keep the default bootstrap isolated and verify that source and compiler caches remain private to each run.
+Shorten private type markers in standalone modules that export only scalar function signatures.
+Preserve the identity of exported references, declared subtypes and recursive groups across module boundaries.
 
 ## Bootstrap details
+
+On Linux, [bootstrap checks](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) accept `--engine-cache DIR` to share compiled Wasmtime code across runs.
+Each run retains a separate home and dX caches.
 
 The [compact JSON writer](std/json.dx) batches adjacent punctuation, string runs and escapes.
 [Encoding tests](tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.

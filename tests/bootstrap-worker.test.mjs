@@ -3,7 +3,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {test} from 'node:test'
-import {bootstrapJobs, engineCache, runChecks, runPool} from './bootstrap-worker.mjs'
+import {bootstrapCache, bootstrapJobs, engineCache, runChecks, runPool} from './bootstrap-worker.mjs'
 
 test('synthetic homes share only an existing absolute Linux engine cache', () => {
   const work = mkdtempSync(resolve(tmpdir(), 'dx test home '))
@@ -19,6 +19,29 @@ test('synthetic homes share only an existing absolute Linux engine cache', () =>
     mkdirSync(directory)
     assert.deepEqual(engineCache({...env, ...cache}), process.platform === 'linux' ? cache : {})
     assert.deepEqual(engineCache({XDG_CACHE_HOME: relative('.', work)}), {})
+  } finally {
+    rmSync(work, {recursive: true})
+  }
+})
+
+test('bootstrap cache reuse is explicit and independent of the checkout and dX caches', () => {
+  const work = mkdtempSync(resolve(tmpdir(), 'dx bootstrap cache '))
+  try {
+    assert.deepEqual(bootstrapCache(), {})
+    assert.throws(() => bootstrapCache(''), /--engine-cache/)
+    if (process.platform !== 'linux') {
+      assert.throws(() => bootstrapCache(work), /Linux/)
+      return
+    }
+    const root = join(work, 'shared engine')
+    const expected = {XDG_CACHE_HOME: root}
+    assert.deepEqual(bootstrapCache(relative('.', root)), expected)
+    const proof = join(root, 'wasmtime', 'previous')
+    writeFileSync(proof, 'saved', {flag: 'wx'})
+    assert.deepEqual(bootstrapCache(root), expected)
+    assert.equal(readFileSync(proof, 'utf8'), 'saved')
+    assert.throws(() => bootstrapCache(proof), {code: 'ENOTDIR'})
+    assert.deepEqual(bootstrapCache(), {})
   } finally {
     rmSync(work, {recursive: true})
   }
