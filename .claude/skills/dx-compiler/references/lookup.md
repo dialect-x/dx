@@ -123,6 +123,12 @@ Discard the isolated pass even after success and run the ordinary checker on any
 Keep the independent baseline as the only source of reused bodies.
 After recording a replacement with different headers, the [editor](../../../../compiler/pipeline.dx) can retain one summary of syntax, eligible declarations and entry specialization.
 Match those headers again before using the summary and never retain the later pass or its symbol index.
+An exact redo of the summarized graph leaves no changed bodies but must still validate exports in a fresh silent pass.
+A later plain module or cacheable command can request the full recording for that snapshot.
+Use `./dx test --filter redoing compiler/revision.test.dx` to cover unverified exports, shadowed aliases, failed builds and independent replacements.
+When optimizing checks, measure total time for a check followed by a command build and by a plain module build.
+Include the first build after a session of checks alone, then repeat both orders with small tools and the compiler.
+A large plain module can still reuse a recording even when the command exceeds the build cache limit.
 Measure both the header edit and several later body edits because checking against the old headers forever can slow down every later request.
 Change the same name from plain to generic to effect-bounded and back, checking that each new baseline recomputes both decisions.
 Compare the first type, call and inferred effect reports after a successful edit with a fresh session.

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse earlier header checks when repeating an edit without losing work needed for a subsequent build.
-Test both commands and plain modules after editing and undoing changes to imported declarations.
+Lower a flat enum case directly into the branch that handles its bindings.
+Keep the payload cast ahead of the guard even for ignored fields and exercise both ordered arms and alternatives.
 
 ## Bootstrap details
+
+Redoing a header edit can reuse the [editor’s earlier verification](compiler/pipeline.dx) after checking the current exports.
+The [revision tests](compiler/revision.test.dx) cover invalid exports, failed builds and a plain module built after a large command.
 
 The [record models](verify/record-call.dx) check when an assignment changes a callback seen through a field.
 The [selection models](verify/delivery.dx) distinguish evaluating an operand from invoking the callback it returns.
@@ -1812,6 +1815,10 @@ A changed declaration count, a changed header or an edit to a function with an i
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
 After a successful recording the editor can retain one summary of changed headers, eligible declaration identities and entry specialization.
 This summary can support later isolated checks without becoming a source of checked bodies or emission metadata.
+When the same graph returns, the editor still checks exports because a previous cursor query may have skipped them.
+A subsequent plain module or cacheable command can request a full recording for the current graph and symbol index.
+A command above the build cache limit cannot use that recording.
+Replacing the independent snapshot clears the summary.
 Plain module builds from related adapter snapshots use the same revision planner with a separate baseline.
 The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.
 The [snapshot benchmark](bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.

@@ -604,6 +604,167 @@
           (compare "(lambda [] 2)")))))]
     (and (run plain generic true false) (run generic plain true true) (run plain bounded false false))))
 
+(test "redoing a recorded header shares verification until an independent replacement"
+  (let/* [
+    (history (pipeline/history))
+    (run "(fn run [] i32/T (apply (p/select)))")
+    (more (text/format "(fn extra [] i32/T 2) " run))
+    (replace (text/format "(type/alias New i32/T) " run))
+    (first (callback-edit history run "pure"))
+    (_ (pipeline/check first))
+    (edited (callback-edit history more "pure"))
+    (_ (pipeline/verify edited))
+    (broken (pipeline/verify (callback-edit history more "missing")))
+    (returned (callback-edit history run "pure"))
+    (again (callback-edit history more "pure"))
+    (fresh (callback-edit (pipeline/history) more "pure"))
+    (reset (callback-edit history replace "pure"))
+    (_ (pipeline/check reset))
+    (replaced (callback-edit history run "pure"))
+    (_ (pipeline/check replaced))
+    (last (callback-edit history more "pure"))]
+    (and
+      (complete edited)
+      (match broken ((Err message) (text/contains message "unbound name 'missing'")) (_ false))
+      (ref/same first returned)
+      (! (ref/same edited again))
+      (result/is-ok (pipeline/verify again))
+      (! (complete again))
+      (equal/same (pipeline/calls again true) (pipeline/calls fresh true))
+      (equal/same (pipeline/prepared-build (with fresh {positions (get again positions) emission (get again emission)}) true)
+        (pipeline/prepared-build fresh true))
+      (! (complete again))
+      (equal/same (pipeline/prepared-build again true) (pipeline/prepared-build fresh true))
+      (complete again)
+      (result/is-ok (pipeline/check again))
+      (! (ref/same (saved edited) (saved again)))
+      (! (ref/same first replaced))
+      (result/is-ok (pipeline/verify last))
+      (complete last))))
+
+(test "redoing a query-only header checks exports despite a local alias with the same name"
+  (let/* [
+    (history (pipeline/history))
+    (entry (lambda [(prefix text/T)]
+      (text/format prefix " (fn run [] i32/T (let helper (p/select) (helper))) "
+        "(module/exports explicit) (export \"helper\" helper)")))
+    (valid (entry "(fn helper [] i32/T 1)"))
+    (hidden (entry "(fn hidden [] i32/T 1)"))
+    (first (callback-edit history valid "pure"))
+    (_ (pipeline/check first))
+    (removed (callback-edit history hidden "pure"))
+    (recorded (pipeline/selector-details removed "(atom p/select)"))
+    (back (callback-edit history valid "pure"))
+    (again (callback-edit history hidden "pure"))
+    (fresh (callback-edit (pipeline/history) hidden "pure"))
+    (error (pipeline/verify again))]
+    (and
+      (result/is-ok recorded)
+      (ref/same first back)
+      (match error
+        ((Err message) (and (text/contains message "unknown function helper")
+          (match (pipeline/verify fresh) ((Err expected) (text/= message expected)) (_ false))))
+        (_ false))
+      (equal/same (pipeline/selector-details again "(atom helper)")
+        (pipeline/selector-details fresh "(atom helper)"))
+      (equal/same (pipeline/prepared-build again true) (pipeline/prepared-build fresh true)))))
+
+(test "redoing a header defers recording until the next build"
+  (let/* [
+    (run "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
+    (more (text/format "(fn extra [] i32/T 2) " run))
+    (both (array/literal bool/T true false))
+    (exercise (lambda [(plain bool/T) (build-first bool/T) (baseline bool/T)]
+      (let/* [
+        (history (pipeline/history))
+        (observe (lambda [(prepared pipeline/Prepared) (build bool/T)]
+          (and
+            (or (! build) (! build-first) (result/is-ok (pipeline/prepared-build prepared plain)))
+            (result/is-ok (pipeline/verify prepared))
+            (or (! build) build-first (result/is-ok (pipeline/prepared-build prepared plain))))))
+        (first (callback-edit history run "pure"))
+        (start (observe first baseline))
+        (edited (callback-edit history more "pure"))
+        (checked (observe edited (! baseline)))
+        (broken (callback-edit history more "missing"))
+        (failed (pipeline/prepared-build broken plain))
+        (back (callback-edit history run "pure"))
+        (again (callback-edit history more "pure"))
+        (fresh (callback-edit (pipeline/history) more "pure"))]
+        (and
+          start
+          checked
+          (complete edited)
+          (! (result/is-ok failed))
+          (ref/same first back)
+          (or (! build-first)
+            (equal/same (pipeline/prepared-build again plain) (pipeline/prepared-build fresh plain)))
+          (result/is-ok (pipeline/verify again))
+          (! (complete again))
+          (equal/same (pipeline/prepared-build again plain) (pipeline/prepared-build fresh plain))
+          (complete again)
+          (let next (callback-edit history more "read")
+            (and (result/is-ok (pipeline/verify next)) (! (complete next))))))))]
+    (array/all both (lambda [plain]
+      (array/all both (lambda [first]
+        (array/all both (lambda [baseline] (exercise plain first baseline)))))))))
+
+(test "redoing a header ignores failed builds and builds of a replaced baseline"
+  (let/* [
+    (history (pipeline/history))
+    (run "(fn run [] i32/T (apply (p/select)))")
+    (more (text/format "(fn extra [] i32/T 2) " run))
+    (prior (callback-edit history (text/format "(type/alias New i32/T) " run) "pure"))
+    (_ (pipeline/check prior))
+    (built (pipeline/prepared-build prior true))
+    (first (callback-edit history run "pure"))
+    (_ (pipeline/check first))
+    (no-main (pipeline/prepared-build first false))
+    (edited (callback-edit history more "pure"))
+    (missing-main (pipeline/prepared-build edited false))
+    (_ (pipeline/verify edited))
+    (broken (callback-edit history more "missing"))
+    (invalid (pipeline/prepared-build broken true))
+    (back (callback-edit history run "pure"))
+    (again (callback-edit history more "pure"))]
+    (and
+      (result/is-ok built)
+      (! (result/is-ok no-main))
+      (! (result/is-ok missing-main))
+      (! (result/is-ok invalid))
+      (complete edited)
+      (ref/same first back)
+      (result/is-ok (pipeline/verify again))
+      (! (complete again))
+      (equal/same missing-main (pipeline/prepared-build again false))
+      (ref/same first (callback-edit history run "pure"))
+      (let last (callback-edit history more "pure")
+        (and (result/is-ok (pipeline/verify last)) (! (complete last)))))))
+
+(test "redoing a large file defers recording through a command build until a module needs it"
+  (let/* [
+    (history (pipeline/history))
+    (run "(fn run [] i32/T (apply (p/select))) (fn main [] unit/T (do (run) ()))")
+    (more (text/format "(fn extra [] i32/T 2) " run))
+    (gap (text/format ";" (text/join (array/repeat "0123456789abcdef" 65536) "") "\n"))
+    (first (callback-edit history run "pure" gap))
+    (_ (pipeline/check first))
+    (edited (callback-edit history more "pure" gap))
+    (_ (pipeline/verify edited))
+    (back (callback-edit history run "pure" gap))
+    (again (callback-edit history more "pure" gap))]
+    (and
+      (complete edited)
+      (ref/same first back)
+      (result/is-ok (pipeline/verify again))
+      (! (complete again))
+      (let command (pipeline/prepared-build again false)
+        (and (result/is-ok command) (equal/same command (pipeline/prepared-build edited false))))
+      (! (complete again))
+      (let module (pipeline/prepared-build again true)
+        (and (result/is-ok module) (equal/same module (pipeline/prepared-build edited true))))
+      (complete again))))
+
 (test "a renamed cyclic helper supports later body checks only at its current declaration"
   (let/* [
     (history (pipeline/history))
