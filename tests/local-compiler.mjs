@@ -63,9 +63,10 @@ checkHeap('compiler', 'body.dx', 'session', 256, large, ['check'])
 for (const query of ['tests', 'test-list']) {
   checkHeap('compiler', 'rename.test.dx', query, bootstrapMiB)
   checkHeap('compiler', 'rename.test.dx', query, 32, {block: true})
-  const regular = query === 'tests' ? 128 : 32
-  checkHeap('app', 'rename.test.dx', query, regular)
-  checkHeap('compiler', 'lookup.dx', query, regular)
+  checkHeap('app', 'rename.test.dx', query, 128)
+  checkHeap('compiler', 'lookup.dx', query, 128)
+  checkHeap('app', 'rename.test.dx', query, 32, {block: true})
+  checkHeap('app', 'rename.test.dx', query, bootstrapMiB, {heap: bootstrapHeap})
   checkHeap('app', 'rename.test.dx', query, 32, {lowMemory: true})
   checkHeap('compiler', 'rename.test.dx', query, 512, {lowMemory: true})
 }
@@ -128,7 +129,7 @@ try {
   checkHeap(work, 'project.dx', 'session', 256, {lowMemory: false}, ['check'])
   checkHeap(work, 'project.dx', 'session', 32)
   checkHeap(work, 'project.dx', 'tests', 128, {lowMemory: false})
-  checkHeap(work, 'project.dx', 'test-list', 32, {lowMemory: false})
+  checkHeap(work, 'project.dx', 'test-list', 128, {lowMemory: false})
   checkHeap(work, 'project.dx', '--help', 128, {lowMemory: false})
   assert.ok(compilerArgs(seed, null, 'inspect', ['effects', saved]).includes('gc-heap-initial-size=' + 128 * 2 ** 20))
   checkHeap(work, 'project.dx', 'check', bootstrapMiB, {heap: bootstrapHeap})
@@ -429,9 +430,10 @@ exec "$ENGINE" "$@"`)
       files.push(join(linked, file))
     }
     // A compiler that supports tests but rejects --help still runs normally.
-    const run = () => {
-      // Give every input a slot so adjacent ordinary files form distinct worker groups.
-      const result = spawnSync(dx, ['test', '--compiler', resolve(seed), '--jobs', String(files.length), ...files],
+    // Give every input a slot so adjacent ordinary files form distinct worker groups.
+    const run = ({list = false, jobs = files.length} = {}) => {
+      const flags = list ? ['--list'] : []
+      const result = spawnSync(dx, ['test', '--compiler', resolve(seed), '--jobs', String(jobs), ...flags, ...files],
         {cwd: app, env: {...env, NO_HELP: '1', SESSION_LOG: log}, encoding: 'utf8'})
       assert.equal(result.status, 0, result.stderr)
       assert.equal(result.stderr, '')
@@ -459,6 +461,29 @@ exec "$ENGINE" "$@"`)
     const edits = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(edits.length, 2)
     for (const call of edits) assert.match(call, / tests -- --table$/)
+
+    // Listing an edit and then executing it share the engine but require different artifacts.
+    writeFileSync(log, '')
+    writeFileSync(dependency, '(fn ready [] bool/T true)')
+    const listing = run({list: true})
+    assert.match(listing, /user@example.org/)
+    assert.equal(run({list: true}), listing)
+    assert.equal(run(), output)
+    const switched = readFileSync(log, 'utf8').trim().split('\n')
+    assert.equal(switched.length, 4)
+    for (const call of switched.slice(0, 2)) assert.match(call, / test-list$/)
+    for (const call of switched.slice(2)) assert.match(call, / tests -- --table$/)
+    for (const call of switched) assert.equal(heap(call), heap(edits[0]))
+
+    // A smaller worker heap can require its own warmup even for the same compiler.
+    writeFileSync(log, '')
+    writeFileSync(dependency, '(fn ready [] bool/T (! false))')
+    assert.equal(run({list: true, jobs: 2147483647}), listing)
+    const limited = readFileSync(log, 'utf8').trim().split('\n')
+    const small = 'gc-heap-initial-size=' + 32 * 2 ** 20
+    assert.equal(limited.length, heap(edits[0]) === small ? 2 : 3)
+    for (const call of limited) assert.equal(heap(call), small)
+    if (limited.length === 3) assert.match(limited[0], / --help$/)
   }
   // Exercise a linked compiler even when the caller supplied a regular file.
   const selected = join(work, 'selected.wasm')

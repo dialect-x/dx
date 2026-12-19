@@ -261,7 +261,8 @@ Use the [isolated benchmark](../../../../bench/README.md#test-runner-feedback) s
 On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a separate fresh `XDG_CACHE_HOME` for the default Wasmtime code cache.
 For alternating warm runs with two compilers, give each its own absolute `DX_CACHE_DIR`.
 The test cache stores one compiler digest per entry, so sharing the directory can turn every switch into a rebuild.
-Measure edits with the previous suite records in place too, since a matching compiler digest can skip the startup probe even when an input changed.
+Alternate edited listings and execution with the previous suite records in place.
+A matching compiler digest and initial heap can skip the startup probe even when an input changed.
 When checking startup probes, count independent compiler groups per heap.
 Give each file a worker slot or use distinct source roots to keep adjacent files from sharing a process.
 The [launcher tests](../../../../tests/local-compiler.mjs) check cold and warm probes with separate compiler and project heaps.

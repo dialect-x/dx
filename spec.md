@@ -291,10 +291,13 @@ The [effect checker](compiler/effect.dx) follows callbacks inside caught enum pa
 A `try` can return a record, enum or immutable callback array through the protected expression or a handler.
 The [execution models](verify/README.md#host-access-through-callbacks) check every result path and throws that replace a payload during construction.
 
+The [test runner](tools/test-compiler.mjs) shares a Wasmtime compiler configuration across ordinary listings and execution.
+The [launcher checks](tests/local-compiler.mjs) verify that switching after an edit can reuse compiled code while a smaller worker heap still gets its own warmup.
+
 ## Next small milestone
 
-Reuse the same Wasmtime compiler configuration when switching between test execution and listing.
-Verify both directions after an edit and keep the memory limit for constrained workers.
+Preserve exact function types across immutable Wasm global imports and exports.
+Check initializers, cross-module links and recovery without enabling experimental runtime features by default.
 
 ## Bootstrap details
 
@@ -345,7 +348,7 @@ Depth checks still exercise Wasmtime's default stack.
 [Checker edit tests](tests/check-session.mjs) compare the resident CLI with fresh compiler instances and keep separate launcher checks for filesystem errors, library roots and overlays.
 The command runner, Wasm suite and clean bootstrap default to at most 16 workers within CPU and memory limits.
 When multiple test workers need the same compiler and initial heap, [the runner](tools/test-compiler.mjs) starts it once without directory grants to populate Wasmtime’s cache.
-An existing test record for the same compiler and mode can skip this step even when an input changed.
+An existing test record for the same compiler and initial heap can skip this step even when an input changed.
 The [effect verifier](verify/effect.mjs) starts the other workers after the first compiler reply.
 Use `--jobs 1` on either suite for serial execution or set `--check-jobs N` on the clean bootstrap to bound its worker pools.
 
@@ -362,10 +365,10 @@ The launcher supplies display roots independently of the compiler's directory gr
 WasmGC layout lookup groups concrete types by the resolved constructor and the constructors of its immediate arguments.
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
-The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries and executable test suites, 64 MiB for small `check --stdio` sessions and 32 MiB for evaluation, build sessions, test listings and documentation examples.
+The launcher sets initial Wasmtime compiler heaps of 128 MiB for ordinary one-shot queries, test listings and test execution, 64 MiB for small `check --stdio` sessions and 32 MiB for evaluation, build sessions and documentation examples.
 The [standalone helper](tools/standalone.mjs) uses 256 MiB for one-shot project checks, inspections and builds when the entry spans at least 32 KiB and the host reports at least 1 GiB available.
 A resident checker can also meet the size threshold with its first request.
-Ordinary executable suites fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
+Ordinary test listings and execution fall back to 32 MiB when the available memory per requested worker is below 1 GiB.
 Resident checks of this checkout’s compiler sources use 256 MiB, with the bootstrap heap for compiler test suites and bootstrap entries.
 The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.
 Compiler test workers keep 512 MiB when the runner has less than 1 GiB per requested worker.
@@ -1866,7 +1869,7 @@ The time command runs with simulated clock and process imports.
 The clean bootstrap also checks the [test runner](tests/self-host-suite.mjs).
 It verifies the generated test module directly and compares every discovered test name with the execution log in order.
 Explicit directory arguments preserve their order and absolute paths while listing the same test names and locations.
-Cold listings of compiler suites use the same initial WasmGC heap as test builds because both check the compiler graph.
+Listings use the same initial WasmGC heap as test builds for the same suite and memory budget.
 
 The [editor checks](tests/editor.mjs) follow inherited methods and associated items through imported trait aliases.
 A query on the written child trait selects that trait while an inherited item selects its original declaration.

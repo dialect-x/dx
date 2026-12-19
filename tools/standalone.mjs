@@ -124,9 +124,9 @@ export function compilerSuite(entry) {
 }
 
 /** Selects the engine configuration shared by a group of test workers. */
-export function testHeap(entry, list, block, lowMemory) {
+export function testHeap(entry, block, lowMemory) {
   if (!block && compilerSuite(entry)) return lowMemory ? baseBootstrapHeap : bootstrapHeap
-  return block || list || lowMemory ? workerHeap : projectHeap
+  return block || lowMemory ? workerHeap : projectHeap
 }
 
 const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
@@ -181,7 +181,7 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
       /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const bootstrapSize = lowMemory ? baseBootstrapHeap : bootstrapHeap
-  const initial = heap ?? (bootstrap ? bootstrapSize : tests ? testHeap(entry, query === 'test-list', block, lowMemory)
+  const initial = heap ?? (bootstrap ? bootstrapSize : tests ? testHeap(entry, block, lowMemory)
     : queryHeap(entry, query, names, options, layout.stdin))
   return ['run', '-W', compilerFeatures, '-O', initial,
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),

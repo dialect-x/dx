@@ -442,7 +442,7 @@ If a fixture fails, the runner waits for the others before returning a nonzero s
 ### Compiler heap sizing
 
 The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
-The launcher normally starts the Wasmtime compiler with a 128 MiB GC heap for one-shot queries and executable test suites.
+The launcher normally starts the Wasmtime compiler with a 128 MiB GC heap for one-shot queries, test listings and test execution.
 For a project entry of at least 32 KiB on a host with at least 1 GiB of available memory, the [standalone helper](../tools/standalone.mjs) uses 256 MiB for checks, inspections and builds.
 A single setting lets Wasmtime reuse compiled code across these operations.
 The direct shell path for simple inspections can match the larger heap on Linux.
@@ -454,8 +454,8 @@ The same memory and size thresholds raise the session heap to 256 MiB.
 Either the saved entry or the first request can meet the size threshold.
 This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
 When querying this checkout’s compiler, it starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.
-Evaluation sessions, build sessions, test listings and documentation examples start with 32 MiB.
-Ordinary executable test suites also start with 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
+Evaluation sessions, build sessions and documentation examples start with 32 MiB.
+Ordinary test listings and execution also start with 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
 The bootstrap heap starts at 512 MiB.
 On Linux it starts at 1.5 GiB when at least 32 GiB is available and every visible cgroup allows unlimited memory.
 Any visible `memory.high` or `memory.max` limit or an unreadable controller keeps the smaller setting.

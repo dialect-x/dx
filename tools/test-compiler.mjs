@@ -52,7 +52,7 @@ function exportedTests(module) {
 }
 
 // Both queries supply the diagnostic coordinates and a half-open UTF-16 range for the expression.
-function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}, bytes) {
+function standaloneSuite({compiler, digest}, {entry, list, path, layout, source, heap}, bytes) {
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
   const table = !list && WebAssembly.Module.customSections(module, 'dx.test-list')[0]
@@ -77,19 +77,19 @@ function standaloneSuite({compiler, digest}, {entry, list, path, layout, source}
     const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
     // Do not pair old source locations or a replacement compiler with this module.
     if (complete && inputs[entry] === hash(source) && hash(readFileSync(compiler)) === digest) {
-      publish(path, encodeArtifact({compiler: digest, workspace, inputs, tests}, list ? Buffer.alloc(0) : bytes))
+      publish(path, encodeArtifact({compiler: digest, heap, workspace, inputs, tests}, list ? Buffer.alloc(0) : bytes))
     }
   }
   return {module, tests, moduleBytes: bytes.length}
 }
 
 // Each invocation gets only the original entry's workspace and standard library grants.
-function compile({compiler, lowMemory}, group) {
-  const {layout, list, block} = group[0]
+function compile({compiler}, group) {
+  const {layout, list, block, heap} = group[0]
   const names = group.length === 1 ? [] : ['--batch', ...group.slice(1).map(job => job.layout.file)]
   if (!list) names.unshift('--table')
   if (names.length) names.unshift('--')
-  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block, lowMemory})
+  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block, heap})
   return new Promise((resolve, reject) => {
     const child = execFile('wasmtime', args, {encoding: 'buffer', maxBuffer: 256 * 1024 * 1024},
       (error, stdout, stderr) => {
@@ -210,10 +210,10 @@ export async function* compileTests(entries, list, jobs, standalone, matchesFilt
         const entry = entryPath(layout)
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash('standalone\0' + key) + '.bin')
-        const heap = testHeap(entry, list, block, standalone.lowMemory)
+        const heap = testHeap(entry, block, standalone.lowMemory)
         const record = readArtifact(path)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
-        if (record?.metadata?.compiler === compiler && (record.bytes.length === 0) === list) ready.add(heap)
+        if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
         item.result = cached(record, entry, compiler, list, block, layout, matchesFilter, imports)
         if (!item.result) {
           const source = block?.source ?? readFile(file)
