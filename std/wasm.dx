@@ -3613,12 +3613,17 @@
 
 ; Each member contributes to the runtime identity of every sibling.
 ; Earlier groups already know whether they can supply all the required structural parents.
-(fn/private structural-member [(layout AggregateLayout)] bool/T
+(fn/private structural-member [(bindings DeclarationBindings) (layout AggregateLayout)] bool/T
   (let fields (get layout fields)
     (and (or (! (get layout is-array)) (get layout declared)) (= (set/size (get layout writable)) 0)
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
         (match (parameter-type fields i)
           ((:or (Word) (Wide) (Float _) (Vector)) true)
+          ; The alias must preserve both the packed width and the absence of writes, including through text.
+          ((Gc {heap (:or (TypeIndex index) (Exact index))} _) :when (! (get layout is-array))
+            (match (map/get (get bindings aggregates) index)
+              ((Some {abi-stable true storage (:or "byte-array" "u16-array") :writable}) (= (set/size writable) 0))
+              (_ false)))
           (_ false))))
       (match (get layout parent)
         ((Some base) (or (ref/same (get base visibility) (get layout visibility)) (get (get base visibility) castable)))
@@ -3653,7 +3658,8 @@
           (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields earlier visitor fail)))]
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
-    (_ (set visibility castable (and (= count (get group count)) (array/all members structural-member))))
+    (_ (set visibility castable (and (= count (get group count))
+      (array/all members (lambda [member] (structural-member bindings member))))))
     ; An earlier parent can have a sibling that would require an unsupported structural layout.
     (_ (if (and (get visibility structural) (! (get visibility castable))) (raise fail) ()))
     ; The separator is outside the alphabet of generated field types.

@@ -1167,7 +1167,8 @@ A unit array uses the same layout with a sibling `(type (func (param i32)))`.
 A typed consumer can exchange the original array and mutate it across the import boundary when its slots are mutable.
 
 An explicitly [structural record or declared array](types.md#records) can occupy a direct parameter or result of `import/fn`, `import/values` or an indirect table call.
-Its immutable numeric layout supplies the runtime identity.
+Its checked immutable layout supplies the runtime identity.
+A record field referencing a read-only packed array preserves its element width, exactness and nullability.
 This includes the parent, packing, descriptor links and position in the recursion group.
 A nullable or exact qualifier still applies to the slot.
 Wrapping the type in a separate array still requires a stable element identity.

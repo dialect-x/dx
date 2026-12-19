@@ -947,7 +947,7 @@
     ({head (Builtin) name "unit/T"} output)
     ({head (Builtin) name "->"} false)
     ({head (Builtin) name (:or "FnRef" "cont/T")} true)
-    ; A direct structural slot has a checked numeric layout even without a package marker.
+    ; A direct structural slot has a checked layout even without a package marker.
     ((:as {head (Named _)} base) (or (signature/structural-layout base) (reference/identifiable entry type)))
     (_ (reference/identifiable entry type))))
 

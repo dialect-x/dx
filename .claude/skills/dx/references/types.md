@@ -600,8 +600,11 @@ Put `:wasm/structural` after any `:wasm/open` and `:wasm/parent Base` options an
 The record must have visible fields and no type parameters.
 In an explicit `wasm/rec` group every member must be a record or a [declared array](#declared-wasmgc-arrays) with `:wasm/structural`.
 The entire group and the position of the record within it determine the runtime type.
-Every field must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
-Packed integers retain their storage widths.
+Every field must be immutable.
+Numeric fields accept `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T` and retain any packed width.
+A record field can also hold `immutable-byte-array/T` or `immutable-u16-array/T`, including nullable and exact references.
+The reference and the packed elements must both be read-only.
+This excludes `text/T` because its Wasm storage is a mutable array of 16-bit units.
 A structural child needs a structural parent.
 
 The [cast tests](../../../../tests/reference-cast.test.dx) cover equivalent field layouts with different dX names.

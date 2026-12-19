@@ -2429,6 +2429,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkMixedGroups(compile, recover, recoverAll)
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedRecords(compile, recover, recoverAll)
+  checkPackedFields(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   for (const type of [
@@ -3450,6 +3451,45 @@ function checkPackedRecords(compile, recover, recoverAll) {
       (func (export "bad") (result i32) struct.new_default 0 ${op} 0 0))`)
     assert.equal(WebAssembly.validate(invalid), false)
     assert.equal(recover(invalid, 'bad'), 'invalid')
+  }
+}
+
+function checkPackedFields(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // The local enum needs a real downcast from its tag record to the case payload.
+  const copies = []
+  for (const type of ['immutable-byte-array', 'immutable-u16-array']) {
+    const original = compile(`(enum Packet (Data ${type}/T) (Empty))
+      (fn make [(n i32/T)] Packet (variant Packet Data (${type}/literal n)))
+      (fn read [(p Packet)] i32/T
+        (match p ((Data data) (${type}/get data 0)) ((Empty) -1)))`)
+    const selected = recover(original, 'read')
+    assert.match(selected, /:wasm\/structural/)
+    const rebuilt = compile(recoverAll(original))
+    const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(load)
+    const readers = [...versions, load(compile(selected))]
+    const expected = type === 'immutable-byte-array' ? 0xcd : 0xabcd
+    for (const make of versions) {
+      const packet = make.make(0xabcd)
+      for (const use of readers) assert.equal(use.read(packet), expected)
+      for (const other of copies) {
+        assert.throws(() => other.read(packet), TypeError)
+        assert.throws(() => make.read(other.make(0)), TypeError)
+      }
+    }
+    copies.push(...versions)
+  }
+
+  // Neither reference mutability nor the packed array's own mutability can be discarded.
+  for (const [layout, field] of [
+    ['(array (mut i8))', '(ref 0)'], ['(array (mut i16))', '(ref null 0)'],
+    ['(array i8)', '(mut (ref 0))'], ['(array i16)', '(mut (ref null 0))'],
+    ['(array i32)', '(ref 0)'], ['(sub (array i8))', '(ref 0)'], ['(struct)', '(ref 0)'],
+  ]) {
+    const raw = assemble(`(module (type ${layout}) (type (struct (field ${field})))
+      (import "lib" "send" (func (param (ref 1)))) (export "send" (func 0)))`)
+    assert.ok(WebAssembly.validate(raw))
+    assert.equal(recover(raw, 'send'), 'signature')
   }
 }
 

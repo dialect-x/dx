@@ -110,7 +110,7 @@
       (contains-checked (symbol/for-pass index) type (set/create)))))
 
 ; Validates a concrete cast or a checked pattern.
-; A structural record or declared array permits direct reads of immutable numeric storage.
+; Structural declarations permit direct reads of their checked immutable storage.
 ; A surrounding array or callback still needs a separate runtime identity for each component.
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
   (and (match (signature/ordinary-reference type)

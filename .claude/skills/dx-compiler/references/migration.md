@@ -3,6 +3,10 @@
 A source checkout with a trusted `lib/dx.wasm` builds the current dX command on demand.
 Start with the relevant stage.
 
+For a regression test that imports compiler modules, apply just the test to an archive of the earlier revision and check the failure there.
+`./dx test --compiler FILE.wasm` selects the command that builds the test.
+The test itself exercises the compiler modules in its source tree.
+
 When replacing a comparison against another compiler, give each case an explicit expected outcome and build the accepted cases.
 Compare the test runners’ group lists before and after the change to catch missing coverage.
 

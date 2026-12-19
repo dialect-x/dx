@@ -31,6 +31,26 @@
         (_ false))
       (ref/is-null (ref/cast (Nullable Bytes) (ref/null eq/T))))))
 
+(struct/private Packet [(data immutable-byte-array/T) (units (Nullable immutable-u16-array/T))] :wasm/structural)
+(struct/private HeaderBytes [(body immutable-byte-array/T) (words (Nullable immutable-u16-array/T))] :wasm/structural)
+
+(test "structural records keep immutable packed references and their nullability"
+  (let/* [
+    (bytes (immutable-byte-array/literal 255))
+    (words (immutable-u16-array/literal 65535))
+    (packet (eq/of-ref (new Packet bytes (ref/nullable words))))
+    (empty (eq/of-ref (new Packet bytes (ref/null immutable-u16-array/T))))
+    (header (ref/cast HeaderBytes packet))]
+    (and
+      (ref/same bytes (get header body))
+      (= (immutable-byte-array/get-signed (get header body) 0) -1)
+      (ref/is-null (get (ref/cast HeaderBytes empty) words))
+      (match packet
+        ((:is HeaderBytes found)
+          (let units (ref/require-non-null (get found words))
+            (and (ref/same words units) (= (immutable-u16-array/get units 0) 65535))))
+        (_ false)))))
+
 (struct/private Value [(n i32/T)] :wasm/structural)
 (struct/private Cell [(value i32/T)] :wasm/structural)
 (struct/private Short [(value i32/T :packed 16)] :wasm/structural)

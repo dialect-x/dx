@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow structural records to hold immutable references to read-only packed arrays.
-Verify width, nullability, exactness and rejection of mutable layouts through independent modules and Wasm recovery.
+Move the verification models for nested task patterns from JavaScript to dX.
+Compare every generated program, predicted diagnostic and host call with the existing models.
 
 ## Bootstrap details
+
+The [record checker](compiler/record.dx) and [Wasm reader](std/wasm.dx) preserve immutable packed array references in structural records.
+The [link tests](tests/gc-recovery.mjs) exchange records with recovered modules and reject a different packed width.
 
 The [effect checker](compiler/demand.dx) and [command optimizer](compiler/fold.dx) share the reachable operands of `and` and `or`.
 The [operand model](verify/pattern.dx) compares effect reports and host calls in 320 guarded programs on both inputs.
@@ -250,7 +253,7 @@ The [revision tests](compiler/revision.test.dx) cover both request orders and in
 The [dX selector](tools/select.dx) reads a JSON file or an exact basename in a directory as a read-only S-expression.
 Both the launcher and the [live reader](compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-json-view`](std/selector.dx).
 
-The [reader](std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group has immutable numeric storage.
+The [reader](std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group meets the [structural storage rules](.claude/skills/dx/references/types.md#records).
 [Link tests](tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](tests/cli-recovery.mjs) distinguish equal-looking siblings.
 
 The [callback permission models](verify/row.dx) generate 108 ordinary and 144 native cases with complete rejection diagnostics.
@@ -545,9 +548,10 @@ The [pattern emitter](compiler/emit.dx) uses a conditional branch per alternativ
 [Pattern tests](tests/standalone/pattern.test.dx) check that nested choices keep an outer alias and evaluate the guard once.
 
 The [record checker](compiler/record.dx) accepts `:wasm/structural` on concrete records and declared arrays with immutable numeric storage.
+Record fields may also hold immutable references to `immutable-byte-array/T` or `immutable-u16-array/T`.
 [Cast tests](tests/reference-cast.test.dx) exercise direct layout checks, nulls, subtyping and distinct source names.
 
-The [Wasm reader](std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to an immutable numeric record or declared array.
+The [Wasm reader](std/wasm.dx) recovers tests, casts and conditional branches from an erased reference or parent to a structural record or declared array.
 [Execution tests](tests/gc-recovery.mjs) exchange packed records between original and recovered modules and check that incompatible layouts still trap.
 
 The [effect checker](compiler/effect.dx) skips symbolic callback projections for a record when every field has a built-in type that cannot carry callbacks.
@@ -799,7 +803,7 @@ The [constructor checker](compiler/body.dx) and [emitter](compiler/emit.dx) keep
 The [depth checks](tests/depth.mjs) build 4,096 linked generic records and verify field order and early exits on the default stack.
 
 A group of [structural records and arrays](.claude/skills/dx/references/types.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
-Every member and parent group must meet the same immutable numeric storage rules.
+Every member and parent group must meet the same structural storage rules.
 The [link tests](tests/gc-recovery.mjs) exchange objects across independently compiled modules and check the effects of changing a sibling or parent.
 
 With `sha256sum` and `wasm-tools` on Linux an edited loose script can return directly to the dX compiler after a prior plain run.
@@ -3707,7 +3711,9 @@ Debug names affect declarations and field accesses only after the reader determi
 For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove ordinary membership by its parent chain.
 An exact target still requires dynamic identity.
 When the check needs a runtime layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
-Every member of those groups must be a record or declared array with immutable numeric storage.
+Every member of those groups must be a record or declared array with [checked immutable storage](.claude/skills/dx/references/types.md#records).
+A record field may reference a standalone immutable packed array, retaining its width, nullability and exactness.
+Writable fields and mutable packed arrays remain excluded.
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.

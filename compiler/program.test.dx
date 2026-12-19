@@ -4404,6 +4404,42 @@
       (! (accept "(array/type Bad immutable-byte-array/T :derive [Eq])"))
       (! (accept "(array/type Bad immutable-byte-array/T :wasm/structural :derive [Eq])")))))
 
+(test "structural records can read immutable packed arrays without granting identity to enclosing types"
+  (let/* [
+    (layout (lambda [(field text/T)] (text/format "(struct Row [(data " field ")] :wasm/structural) ")))
+    (accept (lambda [source] (result/is-ok (check source ""))))
+    (nested (lambda [target] (result/is-ok (check (text/format
+      "(import dep) (fn f [(value eq/T)] bool/T (ref/test " target " value))") (layout "immutable-byte-array/T")))))]
+    (and
+      (array/all (array/literal text/T "immutable-byte-array/T" "immutable-u16-array/T")
+        (lambda [ty]
+          (and
+            (accept (text/format (layout ty) "(import/fn send \"host\" \"send\" [Row] Row)"))
+            (accept (text/format "(type/alias Words " ty ") " (layout "(Nullable (:wasm/exact Words))")))
+            (! (accept (text/format "(struct Row [(mut data " ty ")] :wasm/structural)")))
+            (! (accept (text/format "(array/type Rows (immutable-array/T " ty ") :wasm/structural)"))))))
+      (array/all (array/literal text/T "byte-array/T" "u16-array/T" "text/T" "(immutable-array/T i32/T)")
+        (lambda [ty]
+          (! (or (accept (layout ty))
+            (accept (text/format "(type/alias Data " ty ") " (layout "(Nullable Data)")))))))
+      (! (accept (text/format "(array/type Bytes immutable-byte-array/T) " (layout "Bytes"))))
+      (! (result/is-ok (check (text/format "(import dep) (type/alias Shared dep/Words) " (layout "(Nullable Shared)"))
+        "(array/type Words immutable-u16-array/T :wasm/structural)")))
+      (nested "dep/Row")
+      (! (nested "(array/T dep/Row)")))))
+
+(test "an exact packed field stays immutable after a structural cast and a null check"
+  (array/all (array/literal text/T "byte-array" "u16-array") (lambda [name]
+    (let/* [
+      (ty (text/format "(:wasm/exact immutable-" name "/T)"))
+      (source (text/format
+        "(type/alias Data (Nullable " ty ")) (struct Row [(data Data)] :wasm/structural) "
+        "(fn write [(value eq/T)] unit/T (" name "/set (ref/require-non-null (get (ref/cast Row value) data)) 0 3))"))
+      (expected (text/format "argument 1 of '" name "/set' expects " name "/T, got " ty))]
+      (match (check source "")
+        ((Err {message actual}) (text/= actual expected))
+        (_ false))))))
+
 (test "structural layouts exclude unchecked representations and unrelated type groups"
   (let reject (lambda [(code text/T)] (! (result/is-ok (check code ""))))
     (and

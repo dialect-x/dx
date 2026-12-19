@@ -1182,14 +1182,17 @@ See the [record fixtures](../../../../tests/gc-recovery.mjs) for object identity
 
 Local functions can take records and arrays of records as parameters and return one such value.
 A function import, indirect table call or native result list can use a [structural layout](wasm-interop.md#typed-callbacks) for a direct record or declared array slot.
-Every member of its recursion group and each parent group must be a record or declared array with immutable numeric storage.
+Every member of its recursion group and each parent group must meet the [structural storage rules](types.md#records).
 The reader marks the complete layout `:wasm/structural` and preserves field packing, parent links and member positions.
 Equivalent groups can share declarations, but equal-looking siblings remain distinct.
-A mutable field, a reference field or a callback sibling prevents this conversion for the whole group.
+A record field may reference a standalone final immutable array of packed bytes or 16-bit units.
+Recovery keeps the field's nullability and exactness and uses the corresponding immutable array alias.
+A mutable field, any other reference field or a callback sibling prevents this conversion for the whole group.
+[Descriptor groups](#custom-descriptor-records) still require numeric fields.
 A declared array retains its element type, packed width and read-only operations.
 For example, an open immutable byte array becomes `(array/type Bytes immutable-byte-array/T :wasm/open :wasm/structural)`.
 Using a record or declared array directly does not give it a package identity inside a separate array or callback.
-A dynamic downcast to a record or declared array can use a checked immutable numeric layout.
+A dynamic downcast to a record or declared array can use a checked immutable layout.
 Reject unsupported signatures and dynamic targets, including arrays nested around records and arrays of callbacks whose signatures mention records.
 Ordinary arrays, packed bytes and supported callback arrays can still cross these boundaries.
 Reuse the canonical layout index for `ref.test`, `ref.cast` and the stack value after a cast.
@@ -1931,7 +1934,7 @@ The [cross-module tests](../../../../tests/cli-array-recovery.mjs) cover importe
 Its parameters and results can mix i32, i64, f32, f64, supported abstract GC references, exception references and typed callbacks.
 Parameters and results can also reference arrays whose element types preserve identity across modules.
 An array alias used only inside the call stays private.
-A direct record or declared array parameter or result can use an [immutable numeric layout](#struct-and-array-instructions).
+A direct record or declared array parameter or result can use a [checked immutable layout](#struct-and-array-instructions).
 Records and arrays that depend on nominal record identity cannot cross this boundary.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
 Nullability is preserved.
@@ -2338,10 +2341,11 @@ Preserve non-null assertions on the successful path.
 The failed path of either branch has the declared source heap even when the operand is narrower.
 It excludes null if the target accepts null.
 
-When membership is unknown, a group of records and declared arrays with immutable numeric storage can use `:wasm/structural`.
+When membership is unknown, a group of records and declared arrays with [checked immutable storage](#struct-and-array-instructions) can use `:wasm/structural`.
 The reader checks every member and every group that supplies a parent before marking the complete set of declarations.
 Preserve member order, packed widths, finality and each parent even when consecutive members have identical layouts.
-A reference slot, mutable slot or function type anywhere in these groups rules out this layout.
+A record field can reference `immutable-byte-array/T` or `immutable-u16-array/T`.
+Any other reference slot, mutable slot or function type in these groups rules out this layout.
 A layout check alone does not make a declaration eligible for an imported function or a multiple result signature.
 [Branch tests](../../../../tests/cli-recovery.mjs) check single evaluation, identity, both null paths and unsupported downcasts.
 [Packed record and array tests](../../../../tests/gc-recovery.mjs) exchange values between original, rebuilt and twice recovered modules.

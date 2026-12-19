@@ -489,7 +489,7 @@
   (source source/Source) (use reader/Form)] (result/T (array/T declaration/Field) signature/Error)
   (checked-fields ctx owner type source use false false (variant _ None) (try/result (ancestors ctx type))))
 
-; An explicit structural cast can expose only immutable numeric slots.
+; Structural fields can expose numbers or an immutable packed array without a nominal identity.
 ; Every parent contributes to the runtime type even when the child has no additional fields.
 (fn/private check-layout [(ctx signature/Context) (item symbol/Definition) (type signature/Type)
   (slots (array/T declaration/Field)) (data-only bool/T) (bases (list/T signature/Type))] (result/T unit/T signature/Error)
@@ -497,11 +497,13 @@
     (do
       (if structural
         (try/result (array/try-for-each slots (lambda [slot]
-          (match (signature/underlying (get slot type))
+          (match (signature/ordinary-reference (field-heap (get slot type)))
             ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} :when (! (get slot mutable)) (variant _ Ok ()))
+            ({head (Builtin) name (:or "immutable-byte-array/T" "immutable-u16-array/T")}
+              :when (and (! (get slot mutable)) (! (signature/named-array type))) (variant _ Ok ()))
             (_ (raise (signature/problem (get item source) (get slot token)
               (if (signature/named-array type) "a structural array requires immutable numeric elements"
-                "a structural record requires immutable numeric fields"))))))))
+                "a structural record requires immutable fields holding numbers or immutable packed arrays"))))))))
         ())
       (match bases
         ((Link base rest)
