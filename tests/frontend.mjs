@@ -6,11 +6,11 @@ import {createCompiler} from '../tools/in-memory.mjs'
 /** Exposes the symbol operations through a separate entry to preserve their nominal types. */
 export const symbolFixture = `(import source)
 (import symbol)
-(import trait)
 (import std/result)
 (import std/text)
 (fn collect [(input source/Program)] (result/T symbol/T symbol/Error)
-  (symbol/collect input trait/resolve-item))
+  ; Collecting declarations must leave associated types to the checker.
+  (symbol/collect input (lambda [_ _ _ _ _ _] (trap))))
 (fn lookup [(index symbol/T) (owner text/T) (kind symbol/Kind) (name text/T)] (result/T symbol/Definition symbol/Error)
   (symbol/lookup index owner kind name))
 (fn program [(entry text/T) (read source/Loader)] source/Program

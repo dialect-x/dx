@@ -1,16 +1,20 @@
 (import symbol)
-(import trait)
 (import source)
 (import std/array)
 (import std/option)
 (import std/result)
 (import std/text)
 
+; Collecting declarations must leave associated types to the checker.
+(fn/private collect [(program source/Program) (previous (option/T symbol/T) :default (variant _ None))]
+  (result/T symbol/T symbol/Error)
+  (symbol/collect program (lambda [_ _ _ _ _ _] (trap)) previous))
+
 (fn/private index [(source text/T)] symbol/T
   (match (source/single (source/create "<test>" source))
     ((Err _) (trap))
     ((Ok program)
-      (match (symbol/collect program trait/resolve-item)
+      (match (collect program)
         ((Ok table) table)
         ((Err _) (trap))))))
 
@@ -22,7 +26,7 @@
       (_ (trap))))
     false (variant _ None) (variant _ None) :reuse (variant _ Some cache))
     (match graph
-      ((Ok input) (match (symbol/collect input trait/resolve-item previous) ((Ok table) table) (_ (trap))))
+      ((Ok input) (match (collect input previous) ((Ok table) table) (_ (trap))))
       (_ (trap)))))
 
 (test "shared scopes resolve implementations against the current trait in declaration order"
@@ -131,7 +135,7 @@
 (fn/private rejects [(code text/T) (name text/T)] bool/T
   (match (source/single (source/create "case.dx" code))
     ((Ok input)
-      (match (symbol/collect input trait/resolve-item)
+      (match (collect input)
         ((Err (:or (InvalidName _ _ actual) (ReservedName _ _ actual _))) (text/= actual name))
         (_ false)))
     (_ false)))
