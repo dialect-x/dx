@@ -1,5 +1,6 @@
 (import repository)
 (import std/array)
+(import std/cli)
 (import std/directory)
 (import std/iter)
 (import std/result)
@@ -15,17 +16,14 @@
 ; Schedules a file for scanning.
 ; Passes its path to the host.
 (import/fn visit "search" "visit" [text/T] unit/T)
-; The host copies the pattern and then one file into linear memory.
 
 ; Forwards a byte range to the host without its trailing newline.
 ; A one-based line number selects the original bytes and zero marks complete formatted rows.
 (import/fn hit "search" "hit" [i32/T i32/T i32/T] unit/T)
-; Stages search inputs for the scanner.
-; Reserves one initial page of linear memory.
-(memory scratch 1)
-; Shares the search buffer with the host.
-; Exposes scratch memory for pattern and file transfers.
-(export "memory" (memory scratch))
+
+; Both entry points use the memory exported by std/cli.
+; The module takes a host callback and the command writes directly to stdout.
+(type/alias/private Hit (-> i32/T i32/T i32/T unit/T))
 
 ; Reuses search preparation across files.
 ; An exact pattern stores one byte per slot and a folded pattern stores UTF-16 units.
@@ -47,7 +45,7 @@
 
 (fn/private unpack [(base i32/T) (out units/T) (wide bool/T) (i i32/T)] text/T
   (if (= i (units/length out)) (ref/cast text/T out)
-    (do (units/set out i (if wide (memory/load-u16 scratch (+ base (* i 2))) (memory/load-byte scratch (+ base i))))
+    (do (units/set out i (if wide (memory/load-u16 cli/scratch (+ base (* i 2))) (memory/load-byte cli/scratch (+ base i))))
       (unpack base out wide (+ i 1)))))
 
 ; Builds the prefix table from the first size bytes of scratch memory.
@@ -63,7 +61,7 @@
 (fn/private candidate [(at i32/T) (end i32/T) (first i32/T) (fold bool/T)] i32/T
   (if (< (- end at) 16) at
     (let/* [
-      (bytes (memory/load-v128 scratch at))
+      (bytes (memory/load-v128 cli/scratch at))
       (head (i8x16/splat first))
       (starts (if fold
         (let bit (i8x16/splat 32)
@@ -75,30 +73,30 @@
 
 (fn/private line-end [(at i32/T) (end i32/T)] i32/T
   (if (>= (- end at) 16)
-    (let mask (i8x16/bitmask (breaks (memory/load-v128 scratch at)))
+    (let mask (i8x16/bitmask (breaks (memory/load-v128 cli/scratch at)))
       (if (= mask 0) (line-end (+ at 16) end)
         (+ at (i32/count-trailing-zeros mask))))
     (if (= at end) end
-      (match (memory/load-byte scratch at)
+      (match (memory/load-byte cli/scratch at)
         ((:or 10 13) at)
         (_ (line-end (+ at 1) end))))))
 
 ; A batch follows the UTF-8 path prefix just after the file in scratch memory.
 ; A zero width requests single hits, as do rows that cannot fit on one page.
-(struct/private Output [(first bool/T) (width i32/T) (base i32/T) (mut next i32/T) (mut count i32/T)])
+(struct/private Output [(first bool/T) (width i32/T) (base i32/T) (mut next i32/T) (mut count i32/T) (emit Hit)])
 
-(fn/private output [(first bool/T) (end i32/T) (width i32/T)] Output
+(fn/private output [(first bool/T) (end i32/T) (width i32/T) (emit Hit)] Output
   (let base (+ end width)
-    (new Output first width base base 0)))
+    (new Output first width base base 0 emit)))
 
 (fn/private flush [(out Output)] unit/T
   (if (= (get out base) (get out next)) ()
-    (do (hit 0 (get out base) (- (get out next) 1))
+    (do (apply (get out emit) 0 (get out base) (- (get out next) 1))
       (set out next (get out base)))))
 
 (fn/private write-number [(at i32/T) (n i32/T)] i32/T
   (let pos (if (< n 10) at (write-number at (i32// n 10)))
-    (do (memory/store-byte scratch pos (+ 48 (i32/% n 10)))
+    (do (memory/store-byte cli/scratch pos (+ 48 (i32/% n 10)))
       (+ pos 1))))
 
 (fn/private report [(out Output) (line i32/T) (start i32/T) (stop i32/T)] unit/T
@@ -109,23 +107,23 @@
     ; Reserve ten decimal digits, a colon and a newline.
     (limit (- 65536 (+ width 12)))]
     (if (or (= width 0) (> size limit))
-      (do (flush out) (hit line start stop))
+      (do (flush out) (apply (get out emit) line start stop))
       (let/* [
         (_ (if (> (- (get out next) (get out base)) (- limit size)) (flush out) ()))
         (at (get out next))
-        (_ (memory/copy scratch scratch at (- (get out base) width) width))
+        (_ (memory/copy cli/scratch cli/scratch at (- (get out base) width) width))
         (colon (write-number (+ at width) line))
         (next (+ (+ colon 1) size))]
-        (do (memory/store-byte scratch colon 58)
-          (memory/copy scratch scratch (+ colon 1) start size)
-          (memory/store-byte scratch next 10)
+        (do (memory/store-byte cli/scratch colon 58)
+          (memory/copy cli/scratch cli/scratch (+ colon 1) start size)
+          (memory/store-byte cli/scratch next 10)
           (set out next (+ next 1)))))))
 
 (fn/private finish [(end i32/T) (out Output) (start i32/T) (line i32/T) (at i32/T) (found bool/T)] i32/T
   (do
     (if found (report out line start at) ())
     (if (or (= at end) (and found (get out first))) -1
-      (if (and (= (memory/load-byte scratch at) 13) (< (+ at 1) end) (= (memory/load-byte scratch (+ at 1)) 10))
+      (if (and (= (memory/load-byte cli/scratch at) 13) (< (+ at 1) end) (= (memory/load-byte cli/scratch (+ at 1)) 10))
         (+ at 2) (+ at 1)))))
 
 ; Keep literal scanning independent of Unicode folding and UTF-8 decoding.
@@ -134,12 +132,23 @@
     (found (= matched (text/code-unit-length (get p word))))
     (at (if (or found (!= matched 0)) from
       (candidate from end (text/code-unit-at (get p word) 0) false)))
-    (byte (if (= at end) -1 (memory/load-byte scratch at)))
+    (byte (if (= at end) -1 (memory/load-byte cli/scratch at)))
     (boundary (or (= byte -1) (= byte 10) (= byte 13)))]
     (if (or found boundary)
       (let next (finish end out start line (if boundary at (line-end at end)) found)
         (if (< next 0) () (lines p end out next next (+ line 1) 0)))
       (lines p end out (+ at 1) start line (advance p matched byte)))))
+
+(fn/private run [(p Pattern) (size i32/T) (first bool/T) (width i32/T) (emit Hit)
+  (scan-lines (-> Pattern i32/T Output i32/T i32/T i32/T i32/T unit/T))] i32/T
+  (let/* [
+    (start (get p start))
+    (end (+ start size))
+    (out (output first end width emit))]
+    (do
+      (scan-lines p end out start start 1 0)
+      (flush out)
+      (get out count))))
 
 ; Finds lines containing a prepared pattern.
 ; Reports each matching line once and optionally stops after the first match.
@@ -147,13 +156,7 @@
 ; @param width the prefix byte length, or zero for individual hits.
 ; @returns the number of matching lines reported.
 (fn scan [(p Pattern) (size i32/T) (first bool/T) (width i32/T :default 0)] i32/T
-  (let/* [
-    (start (get p start))
-    (end (+ start size))
-    (out (output first end width))]
-    (do (lines p end out start start 1 0)
-      (flush out)
-      (get out count))))
+  (run p size first width hit lines))
 
 ; Names travel as UTF-16 code units through the space after the pattern.
 ; Finish copying a path before the host reuses this space for a file.
@@ -163,13 +166,13 @@
 (fn path-text [(base i32/T) (size i32/T)] text/T
   (unpack base (units/repeat 0 size) true 0))
 
-(fn/private decode [(base i32/T) (bytes byte-array/T) (i i32/T)] text/T
-  (if (= i (byte-array/length bytes)) (utf8/decode-lossy bytes)
-    (do (byte-array/set bytes i (memory/load-byte scratch (+ base i)))
-      (decode base bytes (+ i 1)))))
+(fn/private load [(base i32/T) (bytes byte-array/T) (i i32/T)] byte-array/T
+  (if (= i (byte-array/length bytes)) bytes
+    (do (byte-array/set bytes i (memory/load-byte cli/scratch (+ base i)))
+      (load base bytes (+ i 1)))))
 
 (fn/private folded [(start i32/T) (end i32/T)] text/T
-  (unicode/fold-case (decode start (byte-array/repeat 0 (- end start)) 0)))
+  (unicode/fold-case (utf8/decode-lossy (load start (byte-array/repeat 0 (- end start)) 0))))
 
 ; Folds the UTF-8 pattern once and reuses its prefix table across lines.
 (fn folded-pattern [(size i32/T)] Pattern
@@ -187,7 +190,7 @@
     (found (= matched (text/code-unit-length (get p word))))
     (at (if (or found (!= matched 0)) from
       (candidate from end (text/code-unit-at (get p word) 0) true)))
-    (byte (if (= at end) -1 (memory/load-byte scratch at)))
+    (byte (if (= at end) -1 (memory/load-byte cli/scratch at)))
     (boundary (or (= byte -1) (= byte 10) (= byte 13)))]
     (if (or found boundary (>= byte 128))
       (let/* [
@@ -203,13 +206,7 @@
 ; @param width the prefix byte length, or zero for individual hits.
 ; @returns the number of matching lines reported.
 (fn scan-folded [(p Pattern) (size i32/T) (first bool/T) (width i32/T :default 0)] i32/T
-  (let/* [
-    (start (get p start))
-    (end (+ start size))
-    (out (output first end width))]
-    (do (folded-lines p end out start start 1 0)
-      (flush out)
-      (get out count))))
+  (run p size first width hit folded-lines))
 
 ; Sizes a path transfer.
 ; @returns the number of UTF-16 code units in the path.
@@ -217,7 +214,7 @@
 
 (fn/private write-units [(path text/T) (base i32/T) (i i32/T)] unit/T
   (if (< i (text/code-unit-length path))
-    (do (memory/store-i16 scratch (+ base (* i 2)) (text/code-unit-at path i))
+    (do (memory/store-i16 cli/scratch (+ base (* i 2)) (text/code-unit-at path i))
       (write-units path base (+ i 1))) ()))
 
 ; Sends a path to the host.
@@ -244,3 +241,100 @@
       (match step
         ((Ok item) (visit (get item path)))
         ((Err _) (trap))))))
+
+; The command leaves all pages used by cli/args free for further CLI calls.
+; Keep input and batched rows beyond them while the matcher runs.
+(fn/private reserve [(end i32/T)] bool/T
+  (let extra (- (+ 1 (i32/>>> (- end 1) 16)) (memory/size cli/scratch))
+    (and (> end 0) (or (<= extra 0) (!= (memory/grow cli/scratch extra) -1)))))
+
+; Read directly into the next free range with an iovec and count in the first twelve bytes.
+(fn/private input-end [(label text/T) (at i32/T)] i32/T
+  (let/* [
+    (room (- 2147483647 at))
+    (size (if (< room 65536) room 65536))]
+    (if (or (= size 0) (bool/! (reserve (+ at size))))
+      (do (cli/eprintln (text/format "Search input too large: " label)) (cli/exit 2) 0)
+      (do
+        (memory/store-i32 cli/scratch 0 at)
+        (memory/store-i32 cli/scratch 4 size)
+        (if (!= (cli/fd-read 0 0 1 8) 0)
+          (do (cli/eprintln (text/format "Cannot read " label)) (cli/exit 2) 0)
+          (let n (memory/load-i32 cli/scratch 8)
+            (if (i32/greater-unsigned n size) (trap)
+              (if (= n 0) at (input-end label (+ at n))))))))))
+
+; Reject binary input even when a matching line precedes the first NUL.
+(fn/private binary [(at i32/T) (end i32/T)] bool/T
+  (if (>= (- end at) 16)
+    (or (v128/any-true (i8x16/= (memory/load-v128 cli/scratch at) (i8x16/splat 0)))
+      (binary (+ at 16) end))
+    (and (< at end) (or (= 0 (memory/load-byte cli/scratch at)) (binary (+ at 1) end)))))
+
+(fn/private bytes [(value text/T)] byte-array/T
+  (match (utf8/encode value) ((Ok data) data) ((Err _) (trap))))
+
+(fn/private copy [(data byte-array/T) (at i32/T) (i i32/T)] unit/T
+  (if (= i (byte-array/length data)) ()
+    (do (memory/store-byte cli/scratch (+ at i) (byte-array/get data i))
+      (copy data at (+ i 1)))))
+
+(fn/private prefix [(label text/T) (end i32/T)] i32/T
+  (let/* [
+    (data (bytes (text/format label ":")))
+    (size (byte-array/length data))]
+    (if (reserve (+ end (+ size 65536))) (do (copy data end 0) size) 0)))
+
+(fn/private write [(out cli/Writer) (data byte-array/T)] unit/T
+  (match (cli/write-chunk out data)
+    ((Err _) (cli/exit 0))
+    ((Ok _) ())))
+
+; At most three continuation bytes can still belong to a scalar that began before this cut.
+(fn/private boundary [(at i32/T) (limit i32/T)] i32/T
+  (if (and (< at limit) (= (i32/& (memory/load-byte cli/scratch at) 192) 128))
+    (boundary (+ at 1) limit) at))
+
+; Validate one page at a time and replace malformed UTF-8 only when needed.
+(fn/private write-rows [(out cli/Writer) (start i32/T) (end i32/T)] unit/T
+  (let/* [
+    (stop (if (> (- end start) 65536) (boundary (+ start 65533) (+ start 65536)) end))
+    (data (load start (byte-array/repeat 0 (- stop start)) 0))]
+    (do
+      (match (utf8/scalar-count data)
+        ((Ok _) (write out data))
+        ((Err _) (write out (bytes (utf8/decode-lossy data)))))
+      (if (= stop end) () (write-rows out stop end)))))
+
+; A batch already includes the final newline immediately after the range given to the host.
+(fn/private writer [(label text/T) (list bool/T)] Hit
+  (let out (cli/stdout)
+    (lambda [line start end]
+      (if list (write out (bytes (text/format label "\n")))
+        (if (= line 0) (write-rows out start (+ end 1))
+          (do
+            (write out (bytes (text/format label ":" line ":")))
+            (write-rows out start end)
+            (write out (bytes "\n"))))))))
+
+(fn/private stream [(flags text/T) (term text/T) (label text/T)] unit/T
+  (let/* [
+    (start (* 65536 (memory/size cli/scratch)))
+    (end (input-end label start))]
+    (if (binary start end) (cli/exit 1)
+      (let/* [
+        (fold (text/contains flags "i"))
+        (list (text/contains flags "l"))
+        (word (if fold (unicode/fold-case term)
+          (let raw (bytes term)
+            (do (copy raw 0 0) (unpack 0 (units/repeat 0 (byte-array/length raw)) false 0)))))
+        (p (prepared start word))
+        (width (if list 0 (prefix label end)))
+        (count (run p (- end start) list width (writer label list) (if fold folded-lines lines)))]
+        (if (= count 0) (cli/exit 1) ())))))
+
+; Searches one input stream after the launcher has resolved its flags and label.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array flags term label) :when (bool/! (text/= term "")) (stream flags term label))
+    (_ (cli/exit 2))))

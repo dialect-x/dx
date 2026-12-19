@@ -66,13 +66,13 @@ case $mode in
       if [[ $help == 0 && ! -f $repo/lib/dx.wasm ]]; then
         echo 'Missing lib/dx.wasm. Run node tools/seed.mjs in the dX checkout or supply --compiler FILE.wasm.' >&2
         exit 2
-      elif [[ $help == 0 && $mode != select && $mode != fix ]]; then
+      elif [[ $help == 0 && $mode != select && $mode != fix && $mode != search ]]; then
         # A distribution already contains the final command and only the editing parser.
         if [[ -f $repo/tools/bootstrap.mjs ]]; then
           local_seed=$repo/lib/dx.wasm
           # Keep checkout compiler selection in the tool process whenever possible.
           case $mode in
-            eval|recover|search|test|type|definition|references|rename|effects|calls|bindings) ;;
+            eval|recover|test|type|definition|references|rename|effects|calls|bindings) ;;
             check|build|run|locate) set -- --compiler "$local_seed" "$@" ;;
             *)
               compiler=$(node "$repo/tools/local-compiler.mjs")
@@ -130,7 +130,6 @@ if [[ $mode == deps ]]; then
     --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
 fi
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
-if [[ $mode == search ]]; then exec node "$repo/tools/search.mjs" "$@"; fi
 # Match the standalone heap for large Linux inspections only when every visible group is unlimited.
 # Keep the smaller heap if any of the memory limits are unknown.
 large_inspection() {
@@ -319,7 +318,7 @@ prepare_stream_tool() {
   run_module=$work/$1.wasm
   # Repairs use the seed even when the checkout compiler is broken.
   local -a runner=("$repo/tools/standalone.mjs" "$standalone")
-  if [[ $1 == select ]]; then
+  if [[ $1 == select || $1 == search ]]; then
     local_seed=$standalone
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
@@ -357,6 +356,34 @@ stream_tool() {
     trap - EXIT
   fi
 }
+if [[ $mode == search ]]; then
+  # Leave arguments outside the host's UTF-8 character classes to the original reader.
+  search_arguments() {
+    if [[ $OSTYPE == darwin* ]]; then local LC_ALL= LC_CTYPE=UTF-8 2>/dev/null
+    else local LC_ALL=C.UTF-8 2>/dev/null
+    fi
+    [[ "$1 $2" =~ ^[[:print:][:cntrl:]]*$ ]]
+  }
+  # Resolve flags locally so a fallback can still receive the original arguments.
+  search_stream() {
+    local fold= list=
+    while [[ $# != 0 ]]; do
+      case $1 in
+        -i|--ignore-case) fold=i ;;
+        -l) list=l ;;
+        --) shift; break ;;
+        *) break ;;
+      esac
+      shift
+    done
+    if [[ $# == 2 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* &&
+          ( ( $2 == - && ! -d /dev/stdin ) || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && search_arguments "$1" "$2"; then
+      stream_tool search "$2" "$fold$list" "$1" "$2"
+    fi
+  }
+  if [[ $1 != --compiler && ${DX_SEARCH_PROFILE-} != 1 ]]; then search_stream "$@"; fi
+  exec node "$repo/tools/search.mjs" "$@"
+fi
 if [[ $mode == select ]]; then
   after= source=
   if [[ $# == 2 && $1 != --* ]]; then

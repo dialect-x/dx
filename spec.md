@@ -175,11 +175,16 @@ Each key, value or member costs one slot in the shared budget of 16.
 The evaluator visits at most 64 buckets per table without hashing or comparing keys.
 A sparse table can display fewer entries than fit and still reports the exact omitted count.
 
+The [search command](tools/search.dx) reads one regular file or stdin directly without a directory grant.
+It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.
+Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
+The [host module](tools/search.mjs) uses the same SIMD scanner and case folding for directories, multiple paths, explicit compilers and profiled searches.
+
 ## Next small milestone
 
-Run a single-file or stdin [literal search](tools/search.dx) directly in dX.
-Share the existing matcher with directory search and preserve Unicode case folding, binary input handling, line numbers and exit status.
-Compare startup and dense output on short and long lines before choosing the default path.
+Share inspection usage text between offline help, the [launcher](dx) and the [workspace helper](tools/type.mjs).
+Let the dX request validator reject malformed queries before reading stdin and print the appropriate usage without starting Node.
+Compare invalid offsets and combined queries with ordinary file and stdin requests.
 
 ## Bootstrap details
 

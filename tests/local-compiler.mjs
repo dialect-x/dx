@@ -487,7 +487,7 @@ exec "$ENGINE" "$@"`)
   assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
     ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
-    ['search', 'main', 'app.dx']]) {
+    ['search', 'main', '.']]) {
     writeFileSync(launches, '')
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
@@ -591,6 +591,10 @@ exec "$ENGINE" "$@"`)
       assert.equal(result.status, 0, result.stderr)
       assert.equal(result.stdout, input + '\n')
     }
+    const search = (...flags) => execFileSync(dx, ['search', ...flags, 'app', '-'],
+      {cwd: app, env, input, encoding: 'utf8'})
+    const match = '-:1:' + input + '\n'
+    assert.equal(search(), match)
     const piped = (source = input) => spawnSync(dx, ['check', '-'], {cwd: app, env, input: source, encoding: 'utf8'})
     checkListing()
     check(0, /^$/)
@@ -622,6 +626,7 @@ exec "$ENGINE" "$@"`)
     writeFileSync(launches, '')
     queries.forEach((query, i) => compare(query, expected[i]))
     const warm = run()
+    assert.equal(search(), match)
     checkListing()
     assert.equal(execFileSync(dx, ['select', '--forms', '(form fn app)', directory],
       {cwd: app, env, encoding: 'utf8'}), input + '\n')
@@ -668,6 +673,7 @@ exec "$ENGINE" "$@"`)
     assert.equal(rejected.status, 2)
     assert.match(rejected.stderr, /body\.dx/)
     checkListing('--compiler', local)
+    assert.equal(search('--compiler', local), match)
     checkSourcePreviews(launches)
   }
   console.log('Local compiler selection and rebuild checks passed')

@@ -2909,13 +2909,17 @@ With no paths the command searches the current directory and its `.claude/skills
 Search and the file finder share `tools/repository.dx`.
 The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules` and symlinks.
 Explicit files bypass traversal filters.
-The host supplies one directory listing at a time and skips files containing NUL bytes.
+The command reads one file at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
-The host loads one file at a time.
+
+An installation can search one regular file or stdin directly in dX.
+The launcher supplies only the requested stream.
+Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
+The host supplies directory listings and runs the same matcher for multiple paths and explicit compilers.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
 The host supplies search input separately, including stdin for `-`.
-Standalone search caches the compiled matcher in `_build/dx-modules-v2/` and reads fresh input on each invocation.
+The host caches the compiled matcher in `_build/dx-modules-v2/` and reads fresh input on each invocation.
 The reader shared by `select` and `fix`, the source map helper and the Wasm reader use the same cache.
 Changing the compiler, a tool source, an import or the requested exports forces a fresh compilation.
 A build with `--source-map` still regenerates the command and its positions.

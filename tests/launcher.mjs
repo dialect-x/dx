@@ -1309,6 +1309,12 @@ async function checkSourcePreviews() {
   const input = '\ufeff(fn f [] i32/T 1\r\n'
   const fixed = '\ufeff(fn f [] i32/T 1)\r\n'
   write(name, input)
+  // Single-file and stdin searches have no directory grant or Node fallback here.
+  assert.equal(invoke(['search', 'i32', './' + name], auto), './' + name + ':1:\ufeff(fn f [] i32/T 1\n')
+  assert.equal(invoke(['search', '-l', '--ignore-case', 'STRASSE', '-'], {...auto, input: 'Straße'}), '-\n')
+  assert.equal(invoke(['search', '--', '-i', '-'], {...auto, input: '-I\r\n-i'}), '-:2:-i\n')
+  assert.equal(invoke(['search', '-i', '�', '-'], {...auto, input: Buffer.from([0xf0, 0x90])}), '-:1:�\n')
+  assert.equal(invoke(['search', '-l', 'x', '-'], {...auto, input: 'x\n\0', status: 1}), '')
   assert.equal(invoke(['fix', name], auto), fixed)
   assert.equal(readFileSync(join(app, name), 'utf8'), input)
   assert.equal(invoke(['fix', '-'], {...auto, input}), fixed)
@@ -1368,7 +1374,8 @@ async function checkSourcePreviews() {
   assert.equal(invoke(list, auto), rows)
   assert.equal(invoke(['select', '--forms', '(text "🙂 (file demo)")', '-'], {...auto, input: row}),
     '"🙂 (file demo)"\n')
-  for (const [args, expected] of [[list, 0], [['select', '--source', '(replace (atom 42) 43)', name], 1]]) {
+  for (const [args, expected] of [[list, 0], [['search', '42', name], 0],
+    [['select', '--source', '(replace (atom 42) 43)', name], 1]]) {
     const child = spawn(dx, args, {cwd: app, env: {...env, DX_COMPILER: ''}})
     child.stdout.destroy()
     let errors = ''
@@ -1456,7 +1463,7 @@ async function checkLauncher() {
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'preview.wasm', 'select.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'preview.wasm', 'search.wasm', 'select.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
@@ -1768,6 +1775,14 @@ async function checkCommands() {
   assert.equal(invoke(['type', 'main.dx', '3', '34'], auto), '(-> i32/T)\n')
   assert.equal(invoke(['definition', 'main.dx', '3', '34'], auto), join(app, 'answer.dx') + ':1:5\n')
   assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx'], auto), 'main.dx\n')
+  // Preserve the host's replacement of a malformed argument before Wasmtime sees it.
+  if (process.platform === 'linux') {
+    const raw = spawnSync('bash', ['-c', String.raw`exec "$1" search -i $'\377' -`, 'bash', dx],
+      {cwd: app, env: {...env, DX_COMPILER: '', LC_ALL: 'C'}, input: '�', encoding: 'utf8'})
+    assert.equal(raw.status, 0, raw.stderr)
+    assert.equal(raw.stderr, '')
+    assert.equal(raw.stdout, '-:1:�\n')
+  }
   assert.match(invoke(['select', '(form fn get)', 'answer.dx'], auto), /answer.dx:1:1: \(fn get/)
   const scope = '(inside (file "answer.dx") (atom 42))'
   assert.equal(invoke(['select', '--source', '(replace ' + scope + ' (+ 1  41))', 'answer.dx'], auto),

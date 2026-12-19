@@ -48,7 +48,15 @@ try {
   check(['-l', 'needle', '-'], 1, '', 'x'.repeat(65536 - 6))
   check(['-l', 'needle', '-'], 0, '-\n', 'needle' + 'x'.repeat(65536 - 12))
 
-  check(['-l', 'a'.repeat(66000), '-'], 0, '-\n', 'a'.repeat(100000))
+  // A long argument and short output writes must leave later matches intact.
+  const term = 'a'.repeat(66000)
+  check(['-l', term, '-'], 0, '-\n', 'a'.repeat(100000))
+  const huge = term + '🙂' + term
+  check([term, '-'], 0, `-:1:${huge}\n-:2:${term}\n`, huge + '\r\n' + term)
+  // Cross an output cut with a four-byte scalar and a malformed three-byte prefix.
+  const prefix = 'x'.repeat(65532)
+  const damaged = Buffer.concat([Buffer.from(prefix + '🙂' + prefix), Buffer.from([0xf0, 0x90, 0x80, 0x21, 0x7a])])
+  check(['x', '-'], 0, '-:1:' + damaged.toString() + '\n', damaged)
   mkdirSync(join(cwd, 'tree/🙂 folder'), {recursive: true})
   writeFileSync(join(cwd, 'tree/🙂 folder/β'), 'a'.repeat(150000) + 'b')
   writeFileSync(join(cwd, 'tree/z'), 'aaaab')
