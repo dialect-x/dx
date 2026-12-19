@@ -5883,7 +5883,7 @@
       ("text/=" (primitive scope form items name 2 "text/T" "bool/T"))
       ((:or "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units")
         (text-operation scope form items name))
-      (_ :when (symbol/imports (get scope index) (get scope owner) written "std/text" "format")
+      ("text/format" :when (symbol/imports (get scope index) (get scope owner) written "std/text" "format")
         (format-text scope form items written))
       ("elements/drop"
         (do (try/result (check-count scope items 1 name 1))

@@ -534,29 +534,35 @@
       (if (and external (get item private)) (raise (variant Error Private name))
         (variant _ Ok item)))))
 
+(fn/private member-name [(spelling text/T) (slash i32/T)] text/T
+  (text/slice-code-units spelling (+ slash 1) (text/code-unit-length spelling)))
+
 ; Resolves built-in types and operations through standard namespace aliases.
 ; @returns `None` when an ordinary import owns a built-in prefix.
 (fn scalar [(index T) (owner text/T) (written text/T)] (option/T text/T)
-  (match (text/split-once written "/")
-    ((Some {first prefix second op})
-      (let target (match (map/get (get index scopes) owner)
-        ((Some scope) (map/get (get scope aliases) prefix))
-        (_ (variant _ None)))
+  (match (text/index-of written "/")
+    ((Some slash)
+      (let/* [
+        (prefix (text/slice-code-units written 0 slash))
+        (is-type (and (= (+ slash 2) (text/code-unit-length written)) (text/ends-with written "T")))
+        (target (match (map/get (get index scopes) owner)
+          ((Some scope) (map/get (get scope aliases) prefix))
+          (_ (variant _ None))))]
         (match target
           ((Some path) :when (or (source/intrinsic path)
             (match path
               ((:or "std/array" "std/immutable-array" "std/byte-array" "std/text" "std/u16-array" "std/i32" "std/i64" "std/f32" "std/f64") true)
               (_ false))
-            (and (! (text/= op "T"))
+            (and (! is-type)
               (match path
                 ((:or "std/i8x16" "std/i16x8" "std/i32x4" "std/i64x2" "std/f32x4" "std/f64x2") true)
                 (_ false))))
             (let base (text/slice path 4 (text/code-unit-length path))
-              (variant _ Some (if (text/= base prefix) written (text/format base "/" op)))))
-          ((Some "std/bool") :when (match op ((:or "T" "!" "&&" "||") true) (_ false))
-            (variant _ Some (text/format "bool/" op)))
+              (variant _ Some (if (text/= base prefix) written (text/format base "/" (member-name written slash))))))
+          ((Some "std/bool") :when (match (member-name written slash) ((:or "T" "!" "&&" "||") true) (_ false))
+            (variant _ Some (text/format "bool/" (member-name written slash))))
           ; A local namespace can supply its own T without hiding a built-in type it never declares.
-          ((Some _) :when (and (text/= op "T")
+          ((Some _) :when (and is-type
             (match prefix ((:or "array" "byte-array" "text") true) (_ false))
             (match (lookup index owner (variant _ Type) written) ((Err (Unknown _)) true) (_ false)))
             (variant _ Some written))
@@ -564,38 +570,36 @@
           (_ (variant _ Some written)))))
     (_ (variant _ Some written))))
 
-; Recognize compiler-provided calls through the actual import, including aliases.
-
 ; Recognizes a qualified standard member.
-; Checks that the local alias targets the requested namespace and member.
+; Requires the entire suffix after the first slash before looking up the alias.
 (fn imports [(index T) (owner text/T) (name text/T) (target text/T) (member text/T)] bool/T
-  (match (text/split-once name "/")
-    ((Some parts) :when (text/= (get parts second) member)
-      (match (map/get (get index scopes) owner)
-        ((Some scope)
-          (match (map/get (get scope aliases) (get parts first))
-            ((Some path) (text/= path target))
-            (_ false)))
-        (_ false)))
-    (_ false)))
-
-; A qualified reference crosses exactly one import boundary.
+  (and (text/ends-with name member)
+    (match (text/index-of name "/")
+      ((Some slash) :when (= (+ slash 1) (- (text/code-unit-length name) (text/code-unit-length member)))
+        (match (map/get (get index scopes) owner)
+          ((Some scope)
+            (match (map/get (get scope aliases) (text/slice-code-units name 0 slash))
+              ((Some path) (text/= path target))
+              (_ false)))
+          (_ false)))
+      (_ false))))
 
 ; Resolves a written identifier.
-; Follows its import alias and enforces visibility in the requested name space.
+; Follows a single import alias and enforces visibility in the requested name space.
 (fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
   (match (map/get (get index scopes) owner)
     ((None) (raise (variant Error MissingScope owner)))
     ((Some scope)
-      (match (text/split-once spelling "/")
+      (match (text/index-of spelling "/")
         ((None) (find scope kind spelling false))
-        ((Some parts)
-          (match (map/get (get scope aliases) (get parts first))
+        ((Some slash)
+          (match (map/get (get scope aliases) (text/slice-code-units spelling 0 slash))
             ((None) (find scope kind spelling false))
             ((Some target)
               (match (map/get (get index scopes) target)
                 ((None) (raise (variant Error MissingScope target)))
-                ((Some imported) (find imported kind (get parts second) true))))))))))
+                ((Some imported)
+                  (find imported kind (member-name spelling slash) true))))))))))
 
 ; Suggests a visible alias only for an exact public member of one direct import.
 ; An existing prefix belongs to its declared namespace even when the member is absent.

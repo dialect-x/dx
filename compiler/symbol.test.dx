@@ -96,6 +96,24 @@
         ((Ok {token {start 45}}) true) (_ false))
       (! (result/is-ok (symbol/lookup table "" (variant _ Trait) "F"))))))
 
+(test "qualified names split at the first slash and require the entire imported member"
+  (let table (index (text/format
+    "(import std/text :as fmt) (import std/i32 :as whole) "
+    "(namespace model :as m (fn format [] i32/T 42))"))
+    (and
+      (symbol/imports table "" "fmt/format" "std/text" "format")
+      (symbol/imports table "" "whole//" "std/i32" "/")
+      (! (symbol/imports table "" "fmt/reformat" "std/text" "format"))
+      (! (symbol/imports table "" "fmt/nested/format" "std/text" "format"))
+      (! (symbol/imports table "" "fmt/xormat" "std/text" "format"))
+      (! (symbol/imports table "" "m/format" "std/text" "format"))
+      (match (symbol/scalar table "" "whole//") ((Some "i32//") true) (_ false))
+      (result/is-ok (symbol/lookup table "" (variant _ Function) "m/format"))
+      (match (symbol/lookup table "" (variant _ Function) "m/nested/format")
+        ((Err (Unknown "nested/format")) true) (_ false))
+      (match (symbol/lookup table "" (variant _ Function) "missing/format")
+        ((Err (Unknown "missing/format")) true) (_ false)))))
+
 (test "aliases are local, forward references work and imports do not re-export names"
   (let table (index "(namespace a (import pkg/b :as x)) (namespace pkg/b :as y (fn (id A) [(x A)] A x))")
     (match (symbol/lookup table "a" (variant _ Function) "x/id")

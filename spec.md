@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid temporary strings and pairs when resolving a qualified member.
-Check aliases, nested names, shadowing and missing imports against the current compiler.
+Share a dX JSON writer across the effect models without combining their separate builds.
+Compare all predictions and mutation witnesses and measure the cost of a focused edit.
 
 ## Bootstrap details
+
+The [resolver](compiler/symbol.dx) checks the complete suffix after the first slash before resolving an imported member.
+The [tests](compiler/symbol.test.dx) cover slash operators, nested spellings and aliases that name ordinary modules.
 
 The [command runner](tests/commands.mjs) can check all effect mutations in the same run as the ordinary models.
 Use `tests/commands.sh --mutate effect-model` for that group alone or add `--mutate` to [bootstrap](tests/bootstrap.mjs) with `--native` or `--commands-only`.

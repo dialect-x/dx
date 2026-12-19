@@ -623,6 +623,11 @@
     (and (rejects "(:or)") (rejects "(:or (:as _ x))")
       (rejects "(:or true _)") (rejects "(:or (:or true false) false)"))))
 
+(test "the canonical format name still requires a matching standard import"
+  (and
+    (reports "(fn f [] text/T (text/format 42))" "unbound name 'text/format'")
+    (reports "(import std/text :as fmt) (fn f [] text/T (text/format 42))" "unbound name 'text/format'")))
+
 (test "format follows the standard text import even when another namespace is called text"
   (let index (index-of "(import std/text :as t) (namespace custom :as text (fn format [] i32/T 1)) (fn f [] text/T (t/format (text/format) true))")
     (match (body/check index (signature index "f"))
