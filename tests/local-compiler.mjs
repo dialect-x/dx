@@ -146,7 +146,7 @@ if [[ -n $MOVE_WORKSPACE && $* == *' inspect -- '* ]]; then
   mv "$MOVE_WORKSPACE" "$MOVE_WORKSPACE.old" || exit 1
 fi
 if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
-if [[ -n $EDIT_CHECKED && $* == *' check-inputs -- --proof '* ]]; then
+if [[ -n $EDIT_CHECKED && $* == *'-inputs -- --proof '* ]]; then
   "$ENGINE" "$@" || exit 1
   printf '%s' '(fn unused [] i32/T 4x)' > "$EDIT_CHECKED"
   exit
@@ -308,6 +308,45 @@ exec "$ENGINE" "$@"`)
       const other = join(cold, 'dx-check-v1')
       const [name] = readdirSync(other)
       assert.deepEqual(readFileSync(join(records, name)), readFileSync(join(other, name)))
+      if (spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0) {
+        const entry = join(dir, 'run.dx')
+        const code = '(import unused) (import std/cli) (import std/clock)\n' +
+          '(fn main [] unit/T (do (cli/println (unused/unused)) ' +
+          '(match (cli/read-stdin-text) ((Ok text) (cli/print text)) (_ (trap)))))'
+        writeFileSync(entry, code, {flag: 'wx'})
+        const run = (extra, expected, status = 0) => {
+          const result = spawnSync(dx, ['run', 'checked/run.dx'], {
+            cwd: app, env: {...env, ...extra}, encoding: 'utf8', input: 'still stdin λ',
+          })
+          assert.equal(result.status, status, result.stderr)
+          assert.equal(result.stdout, status ? '' : expected + '\nstill stdin λ')
+          if (status) assert.match(result.stderr, expected)
+          else assert.equal(result.stderr, '')
+        }
+        run(options, '44')
+        revise('45')
+        // The guest must get the compiled revision even if the dependency immediately changes.
+        run({...direct, EDIT_CHECKED: file}, '45')
+        utimesSync(file, 1, 1)
+        run(direct, /unused\.dx:1:21: unbound name '4x'/, 1)
+        revise('46')
+        run(direct, '46')
+        run({...direct, NO_REBUILD: '1'}, '46')
+        run({...options, DX_CACHE_DIR: cold}, '46')
+        const runs = join(root, '_build/dx-run-v1')
+        for (const name of readdirSync(runs)) {
+          assert.equal(lstatSync(join(runs, name)).mode & 0o777, 0o600)
+          assert.deepEqual(readFileSync(join(runs, name)), readFileSync(join(cold, 'dx-run-v1', name)))
+        }
+        // A newly reachable import still requires its grant on every launch.
+        writeFileSync(entry, code.replace('(do ', '(do (clock/now) '))
+        run(options, /Monotonic clock access requires --allow-clock/, 1)
+        for (const name of readdirSync(runs)) utimesSync(join(runs, name), 1, 1)
+        const start = readFileSync(log, 'utf8').length
+        run(options, /Monotonic clock access requires --allow-clock/, 1)
+        assert.equal(readFileSync(log, 'utf8').length, start)
+        revise('44')
+      }
     }
     // The default cache moves with this temporary installation.
     function verifyMovedInstallation() {

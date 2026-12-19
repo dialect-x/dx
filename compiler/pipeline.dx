@@ -361,8 +361,10 @@
         (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings))))))))
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
+; @param hosts Collects the module name of each retained function import.
 (fn command [(input source/Program) (index symbol/T)
-  (mapping (option/T line-map/T) :default (variant _ None))] (result/T byte-array/T text/T)
+  (mapping (option/T line-map/T) :default (variant _ None))
+  (hosts (option/T (vector/T text/T)) :optional)] (result/T byte-array/T text/T)
   (let/* [
     (start (get input entry))
     (main (try/result (export-target index start "main")))
@@ -374,7 +376,7 @@
     (items (try/result (graph/check input index (variant _ Some main)) :map-error signature/format-error))]
     (do
       (vector/push exports (new emit/Export "_start" main false))
-      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command) (get declared externals) mapping)
+      (result/map-error (emit/module start index items (array/of-vector exports) (variant _ Command hosts) (get declared externals) mapping)
         signature/format-error))))
 
 (fn/private check-program [(input source/Program) (index symbol/T) (previous (array/T body/Function))

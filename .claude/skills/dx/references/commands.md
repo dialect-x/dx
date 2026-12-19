@@ -137,6 +137,9 @@ The launcher checks the compiler binary and the contents of the entry and every 
 Cached commands, tests and resident checks track creation and deletion of the optional entry manifest as well as edits to existing manifests.
 Redirecting a nickname to another library already in the graph counts as an import change even if all source files are unchanged.
 Changes to a command’s arguments or its directory grants take effect at launch.
+On Linux with `sha256sum` and `wasm-tools`, a previously run loose script can return directly to the dX compiler after an edit.
+The launcher validates the newly compiled command before running it.
+Scripts with retained function imports outside WASI Preview 1 use the ordinary host selection path.
 
 Directory grants and reachable clock or process imports select a temporary C runner on Linux x86-64.
 It links the SDK’s `libwasmtime.so` when present and falls back to `libwasmtime.a`.

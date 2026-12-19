@@ -280,10 +280,14 @@ A group of [structural records](.claude/skills/dx/references/types.md) can prese
 Every member and parent group must meet the same immutable numeric field rules.
 The [link tests](tests/gc-recovery.mjs) exchange objects across independently compiled modules and check the effects of changing a sibling or parent.
 
+With `sha256sum` and `wasm-tools` on Linux an edited loose script can return directly to the dX compiler after a prior plain run.
+The [emitter](compiler/emit.dx) reports the retained host functions and the [launcher](dx) validates the compiled bytes before running them.
+The [launcher tests](tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
+
 ## Next small milestone
 
-Shorten the edit and run cycle for loose scripts by letting the dX compiler report the inputs and retained host imports for a rebuilt command.
-Keep the ordinary host selection path when an edit introduces a new runtime requirement.
+Reduce per-argument work when emitting calls in declaration order.
+Verify evaluation order, early exits, diagnostics and byte identity for existing callers.
 
 ## Bootstrap details
 
@@ -2129,12 +2133,14 @@ It binds the check to the installation’s standard directory even when the entr
 A hit still verifies the compiler and every input against the recorded hashes.
 Compilers without `check-inputs` always perform a fresh check.
 
-For a loose command that can run directly under Wasmtime, the Linux launcher can store a validated copy in `_build/dx-run-v1/`.
+For a loose script that needs only WASI Preview 1 functions, the Linux launcher can store a validated command in `_build/dx-run-v1/`.
 The index binds the Wasm bytes to the ordered paths and SHA-256 digests of the compiler, entry and imported sources.
 With a checkout build the index covers the seed and the compiler’s source graph as well.
-Each run verifies a private copy against the index and applies the current environment grants.
-A missing checksum tool, mismatched input or unsupported layout falls back to the regular compiler cache.
-Libraries, source maps, directory grants and commands requiring the native host use the regular path.
+Each run verifies a private copy against the index and applies the current environment and directory grants.
+After an edit the launcher can ask the dX compiler to return a rebuilt command and the digests of the sources it read.
+It validates the private command with `wasm-tools` and checks its digest before publishing the command and its input record.
+A missing tool, unsupported compiler or unsupported layout falls back to the ordinary build path.
+Libraries, source maps and commands that need the clock, process or TCP host use the ordinary path.
 
 Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
 The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
@@ -4284,8 +4290,8 @@ The selector library sorts all matches by source offset, rejects overlapping tar
 
 On Linux with `sha256sum`, repeated checks and runs of loose files can skip Node startup.
 The launcher hashes the compiler or checkout seed and every recorded input.
-A newer timestamp can reject a saved check but cannot establish a cache hit.
-The [launcher checks](tests/launcher.mjs) block Node on a cache hit and require the normal path after an input changes.
+A newer timestamp can reject a saved check or run but cannot establish a cache hit.
+The [launcher checks](tests/launcher.mjs) block Node on a cache hit and require a fresh check or build after an input changes.
 The [checkout checks](tests/local-compiler.mjs) cover changes to the compiler’s own dependencies.
 
 The [streaming benchmark](bench/README.md#streaming-selectors) checks the [CSV column selector](app/csv-columns.dx) and [JSON Lines field selector](app/json-field.dx) on 1,024 records each.

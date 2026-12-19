@@ -329,7 +329,7 @@ cached_inputs() {
     [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
     base+=.local
   fi
-  [[ -f $base.inputs && ! -L $base.inputs ]] || return 1
+  [[ -f $base.inputs && ! -L $base.inputs && ( -z $reject_newer || ! $entry -nt $base.inputs ) ]] || return 1
   if [[ $mode == check ]]; then
     # A saved check still needs the standard preopen, even without standard imports.
     [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
@@ -778,42 +778,58 @@ if [[ $mode == check ]]; then
   if (( stdio )); then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
-  if [[ $format == check ]] && cached_inputs 2>/dev/null; then exit 0; fi
 fi
-# Recheck an edited loose file against a private copy of its compiler.
-# Publish the digests observed by the compiler even if another edit arrives during the check.
-recheck_file() {
-  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-check-v1 key base snapshot selected heap message status
+# Refresh an edited loose file against a private copy of its compiler.
+# Exit 2 leaves older compilers and host failures to the ordinary runner.
+refresh_file() (
+  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
+  local work query=check-inputs result=inputs
   local -a args=("${plain_compiler[@]}")
   [[ $entry == *.dx && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* && -d $cache &&
      $dir != *::* && $repo != *::* && ! $dir -ef $repo/std && ! -L $repo/std &&
      ! -L $repo/tools/standalone.mjs && ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
-     $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] || return 0
-  key=$(printf '%s' "$entry" | sha256sum) || return 0
+     $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] || exit 2
+  key=$(printf '%s' "$entry" | sha256sum) || exit 2
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
   [[ -f $base.inputs && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
-    type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || return 0
-  # The exit trap still needs this path after the function unwinds on failure.
-  work=$(mktemp -d "$cache/.check.XXXXXXXX" 2>/dev/null) || return 0
+    type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || exit 2
+  if [[ $mode == run ]]; then
+    # A newer build may already contain a command that needs a custom host.
+    # Let the ordinary runner verify that artifact instead of compiling again.
+    [[ ${cache%/*}/dx-standalone-v2/${key%% *}.bin -nt $base.inputs ]] && exit 2
+    type -P wasm-tools >/dev/null || exit 2
+    query=build-inputs
+    result=command.wasm
+  fi
+  umask 077
+  work=$(mktemp -d "$cache/.$mode.XXXXXXXX" 2>/dev/null) || exit 2
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then
     if ! cached_checkout "$work/dx.wasm" --capture 2>/dev/null || (( ${#snapshot} > 65536 )); then
-      node "${runner[@]}"; exit
+      exit 2
     fi
   else
     case $standalone in /*) selected=$standalone ;; *) selected=$PWD/${standalone#./} ;; esac
     if ! cp -- "$selected" "$work/dx.wasm" 2>/dev/null || ! snapshot=$(sha256sum < "$work/dx.wasm"); then
-      node "${runner[@]}"; exit
+      exit 2
     fi
     snapshot="${snapshot%% *}  $selected"
   fi
   if large_inspection "$entry" 2>/dev/null; then
     args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
-  if message=$(umask 077; "${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
-    --entry "${entry##*/}" check-inputs -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>&1 >"$work/inputs"); then
+  if message=$("${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
+    --entry "${entry##*/}" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>&1 >"$work/$result"); then
+    if [[ $mode == run ]]; then
+      # A command requiring a custom host has no run proof.
+      [[ $message == 'dx-run-v1 '* ]] &&
+        cp -- "$work/$result" "$run_module" 2>/dev/null &&
+        wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$run_module" </dev/null >/dev/null 2>&1 &&
+        key=$(sha256sum < "$run_module") && [[ ${message%%$'\n'*} == "dx-run-v1 ${key%% *}" ]] || exit 2
+      printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
+    fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
       mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || :
     fi
@@ -835,13 +851,17 @@ recheck_file() {
     node "$repo/tools/standalone.mjs" --source-error "$dir" "${entry##*/}" "Standalone compiler exited with $status" <<< "$message"
     exit 1
   fi
-  # Leave older compilers and host failures to the ordinary runner.
-  node "${runner[@]}"
-  exit
+  exit 2
+)
+reuse_file() {
+  if cached_inputs --check-times 2>/dev/null || refresh_file; then return 0
+  elif [[ $? == 1 ]]; then exit 1
+  fi
+  return 1
 }
 if [[ $mode == check ]]; then
   runner+=("" "$workspace" "$entry" "" "$format")
-  if [[ $format == check ]]; then recheck_file; fi
+  if [[ $format == check ]] && reuse_file; then exit 0; fi
   if [[ $entry == - && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
      stdin_workspace "$workspace"; then
     if [[ -n $local_seed ]]; then
@@ -941,7 +961,7 @@ run_module=$work/command.wasm
 runner+=("$output")
 # Only the Wasm command can be reused here.
 # The embedded runner applies the current directory grant after validation.
-if [[ $format == run ]] && cached_inputs 2>/dev/null; then
+if [[ $format == run ]] && reuse_file; then
   imports='false false false'
 else
   if [[ $format == run && -e $run_module ]]; then rm -f -- "$run_module"; fi

@@ -15,6 +15,7 @@
 (import std/result)
 (import std/text)
 (import std/transfer)
+(import std/vector)
 
 (fn/private editor [(code text/T)] pipeline/Prepared
   (let input (match (source/single (source/create "sample.dx" code)) ((Ok graph) graph) (_ (trap)))
@@ -1062,6 +1063,20 @@
       (equal/same (output short true) (output (editor "(fn main [] unit/T ())") true))
       (! (equal/same (output short true)
         (output (program "(new {})" "(new {item (do (trap) item)})") true))))))
+
+(test "command host names follow retained function imports without changing the module"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn dead \"unused\" \"read\" [] unit/T)\n"
+      "(import/fn live \"sample\" \"read\" [] unit/T)\n"
+      "(fn main [] unit/T (do (if false (dead) ()) (live) (live)))")))
+    (hosts ((vector/create text/T)))]
+    (match (pipeline/command (get prepared graph) (get prepared index) :hosts hosts)
+      ((Ok bytes)
+        (and (equal/same bytes (output prepared true))
+          (match (array/of-vector hosts) ((:array "sample") true) (_ false))
+          (match (wasm/imports bytes) ((Ok (Link {module "sample"} (Empty))) true) (_ false))))
+      (_ false))))
 
 (test "known conditions skip host calls, dead captures and false loop bodies in commands"
   (let/* [

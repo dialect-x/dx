@@ -3377,7 +3377,7 @@
               (do (normalize-results state slots types first (- top 1))
                 (load out local)))))))))
 
-(struct/private HostBinding [(target symbol/Definition) (index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
+(struct/private HostBinding [(target symbol/Definition) (owner text/T) (index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
 
 (fn/private find-host [(plan Plan) (target symbol/Definition) (i i32/T)] (option/T HostBinding)
   (match (vector/maybe-get (get plan hosts) i)
@@ -3436,7 +3436,7 @@
               (try/result (boundary-type plan sig (!= (array/length slots) 1))))
             (_ -1)))
           (index (binary/import-function (get plan heap) owner name params results signature (function/exact-import items)))
-          (binding (new HostBinding target index slots results))]
+          (binding (new HostBinding target owner index slots results))]
           (do (vector/push (get plan hosts) binding) (variant _ Ok binding))))
       (_ (trap)))))
 
@@ -4031,7 +4031,7 @@
           (try/result (tag-slot (module-state plan (get tag item)) tag 0))))))))))
 
 ; Selects named functions, a test suite, a module interface, a component core or a WASI command wrapper.
-(enum Mode (Selected) (Suite bool/T) (Plain) (Component) (Command))
+(enum Mode (Selected) (Suite bool/T) (Plain) (Component) (Command (option/T (vector/T text/T))))
 
 ; Use a final table so the test host can materialize a single callable per fresh instance.
 ; All user tables have their indices by this point.
@@ -4064,7 +4064,7 @@
   (exports (array/T Export)) (mode Mode) (externals (array/T External)) (mapping (option/T line-map/T)) (first (array/T signature/Type))]
   (result/T byte-array/T signature/Error)
   (let/* [
-    (command (match mode ((Command) true) (_ false)))
+    (command (match mode ((Command _) true) (_ false)))
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
@@ -4114,6 +4114,11 @@
     (_ (if (match mode ((:or (Selected) (Suite _)) false) (_ true))
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))
+    ; Report only imports retained by the final pass.
+    (_ (match mode
+      ((Command (Some hosts))
+        (array/for-each (array/of-vector (get plan hosts)) (lambda [item] (vector/push hosts (get item owner)))))
+      (_ ())))
     (table (match mode ((Suite true) (vector/length (get plan tables))) (_ -1)))
     ; The first test name is already reserved against conflicting memory exports.
     (published (if (< table 0) slots
