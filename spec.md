@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Stabilize repeated Wasm recovery of floating-point locals and bit casts.
-Check positive and negative zero, NaN payloads, shared locals and the evaluation order of effectful operands.
+Keep nominal markers intact when an imported scalar function exposes other types through its Wasm recursion group or parent.
+Link independent builds of the same declaration and reject an identical record layout from a different owner.
 
 ## Bootstrap details
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md) preserves floating-point bits when a literal initializes a mutable local at function scope.
+[Float tests](tests/recovery-fixtures.mjs) check that a later conditional write changes the local without changing an earlier read.
 
 The [compiler dependency report](compiler/dependency.dx) groups the [checked declaration types](compiler/declaration.dx) with the symbol index and signature resolver.
 An edit to a record or function checker can reuse this group.

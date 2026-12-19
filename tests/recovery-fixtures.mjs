@@ -96,6 +96,19 @@ function checkIntegerRounding(width, modules, direct) {
 
 export function checkFloatRecovery(root, recoveredModules, compile) {
   for (const width of [32, 64]) {
+    const payload = width === 32 ? -8388607 : -4503599627370495n
+    const negativeZero = width === 32 ? -2147483648 : -9223372036854775808n
+    const locals = `(module
+      (func (export "move") (param i32) (result i${width} i${width}) (local f${width})
+        i${width}.const ${payload} f${width}.reinterpret_i${width} local.tee 1
+        local.get 0 if f${width}.const -0 local.set 1 end
+        i${width}.reinterpret_f${width} local.get 1 i${width}.reinterpret_f${width}))`
+    for (const module of recoveredModules(locals)) {
+      const {move} = new WebAssembly.Instance(module).exports
+      assert.deepEqual(move(0), [payload, payload])
+      assert.deepEqual(move(1), [payload, negativeZero])
+    }
+
     const wat = `(module
       (import "env" "data" (memory 1))
       (func (export "save") (param i32 i${width})

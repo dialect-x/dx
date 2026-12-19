@@ -1477,6 +1477,8 @@ A tail call checks every result type.
 Use `(wasm/expression bytes body signature)` to recover dX source for a function body with scalar i32, i64, f32 or f64 parameters.
 A float local defaults to positive zero.
 Local reads, assignments and direct calls retain its width and bits, including a NaN payload.
+A literal or a constant integer reinterpreted at the same width can initialize a fresh mutable local at function scope.
+The reader retains the raw bits in `f32/from-bits` or `f64/reinterpret-i64` and keeps later writes in place.
 A single result may be either float type.
 Supply its `wasm/CodeBody` and `wasm/FunctionType` from the same module.
 Parameters are named `p0`, `p1` and so on.

@@ -1424,6 +1424,45 @@
           (text/contains source "(i32/+ 42 ")))
       (_ false))))
 
+(test "float locals keep their first literal bits and still apply a nested write"
+  (let/* [
+    (narrow (byte-array/literal 1 1 125 65 127 190 33 0 2 64 67 0 0 0 128 33 0 11 32 0 188 11))
+    (wide (byte-array/literal 1 1 124 68 0 0 0 0 0 0 0 128 33 0 2 64 66 127 191 33 0 11 32 0 189 11))
+    (i32-result (new wasm/FunctionType (variant _ Empty) (variant _ Link (variant _ Numeric (variant _ I32)) (variant _ Empty))))
+    (i64-result (new wasm/FunctionType (variant _ Empty) (variant _ Link (variant _ Numeric (variant _ I64)) (variant _ Empty))))]
+    (and
+      (match (wasm/expression narrow (body narrow) i32-result)
+        ((Ok source) (and (text/contains source "(array/literal f32/T (f32/from-bits -1))")
+          (text/contains source "(array/set l0 0 (f32/from-bits -2147483648))")))
+        (_ false))
+      (match (wasm/expression wide (body wide) i64-result)
+        ((Ok source) (and (text/contains source "(array/literal f64/T (f64/reinterpret-i64 (i64/literal \"-9223372036854775808\")))")
+          (text/contains source "(array/set l0 0 (f64/reinterpret-i64 (i64/literal \"-1\")))")))
+        (_ false)))))
+
+(test "an immutable local shares a reinterpreted constant across both uses"
+  (let/* [
+    (bytes (byte-array/literal 1 1 124 66 127 191 34 0 32 0 160 189 11))
+    (sig (new wasm/FunctionType (variant _ Empty) (variant _ Link (variant _ Numeric (variant _ I64)) (variant _ Empty))))]
+    (match (wasm/expression bytes (body bytes) sig)
+      ((Ok source)
+        (and (= (array/length (text/split source "(f64/reinterpret-i64 ")) 2)
+          (text/contains source "(f64/+ v1 v1)")))
+      (_ false))))
+
+(test "float reinterpretations reject a missing or wrong-width literal at its instruction"
+  (let/* [
+    (narrow (byte-array/literal 0 66 0 190 11))
+    (wide (byte-array/literal 0 65 0 191 11))
+    (missing (byte-array/literal 0 190 11))
+    (later (byte-array/literal 0 65 0 190 189 11))
+    (sig (new wasm/FunctionType (variant _ Empty) (variant _ Link (variant _ Numeric (variant _ I32)) (variant _ Empty))))]
+    (and
+      (match (wasm/expression narrow (body narrow) sig) ((Err (UnsupportedOperandType 1)) true) (_ false))
+      (match (wasm/expression wide (body wide) sig) ((Err (UnsupportedOperandType 1)) true) (_ false))
+      (match (wasm/expression missing (body missing) sig) ((Err (MissingOperand 0)) true) (_ false))
+      (match (wasm/expression later (body later) sig) ((Err (UnsupportedOperandType 2)) true) (_ false)))))
+
 (test "a comparison absorbs a redundant one or zero conditional without renumbering the next instruction"
   (let/* [
     (normalized (byte-array/literal 0 65 10 69 4 127 65 1 5 65 0 11 11))

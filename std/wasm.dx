@@ -2443,7 +2443,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression i32/T) (TableSlot text/T Expression CallSignature AddressType))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallbackType) (StoreGlobal text/T Expression) (Temporary i32/T) (Fresh i32/T Expression) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (FloatLiteral bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallbackType) (StoreGlobal text/T Expression) (Temporary i32/T) (Fresh i32/T Expression) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2600,6 +2600,9 @@
         ((:or (Vector value) (Wide value) (Float _ value)) (write-expression (list/prepend value rest) out))
         ((WideLiteral n) (do (text/append out "(i64/literal \"")
           (text/append out (text/of-i64 n)) (text/append out "\")") (write-expression rest out)))
+        ((FloatLiteral wide bits)
+          (let op (variant Operator Numeric (if wide "(f64/reinterpret-i64 " "(f32/from-bits "))
+            (write-expression (list/prepend bits (open-operator op out rest)) out)))
         ((Constant n) (do (text/append out (text/of-i32 n)) (write-expression rest out)))
         ((Fragment s) (do (text/append out s) (write-expression rest out)))))))
 
@@ -2901,7 +2904,11 @@
 (fn/private local-initial [(ctx Reconstructor) (index i32/T) (ty SlotType)] Expression
   (let params (get ctx parameters)
     (if (i32/less-unsigned index (get params count)) (parameter-reference params index)
-      (local-default ty))))
+      ; Constant record initializers need f64/from-bits, but locals can reuse a single raw integer.
+      (match ty
+        ((Float wide)
+          (variant Expression FloatLiteral wide (if wide (variant Expression WideLiteral (i64/literal "0")) (variant Expression Constant 0))))
+        (_ (local-default ty))))))
 
 (fn/private local-value [(ctx Reconstructor) (index i32/T) (ty SlotType)] Expression
   (match (map/get (get ctx values) index)
@@ -2958,7 +2965,7 @@
           ; Assignments inside a branch or loop still have to run on every visit.
           ((None) :when (and (i32/>= index (get (get ctx parameters) count))
             (match (get ctx resume) ((Function) true) (_ false))
-            (match value ((:or (Constant _) (WideLiteral _) (VectorBytes _ _)) true) (_ false)))
+            (match value ((:or (Constant _) (WideLiteral _) (FloatLiteral _ _) (VectorBytes _ _)) true) (_ false)))
             (do (bind-cell ctx cells index ty value) (return ())))
           (_ (bind-cell ctx cells index ty (local-initial ctx index ty)))))
         (stored (if (nondefault-local ctx index ty)
@@ -4310,9 +4317,15 @@
     ((Some (GcAlias _ false previous _)) (gc-alias-root reader previous))
     (_ source)))
 
+; An immutable local can feed several uses, so retain its shared binding for a reinterpreted constant.
+(fn/private inline-float-bits [(ctx Reconstructor) (rest (list/T Instruction))] bool/T
+  (match rest
+    ((Link (:or (LocalSet i) (LocalTee i)) _)
+      (match (local-cells ctx i) ((Some _) true) (_ false)))
+    (_ true)))
+
 (fn/private float-from-bits [(wide bool/T) (bits Expression)] Expression
-  (let op (variant Operator Numeric (if wide "(f64/reinterpret-i64 " "(f32/from-bits "))
-    (variant Expression Float wide (variant Expression Unary op bits))))
+  (variant Expression Float wide (variant Expression FloatLiteral wide bits)))
 
 (fn/private global-operand [(ctx Reconstructor) (i i32/T) (store bool/T) (position i32/T)] (result/T Expression ExpressionError)
   (let/* [
@@ -8274,8 +8287,17 @@
         ((F64PromoteF32) (reconstruct-conversion (variant SlotType Float false) (variant SlotType Float true) "(f64/from-f32 " rest ctx position stack))
         ((I32ReinterpretF32) (reconstruct-conversion (variant SlotType Float false) (variant SlotType Word) "(i32/reinterpret-f32 " rest ctx position stack))
         ((I64ReinterpretF64) (reconstruct-conversion (variant SlotType Float true) (variant SlotType Wide) "(i64/reinterpret-f64 " rest ctx position stack))
-        ((F32ReinterpretI32) (reconstruct-conversion (variant SlotType Word) (variant SlotType Float false) "(f32/from-bits " rest ctx position stack))
-        ((F64ReinterpretI64) (reconstruct-conversion (variant SlotType Wide) (variant SlotType Float true) "(f64/reinterpret-i64 " rest ctx position stack))
+        ; The literal carries its raw bits directly through a reinterpretation, including signed zero and NaN payloads.
+        ((F32ReinterpretI32)
+          (match stack
+            ((Link (:as (Constant _) bits) remaining) :when (inline-float-bits ctx rest)
+              (reconstruct rest ctx (+ position 1) (list/prepend (float-from-bits false bits) remaining)))
+            (_ (reconstruct-conversion (variant SlotType Word) (variant SlotType Float false) "(f32/from-bits " rest ctx position stack))))
+        ((F64ReinterpretI64)
+          (match stack
+            ((Link (Wide (:as (WideLiteral _) bits)) remaining) :when (inline-float-bits ctx rest)
+              (reconstruct rest ctx (+ position 1) (list/prepend (float-from-bits true bits) remaining)))
+            (_ (reconstruct-conversion (variant SlotType Wide) (variant SlotType Float true) "(f64/reinterpret-i64 " rest ctx position stack))))
         ((I64Const n)
           (reconstruct rest ctx (+ position 1)
             (list/prepend (variant Expression Wide (variant Expression WideLiteral n)) stack)))
@@ -9000,7 +9022,7 @@
                   ((Some label)
                     (do (begin-binding prelude 0)
                       (text/append prelude label) (text/append prelude " ")
-                      (write-expression (list/prepend (local-default ty) (list/empty)) prelude)
+                      (write-expression (list/prepend (local-initial ctx i ty) (list/empty)) prelude)
                       (text/append prelude ")")
                       (map/put (get ctx values) i (variant Expression Fragment label))))
                   (_ ())))
