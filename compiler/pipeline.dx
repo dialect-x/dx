@@ -21,6 +21,7 @@
 (import std/array)
 (import std/json)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/selector)
 (import std/set)
@@ -565,11 +566,14 @@
       (result/is-ok (explicit-exports (get prepared graph) index false)))))
 
 ; Checks an editor snapshot without returning bodies or retaining speculative state.
-; A diagnostic, position query or build always uses its ordinary checking pass.
+; Errors and builds use their ordinary pass while a later inspection can record the entry separately.
 (fn verify [(prepared Prepared)] (result/T unit/T text/T)
   (match (get prepared changes)
     ((Some changes) :when (and (match (get prepared validation) ((None) true) (_ false))
-      (valid-changes prepared changes)) (variant _ Ok ()))
+      (valid-changes prepared changes))
+      (variant _ Ok (match (get prepared positions)
+        ((Some state) (position/verified state))
+        (_ ()))))
     (_ (result/map (whole prepared) (lambda [_] ())))))
 
 ; Keeps one independently prepared snapshot as the baseline for a session.
@@ -611,15 +615,22 @@
           (option/map (get history baseline) (lambda [old] (get old index)))))
           (do (set history baseline (variant _ Some prepared)) (variant _ Ok prepared)))))))
 
+(fn/private entry-bodies [(prepared Prepared)] (result/T (pair/T (array/T body/Function) (array/T body/Function)) text/T)
+  (match (option/and-then (get prepared positions) (lambda [state]
+    (position/entry-bodies (get prepared graph) (get prepared index) state)))
+    ((Some items) (variant _ Ok items))
+    (_ (let pass (try/result (whole prepared))
+      (variant _ Ok (pair/make (get pass functions) (get pass tests)))))))
+
 ; Collects source bindings on demand after validating the entire graph.
 (fn bindings [(prepared Prepared)] (result/T text/T text/T)
-  (let pass (try/result (whole prepared))
-    (binding/snapshot (get prepared graph) (get pass functions) (get pass tests))))
+  (let [functions tests] (try/result (entry-bodies prepared))
+    (binding/snapshot (get prepared graph) functions tests)))
 
 ; Collects call sites in checked entry bodies without running or lowering them.
 (fn calls [(prepared Prepared) (locals bool/T)] (result/T text/T text/T)
-  (let pass (try/result (whole prepared))
-    (call-site/snapshot (get prepared graph) (get pass functions) (get pass tests) locals)))
+  (let [functions tests] (try/result (entry-bodies prepared))
+    (call-site/snapshot (get prepared graph) functions tests locals)))
 
 ; Reports matching top-level functions in the entry file’s source order.
 ; An inline namespace may declare a different function with the same spelling.

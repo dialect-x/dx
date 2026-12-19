@@ -372,6 +372,11 @@
       ((Ok prepared) prepared)
       (_ (trap)))))
 
+(fn/private complete [(prepared pipeline/Prepared)] bool/T
+  (match (get prepared positions)
+    ((Some state) (match (position/saved state) ((Some _) true) (_ false)))
+    (_ (trap))))
+
 (test "a verified body edit leaves cursor reports and inferred effects to the next fresh pass"
   (let/* [
     (history (pipeline/history))
@@ -387,15 +392,95 @@
       (result/is-ok initial)
       (match broken ((Err message) (text/contains message "unbound name 'missing'")) (_ false))
       (result/is-ok (pipeline/verify next))
-      (match (get next positions)
-        ((Some cache) (match (position/saved cache) ((None) true) (_ false)))
-        (_ false))
+      (! (complete next))
       (match (pipeline/query next 1 61 true) ((Ok "proxy.dx:2:27") true) (_ false))
+      (equal/same (pipeline/selector-details next "(atom p/select)") (pipeline/selector-details fresh "(atom p/select)"))
+      (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
+      (equal/same (pipeline/bindings next) (pipeline/bindings fresh))
+      (! (complete next))
+      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true))
+      (! (complete next))
       (match (report first) ((Ok "(effects)") true) (_ false))
       (match (report next) ((Ok text) (text/contains text "\"origin/read\"")) (_ false))
       (equal/same (report next) (report fresh))
-      (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
-      (equal/same (pipeline/prepared-build next true) (pipeline/prepared-build fresh true)))))
+      (complete next))))
+
+(test "two displayed callback rows see the current target without exposing a partial pass to later edits"
+  (let/* [
+    (entry (text/format "(import origin :as o)\n"
+      "(fn first [] (-> i32/T) (p/select))\n"
+      "(fn second [] (-> i32/T) (p/select))"))
+    (history (pipeline/history))
+    (first (callback-edit history entry "pure"))
+    (initial (pipeline/verify first))
+    (check (lambda [(target text/T) (grant text/T)]
+      (let/* [
+        (next (callback-edit history entry target))
+        (answer (variant (result/T text/T text/T) Ok (text/format "(-> (-> i32/T :effects [" grant "]) :effects [])")))]
+        (and
+          (result/is-ok (pipeline/verify next))
+          (equal/same (pipeline/query next 2 5 false) answer)
+          (equal/same (pipeline/query next 3 5 false) answer)
+          (! (complete next))))))]
+    (and
+      (result/is-ok initial)
+      (check "read" "o/read")
+      (! (result/is-ok (pipeline/verify (callback-edit history entry "oops"))))
+      (check "(lambda [] 1)" "")
+      (check "read" "o/read")
+      (match (pipeline/query first 2 5 false) ((Ok "(-> (-> i32/T :effects []) :effects [])") true) (_ false)))))
+
+(test "a display resolver shares only identical declarations and keeps new resolutions local"
+  (let/* [
+    (history (pipeline/history))
+    (before (editor history "1"))
+    (prior (match (pipeline/check before) ((Ok checked) checked) (_ (trap))))
+    (next (editor history "2"))
+    (_ (match (pipeline/verify next) ((Ok _) ()) (_ (trap))))
+    (index (symbol/for-pass (get next index)))
+    (resolve (program/inspection-bodies prior))
+    (load (lambda [(owner text/T) (name text/T)]
+      (let target (match (symbol/lookup index owner (variant _ Function) name) ((Ok item) item) (_ (trap)))
+        (match (apply resolve index target) ((Ok item) item) (_ (trap))))))
+    (current (load "worker" "helper"))]
+    (and
+      (ref/same (load "stable" "id") (array/get prior 4))
+      (! (ref/same current (array/get prior 2)))
+      (ref/same current (load "worker" "helper"))
+      (ref/same prior (get (saved before) functions)))))
+
+(test "a caller records only the entry when other namespaces and specializations cannot report back"
+  (let/* [
+    (cases (lambda [(prefix text/T) (call text/T) (back text/T) (full bool/T)]
+      (let/* [
+        (open (lambda [(history pipeline/History) (value text/T)]
+          (let graph (match (source/load "app.dx" (lambda [path]
+            (match path
+              ("app.dx" (variant _ Ok (text/format "(import dep) (import keep) " prefix "(fn run [] i32/T " call ")")))
+              ("keep.dx" (variant _ Ok "(fn constant [] i32/T 0)"))
+              ("dep.dx" (variant _ Ok (text/format back "(fn value [] i32/T " value ") (fn (id A) [(x A)] A x)")))
+              (_ (variant _ Err path)))))
+            ((Ok input) input)
+            (_ (trap)))
+            (match (pipeline/prepare-edit history graph "check" "") ((Ok prepared) prepared) (_ (trap))))))
+        (history (pipeline/history))
+        (initial (pipeline/verify (open history "1")))
+        (next (open history "20"))
+        (fresh (open (pipeline/history) "20"))]
+        (and
+          (result/is-ok initial)
+          (result/is-ok (pipeline/verify next))
+          (! (complete next))
+          (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
+          (equal/same (complete next) full)
+          (equal/same (pipeline/selector-details next "(atom dep/value)")
+            (pipeline/selector-details fresh "(atom dep/value)"))))))]
+    (and
+      (cases "" "(dep/value)" "" false)
+      (cases "" "(dep/value)" "(import app) (fn again [] i32/T (app/run)) " true)
+      (cases "(namespace local (fn value [] i32/T 3)) " "(dep/value)" "" true)
+      (cases "" "(dep/id (dep/value))" "" true)
+      (cases "(struct A [] :wasm/descriptor D) (struct D []) (wasm/rec [A D]) " "(dep/value)" "" true))))
 
 (test "a changed callback behind two import aliases invalidates every kind of downstream effect proof"
   (let/* [

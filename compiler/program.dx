@@ -104,7 +104,7 @@
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new body/Function sig body))))
 
-; Retains checked standard bodies for effects, emission and optional editor specialization roots.
+; Retains checked dependencies for effects, emission and optional editor specialization roots.
 (struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)
   (roots (option/T instance/Cache)) (baseline-index (option/T symbol/T))])
 
@@ -127,13 +127,29 @@
 ; Callers still prove each bound against the current expression and its callback arguments.
 (fn dependency [(cache Dependencies) (index symbol/T) (item symbol/Definition)]
   (result/T body/Function signature/Error)
-  (if (! (text/starts-with (get item owner) "std/")) (check-definition index item)
-    (let key (symbol/result-key item)
-      (match (map/get (get cache items) key)
-        ((Some prior) :when (ref/same item (get (get prior signature) definition)) (variant _ Ok prior))
-        (_ :when (! (get cache writable)) (check-definition index item))
-        (_ (let checked (try/result (check-definition index item))
-          (do (map/put (get cache items) key checked) (variant _ Ok checked))))))))
+  (if (text/starts-with (get item owner) "std/") (cached cache index item) (check-definition index item)))
+
+(fn/private cached [(cache Dependencies) (index symbol/T) (item symbol/Definition)]
+  (result/T body/Function signature/Error)
+  (let key (symbol/result-key item)
+    (match (map/get (get cache items) key)
+      ((Some prior) :when (ref/same item (get (get prior signature) definition)) (variant _ Ok prior))
+      (_ :when (! (get cache writable)) (check-definition index item))
+      (_ (let checked (try/result (check-definition index item))
+        (do (map/put (get cache items) key checked) (variant _ Ok checked)))))))
+
+; Caches bodies reached by callback rows in one verified editor snapshot.
+; Requires a revision plan and cursorless symbols from that snapshot.
+; Copy the prior entries on demand so new resolutions never extend the baseline.
+(fn inspection-bodies [(previous (array/T body/Function))]
+  (-> symbol/T symbol/Definition (result/T body/Function signature/Error))
+  (let cache (dependency-cache)
+    (lambda [index item]
+      (do
+        (if (= (map/size (get cache items)) 0)
+          (array/for-each previous (lambda [prior]
+            (map/put (get cache items) (symbol/result-key (get (get prior signature) definition)) prior))) ())
+        (cached cache index item)))))
 
 ; Records host declarations in source order across all five index spaces.
 (enum Import (Host declaration/Function) (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))

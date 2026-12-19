@@ -6,6 +6,7 @@
 (import std/map)
 (import std/set)
 (import function)
+(import instance)
 (import global :as cell)
 (import default)
 (import memory)
@@ -29,11 +30,12 @@
 (struct/private Target [(item symbol/Definition) (types (array/T signature/Type))])
 (struct/private Alias [(token reader/Form) (target Target)])
 (struct/private SavedRows [(item symbol/Definition) (owner text/T) (rows effect/Rows)])
-(type/alias/private RowMap (map/T (pair/T text/T text/T) SavedRows))
+(struct/private RowCache [(entries (map/T (pair/T text/T text/T) SavedRows))
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))])
 
 (struct/private Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
   (definition bool/T) (mut answer text/T) (mut binder i32/T) (items (array/T body/Function)) (aliases (map/T i32/T Alias))
-  (rows (option/T RowMap))])
+  (rows (option/T RowCache))])
 
 (fn/private offset [(file source/Source) (line i32/T) (column i32/T)] i32/T
   (option/value-or (line-index/maybe-offset (source/lines file) line column) -1))
@@ -229,13 +231,13 @@
       ((Some saved) :when (= (array/length types) 0) saved)
       (_ (return (effect/infer-rows (get q index) (get q items) owner item program/check-definition types)))))
     (key (symbol/result-key item))]
-    (match (map/get cache key)
+    (match (map/get (get cache entries) key)
       ((Some entry) :when (and (ref/same (get entry item) item) (text/= (get entry owner) owner))
         (variant _ Ok (get entry rows)))
       (_ (let index (symbol/without-cursors (get q index))
-        (let rows (try/result (effect/infer-rows index (get q items) owner item program/check-definition types))
+        (let rows (try/result (effect/infer-rows index (get q items) owner item (get cache resolve) types))
           (do
-            (map/put cache key (new SavedRows item owner rows))
+            (map/put (get cache entries) key (new SavedRows item owner rows))
             (variant _ Ok rows))))))))
 
 ; A row variable belongs to one argument position in this arrow.
@@ -647,14 +649,18 @@
 (struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))
   (dependencies (option/T program/Dependencies))])
 
-; Holds at most one completed checking pass for an immutable program.
+; Keep entry reports outside the complete pass used for builds and subsequent edits.
+(enum/private Inspection (Ordinary) (Verified) (Entry Cache))
+
+; Separates a complete checking pass from an optional recording for the entry alone.
 (struct/opaque Cache [(input source/Program) (index symbol/T)
-  (previous (option/T Checked)) (mut saved (option/T Checked)) (rows RowMap)])
+  (previous (option/T Checked)) (mut saved (option/T Checked)) (rows RowCache) (mut inspection Inspection)])
 
 ; Starts fresh cursor recording with optional checked bodies from independent files.
 ; A revision plan must establish that all standard dependencies are unchanged.
 (fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))]
-  Cache (new Cache input index previous (variant _ None) (map/create)))
+  Cache
+  (new Cache input index previous (variant _ None) (new RowCache (map/create) program/check-definition) (variant _ Ordinary)))
 
 ; Returns completed bodies without implying that the explicit exports are valid.
 (fn saved [(state Cache)] (option/T Checked) (get state saved))
@@ -689,6 +695,7 @@
       (do
         (symbol/finish-recording (get pass index))
         (set state saved (variant _ Some pass))
+        (set state inspection (variant _ Ordinary))
         (variant _ Ok pass))))))
 
 (fn/private check-bodies [(input source/Program) (index symbol/T) (previous (array/T body/Function))
@@ -698,6 +705,59 @@
     (items (get (try/result (program/check input index :previous previous :dependencies dependencies)) functions))
     (tests (try/result (test-case/check input index)))]
     (variant _ Ok (new Checked index items tests dependencies))))
+
+; Allows entry recording after an isolated check proved the complete revision.
+; Requires a plain graph without local effect obligations or generic standard roots.
+(fn verified [(state Cache)] unit/T
+  (match state
+    ({saved (None) inspection (Ordinary)} (set state inspection (variant _ Verified)))
+    (_ ())))
+
+; A cycle or sibling namespace could contribute later cursor reports from the same source.
+; Descriptor links use the complete graph's recursion groups.
+(fn/private separate [(input source/Program) (entry source/Unit)] bool/T
+  (array/all (get input units) (lambda [unit]
+    (let body (get unit body)
+      (and (or (ref/same entry unit) (! (ref/same (get entry source) (get unit source))))
+        (! (array/any (get body imports) (lambda [binding] (text/= (get binding target) (get input entry)))))
+        (! (array/any (get body declarations) (lambda [form]
+          (match (get form value)
+            ((Group 40 (:array {value (Symbol "wasm/rec")} :rest)) true)
+            (_ false))))))))))
+
+; Every changed body already passed this test in both revisions.
+; Unchanged bodies resolve the same generic names because every signature and import still matches.
+(fn/private independent [(prior Checked) (owner text/T)] bool/T
+  (array/all (get prior functions) (lambda [item]
+    (or (! (text/= owner (get (get (get item signature) definition) owner)))
+      (match (get item body) ((None) true) (_ (instance/independent item)))))))
+
+; Resolve current callers against every current declaration.
+; No local specialization can add further entry reports during the full pass.
+(fn/private inspection [(input source/Program) (index symbol/T) (state Cache)] (option/T Cache)
+  (if (! (and (ref/same input (get state input)) (ref/same index (get state index)))) (variant _ None)
+    (match (get state inspection)
+      ((Ordinary) (variant _ None))
+      ((Entry local) (variant _ Some local))
+      ((Verified)
+        (let/* [
+          (_ (set state inspection (variant _ Ordinary)))
+          (entry (array/get (get input units) 0))
+          (prior (try/option (get state previous)))
+          (_ (if (and (separate input entry) (independent prior (get input entry))) () (return (variant _ None))))
+          (rows (new RowCache (map/create) (program/inspection-bodies (get prior functions))))
+          (local (new Cache (with input {units (array/literal _ entry)}) index (variant _ None)
+            (variant _ None) rows (variant _ Ordinary)))
+          (_ (try/option (option/of-result (record local check-bodies))))]
+          (do
+            (set state inspection (variant _ Entry local))
+            (variant _ Some local)))))))
+
+; Returns the current entry functions and tests for local binding and call reports.
+(fn entry-bodies [(input source/Program) (index symbol/T) (state Cache)]
+  (option/T (pair/T (array/T body/Function) (array/T body/Function)))
+  (let pass (try/option (saved (try/option (inspection input index state))))
+    (variant _ Some (pair/make (get pass functions) (get pass tests)))))
 
 ; Reuses completed bodies only in their original snapshot.
 ; A failed recording falls back to the requested positions for precise diagnostics.
@@ -714,12 +774,15 @@
   (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
   (let/* [
     (requests (cursors file offsets definition))
-    (pass (try/result (checked input index requests cache)))
+    (selected (option/and-then cache (lambda [state] (inspection input index state))))
+    (active (match selected ((Some _) selected) (_ cache)))
+    (graph (match selected ((Some state) (get state input)) (_ input)))
+    (pass (try/result (checked graph index requests active)))
     (items (get pass functions))
     (local (source-functions items requests))
-    (rows (match cache
+    (rows (match active
       ((Some {saved (Some prior) rows saved}) :when (and (! definition) (ref/same prior pass))
-        (variant (option/T RowMap) Some saved))
+        (variant (option/T RowCache) Some saved))
       (_ (variant _ None))))]
     (array/try-map requests (lambda [cursor]
       (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor :rows rows))
@@ -743,7 +806,7 @@
 
 (fn/private resolve [(input source/Program) (index symbol/T) (items (array/T body/Function))
   (local (array/T body/Function)) (tests (array/T body/Function)) (cursor symbol/Cursor)
-  (rows (option/T RowMap) :default (variant _ None))] (result/T Resolution signature/Error)
+  (rows (option/T RowCache) :default (variant _ None))] (result/T Resolution signature/Error)
   (let/* [
     (file (get cursor source))
     (at (get cursor at))

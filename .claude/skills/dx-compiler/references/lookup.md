@@ -114,7 +114,11 @@ Keep the full pass for effect and callback proofs outside the unchanged standard
 Match both written declaration forms by identity because unrelated files can use the same offsets.
 Discard the isolated pass even after success and run the ordinary checker on any failure.
 Compare the first type, call and inferred effect reports after a successful edit with a fresh session.
-Share the recorded pass once a request needs checked bodies or cursor reports.
+Record a verified entry against the full symbol index only when no other unit or specialization can contribute reports for that source.
+Use the complete pass for cycles through the entry, inline siblings, local specialization or WasmGC recursion groups.
+Never use an entry recording as a whole-program result, an emission input or a later revision baseline.
+When several displays need callback rows, share checked dependency bodies only within that cursorless inspection and require exact declaration identity.
+Change the target behind two different callback factories and inspect both types before requesting a complete pass.
 Validate exports on the first whole-program request even when a cursor query already checked the bodies.
 Only an independently prepared snapshot can replace the baseline, so retained functions cannot form a chain through previous edits.
 Keep the baseline’s [standard helper cache](../../../../compiler/program.dx) read-only during edits because each newly checked body retains its revision’s symbol index.

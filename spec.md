@@ -27,8 +27,8 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse a successful isolated body check for the first editor report about the entry file.
-Keep callback effects and source locations current and keep partial results separate from builds and later edits.
+Remove redundant Wasm function declarations for exported references.
+Preserve declarations for private targets, including a command entry hidden by its wrapper.
 
 ## Bootstrap details
 
@@ -357,7 +357,10 @@ After a function body edit, the [resident checker](compiler/program.dx) reuses v
 The [revision plan](compiler/revision.dx) still invalidates all affected importers.
 When a [resident check](compiler/pipeline.dx) only needs a success response, it can verify changes to monomorphic functions with written result types in isolation.
 Changes involving local specialization or dependent effect proofs still require the full check.
-Diagnostics, editor reports and builds use the ordinary pass with current declarations and locations.
+After an isolated success the [editor](compiler/position.dx) can record the entry against all current declarations when no other unit or specialization can add reports for that source.
+Type, definition, reference, binding and call queries share that recording.
+Inferred callback rows resolve imported bodies on demand and reuse only matching declaration identities.
+Diagnostics, complete effect reports and builds still use the ordinary pass.
 The [revision tests](compiler/revision.test.dx) change the target of a returned callback through two aliases and compare the resulting effects, errors and module bytes with fresh checks.
 An [editor regression](compiler/pipeline.test.dx) checks that renaming an imported type diagnoses an unused field in an unchanged file and that restoring the name clears the error.
 
