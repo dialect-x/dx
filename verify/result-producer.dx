@@ -1,0 +1,135 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+; Predicts the host calls and value for one flag input.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Keeps construction separate from calls made by the consumer.
+(struct Reports [(make text/T)] :derive [json/Encode])
+
+; Selects a failing arm or checks the accepted producer's type and effect reports.
+(struct Case [(text text/T) (expected bool/T) (runs (array/T Run)) (input i32/T)
+  (denied (array/T text/T)) (sameAsPrevious bool/T) (replay text/T)
+  (reports Reports) (report (option/T text/T)) (queries (array/T (array/T text/T)))
+  (diagnostics (array/T text/T))] :derive [json/Encode])
+
+; Encodes all cases before the verifier builds any mutant.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(fn/private arrow [(native bool/T) (grant text/T)] text/T
+  (text/format "(" (if native "FnRef" "->") " i32/T :effects [" grant "])"))
+
+(fn/private callback [(native bool/T) (name text/T)] text/T
+  (if native (text/format "(ref/func " name ")") (text/format "(lambda [] (" name "))")))
+
+(fn/private program [(imports text/T) (type text/T) (named bool/T) (body text/T) (consume text/T)] text/T
+  (text/format imports "\n(fn make [(flag bool/T)] " (if named "Task" type) " " body ")\n"
+    "(fn root [(flag bool/T)] i32/T " consume ")"
+    (if named (text/format "\n(type/alias Task " type ")") "")))
+
+; A factory returns the integer five when its flag is false.
+(fn/private run [(input i32/T) (used bool/T) (target text/T)] Run
+  (if used
+    (match target
+      ("read" (new Run input 1 0 7))
+      ("tick" (new Run input 0 1 11))
+      (_ (new Run input 0 0 5)))
+    (new Run input 0 0 0)))
+
+; The imported factory places a callback on true and an integer on false.
+; Paired callbacks use read on success and tick on failure.
+(enum/private Targets (Imported text/T) (Paired text/T text/T))
+
+(fn/private predict [(source text/T) (type text/T) (named bool/T) (used bool/T) (targets Targets)] Case
+  (let/* [
+    (factory (match targets ((Imported _) true) (_ false)))
+    (yes (match targets ((Imported name) name) ((Paired name _) name)))
+    (no (match targets ((Imported _) "") ((Paired _ name) name)))
+    (bad-yes (text/= yes "tick"))
+    (input (if (or factory bad-yes) 1 0))
+    (grant (if factory "factory/read" (if bad-yes "read" "tick")))
+    (forbidden (if bad-yes yes (if (text/= no "read") no "")))
+    (expected (! (text/= forbidden "")))
+    (runs (array/literal _ (run 0 used no) (run 1 used yes)))
+    (diagnostics (if expected
+      (array/literal _ (text/format "returned callback exceeds its permitted effects: cannot verify :effects ["
+        grant "]: make -> " (if factory "factory/" "") forbidden " -> env." forbidden))
+      (array/literal text/T)))
+    (replay (if expected
+      (if factory (text/replace source " :effects [factory/read]" "")
+        (text/replace (text/replace source " :effects [read]" "") " :effects [tick]" ""))
+      source))
+    (report (if (! used) "(effects)"
+      (if factory
+        "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"factory/read\")))"
+        "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))")))
+    (query (array/literal _ (if factory "3 5" "5 5") (text/format "(-> bool/T " type " :effects [])")))]
+    (new Case source expected runs input
+      (if expected (array/literal _ forbidden) (array/literal _)) named replay
+      (new Reports "(effects)") (if expected (variant _ None) (variant _ Some report))
+      (if expected (array/literal _) (array/literal _ query)) diagnostics)))
+
+(fn/private paired-body [(path i32/T) (ok text/T) (error text/T)] text/T
+  (let err (text/format "(variant _ Err " error ")")
+    (match path
+      (0 (text/format "(if flag " ok " " err ")"))
+      (1 (text/format "(if flag (return " ok ") " err ")"))
+      (2 (text/format "(do (try/option (if flag (variant (o/T i32/T) Some 1) (variant _ None)) :error " error ") " ok ")"))
+      (_ (text/format "(do (try/result (if flag (variant (r/T i32/T i32/T) Ok 1) (variant _ Err 0))"
+        " :map-error (lambda [n] " error ")) " ok ")")))))
+
+(fn/private paired [(i i32/T)] Case
+  (let/* [
+    (shape (i32// i 48))
+    (left (bit shape 1))
+    (right (bit shape 0))
+    (type (text/format "(r/T " (arrow left "read") " " (arrow right "tick") ")"))
+    (targets (i32/% (i32// i 16) 3))
+    (yes (if (= targets 1) "tick" "read"))
+    (no (if (= targets 0) "read" "tick"))
+    (named (bit i 0))
+    (used (! (bit i 1)))
+    (ok (text/format "(variant _ Ok " (callback left yes) ")"))
+    (body (paired-body (i32/% (i32// i 4) 4) ok (callback right no)))
+    (imports (text/format "(import std/result :as r)\n(import std/option :as o)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"))
+    (consume (if used "(match (make flag) ((Ok f) (apply f)) ((Err g) (apply g)))" "(do (make flag) 0)"))
+    (source (program imports type named body consume))]
+    (predict source type named used (variant _ Paired yes no))))
+
+; Checks independent grants on the two callback arms, including propagated errors.
+(fn paired-producers [] (array/T Case) (array/init 192 paired))
+
+(fn/private forward [(path i32/T) (call text/T) (other text/T)] text/T
+  (match path
+    (0 (text/format "(variant _ Ok (try/result " call "))"))
+    (1 (text/format "(variant _ Ok (try/result " call " :map-error (lambda [e] e)))"))
+    (2 (text/format "(if flag (return " call ") (variant _ " other " 5))"))
+    (_ call)))
+
+(fn/private imported [(i i32/T)] Case
+  (let/* [
+    (ok (bit i 6))
+    (native (bit i 5))
+    (name (if (bit i 4) "read" "tick"))
+    (tag (if ok "Ok" "Err"))
+    (other (if ok "Err" "Ok"))
+    (item (arrow native "factory/read"))
+    (type (if ok (text/format "(r/T " item " i32/T)") (text/format "(r/T i32/T " item ")")))
+    (named (bit i 0))
+    (used (! (bit i 1)))
+    (call (text/format "(factory/" (if ok "ok" "err") (if native "-native-" "-closure-") name " flag)"))
+    (body (forward (i32/% (i32// i 4) 4) call other))
+    (consume (if used
+      (text/format "(match (make flag) ((" tag " f) (apply f)) ((" other " n) n))")
+      "(do (make flag) 0)"))
+    (source (program "(import factory)\n(import std/result :as r)" type named body consume))]
+    (predict source type named used (variant _ Imported name))))
+
+; Forwards a checked factory result through a signature that grants only the imported read.
+(fn result-producers [] (array/T Case) (array/init 128 imported))

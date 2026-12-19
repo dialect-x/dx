@@ -1,0 +1,39 @@
+(import std/result :as r)
+
+; Reads a value when the returned callback runs.
+(import/fn read "env" "read" [] i32/T)
+
+; Counts a call when the returned callback runs.
+(import/fn tick "env" "tick" [] i32/T)
+
+; Returns a closure to `tick` in `Err` when the flag is set.
+(fn err-closure-tick [(flag bool/T)] (r/T i32/T (-> i32/T :effects [tick])) :effects []
+  (if flag (return (variant _ Err (lambda [] (tick)))) (variant _ Ok 5)))
+
+; Returns a closure to `read` in `Err` when the flag is set.
+(fn err-closure-read [(flag bool/T)] (r/T i32/T (-> i32/T :effects [read])) :effects []
+  (if flag (return (variant _ Err (lambda [] (read)))) (variant _ Ok 5)))
+
+; Returns a native reference to `tick` in `Err` when the flag is set.
+(fn err-native-tick [(flag bool/T)] (r/T i32/T (FnRef i32/T :effects [tick])) :effects []
+  (if flag (return (variant _ Err (ref/func tick))) (variant _ Ok 5)))
+
+; Returns a native reference to `read` in `Err` when the flag is set.
+(fn err-native-read [(flag bool/T)] (r/T i32/T (FnRef i32/T :effects [read])) :effects []
+  (if flag (return (variant _ Err (ref/func read))) (variant _ Ok 5)))
+
+; Returns a closure to `tick` in `Ok` when the flag is set.
+(fn ok-closure-tick [(flag bool/T)] (r/T (-> i32/T :effects [tick]) i32/T) :effects []
+  (if flag (return (variant _ Ok (lambda [] (tick)))) (variant _ Err 5)))
+
+; Returns a closure to `read` in `Ok` when the flag is set.
+(fn ok-closure-read [(flag bool/T)] (r/T (-> i32/T :effects [read]) i32/T) :effects []
+  (if flag (return (variant _ Ok (lambda [] (read)))) (variant _ Err 5)))
+
+; Returns a native reference to `tick` in `Ok` when the flag is set.
+(fn ok-native-tick [(flag bool/T)] (r/T (FnRef i32/T :effects [tick]) i32/T) :effects []
+  (if flag (return (variant _ Ok (ref/func tick))) (variant _ Err 5)))
+
+; Returns a native reference to `read` in `Ok` when the flag is set.
+(fn ok-native-read [(flag bool/T)] (r/T (FnRef i32/T :effects [read]) i32/T) :effects []
+  (if flag (return (variant _ Ok (ref/func read))) (variant _ Err 5)))

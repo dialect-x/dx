@@ -1,0 +1,74 @@
+(import result-producer :as sample)
+(import std/array)
+(import std/text)
+
+(fn/private result [(item sample/Case) (input i32/T) (calls i32/T) (ticks i32/T) (value i32/T)] bool/T
+  (let run (array/get (get item runs) input)
+    (and (= (get run input) input) (= (get run calls) calls)
+      (= (get run ticks) ticks) (= (get run result) value))))
+
+; Both arms call the same host function but only one arm exceeds its grant.
+(test "a result witness selects the arm with the wrong permission"
+  (let/* [
+    (cases (sample/paired-producers))
+    (bad-err (array/get cases 12))
+    (bad-ok (array/get cases 25))
+    (discarded (array/get cases 27))]
+    (and
+      (= (array/length cases) 192)
+      (text/contains (get bad-err text) ":map-error")
+      (= (get bad-err input) 0)
+      (match (get bad-err denied) ((:array "read") true) (_ false))
+      (match (get bad-err diagnostics)
+        ((:array "returned callback exceeds its permitted effects: cannot verify :effects [tick]: make -> read -> env.read") true)
+        (_ false))
+      (result bad-err 0 1 0 7)
+      (result bad-err 1 1 0 7)
+      (text/contains (get bad-ok text) "try/option")
+      (= (get bad-ok input) 1)
+      (get bad-ok sameAsPrevious)
+      (match (get bad-ok denied) ((:array "tick") true) (_ false))
+      (! (text/contains (get bad-ok replay) ":effects"))
+      (result bad-ok 1 0 1 11)
+      (get discarded expected)
+      (result discarded 0 0 0 0)
+      (result discarded 1 0 0 0))))
+
+(test "mixed callback representations keep the producer pure and report both consumer paths"
+  (let item (array/get (sample/paired-producers) 81)
+    (and
+      (! (get item expected))
+      (text/= (get (get item reports) make) "(effects)")
+      (match (get item queries)
+        ((:array (:array "5 5" "(-> bool/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])) :effects [])")) true)
+        (_ false))
+      (match (get item report)
+        ((Some report) (and (text/contains report "(path \"root\" \"read\")") (text/contains report "(path \"root\" \"tick\")")))
+        (_ false))
+      (result item 0 0 1 11)
+      (result item 1 1 0 7))))
+
+(test "an imported error carries the factory grant through early returns and aliases"
+  (let/* [
+    (items (sample/result-producers))
+    (bad (array/get items 5))
+    (ok (array/get items 57))
+    (ignored (array/get items 114))]
+    (and
+      (= (array/length items) 128)
+      (= (get bad input) 1)
+      (get bad expected)
+      (match (get bad report) ((None) true) (_ false))
+      (match (get bad diagnostics)
+        ((:array "returned callback exceeds its permitted effects: cannot verify :effects [factory/read]: make -> factory/tick -> env.tick") true)
+        (_ false))
+      (text/contains (get bad replay) "(factory/err-closure-tick flag)")
+      (! (text/contains (get bad replay) ":effects"))
+      (result bad 0 0 0 5)
+      (result bad 1 0 1 11)
+      (text/contains (get ok text) "(return (factory/err-native-read flag))")
+      (match (get ok report) ((Some body) (text/contains body "(path \"root\" \"factory/read\")")) (_ false))
+      (result ok 0 0 0 5)
+      (result ok 1 1 0 7)
+      (match (get ignored report) ((Some "(effects)") true) (_ false))
+      (result ignored 1 0 0 0))))

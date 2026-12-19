@@ -1248,7 +1248,8 @@ Each replay checks this distinction before the same event rule is used for mutat
 Replay rejected programs with the annotations removed and check both input values.
 Removing just the result proof must let a forbidden invocation execute.
 
-Run `node verify/effect.mjs --model resultProducers --mutate` for 64 pairs of result producers forwarding an imported factory.
+Run `node verify/effect.mjs --model resultProducers --mutate` for 64 pairs of result producers forwarding an [imported factory](../tests/fixtures/result-factory.dx).
+The [dX generator](result-producer.dx) predicts the imported callback path and keeps the original factory bounds during replay.
 Compare inline and aliased bounds on either case through fallthrough, explicit returns, error propagation and an identity mapper.
 Check the displayed return type and the separate effect reports for construction and invocation.
 Replay both flag values with the result matched or discarded.
@@ -1280,6 +1281,7 @@ Check the inferred rows, host paths and both runtime inputs.
 Dropping the dependency after substitution must allow a forbidden host call.
 
 Run `node verify/effect.mjs --model pairedProducers --mutate` for 192 programs with independent permissions on `Ok` and `Err`.
+The [dX generator](result-producer.dx) selects a witness input for the arm that exceeds its own permission list.
 Vary closure and native reference representations independently, then return branches directly, exit explicitly or propagate a fallback or mapped error.
 Compare inline and aliased contracts, query the producer type and check separate reports for construction and use.
 Replay both inputs with the result matched or discarded and count each host call.

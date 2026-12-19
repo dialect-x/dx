@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse the same binding slots in flat enum alternatives with compatible fields.
-Keep the original field order when alternatives exchange names and preserve payload casts before evaluating a guard.
+Reuse independently checked functions when building commands and modules after a verified edit.
+Compare fresh builds when imports, aliases and predicted call targets change.
 
 ## Bootstrap details
+
+The [dX result producers](verify/result-producer.dx) check permissions on both result cases across 320 programs.
+The [tests](verify/result-producer.test.dx) select the offending arm and separate callback construction from invocation.
 
 The [dX producer models](verify/producer.dx) compare 1,008 closure, native and optional callback programs.
 The [tests](verify/producer.test.dx) separate the constructor call from a later invocation and check both inputs of an optional result.

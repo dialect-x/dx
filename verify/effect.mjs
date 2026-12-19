@@ -24,104 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// Construction always ticks once, even when the consumer drops the returned callback.
-// The imported factory stays checked when replaying rejected forwarding functions.
-function* boundedResultFactories() {
-  for (const tag of ['Err', 'Ok']) for (const kind of ['->', 'FnRef']) for (const name of ['tick', 'read']) {
-    const other = tag === 'Err' ? 'Ok' : 'Err'
-    const base = [tag.toLowerCase(), kind === '->' ? 'closure' : 'native', name].join('-')
-    const wrap = host => {
-      const item = `(${kind} i32/T :effects [${host}])`
-      return tag === 'Err' ? `(r/T i32/T ${item})` : `(r/T ${item} i32/T)`
-    }
-    const callback = kind === '->' ? `(lambda [] (${name}))` : `(ref/func ${name})`
-    const code = `(fn ${base} [(flag bool/T)] ${wrap(name)} :effects []
-  (if flag (return (variant _ ${tag} ${callback})) (variant _ ${other} 5)))`
-    yield {tag, other, name, base, type: wrap('factory/read'), code}
-  }
-}
-
-function* factoryLibrary() {
-  yield '(import std/result :as r)'
-  yield '(import/fn read "env" "read" [] i32/T)'
-  yield '(import/fn tick "env" "tick" [] i32/T)'
-  for (const {code} of boundedResultFactories()) yield code
-}
-
-// Each result case owns one host grant, including when an early exit supplies the error.
-function* pairedProducers() {
-  const callback = (kind, name) => kind === '->' ? `(lambda [] (${name}))` : `(ref/func ${name})`
-  for (const left of ['->', 'FnRef']) for (const right of ['->', 'FnRef']) {
-    const type = `(r/T (${left} i32/T :effects [read]) (${right} i32/T :effects [tick]))`
-    for (const [yes, no] of [['read', 'read'], ['tick', 'tick'], ['read', 'tick']]) {
-      const ok = `(variant _ Ok ${callback(left, yes)})`
-      const error = callback(right, no)
-      const err = `(variant _ Err ${error})`
-      const option = '(if flag (variant (o/T i32/T) Some 1) (variant _ None))'
-      const source = '(if flag (variant (r/T i32/T i32/T) Ok 1) (variant _ Err 0))'
-      const paths = [
-        `(if flag ${ok} ${err})`,
-        `(if flag (return ${ok}) ${err})`,
-        `(do (try/option ${option} :error ${error}) ${ok})`,
-        `(do (try/result ${source} :map-error (lambda [n] ${error})) ${ok})`,
-      ]
-      for (const body of paths) for (const used of [true, false]) for (const alias of [false, true]) {
-        const consume = used ? '(match (make flag) ((Ok f) (apply f)) ((Err g) (apply g)))' : '(do (make flag) 0)'
-        const text = `(import std/result :as r)
-(import std/option :as o)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn make [(flag bool/T)] ${alias ? 'Task' : type} ${body})
-(fn root [(flag bool/T)] i32/T ${consume})` + (alias ? `\n(type/alias Task ${type})` : '')
-        const expected = yes === no
-        const runs = [0, 1].map(input => {
-          const read = (input ? yes : no) === 'read'
-          return {input, calls: Number(used && read), ticks: Number(used && !read), result: !used ? 0 : read ? 7 : 11}
-        })
-        yield {text, expected, runs, input: Number(yes === 'tick'), bound: [yes === 'tick' ? 'read' : 'tick'],
-          denied: [yes], sameAsPrevious: alias,
-          replay: expected ? text.replace(' :effects [read]', '').replace(' :effects [tick]', '') : text,
-          reports: {make: '(effects)'},
-          report: expected ? undefined : used
-            ? '(effects\n  (import/fn "env" "read" (path "root" "read"))\n  (import/fn "env" "tick" (path "root" "tick")))'
-            : '(effects)',
-          queries: expected ? undefined : [['5 5', `(-> bool/T ${type} :effects [])`]]}
-      }
-    }
-  }
-}
-
-function* resultProducers() {
-  for (const {tag, other, name, base, type} of boundedResultFactories()) {
-    const call = `(factory/${base} flag)`
-    const paths = [
-      `(variant _ Ok (try/result ${call}))`,
-      `(variant _ Ok (try/result ${call} :map-error (lambda [e] e)))`,
-      `(if flag (return ${call}) (variant _ ${other} 5))`,
-      call,
-    ]
-    for (const body of paths) for (const used of [true, false]) for (const alias of [false, true]) {
-      const consume = used ? `(match (make flag) ((${tag} f) (apply f)) ((${other} n) n))` : '(do (make flag) 0)'
-      const text = `(import factory)
-(import std/result :as r)
-(fn make [(flag bool/T)] ${alias ? 'Task' : type} ${body})
-(fn root [(flag bool/T)] i32/T ${consume})` + (alias ? `\n(type/alias Task ${type})` : '')
-      const expected = name === 'tick'
-      const runs = [0, 1].map(input => {
-        const active = used && Boolean(input)
-        return {input, calls: Number(active && !expected), ticks: Number(active && expected),
-          result: !used ? 0 : !active ? 5 : expected ? 11 : 7}
-      })
-      yield {text, expected, runs, input: 1, bound: ['factory/read'], denied: ['tick'], sameAsPrevious: alias,
-        replay: expected ? text.replace(' :effects [factory/read]', '') : text,
-        path: expected ? undefined : used ? ['root', 'factory/read'] : null,
-        reports: {make: '(effects)'},
-        queries: expected ? undefined : [['3 5', `(-> bool/T ${type} :effects [])`]]}
-    }
-  }
-}
-
-// Only the present branch can invoke a callback, but both branches construct the option.
 // A returned function runs at the consumer while a capturing lambda is checked at its definition.
 function* returns() {
   const definitions = {
@@ -1387,6 +1289,8 @@ const resultFieldPaths = new Delivery('result-field-paths', 'verify/field-result
 const producers = new Delivery('producers', 'verify/producer.dx')
 const nativeProducers = new Delivery('native-producers', 'verify/producer.dx')
 const optionalProducers = new Delivery('optional-producers', 'verify/producer.dx')
+const pairedProducers = new Delivery('paired-producers', 'verify/result-producer.dx')
+const resultProducers = new Delivery('result-producers', 'verify/result-producer.dx')
 const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
 const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
@@ -3571,7 +3475,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
     for (const sample of cases) {
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
       if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
-      const {text, expected, path, unresolved, report, reports, unbounded, helperType, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
+      const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
       // Keep related requests together so the session can reuse its last checked source.
       let current
       function select(program) {
@@ -3579,7 +3483,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         if (program !== current) writeFileSync(file, program)
         current = program
       }
-      if ((path !== undefined || report !== undefined) && mutation !== 'bound') {
+      if ((path !== undefined || report !== null) && mutation !== 'bound') {
         select(unbounded ?? text.replace(' :effects []', ''))
         const answer = await request('effects root')
         const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
@@ -3637,7 +3541,6 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         }
         accepted++
       } else {
-        const producer = source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields ||
           source === resultWrites || (source === nullableBounds && slot === 'run')
         if (sample.diagnostics !== undefined) {
@@ -3647,16 +3550,14 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           const [name] = forbidden
           const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
           assert.ok(diagnostic.endsWith(prefix + `store/${name} -> env.${name}`), text + '\n' + diagnostic)
-        } else if (producer || field || source === constructorAliases || source === payloadBounds || source === resultPayloads ||
+        } else if (field || source === constructorAliases || source === payloadBounds || source === resultPayloads ||
           source === optionalBounds || source === nullableBounds || source === nestedBounds || source === resultBounds) {
           const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
           const label = source === constructorAliases ? "callback argument 'alias'"
             : source === payloadBounds || source === resultPayloads ? `callback payload 'Run[${slot}]'`
             : field ? "callback field 'run'" : "callback argument 'f'"
-          const prefix = producer
-            ? `returned callback ${reason}: cannot verify :effects [${bound.join(' ')}]: make -> `
-            : `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
-          assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + (source === resultProducers ? 'factory/' : '') + name + ' -> env.' + name)), text + '\n' + diagnostic)
+          const prefix = `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
+          assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
         } else if (path) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
@@ -3761,7 +3662,9 @@ try {
   if ([resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage].some(model => inputs.has(model))) {
     writeFileSync(join(work, 'store.dx'), [...resultStorageLibrary()].join('\n'), {flag: 'wx'})
   }
-  if (inputs.has(resultProducers)) writeFileSync(join(work, 'factory.dx'), [...factoryLibrary()].join('\n'), {flag: 'wx'})
+  if (inputs.has(resultProducers)) {
+    writeFileSync(join(work, 'factory.dx'), readFileSync('tests/fixtures/result-factory.dx'), {flag: 'wx'})
+  }
   if (inputs.has(resultBounds)) writeFileSync(join(work, 'task.dx'), [...resultLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedBounds)) writeFileSync(join(work, 'guard.dx'), [...guardLibrary()].join('\n'), {flag: 'wx'})
   if (inputs.has(nestedOptions)) writeFileSync(join(work, 'nested-hook.dx'),
