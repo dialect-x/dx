@@ -1455,6 +1455,41 @@ These cases exercise the compiler and runtime separately from the source-level r
 Run `tests/run-wasm.sh` for the executable checks.
 [Runtime cases](../tests/runtime.mjs)
 
+## Option laws
+
+Run `./dx check std/option.dx` and then `./dx run verify/option-law.dx < std/option.dx`.
+The [checker](option-law.dx) reads the actual [option definitions](../std/option.dx) and requires exactly the cases `None` and `Some Item`.
+It checks each public generic signature before reducing its body.
+The first argument always has type `(T Item)`.
+The functions `map` and `and-then` quantify an independent result type `U`.
+
+| Function | Second parameter | Result type | On `None` | On `Some x` |
+| --- | --- | --- | --- | --- |
+| `value-or` | `(fallback Item)` | `Item` | `fallback` | `x` |
+| `value-or-else` | `(fallback (-> Item))` | `Item` | `(fallback)` | `x` |
+| `or-else` | `(fallback (-> (T Item)))` | `(T Item)` | `(fallback)` | Original option |
+| `map` | `(transform (-> Item U))` | `(T U)` | `None` | `Some (transform x)` |
+| `and-then` | `(next (-> Item (T U)))` | `(T U)` | `None` | `(next x)` |
+| `filter` | `(keep (-> Item bool/T))` | `(T Item)` | `None` | Original option if `(keep x)`, otherwise `None` |
+
+Each callback runs exactly where shown, at most once.
+The item, ready fallback and callback results stay opaque except for the two possible predicate results, which the checker explores separately.
+A rejected guard continues with the next arm and retains the call already made.
+The checker distinguishes an original option from a fresh `Some` carrying the same item.
+It checks absence by tag alone.
+
+The proof assumes a well-typed module, ordinary immutable enum construction, successful allocation, lexical bindings, first-match selection and left-to-right evaluation.
+It covers calls that return normally.
+The input and pattern bindings can be renamed.
+The checker fixes the second parameter names because a special form such as `(trap)` can take precedence over a local call.
+It rejects unsupported expressions on the evaluated path, including discarded expressions.
+
+Run `./dx test verify/option-law.test.dx` for [generated examples and checker tests](option-law.test.dx).
+The compiled examples check object identity and count calls after each operation independently of the source reduction.
+Run `tests/commands.sh --compiler lib/dx.wasm list-law` for the [type-checked mutations](../tests/commands/list-law.sh) of both modules.
+The option mutations change defaults, call counts, object identity, guard behavior and callback results.
+One renames a supplier to `trap` and another restricts `and-then` to callbacks returning the original element type while preserving its body.
+
 ## Integer widening proof
 
 Run both optional proofs from the repository root with the standalone dX toolchain, Node, wasm-tools and a Python virtual environment.

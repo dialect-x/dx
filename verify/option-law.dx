@@ -1,0 +1,166 @@
+(import std/array)
+(import std/cli)
+(import std/equal)
+(import std/iter)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Present is the original Some object, distinct from any freshly constructed wrapper.
+(enum/private Term (Absent) (Present) (Item) (Fallback) (Reply) (Wrap Term) (Truth bool/T) :derive [equal/Eq])
+(enum/private Call (Skip) (Supply) (Apply) :derive [equal/Eq])
+
+(struct/private Definition [(name text/T) (input text/T) (parameter text/T) (arms (array/T reader/Form))])
+(struct/private Run [(target Definition) (input Term) (reply Term) (mut call Call)])
+
+(fn/private declarations [(forms (array/T reader/Form)) (kind text/T) (name text/T)] (array/T reader/Form)
+  (array/filter forms (lambda [form]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol keyword)}
+        {value (:or (Symbol target) (Group 40 (:array {value (Symbol target)} :rest)))} :rest))
+        (and (text/= kind keyword) (text/= name target)))
+      (_ false)))))
+
+; Compare type syntax without depending on comments or source offsets.
+(fn/private same [(a reader/Form) (b reader/Form)] bool/T
+  (match (get a value)
+    ((Symbol x) (match (get b value) ((Symbol y) (text/= x y)) (_ false)))
+    ((Group 40 xs)
+      (match (get b value)
+        ((Group 40 ys)
+          (and (= (array/length xs) (array/length ys))
+            (iter/all (iter/range 0 (array/length xs)) (lambda [i] (same (array/get xs i) (array/get ys i))))))
+        (_ false)))
+    (_ false)))
+
+; Every first argument is (T Item).
+; Fix the second parameter name because a special form such as trap can take precedence over a local call.
+(fn/private definition [(forms (array/T reader/Form)) (signature text/T)] (result/T Definition text/T)
+  (match (reader/read-roots signature)
+    ((Ok (:array (:as {value (Group 40 (:array {value (Symbol name)} :rest))} head)
+      (:as {value (Group 40 (:array {value (Symbol parameter)} _))} slot) result))
+      (match (declarations forms "fn" name)
+        ((:array {value (Group 40 (:array _ header
+          {value (Group 91 (:array _
+            {value (Group 40 (:array {value (Symbol input)}
+              {value (Group 40 (:array {value (Symbol "T")} {value (Symbol "Item")}))}))}
+            second))}
+          output body))})
+          :when (and (! (text/= input "_")) (! (text/= input parameter))
+            (same head header) (same slot second) (same result output))
+          (match (get body value)
+            ((Group 40 (:array {value (Symbol "match")} {value (Symbol subject)} :rest arms))
+              :when (text/= subject input) (variant _ Ok (new Definition name input parameter arms)))
+            (_ (raise (text/format "expected " name " to match its input")))))
+        (_ (raise (text/format "missing, ambiguous or unsupported signature for " name)))))
+    (_ (raise "invalid option law statement"))))
+
+(fn/private reduce [(run Run) (binding text/T) (expr reader/Form)] (result/T Term text/T)
+  (let target (get run target)
+    (match (get expr value)
+      ((Symbol name)
+        (match name
+          ("_" (raise "read a wildcard"))
+          (_ :when (text/= name binding) (variant _ Ok (variant Term Item)))
+          (_ :when (text/= name (get target input)) (variant _ Ok (get run input)))
+          (_ :when (text/= name (get target parameter)) (variant _ Ok (variant Term Fallback)))
+          (_ (raise "read an unbound name"))))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "None")}))
+        (variant _ Ok (variant Term Absent)))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "Some")} item))
+        (variant _ Ok (variant Term Wrap (try/result (reduce run binding item)))))
+      ((Group 40 (:array {value (Symbol "do")} first second))
+        (do (try/result (reduce run binding first)) (reduce run binding second)))
+      ((Group 40 (:array {value (Symbol name)} :rest args))
+        :when (and (text/= name (get target parameter)) (! (text/= name binding)))
+        (let call (match args
+          ((:array) (variant Call Supply))
+          ((:array arg)
+            (match (try/result (reduce run binding arg))
+              ((Item) (variant Call Apply))
+              (_ (raise "did not pass the original item"))))
+          (_ (raise "used an unsupported callback arity")))
+          (match (get run call)
+            ((Skip) (do (set run call call) (variant _ Ok (get run reply))))
+            (_ (raise "called its callback more than once")))))
+      (_ (raise "used an unsupported expression")))))
+
+(fn/private choose [(run Run) (arms (array/T reader/Form))] (result/T Term text/T)
+  (match arms
+    ((:array {value (Group 40 (:array pattern :rest tail))} :rest more)
+      (let/* [
+        (present (match (get run input) ((Present) true) (_ false)))
+        (binding (match (get pattern value)
+          ((Symbol "_") "_")
+          ((Group 40 (:array {value (Symbol "None")})) (if present (return (choose run more)) "_"))
+          ((Group 40 (:array {value (Symbol "Some")} {value (Symbol key)}))
+            (if present key (return (choose run more))))
+          (_ (raise "used an unsupported pattern"))))]
+        (match tail
+          ((:array body) (reduce run binding body))
+          ((:array {value (Keyword "when")} guard body)
+            (match (try/result (reduce run binding guard))
+              ((Truth true) (reduce run binding body))
+              ((Truth false) (choose run more))
+              (_ (raise "used an unsupported guard"))))
+          (_ (raise "used an unsupported match arm")))))
+    (_ (raise "has no supported match arm"))))
+
+(fn/private check [(target Definition) (input Term) (expected Call) (result Term) (reply Term :default (variant _ Reply))]
+  (result/T unit/T text/T)
+  (let/* [
+    (run (new Run target input reply (variant _ Skip)))
+    (label (text/format (get target name) (match input ((Present) " on Some ") (_ " on None "))))
+    (actual (try/result (choose run (get target arms)) :map-error (lambda [e] (text/format label e))))]
+    (if (! (equal/same (get run call) expected)) (raise (text/format label "used its callback incorrectly"))
+      (if (equal/same actual result) (variant _ Ok ()) (raise (text/format label "returned the wrong value"))))))
+
+; Checks the option laws for an already type-checked module with arbitrary items and callback replies.
+(fn prove [(source text/T)] (result/T unit/T text/T)
+  (let/* [
+    (forms (try/result (reader/read-roots source) :map-error (lambda [e] (reader/format-error "option.dx" source e))))
+    (_ (match (declarations forms "enum" "T")
+      ((:array {value (Group 40 (:array _
+        {value (Group 40 (:array {value (Symbol "T")} {value (Symbol "Item")}))}
+        {value (Group 40 (:array {value (Symbol "None")}))}
+        {value (Group 40 (:array {value (Symbol "Some")} {value (Symbol "Item")}))}
+        :rest clauses))})
+        :when (match clauses
+          ((:or (:array) (:array {value (Keyword "derive")} {value (Group 91 _)})) true)
+          (_ false)) ())
+      (_ (raise "expected the option representation None or Some Item"))))
+    (eager (try/result (definition forms "(value-or Item) (fallback Item) Item")))
+    (lazy (try/result (definition forms "(value-or-else Item) (fallback (-> Item)) Item")))
+    (retry (try/result (definition forms "(or-else Item) (fallback (-> (T Item))) (T Item)")))
+    (map (try/result (definition forms "(map Item U) (transform (-> Item U)) (T U)")))
+    (bind (try/result (definition forms "(and-then Item U) (next (-> Item (T U))) (T U)")))
+    (filter (try/result (definition forms "(filter Item) (keep (-> Item bool/T)) (T Item)")))
+    (none (variant Term Absent))
+    (some (variant Term Present))
+    (item (variant Term Item))
+    (reply (variant Term Reply))
+    (skip (variant Call Skip))
+    (supply (variant Call Supply))
+    (apply (variant Call Apply))]
+    (do
+      (try/result (check eager none skip (variant Term Fallback)))
+      (try/result (check eager some skip item))
+      (try/result (check lazy none supply reply))
+      (try/result (check lazy some skip item))
+      (try/result (check retry none supply reply))
+      (try/result (check retry some skip some))
+      (try/result (check map none skip none))
+      (try/result (check map some apply (variant Term Wrap reply)))
+      (try/result (check bind none skip none))
+      (try/result (check bind some apply reply))
+      (try/result (check filter none skip none))
+      (try/result (check filter some apply some :reply (variant _ Truth true)))
+      (check filter some apply none :reply (variant _ Truth false)))))
+
+; Verifies the option laws against the module supplied on standard input.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok source) (match (prove source)
+      ((Ok _) (cli/println "Option laws verified"))
+      ((Err reason) (do (cli/eprintln reason) (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read option module") (cli/exit 1)))))

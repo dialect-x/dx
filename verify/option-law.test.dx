@@ -1,0 +1,106 @@
+(import option-law)
+(import std/gen)
+(import std/option)
+(import std/text)
+
+(struct/private Token [(n i32/T)])
+(struct/private Calls [(mut count i32/T)])
+
+(fn/private tick [(calls Calls)] unit/T
+  (set calls count (+ (get calls count) 1)))
+
+(test "option defaults preserve identity and evaluate a supplier only for None" [seed]
+  (let/* [
+    (n (gen/sample (gen/integer) seed))
+    (item (new Token n))
+    (other (new Token n))
+    (present (variant option/T Some item))
+    (absent (variant (option/T Token) None))
+    (replacement (variant option/T Some other))
+    (calls (new Calls 0))
+    (supply (lambda [] (do (tick calls) other)))
+    (retry (lambda [] (do (tick calls) replacement)))]
+    (and
+      (ref/same item (option/value-or present other))
+      (ref/same other (option/value-or absent other))
+      (ref/same item (option/value-or-else present supply))
+      (ref/same present (option/or-else present retry))
+      (= (get calls count) 0)
+      (ref/same other (option/value-or-else absent supply))
+      (= (get calls count) 1)
+      (ref/same replacement (option/or-else absent retry))
+      (= (get calls count) 2)
+      (ref/same absent (option/or-else absent (lambda [] (do (tick calls) absent))))
+      (= (get calls count) 3))))
+
+(test "option callbacks receive the original item once per Some and never for None" [seed]
+  (let/* [
+    (n (gen/sample (gen/integer) seed))
+    (item (new Token n))
+    (present (variant option/T Some item))
+    (absent (variant (option/T Token) None))
+    (result (variant option/T Some n))
+    (empty (variant (option/T i32/T) None))
+    (calls (new Calls 0))
+    (visit (lambda [(x Token)] (if (ref/same item x) (tick calls) (trap))))
+    (transform (lambda [(x Token)] (do (visit x) (get x n))))
+    (next (lambda [(x Token)] (do (visit x) result)))
+    (keep (lambda [(x Token)] (do (visit x) true)))]
+    (and
+      (match (option/map absent transform) ((None) true) (_ false))
+      (match (option/and-then absent next) ((None) true) (_ false))
+      (match (option/filter absent keep) ((None) true) (_ false))
+      (= (get calls count) 0)
+      (match (option/map present transform) ((Some value) (= n value)) (_ false))
+      (= (get calls count) 1)
+      (ref/same result (option/and-then present next))
+      (= (get calls count) 2)
+      (ref/same empty (option/and-then present (lambda [x] (do (visit x) empty))))
+      (= (get calls count) 3)
+      (ref/same present (option/filter present keep))
+      (= (get calls count) 4)
+      (match (option/filter present (lambda [x] (do (visit x) false))) ((None) true) (_ false))
+      (= (get calls count) 5))))
+
+; The Some patterns in the first two bodies shadow a parameter only inside the selected arm.
+(fn/private source [] text/T
+  (text/format
+    "(enum (T Item) (None) (Some Item))\n"
+    "(fn (value-or Item) [(x (T Item)) (fallback Item)] Item\n"
+    "  (match x ((Some fallback) fallback) (_ fallback)))\n"
+    "(fn (value-or-else Item) [(x (T Item)) (fallback (-> Item))] Item\n"
+    "  (match x ((Some x) x) (_ (fallback))))\n"
+    "(fn (or-else Item) [(x (T Item)) (fallback (-> (T Item)))] (T Item)\n"
+    "  (match x ((None) (fallback)) (_ x)))\n"
+    "(fn (map Item U) [(x (T Item)) (transform (-> Item U))] (T U)\n"
+    "  (match x ((None) (variant T None)) ((Some y) (variant T Some (transform y)))))\n"
+    "(fn (and-then Item U) [(x (T Item)) (next (-> Item (T U)))] (T U)\n"
+    "  (match x ((Some y) (next y)) (_ (variant T None))))\n"
+    "(fn (filter Item) [(x (T Item)) (keep (-> Item bool/T))] (T Item)\n"
+    "  (match x ((Some y) :when (keep y) x) (_ (variant T None))))\n"))
+
+(test "option laws follow shadowing, reordered arms and wildcard fallbacks"
+  (match (option-law/prove (source))
+    ((Ok _) true)
+    (_ false)))
+
+(test "a false guard still counts as a call before the next filter arm"
+  (let arm "((Some y) :when (keep y) x)"
+    (match (option-law/prove (text/replace (source) arm (text/format arm " " arm)))
+      ((Err "filter on Some called its callback more than once") true)
+      (_ false))))
+
+(test "unsupported expressions in a discarded position still block the option proof"
+  (match (option-law/prove (text/replace (source) "(next y)" "(do (trap) (next y))"))
+    ((Err "and-then on Some used an unsupported expression") true)
+    (_ false)))
+
+(test "option laws reject competing declarations even when the original body is correct"
+  (match (option-law/prove (text/format (source) "(fn map [] unit/T ())"))
+    ((Err "missing, ambiguous or unsupported signature for map") true)
+    (_ false)))
+
+(test "the two option cases cannot establish laws for an extended representation"
+  (match (option-law/prove (text/replace (source) "(Some Item)" "(Some Item) (Unknown)"))
+    ((Err "expected the option representation None or Some Item") true)
+    (_ false)))

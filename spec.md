@@ -51,7 +51,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) preserves exact n
 The [recovery tests](tests/callback-recovery.mjs) exercise typed nulls and check callback identity across modules.
 
 The [list law checker](verify/list-law.dx) checks the list declaration, option import and generic signatures before reducing the constructor laws.
-The [mutation tests](tests/commands/list-law.sh) include a type-correct restriction of `tail` to lists of lists.
+The [option law checker](verify/option-law.dx) checks both constructors, callback counts and the identity of a retained `Some`.
+The [mutation tests](tests/commands/list-law.sh) include type-correct restrictions on the generic signatures of `tail` and `and-then`.
 
 The [emitter](compiler/emit.dx) keeps direct calls when several paths forward the same closure code to the same parameter.
 The [closure tests](tests/closure.mjs) exercise different destination slots and recursive calls with live captures.
@@ -4774,7 +4775,9 @@ They compare UTF-16 token spans for valid input, decoded leaf values, binary64 b
 The [dX tests](tests/reader.test.dx) distinguish unfinished strings from invalid escapes and check the sign of zero.
 
 The [list constructor proof](verify/README.md#list-constructor-laws) now runs in dX against the current source.
-The standalone `list-law` command group verifies the proof and rejects changes to each of the three functions.
+The [option laws](verify/README.md#option-laws) cover six operations, including both results of a filter predicate.
+The checker treats a callback reply as an arbitrary value and assumes the call returns normally.
+The standalone `list-law` command group type-checks each module and tests both proofs against type-correct mutations.
 
 The [resident project checks](tests/check-session.mjs) switch a dependency between two loaded providers by editing only a manifest.
 They compare the resulting direct and inferred type errors with a fresh check and verify recovery after restoring the original binding.
