@@ -67,6 +67,19 @@
       (same-state (random/shuffle source items) rest)
       (equal/same items copy))))
 
+(test "a repeated sparse draw retrieves the moved zero index"
+  (let/* [
+    (source (random/seed 14))
+    (items (array/init 16 (lambda [i] i)))
+    ; Both draws select position 14, which holds index zero after the first swap.
+    (sample (random/maybe-sample source items 2))]
+    (match sample
+      ((Some [(:array 14 0) after])
+        (and (= (array/get items 14) 14)
+          (= (array/get items 0) 0)
+          (same-state after (get (random/next (get (random/next source) second)) second))))
+      (_ false))))
+
 (test "partial samples reproduce the shuffle prefix across sparse and dense sizes" [seed]
   (let/* [
     (items (array/init 257 (lambda [i] i)))

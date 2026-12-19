@@ -26,7 +26,7 @@
 (struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
 (struct/private Summary [(checked-storage bool/T) (implementations (array/T reader/Form))])
 (struct/private Scope [(unit source/Unit) (aliases (map/T text/T text/T))
-  (prefixes (map/T text/T text/T)) (definitions (map/T Key Definition)) (mut summary (option/T Summary))])
+  (prefixes (map/T text/T text/T)) (definitions (map/T Key (Nullable Definition))) (mut summary (option/T Summary))])
 ; Indexes a trait implementation.
 ; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
@@ -50,7 +50,7 @@
 
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
-(struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
+(struct/opaque T [(root text/T) (scopes (map/T text/T (Nullable Scope))) (instances (vector/T Implementation))
   (resolver signature/Resolver) (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
   (direct (option/T Direct)) (mut checked-storage bool/T)
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey CheckedMembers))
@@ -397,7 +397,7 @@
                       (raise (variant Error ReservedName (get unit source) (get token start) spelling purpose)))))]
                   (if (map/contains table key)
                     (raise (variant Error Duplicate (get unit source) (get token start) name))
-                    (variant _ Ok (map/put table key (new Definition (get unit source) owner token form private))))))
+                    (variant _ Ok (map/put table key (ref/nullable (new Definition (get unit source) owner token form private)))))))
               (_ (variant _ Ok ())))))))
     (_ (variant _ Ok ()))))
 
@@ -415,7 +415,7 @@
         (if (or (! (map/contains prefixes target)) (text/= label (option/value-or (path/file-name target) target)))
           (map/put prefixes target label) ())))
       (try/result (array/try-for-each (get body declarations) (lambda [form] (declare (get index root) scope unit form))))
-      (variant _ Ok (map/put (get index scopes) owner scope)))))
+      (variant _ Ok (map/put (get index scopes) owner (ref/nullable scope))))))
 
 ; Distinguishes entry declarations from imported nominal types.
 ; @returns the name of the program’s entry namespace.
@@ -447,17 +447,21 @@
           (_ false)))))
     (_ false)))
 
-(fn/private previous-scope [(index T) (previous T) (unit source/Unit)] (option/T Scope)
+; Only successful registrations write a scope, so a null result means the owner is absent.
+(fn/private scope-at [(index T) (owner text/T)] (Nullable Scope)
+  (map/get-or (get index scopes) owner (ref/null Scope)))
+
+(fn/private previous-scope [(index T) (previous T) (unit source/Unit)] (Nullable Scope)
   (if (text/= (get index root) (get previous root))
-    (match (map/get (get previous scopes) (get (get unit body) owner))
-      ((:as (Some scope) found) :when (ref/same unit (get scope unit)) found)
-      (_ (variant _ None)))
-    (variant _ None)))
+    (match (scope-at previous (get (get unit body) owner))
+      ((:as (non-null scope) found) :when (ref/same unit (get scope unit)) found)
+      (_ (ref/null Scope)))
+    (ref/null Scope)))
 
 ; Checks whether this entry can reuse a unit by identity from the previous index.
 ; Only a revision plan also guarantees that all its dependencies are unchanged.
 (fn retains-unit [(index T) (previous T) (unit source/Unit)] bool/T
-  (match (previous-scope index previous unit) ((Some _) true) (_ false)))
+  (! (ref/is-null (previous-scope index previous unit))))
 
 ; A second use justifies retaining facts about this unit's own syntax.
 ; A trait imported by an unchanged unit can still be replaced or disappear.
@@ -466,8 +470,8 @@
     (body (get unit body))
     (forms (get body declarations))
     (scope (match (previous-scope index previous unit)
-      ((Some old) old)
-      (_ (return forms))))
+      ((non-null old) old)
+      (null (return forms))))
     (summary (match (get scope summary)
       ((Some saved) saved)
       (_ (let value (new Summary (array/any forms storage-declaration)
@@ -494,8 +498,8 @@
           (match previous
             ((Some old)
               (match (previous-scope index old unit)
-                ((Some scope)
-                  (variant _ Ok (map/put (get index scopes) owner scope)))
+                ((non-null scope)
+                  (variant _ Ok (map/put (get index scopes) owner (ref/nullable scope))))
                 (_ (register index unit))))
             (_ (register index unit)))))))
       ; Implementations may precede their trait or import it from a later unit.
@@ -528,9 +532,9 @@
       (array/of-vector out))))
 
 (fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)
-  (match (map/get (get scope definitions) (new Key kind name))
-    ((None) (raise (variant Error Unknown name)))
-    ((Some item)
+  (match (map/get-or (get scope definitions) (new Key kind name) (ref/null Definition))
+    (null (raise (variant Error Unknown name)))
+    ((non-null item)
       (if (and external (get item private)) (raise (variant Error Private name))
         (variant _ Ok item)))))
 
@@ -545,8 +549,8 @@
       (let/* [
         (prefix (text/slice-code-units written 0 slash))
         (is-type (and (= (+ slash 2) (text/code-unit-length written)) (text/ends-with written "T")))
-        (target (match (map/get (get index scopes) owner)
-          ((Some scope) (map/get (get scope aliases) prefix))
+        (target (match (scope-at index owner)
+          ((non-null scope) (map/get (get scope aliases) prefix))
           (_ (variant _ None))))]
         (match target
           ((Some path) :when (or (source/intrinsic path)
@@ -576,8 +580,8 @@
   (and (text/ends-with name member)
     (match (text/index-of name "/")
       ((Some slash) :when (= (+ slash 1) (- (text/code-unit-length name) (text/code-unit-length member)))
-        (match (map/get (get index scopes) owner)
-          ((Some scope)
+        (match (scope-at index owner)
+          ((non-null scope)
             (match (map/get (get scope aliases) (text/slice-code-units name 0 slash))
               ((Some path) (text/= path target))
               (_ false)))
@@ -587,18 +591,18 @@
 ; Resolves a written identifier.
 ; Follows a single import alias and enforces visibility in the requested name space.
 (fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
-  (match (map/get (get index scopes) owner)
-    ((None) (raise (variant Error MissingScope owner)))
-    ((Some scope)
+  (match (scope-at index owner)
+    (null (raise (variant Error MissingScope owner)))
+    ((non-null scope)
       (match (text/index-of spelling "/")
         ((None) (find scope kind spelling false))
         ((Some slash)
           (match (map/get (get scope aliases) (text/slice-code-units spelling 0 slash))
             ((None) (find scope kind spelling false))
             ((Some target)
-              (match (map/get (get index scopes) target)
-                ((None) (raise (variant Error MissingScope target)))
-                ((Some imported)
+              (match (scope-at index target)
+                (null (raise (variant Error MissingScope target)))
+                ((non-null imported)
                   (find imported kind (member-name spelling slash) true))))))))))
 
 ; Suggests a visible alias only for an exact public member of one direct import.
@@ -606,7 +610,7 @@
 (fn alias-hint [(index T) (owner text/T) (kind Kind) (written text/T)] text/T
   (let/* [
     (parts (match (text/split-once written "/") ((Some parts) parts) (_ (return ""))))
-    (scope (match (map/get (get index scopes) owner) ((Some scope) scope) (_ (return ""))))
+    (scope (match (scope-at index owner) ((non-null scope) scope) (_ (return ""))))
     (aliases (get scope aliases))
     (_ (if (map/contains aliases (get parts first)) (return "") ()))
     (matches ((vector/create text/T)))]
@@ -644,9 +648,9 @@
 ; Qualifies generated names in the declaring namespace.
 ; Chooses a visible alias for the target namespace when available.
 (fn prefix [(index T) (owner text/T) (target text/T)] text/T
-  (match (map/get (get index scopes) owner)
-    ((None) target)
-    ((Some scope) (option/value-or (map/get (get scope prefixes) target) target))))
+  (match (scope-at index owner)
+    (null target)
+    ((non-null scope) (map/get-or (get scope prefixes) target target))))
 
 ; Renders a declaration from a use site.
 ; Chooses its local name or qualifies it through a visible alias.
@@ -664,14 +668,14 @@
     (target (get item owner))]
     ; Only shorten a full standard path, since even std can be an explicit alias.
     (if (and (text/starts-with target "std/") (text/starts-with name (text/format target "/")))
-      (match (map/get (get index scopes) owner)
-        ((Some scope) :when (map/contains (get scope aliases) (text/slice target 4 (text/code-unit-length target))) name)
+      (match (scope-at index owner)
+        ((non-null scope) :when (map/contains (get scope aliases) (text/slice target 4 (text/code-unit-length target))) name)
         (_ (text/slice name 4 (text/code-unit-length name))))
       name)))
 
 ; Inspects declarations associated with a resolved definition.
 ; @returns all forms in the declaring namespace in source order.
 (fn declarations [(index T) (item Definition)] (array/T reader/Form)
-  (match (map/get (get index scopes) (get item owner))
-    ((Some scope) (get (get (get scope unit) body) declarations))
-    ((None) (trap))))
+  (match (scope-at index (get item owner))
+    ((non-null scope) (get (get (get scope unit) body) declarations))
+    (null (trap))))

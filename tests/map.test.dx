@@ -32,6 +32,17 @@
             (match before ((:array ["a" 2] ["b" 3]) true) (_ false))
             (match (map/entries table) ((:array ["a" 4]) true) (_ false))))))))
 
+(test "map/get-or sees eager fallback effects and leaves missing keys absent"
+  (let/* [
+    (table ((map/create text/T i32/T)))
+    (_ (map/put table "count" 1))
+    (hit (map/get-or table "count"
+      (do (map/put table "count" (+ 1 (map/get-or table "count" 0))) 99)))]
+    (and (= hit 2)
+      (= (map/get-or table "absent" 42) 42)
+      (! (map/contains table "absent"))
+      (= (map/size table) 1))))
+
 (test "null map values stay distinct from missing keys across growth and removals"
   (let/* [
     (table ((map/create i32/T (Nullable Payload))))
@@ -42,9 +53,12 @@
       (map/put table 64 (ref/nullable item))
       (and (= (map/size table) 9)
         (map/contains table 32)
+        (ref/is-null (map/get-or table 32 (ref/nullable item)))
+        (ref/same item (ref/require-non-null (map/get-or table 64 (ref/null Payload))))
         (match (map/get table 32) ((Some value) (ref/is-null value)) (_ false))
         (match (map/take table 32) ((Some value) (ref/is-null value)) (_ false))
         (! (map/contains table 32))
+        (ref/same item (ref/require-non-null (map/get-or table 32 (ref/nullable item))))
         (match (map/take table 32) ((None) true) (_ false))
         (map/remove table 128)
         (map/remove table 0)

@@ -97,7 +97,7 @@
 
 ; Each untouched position still refers to the element at its original index.
 (fn/private position [(moved (map/T i32/T i32/T)) (index i32/T)] i32/T
-  (option/value-or (map/get moved index) index))
+  (map/get-or moved index index))
 
 (fn/private (sparse A) [(source T) (items (array/T A)) (out (array/T A))
   (moved (map/T i32/T i32/T)) (at i32/T)] T

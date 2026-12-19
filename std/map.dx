@@ -62,6 +62,16 @@
     (if (ref/is-null chain) (variant _ None)
       (variant _ Some (get (ref/require-non-null chain) value)))))
 
+; Reads a value or supplies a ready default for a missing key.
+; Evaluates the fallback before lookup and preserves a stored null.
+(fn (get-or (K hash/Hash) V) [(table (T K V)) (key K) (fallback V)] V
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))]
+    (match (find-entry (array/get buckets (slot buckets code)) key code)
+      ((non-null entry) (get entry value))
+      (null fallback))))
+
 (fn/private (move-chain K V) [(chain (Chain K V)) (buckets (array/T (Chain K V)))] unit/T
   (if (ref/is-null chain) ()
     (let/* [

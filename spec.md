@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Add a map lookup with a ready default that preserves stored nulls.
-Measure it on scope and definition lookups in the compiler and on sparse sampling.
+Keep callback construction separate from invocation when an outer option wraps a result with optional callbacks.
+Check eager setup during storage, argument passing and forwarding through helpers.
 
 ## Bootstrap details
+
+[Map lookup](std/map.dx) with `map/get-or` returns a stored value, including a null, or a ready default for an absent key.
+The [symbol index](compiler/symbol.dx) and [sparse sampler](std/random.dx) now use it.
 
 The [checker and editor](compiler/pipeline.dx) resolve exports without importing the Wasm emitter.
 The [builders](compiler/build.dx) and [expression evaluator](compiler/evaluation.dx) share [export records](compiler/program.dx) with the checker.
