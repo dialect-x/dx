@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate split callback result checks in dX.
-Verify that separate alternatives retain their own effect rows across propagation and native return values.
+Recover private mutable references to records in earlier recursion groups.
+Exercise aliasing in a split Base64 decoder and check every external boundary.
 
 ## Bootstrap details
+
+The [split result models](verify/result-split.dx) predict 6,720 executions of 2,496 programs that return a callback in either arm.
+Their [tests](verify/result-split.test.dx) track independent callback rows, conditional setup and absent option layers.
 
 The [compiler](compiler/emit.dx) emits a final unguarded wildcard or binding as the result of a match.
 A false guard skips the rest of its arm.

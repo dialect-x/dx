@@ -650,6 +650,9 @@ Check both outcomes when a mapper invokes or ignores its argument and returns th
 Compare invocation with discarding the mapped error.
 Treating every mapper as the identity must expose a forbidden host call.
 
+The [dX result models](result-split.dx) generate closure and native reference pairs for split results, propagation and nested options.
+Their [tests](result-split.test.dx) check the first reachable read and distinguish the setup performed on each exit.
+
 Run `node verify/effect.mjs --model splitResults --mutate` for 320 programs with callbacks in both result cases.
 Compare the construction row and both callback rows with the inferred type.
 Check named callbacks, forwarding lambdas and early returns in sequences, bindings and matches.

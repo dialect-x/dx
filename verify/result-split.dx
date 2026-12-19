@@ -1,0 +1,153 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+; Counts callback reads and setup effects separately for one input.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Predicts the factory signature and the first input that calls a host callback.
+(struct Case [(text text/T) (runs (array/T Run)) (input (option/T i32/T)) (signature text/T)])
+
+; Only cases with a read have a witness input.
+(fn/private encode-case [(item Case)] json/T
+  (let/* [
+    (source (new json/Member "text" (json/of (get item text))))
+    (runs (new json/Member "runs" (json/of (get item runs))))
+    (queries (new json/Member "queries" (json/of (array/literal _ (array/literal _ "5 5" (get item signature))))))
+    (replay (new json/Member "replay" (json/of (text/replace (get item text) " :effects [tick]" ""))))]
+    (variant _ Object (match (get item input)
+      ((None) (array/literal _ source runs (new json/Member "expected" (json/of false)) queries replay))
+      ((Some n) (array/literal _ source runs (new json/Member "expected" (json/of true))
+        (new json/Member "input" (json/of n)) queries replay))))))
+
+; Encodes the selected predictions before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+
+(enum/private Use (Success) (Failure) (Both) (Discard))
+(struct/private Callback [(native bool/T) (host bool/T)])
+(struct/private Choice [(body text/T) (tick Use)])
+
+(fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
+(fn/private count [(enabled bool/T)] i32/T (if enabled 1 0))
+(fn/private use [(i i32/T)] Use
+  (match (i32/% i 4) (0 (variant _ Success)) (1 (variant _ Failure)) (2 (variant _ Both)) (_ (variant _ Discard))))
+
+(fn/private used [(arms Use) (ok bool/T)] bool/T
+  (match arms ((Success) ok) ((Failure) (! ok)) ((Both) true) ((Discard) false)))
+
+(fn/private nest [(head text/T) (depth i32/T) (value text/T)] text/T
+  (if (= depth 0) value (text/format "(" head " " (nest head (- depth 1) value) ")")))
+
+(fn/private reference [(callback Callback)] text/T
+  (let name (if (get callback host) "read" "local")
+    (if (get callback native) (text/format "(ref/func " name ")") name)))
+
+(fn/private payload [(callback Callback) (value text/T)] text/T
+  (if (get callback native) value (text/format "(lambda [] (" value "))")))
+
+(fn/private kind [(callback Callback)] text/T (if (get callback native) "FnRef" "->"))
+
+(fn/private row [(callback Callback) (forward bool/T) (slot i32/T)] text/T
+  (let name (if forward (text/format "(row " slot ")") (if (get callback host) "read" ""))
+    (text/format "(" (kind callback) " i32/T :effects [" name "])")))
+
+(fn/private eager [(setup bool/T) (value text/T)] text/T
+  (if setup (text/format "(do (tick) " value ")") value))
+
+; A mapped error skips the success tick and a present option skips the error tick.
+(fn/private propagate [(i i32/T) (setup bool/T) (success text/T) (failure text/T) (reason text/T) (err Callback)] Choice
+  (let operand (text/format "(if flag (variant (result/T i32/T (" (kind err) " i32/T)) Ok 1) " failure ")")
+    (match i
+      (0 (new Choice (text/format "(do (try/result " (eager setup operand) ") " success ")") (variant _ Both)))
+      (1 (new Choice (text/format "(let _ (try/result " operand " :map-error (lambda [f] f)) "
+        (eager setup success) ")") (variant _ Success)))
+      (_ (new Choice (text/format "(do (try/option (if flag (variant (option/T i32/T) Some 1) (variant _ None)) :error "
+        (eager setup reason) ") " success ")") (variant _ Failure))))))
+
+; Closure cases also exercise binding exits, match exits and bare function names.
+(fn/private choose [(i i32/T) (setup bool/T) (success text/T) (failure text/T)] Choice
+  (let early (lambda [(value text/T)] (eager setup (text/format "(return " value ")")))
+    (match i
+      (1 (new Choice (text/format "(do (if flag () " (early failure) ") " success ")") (variant _ Failure)))
+      (2 (new Choice (text/format "(let _ (if flag " (early success) " ()) " failure ")") (variant _ Success)))
+      (3 (new Choice (text/format "(do (match flag (true ()) (false " (early failure) ")) " success ")") (variant _ Failure)))
+      (_ (new Choice (eager setup (text/format "(if flag " success " " failure ")")) (variant _ Both))))))
+
+; Each absent layer has its own input and runs setup without calling either callback.
+(fn/private absent [(depth i32/T) (setup bool/T) (body text/T)] text/T
+  (if (= depth 0) body
+    (text/format "(if (= n " (+ 1 depth) ") " (eager setup (nest "variant _ Some" (- depth 1) "(variant _ None)"))
+      " " (absent (- depth 1) setup body) ")")))
+
+(fn/private arm [(depth i32/T) (callback Callback) (ok bool/T) (arms Use)] text/T
+  (let/* [
+    (pattern (nest "Some" depth (if ok "(Ok f)" "(Err f)")))
+    (action (if (used arms ok) (if (get callback native) "(apply f)" "(f)") "0"))]
+    (text/format "(" pattern " " action ")")))
+
+(fn/private sample [(source text/T) (runs (array/T Run)) (signature text/T)] Case
+  (let witness (array/find-map runs (lambda [run]
+    (if (> (get run calls) 0) (variant (option/T i32/T) Some (get run input)) (variant _ None))))
+    (new Case source runs witness signature)))
+
+(fn/private split [(i i32/T) (depth i32/T) (relay bool/T) (native-ok bool/T) (native-err bool/T)] Case
+  (let/* [
+    (width (if relay 3 (if (or native-ok native-err) 2 5)))
+    (branch (i32/% i width))
+    (group (i32// i width))
+    (ok (new Callback native-ok (bit group 5)))
+    (err (new Callback native-err (bit group 4)))
+    (forward (bit group 3))
+    (setup (bit group 2))
+    (arms (use group))
+    (optional (> depth 0))
+    (param (if optional "(n i32/T)" "(flag bool/T)"))
+    (params (if forward (text/format " (x (" (kind ok) " i32/T)) (y (" (kind err) " i32/T))") ""))
+    (args (if forward (text/format " " (reference ok) " " (reference err)) ""))
+    (x (if forward "x" (reference ok)))
+    (y (if forward "y" (reference err)))
+    (reason (if (= branch 4) y (payload err y)))
+    (success (nest "variant _ Some" depth (text/format "(variant _ Ok " (if (= branch 4) x (payload ok x)) ")")))
+    (failure (nest "variant _ Some" depth (text/format "(variant _ Err " reason ")")))
+    (choice (if relay (propagate branch setup success failure reason err) (choose branch setup success failure)))
+    (body (if optional (absent depth setup (text/format "(let flag (= n 1) " (get choice body) ")")) (get choice body)))
+    (type (nest "option/T" depth (text/format "(result/T (" (kind ok) " i32/T) (" (kind err) " i32/T))")))
+    (source (text/format "(import std/result)" (if (or relay optional) " (import std/option)" "")
+      "\n(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(fn make [" param params "] " type "\n  " body ")\n"
+      "(fn root [" param "] i32/T :effects [tick]\n  (match (make " (if optional "n" "flag") args ") "
+      (arm depth ok true arms) " " (arm depth err false arms) (if optional " (_ 0)" "") "))"))
+    (rows (text/format (row ok forward 1) " " (row err forward 2)))
+    (result (nest "option/T" depth (text/format "(result/T " rows ")")))
+    (signature (text/format "(-> " (if optional "i32/T" "bool/T") (if forward (text/format " " rows) "")
+      " " result " :effects [" (if setup "tick" "") "])"))
+    (runs (array/init (+ depth 2) (lambda [input]
+      (if (>= input 2) (new Run input 0 (count setup) 0)
+        (let/* [
+          (good (= input 1))
+          (called (used arms good))
+          (reads (and called (get (if good ok err) host)))
+          (ticks (and setup (used (get choice tick) good)))]
+          (new Run input (count reads) (count ticks) (if called (if reads 7 3) 0)))))))]
+    (sample source runs signature)))
+
+; Separates success and error callbacks across expressions and early exits.
+(fn split-results [] (array/T Case) (array/init 320 (lambda [i] (split i 0 false false false))))
+
+; Tracks error conversion, propagation and setup on either outcome.
+(fn split-propagation [] (array/T Case) (array/init 192 (lambda [i] (split i 0 true false false))))
+
+; Wraps the result in two option layers and then one layer.
+(fn optional-split [] (array/T Case)
+  (array/init 640 (lambda [i] (split (i32/% i 320) (if (< i 320) 2 1) false false false))))
+
+; Replaces both callbacks or either one with a native reference.
+(fn native-split [] (array/T Case)
+  (array/init 1344 (lambda [i]
+    (let/* [
+      (pair (i32// i 448))
+      (index (i32/% i 448))
+      (relay (>= index 256))
+      (depth (if (and (>= index 128) (! relay)) 2 0))]
+      (split (if relay (- index 256) (i32/% index 128)) depth relay (!= pair 2) (!= pair 1))))))

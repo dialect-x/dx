@@ -262,15 +262,10 @@ const propagatedResults = new Delivery('propagated-results', 'verify/result-mapp
 const chainedResults = new Delivery('chained-results', 'verify/result-mapper.dx')
 const mappedResults = new Delivery('mapped-results', 'verify/result-mapper.dx')
 const caseMappers = new Delivery('case-mappers', 'verify/result-mapper.dx')
-
-// Track each result arm separately, including when a helper forwards an argument.
-function* splitResults() {
-  yield* splitCases(false)
-}
-
-function* splitPropagation() {
-  yield* splitCases(true)
-}
+const splitResults = new Delivery('split-results', 'verify/result-split.dx')
+const splitPropagation = new Delivery('split-propagation', 'verify/result-split.dx')
+const optionalSplit = new Delivery('optional-split', 'verify/result-split.dx')
+const nativeSplit = new Delivery('native-split', 'verify/result-split.dx')
 
 // The success callback can run inside the factory, escape to the caller or do both.
 function* intermediateResults() {
@@ -316,11 +311,6 @@ function* intermediateResults() {
       }
     }
   }
-}
-
-function* optionalSplit() {
-  yield* splitCases(false, 2)
-  yield* splitCases(false, 1)
 }
 
 // The factory and its caller can independently invoke a payload of the same saved pair.
@@ -429,89 +419,6 @@ function* forwardedOptions() {
           const type = `(-> i32/T ${slots} ${output} :effects [tick])`
           yield {text, runs, expected: !!witness, input: witness?.input, bound: ['tick'], via: '',
             queries: [['7 5', type]], replay: text.replace(' :effects [tick]', '')}
-        }
-      }
-    }
-  }
-}
-
-function* nativeSplit() {
-  for (const [success, failure] of [['FnRef', 'FnRef'], ['FnRef', '->'], ['->', 'FnRef']]) {
-    yield* splitCases(false, 0, success, failure)
-    yield* splitCases(false, 2, success, failure)
-    yield* splitCases(true, 0, success, failure)
-  }
-}
-
-function* splitCases(propagate, depth = 0, okKind = '->', errKind = '->') {
-  const native = okKind === 'FnRef' || errKind === 'FnRef'
-  const reference = (kind, target) => kind === 'FnRef' ? `(ref/func ${target})` : target
-  const payload = (kind, value) => kind === 'FnRef' ? value : `(lambda [] (${value}))`
-  const wrap = (head, value) => wrapResult(head, depth, value)
-  const some = value => wrap('variant _ Some', value)
-  const pattern = tag => wrap('Some', `(${tag} f)`)
-  const param = depth ? '(n i32/T)' : '(flag bool/T)'
-  for (const ok of targets) for (const err of targets) {
-    for (const forward of [false, true]) for (const setup of [false, true]) {
-      for (const use of ['Ok', 'Err', 'both', 'discard']) {
-        const params = forward ? ` (x (${okKind} i32/T)) (y (${errKind} i32/T))` : ''
-        const good = reference(okKind, ok), bad = reference(errKind, err)
-        const args = forward ? ` ${good} ${bad}` : ''
-        const reason = payload(errKind, forward ? 'y' : bad)
-        const success = some(`(variant _ Ok ${payload(okKind, forward ? 'x' : good)})`)
-        const failure = some(`(variant _ Err ${reason})`)
-        const eager = expr => setup ? `(do (tick) ${expr})` : expr
-        const early = tag => eager(`(return ${tag})`)
-        const operand = `(if flag (variant (result/T i32/T (${errKind} i32/T)) Ok 1) ${failure})`
-        const option = '(if flag (variant (option/T i32/T) Some 1) (variant _ None))'
-        const choices = propagate ? [
-          [`(do (try/result ${eager(operand)}) ${success})`, null],
-          [`(let _ (try/result ${operand} :map-error (lambda [f] f)) ${eager(success)})`, 1],
-          [`(do (try/option ${option} :error ${eager(reason)}) ${success})`, 0]
-        ] : [
-          [eager(`(if flag ${success} ${failure})`), null],
-          [`(do (if flag () ${early(failure)}) ${success})`, 0]
-        ]
-        // The closure-only models also cover binding exits, match exits and bare function names.
-        if (!native && !propagate) choices.push(
-          [`(let _ (if flag ${early(success)} ()) ${failure})`, 1],
-          [`(do (match flag (true ()) (false ${early(failure)})) ${success})`, 0],
-          [eager(`(if flag ${some(`(variant _ Ok ${forward ? 'x' : ok})`)} ${some(`(variant _ Err ${forward ? 'y' : err})`)})`), null]
-        )
-        const called = tag => tag === use || use === 'both'
-        const action = tag => {
-          const kind = tag === 'Ok' ? okKind : errKind
-          return !called(tag) ? '0' : kind === 'FnRef' ? '(apply f)' : '(f)'
-        }
-        for (const [choice, branch] of choices) {
-          let body = depth ? `(let flag (= n 1) ${choice})` : choice
-          for (let i = 0; i < depth; i++) {
-            const absent = wrapResult('variant _ Some', i, '(variant _ None)')
-            body = `(if (= n ${i + 2}) ${eager(absent)} ${body})`
-          }
-          const arms = ['Ok', 'Err'].map(tag => `(${pattern(tag)} ${action(tag)})`)
-          if (depth) arms.push('(_ 0)')
-          const text = `(import std/result)${propagate || depth ? ' (import std/option)' : ''}
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 3)
-(fn make [${param}${params}] ${wrap('option/T', `(result/T (${okKind} i32/T) (${errKind} i32/T))`)}
-  ${body})
-(fn root [${param}] i32/T :effects [tick]
-  (match (make ${depth ? 'n' : 'flag'}${args}) ${arms.join(' ')}))`
-          const runs = [err, ok].map((target, input) => {
-            const used = called(input ? 'Ok' : 'Err')
-            const calls = Number(used && target === 'read')
-            return {input, calls, ticks: Number(setup && (branch === null || input === branch)), result: used ? (calls ? 7 : 3) : 0}
-          })
-          const row = (kind, target, slot) => `(${kind} i32/T :effects [${forward ? `(row ${slot})` : target === 'read' ? 'read' : ''}])`
-          const results = `${row(okKind, ok, 1)} ${row(errKind, err, 2)}`
-          const result = wrap('option/T', `(result/T ${results})`)
-          const type = `(-> ${depth ? 'i32/T' : 'bool/T'}${forward ? ' ' + results : ''} ${result} :effects [${setup ? 'tick' : ''}])`
-          for (let i = 0; i < depth; i++) runs.push({input: i + 2, calls: 0, ticks: Number(setup), result: 0})
-          const witness = runs.find(run => run.calls)
-          yield {text, runs, expected: !!witness, input: witness?.input,
-            queries: [['5 5', type]], replay: text.replace(' :effects [tick]', '')}
         }
       }
     }

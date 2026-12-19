@@ -1,0 +1,68 @@
+(import result-split :as model)
+(import std/array)
+(import std/text)
+
+(fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
+  (and
+    (= (array/length cases) count)
+    (= (array/length (array/filter cases (lambda [item]
+      (match (get item input) ((None) false) ((Some _) true))))) denied)))
+
+(test "each arm carries its own callback and the first read supplies the witness"
+  (let cases (model/split-results)
+    (and
+      (matrix cases 320 140)
+      (match (array/get cases 84)
+        ({input (None) runs (:array {calls 0 result 0} {calls 0 result 3})} true)
+        (_ false))
+      (match (array/get cases 244)
+        ({input (Some 1) runs (:array {calls 0 result 0} {calls 1 result 7}) text source}
+          (text/contains source "(if flag (variant _ Ok read) (variant _ Err read))"))
+        (_ false))
+      (match (array/get cases 294)
+        ({input (Some 0) runs (:array {calls 1} {calls 1}) signature query}
+          (text/contains query "(result/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]))"))
+        (_ false)))))
+
+(test "discarded callbacks still run setup on the branch that exits"
+  (let cases (model/split-results)
+    (and
+      (match (get (array/get cases 316) runs) ((:array {ticks 1} {ticks 0}) true) (_ false))
+      (match (get (array/get cases 317) runs) ((:array {ticks 0} {ticks 1}) true) (_ false))
+      (match (get (array/get cases 318) runs) ((:array {ticks 1} {ticks 0}) true) (_ false))
+      (match (array/get cases 319)
+        ({input (None) runs (:array {calls 0 ticks 1 result 0} {calls 0 ticks 1 result 0})} true)
+        (_ false)))))
+
+(test "the operand runs on both inputs while error conversion and success setup are conditional"
+  (let cases (model/split-propagation)
+    (and
+      (matrix cases 192 84)
+      (match (get (array/get cases 162) runs) ((:array {calls 1 ticks 1} {calls 1 ticks 1}) true) (_ false))
+      (match (get (array/get cases 163) runs) ((:array {calls 1 ticks 0} {calls 1 ticks 1}) true) (_ false))
+      (match (get (array/get cases 164) runs) ((:array {calls 1 ticks 1} {calls 1 ticks 0}) true) (_ false)))))
+
+(test "each absent layer ticks without reading the nested callback"
+  (let cases (model/optional-split)
+    (and
+      (matrix cases 640 280)
+      (match (array/get cases 314)
+        ({text source runs (:array {calls 1} {calls 1} {input 2 calls 0 ticks 1} {input 3 calls 0 ticks 1})}
+          (text/contains source "(if (= n 3) (do (tick) (variant _ Some (variant _ None))) (if (= n 2)"))
+        (_ false))
+      (match (array/get cases 634)
+        ({text source runs (:array {calls 1} {calls 1} {input 2 calls 0 ticks 1})}
+          (text/contains source "((Some (Ok f)) (f)) ((Some (Err f)) (f)) (_ 0)"))
+        (_ false)))))
+
+(test "native references can occupy either result slot independently"
+  (let cases (model/native-split)
+    (and
+      (matrix cases 1344 588)
+      (text/contains (get (array/get cases 116) text) "((Ok f) (apply f)) ((Err f) (apply f))")
+      (text/contains (get (array/get cases 564) text) "((Ok f) (apply f)) ((Err f) (f))")
+      (text/contains (get (array/get cases 1012) text) "((Ok f) (f)) ((Err f) (apply f))")
+      (match (array/get cases 1343)
+        ({input (None) signature query runs (:array {ticks 1} {ticks 0})}
+          (text/contains query "(result/T (-> i32/T :effects [(row 1)]) (FnRef i32/T :effects [(row 2)]))"))
+        (_ false)))))
