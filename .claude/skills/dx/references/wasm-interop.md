@@ -737,8 +737,7 @@ A function result annotation alone leaves ordinary constructors unchanged.
 An exact array qualifies the array itself.
 For example, `(:wasm/exact (array/T Row))` still stores ordinary rows and `(array/T Strict)` stores only exact rows.
 Element mutability and packed widths stay unchanged.
-An [immutable global](#module-globals) can keep an exact record or array reference.
-Direct exact table element annotations are unsupported.
+An [immutable global](#module-globals), a [table or a segment](#exact-table-elements) can keep an exact record or array reference.
 Execution requires [custom descriptors support](#host-function-imports).
 
 ### Exact function references
@@ -770,7 +769,7 @@ An exact reference widens to its ordinary type and can be passed to an ordinary 
 An ordinary `Step`, a proper subtype and a different sibling of the same recursion group cannot supply `Strict` without a successful dynamic check.
 This also applies to a `ref/func`, a `ref/values` or a global read, even when the declaration has a trailing `:wasm/exact` linking requirement.
 Keep the existing trailing marker on [exact globals](#module-globals).
-Direct exact table element annotations are unsupported.
+Direct exact function table and segment element annotations are unsupported.
 Execution requires the same experimental runtime support as exact function imports.
 
 ### Internal references
@@ -1314,6 +1313,30 @@ For example, an immutable imported `structref` global named `seed` can initializ
 A segment or table can copy narrower references into an equality table if nullability permits.
 Importing a mutable table requires an exact element type, including nullability.
 Only function tables support indirect calls.
+
+### Exact table elements
+
+An exact record or array element keeps its declared heap on every read.
+A nullable local table starts with nulls unless it supplies an initializer.
+Use the [exact allocation](#exact-record-and-array-references) form for a fresh value.
+
+```dx
+(struct Row [(n i32/T)] :wasm/open)
+(type/alias Strict (:wasm/exact Row))
+(import/table incoming "host" "rows" Strict 1)
+(table saved (Nullable Strict) 2)
+(passive-elements initial Strict [(as Strict (new Row 42))])
+
+(fn load [] Strict
+  (do
+    (table/copy saved incoming 0 0 1)
+    (table/init saved initial 1 0 1)
+    (ref/require-non-null (table/get saved 1))))
+```
+
+A write, fill, growth or transfer can widen an exact value to an ordinary parent or add nullability.
+An ordinary reference and an exact child cannot supply an exact parent slot.
+An imported table is writable, so its provider must match the element type including exactness and nullability.
 
 ### Allocating table entries
 

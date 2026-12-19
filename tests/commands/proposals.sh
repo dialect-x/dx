@@ -210,6 +210,9 @@ cat > exact-target.dx <<'DX'
 (fn checked [(f funcref)] (:wasm/exact Step) (ref/cast :wasm/exact Step f))
 (fn run [(f (:wasm/exact Step))] i32/T (apply f 41))
 (struct Row [(n i32/T)] :wasm/structural)
+(table slots (Nullable (:wasm/exact Row)) 1)
+(fn remember [(x (:wasm/exact Row))] (Nullable (:wasm/exact Row))
+  (do (table/set slots 0 x) (table/get slots 0)))
 (fn row [(x any/T)] (:wasm/exact Row) (ref/cast :wasm/exact Row x))
 (fn make [] (:wasm/exact Row) (as (:wasm/exact Row) (new Row 42)))
 (fn bytes [] (:wasm/exact immutable-byte-array/T)
@@ -228,6 +231,9 @@ grep -Fq 'ref.test (ref (exact ' exact-target.wat
 grep -Fq 'ref.cast (ref null (exact ' exact-target.wat
 grep -Fq '(param (ref (exact ' exact-target.wat
 grep -Fq '(result (ref (exact ' exact-target.wat
+grep -Eq '\(table .*1 \(ref null \(exact ' exact-target.wat
+grep -Fq 'table.set ' exact-target.wat
+grep -Fq 'table.get ' exact-target.wat
 # Only the three casts in the source need a dynamic check.
 test "$(grep -Fc 'ref.cast (ref ' exact-target.wat)" -eq 3
 

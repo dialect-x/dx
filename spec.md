@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow exact record and array references as table elements.
-Exercise nullable defaults, reads, writes and copies across local and imported tables and verify the recovered modules.
+Preserve exact record and array references in record fields and array elements.
+Exercise nullable defaults, reads, writes and copies and verify that mutable slots keep their declared type across module boundaries.
 
 ## Bootstrap details
+
+[Tables and element segments](.claude/skills/dx/references/wasm-interop.md#exact-table-elements) can hold exact record and array references.
+The [reader](.claude/skills/dx/references/wasm-reader.md) restores exact annotations on fresh allocations that reach these writes.
 
 The [specialization checker](compiler/instance.dx) skips a non-generic caller when its recorded targets rule out every checked generic declaration.
 Method calls and collisions between declaration offsets keep the full reference walk and declaration identity checks.

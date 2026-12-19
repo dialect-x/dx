@@ -1232,6 +1232,17 @@
       (at code 3 29 ty false)
       (at code 3 29 "sample.dx:2:9"))))
 
+(test "exact table queries preserve nullable element annotations"
+  (let/* [
+    (code (text/format
+      "(struct Row [(n i32/T)])\n"
+      "(table slots (Nullable (:wasm/exact Row)) 1 3)\n"
+      "(fn read [] (Nullable Row) (table/get slots 0))"))
+    (ty "(table (Nullable (:wasm/exact Row)) 1 3)")]
+    (and (at code 2 8 ty false)
+      (at code 3 39 ty false)
+      (at code 3 39 "sample.dx:2:8"))))
+
 (test "wide table queries preserve the index type and exact unsigned limits"
   (let/* [
     (code "(table slots i64/T funcref 4294967296 (i64/literal \"-1\"))\n(fn run [] i64/T (table/size slots))")

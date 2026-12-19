@@ -3828,6 +3828,46 @@
         "(struct Hooks [(run (-> i32/T :effects []))]) "
         "(import/global hooks \"env\" \"hooks\" (:wasm/exact Hooks))"))))))
 
+(test "exact table elements preserve typed defaults, writes and transfers"
+  (let/* [
+    (pre (text/format
+      "(struct Row [(n i32/T)] :wasm/open) "
+      "(struct Child [(n i32/T)] :wasm/parent Row) "
+      "(type/alias Strict (:wasm/exact Row)) "
+      "(type/alias Sub (:wasm/exact Child)) "
+      "(type/alias Bytes (:wasm/exact immutable-byte-array/T)) "
+      "(import/table source \"env\" \"source\" Strict 1) "
+      "(table cells (Nullable Strict) 2 4) "
+      "(table plain (Nullable Row) 2) "))
+    (accept (lambda [body] (result/is-ok (check (text/format pre body) ""))))]
+    (and
+      (accept "(fn read [] Strict (table/get source 0))")
+      (accept "(table t Strict 1 :init (as Strict (new Row 42)))")
+      (accept "(import/global seed \"h\" \"s\" Strict) (table t Strict 1 :init (global/get seed))")
+      (accept "(table b (Nullable Bytes) 2) (fn read [] (Nullable Bytes) (table/get b 0))")
+      (accept "(fn write [] unit/T (table/set cells 0 (table/get source 0)))")
+      (accept "(fn copy [] unit/T (do (table/copy cells source 0 0 1) (table/copy plain cells 0 0 1)))")
+      (accept "(elements plain 0 Strict [(as Strict (new Row 1))])")
+      (accept (text/format
+        "(passive-elements rows Strict [(as Strict (new Row 42))]) "
+        "(fn init [] unit/T (table/init cells rows 0 0 1))"))
+      (! (accept "(table t Strict 1)"))
+      (! (accept "(table t Strict 1 :init (new Row 1))"))
+      (! (accept "(table t (Nullable Strict) 1 :init (ref/null Row))"))
+      (! (accept "(fn read [] Strict (table/get plain 0))"))
+      (! (accept "(fn write [(v Sub)] unit/T (table/set cells 0 v))"))
+      (! (accept "(fn write [(v Row)] unit/T (table/fill cells 0 v 0))"))
+      (! (accept "(fn grow [] i32/T (table/grow source (table/get cells 0) 0))"))
+      (! (accept "(fn copy [] unit/T (table/copy cells plain 0 0 0))"))
+      (! (accept "(fn copy [] unit/T (table/copy source cells 0 0 0))"))
+      (! (accept "(elements cells 0 Row [])"))
+      (! (accept "(elements plain 0 Strict [(as Sub (new Child 42))])"))
+      (! (accept "(passive-elements rows Row []) (fn init [] unit/T (table/init cells rows 0 0 0))"))
+      (! (accept "(table t (Nullable (:wasm/exact (FnRef i32/T))) 1)"))
+      (! (accept (text/format
+        "(struct Hooks [(run (-> i32/T :effects []))]) "
+        "(table t (Nullable (:wasm/exact Hooks)) 1)"))))))
+
 (test "exact allocations require a direct constructor for the same heap"
   (let/* [
     (pre (text/format

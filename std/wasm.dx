@@ -2228,7 +2228,7 @@
   (match ops
     ((Link (End) (Empty)) result)
     ((Link (:or (StructNew i) (StructNewDefault i) (ArrayNew i) (ArrayNewDefault i) (ArrayNewFixed i _)) rest)
-      (allocation-type rest (variant _ Some (variant _ TypeIndex i))))
+      (allocation-type rest (variant _ Some (variant _ Exact i))))
     ((Link (:as (:or (AnyConvertExtern) (ExternConvertAny)) op) rest)
       (allocation-type rest (match result
         ((Some _) (variant _ Some (conversion-output op)))
@@ -2398,7 +2398,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression i32/T) (TableSlot text/T Expression CallSignature AddressType))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallbackType) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes byte-array/T i32/T) (ShuffleMask byte-array/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T Expression) Expression) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallbackType) (StoreGlobal text/T Expression) (Temporary i32/T) (Fresh i32/T i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2541,7 +2541,7 @@
           (do (text/append out head) (write-arguments args out) (write-expression rest out)))
         ((GlobalName _ label) (do (text/append out "(global/get ") (text/append out label)
           (text/append out ")") (write-expression rest out)))
-        ((Temporary i) (do (text/append out "v") (text/append out (text/of-i32 i)) (write-expression rest out)))
+        ((:or (Temporary i) (Fresh i _)) (do (text/append out "v") (text/append out (text/of-i32 i)) (write-expression rest out)))
         ((Parameter i) (do (text/append out "p") (text/append out (text/of-i32 i)) (write-expression rest out)))
         ; Known function references are consumed or discarded before i32/T source emission.
         ((Reference (Dynamic _ value)) (write-expression (list/prepend value rest) out))
@@ -2561,7 +2561,8 @@
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause)) (Body ControlJoin))
 (struct/private InstructionHints [(directions (map/T i32/T i32/T)) (frequencies (map/T i32/T i32/T))])
-(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T)) (mut exits (list/T TailExit))])
+(struct/private BodyInfo [(hints InstructionHints) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))
+  (mut allocations i32/T) (exact-allocations (set/T i32/T)) (collect bool/T) (mut exits (list/T TailExit))])
 (enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
 
@@ -4224,12 +4225,6 @@
   (let native (try/result (table-needs-values-entry bindings index))
     (variant result/T Ok (text/join (array/literal text/T (if native "(ref/values " (if element "" "(ref/func ")) (source-function bindings index) (if (and element (! native)) "" ")")) ""))))
 
-; Tables, segments and globals need visible names even for records nested inside signatures.
-(fn/private storage-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError)]
-  (result/T SlotType ExpressionError)
-  (reference-slot bindings ref (variant _ Exposed bindings false) fail))
-
-; An exact native function global keeps its linking constraint and reads as an ordinary callback.
 (fn/private ordinary-reference [(ref RefType)] RefType
   (match (get ref heap)
     ((Exact i) (new RefType (get ref nullable) (variant _ TypeIndex i)))
@@ -4238,15 +4233,21 @@
 (fn/private exact-reference [(ref RefType)] bool/T
   (match (get ref heap) ((Exact _) true) (_ false)))
 
+; Tables, segments and globals need visible names even for records nested inside signatures.
+(fn/private storage-slot [(bindings DeclarationBindings) (ref RefType) (fail ExpressionError) (global bool/T :default false)]
+  (result/T SlotType ExpressionError)
+  (let slot (try/result (reference-slot bindings (ordinary-reference ref) (variant _ Exposed bindings false) fail))
+    (match slot
+      (_ :when (! (exact-reference ref)) (variant _ Ok slot))
+      ((Gc _ _) (exact-slot slot fail))
+      ; An exact native function global keeps its linking constraint and reads as an ordinary callback.
+      ((Callback _) :when (and global (! (get ref nullable))) (variant _ Ok slot))
+      (_ (raise fail)))))
+
 (fn/private global-slot [(bindings DeclarationBindings) (ref RefType) (mutable bool/T) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
-  (if (exact-reference ref)
-    (if mutable (raise fail)
-      (match (try/result (storage-slot bindings (ordinary-reference ref) fail))
-        ((:as (Callback _) slot) :when (! (get ref nullable)) (variant _ Ok slot))
-        ((:as (Gc _ _) slot) (exact-slot slot fail))
-        (_ (raise fail))))
-    (storage-slot bindings ref fail)))
+  (if (and mutable (exact-reference ref)) (raise fail)
+    (storage-slot bindings ref fail :global true)))
 
 (fn/private declared-callback [(types TypeSection) (ref RefType)] bool/T
   (match (get ref heap) ((TypeIndex i) (declared-function types i)) (_ false)))
@@ -4255,7 +4256,7 @@
   (result/T SlotType ExpressionError)
   (let/* [
     (types (get (get bindings interface) types))
-    ; These storage declarations do not support exact fields or entries.
+    ; Exact fields still require their own layout checks.
     (_ (if (exact-reference ref) (return (raise fail)) ()))
     (scope (variant SignatureScope Direct types use (signature-budget)))]
     (result/map-error (signature-slot (variant _ Reference ref) scope)
@@ -4454,7 +4455,7 @@
               (_ (table-function-name bindings i element)))
             (variant _ Err fail))))
       ((Link (RefNull heap) (Link (End) (Empty)))
-        :when (match slot ((:or (Continuation _) (Gc {heap (TypeIndex _)} _)) true) (_ false))
+        :when (match slot ((:or (Continuation _) (Gc {heap (:or (TypeIndex _) (Exact _))} _)) true) (_ false))
         (let source (try/result (storage-slot bindings (new RefType true heap) fail))
           (if (accepts-transfer bindings slot source) (variant _ Ok (entry-text (local-default dest))) (raise fail))))
       ((Link (RefNull heap) (Link (End) (Empty))) :when (and (! (needs-initializer slot))
@@ -4517,7 +4518,8 @@
               (wide (match address ((Address64) true) (_ false)))
               (start (try/result (segment-offset bytes bindings offset wide fail)))
               (slot (try/result (storage-slot bindings (get segment type) fail)))
-              (typed (or (declared-callback (get (get bindings interface) types) (get segment type))
+              (typed (or (exact-reference (get segment type))
+                (declared-callback (get (get bindings interface) types) (get segment type))
                 (distinct-continuations entry slot)))
               (names ((vector/create text/T)))
               (out (get bindings source))]
@@ -5500,6 +5502,18 @@
         (_ (variant _ Ok false))))
       (_ (variant _ Ok false)))))
 
+; Only a fresh allocation still on the operand stack can satisfy an exact table entry this way.
+; A computed count can separate the captured constructor from the write that requires it.
+(fn/private table-operand [(ctx Reconstructor) (slot SlotType) (value Expression) (position i32/T)]
+  (result/T Expression ExpressionError)
+  (match value
+    ((Reference (Dynamic (:as {heap (TypeIndex i)} ref) (Fresh name number))) :when (exact-aggregate slot i)
+      (do (set/insert (get (get ctx branches) exact-allocations) number)
+        (slot-operand ctx slot
+          (variant _ Reference (variant _ Dynamic (with ref {heap (variant _ Exact i)}) (variant _ Temporary name)))
+          position)))
+    (_ (slot-operand ctx slot value position))))
+
 (fn/private slot-operand [(ctx Reconstructor) (ty SlotType) (value Expression) (position i32/T)]
   (result/T Expression ExpressionError)
   (match ty
@@ -5512,7 +5526,9 @@
           ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((:or (TypeIndex _) (Exact _)) true) (_ false)))
             (or (get target nullable) (! (get ref nullable)))
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
-            (variant _ Ok (widen-slot ref target label operand)))
+            ; Storing into an ordinary local or completing an ordinary block drops freshness.
+            (variant _ Ok (widen-slot ref target label
+              (match operand ((Fresh i _) (variant _ Temporary i)) (_ operand)))))
           (_ (variant result/T Err failure)))))
     ; A block that exits through a tail call has no fallthrough value to annotate.
     ; Already erased operands also need no additional type assertion.
@@ -6041,7 +6057,7 @@
         (let/* [
           (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
           (bindings (try/result (result/of-option (get ctx bindings) bad)))
-          (slot (try/result (storage-slot bindings dest bad)))]
+          (slot (try/result (global-slot bindings dest true bad)))]
           (slot-operand ctx slot value position)))
       ((Vector _) (slot-operand ctx (variant SlotType Vector) value position))
       ((Float wide _) (slot-operand ctx (variant SlotType Float wide) value position))
@@ -7145,7 +7161,11 @@
   (layout AggregateLayout) (value Expression)] Expression
   (let/* [
     (index (get layout index))
-    (exact (or (exact-result (get ctx result) index)
+    (info (get ctx branches))
+    (number (get info allocations))
+    (_ (set info allocations (+ number 1)))
+    (exact (or (set/contains (get info exact-allocations) number)
+      (exact-result (get ctx result) index)
       (match (get ctx resume)
         ((:or (Body join) (Then join _) (Else join) (Try join _)) (exact-result (get join results) index))
         ((Function) false))
@@ -7156,8 +7176,11 @@
     (ref (if exact (new RefType false (variant _ Exact index)) (aggregate-ref layout false)))
     (expr (if exact
       (variant Expression Unary (variant Operator Numeric (text/format "(as (:wasm/exact " (get layout label) ") ")) value)
-      value))]
-    (variant _ Reference (variant _ Dynamic ref (capture ctx position expr)))))
+      value))
+    (captured (match (capture ctx position expr)
+      ((Temporary i) :when (and (! exact) (get info collect)) (variant _ Fresh i number))
+      ((:as _ operand) operand)))]
+    (variant _ Reference (variant _ Dynamic ref captured))))
 
 (fn/private reconstruct-array [(op Instruction) (index i32/T) (name text/T)
   (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
@@ -7831,7 +7854,7 @@
               ((Link count (Link value tail))
                 (let/* [
                   (length (try/result (integer-operand address count position)))
-                  (init (try/result (slot-operand ctx entry value position)))]
+                  (init (try/result (table-operand ctx entry value position)))]
                   (match op
                     ((TableGrow _)
                       (let growth (variant Expression Binary (variant Operator GrowTable name) init length)
@@ -7860,7 +7883,7 @@
             ((Link ref (Link slot remaining))
               (let/* [
                 (offset (try/result (integer-operand address slot position)))
-                (value (try/result (slot-operand ctx entry ref position)))]
+                (value (try/result (table-operand ctx entry ref position)))]
                 (do (capture ctx position (variant Expression Binary (variant Operator WriteTable name) offset value))
                   (reconstruct rest ctx (+ position 1) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
@@ -8470,24 +8493,33 @@
       :map-error (lambda [e] (variant ExpressionError Instructions (variant InstructionError Locals e)))))
     (ops (try/result (body-sequence bytes (get locals instructions-offset) (+ (get body offset) (get body length)))
       :map-error (lambda [e] (variant ExpressionError Instructions e))))]
-    (let/* [
-      (cells (text/builder))
-      (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
-        (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T)) (list/empty)))
-      (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
-        result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
-        (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
-      (source (do (scan-branches ops ((list/empty (list/T Instruction))) branches)
-        (bind-default-locals ctx cells)
-        (match (get branches data-index)
-          ((Some i) :when (match bindings ((None) true) ((Some b) (! (i32/less-unsigned i (get b data-count)))))
-            (return (variant result/T Err (variant ExpressionError DataIndex i))))
-          (_ ()))
-        (try/result (reconstruct ops ctx 0 ((list/empty Expression))))))
-      (source (tail-exits ctx source))]
-      (if (= (text/builder-length cells) 0) (variant result/T Ok source)
-        (do (text/append cells "] ") (text/append cells source) (text/append cells ")")
-          (variant result/T Ok (text/of-builder cells)))))))
+    (render-body bytes locals ops result-type layout bindings (set/create))))
+
+; Only reachable exact writes can require another pass over the decoded body.
+; The second pass restores those constructor annotations and checks the ordinary operands again.
+(fn/private render-body [(bytes byte-array/T) (locals Locals) (ops (list/T Instruction)) (result-type ResultLayout)
+  (layout ParameterLayout) (bindings (option/T DeclarationBindings)) (required (set/T i32/T))]
+  (result/T text/T ExpressionError)
+  (let/* [
+    (cells (text/builder))
+    (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
+      (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T)) 0 required (= (set/size required) 0) (list/empty)))
+    (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
+      result-type layout (get locals groups) (text/builder) false (needs-bindings ops)
+      (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
+    (source (do (scan-branches ops ((list/empty (list/T Instruction))) branches)
+      (bind-default-locals ctx cells)
+      (match (get branches data-index)
+        ((Some i) :when (match bindings ((None) true) ((Some b) (! (i32/less-unsigned i (get b data-count)))))
+          (return (variant result/T Err (variant ExpressionError DataIndex i))))
+        (_ ()))
+      (try/result (reconstruct ops ctx 0 ((list/empty Expression))))))
+    (_ (if (and (get branches collect) (> (set/size required) 0))
+      (return (render-body bytes locals ops result-type layout bindings required)) ()))
+    (source (tail-exits ctx source))]
+    (if (= (text/builder-length cells) 0) (variant result/T Ok source)
+      (do (text/append cells "] ") (text/append cells source) (text/append cells ")")
+        (variant result/T Ok (text/of-builder cells))))))
 
 ; Diagnoses a malformed type declaration.
 ; Identifies unsupported types, invalid mutability, supertype errors and trailing bytes.
@@ -9048,7 +9080,7 @@
 (fn/private allocation-text [(bytes byte-array/T) (bindings DeclarationBindings) (reader GlobalReader)
   (slot SlotType) (ops (list/T Instruction)) (fail ExpressionError)] (result/T text/T ExpressionError)
   (let/* [
-    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create) (list/empty)))
+    (branches (new BodyInfo (get bindings hints) (variant _ None) (variant _ None) (variant _ None) false (set/create) (set/create) 0 (set/create) false (list/empty)))
     (ctx (new Reconstructor branches (variant _ Function) 0 (variant _ None)
       (uniform-results 1 slot) (new ParameterLayout 0 (map/create) (variant _ None))
       (list/empty) (text/builder) true false (set/create) (map/create) bytes (variant _ Some reader) (variant _ Some bindings)))]

@@ -330,6 +330,61 @@ function checkExactGlobals(compile, assemble, recover, recoverAll, step) {
   return clients
 }
 
+function checkExactTables(compile, assemble, recover, recoverAll) {
+  const types = `
+    (type $row (sub (struct (field i32))))
+    (type $item (sub final $row (struct (field i32))))
+    (type $bytes (array i8))`
+  const original = assemble(`(module ${types}
+    (import "host" "rows" (table $rows 2 (ref null (exact $row))))
+    (table $wide 2 (ref null $row))
+    (table $packed 2 (ref (exact $bytes)) (array.new_fixed $bytes 1 (i32.const 9)))
+    (elem (table $rows) (i32.const 1) (ref (exact $row)) (struct.new $row (i32.const 42)))
+    (elem $items (ref (exact $row)) (struct.new $row (i32.const 17)))
+    (func (export "read") (param i32) (result (ref null (exact $row))) local.get 0 table.get $rows)
+    (func (export "value") (param i32) (result i32) local.get 0 table.get $rows struct.get $row 0)
+    (func (export "update") (result i32)
+      i32.const 0 i32.const 0 i32.const 1 table.init $rows $items
+      i32.const 0 i32.const 0 i32.const 2 table.copy $wide $rows
+      i32.const 0 i32.const 11 struct.new $row table.set $rows
+      i32.const 0 table.get $wide struct.get $row 0)
+    (func (export "choose") (param i32) (result i32)
+      i32.const 0 i32.const 19 struct.new $row local.get 0 i32.const 0 i32.add table.fill $rows
+      local.get 0 if (result (ref $row))
+        i32.const 37 struct.new $row
+      else
+        i32.const 41 struct.new $item
+      end struct.get $row 0)
+    (func (export "packed") (param i32) (result (ref (exact $bytes))) local.get 0 table.get $packed))`)
+  // Projecting a function must not discover a table after a terminal instruction or a known trap.
+  for (const exit of ['return', 'unreachable', 'ref.null eq ref.as_non_null drop']) {
+    const dead = assemble(`(module
+      (type $f (func))
+      (table 1 (ref null (exact $f)))
+      (func (export "skip") ${exit} i32.const 0 ref.null (exact $f) table.set 0))`)
+    const selected = recover(dead, 'skip')
+    assert.match(selected, /\(export\/values "skip" /)
+    assert.doesNotMatch(selected, /:wasm\/exact|\(table /)
+    assert.ok(WebAssembly.validate(compile(selected)))
+  }
+  const all = recoverAll(original)
+  assert.match(all, /\(import\/table .*"rows" \(Nullable \(:wasm\/exact /)
+  assert.match(all, /\(passive-elements \S+ \(:wasm\/exact /)
+  assert.match(all, /\(as \(:wasm\/exact \S+\) \(new \S+ 19\)\)/)
+  assert.doesNotMatch(all, /\(as \(:wasm\/exact \S+\) \(new \S+ 37\)\)/)
+  const rebuilt = compile(all)
+  const clients = [original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'read'))]
+  for (const input of clients) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  for (const code of [
+    '(table 1 (ref null (exact $row)) (ref.null $row))',
+    '(table 1 (ref (exact $row)) (struct.new $item (i32.const 1)))',
+    '(table 1 (ref null (exact $row))) (elem (table 0) (i32.const 0) (ref null $row))',
+    '(table 1 (ref null $row)) (elem (table 0) (i32.const 0) (ref null (exact $row)) (ref.null $row))',
+    '(type $f (func)) (table 1 (ref null (exact $f)))'
+  ]) assert.equal(recover(assemble(`(module ${types} ${code} (export "bad" (table 0)))`), 'bad'), 'unsupported table 0', code)
+  return clients
+}
+
 function checkExactImports(compile, assemble, recover, recoverAll) {
   const step = '(type $step (sub (func (param i32) (result i32))))'
   const original = assemble(`(module ${step}
@@ -355,6 +410,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     assert.equal(wat.match(/\(exact \(type /g).length, index === clients.length - 1 ? 1 : 2)
   }
 
+  const tables = checkExactTables(compile, assemble, recover, recoverAll)
   const globals = checkExactGlobals(compile, assemble, recover, recoverAll, step)
   const targets = checkExactTargets(compile, assemble, recover, recoverAll, step)
   const alias = compile(`
@@ -375,6 +431,10 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     (type $child (sub $step (func (param i32) (result i32))))
     (type $row (sub (struct (field i32))))
     (type $item (sub final $row (struct (field i32))))
+    (table (export "rows") 2 (ref null (exact $row)))
+    (table (export "ordinaryRows") 2 (ref null $row))
+    (table (export "childRows") 2 (ref null (exact $item)))
+    (table (export "requiredRows") 2 (ref (exact $row)) (struct.new $row (i32.const 1)))
     (global (export "row") (ref (exact $row)) i32.const 42 struct.new $row)
     (global (export "plain") (ref $row) i32.const 42 struct.new $row)
     (global (export "item") (ref (exact $item)) i32.const 42 struct.new $item)
@@ -386,16 +446,18 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     (func (export "empty"))
     (func (export "split") (param i32) (result i32 i64) local.get 0 i64.const 9007199254740993))`)
   const flags = WebAssembly.validate(original) && WebAssembly.validate(globals[0]) && WebAssembly.validate(targets[0])
+    && WebAssembly.validate(tables[0])
     ? [] : ['--experimental-wasm-custom-descriptors']
   if (flags.length && !execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'}).includes(flags[0])) {
-    console.warn('Validated exact function imports, globals and casts without execution (V8 lacks custom descriptors)')
+    console.warn('Validated exact function imports, globals, tables and casts without execution (V8 lacks custom descriptors)')
     return
   }
   execFileSync(process.execPath, [...flags, '-e', `
     const assert = require('node:assert/strict')
-    const [[provider, contract, alias], clients, globals, targets] = JSON.parse(require('node:fs').readFileSync(0))
+    const [[provider, contract, alias], clients, globals, targets, tables] = JSON.parse(require('node:fs').readFileSync(0))
       .map(group => group.map(data => new WebAssembly.Module(Buffer.from(data, 'base64'))))
     const {parent, child, split, base, unmarked, derived, empty, row, plain, item} = new WebAssembly.Instance(provider).exports
+    const {ordinaryRows, childRows, requiredRows} = new WebAssembly.Instance(provider).exports
     const checked = new WebAssembly.Instance(alias).exports
     assert.deepEqual([parent, child, null].map(checked.test), [1, 0, 0])
     assert.deepEqual([parent, child, null].map(checked.rank), [1, 2, 0])
@@ -432,6 +494,24 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
         assert.throws(() => link(base, plain), WebAssembly.LinkError)
         assert.throws(() => link(base, item), WebAssembly.LinkError)
       }
+    }
+    for (const [index, client] of tables.entries()) {
+      const link = rows => new WebAssembly.Instance(client, {host: {rows}}).exports
+      for (const incompatible of [ordinaryRows, childRows, requiredRows]) {
+        assert.throws(() => link(incompatible), WebAssembly.LinkError)
+      }
+      const fresh = new WebAssembly.Instance(provider).exports
+      const api = link(fresh.rows)
+      assert.equal(api.read(0), null)
+      assert.equal(api.read(1), fresh.rows.get(1))
+      if (index === tables.length - 1) continue
+      assert.equal(api.value(1), 42)
+      assert.equal(api.update(), 17)
+      assert.equal(api.value(0), 11)
+      assert.equal(api.packed(0), api.packed(1))
+      assert.deepEqual([api.choose(0), api.choose(1)], [41, 37])
+      assert.equal(api.value(0), 19)
+      assert.throws(() => api.read(2), WebAssembly.RuntimeError)
     }
     // The children have identical layouts and a shared parent but different slots in one group.
     const link = target => new WebAssembly.Instance(target, {host: {empty}}).exports
@@ -478,7 +558,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(client.run(parent), 42)
       assert.throws(() => client.run(child), WebAssembly.RuntimeError)
     }
-  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets].map(group =>
+  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
 }
 

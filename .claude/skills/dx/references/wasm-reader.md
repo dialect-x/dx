@@ -1345,11 +1345,13 @@ The reader resolves duplicate layouts to the same canonical slot and preserves n
 The reader also preserves exact slots inside supported callback signatures and native result vectors.
 An exact child reference can widen to its ordinary parent but cannot stand in for an exact parent.
 The reader annotates a direct `struct.new`, `struct.new_default` or array construction with `as` when the function result, current control result or immediately assigned local calls for the same exact heap.
+A table fill or growth can compute its count after the allocation.
+When a reachable table write requires a fresh allocation to stay exact, the reader renders the decoded body again with that constructor annotated.
 The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact field and table types, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact fields, exact function table entries, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 
@@ -1824,7 +1826,8 @@ Check stores, growth, fills, copies and segment initialization against that same
 A transfer can widen a non-null entry into a nullable destination, erase a signature or copy a record into an ancestor slot.
 The same ancestry check applies to array copies and initialization from element segments.
 For active segments, recovery checks each entry against the segment type before widening it to the table type.
-An imported mutable table still requires its exact element type.
+The reader preserves [exact record and array elements](wasm-interop.md#exact-table-elements) on local and imported tables, active and passive segments and typed nulls.
+An imported mutable table still requires its declared element type, including exactness and nullability.
 Reject narrowing and signature mismatches even when the transfer count is zero.
 For example, a function can read a slot, clear it, then write the saved callback into another slot.
 Both reads and writes preserve the Wasm bounds trap and its order relative to other writes.
