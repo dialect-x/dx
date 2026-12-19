@@ -1,0 +1,46 @@
+(import std/cli)
+(import std/reader)
+(import std/result)
+(import variant-law :as law)
+
+; Checks the two arms of each result operation with opaque payloads and normal callback replies.
+(fn prove [(source text/T)] (result/T unit/T text/T)
+  (let/* [
+    (forms (try/result (reader/read-roots source) :map-error (lambda [e] (reader/format-error "result.dx" source e))))
+    (_ (if (law/representation forms "(T Item E) (Ok Item) (Err E)") ()
+      (raise "expected the result representation Ok Item or Err E")))
+    (eager (try/result (law/definition forms "(value-or Item E) (T Item E) (fallback Item) Item")))
+    (lazy (try/result (law/definition forms "(value-or-else Item E) (T Item E) (fallback (-> E Item)) Item")))
+    (map (try/result (law/definition forms "(map Item U E) (T Item E) (transform (-> Item U)) (T U E)")))
+    (map-error (try/result (law/definition forms "(map-error Item E F) (T Item E) (transform (-> E F)) (T Item F)")))
+    (bind (try/result (law/definition forms "(and-then Item U E) (T Item E) (next (-> Item (T U E))) (T U E)")))
+    (retry (try/result (law/definition forms "(or-else Item E F) (T Item E) (recover (-> E (T Item F))) (T Item F)")))
+    (ok (variant law/Case Ok))
+    (err (variant law/Case Err))
+    (payload (variant law/Term Payload))
+    (reply (variant law/Term Reply))
+    (success (variant law/Term Success payload))
+    (failure (variant law/Term Failure payload))
+    (skip (variant law/Call Skip))
+    (apply (variant law/Call Apply))]
+    (do
+      (try/result (law/check eager ok skip payload))
+      (try/result (law/check eager err skip (variant _ Fallback)))
+      (try/result (law/check lazy ok skip payload))
+      (try/result (law/check lazy err apply reply))
+      (try/result (law/check map ok apply (variant _ Success reply)))
+      (try/result (law/check map err skip failure))
+      (try/result (law/check map-error ok skip success))
+      (try/result (law/check map-error err apply (variant _ Failure reply)))
+      (try/result (law/check bind ok apply reply))
+      (try/result (law/check bind err skip failure))
+      (try/result (law/check retry ok skip success))
+      (law/check retry err apply reply))))
+
+; Verifies the result laws against the module supplied on standard input.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok source) (match (prove source)
+      ((Ok _) (cli/println "Result laws verified"))
+      ((Err reason) (do (cli/eprintln reason) (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read result module") (cli/exit 1)))))

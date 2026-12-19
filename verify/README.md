@@ -1633,9 +1633,35 @@ It rejects unsupported expressions on the evaluated path, including discarded ex
 
 Run `./dx test verify/option-law.test.dx` for [generated examples and checker tests](option-law.test.dx).
 The compiled examples check object identity and count calls after each operation independently of the source reduction.
-Run `tests/commands.sh --compiler lib/dx.wasm list-law` for the [type-checked mutations](../tests/commands/list-law.sh) of both modules.
+Run `tests/commands.sh --compiler lib/dx.wasm list-law` for the [type-checked mutations](../tests/commands/list-law.sh) of all three modules.
 The option mutations change defaults, call counts, object identity, guard behavior and callback results.
 One renames a supplier to `trap` and another restricts `and-then` to callbacks returning the original element type while preserving its body.
+
+## Result laws
+
+Run `./dx check std/result.dx` and then `./dx run verify/result-law.dx < std/result.dx`.
+The [result checker](result-law.dx) requires the two constructors `Ok Item` and `Err E` and checks the public signatures of six [operations](../std/result.dx).
+The [shared reducer](variant-law.dx) checks the selected match arm, callback argument, number of calls and returned value.
+The success type `Item`, error type `E` and new types `U` and `F` remain independent.
+
+| Function | Second parameter | On `Ok x` | On `Err e` |
+| --- | --- | --- | --- |
+| `value-or` | `(fallback Item)` | `x` | `fallback` |
+| `value-or-else` | `(fallback (-> E Item))` | `x` | `(fallback e)` |
+| `map` | `(transform (-> Item U))` | `Ok (transform x)` | `Err e` |
+| `map-error` | `(transform (-> E F))` | `Ok x` | `Err (transform e)` |
+| `and-then` | `(next (-> Item (T U E)))` | `(next x)` | `Err e` |
+| `or-else` | `(recover (-> E (T Item F)))` | `Ok x` | `(recover e)` |
+
+Each callback runs exactly once where shown and otherwise stays unused.
+The reducer treats the payload and callback reply as opaque.
+In particular, `and-then` and `or-else` must return the callback's own result whenever they invoke it.
+These source laws assume a type-checked module, normal callback returns, successful allocation, lexical binding, immutable constructors and first-match evaluation.
+They make no claim about emitted Wasm.
+
+Run `./dx test verify/result-law.test.dx` for [compiled examples](result-law.test.dx) covering reference identity, both callback reply tags and call counts.
+Run `tests/commands.sh --compiler lib/dx.wasm list-law` to check the source laws and reject well-typed mutations.
+Each [unsaved revision](check-source.dx) keeps its standard module identity so that `try/result` in `std/result` recognizes the enclosing type.
 
 ## Integer widening proof
 

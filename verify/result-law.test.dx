@@ -1,0 +1,101 @@
+(import result-law)
+(import std/gen)
+(import std/result)
+(import std/text)
+
+(struct/private Token [(n i32/T)])
+(struct/private Problem [(n i32/T)])
+(struct/private Calls [(mut count i32/T)])
+
+(fn/private visit [(calls Calls) (expected bool/T)] unit/T
+  (if expected (set calls count (+ 1 (get calls count))) (trap)))
+
+(test "result defaults and maps preserve untouched payloads and call exactly once on the selected arm" [seed]
+  (let/* [
+    (n (gen/sample (gen/integer) seed))
+    (item (new Token n))
+    (error (new Problem n))
+    (other (new Token n))
+    (ok (variant (result/T Token Problem) Ok item))
+    (err (variant (result/T Token Problem) Err error))
+    (calls (new Calls 0))
+    (recover (lambda [(e Problem)] (do (visit calls (ref/same error e)) other)))
+    (transform (lambda [(x Token)] (do (visit calls (ref/same item x)) error)))]
+    (and
+      (ref/same item (result/value-or ok other))
+      (ref/same other (result/value-or err other))
+      (ref/same item (result/value-or-else ok recover))
+      (match (result/map err transform) ((Err e) (ref/same error e)) (_ false))
+      (match (result/map-error ok recover) ((Ok x) (ref/same item x)) (_ false))
+      (= 0 (get calls count))
+      (ref/same other (result/value-or-else err recover))
+      (= 1 (get calls count))
+      (match (result/map ok transform) ((Ok e) (ref/same error e)) (_ false))
+      (= 2 (get calls count))
+      (match (result/map-error err recover) ((Err x) (ref/same other x)) (_ false))
+      (= 3 (get calls count)))))
+
+(test "result chaining returns the callback's own result for either reply tag" [seed]
+  (let/* [
+    (n (gen/sample (gen/integer) seed))
+    (item (new Token n))
+    (error (new Problem n))
+    (ok (variant (result/T Token Problem) Ok item))
+    (err (variant (result/T Token Problem) Err error))
+    (a (variant (result/T Problem Problem) Ok error))
+    (b (variant (result/T Problem Problem) Err error))
+    (c (variant (result/T Token Token) Ok item))
+    (d (variant (result/T Token Token) Err item))
+    (calls (new Calls 0))
+    (next (lambda [(x Token)] (do (visit calls (ref/same item x)) a)))
+    (retry (lambda [(e Problem)] (do (visit calls (ref/same error e)) d)))]
+    (and
+      (match (result/and-then err next) ((Err e) (ref/same error e)) (_ false))
+      (match (result/or-else ok retry) ((Ok x) (ref/same item x)) (_ false))
+      (= 0 (get calls count))
+      (ref/same a (result/and-then ok next))
+      (= 1 (get calls count))
+      (ref/same d (result/or-else err retry))
+      (= 2 (get calls count))
+      (ref/same b (result/and-then ok (lambda [x] (do (visit calls (ref/same item x)) b))))
+      (= 3 (get calls count))
+      (ref/same c (result/or-else err (lambda [e] (do (visit calls (ref/same error e)) c))))
+      (= 4 (get calls count)))))
+
+; Exercises different variable names, reversed arms, a shadowed input and a wildcard.
+(fn/private source [] text/T
+  (text/format
+    "(enum (T Item E) (Ok Item) (Err E))\n"
+    "(fn (value-or Item E) [(x (T Item E)) (fallback Item)] Item\n"
+    "  (match x ((Ok x) x) (_ fallback)))\n"
+    "(fn (value-or-else Item E) [(x (T Item E)) (fallback (-> E Item))] Item\n"
+    "  (match x ((Err e) (fallback e)) ((Ok y) y)))\n"
+    "(fn (map Item U E) [(x (T Item E)) (transform (-> Item U))] (T U E)\n"
+    "  (match x ((Err e) (variant T Err e)) ((Ok y) (variant T Ok (transform y)))))\n"
+    "(fn (map-error Item E F) [(x (T Item E)) (transform (-> E F))] (T Item F)\n"
+    "  (match x ((Err e) (variant T Err (transform e))) ((Ok y) (variant T Ok y))))\n"
+    "(fn (and-then Item U E) [(x (T Item E)) (next (-> Item (T U E)))] (T U E)\n"
+    "  (match x ((Ok y) (next y)) ((Err e) (variant T Err e))))\n"
+    "(fn (or-else Item E F) [(x (T Item E)) (recover (-> E (T Item F)))] (T Item F)\n"
+    "  (match x ((Err e) (recover e)) ((Ok y) (variant T Ok y))))\n"))
+
+(test "result laws follow lexical bindings in either arm order"
+  (match (result-law/prove (source))
+    ((Ok _) true)
+    (_ false)))
+
+(test "a result error mapper cannot call its callback twice"
+  (match (result-law/prove (text/replace (source) "(transform e)" "(do (transform e) (transform e))"))
+    ((Err "map-error on Err called its callback more than once") true)
+    (_ false)))
+
+(test "a result law must preserve independent error parameters"
+  (match (result-law/prove (text/replace (source) "(recover (-> E (T Item F)))] (T Item F)"
+    "(recover (-> E (T Item E)))] (T Item E)"))
+    ((Err "missing, ambiguous or unsupported signature for or-else") true)
+    (_ false)))
+
+(test "a third result constructor is outside the two-arm proof"
+  (match (result-law/prove (text/replace (source) "(Err E)" "(Err E) (Pending)"))
+    ((Err "expected the result representation Ok Item or Err E") true)
+    (_ false)))

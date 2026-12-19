@@ -3,17 +3,28 @@ set -euo pipefail
 verify() {
   ./dx run "verify/$module-law.dx"
 }
+# Keep the standard module identity required by try/result inside std/result.
+check_revisions() {
+  local replies expected
+  replies=$(./dx run verify/check-source.dx "${revisions[@]}" | ./dx check --stdio "std/$module.dx")
+  expected=$(printf '{"ok":true}%.0s\n' "${revisions[@]}")
+  [[ $replies == "$expected" ]] || {
+    printf 'Unexpected type checks for %s revisions\n%s\n' "$module" "$replies" >&2
+    exit 1
+  }
+}
 check_module() {
   module=$1
+  revisions=()
   source_text=$(<"std/$module.dx")
-  ./dx check - <<< "$source_text"
+  ./dx check "std/$module.dx"
   verify <<< "$source_text"
 }
 reject_change() {
   local original=$1 replacement=$2 expected=$3 changed diagnostic status=0
   changed=${source_text/"$original"/"$replacement"}
   [[ $changed != "$source_text" && ${source_text#*"$original"} != *"$original"* ]]
-  ./dx check - <<< "$changed"
+  revisions+=("$changed"$'\n')
   diagnostic=$(verify <<< "$changed" 2>&1) || status=$?
   [[ $status == 1 && $diagnostic == "$expected" ]] || {
     printf 'Unexpected %s law result (%s) %s\n' "$module" "$status" "$diagnostic" >&2
@@ -28,6 +39,7 @@ reject_change 'Link item items' 'Link item (empty)' 'unsupported expression in l
 reject_change '(fn (tail Item) [(items (T Item))] (T Item)' \
   '(fn (tail Item) [(items (T (T Item)))] (T (T Item))' \
   'missing, ambiguous or unsupported signature for tail'
+check_revisions
 
 check_module option
 reject_change '((None) fallback) ((Some item) item)' \
@@ -49,3 +61,22 @@ reject_change '(next item)' '(do (next item) (variant T None))' \
   'and-then on Some returned the wrong value'
 reject_change '(next (-> Item (T U)))] (T U)' '(next (-> Item (T Item)))] (T Item)' \
   'missing, ambiguous or unsupported signature for and-then'
+check_revisions
+
+check_module result
+reject_change '((Ok item) item) ((Err _) fallback)' \
+  '((Ok item) fallback) ((Err _) fallback)' \
+  'value-or on Ok returned the wrong value'
+reject_change '(fallback error)' '(do (fallback error) (fallback error))' \
+  'value-or-else on Err called its callback more than once'
+reject_change '(transform item)' '(do (transform item) (transform item))' \
+  'map on Ok called its callback more than once'
+reject_change '(transform error)' '(do (transform error) (transform error))' \
+  'map-error on Err called its callback more than once'
+reject_change '(next item)' '(do (trap) (next item))' \
+  'and-then on Ok used an unsupported expression'
+reject_change '(recover error)' '(do (recover error) (recover error))' \
+  'or-else on Err called its callback more than once'
+reject_change '(recover (-> E (T Item F)))] (T Item F)' '(recover (-> E (T Item E)))] (T Item E)' \
+  'missing, ambiguous or unsupported signature for or-else'
+check_revisions

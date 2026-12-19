@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check the callback laws of `std/result` against the actual generic definitions.
-Exercise both variants, callback arguments and the identity of a result returned by a callback.
+Generate returned field callbacks and delayed field grants in dX.
+Compare inferred types, diagnostics, effects, emitted bytes and executions against the current models.
 
 ## Bootstrap details
+
+The [result proof](verify/result-law.dx) checks which payload reaches a callback and whether its reply is returned directly or wrapped.
+The [runtime examples](verify/result-law.test.dx) exercise both reply constructors with distinct reference values.
 
 The [scalar emitter](compiler/emit.dx) descends into the left operand while saving the right operand and the instruction to emit.
 A [compiler test](compiler/pipeline.test.dx) checks calls, a division that can trap and a final zero comparison in evaluation order.
@@ -5133,8 +5136,9 @@ The [dX tests](tests/reader.test.dx) distinguish unfinished strings from invalid
 
 The [list constructor proof](verify/README.md#list-constructor-laws) now runs in dX against the current source.
 The [option laws](verify/README.md#option-laws) cover six operations, including both results of a filter predicate.
-The checker treats a callback reply as an arbitrary value and assumes the call returns normally.
-The standalone `list-law` command group type-checks each module and tests both proofs against type-correct mutations.
+The [result laws](verify/README.md#result-laws) check both constructors and six operations with independent success and error types.
+The [reducer](verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
+The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.
 
 The [resident project checks](tests/check-session.mjs) switch a dependency between two loaded providers by editing only a manifest.
 They compare the resulting direct and inferred type errors with a fresh check and verify recovery after restoring the original binding.

@@ -603,6 +603,8 @@ The `--stdio` protocols for `check`, `build`, `eval` and `select` use LF, CRLF o
 U+2028 and U+2029 inside a string are ordinary data.
 Read replies through LF even when a string contains a Unicode line or paragraph separator.
 The checker resolves imports from the original entry location and validates the current contents of all dependencies.
+Use `check-source` on the named entry when module identity matters.
+For example, `try/result` inside `std/result.dx` needs the identity `std/result` even when checking an unsaved replacement.
 It never writes the revision to disk.
 Append a space and a `type`, `definition`, `references`, `rename`, `effects`, `bindings` or `calls` query to inspect that revision.
 Use the same arguments as a saved query, including `--with-definition` and `--select` where supported.

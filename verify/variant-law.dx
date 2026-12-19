@@ -1,0 +1,143 @@
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Names the constructor selected for an independent symbolic run.
+(enum Case (None) (Some) (Ok) (Err))
+
+; Distinguishes the original input, its opaque payload, a callback reply and freshly wrapped values.
+(enum Term (Absent) (Original) (Payload) (Fallback) (Reply) (Wrap Term)
+  (Success Term) (Failure Term) (Truth bool/T) :derive [equal/Eq])
+
+; Records whether a callback receives the payload, runs without arguments or stays unused.
+(enum Call (Skip) (Supply) (Apply) :derive [equal/Eq])
+
+; Holds the bindings and match arms of a declaration with a checked signature.
+(struct Definition [(name text/T) (input text/T) (parameter text/T) (arms (array/T reader/Form))])
+(struct/private Run [(target Definition) (tag text/T) (reply Term) (mut call Call)])
+
+; Finds every matching declaration so that a second definition cannot be silently ignored.
+(fn declarations [(forms (array/T reader/Form)) (kind text/T) (name text/T)] (array/T reader/Form)
+  (array/filter forms (lambda [form]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol keyword)}
+        {value (:or (Symbol target) (Group 40 (:array {value (Symbol target)} :rest)))} :rest))
+        (and (text/= kind keyword) (text/= name target)))
+      (_ false)))))
+
+; Compare type syntax without depending on comments or source offsets.
+(fn/private same [(a reader/Form) (b reader/Form)] bool/T
+  (match (get a value)
+    ((Symbol x) (match (get b value) ((Symbol y) (text/= x y)) (_ false)))
+    ((Group 40 xs)
+      (match (get b value)
+        ((Group 40 ys)
+          (and (= (array/length xs) (array/length ys))
+            (iter/all (iter/range 0 (array/length xs)) (lambda [i] (same (array/get xs i) (array/get ys i))))))
+        (_ false)))
+    (_ false)))
+
+; Checks the type parameters and both constructors, allowing only an optional derive clause.
+(fn representation [(forms (array/T reader/Form)) (signature text/T)] bool/T
+  (match (reader/read-roots signature)
+    ((Ok (:array head left right))
+      (match (declarations forms "enum" "T")
+        ((:array {value (Group 40 (:array _ header first second :rest clauses))})
+          (and (same head header) (same left first) (same right second)
+            (match clauses
+              ((:or (:array) (:array {value (Keyword "derive")} {value (Group 91 _)})) true)
+              (_ false))))
+        (_ false)))
+    (_ false)))
+
+; Checks the function head, input type, second parameter and output type against a law statement.
+; Fixes the second parameter name because a special form such as trap can take precedence over a local call.
+(fn definition [(forms (array/T reader/Form)) (signature text/T)] (result/T Definition text/T)
+  (match (reader/read-roots signature)
+    ((Ok (:array (:as {value (Group 40 (:array {value (Symbol name)} :rest))} head) input-type
+      (:as {value (Group 40 (:array {value (Symbol parameter)} _))} slot) result))
+      (match (declarations forms "fn" name)
+        ((:array {value (Group 40 (:array _ header
+          {value (Group 91 (:array _
+            {value (Group 40 (:array {value (Symbol input)} first))}
+            second))}
+          output body))})
+          :when (and (! (text/= input "_")) (! (text/= input parameter))
+            (same head header) (same input-type first) (same slot second) (same result output))
+          (match (get body value)
+            ((Group 40 (:array {value (Symbol "match")} {value (Symbol subject)} :rest arms))
+              :when (text/= subject input) (variant _ Ok (new Definition name input parameter arms)))
+            (_ (raise (text/format "expected " name " to match its input")))))
+        (_ (raise (text/format "missing, ambiguous or unsupported signature for " name)))))
+    (_ (raise "invalid variant law statement"))))
+
+(fn/private reduce [(run Run) (binding text/T) (expr reader/Form)] (result/T Term text/T)
+  (let target (get run target)
+    (match (get expr value)
+      ((Symbol name)
+        (match name
+          ("_" (raise "read a wildcard"))
+          (_ :when (text/= name binding) (variant _ Ok (variant Term Payload)))
+          (_ :when (text/= name (get target input))
+            (variant _ Ok (if (text/= (get run tag) "None") (variant Term Absent) (variant _ Original))))
+          (_ :when (text/= name (get target parameter)) (variant _ Ok (variant Term Fallback)))
+          (_ (raise "read an unbound name"))))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "None")}))
+        (variant _ Ok (variant Term Absent)))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "Some")} item))
+        (variant _ Ok (variant Term Wrap (try/result (reduce run binding item)))))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "Ok")} item))
+        (variant _ Ok (variant Term Success (try/result (reduce run binding item)))))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "Err")} error))
+        (variant _ Ok (variant Term Failure (try/result (reduce run binding error)))))
+      ((Group 40 (:array {value (Symbol "do")} first second))
+        (do (try/result (reduce run binding first)) (reduce run binding second)))
+      ((Group 40 (:array {value (Symbol name)} :rest args))
+        :when (and (text/= name (get target parameter)) (! (text/= name binding)))
+        (let call (match args
+          ((:array) (variant Call Supply))
+          ((:array arg)
+            (match (try/result (reduce run binding arg))
+              ((Payload) (variant Call Apply))
+              (_ (raise "did not pass the original payload"))))
+          (_ (raise "used an unsupported callback arity")))
+          (match (get run call)
+            ((Skip) (do (set run call call) (variant _ Ok (get run reply))))
+            (_ (raise "called its callback more than once")))))
+      (_ (raise "used an unsupported expression")))))
+
+(fn/private choose [(run Run) (arms (array/T reader/Form))] (result/T Term text/T)
+  (match arms
+    ((:array {value (Group 40 (:array pattern :rest tail))} :rest more)
+      (let/* [
+        (tag (get run tag))
+        (binding (match (get pattern value)
+          ((Symbol "_") "_")
+          ((Group 40 (:array {value (Symbol "None")})) (if (text/= tag "None") "_" (return (choose run more))))
+          ((Group 40 (:array {value (Symbol name)} {value (Symbol key)}))
+            :when (match name ((:or "Some" "Ok" "Err") true) (_ false))
+            (if (text/= tag name) key (return (choose run more))))
+          (_ (raise "used an unsupported pattern"))))]
+        (match tail
+          ((:array body) (reduce run binding body))
+          ((:array {value (Keyword "when")} guard body)
+            (match (try/result (reduce run binding guard))
+              ((Truth true) (reduce run binding body))
+              ((Truth false) (choose run more))
+              (_ (raise "used an unsupported guard"))))
+          (_ (raise "used an unsupported match arm")))))
+    (_ (raise "has no supported match arm"))))
+
+; Checks the result and the callback trace for one constructor and an arbitrary normal callback reply.
+(fn check [(target Definition) (input Case) (expected Call) (result Term) (reply Term :default (variant _ Reply))]
+  (result/T unit/T text/T)
+  (let/* [
+    (tag (match input ((None) "None") ((Some) "Some") ((Ok) "Ok") ((Err) "Err")))
+    (run (new Run target tag reply (variant _ Skip)))
+    (label (text/format (get target name) " on " tag " "))
+    (actual (try/result (choose run (get target arms)) :map-error (lambda [e] (text/format label e))))]
+    (if (! (equal/same (get run call) expected)) (raise (text/format label "used its callback incorrectly"))
+      (if (equal/same actual result) (variant _ Ok ()) (raise (text/format label "returned the wrong value"))))))

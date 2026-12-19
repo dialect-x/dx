@@ -4,6 +4,7 @@
 (import std/reader)
 (import std/result)
 (import std/text)
+(import variant-law :as law)
 
 ; Checks a constructor law for the typed list module without choosing concrete inputs.
 ; The two free terms remain opaque throughout reduction.
@@ -51,14 +52,6 @@
         (reduce body (array/filter inner (lambda [x] (! (text/= (get x name) "_")))))))
     (_ (raise "missing or unsupported match arm"))))
 
-(fn/private declarations [(forms (array/T reader/Form)) (kind text/T) (name text/T)] (array/T reader/Form)
-  (array/filter forms (lambda [form]
-    (match (get form value)
-      ((Group 40 (:array {value (Symbol keyword)}
-        {value (:or (Symbol target) (Group 40 (:array {value (Symbol target)} :rest)))} :rest))
-        (and (text/= kind keyword) (text/= name target)))
-      (_ false)))))
-
 ; Match a unary declaration or type application at the same type parameter.
 (fn/private applied [(form reader/Form) (name text/T)] bool/T
   (match (get form value)
@@ -66,9 +59,9 @@
     (_ false)))
 
 (fn/private representation [(forms (array/T reader/Form))] (result/T unit/T text/T)
-  (match (declarations forms "import" "std/option")
+  (match (law/declarations forms "import" "std/option")
     ((:array {value (Group 40 (:array _ {value (Symbol "std/option")}))})
-      (match (declarations forms "enum" "T")
+      (match (law/declarations forms "enum" "T")
         ((:array {value (Group 40 (:array _ head
           {value (Group 40 (:array {value (Symbol "Empty")}))}
           {value (Group 40 (:array {value (Symbol "Link")} {value (Symbol "Item")} rest))}))})
@@ -78,7 +71,7 @@
 
 (fn/private invoke [(forms (array/T reader/Form)) (name text/T) (args (array/T Term))] (result/T Term text/T)
   (let mismatch (text/format "missing, ambiguous or unsupported signature for " name)
-    (match (declarations forms "fn" name)
+    (match (law/declarations forms "fn" name)
       ((:array {value (Group 40 (:array _ head {value (Group 91 (:array _ :rest params))} output body))})
         :when (and (applied head name) (applied output (if (text/= name "head") "option/T" "T"))
           (= (array/length params) (array/length args)))

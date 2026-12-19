@@ -1,0 +1,9 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+
+; Encodes each source argument as a separate unsaved revision for the same checker session.
+(fn main [] unit/T
+  (array/for-each (cli/args) (lambda [source]
+    (cli/println (text/format "check-source " (json/quote source))))))
