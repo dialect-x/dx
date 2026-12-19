@@ -5,7 +5,9 @@
 When changing an enum payload in the emitter, search for the case name in tests as well as the qualified type.
 Inferred constructors such as `(variant _ Record ...)` can appear only in fixtures.
 Run `./dx test compiler/binary.test.dx compiler/pipeline.test.dx` before starting the clean bootstrap.
-When eliminating enum field loads, retain the payload cast for an arm that ignores every field.
+Keep the payload cast even if a match arm ignores every field.
+Check both a guarded arm and at least three unguarded cases with dense tags.
+Verify that only the second test emits `br_table`.
 Run `tests/commands.sh --compiler FILE.wasm patterns-emission` to check that a foreign value with the right tag and the wrong payload layout still traps.
 
 Use `binary/local-set` to emit a local store when a subsequent load can reuse its value.

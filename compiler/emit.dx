@@ -857,6 +857,25 @@
 (fn/private enum-group [(state State) (type signature/Type)] (result/T binary/Enum signature/Error)
   (storage/enum-layout (get (get state plan) types) (concrete state type)))
 
+; The tag has matched, but an external value can still have the wrong payload type.
+; Preserve its cast when all fields are ignored and read only the fields a pattern uses.
+(fn/private project-case [(state State) (index i32/T) (target i32/T) (parts (array/T declaration/Pattern))]
+  (result/T unit/T signature/Error)
+  (let out (get state out)
+    (if (array/all parts (lambda [part] (match (get part op) ((Wildcard) true) (_ false))))
+      (do (read-slot state index)
+        (cast out false (variant _ Ref target))
+        (variant _ Ok (vector/push out 26)))
+      (iter/try-for-each (iter/range 0 (array/length parts)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+        (let part (array/get parts i)
+          (match (get part op)
+            ((Wildcard) (variant _ Ok ()))
+            (_ (do (read-slot state index)
+              (cast out false (variant _ Ref target))
+              (gc out 2 target)
+              (binary/unsigned out (+ i 1))
+              (project-field state part))))))))))
+
 ; Different cases can have identical payload fields.
 ; Compare the tag before casting or reading any payload field.
 (fn/private case-pattern [(state State) (index i32/T) (type signature/Type) (item declaration/Case)
@@ -873,24 +892,7 @@
           (do (vector/push out 4)
             (vector/push out 127)
             (constant out 1)
-            ; A malformed external value must still fail its cast even when every field is ignored.
-            (if (array/all parts (lambda [part] (match (get part op) ((Wildcard) true) (_ false))))
-              (do (read-slot state index)
-                (cast out false (variant _ Ref target))
-                (vector/push out 26))
-              (do
-                (try/result (array/try-fold parts 1
-                  (lambda [(i i32/T) (part declaration/Pattern)] (result/T i32/T signature/Error)
-                    (do
-                      (match (get part op)
-                        ((Wildcard) ())
-                        (_ (do (read-slot state index)
-                          (cast out false (variant _ Ref target))
-                          (gc out 2 target)
-                          (binary/unsigned out i)
-                          (try/result (project-field state part)))))
-                      (variant _ Ok (+ i 1))))))
-                ()))
+            (try/result (project-case state index target parts))
             (vector/push out 5)
             (constant out 0)
             (variant _ Ok (vector/push out 11))))))))
@@ -1345,21 +1347,9 @@
 
 (fn/private bind-case [(state State) (index i32/T) (part declaration/Pattern)] (result/T unit/T signature/Error)
   (match (get part op)
-    ((Case _ item _ fields)
-      (let/* [
-        (out (get state out))
-        (group (try/result (enum-group state (get part type))))
-        (target (binary/case-type group (get item index)))]
-        (iter/try-for-each (iter/range 0 (array/length fields)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
-          (let field (array/get fields i)
-            (match (get field op)
-              ((Bind)
-                (do (read-slot state index)
-                  (cast out false (variant _ Ref target))
-                  (gc out 2 target)
-                  (binary/unsigned out (+ i 1))
-                  (project-field state field)))
-              (_ (variant _ Ok ()))))))))
+    ((Case _ item _ fields) :when (> (array/length fields) 0)
+      (let group (try/result (enum-group state (get part type)))
+        (project-case state index (binary/case-type group (get item index)) fields)))
     (_ (variant _ Ok ()))))
 
 (fn/private emit-table [(out (vector/T i32/T)) (targets (array/T i32/T)) (fallback i32/T)] unit/T

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep enum payload checks consistent between ordered matches and branch tables.
-Verify that foreign values with mismatched payload types trap even when the selected arm ignores every field.
+Reuse a previously checked editor snapshot after an exact undo.
+Compare failed edits, successful edits and independent snapshots without retaining another graph.
 
 ## Bootstrap details
+
+The [pattern emitter](compiler/emit.dx) checks each nonempty enum payload after matching its tag.
+The [emission checks](tests/signatures.mjs) exercise the same mismatched external value with ordered arms and with a branch table.
 
 The [emitter](compiler/emit.dx) links pending local operations directly and normalizes boolean and unit parameters only at export boundaries.
 Integer equality against a right-hand zero literal uses a Wasm zero test while preserving traps and effects in the other operand.
@@ -2292,7 +2295,7 @@ Guards, sparse integer labels and nested payload tests keep ordered matching.
 A run of at least twelve unguarded text literals can skip impossible UTF-16 lengths before checking equality in source order.
 The emitter checks one shared length directly or dispatches on the low three bits of different lengths.
 Guards and bindings end the run.
-Ordered matches skip wildcard field reads while retaining the enum tag and payload cast checks.
+Ordered matches and branch tables skip wildcard field reads while retaining the enum tag and payload cast checks.
 Direct bindings save their field before the guard runs without testing the saved value.
 Complete [type ascriptions](.claude/skills/dx/references/wasm-interop.md#module-globals) preserve exact floating-point bits, boolean literal copies and active segment offsets.
 An initializer can use a private type alias without exposing it in a public global’s signature.

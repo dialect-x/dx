@@ -2371,13 +2371,27 @@ function checkJumpTables() {
       ((Pair _ _) 42)
       ((Single _) -1))))`, [[-3], [0], [5]], {results: [-1, 42, 5]})
   const wat = listing(fields)
-  assert.doesNotMatch(wat, /struct\.get \d+ 1\b|i32\.and\b/)
-  assert.match(wat, /struct\.get \d+ 2\b/)
+  assert.doesNotMatch(wat, /br_table|i32\.and\b/)
   assert.match(wat, /struct\.get \d+ 0\s+i32\.eqz\b/)
   assert.match(wat, /struct\.get \d+ 0\s+i32\.const 1\s+i32\.eq\b/)
+
+  // The same payload checks must survive branch table dispatch without a guard.
+  const table = compareEmission(`
+(enum Row (Pair i32/T i32/T) (Single i32/T) (Empty))
+(fn f [(n i32/T)] i32/T
+  (let item (if (< n 0) (variant Row Single n)
+    (if (= n 0) (variant Row Empty) (variant Row Pair 7 n)))
+    (match item ((Empty) 0) ((Pair _ x) x) ((Single _) -1))))`, [[-3], [0], [5]], {results: [-1, 0, 5]})
+  const dense = listing(table)
+  assert.match(dense, /struct\.get \d+ 0\s+br_table/)
   // A foreign module can supply Pair fields with the tag of Single.
-  const malformed = assemble(wat.replace(/i32\.const 0(?=\s+i32\.const 7\s+local\.get 0\s+struct\.new)/, 'i32.const 1'))
-  assert.throws(() => malformed.f(5), WebAssembly.RuntimeError)
+  for (const body of [wat, dense]) {
+    assert.doesNotMatch(body, /struct\.get \d+ 1\b/)
+    assert.match(body, /struct\.get \d+ 2\b/)
+    const changed = body.replace(/i32\.const 0(?=\s+i32\.const 7\s+local\.get 0\s+struct\.new)/, 'i32.const 1')
+    assert.notEqual(changed, body)
+    assert.throws(() => assemble(changed).f(5), WebAssembly.RuntimeError)
+  }
 }
 
 function checkWidePatterns() {
