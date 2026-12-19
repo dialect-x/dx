@@ -7158,9 +7158,8 @@
 (fn/private structural-cast [(group Visibility)] bool/T
   (and (get group castable) (do (set group structural true) true)))
 
-; A writable field can hold a byte array or an array of byte arrays.
-; Elsewhere mutable slots can also hold non-null records from earlier final roots.
-(fn/private local-array-storage [(types TypeSection) (index i32/T) (field FieldType) (replaceable bool/T :default false)] bool/T
+; Mutable reference slots can hold non-null byte arrays or records from earlier final roots.
+(fn/private local-array-storage [(types TypeSection) (index i32/T) (field FieldType)] bool/T
   (match field
     ({mutable true storage (I8)} true)
     ({mutable true storage (Value (Reference {nullable false heap (TypeIndex inner)}))}
@@ -7168,7 +7167,7 @@
         (let item (array/get (get types types) inner)
           (match (get item composite)
             ((Array {mutable true storage (I8)}) true)
-            ((Struct _) (and (! replaceable) (root-type item)))
+            ((Struct _) (root-type item))
             (_ false)))))
     (_ false)))
 
@@ -7181,7 +7180,7 @@
       (and (i32/less-unsigned index before)
         (match (get (array/get (get types types) index) composite)
           ((Struct _) true)
-          ((Array field) (or (! writable) (local-array-storage types index field :replaceable true)))
+          ((Array field) (or (! writable) (local-array-storage types index field)))
           (_ false))))
     (_ false)))
 

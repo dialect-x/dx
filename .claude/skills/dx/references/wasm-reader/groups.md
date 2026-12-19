@@ -105,7 +105,8 @@ A writable reference can also hold a standalone final array of mutable bytes, as
 A vector that accumulates gzip members can replace its storage of byte arrays.
 This outer array must also be a standalone final type and its mutable elements must be non-null references to an earlier standalone final array of mutable bytes.
 Each of these writable fields can itself be nullable.
-Packed fields, vectors of numeric lanes and references to other arrays or to records in the same group must be immutable.
+Packed fields, vectors of numeric lanes and references to records in the same group must be immutable.
+References to arrays outside the byte and record cases must also be immutable.
 An immutable field can also hold an ordinary reference to an earlier record or a standalone final array.
 An earlier record can belong to the same recursion group.
 For example, the tail of a list link points back to the preceding list root.
@@ -119,7 +120,9 @@ Arrays of references also qualify in two cases.
 Besides the byte arrays above, a standalone final array can hold non-null mutable slots of an earlier final record with no parent.
 For example, `wasm/code-bodies` fills such an array with the offset and length of each body.
 The record group still needs compact markers and must pass the same field checks.
-A field that holds this array must be immutable even though callers can update its slots.
+A writable field can hold this array, including through a nullable reference.
+For example, `directory/decode-page` grows a vector of directory entries by replacing its backing array.
+Aliases to the vector see the new array while aliases to the old array keep their original slots.
 
 The reader puts the canonical records in a `recovered-layout` namespace and gives their private aliases the names used by the function bodies.
 Equivalent groups share declarations, equal-looking siblings stay distinct and parent links retain their direction.

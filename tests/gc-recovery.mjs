@@ -3971,6 +3971,25 @@ function checkListCasts(compile, recover, recoverAll) {
     assert.equal(api.probe(3), -15)
   }
 
+  // Reading a directory page grows a vector of entries behind a writable field.
+  const page = compile(`(import std/directory)
+    (fn probe [(n i32/T)] i32/T
+      (let bytes (byte-array/literal
+        42 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 n 0 0 0 4 0 0 0 65 66)
+        (match (directory/decode-page bytes 26 (i64/from-i32 0))
+          ((Ok {entries (:array {kind (File)}) next (More cookie)})
+            (if (i64/= cookie (i64/from-i32 42)) 42 -1))
+          ((Ok {next (Grow need)}) need)
+          ((Err (Malformed at)) (- -10 at))
+          (_ -7))))`)
+  const decoded = compile(recover(page, 'probe'))
+  for (const bytes of [page, decoded, compile(recoverAll(decoded))]) {
+    const api = load(bytes)
+    assert.equal(api.probe(0), -10)
+    assert.equal(api.probe(2), 42)
+    assert.equal(api.probe(3), 27)
+  }
+
   // An independent group can reuse the same parent and change just the marker.
   const group = (name, digit) => `(rec
     (type $key${name} (struct (field i32)))

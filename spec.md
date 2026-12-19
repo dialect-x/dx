@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover growable vectors whose backing array holds private records.
-Check directory pages with complete, incomplete and malformed entries.
+Move verification model selection, support files and mutation descriptions into dX.
+Keep focused checks independent of unrelated generators and compare every model with the previous runner.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers growable vectors of private records in modules with scalar interfaces.
+[Recovery tests](tests/gc-recovery.mjs) decode a directory page and check its cookie, incomplete record and malformed name length.
 
 The [function checker](compiler/function.dx) examines only the input types of an arrow when looking for callback helpers.
 [Program tests](compiler/program.test.dx) distinguish callable results from optional callbacks and arrays of callbacks.
@@ -3928,7 +3931,7 @@ A gzip decoder can replace the array that holds those byte arrays while accumula
 This outer array must be standalone and final with mutable non-null references to an earlier standalone final array of mutable bytes.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
 A standalone final array can also have mutable, non-null slots of an earlier final record with no parent.
-Only immutable fields can hold that array.
+A writable field can hold this array, as in the growable vector of directory entries in `directory/decode-page`.
 Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
 For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.
 Every marker and case count contributes to the group's identity and must remain unused as a callback.

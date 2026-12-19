@@ -216,7 +216,11 @@
         (_ false))
       (match (read 99 1 0) ((Err (Expression (UnsupportedOperandType 1))) true) (_ false))
       (match (read 100 0 0) ((Err (Expression (UnsupportedOperandType 1))) true) (_ false))
-      (match (read 100 1 1) ((Err (Expression (UnsupportedOperandType 1))) true) (_ false)))))
+      (match (read 100 1 1)
+        ((Ok source) (text/contains source "(mut field0 R0000000002)"))
+        (_ false))
+      (match (read 99 1 1) ((Err (Expression (UnsupportedOperandType 1))) true) (_ false))
+      (match (read 100 0 1) ((Err (Expression (UnsupportedOperandType 1))) true) (_ false)))))
 
 (test "a private vector of byte arrays requires non-null mutable chunks"
   (let read (lambda [(width i32/T) (inner i32/T) (ref i32/T) (outer i32/T)]
