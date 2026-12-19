@@ -5,7 +5,7 @@
 (import std/set)
 (import std/text)
 
-(fn/private selection [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
+(fn/private selection [(cases (array/T row/Case)) (count i32/T) (rejected i32/T) (limit i32/T :default 1)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) count)
@@ -13,9 +13,10 @@
       (array/all cases (lambda [item]
         (and
           (set/insert seen (get item text))
-          (match (get item diagnostic)
-            ((Some message) (and (get item expected) (! (text/= message ""))))
-            ((None) (! (get item expected))))))))))
+          (let messages (get item diagnostics)
+            (and (<= (array/length messages) limit)
+              (bool/= (get item expected) (> (array/length messages) 0))
+              (array/all messages (lambda [message] (! (text/= message ""))))))))))))
 
 (fn/private matrix [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
   (and
@@ -131,9 +132,7 @@
 
 (fn/private reports [(cases (array/T row/Case)) (message text/T)] i32/T
   (array/length (array/filter cases (lambda [item]
-    (match (get item diagnostic)
-      ((Some actual) (text/= actual message))
-      ((None) false))))))
+    (array/any (get item diagnostics) (lambda [actual] (text/= actual message)))))))
 
 (test "a forbidden tick identifies the callback argument and the helper that invoked it"
   (let/* [
@@ -214,7 +213,7 @@
       (= (reports cases (text/format "callback" failure)) 8)
       (array/any cases (lambda [item]
         (match item
-          ({diagnostic (Some message) text source queries (:array (:array _ alias) (:array _ original))}
+          ({diagnostics (:array message) text source queries (:array (:array _ alias) (:array _ original))}
             (and
               (text/= message (text/format "callback" failure))
               (text/contains source "(variant _ Err (ref/func read)) (variant _ Ok tick)")
@@ -234,11 +233,12 @@
         (and
           (bool/= (get item sameAsPrevious) position)
           (bool/= (text/contains source "(row E)") (! position))
-          (match (get item diagnostic)
-            ((None) true)
-            ((Some message)
+          (match (get item diagnostics)
+            ((:array) true)
+            ((:array message)
               (text/ends-with message (if (text/contains source "(use invoke ")
-                "root -> use -> invoke -> read -> env.read" "root -> use -> read -> env.read"))))))))))
+                "root -> use -> invoke -> read -> env.read" "root -> use -> read -> env.read")))
+            (_ false))))))))
 
 (test "a mixed handler forwards the open result row and charges the other callback independently"
   (let cases (row/mixed-helper-rows)
@@ -255,7 +255,7 @@
               (and (= ticks 0) (= result 42) (text/contains source " local)"))))
           (_ false))))
       (match (array/get cases 221)
-        ({text source diagnostic (Some "cannot verify :effects []: root -> use -> read -> env.read")
+        ({text source diagnostics (:array "cannot verify :effects []: root -> use -> read -> env.read")
           queries (:array (:array _ type))}
           (and (text/contains source "(variant _ Err (ref/func read)) (variant _ Ok local)")
             (text/contains type "(FnRef i32/T :effects [(row 1 Err)])")))
@@ -283,4 +283,76 @@
       (match (array/get cases 46)
         ({text source expected true input 1}
           (text/contains source "(variant _ Some (variant _ Ok read))) (variant _ Some (variant _ None))"))
+        (_ false)))))
+
+(fn/private masks [(cases (array/T row/Case)) (count i32/T) (rejected i32/T) (both i32/T) (ties i32/T)] bool/T
+  (let alternatives (array/filter cases (lambda [item] (= (array/length (get item diagnostics)) 2)))
+    (and
+      (selection cases count rejected 2)
+      (= (array/length alternatives) ties)
+      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item denied)) 2)))) both)
+      (array/all alternatives (lambda [item]
+        (match item
+          ({denied (:array "read" "tick") diagnostics (:array read tick)
+            runs (:array {calls calls ticks ticks})}
+            (and (> calls 0) (> ticks 0)
+              (text/ends-with read "read -> env.read")
+              (text/ends-with tick "tick -> env.tick")))
+          (_ false)))))))
+
+(test "only equally short forbidden routes provide two diagnostic choices"
+  (and
+    (masks (row/named-rows) 72 36 4 4)
+    (masks (row/named-result-rows) 384 176 16 16)
+    (masks (row/generic-rows) 256 156 36 36)
+    (masks (row/substitutions) 64 44 12 7)))
+
+(test "a delayed shared row drops the helper from both forbidden call paths"
+  (let/* [
+    (plain (array/get (row/named-rows) 40))
+    (cases (row/named-result-rows))
+    (immediate (array/get cases 64))
+    (delayed (array/get cases 160))
+    (through (lambda [(item row/Case)]
+      (match item
+        ({diagnostics (:array "cannot verify :effects []: root -> helper -> read -> env.read"
+          "cannot verify :effects []: root -> helper -> tick -> env.tick")} true)
+        (_ false))))]
+    (and (through plain) (through immediate)
+      (match delayed
+        ({text source runs (:array {calls 1 ticks 1 result 18})
+          diagnostics (:array "cannot verify :effects []: root -> read -> env.read"
+            "cannot verify :effects []: root -> tick -> env.tick")}
+          (text/contains source "(apply (helper :f tick :task (variant _ Ok read)))"))
+        (_ false)))))
+
+(test "two generic calls on one alias specialize only the second type argument"
+  (let/* [
+    (cases (row/generic-rows))
+    (plain "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)])")
+    (fixed "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [read (row 0)])")
+    (correct (lambda [(i i32/T) (a text/T) (b text/T)]
+      (match (array/get cases i)
+        ({queries (:array (:array "7 6" "(-> (-> i32/T) i32/T)") (:array "11 10" left) (:array "12 9" right))
+          runs (:array {calls 1 ticks 1 result 18})}
+          (and (text/= left a) (text/= right b)))
+        (_ false))))]
+    (and (correct 24 plain fixed) (correct 68 fixed plain)
+      (correct 152 plain fixed) (correct 100 fixed plain))))
+
+(test "a direct tick outranks a wrapped read until the grant permits the tick"
+  (let cases (row/substitutions)
+    (and
+      (match (array/get cases 12)
+        ({denied (:array "read" "tick") runs (:array {calls 1 ticks 2 result 29})
+          diagnostics (:array "cannot verify :effects []: root -> pass -> helper -> tick -> env.tick")} true)
+        (_ false))
+      (match (array/get cases 14)
+        ({denied (:array "read") diagnostics (:array
+          "cannot verify :effects [tick]: root -> pass -> helper -> wrapped -> read -> env.read")} true)
+        (_ false))
+      (match (array/get cases 28)
+        ({runs (:array {calls 2 ticks 2 result 36}) diagnostics (:array
+          "cannot verify :effects []: root -> pass -> helper -> read -> env.read"
+          "cannot verify :effects []: root -> pass -> helper -> tick -> env.tick")} true)
         (_ false)))))

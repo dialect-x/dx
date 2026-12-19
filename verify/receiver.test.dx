@@ -65,9 +65,10 @@
         (and (set/insert seen (get item text))
           (execution item)
           (repaired item)
-          (match (get item diagnostic)
-            ((Some message) (and (get item expected) (! (text/= message ""))))
-            ((None) (! (get item expected))))
+          (match (get item diagnostics)
+            ((:array message) (and (get item expected) (! (text/= message ""))))
+            ((:array) (! (get item expected)))
+            (_ false))
           (text/= (get item replay) (if (get item expected) (get item unbounded) (get item text)))))))))
 
 (test "receiver repairs keep both callback arguments and their host path"
@@ -96,7 +97,7 @@
           (and
             (match (json/field item "slot") ((None) true) (_ false))
             (match (json/field item "path") ((Some _) true) (_ false))
-            (match (json/field item "diagnostic") ((Some _) true) (_ false)))))))
+            (match (json/field item "diagnostics") ((Some (Array _)) true) (_ false)))))))
     (_ false)))
 
 (test "receiver messages always request an effect report even for an empty path"
@@ -106,7 +107,7 @@
     (messages (receiver/receiver-rows))))
 
 (fn/private reports [(item receiver/Case) (message text/T)] bool/T
-  (match (get item diagnostic) ((Some actual) (text/= actual message)) (_ false)))
+  (match (get item diagnostics) ((:array actual) (text/= actual message)) (_ false)))
 
 ; In case six both contracts disagree and the selected callback also reads the host.
 (test "a relay checks the receiver first while a forwarding alias checks its declaration first"

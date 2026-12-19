@@ -3006,98 +3006,6 @@ function* pairedRows() {
   }
 }
 
-// A shared row authorizes both inputs while the caller substitutes each actual separately.
-function* namedResultRows() {
-  yield* sharedResultRows('Ok', 'Err')
-  yield* sharedResultRows('Err', 'Ok')
-}
-
-function* sharedResultRows(active, inactive) {
-  const wrap = type => active === 'Ok' ? `(r/T ${type} i32/T)` : `(r/T i32/T ${type})`
-  const imports = ['read', 'tick']
-  const names = ['local', ...imports]
-  const inputs = `${wrap('(-> i32/T :effects [(row 0)])')} (-> i32/T :effects [(row 1)])`
-  const effects = ':effects [(row 0) (row 1)]'
-  for (const delayed of [false, true]) for (const task of [null, ...names]) for (const direct of names) {
-    const result = delayed ? `(-> i32/T ${effects}) :effects []` : `i32/T ${effects}`
-    const queries = [['5 5', `(-> ${inputs} ${result})`]]
-    const calls = [task, direct].filter(name => name === 'read').length
-    const ticks = [task, direct].filter(name => name === 'tick').length
-    const runs = [{calls, ticks, result: 7 * calls + 11 * ticks + (task ? 0 : 3)}]
-    const body = `(+ (f) (match task ((${active} g) (g)) ((${inactive} n) n)))`
-    const call = `(helper :f ${direct} :task (variant _ ${task ? active + ' ' + task : inactive + ' 3'}))`
-    for (let mask = 0; mask < 4; mask++) {
-      const bound = imports.filter((_, i) => mask & (1 << i))
-      const denied = imports.filter(name => [task, direct].includes(name) && !bound.includes(name))
-      for (const named of [false, true]) {
-        const mark = named ? ' :effects [(row E)]' : ''
-        const permission = named ? mark : ' :effects [(call task) (call f)]'
-        const output = delayed ? `(-> i32/T${permission}) :effects []` : 'i32/T' + permission
-        const replay = `(import std/result :as r)
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn helper [(task ${wrap(`(-> i32/T${mark})`)}) (f (-> i32/T${mark}))]
-  ${output} ${delayed ? `(lambda [] ${body})` : body})
-(fn root [] i32/T ${delayed ? `(apply ${call})` : call})`
-        const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
-        yield {text, replay, queries, runs, expected: denied.length > 0, denied, bound, sameAsPrevious: named,
-          slot: delayed ? 'returned' : 'direct'}
-      }
-    }
-  }
-}
-
-// Compare a shared named row with inference on the same helper and actual arguments.
-function* namedRows() {
-  const imports = ['read', 'tick']
-  const names = ['local', ...imports]
-  const queries = [['4 5', '(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) i32/T :effects [(row 0) (row 1)])']]
-  for (const f of names) for (const g of names) for (let mask = 0; mask < 4; mask++) {
-    const bound = imports.filter((_, i) => mask & (1 << i))
-    const denied = imports.filter(name => [f, g].includes(name) && !bound.includes(name))
-    const calls = [f, g].filter(name => name === 'read').length
-    const ticks = [f, g].filter(name => name === 'tick').length
-    const runs = [{calls, ticks, result: 7 * calls + 11 * ticks}]
-    for (const row of ['', ' :effects [(row E)]']) {
-      const replay = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn helper [(f (-> i32/T${row})) (g (-> i32/T${row}))] i32/T${row} (+ (g) (f)))
-(fn root [] i32/T (helper :g ${g} :f ${f}))`
-      const text = replay.replace('root [] i32/T', `root [] i32/T :effects [${bound.join(' ')}]`)
-      yield {text, replay, queries, runs, expected: denied.length > 0, denied, bound, sameAsPrevious: !!row}
-    }
-  }
-}
-
-// The two calls share a helper declaration but must receive fresh substitutions.
-function* substitutions() {
-  const names = ['local', 'read', 'tick', 'wrapped']
-  const imports = ['read', 'tick']
-  for (const left of names) for (const right of names) for (let mask = 0; mask < 4; mask++) {
-    const bound = imports.filter((_, i) => mask & (1 << i))
-    const clause = ` :effects [${bound.join(' ')}]`
-    const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(fn wrapped [] i32/T (read))
-(fn helper [(f (-> i32/T))] i32/T (+ (tick) (f)))
-(fn pass [(f (-> i32/T))] i32/T (helper f))
-(fn root [] i32/T${clause}
-  (let invoke pass (+ (invoke ${left}) (invoke ${right}))))`
-    const pair = [left, right]
-    const calls = pair.filter(name => name === 'read' || name === 'wrapped').length
-    const ticks = 2 + pair.filter(name => name === 'tick').length
-    const denied = imports.filter(name => !bound.includes(name) && (name === 'tick' || calls > 0))
-    const reasons = denied.filter(name => name === 'tick' || pair.includes('read'))
-      .map(name => `${name} -> env.${name}`)
-    if (!reasons.length && denied.includes('read')) reasons.push('wrapped -> read -> env.read')
-    yield {text, expected: denied.length > 0, denied, bound, replay: denied.length ? text.replace(clause, '') : text,
-      reasons, runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
-  }
-}
-
 // The fixed callback and the delegated callback can appear in either input position.
 // Each program uses the same helper twice with different concrete rows.
 function* fixedHelperRows() {
@@ -3179,6 +3087,10 @@ const slotRows = new Delivery('slot-rows', 'verify/row.dx')
 const mixedForwardRows = new Delivery('mixed-forward-rows', 'verify/row.dx')
 const mixedHelperRows = new Delivery('mixed-helper-rows', 'verify/row.dx')
 const caseHelperRows = new Delivery('case-helper-rows', 'verify/row.dx')
+const namedRows = new Delivery('named-rows', 'verify/row.dx')
+const namedResultRows = new Delivery('named-result-rows', 'verify/row.dx')
+const genericRows = new Delivery('generic-rows', 'verify/row.dx')
+const substitutions = new Delivery('substitutions', 'verify/row.dx')
 const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
 const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
 const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
@@ -3262,43 +3174,6 @@ function* positionalHelperRows() {
 (fn root [] i32/T :effects [] (apply (${use} ${k} make)))`
       const replay = text.replace(' :effects []', '')
       yield {text, expected: true, replay, path: ['root', 'read'], calls: 1, result: 7}
-    }
-  }
-}
-
-function* genericRows() {
-  const imports = ['read', 'tick']
-  const types = ['i32/T', 'bool/T']
-  const pairs = types.flatMap(a => types.map(b => [a, b]))
-  for (const left of pairs) for (const right of pairs) {
-    for (const f of ['local', 'tick']) for (const g of ['local', 'tick']) {
-      for (let mask = 0; mask < 4; mask++) {
-        const bound = imports.filter((_, i) => mask & (1 << i))
-        const clause = ` :effects [${bound.join(' ')}]`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 0)
-(trait Source (value [] i32/T :static))
-(impl Source i32/T (value local))
-(impl Source bool/T (value read))
-(fn (invoke A (B Source)) [(f (-> i32/T))] i32/T
-  (+ (f) (method/static Source value B)))
-(fn root [] i32/T${clause}
-  (let alias invoke
-    (+ ((alias ${left.join(' ')}) ${f})
-      ((alias ${right.join(' ')}) ${g}))))`
-        const row = pair => {
-          const fixed = pair[1] === 'bool/T' ? 'read ' : ''
-          return `(-> (-> i32/T :effects [(row 0)]) i32/T :effects [${fixed}(row 0)])`
-        }
-        const queries = [['7 6', '(-> (-> i32/T) i32/T)'], ['11 10', row(left)], ['12 9', row(right)]]
-        const calls = [left, right].filter(pair => pair[1] === 'bool/T').length
-        const ticks = [f, g].filter(callback => callback === 'tick').length
-        const denied = imports.filter((name, i) => [calls, ticks][i] && !bound.includes(name))
-        const expected = denied.length > 0
-        yield {text, expected, queries, bound, denied, replay: expected ? text.replace(clause, '') : text,
-          runs: [{calls, ticks, result: 7 * calls + 11 * ticks}]}
-      }
     }
   }
 }
@@ -5419,7 +5294,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
     const cases = source instanceof Delivery ? source.cases
       : source === callbacks || source === methods ? recursiveCases(source) : source()
     for (const sample of cases) {
-      const {text, expected, path, unresolved, report, reports, unbounded, helperType, reasons, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
+      const {text, expected, path, unresolved, report, reports, unbounded, helperType, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
       // Keep related requests together so the session can reuse its last checked source.
       let current
       function select(program) {
@@ -5491,9 +5366,9 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if ((source === resultFieldCases || source === delayedFields) && slot) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
-        } else if (sample.diagnostic !== undefined) {
+        } else if (sample.diagnostics !== undefined) {
           const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
-          assert.equal(body, sample.diagnostic, text + '\n' + diagnostic)
+          assert.ok(sample.diagnostics.includes(body), text + '\n' + diagnostic)
         } else if (source === pairedStorage || source === optionalResultStorage) {
           const [name] = forbidden
           const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
@@ -5524,12 +5399,8 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
           assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
         } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === optionalSplit || source === nativeSplit || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
-        } else if (source === substitutions) {
-          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> pass -> helper -> `
-          assert.ok(reasons.some(reason => diagnostic.endsWith(prefix + reason)), text + '\n' + diagnostic)
         } else if (bound) {
-          const helper = source === genericRows ? 'invoke' : 'helper'
-          const via = route ?? ((source === namedResultRows || source === pairedRows || source === returnedCases || source === caseCalls) && slot === 'returned' ? '' : helper + ' -> ')
+          const via = route ?? ((source === pairedRows || source === returnedCases || source === caseCalls) && slot === 'returned' ? '' : 'helper -> ')
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${via}`
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)

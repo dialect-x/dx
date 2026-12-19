@@ -9,10 +9,10 @@
 (export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
 ; Predicts a receiver check, the repaired effect path, type queries and one execution.
-; A null path requests an empty effect report and a null diagnostic predicts acceptance.
+; A null path requests an empty effect report and an empty diagnostic array predicts acceptance.
 (struct Case [(text text/T) (expected bool/T) (unbounded text/T) (replay text/T)
   (path (option/T (array/T text/T))) (queries (array/T (array/T text/T)))
-  (calls i32/T) (result i32/T) (diagnostic (option/T text/T))] :derive [json/Encode])
+  (calls i32/T) (result i32/T) (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
 (fn encode [(cases (array/T Case))] text/T
@@ -93,9 +93,9 @@
         ((Direct) (array/literal _ "root" "use" "read"))
         ((Relay) (array/literal _ "root" "relay" "pass" "use" "read"))
         (_ (array/literal _ "root" "pass" "use" "read"))))))
-    (diagnostic (if expected (variant (option/T text/T) Some (message contract path)) (variant _ None)))]
+    (diagnostics (if expected (array/literal text/T (message contract path)) (array/literal _)))]
     (new Case source expected unbounded (if expected unbounded source) path queries
-      (if reads 1 0) (if reads 7 3) diagnostic)))
+      (if reads 1 0) (if reads 7 3) diagnostics)))
 
 (fn/private combinations [(count i32/T) (make (-> i32/T i32/T i32/T Case))] (array/T Case)
   (array/init (* 4 count) (lambda [i]

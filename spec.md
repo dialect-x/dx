@@ -5570,6 +5570,8 @@ The [generic transform models](verify/callback-helper.dx) compare eager reads an
 An inline helper can require a read grant even when it returns the input unchanged.
 For callbacks carried by a result, the [handler tests](verify/row.test.dx) compare the inferred type at the declaration and the call.
 The expected diagnostic includes `invoke` only when a named helper makes the call.
+The [grant tests](verify/row.test.dx) retain every denied import for execution and accept each shortest diagnostic path.
+A direct `tick` outranks a `read` reached only through a wrapper.
 
 Named rows can include a required callback and a callback inside a standard option.
 The [program tests](compiler/program.test.dx) check cross-library calls, aliases and effects in fallback branches.

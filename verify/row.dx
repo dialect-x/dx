@@ -1,7 +1,6 @@
 (import std/array)
 (import std/iter)
 (import std/json)
-(import std/option)
 (import std/text)
 (import std/transfer)
 
@@ -15,11 +14,11 @@
 ; Pairs a callback contract with a runnable program and its expected denial.
 ; Omits the path field because these cases check bounds without requesting an effect report.
 ; The verifier uses sameAsPrevious to compare Wasm across equivalent contract spellings.
-; Each rejection predicts the full diagnostic after the source location.
+; Lists complete diagnostic bodies for all shortest paths, leaving the array empty on acceptance.
 ; Some rows also check inferred types and select an input for the mutation.
 (struct Case [(text text/T) (expected bool/T) (denied (array/T text/T))
   (replay text/T) (runs (array/T Run)) (sameAsPrevious bool/T :default false)
-  (diagnostic (option/T text/T)) (queries (array/T (array/T text/T)) :default (array/literal _))
+  (diagnostics (array/T text/T)) (queries (array/T (array/T text/T)) :default (array/literal _))
   (input i32/T :default 0)] :derive [json/Encode])
 
 ; Encodes the selected models once before compiling any mutant.
@@ -70,8 +69,8 @@
     (source (render (contract "i32/T" fixed false) limit))
     (replay (if rejected (render "(-> (-> i32/T) i32/T)" "") source))
     (denied (match failure ((OmittedRead) "read") (_ "tick")))
-    (diagnostic (if rejected (variant (option/T text/T) Some (message failure limit)) (variant _ None)))]
-    (new Case {text source expected rejected denied (array/literal _ denied) :replay :diagnostic
+    (diagnostics (if rejected (array/literal text/T (message failure limit)) (array/literal _)))]
+    (new Case {text source expected rejected denied (array/literal _ denied) :replay :diagnostics
       runs (array/literal _ (run calls ticks))})))
 
 (fn/private uses [(left text/T) (right text/T) (name text/T)] i32/T
@@ -157,9 +156,9 @@
   (allow bool/T :default false) (input i32/T :default 0)] Case
   (let expected (and (! allow) (array/any runs (lambda [run] (> (get run calls) 0))))
     (new Case {text source :expected denied (array/literal _ "read")
-      diagnostic (if expected
-        (variant _ Some (text/format "cannot verify" clause ": outer -> inner -> read -> env.read"))
-        (variant _ None))
+      diagnostics (if expected
+        (array/literal _ (text/format "cannot verify" clause ": outer -> inner -> read -> env.read"))
+        (array/literal _))
       queries (array/literal _ (array/literal _ "5 5" type))
       replay (if expected (text/replace source clause "") source) :runs :input})))
 
@@ -261,8 +260,8 @@
         (source (render contract limit))
         (replay (if invalid (render "" "") (if omit (render contract "") source)))]
         (new Case {text source expected (or invalid omit) :replay
-          diagnostic (if invalid (variant _ Some (callback-error contract (! inline) "indirect call"))
-            (if omit (variant _ Some (missing limit last)) (variant _ None)))
+          diagnostics (if invalid (array/literal _ (callback-error contract (! inline) "indirect call"))
+            (if omit (array/literal _ (missing limit last)) (array/literal _)))
           denied (if omit (array/literal _ last) (array/literal _))
           queries (if invalid (array/literal _) (array/literal _ (array/literal _ "4 19" type)))
           runs (array/literal _ (new Run 0 reads ticks (+ 3 (+ (* 7 reads) (* 11 ticks)))))}))))))
@@ -323,10 +322,10 @@
     (forward (or mismatch middle))
     (expected (or mismatch (! allow)))]
     (new Case {text (program original middle limit) :expected denied (array/literal _ "read")
-      diagnostic (if expected (variant _ Some (if mismatch
+      diagnostics (if expected (array/literal _ (if mismatch
         (text/format (if alias "alias receiver" "callback") " input 0.0 must accept " (payload true true)
           " but declares " (payload false true))
-        "cannot verify :effects [tick]: root -> pass -> use -> read -> env.read")) (variant _ None))
+        "cannot verify :effects [tick]: root -> pass -> use -> read -> env.read")) (array/literal _))
       replay (program start forward "") sameAsPrevious named input 1
       queries (array/literal _ (array/literal _ "10 9" (inferred forward)) (array/literal _ "11 5" (inferred start)))
       runs (array/literal _ (new Run 1 1 0 7) (if last (new Run 0 0 1 11) (new Run 0 0 0 3)))})))
@@ -368,8 +367,8 @@
     (root "bool/T)] i32/T")
     (source (text/replace replay root (text/format root limit)))]
     (new Case {text source :expected :replay :runs :input sameAsPrevious (bit i 0) denied (array/literal _ "read")
-      diagnostic (if expected (variant _ Some (text/format "cannot verify" limit ": root -> use -> "
-        (if inline "" "invoke -> ") "read -> env.read")) (variant _ None))
+      diagnostics (if expected (array/literal _ (text/format "cannot verify" limit ": root -> use -> "
+        (if inline "" "invoke -> ") "read -> env.read")) (array/literal _))
       queries (if mixed (array/literal _ (array/literal _ "7 13" signature))
         (array/literal _ (array/literal _ "6 13" signature) (array/literal _ "7 33" signature)))})))
 
@@ -443,3 +442,122 @@
 (fn case-helper-rows [] (array/T Case)
   (array/of-iter (iter/flat-map (iter/of-array (array/literal i32/T 2 1 0)) (lambda [depth]
     (iter/map (iter/range 0 (* 128 (+ depth 1))) (lambda [i] (case-helper depth i)))))))
+
+; Keep every disallowed import for execution but diagnose only shortest paths.
+; A direct tick is closer than a read reached exclusively through wrapped.
+(fn/private grants [(program text/T) (mask i32/T) (execution Run) (via text/T)
+  (wrapped bool/T :default false)] Case
+  (let/* [
+    (allow-read (bit mask 0))
+    (allow-tick (bit mask 1))
+    (limit (bound (if allow-read "read" "") (if allow-tick "tick" "")))
+    (read (and (! allow-read) (> (get execution calls) 0)))
+    (tick (and (! allow-tick) (> (get execution ticks) 0)))
+    (denied (array/filter (array/literal text/T "read" "tick")
+      (lambda [name] (if (text/= name "read") read tick))))
+    (shortest (if (and wrapped tick) (array/literal _ "tick") denied))
+    (diagnostics (array/map shortest (lambda [name]
+      (let extra (if (and wrapped (text/= name "read")) "wrapped -> " "")
+        (text/format "cannot verify" limit ": root -> " via extra name " -> env." name)))))
+    (source (text/replace program "root [] i32/T" (text/format "root [] i32/T" limit)))
+    (expected (or read tick))]
+    (new Case {text source :expected :denied :diagnostics replay (if expected program source)
+      runs (array/literal _ execution)})))
+
+; Compare unnamed and shared named rows with the same argument labels and reversed call order.
+(fn named-rows [] (array/T Case)
+  (let/* [
+    (names (array/literal text/T "local" "read" "tick"))
+    (type "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 1)]) i32/T :effects [(row 0) (row 1)])")]
+    (array/init 72 (lambda [i]
+      (let/* [
+        (f (array/get names (i32// i 24)))
+        (g (array/get names (i32/% (i32// i 8) 3)))
+        (named (bit i 0))
+        (row (if named " :effects [(row E)]" ""))
+        (replay (text/format (prelude)
+          "(fn helper [(f (-> i32/T" row ")) (g (-> i32/T" row "))] i32/T" row " (+ (g) (f)))\n"
+          "(fn root [] i32/T (helper :g " g " :f " f "))"))
+        (execution (run (uses f g "read") (uses f g "tick")))]
+        (with (grants replay (i32/>>> i 1) execution "helper -> ")
+          {:replay sameAsPrevious named queries (array/literal _ (array/literal _ "4 5" type))}))))))
+
+; Sharing a declared row does not merge the two actual arguments at a call.
+(fn named-result-rows [] (array/T Case)
+  (let names (array/literal text/T "local" "read" "tick")
+    (array/init 384 (lambda [i]
+      (let/* [
+        (error (>= i 192))
+        (delayed (bit (i32// i 96) 0))
+        (index (i32/% (i32// i 24) 4))
+        (task (if (= index 0) "" (array/get names (- index 1))))
+        (direct (array/get names (i32/% (i32// i 8) 3)))
+        (named (bit i 0))
+        (active (if error "Err" "Ok"))
+        (inactive (if error "Ok" "Err"))
+        (wrap (lambda [(type text/T)]
+          (if error (text/format "(r/T i32/T " type ")") (text/format "(r/T " type " i32/T)"))))
+        (output (lambda [(permission text/T)]
+          (if delayed (text/format "(-> i32/T" permission ") :effects []") (text/format "i32/T" permission))))
+        (type (text/format "(-> " (wrap (argument "(row 0)")) " " (argument "(row 1)") " "
+          (output " :effects [(row 0) (row 1)]") ")"))
+        (mark (if named " :effects [(row E)]" ""))
+        (body (text/format "(+ (f) (match task ((" active " g) (g)) ((" inactive " n) n)))"))
+        (value (if (= index 0) (text/format inactive " 3") (text/format active " " task)))
+        (call (text/format "(helper :f " direct " :task (variant _ " value "))"))
+        (task-type (text/format "(-> i32/T" mark ")"))
+        (replay (text/format "(import std/result :as r)\n" (prelude)
+          "(fn helper [(task " (wrap task-type) ") (f " task-type ")]\n  "
+          (output (if named mark " :effects [(call task) (call f)]")) " "
+          (if delayed (text/format "(lambda [] " body ")") body) ")\n"
+          "(fn root [] i32/T " (if delayed (text/format "(apply " call ")") call) ")"))
+        (execution (run (uses task direct "read") (uses task direct "tick")))
+        (actual (if (= index 0) (with execution {result (+ (get execution result) 3)}) execution))]
+        (with (grants replay (i32/>>> i 1) actual (if delayed "" "helper -> "))
+          {:replay sameAsPrevious named queries (array/literal _ (array/literal _ "5 5" type))}))))))
+
+; Reuses an alias with two specializations whose second type chooses a static host method.
+(fn generic-rows [] (array/T Case)
+  (let/* [
+    (type (lambda [(boolean bool/T)] (if boolean "bool/T" "i32/T")))
+    (parameter (lambda [(reads bool/T)] (text/format "(-> (-> i32/T :effects [(row 0)]) i32/T :effects ["
+      (if reads "read " "") "(row 0)])")))
+    (prefix (text/format (prelude)
+      "(trait Source (value [] i32/T :static))\n"
+      "(impl Source i32/T (value local))\n"
+      "(impl Source bool/T (value read))\n"
+      "(fn (invoke A (B Source)) [(f (-> i32/T))] i32/T\n"
+      "  (+ (f) (method/static Source value B)))\n"
+      "(fn root [] i32/T\n  (let alias invoke\n    (+ "))]
+    (array/init 256 (lambda [i]
+      (let/* [
+        (left (bit i 6))
+        (right (bit i 4))
+        (f (if (bit i 3) "tick" "local"))
+        (g (if (bit i 2) "tick" "local"))
+        (program (text/format prefix
+          "((alias " (type (bit i 7)) " " (type left) ") " f ")\n"
+          "      ((alias " (type (bit i 5)) " " (type right) ") " g "))))"))
+        (execution (run (+ (if left 1 0) (if right 1 0)) (uses f g "tick")))]
+        (with (grants program i execution "invoke -> ")
+          {queries (array/literal _ (array/literal _ "7 6" "(-> (-> i32/T) i32/T)")
+            (array/literal _ "11 10" (parameter left)) (array/literal _ "12 9" (parameter right)))}))))))
+
+; Checks two independent substitutions through a helper that also ticks on every call.
+(fn substitutions [] (array/T Case)
+  (let/* [
+    (names (array/literal text/T "local" "read" "tick" "wrapped"))
+    (prefix (text/format (prelude)
+      "(fn wrapped [] i32/T (read))\n"
+      "(fn helper [(f (-> i32/T))] i32/T (+ (tick) (f)))\n"
+      "(fn pass [(f (-> i32/T))] i32/T (helper f))\n"
+      "(fn root [] i32/T\n  (let invoke pass (+ (invoke "))]
+    (array/init 64 (lambda [i]
+      (let/* [
+        (left (array/get names (i32// i 16)))
+        (right (array/get names (i32/% (i32// i 4) 4)))
+        (program (text/format prefix left ") (invoke " right "))))"))
+        (direct (uses left right "read"))
+        (wrapped (uses left right "wrapped"))
+        (execution (run (+ direct wrapped) (+ 2 (uses left right "tick"))))]
+        (grants program i execution "pass -> helper -> " :wrapped (and (= direct 0) (> wrapped 0))))))))

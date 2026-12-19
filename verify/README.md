@@ -182,6 +182,8 @@ Each root calls one alias twice through a forwarding helper that always calls `t
 Each argument can be local, the same `tick` import, a separate `read` import or a wrapper around `read`.
 The sixteen pairs and four allowances give 64 programs.
 The model checks a shortest path to a forbidden import and executes every program, removing the root bound only for rejected cases.
+A forbidden `tick` outranks a `read` reached only through `wrapped`.
+A direct `read` and a direct `tick` are equally short.
 It compares complete checker replies and module bytes with substitution disabled.
 A separate mutation drops callback imports from substitution and must allow an actual forbidden call.
 
@@ -345,7 +347,11 @@ The [dX delivery models](delivery.dx) generate source, effect paths and executio
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
 The same module generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
+The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
 Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.
+The row and receiver models return an empty `diagnostics` array for acceptance and otherwise list every shortest permitted diagnostic body.
+Of 68 grant cases that forbid both imports, 63 have two equally short paths.
+The other five keep both imports forbidden during execution but accept only the shorter path to `tick`.
 `openRows` and `rowChoices` also supply a type query at the outer function’s declaration and choose an input that executes a denied read on rejection.
 The row models omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
 The [dX receiver models](receiver.dx) generate `receiverRows`, `relayRows`, `forwardRows` and `aliasRows`.
