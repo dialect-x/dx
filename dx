@@ -108,7 +108,31 @@ case $mode in
       fi
     fi ;;
 esac
-if [[ $mode == recover ]]; then exec node "$repo/tools/wasm-to-dx.mjs" "$@"; fi
+# Leave arguments outside the host's UTF-8 character classes to the original reader.
+stream_arguments() {
+  if [[ $OSTYPE == darwin* ]]; then local LC_ALL= LC_CTYPE=UTF-8 2>/dev/null
+  else local LC_ALL=C.UTF-8 2>/dev/null
+  fi
+  [[ "$*" =~ ^[[:print:][:cntrl:]]*$ ]]
+}
+# Keep path errors, WAT assembly and unusual argument bytes with the host reader.
+if [[ $mode == recover ]]; then
+  reader=$repo/tools/recover.dx
+  selected=${local_seed:-${2-}}
+  binary=${3-}
+  if [[ -n $local_seed ]]; then binary=${1-}; fi
+  if [[ ! -f $selected || ! -r $selected || ! -f $reader || -L $repo/tools/wasm-to-dx.mjs ||
+        $binary == *.wat || ( $binary == - && -d /dev/stdin ) ||
+        ( $binary != - && ( $binary == -* || ! -f $binary || -L $binary || ! -r $binary ) ) ]] ||
+     ! stream_arguments "$@" || ! type -P wasmtime >/dev/null; then
+    exec node "$repo/tools/wasm-to-dx.mjs" "$@"
+  fi
+  # Use the regular script cache and pass only the input stream to the reader.
+  if [[ -n $local_seed ]]; then set -- --compiler "$local_seed" "$@"; fi
+  if [[ $binary != - ]]; then exec < "$binary"; fi
+  mode=run
+  set -- "$1" "$2" "$reader" "${@:4}"
+fi
 if [[ $mode == locate ]]; then
   mode=run
   if [[ $1 == --compiler ]]; then
@@ -458,13 +482,6 @@ stream_tool() {
   fi
 }
 if [[ $mode == search ]]; then
-  # Leave arguments outside the host's UTF-8 character classes to the original reader.
-  search_arguments() {
-    if [[ $OSTYPE == darwin* ]]; then local LC_ALL= LC_CTYPE=UTF-8 2>/dev/null
-    else local LC_ALL=C.UTF-8 2>/dev/null
-    fi
-    [[ "$1 $2" =~ ^[[:print:][:cntrl:]]*$ ]]
-  }
   # Resolve flags locally so a fallback can still receive the original arguments.
   search_stream() {
     local fold= list=
@@ -478,7 +495,7 @@ if [[ $mode == search ]]; then
       shift
     done
     [[ ( $# == 1 || $# == 2 ) && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] &&
-      search_arguments "$1" "${2-}" || return 0
+      stream_arguments "$1" "${2-}" || return 0
     if [[ $# == 1 ]]; then
       # The implicit skills tree must stay inside the same directory grant.
       stream_directory . && [[ ! -L .claude && ! -L .claude/skills ]] || return 0

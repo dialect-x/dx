@@ -219,10 +219,15 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#functions-with-ind
 Selecting one function keeps every sibling that determines its type, including packed fields and parent links.
 The [linking tests](tests/callback-recovery.mjs) pass the recovered function to an independent client and reject a provider that changes a single field width.
 
+[Binary recovery](tools/recover.dx) reads a regular file or stdin through the script launcher without a directory grant.
+The cached script and [in-memory reader](tools/wasm-to-dx.dx) use the same [source formatter and diagnostics](tools/recovery.dx).
+The [launcher tests](tests/launcher.mjs) check warm file and stdin requests without Node and invalidate the script on a same-size edit to the shared reader.
+WAT assembly still uses the [host](tools/wasm-to-dx.mjs).
+
 ## Next small milestone
 
-Run binary recovery from a file or stdin as a dX script with the regular command cache.
-Preserve selected export names, failure diagnostics and the shared reader interface for WAT and in-memory callers.
+Keep each change-feed event pending until its subscriber acknowledges it.
+Check that a retry after a lost response retrieves the same event and a stale acknowledgement cannot remove a newer one.
 
 ## Bootstrap details
 

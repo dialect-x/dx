@@ -3,7 +3,9 @@
 Run `./dx recover FILE` to recover every supported export in binary order, or add export names to recover a subset.
 For a `.wat` file or explicit `--wat` input, the launcher runs `wasm-tools parse` before passing the assembled bytes to the same reader.
 WAT comments are lost during assembly and reader offsets refer to binary bytes.
-Other file names go directly to the binary reader.
+For ordinary binary files and stdin the launcher runs the [dX recovery script](../../../../tools/recover.dx) with the script cache.
+The script reads bytes from stdin without a directory grant and treats every argument as an export name.
+It shares [source recovery and diagnostics](../../../../tools/recovery.dx) with the [in-memory reader](../../../../tools/wasm-to-dx.dx).
 Pass `-` for binary stdin or `--wat -` for WAT stdin.
 Use `./dx recover --compiler dx.wasm FILE [EXPORT ...]` to build the reader.
 An explicit compiler takes precedence over the absolute path in `DX_COMPILER`.

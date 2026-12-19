@@ -974,20 +974,35 @@ fi
 exec "$REAL_ENGINE" "$@"
 `
 
-// A missing Node executable distinguishes an actual fast hit from a second cache lookup.
-function checkWarmInputs(mode) {
+// The stub distinguishes a direct cache hit from a second lookup in Node.
+function withScriptCache(check) {
   if (process.platform !== 'linux') return
   const sum = spawnSync('bash', ['-c', 'type -P sha256sum'], {encoding: 'utf8'})
   if (sum.status !== 0) return
   const cache = mkdtempSync(join(work, 'script cache '))
   const node = join(bin, 'node')
-  const args = [mode, 'main.dx']
-  const output = mode === 'run' ? '42\n' : ''
   const checksum = join(bin, 'sha256sum')
   env.DX_CACHE_DIR = cache
   symlinkSync(sum.stdout.trim(), checksum)
-  const fallback = () => assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+  const blockNode = () => {
+    rmSync(node)
+    writeFileSync(node, '#!/bin/bash\necho "node fallback" >&2\nexit 91\n', {flag: 'wx', mode: 0o755})
+  }
   try {
+    check(blockNode, cache)
+  } finally {
+    delete env.DX_CACHE_DIR
+    rmSync(checksum)
+    rmSync(node)
+    symlinkSync(process.execPath, node)
+  }
+}
+
+function checkWarmInputs(mode) {
+  withScriptCache((blockNode, cache) => {
+    const args = [mode, 'main.dx']
+    const output = mode === 'run' ? '42\n' : ''
+    const fallback = () => assert.equal(invoke(args, {status: 91}), 'node fallback\n')
     assert.equal(invoke(args), output)
     const dir = join(cache, 'dx-' + mode + '-v1')
     if (mode === 'check' && !lstatSync(dir, {throwIfNoEntry: false})) {
@@ -997,8 +1012,7 @@ function checkWarmInputs(mode) {
     }
     const records = readdirSync(dir).sort().map(name => join(dir, name))
     assert.equal(records.length, mode === 'run' ? 2 : 1)
-    rmSync(node)
-    writeFileSync(node, '#!/bin/bash\necho "node fallback" >&2\nexit 91\n', {flag: 'wx', mode: 0o755})
+    blockNode()
     assert.equal(invoke([mode, './main.dx']), output)
     if (mode === 'check') {
       const input = '(import std/array) (fn size [] i32/T (array/length (array/literal i32/T 1)))'
@@ -1039,12 +1053,35 @@ function checkWarmInputs(mode) {
     cpSync(outside, dep, {errorOnExist: true, force: false})
     utimesSync(dep, 1, 1)
     assert.equal(invoke(args), output)
-  } finally {
-    delete env.DX_CACHE_DIR
-    rmSync(checksum)
-    rmSync(node)
-    symlinkSync(process.execPath, node)
-  }
+  })
+}
+
+function checkWarmRecovery(expected) {
+  withScriptCache(blockNode => {
+    const input = readFileSync(join(app, 'answer.wasm'))
+    const args = ['recover', 'answer.wasm', 'answer']
+    assert.equal(invoke(['recover', '-', 'answer'], {input}), expected)
+    blockNode()
+    assert.equal(invoke(args), expected)
+    for (const name of ['missing', '--wat', '--help', 'two words', 'π']) {
+      assert.equal(invoke(['recover', '-', 'answer', name], {input, status: 1}), 'unknown export ' + name + '\n')
+    }
+    assert.equal(invoke(['recover', '-'], {input: 'bad', status: 1}), 'unexpected end of Wasm input at byte 0\n')
+    const helper = join(checkout, 'tools/recovery.dx')
+    const bytes = readFileSync(helper)
+    const time = lstatSync(helper)
+    try {
+      const changed = Buffer.from(bytes)
+      changed[0] ^= 1
+      writeFileSync(helper, changed)
+      utimesSync(helper, 1, 1)
+      assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+    } finally {
+      writeFileSync(helper, bytes)
+      utimesSync(helper, time.atime, time.mtime)
+    }
+    assert.equal(invoke(args), expected)
+  })
 }
 
 function checkCommandCache() {
@@ -1716,6 +1753,7 @@ async function checkCommands() {
   assert.match(recovered, /\(export "answer" /)
   assert.equal(invoke(['recover', 'answer.wasm', 'answer'], {selected: ''}), recovered)
   assert.doesNotMatch(recovered, /\(export "other" /)
+  checkWarmRecovery(recovered)
   const whole = invoke(['recover', 'answer.wasm'])
   assert.match(whole, /\(export "answer" /)
   assert.match(whole, /\(export "other" /)

@@ -1,0 +1,15 @@
+(import recovery)
+(import std/cli)
+(import std/pair)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Recovers a binary module from stdin and treats every argument as an export name.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 2147483647)
+    ((Err (InputLimit)) (fail "Wasm input too large"))
+    ((Err (Io _)) (fail "Cannot read Wasm input"))
+    ((Ok bytes)
+      (let [status message] (recovery/source bytes (cli/args))
+        (if (= status 0) (cli/println message) (fail message))))))
