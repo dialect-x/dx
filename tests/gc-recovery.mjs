@@ -3606,6 +3606,24 @@ function checkPrivateBytes(compile, recover, recoverAll) {
     assert.equal(api.inflate(299), -1)
   }
 
+  // A gzip decoder accumulates chunks before joining them in member order.
+  const gzip = compile(`(import std/byte-array)
+    (import std/gzip)
+    (fn unpack [(limit i32/T)] i32/T
+      (let data (byte-array/literal
+        31 139 8 0 0 0 0 0 2 255 75 76 2 0 109 72 131 158 2 0 0 0
+        31 139 8 0 0 0 0 0 2 255 75 78 73 5 0 31 151 153 137 3 0 0 0)
+        (match (gzip/decode data limit)
+          ((Ok (:bytes 97 98 99 100 101)) 5)
+          ((Err (OutputLimit)) -1)
+          (_ -7))))`)
+  const joined = compile(recover(gzip, 'unpack'))
+  for (const bytes of [gzip, joined, compile(recoverAll(joined))]) {
+    const api = load(bytes)
+    assert.equal(api.unpack(5), 5)
+    assert.equal(api.unpack(4), -1)
+  }
+
   // A retained alias observes the replacement and the old array remains independent.
   const module = (extra = '') => assemble(`(module
     (type $bytes (array (mut i8)))

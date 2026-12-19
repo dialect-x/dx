@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover private storage for a growable sequence of byte arrays.
-Check the decompression limit and the identity of replaced buffers in a gzip decoder.
+Keep list reversal, concatenation and array construction recoverable in Wasm.
+Check tail calls on long lists and measure the size of the rebuilt compiler.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers private storage for growable sequences of byte arrays.
+[Recovery tests](tests/gc-recovery.mjs) check the gzip output limit and verify that aliases observe a replacement while the old array stays independent.
 
 The [effect checker](compiler/function.dx) accepts nullable data in helper signatures whose callback effects depend on an argument.
 The [nullable data model](verify/callback-helper.dx) checks null and present values in 144 programs and compares type queries with host calls.
@@ -3877,6 +3880,8 @@ The earlier record can be a sibling in the same group, as in the tail field of a
 Private records can also have writable i32, i64, f32 and f64 fields, including fields inherited from an open parent.
 A writable reference can hold a record from an earlier recursion group, such as the current phase of a Base64 decoder.
 It can also hold a standalone final array of mutable bytes, as in the pending bytes of a UTF-8 decoder.
+A gzip decoder can replace the array that holds those byte arrays while accumulating members.
+This outer array must be standalone and final with mutable non-null references to an earlier standalone final array of mutable bytes.
 Numeric arrays retain their element type and mutability, including the mutable i32 words of a bitset.
 Private records can carry multiple trailing compact markers when the compiler splits a long identity into chunks.
 For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.

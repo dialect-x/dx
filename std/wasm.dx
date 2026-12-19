@@ -7149,8 +7149,19 @@
 (fn/private structural-cast [(group Visibility)] bool/T
   (and (get group castable) (do (set group structural true) true)))
 
+; A byte vector can replace the buffer of non-null mutable byte arrays that stores its chunks.
+; The group check requires both arrays to be standalone roots.
+(fn/private local-byte-array [(types TypeSection) (index i32/T) (field FieldType)] bool/T
+  (match field
+    ({mutable true storage (I8)} true)
+    ({mutable true storage (Value (Reference {nullable false heap (TypeIndex inner)}))}
+      (and (i32/less-unsigned inner index)
+        (match (get (array/get (get types types) inner) composite)
+          ((Array {mutable true storage (I8)}) true)
+          (_ false))))
+    (_ false)))
+
 ; A list link can refer to its earlier root in the same group without creating a declaration cycle.
-; A writable reference can point to an earlier record group or a standalone mutable byte array.
 (fn/private raw-data-slot [(types TypeSection) (before i32/T) (value ValueType) (writable bool/T :default false)] bool/T
   (match value
     ((Numeric _) true)
@@ -7159,8 +7170,7 @@
       (and (i32/less-unsigned index before)
         (match (get (array/get (get types types) index) composite)
           ((Struct _) true)
-          ((Array {mutable true storage (I8)}) true)
-          ((Array _) (! writable))
+          ((Array field) (or (! writable) (local-byte-array types index field)))
           (_ false))))
     (_ false)))
 
@@ -7228,6 +7238,7 @@
       (and (root-type tail)
         (match (get tail composite)
           ((Array {storage (:or (I8) (I16) (Value (Numeric _)))}) true)
+          ((Array field) (local-byte-array types first field))
           ((Function sig)
             (let valid (lambda [v] (raw-data-slot types first v))
               (and (list/all (get sig parameters) valid) (list/all (get sig results) valid))))
