@@ -1517,6 +1517,35 @@
       (result/is-ok (effect/check index items (array/literal _) resolve))
       (array/get visited 0))))
 
+(test "independent effect roots keep their proofs when a helper shifts later declarations"
+  (let/* [
+    (run (lambda [(insert bool/T)]
+      (let/* [
+        (history (pipeline/history))
+        (prepare (lambda [(helper bool/T) (value text/T)]
+          (proof-edit history
+            (text/format (if helper "(fn/private helper [] i32/T 0) " "") "(fn run [] i32/T (gate/read))")
+            (text/format "(import/fn io \"host\" \"read\" [] i32/T) (fn read [] i32/T :effects [] " value ")"))))
+        (old (match (pipeline/check (prepare (! insert) "1")) ((Ok values) values) (_ (trap))))
+        (recheck (lambda [(value text/T) (expected bool/T)]
+          (let/* [
+            (next (prepare insert value))
+            (items (match (pipeline/check next) ((Ok values) values) (_ (trap))))
+            (visited (array/literal bool/T false))
+            (resolve (lambda [(index symbol/T) (item symbol/Definition)]
+              (do (array/set visited 0 true) (program/check-definition index item))))]
+            (and
+              (result/is-ok (effect/check (get (saved next) index) items old resolve))
+              (equal/same (array/get visited 0) expected)))))]
+        (and
+          (recheck "1" false)
+          (recheck "2" true)
+          (match (pipeline/check (prepare insert "(io)"))
+            ((Err message) (text/contains message "read -> io -> host.read"))
+            (_ false))
+          (recheck "1" false)))))]
+    (and (run true) (run false))))
+
 (fn/private proof-change [(gate text/T) (extension text/T) (before text/T) (after text/T) (route text/T)] bool/T
   (let/* [
     (history (pipeline/history))

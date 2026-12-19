@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse host effect proofs for unchanged functions when inserting or removing a declaration shifts their positions.
-Compare fresh checks after edits to the functions, their dependencies and their host imports.
+Reduce temporary allocations in Wasm type layout and local binding lookup.
+Check colliding type keys, generated bindings sharing a source location and emitted module identity.
 
 ## Bootstrap details
+
+The [effect checker](compiler/effect.dx) can reuse a completed proof when inserting or removing a helper shifts unchanged functions with explicit host bounds.
+The [revision tests](compiler/revision.test.dx) exercise both directions and require a new proof when a bounded function changes.
 
 [Checked writes](compiler/demand.dx) and [forwarded arguments](compiler/effect.dx) now defer the callback body through options around both a result and its payload.
 The [tests](compiler/program.test.dx) also require the caller to account for work that runs during construction.
@@ -2961,8 +2964,9 @@ An edit to a function with an inference hole at any depth in its result requires
 The [revision planner](compiler/revision.dx) compares resolved imports and walks back through every importer of the edited namespaces, including cycles.
 It falls back to a complete check if the affected set includes a standard namespace or explicit trait implementation.
 Otherwise, effect analysis can reuse standard helper bodies checked in the independent baseline.
-The [effect checker](compiler/effect.dx) reuses a completed proof only when every function with an explicit `:effects` bound retains its checked body.
-A change to any such function restarts the full proof in declaration order.
+The [effect checker](compiler/effect.dx) reuses a completed proof only when every function with an explicit `:effects` bound retains its checked body in the same relative order.
+A single scan of the earlier functions allows unrelated helpers to shift a bounded function to a different slot.
+The checker repeats the proof in declaration order when a bounded function is new, changes its checked body or moves past another bounded function.
 The checker still validates callback arguments and results in [edited functions](compiler/revision.test.dx).
 It can reuse a list of generic references and method calls only for the identical checked function in its original slot.
 Every pass rebuilds the specialization graph and revalidates growth, exports and tests.

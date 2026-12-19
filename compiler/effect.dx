@@ -4670,21 +4670,30 @@
   (let sig (get item signature)
     (or (callback-proof sig) (match (annotation (get sig definition)) ((Some _) true) (_ false)))))
 
+; An inserted or removed helper can shift independent effect roots.
+; Match checked bodies in order and scan each earlier function at most once.
+(fn/private next-body [(previous (array/T body/Function)) (item body/Function) (start i32/T)] i32/T
+  (if (or (= start (array/length previous)) (ref/same item (array/get previous start))) start
+    (next-body previous item (+ start 1))))
+
 ; Roots with the same permitted imports share visits in declaration order.
 ; Reuse the completed walk only if every root retains its checked body.
-(fn/private needs-proof [(items (array/T body/Function)) (previous (array/T body/Function)) (i i32/T)] bool/T
+(fn/private needs-proof [(items (array/T body/Function)) (previous (array/T body/Function))
+  (i i32/T) (start i32/T)] bool/T
   (if (= i (array/length items)) false
     (let item (array/get items i)
       (match (annotation (get (get item signature) definition))
-        ((Some _) :when (or (>= i (array/length previous)) (! (ref/same item (array/get previous i)))) true)
-        (_ (needs-proof items previous (+ i 1)))))))
+        ((Some _)
+          (let slot (next-body previous item start)
+            (or (= slot (array/length previous)) (needs-proof items previous (+ i 1) (+ slot 1)))))
+        (_ (needs-proof items previous (+ i 1) start))))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.
 ; @param previous Supplies the successful check selected by the revision planner or an empty array.
 (fn check [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
   (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
   (result/T unit/T signature/Error)
-  (if (! (needs-proof items previous 0)) (variant _ Ok ())
+  (if (! (needs-proof items previous 0 0)) (variant _ Ok ())
     (let/* [
       (cache (bodies items))
       (proofs ((vector/create Proof)))]
