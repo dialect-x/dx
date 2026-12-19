@@ -2295,7 +2295,7 @@
         (failure (variant GlobalError UnsupportedInitializer start))
         (types (match (get reader types)
           ((Some section) section)
-          ((None) (let section (try/result (read-types bytes false) :map-error (lambda [_] failure))
+          ((None) (let section (try/result (read-types bytes descriptor-group) :map-error (lambda [_] failure))
             (do (set reader types (variant option/T Some section)) section)))))]
         (result/of-option (indexed-heap-kind types index) failure)))
     (_ (variant result/T Ok heap))))
@@ -2959,7 +2959,7 @@
 ; Members of a recursion group share visibility, ordering and eligibility for structural casts.
 (struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup)) (mut callback (option/T CallSignature))
   (mut castable bool/T) (mut structural bool/T)])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (descriptor (option/T text/T)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -3173,7 +3173,12 @@
         (let/* [
           (array-member (array-at types i))
           (fields (try/result (member-fields types i array-member fail)))
-          (next (match (get (array/get (get types types) i) supertype)
+          (ty (array/get (get types types) i))
+          ; Descriptor links require an explicit structural group with no additional nominal markers.
+          (_ (match (get ty descriptor)
+            ((Some _) (do (set visibility structural true) (set visibility explicit (variant _ Some group))))
+            (_ ())))
+          (next (match (get ty supertype)
             ((Some parent) :when (in-group group parent)
               (match graph
                 ((Some edges) (do (digraph/connect edges i parent) tasks))
@@ -3585,6 +3590,10 @@
     (key (text/builder))
     ; Local parent positions are relative while external parents use canonical indices.
     (_ (if open (text/append key ":wasm/open ") ()))
+    ; The reverse link is fixed by the forward position after the group check.
+    (_ (match (get ty descriptor)
+      ((Some i) (text/append key (text/format ":wasm/descriptor @" (- i (get group first)) " ")))
+      (_ ())))
     (_ (match parent
       ((Some base) :when (in-group group (get base index))
         (text/append key (text/format ":wasm/parent @" (- (get base index) (get group first)) " ")))
@@ -3605,7 +3614,8 @@
         ((Gc (:as {heap (:or (TypeIndex child) (Exact child))} ref) _) :when (! (in-group group child))
           (set/contains (get bindings recursive-elements) (pair/make ref (set/contains writable 0))))
         (_ false)))))
-    ; Nominal declarations have no package identity for imports or native result pairs.
+    (descriptor (option/map (get ty descriptor) (lambda [i] (source-aggregate bindings i))))
+    ; A structural descriptor group still lacks the package identity of direct host slots.
     (abi-stable (and is-array (! declared)
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
@@ -3616,7 +3626,7 @@
               (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable)))
           (_ true)))
         (_ (stable-slot bindings (parameter-type params 0))))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent storage shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent descriptor storage shape abi-stable visibility slots writable widths))))
 
 ; A group inherits identity requirements from all siblings and their earlier parents.
 ; Inline callbacks and siblings currently being checked have no separate cached requirements.
@@ -3737,6 +3747,9 @@
               (if (get layout open) (text/append out " :wasm/open") ())
               (match (get layout parent)
                 ((Some base) (text/append out (text/format " :wasm/parent " (get base label))))
+                (_ ()))
+              (match (get layout descriptor)
+                ((Some name) (text/append out (text/format " :wasm/descriptor " name)))
                 (_ ()))
               (if (get (get layout visibility) structural) (text/append out " :wasm/structural") ())
               (text/append out ")\n")
@@ -5875,7 +5888,7 @@
     ((None) (let info (get ctx branches)
       (match (get info types)
         ((Some section) (variant result/T Ok section))
-        ((None) (let section (try/result (read-types (get ctx bytes) false) :map-error (lambda [e] failure))
+        ((None) (let section (try/result (read-types (get ctx bytes) descriptor-group) :map-error (lambda [e] failure))
           (do (set info types (variant option/T Some section)) (variant result/T Ok section)))))))))
 
 (fn/private type-group-at [(groups (array/T RecGroup)) (index i32/T) (low i32/T) (high i32/T)] (option/T RecGroup)
@@ -7983,8 +7996,9 @@
         ((:or (StructNew index) (StructNewDefault index))
           (let/* [
             (default (match op ((StructNewDefault _) true) (_ false)))
-            (record (try/result (aggregate-layout ctx index false
-              (variant ExpressionError UnsupportedAggregate position (if default "struct.new_default" "struct.new")))))
+            (fail (variant ExpressionError UnsupportedAggregate position (if default "struct.new_default" "struct.new")))
+            (record (try/result (aggregate-layout ctx index false fail)))
+            (_ (match (get record descriptor) ((Some _) (raise fail)) (_ ())))
             ; A public initializer names its constructor even when its result type is erased.
             (_ (if (get ctx constant) (set (get record visibility) exposed true) ()))
             (layout (get record fields))
@@ -8652,28 +8666,50 @@
       (variant _ Ok (pair/make (variant _ Some (get index value)) (get index end))))
     (variant _ Ok (pair/make (variant _ None) at))))
 
-(fn/private subtype [(bytes byte-array/T) (at i32/T) (end i32/T) (descriptors bool/T)] (ReadStep Subtype TypeSectionError)
-  (let/* [
-    (tag (try/result (composite-tag bytes at end)))
-    ([parent pos] (if (or (= tag 79) (= tag 80)) (try/result (supertype bytes (+ at 1) end))
-      (pair/make (variant (option/T i32/T) None) at)))]
-    (if (and descriptors (match (try/result (composite-tag bytes pos end)) ((:or 76 77) true) (_ false)))
-      (let/* [
-        ([describes next] (try/result (type-clause bytes pos end 76)))
-        ([descriptor start] (try/result (type-clause bytes next end 77)))
-        ([ty after] (try/result (composite-type bytes start end)))]
-        (variant _ Ok (pair/make (new Subtype (!= tag 80) parent ty describes descriptor) after)))
-      (let [ty next] (try/result (composite-type bytes pos end))
-        (variant _ Ok (pair/make (new Subtype (!= tag 80) parent ty (variant _ None) (variant _ None)) next))))))
+(type/alias/private DescriptorCheck (-> (vector/T Subtype) i32/T bool/T))
 
+; The compiler can reproduce a descriptor group with immutable numeric records and no inheritance.
+; Every forward edge must point to its unique reverse edge inside the group.
+(fn/private descriptor-group [(types (vector/T Subtype)) (first i32/T)] bool/T
+  (let end (vector/length types)
+    (iter/all (iter/range first end) (lambda [i]
+      (let ty (vector/get types i)
+        (and (root-type ty)
+          (match (get ty composite)
+            ((Struct fields) (list/all fields (lambda [field]
+              (match field
+                ({mutable false storage (:or (I8) (I16) (Value (:or (Numeric _) (Vector))))} true)
+                (_ false)))))
+            (_ false))
+          (match (get ty descriptor)
+            ((Some j) (and (> j i) (< j end)
+              (match (get (vector/get types j) describes) ((Some k) (= k i)) (_ false))))
+            (_ true))
+          (match (get ty describes)
+            ((Some j) (and (>= j first) (< j i)
+              (match (get (vector/get types j) descriptor) ((Some k) (= k i)) (_ false))))
+            (_ true))))))))
+
+; Check links after reading the complete group, even when no export uses it.
+; Structural type inspection preserves these indices unchecked.
 (fn/private group-subtypes [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (types (vector/T Subtype))
-  (descriptors bool/T)] (result/T i32/T TypeSectionError)
-  (if (= remaining 0) (variant result/T Ok at)
-    (let [ty next] (try/result (subtype bytes at end descriptors))
-      (do (vector/push types ty) (group-subtypes bytes next end (- remaining 1) types descriptors)))))
+  (first i32/T) (check DescriptorCheck) (prefix i32/T :default -1)] (result/T i32/T TypeSectionError)
+  (if (= remaining 0)
+    (if (or (< prefix 0) (check types first)) (variant _ Ok at)
+      (raise (variant _ UnsupportedComposite prefix)))
+    (let/* [
+      (tag (try/result (composite-tag bytes at end)))
+      ([parent pos] (if (or (= tag 79) (= tag 80)) (try/result (supertype bytes (+ at 1) end))
+        (pair/make (variant (option/T i32/T) None) at)))
+      ([describes next] (try/result (type-clause bytes pos end 76)))
+      ([descriptor start] (try/result (type-clause bytes next end 77)))
+      ([ty after] (try/result (composite-type bytes start end)))
+      (link (if (and (< prefix 0) (!= start pos)) pos prefix))]
+      (do (vector/push types (new Subtype (!= tag 80) parent ty describes descriptor))
+        (group-subtypes bytes after end (- remaining 1) types first check :prefix link)))))
 
 (fn/private type-groups [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (groups (vector/T RecGroup)) (types (vector/T Subtype))
-  (descriptors bool/T)] (result/T TypeSection TypeSectionError)
+  (check DescriptorCheck)] (result/T TypeSection TypeSectionError)
   (if (= remaining 0)
     (if (!= at end) (variant result/T Err (variant TypeSectionError TrailingBytes at))
       (variant result/T Ok (new TypeSection (array/of-vector groups) (array/of-vector types))))
@@ -8682,22 +8718,21 @@
       (explicit (= tag 78))
       (count (if explicit (try/result (type-u32 bytes (+ at 1) end)) (new leb128/U32 1 at)))
       (first (vector/length types))
-      (next (try/result (group-subtypes bytes (get count end) end (get count value) types descriptors)))]
+      (next (try/result (group-subtypes bytes (get count end) end (get count value) types first check)))]
       (do
         (vector/push groups (new RecGroup explicit first (get count value)))
-        (type-groups bytes next end (- remaining 1) groups types descriptors)))))
+        (type-groups bytes next end (- remaining 1) groups types check)))))
 
 ; Inspects all declared types in a module.
 ; Preserves recursive groups and descriptor clauses without validating type references.
 (fn type-section [(bytes byte-array/T)] (result/T TypeSection TypeSectionError)
-  (read-types bytes true))
+  (read-types bytes (lambda [_ _] true)))
 
-; Recovery must reject descriptor clauses until it can preserve their runtime semantics.
-(fn/private read-types [(bytes byte-array/T) (descriptors bool/T)] (result/T TypeSection TypeSectionError)
+(fn/private read-types [(bytes byte-array/T) (check DescriptorCheck)] (result/T TypeSection TypeSectionError)
   (let directory (try/result (sections bytes) :map-error type-section-read-error)
-    (type-section-in bytes directory descriptors)))
+    (type-section-in bytes directory check)))
 
-(fn/private type-section-in [(bytes byte-array/T) (directory (list/T Section)) (descriptors bool/T)] (result/T TypeSection TypeSectionError)
+(fn/private type-section-in [(bytes byte-array/T) (directory (list/T Section)) (check DescriptorCheck)] (result/T TypeSection TypeSectionError)
   (match (list/find directory (lambda [section] (= (get section id) 1)))
     ((None) (variant result/T Ok (new TypeSection (array/literal RecGroup) (array/literal Subtype))))
     ((Some section)
@@ -8705,7 +8740,7 @@
         (at (get section payload-offset))
         (end (+ at (get section length)))
         (count (try/result (type-u32 bytes at end)))]
-        (type-groups bytes (get count end) end (get count value) ((vector/create RecGroup)) ((vector/create Subtype)) descriptors)))))
+        (type-groups bytes (get count end) end (get count value) ((vector/create RecGroup)) ((vector/create Subtype)) check)))))
 
 ; Diagnoses a failed signature lookup.
 ; Distinguishes an unknown type index from a valid index naming another kind of type.
@@ -8781,7 +8816,7 @@
 
 (fn/private function-interface-in [(bytes byte-array/T) (directory (list/T Section))] (result/T FunctionInterface InterfaceError)
   (let/* [
-    (types (try/result (type-section-in bytes directory false) :map-error (lambda [e] (variant InterfaceError Types e))))
+    (types (try/result (type-section-in bytes directory descriptor-group) :map-error (lambda [e] (variant InterfaceError Types e))))
     (groups (try/result (import-groups-in bytes directory) :map-error (lambda [e] (variant InterfaceError Imports e))))
     (decls (try/result (function-entries bytes directory 3) :map-error (lambda [e] (variant InterfaceError Functions e))))
     (local (try/result (read-indices bytes decls) :map-error (lambda [e] (variant InterfaceError Functions e))))

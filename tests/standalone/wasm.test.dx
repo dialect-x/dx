@@ -42,7 +42,7 @@
             (match (wasm/exported-function view "g") ((Err (UnknownExport "g")) true) (_ false))))
         (_ false)))))
 
-(test "type sections preserve descriptor chains but keep recovery gated"
+(test "type sections preserve descriptor chains and recovery omits unused groups"
   (let bytes (binary (byte-array/literal
     1 17 1 78 3
     77 1 95 0
@@ -55,8 +55,36 @@
           {describes (Some 0) descriptor (Some 2) composite (Struct (Empty))}
           {describes (Some 1) descriptor (None) composite (Struct (Empty))})}) true)
         (_ false))
-      (match (wasm/function-interface bytes) ((Err (Types (UnsupportedComposite 13))) true) (_ false))
-      (match (wasm/all-declarations bytes) ((Err (Interface (Types (UnsupportedComposite 13)))) true) (_ false)))))
+      (match (wasm/function-interface bytes) ((Ok _) true) (_ false))
+      (match (wasm/all-declarations bytes) ((Ok "") true) (_ false)))))
+
+(test "descriptor recovery checks reciprocal links even on unused groups"
+  (let rejects (lambda [forward reverse]
+    (let bytes (binary (byte-array/literal 1 11 1 78 2 77 forward 95 0 76 reverse 95 0))
+      (and
+        (match (wasm/type-section bytes) ((Ok _) true) (_ false))
+        (match (wasm/all-declarations bytes)
+          ((Err (Interface (Types (UnsupportedComposite 13)))) true)
+          (_ false)))))
+    (and (rejects 0 0) (rejects 1 1) (rejects 2 0) (rejects 1 2))))
+
+(test "only the descriptor record permits plain construction"
+  (let module (lambda [index]
+    (binary (byte-array/literal
+      1 16 2 78 2 77 1 95 0 76 0 95 0 96 0 1 100 index
+      3 2 1 2
+      7 8 1 4 109 97 107 101 0 0
+      10 7 1 5 0 251 0 index 11)))
+    (and
+      (match (wasm/declaration (module 1) "make")
+        ((Ok source)
+          (and
+            (text/contains source "(struct R0000000000 [] :wasm/descriptor R0000000001 :wasm/structural)")
+            (text/contains source "(wasm/rec [R0000000000 R0000000001])")))
+        (_ false))
+      (match (wasm/declaration (module 0) "make")
+        ((Err (Expression (UnsupportedAggregate 0 "struct.new"))) true)
+        (_ false)))))
 
 (test "type section inspection preserves unchecked indices and non-struct descriptor clauses"
   (let bytes (binary (byte-array/literal

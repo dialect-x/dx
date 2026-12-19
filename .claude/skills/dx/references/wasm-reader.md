@@ -470,7 +470,11 @@ A repeated or reversed prefix reports `UnsupportedComposite` at the offending by
 Use `wasm/composite-type` at the bare layout tag after those prefixes.
 
 Type section inspection does not check index bounds, reciprocal links within one recursion group or the requirement that both members be structs.
-The function interface and source recovery still reject descriptor clauses at the first prefix.
+The function interface and source recovery check reciprocal links in a group of final records without parents.
+Each descriptor must follow its record in the same group.
+All fields in that group must use immutable numeric storage, including packed integers and vectors.
+A malformed link or unsupported group reports `UnsupportedComposite` at its first descriptor clause even when the selection omits that group.
+An unused group contributes no declarations to the recovered source.
 
 The `groups` array records each group’s first type index, member count and whether it used an explicit recursion group.
 An absent section yields two empty arrays.
@@ -1002,6 +1006,20 @@ A null callback traps before the callee runs.
 A local or block result holding the callback uses the same type index as the field after equivalent groups have been merged.
 The [linking tests](../../../../tests/gc-recovery.mjs) pass records between independently assembled and rebuilt modules and check the number of calls, the returned reference and null traps.
 
+### Custom descriptor records
+
+A [custom descriptor](types.md#custom-descriptors) contributes to the identity of every member of its group.
+Recovery emits the forward `:wasm/descriptor` link, marks every record `:wasm/structural` and preserves the order in `wasm/rec`.
+The compiler derives the reciprocal `describes` link.
+Equivalent groups reuse the same names even when their type indices differ.
+Changing a link or removing both clauses produces a distinct group.
+
+A descriptor may have its own descriptor later in the group.
+Only records without a forward link permit ordinary `struct.new` and `struct.new_default`.
+The reader can recover accessors, imported storage and nullable or exact references to described records.
+Direct host function imports and native result pairs still require the usual package identity.
+Instructions that allocate a described record or inspect its descriptor remain unsupported.
+
 ### Mutually recursive records and arrays
 
 A multi-member recursion group can contain mutually recursive records and declared arrays in either order.
@@ -1366,7 +1384,7 @@ The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact function tables and segments, descriptor clauses and casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact function tables and segments, descriptor instructions and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 

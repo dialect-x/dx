@@ -337,6 +337,55 @@ function checkExactGlobals(compile, assemble, recover, recoverAll, step) {
   return clients
 }
 
+function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
+  const types = `
+    (rec
+      (type $row (descriptor $info) (struct (field i32)))
+      (type $info (describes $row) (struct (field i32))))`
+  const original = assemble(`(module ${types}
+    (rec (type $duplicate (descriptor $alias) (struct (field i32)))
+         (type $alias (describes $duplicate) (struct (field i32))))
+    (rec (type $plain (struct (field i32))) (type $other (struct (field i32))))
+    (global (export "metadata") (ref null (exact $info)) i32.const 17 struct.new $info)
+    (func (export "read") (param (ref $row)) (result i32) local.get 0 struct.get $row 0)
+    (func (export "tag") (param (ref $alias)) (result i32) local.get 0 struct.get $info 0)
+    (func (export "make") (param i32) (result (ref null (exact $info))) local.get 0 struct.new $info)
+    (func (export "absent") (result (ref null $row)) ref.null none)
+    (func (export "ordinary") (result i32) i32.const 7 struct.new $plain struct.get $plain 0))`)
+  const all = recoverAll(original)
+  // Only the duplicate pair shares names and the selected accessor needs the whole pair.
+  assert.equal(all.match(/:wasm\/descriptor /g).length, 1)
+  assert.equal(all.match(/\(wasm\/rec /g).length, 2)
+  const selected = recover(original, 'read')
+  assert.match(selected, /:wasm\/descriptor \S+ :wasm\/structural/)
+  assert.equal(selected.match(/\(wasm\/rec /g).length, 1)
+  assert.doesNotMatch(recover(original, 'ordinary'), /:wasm\/descriptor/)
+  const consumer = assemble(`(module ${types}
+    (import "api" "read" (func $read (param (ref $row)) (result i32)))
+    (func (export "run") (result i32) i32.const 42 i32.const 9 struct.new $info struct.new_desc $row call $read))`)
+  const plain = assemble(`(module
+    (rec (type $plain (struct (field i32))) (type (struct (field i32))))
+    (import "api" "read" (func (param (ref $plain)) (result i32))))`)
+  const storage = assemble(`(module ${types}
+    (import "api" "metadata" (global $item (ref null (exact $info))))
+    (func (export "tag") (result i32) global.get $item struct.get $info 0))`)
+  // Direct host imports still require package identity even if a structural accessor can be exported.
+  const host = assemble(`(module ${types}
+    (import "api" "read" (func $read (param (ref $row)) (result i32)))
+    (export "read" (func $read)))`)
+  assert.equal(recover(host, 'read'), 'signature')
+  const rebuilt = compile(all)
+  const modules = [consumer, plain, compile(recoverAll(storage)), original, rebuilt, compile(recoverAll(rebuilt)), compile(selected)]
+  for (const input of modules) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  // The independent consumer uses an allocation instruction the reader cannot yet recover.
+  assert.equal(recover(consumer, 'run'), 'invalid')
+  for (const body of ['struct.new_default $row', 'i32.const 7 struct.new $row']) {
+    const bad = assemble(`(module ${types} (func (export "bad") ${body} drop))`)
+    assert.equal(recover(bad, 'bad'), 'invalid', body)
+  }
+  return modules
+}
+
 function checkExactArguments(compile, assemble, recover, recoverAll) {
   const types = `
     (type $row (sub (struct (field i32))))
@@ -534,6 +583,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     assert.equal(wat.match(/\(exact \(type /g).length, index === clients.length - 1 ? 1 : 2)
   }
 
+  const descriptors = checkDescriptorRecords(compile, assemble, recover, recoverAll)
   const calls = checkExactArguments(compile, assemble, recover, recoverAll)
   const fields = checkExactFields(compile, assemble, recover, recoverAll)
   const tables = checkExactTables(compile, assemble, recover, recoverAll)
@@ -573,14 +623,15 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     (func (export "split") (param i32) (result i32 i64) local.get 0 i64.const 9007199254740993))`)
   const flags = WebAssembly.validate(original) && WebAssembly.validate(globals[0]) && WebAssembly.validate(targets[0])
     && WebAssembly.validate(tables[0]) && WebAssembly.validate(fields[0]) && WebAssembly.validate(calls[0])
+    && WebAssembly.validate(descriptors[0])
     ? [] : ['--experimental-wasm-custom-descriptors']
   if (flags.length && !execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'}).includes(flags[0])) {
-    console.warn('Validated exact function imports, globals, fields, tables, casts and call arguments without execution (V8 lacks custom descriptors)')
+    console.warn('Validated exact references and descriptor records without execution (V8 lacks custom descriptors)')
     return
   }
   execFileSync(process.execPath, [...flags, '-e', `
     const assert = require('node:assert/strict')
-    const [[provider, contract, alias], clients, globals, targets, tables, fields, calls] = JSON.parse(require('node:fs').readFileSync(0))
+    const [[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors] = JSON.parse(require('node:fs').readFileSync(0))
       .map(group => group.map(data => new WebAssembly.Module(Buffer.from(data, 'base64'))))
     const {parent, child, split, base, unmarked, derived, empty, row, plain, item} = new WebAssembly.Instance(provider).exports
     const {ordinaryRows, childRows, requiredRows} = new WebAssembly.Instance(provider).exports
@@ -620,6 +671,18 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
         assert.throws(() => link(base, plain), WebAssembly.LinkError)
         assert.throws(() => link(base, item), WebAssembly.LinkError)
       }
+    }
+    const [consumer, unlinked, metadata, ...records] = descriptors
+    for (const [index, binary] of records.entries()) {
+      const api = new WebAssembly.Instance(binary).exports
+      assert.equal(new WebAssembly.Instance(consumer, {api}).exports.run(), 42)
+      assert.throws(() => new WebAssembly.Instance(unlinked, {api}), WebAssembly.LinkError)
+      if (index === records.length - 1) continue
+      assert.equal(new WebAssembly.Instance(metadata, {api}).exports.tag(), 17)
+      assert.equal(api.tag(api.metadata.value), 17)
+      assert.equal(api.tag(api.make(5)), 5)
+      assert.equal(api.absent(), null)
+      assert.equal(api.ordinary(), 7)
     }
     for (const [index, client] of calls.entries()) {
       const api = new WebAssembly.Instance(client).exports
@@ -716,7 +779,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(client.run(parent), 42)
       assert.throws(() => client.run(child), WebAssembly.RuntimeError)
     }
-  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls].map(group =>
+  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
 }
 

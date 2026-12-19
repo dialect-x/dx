@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover a pair or chain of custom descriptors with immutable numeric fields.
-Preserve reciprocal links and type identity when exporting a descriptor, a typed null or an accessor.
+Allow open records and declared parents on both sides of a custom descriptor pair.
+Check that the parent links agree even if a module exports no values of those types.
 
 ## Bootstrap details
+
+The [reader](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) recovers custom descriptor pairs and chains in final records with immutable numeric storage.
+The [callback checks](tests/callback-recovery.mjs) link an independent client against both the original and recovered exports.
 
 The [compiler](compiler/record.dx) accepts `:wasm/descriptor D` on a concrete final record when `D` follows it in the same `wasm/rec` group.
 The [link tests](tests/commands/proposals.sh) build a separate Wasm client and reject a matching field layout without the descriptor links.
@@ -1629,6 +1632,11 @@ The compiler derives the reverse link and requires both members to be final reco
 A descriptor can have its own descriptor later in the group.
 Records that require a descriptor can cross a module boundary, but ordinary `new` and `with` cannot allocate them.
 Use `:wasm/structural` throughout the group when linking against a client without dX package markers.
+
+Recovery checks the reciprocal links of every descriptor group, including groups omitted by export selection.
+A selected member retains the complete ordered group and its descriptor links.
+Accessors, typed nulls and ordinary construction of a descriptor with no descriptor of its own can round-trip.
+Direct host signatures retain their package identity requirements.
 
 A declaration such as `(array/type Values (array/T i32/T))` creates a final array without a parent.
 Recovery emits positional declarations when expanding structural aliases would reorder a recursion group or merge distinct members.
