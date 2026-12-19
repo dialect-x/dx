@@ -3898,6 +3898,8 @@
 (fn/private write-aggregates [(bindings DeclarationBindings)] bool/T
   (let/* [
     (layouts (get bindings layouts))
+    (ordered (list/reverse layouts))
+    (projected (get bindings projected))
     (out (get bindings source))]
     (do
       (iter/for-each (iter/of-list layouts)
@@ -3917,11 +3919,13 @@
       ; A later callback use can invalidate a parent required only by a structural child.
       (if (list/any layouts (lambda [item] (let group (get item visibility)
         (and (get group structural) (! (get group castable)))))) (return false) ())
-      (iter/for-each (iter/of-list (list/reverse layouts))
+      ; Give each canonical record its own nominal identity while keeping source names in scope.
+      (if projected (text/append out "(namespace recovered-layout\n") ())
+      (iter/for-each (iter/of-list ordered)
         (lambda [layout]
           (let is-array (get layout is-array)
             (do (text/append out (if is-array (if (get layout declared) "(array/type" "(type/alias") "(struct"))
-              (text/append out (if (get (get layout visibility) exposed) " " "/private "))
+              (text/append out (if (or projected (get (get layout visibility) exposed)) " " "/private "))
               (text/append out (get layout label))
               (text/append out (if is-array " " " ["))
               (if is-array
@@ -3939,9 +3943,10 @@
               (match (get layout descriptor)
                 ((Some i) (text/append out (text/format " :wasm/descriptor " (source-aggregate bindings i))))
                 (_ ()))
-              (if (get (get layout visibility) structural) (text/append out " :wasm/structural") ())
+              (if (and (! projected) (get (get layout visibility) structural)) (text/append out " :wasm/structural") ())
               (text/append out ")\n")
               (match (get (get layout visibility) explicit)
+                (_ :when projected ())
                 ((Some group) :when (or (= (+ (get layout index) 1) (+ (get group first) (get group count)))
                   (and (= (get layout index) (visitor-record (get (get bindings interface) types) group))
                     (match (layout-callback layout) ((Some _) true) (_ false))))
@@ -3962,6 +3967,11 @@
                           (_ (text/append out (source-aggregate bindings (+ (get group first) i))))))))
                     (text/append out "])\n")))
                 (_ ()))))))
+      (if projected (do (text/append out ")\n")
+        (iter/for-each (iter/of-list ordered) (lambda [layout]
+          (let name (get layout label)
+            (text/append out (text/format (if (and (get layout is-array) (get (get layout visibility) exposed)) "(type/alias " "(type/alias/private ")
+              name " recovered-layout/" name ")\n")))))) ())
       true)))
 
 (fn/private aggregate-fields [(bindings DeclarationBindings) (group RecGroup) (callback (-> i32/T (result/T CallSignature ExpressionError)))
@@ -5245,6 +5255,7 @@
     (bindings (match use
       ((:or (Body b) (Exposed b _) (TableCall b)) b)
       (_ (return (raise fail)))))
+    (_ (set bindings callback-use true))
     (boundary (match use ((:or (Exposed _ true) (TableCall _)) true) (_ false)))
     (types (get (get bindings interface) types))
     (group (try/result (result/of-option (type-group types target) fail)))
@@ -7012,6 +7023,7 @@
   ; Field reads, local slots and call targets must all use the same type index when two groups share a layout.
   (let/* [
     (types (try/result (recovery-types ctx failure)))
+    (_ (match (get ctx bindings) ((Some b) (set b callback-use true)) (_ ())))
     (_ (if (or (function-group types group) (declared-function types target))
       (match (get ctx bindings)
         ((Some bindings) (return (function-member bindings group target 1 (signature-budget))))
@@ -7131,6 +7143,115 @@
 (fn/private structural-cast [(group Visibility)] bool/T
   (and (get group castable) (do (set group structural true) true)))
 
+; Confine private record fields to earlier groups so each declaration can stand alone.
+(fn/private raw-data-slot [(types TypeSection) (before i32/T) (value ValueType)] bool/T
+  (match value
+    ((:or (Numeric _) (Vector)) true)
+    ((Reference {heap (TypeIndex index)})
+      (and (i32/less-unsigned index before)
+        (match (get (array/get (get types types) index) composite)
+          ((:or (Struct _) (Array _)) true)
+          (_ false))))
+    (_ false)))
+
+(fn/private scalar-interface [(sig FunctionType)] bool/T
+  (let scalar (lambda [(ty ValueType)] (match ty ((Numeric _) true) (_ false)))
+    (and (list/all (get sig parameters) scalar) (list/all (get sig results) scalar))))
+
+; The private path renames records instead of reproducing their markers for linking.
+; Accept the compiler’s compact two-bit digits, including widths that cannot identify a public marker.
+(fn/private local-marker-digits [(remaining (list/T ValueType)) (position i32/T)] bool/T
+  (and (< position 16)
+    (match remaining
+      ((Link (Numeric (I64)) (Empty)) true)
+      ((Link (Numeric (:or (F32) (F64))) (Empty)) (< position 15))
+      ((Link (Numeric _) more) (local-marker-digits more (+ position 1)))
+      (_ false))))
+
+; Pooled strings use immutable global bindings to private packed arrays.
+; Inspect the entire section even when only one function is selected.
+(fn/private local-buffers [(bytes byte-array/T) (bindings DeclarationBindings)] bool/T
+  (let/* [
+    (types (get (get bindings interface) types))
+    (reader (match (declaration-globals bytes bindings) ((Ok r) r) (_ (return false))))]
+    (do (set reader types (variant _ Some types))
+      (while (!= (get reader remaining) 0)
+        (match (read-global-entry bytes reader) ((Ok _) ()) (_ (return false))))
+      (vector/all (get reader values) (lambda [value]
+        (match value
+          ((Allocation {heap (TypeIndex i)} false _)
+            (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false)))
+          (_ false)))))))
+
+(fn/private local-layout-group [(types TypeSection) (group RecGroup)] bool/T
+  (let/* [
+    (_ (if (= (get group count) 0) (return true) ()))
+    (first (get group first))
+    (last (- (+ first (get group count)) 1))
+    (entries (get types types))
+    (tail (array/get entries last))]
+    (and (root-type tail)
+      (if (= first last)
+        (match (get tail composite)
+          ((Array {storage (:or (I8) (I16))}) true)
+          ((Function sig)
+            (let valid (lambda [v] (raw-data-slot types first v))
+              (and (list/all (get sig parameters) valid) (list/all (get sig results) valid))))
+          (_ false))
+        (and (match (get tail composite)
+          ((Function {parameters (Link (Numeric (F64)) rest) results (Empty)})
+            (local-marker-digits rest 0))
+          (_ false))
+          (iter/all (iter/range first last) (lambda [i]
+            (match (array/get entries i)
+              ({descriptor (None) describes (None) composite (Struct fields)}
+                (list/all fields (lambda [field]
+                  (and (! (get field mutable))
+                    (match (get field storage)
+                      ((Value v) (raw-data-slot types first v))
+                      (_ true))))))
+              (_ false)))))))))
+
+; Match the complete boundary even when recovering a single selected export.
+; Reject tables, element segments, tags and any signature that can share an identity with a caller.
+(fn/private closed-module [(bindings DeclarationBindings)] bool/T
+  (let/* [
+    (interface (get bindings interface))
+    (types (get interface types))
+    ; Many exports can share a signature, including aliases of one large function.
+    (checked ((set/create i32/T)))
+    (scalar (lambda [(index i32/T)]
+      (or (! (set/insert checked index))
+        (and (singleton-group types index) (match (function-type-at types index)
+          ((Ok sig) (scalar-interface sig)) (_ false))))))]
+    (and
+      (list/all (get (get bindings tables) directory) (lambda [s]
+        (match (get s id) ((:or 4 9 13) false) (_ true))))
+      (array/all (get types groups) (lambda [group] (local-layout-group types group)))
+      (array/all (get interface local-types) (lambda [index]
+        (and (singleton-group types index) (result/is-ok (function-type-at types index)))))
+      (list/all (get interface import-entries) (lambda [entry]
+        (match (get entry descriptor) ((Function index) (scalar index)) (_ false))))
+      (list/all (get interface exports) (lambda [entry]
+        (match (get entry kind)
+          ((Function) (match (function-reference-heap interface (get entry index) (variant _ UnsupportedSignature))
+            ((Ok (:or (Exact index) (TypeIndex index))) (scalar index))
+            (_ false)))
+          ((Memory) (i32/less-unsigned (get entry index) (vector/length (get bindings local-memories))))
+          (_ false)))))))
+
+; A closed module observes canonical positions and parent links but no external record identity.
+; Recheck callback use after all bodies, including those recovered after the first cast.
+(fn/private local-record-cast [(ctx Reconstructor) (layout AggregateLayout)] bool/T
+  (and (! (get layout is-array))
+    (match (get ctx bindings)
+      ((Some bindings)
+        (and (! (get bindings callback-use))
+          (or (get bindings projected)
+            (and (closed-module bindings) (local-buffers (get ctx bytes) bindings)
+              (do (set bindings projected true) true)))))
+      (_ false))))
+
 (fn/private cast-plan [(ctx Reconstructor) (source RefType) (requested RefType) (value Expression) (position i32/T)]
   (result/T CastPlan ExpressionError)
   (let/* [
@@ -7157,7 +7278,7 @@
                 (try/result (gc-slot-fits ctx (get source heap) (get dest heap) position)))
                 (let annotation (variant Expression Fragment (gc-type-name (new RefType (get dest nullable) heap)))
                   (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value) "(ref/test ")))
-                (if (or (get layout abi-stable) (structural-cast (get layout visibility)))
+                (if (or (get layout abi-stable) (structural-cast (get layout visibility)) (local-record-cast ctx layout))
                   (runtime-cast (if exact (with dest {heap (variant _ Exact (get layout index))}) dest)
                     (variant Expression Fragment (gc-annotation dest label)) value :exact exact)
                   (variant _ Err failure)))))
@@ -9050,7 +9171,7 @@
   (predictions (map/T i32/T (array/T Prediction))) (retained (map/T i32/T CallSignature)) (mut unresolved bool/T)
   (priorities (map/T i32/T text/T)) (mut reader (option/T GlobalReader)) (needed (set/T i32/T)) (mut inputs (list/T i32/T))
   (tables TableDirectory) (data-count i32/T) (memory-addresses (map/T text/T AddressType)) (local-memories (vector/T MemoryType)) (interface FunctionInterface) (calls (map/T text/T CallSignature)) (declared-imports (set/T i32/T)) (local-tags (vector/T i32/T)) (declared-tags (map/T i32/T FunctionType)) (source text/Builder)
-  (mut uses-pair bool/T) (scheduled (set/T i32/T)) (mut pending (list/T (pair/T i32/T FunctionType)))])
+  (mut projected bool/T) (mut callback-use bool/T) (mut uses-pair bool/T) (scheduled (set/T i32/T)) (mut pending (list/T (pair/T i32/T FunctionType)))])
 
 (fn/private parameter-layout [(params (list/T ValueType)) (scope SignatureScope) (i i32/T) (slots (map/T i32/T SlotType))]
   (result/T ParameterLayout ExpressionError)
@@ -10224,7 +10345,7 @@
             (decode-priorities bytes directory (vector/length (get interface imports)) (array/length bodies))
             (variant option/T None) (set/create) (list/empty)
             (new TableDirectory directory false (vector/create) (set/create) table-section (get table-section start) (vector/create) (map/create)) data-count ((map/create text/T AddressType)) local-memories interface ((map/create text/T CallSignature)) (set/create) local-tags (map/create) out
-            false (set/create) (list/empty)))
+            false false false (set/create) (list/empty)))
           (_ (write-module-name out bytes directory))
           (names (match selection
             ((Some names) names)
@@ -10248,7 +10369,9 @@
               ((None) :when (get bindings unresolved)
                 (return (recover-declarations bytes selection custom-descriptors (variant _ Some (get bindings retained)))))
               (_ ()))
-            (text/append out (text/of-builder (get (get bindings functions) source)))
+            (if (get bindings projected)
+              (if (get bindings callback-use) (raise (variant DeclarationError Expression (variant _ UnsupportedSignature))) ())
+              (text/append out (text/of-builder (get (get bindings functions) source))))
             (if (write-aggregates bindings) () (raise (variant DeclarationError Expression (variant _ UnsupportedSignature))))
             (write-continuations bindings)
             (write-selected-exports bindings selected)

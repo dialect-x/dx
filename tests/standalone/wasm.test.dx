@@ -210,6 +210,38 @@
       (match (read 1 0) ((Err (Expression (UnsupportedSignature))) true) (_ false))
       (match (read 0 1) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
 
+(test "a private record cast checks unselected exports before giving records fresh identities"
+  ; Export g can name the scalar probe, its helper returning a record or a memory.
+  (let module (lambda [(kind i32/T) (other i32/T) (unused i32/T)] byte-array/T
+    (binary (byte-array/literal
+      1 34 4 94 119 1 78 3 80 0 95 0 79 1 1 95 1 100 0 0 96 2 124 126 0
+      96 1 127 1 100 1 96 1 127 1 127
+      3 4 3 4 5 unused
+      5 3 1 0 1
+      7 9 2 1 102 0 1 1 103 kind other
+      10 28 3 11 0 32 0 251 8 0 1 251 0 2 11 9 0 32 0 16 0 251 20 2 11 4 0 65 0 11)))
+    (and
+      (match (wasm/declaration (module 0 1 5) "f")
+        ((Ok source) (and
+          (text/contains source "(namespace recovered-layout")
+          (text/contains source "(ref/test R0000000002 ")
+          (text/contains source ":wasm/parent R0000000001")
+          (! (text/contains source ":wasm/structural"))))
+        (_ false))
+      (match (wasm/declaration (module 0 0 5) "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false))
+      ; Only the first memory exists even when the selected function never uses it.
+      (match (wasm/declaration (module 2 0 5) "f")
+        ((Ok _) true) (_ false))
+      (match (wasm/declaration (module 2 1 5) "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false))
+      ; An unused function cannot take its signature from an array type.
+      (match (wasm/declaration (module 0 1 0) "f")
+        ((Err (Expression (UnsupportedOperandType 2))) true)
+        (_ false)))))
+
 (test "a used callback slot cannot serve as a structural record marker"
   (let module (binary (byte-array/literal
     1 24 2 78 3 80 0 95 0 79 1 0 95 1 127 0 96 2 124 126 0 96 0 1 100 1

@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover internal record casts in scalar Wasm modules that store strings in mutable packed arrays.
-Check the complete module boundary and preserve distinct record identities even when layouts look the same.
+Generate the verifier’s imported result and nested callback bounds in dX.
+Preserve the shared fixtures, diagnostic positions, omission of the input on parameterless calls and explicit alias comparison flags.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) recovers private records containing strings in modules with scalar function boundaries.
+[Recovery tests](tests/gc-recovery.mjs) cover equal layouts, distinct siblings and reference exports outside the selected functions.
 
 The [effect checker](compiler/demand.dx) counts eager setup on both sides of `select` and skips the body of a closure that cannot be chosen.
 [Editor tests](tests/check-session.mjs) still reject type and contract errors in that closure.
@@ -3764,12 +3767,17 @@ Positional fallback labels retain the original segment indices.
 Debug names affect declarations and field accesses only after the reader determines structural identity.
 For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove ordinary membership by its parent chain.
 An exact target still requires dynamic identity.
-When the check needs a runtime layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
+For a dynamic check using a structural layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
 Every named member of those groups must be a record or declared array with [checked immutable storage](.claude/skills/dx/references/types.md#records).
 The reader preserves a trailing compact marker only when no retained code or declaration needs its callback type, including through an equivalent group.
 A record field may reference a standalone immutable packed array, retaining its width, nullability and exactness.
-Writable fields and mutable packed arrays remain excluded.
+Writable fields and mutable packed arrays remain excluded from the structural layout.
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
+
+A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a packed array with writable storage.
+The reader checks every import and export even for single-export recovery.
+Only scalar functions and exported linear memory may cross this boundary.
+Fresh nominal records preserve the module's observable casts and traps without promising external linkage for those private types.
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.
 The callback must refer to the last record in at least one parameter or result and may also refer to its ancestors.

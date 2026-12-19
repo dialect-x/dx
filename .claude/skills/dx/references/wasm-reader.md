@@ -807,6 +807,29 @@ A reference to that callback through an equivalent group also prevents the conve
 When a structural layout is unnecessary, an eligible trailing signature reached through its records keeps its named declaration immediately after those records.
 The order inside `wasm/rec` stays the same in both cases.
 
+### Private record casts
+
+An internal cast can require a record identity even when the record cannot use `:wasm/structural`.
+For example, the result of `path/extension` contains a string stored in an array of writable 16-bit units.
+When the module exposes only scalar functions and optional linear memory, the reader can sometimes recover that cast with private nominal records.
+
+Check all imports and exports before choosing this fallback, even for a single requested export.
+Allow only ordinary function imports with numeric parameters and results.
+The same scalar restriction applies to exported functions.
+Reject tables, element segments, tags, descriptors and continuations.
+Private globals can hold immutable bindings to allocated packed arrays, including pooled strings.
+
+Each record group must end with a single unused function in the compiler's compact marker encoding.
+A retained use of that callback type through an equivalent group also blocks this path.
+Regular functions have singleton types.
+Immutable record fields can hold numbers, vectors and ordinary references to earlier records or standalone packed arrays.
+The arrays themselves can be mutable because the original module controls every access.
+
+The reader puts the canonical records in a `recovered-layout` namespace and gives their private aliases the names used by the function bodies.
+Equivalent groups share declarations, equal-looking siblings stay distinct and parent links retain their direction.
+This preserves the cast results and traps observable inside the closed module.
+The rebuilt type section can differ and the fresh identities have no linking guarantee outside that module.
+
 ### Recursive functions and continuations
 
 A recursion group can contain functions and continuations.
@@ -1200,6 +1223,7 @@ A declared array retains its element type, packed width and read-only operations
 For example, an open immutable byte array becomes `(array/type Bytes immutable-byte-array/T :wasm/open :wasm/structural)`.
 Using a record or declared array directly does not give it a package identity inside a separate array or callback.
 A dynamic downcast to a record or declared array can use a checked immutable layout.
+A closed module can also recover certain [private record casts](#private-record-casts).
 Reject unsupported signatures and dynamic targets, including arrays nested around records and arrays of callbacks whose signatures mention records.
 Ordinary arrays, packed bytes and supported callback arrays can still cross these boundaries.
 Reuse the canonical layout index for `ref.test`, `ref.cast` and the stack value after a cast.

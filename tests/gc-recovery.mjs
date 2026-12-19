@@ -2431,6 +2431,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPackedRecords(compile, recover, recoverAll)
   checkPackedFields(compile, recover, recoverAll)
   checkCompactMarkers(compile, recover, recoverAll)
+  checkPrivateCasts(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   for (const type of [
@@ -3552,6 +3553,75 @@ function checkCompactMarkers(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(both))
     assert.equal(recover(both, 'both'), error)
   }
+}
+
+function checkPrivateCasts(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // Pooled strings use private globals whose arrays have writable storage.
+  const original = compile(`(import std/path)
+    (import std/text)
+    (fn suffix [(n i32/T)] i32/T
+      (match (path/extension (if (< n 0) "README" "archive.tar.gz"))
+        ((Some s) (text/code-unit-length s)) (_ -1)))`)
+  const source = recover(original, 'suffix')
+  assert.match(source, /\(namespace recovered-layout/)
+  const rebuilt = compile(source)
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = load(bytes)
+    assert.equal(api.suffix(-1), -1)
+    assert.equal(api.suffix(0), 2)
+  }
+
+  // Keep equivalent groups equal and distinguish both sibling positions and different markers.
+  const group = (name, digit = 'i64', payload = '(ref $u)') => `(rec
+    (type $base${name} (sub (struct)))
+    (type $left${name} (sub final $base${name} (struct (field ${payload}))))
+    (type $right${name} (sub final $base${name} (struct (field ${payload}))))
+    (type $marker${name} (func (param f64 ${digit}))))`
+  const module = (extra = '', after = '') => assemble(`(module (rec) (type $u (array (mut i16)))
+    ${group('N', 'i64', 'i32')} ${group('A')} (rec) ${group('B')} ${group('C', 'f32')}
+    ${extra}
+    (func $scalar (result (ref $baseN)) i32.const 7 struct.new $leftN)
+    (func (export "numeric") (result i32) call $scalar ref.cast (ref $leftN) struct.get $leftN 0)
+    (func $make (param i32) (result (ref $baseA))
+      local.get 0 if (result (ref $baseA))
+        local.get 0 array.new_fixed $u 1 struct.new $leftA
+      else local.get 0 array.new_fixed $u 1 struct.new $rightA end)
+    (func (export "probe") (param i32) (result i32)
+      local.get 0 call $make ref.test (ref $leftB)
+      local.get 0 call $make ref.test (ref $leftC) i32.const 10 i32.mul i32.add ${after}))`)
+  const mixed = module()
+  const numeric = recover(mixed, 'numeric')
+  assert.match(numeric, /:wasm\/structural/)
+  assert.doesNotMatch(numeric, /recovered-layout/)
+  assert.equal(load(compile(numeric)).numeric(), 7)
+  for (const input of [recover(mixed, 'probe'), recoverAll(mixed)]) {
+    assert.match(input, /\(namespace recovered-layout/)
+    assert.doesNotMatch(input, /:wasm\/structural|\(fn\/type |\(wasm\/rec /)
+    const copy = compile(input)
+    for (const bytes of [mixed, copy, compile(recoverAll(copy))]) {
+      const api = load(bytes)
+      assert.equal(api.probe(0), 0)
+      assert.equal(api.probe(1), 1)
+      if (api.numeric) assert.equal(api.numeric(), 7)
+    }
+  }
+
+  for (const other of [
+    '(import "host" "leak" (func (param eqref)))',
+    '(func (export "leak") (result (ref $baseA)) i32.const 1 call $make)',
+    '(global (export "leak") (ref null $baseA) ref.null $baseA)',
+    '(table (export "leak") 1 eqref)',
+    '(tag (export "leak") (param (ref $baseA)))',
+    '(func (type $markerB))',
+  ]) {
+    const raw = module(other)
+    assert.ok(WebAssembly.validate(raw))
+    assert.equal(recover(raw, 'probe'), 'invalid')
+  }
+  const call = module('', 'f64.const 0 i64.const 0 ref.null $markerB call_ref $markerB')
+  assert.ok(WebAssembly.validate(call))
+  assert.equal(recover(call, 'probe'), 'signature')
 }
 
 function checkStructuralGroups(compile, recover, recoverAll) {
