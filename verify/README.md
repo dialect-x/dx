@@ -1287,6 +1287,11 @@ Compare inline and aliased contracts, query the producer type and check separate
 Replay both inputs with the result matched or discarded and count each host call.
 Skipping the error case proof must let a callback invoke the success case’s import.
 
+Run `node verify/effect.mjs --model optionalCaseProducers --mutate` for 360 programs with [optional callbacks in both result cases](result-producer.dx).
+Vary the number of options on each arm independently of the options surrounding the result.
+Match both cases or discard the result, then compare both flag values and the inline and aliased signatures.
+Removing the inner options from the tag check must allow a forbidden call through a present outer option.
+
 Run `node verify/effect.mjs --model pairedStorage --mutate` for 80 writes of a closure or native reference to imported storage.
 Compare construction, replacement, mutation through an alias and direct or indirect enum construction.
 Exercise both inputs while invoking either callback, selecting just one case or discarding the result.

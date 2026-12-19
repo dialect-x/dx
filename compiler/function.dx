@@ -632,18 +632,23 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
-; A nullable reference or one result case can hold a direct callback contract.
+; A nullable reference, helper input or result case can hold a direct callback contract.
 ; Only a function return can delegate to parameters in the enclosing signature.
 (fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
-  (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result")]
+  (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result") (options bool/T :default false)]
   (result/T signature/Type signature/Error)
-  (let type (if (> (signature/callback-bound site) 0)
-    (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
-    (try/result (outer-alias ctx site holes)))
-    (match (get type permissions)
-      ((None) :when (! (signature/bounded type)) (variant _ Ok type))
-      ((Some {slots (:array)}) (variant _ Ok type))
-      (_ (raise (signature/error ctx site (text/format "expected a direct callback contract in " wrapper)))))))
+  (match (get site value)
+    ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+      :when (and options (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T"))
+      (let inner (try/result (callback-payload ctx child holes parameters :options true))
+        (signature/callback-wrapper ctx head kind (array/literal signature/Type inner))))
+    (_ (let type (if (> (signature/callback-bound site) 0)
+      (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
+      (try/result (outer-alias ctx site holes)))
+      (match (if options (signature/payload-permissions type) (get type permissions))
+        ((None) :when (! (signature/bounded type)) (variant _ Ok type))
+        ((Some {slots (:array)}) (variant _ Ok type))
+        (_ (raise (signature/error ctx site (text/format "expected a direct callback contract in " wrapper)))))))))
 
 ; A checked boundary can enforce each result case beneath consecutive standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
@@ -654,8 +659,8 @@
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
       (let/* [
-        (ok (try/result (callback-payload ctx success holes parameters)))
-        (err (try/result (callback-payload ctx failure holes parameters)))
+        (ok (try/result (callback-payload ctx success holes parameters :options true)))
+        (err (try/result (callback-payload ctx failure holes parameters :options true)))
         (type (try/result (signature/callback-wrapper ctx head kind (array/literal signature/Type ok err))))]
         (if (and (or (! mixed) (text/= (open-case type) ""))
           (or (and (signature/bounded ok) (! (signature/bounded err)) (! (row-data ctx err)))

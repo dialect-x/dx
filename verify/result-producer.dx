@@ -32,7 +32,11 @@
     "(fn root [(flag bool/T)] i32/T " consume ")"
     (if named (text/format "\n(type/alias Task " type ")") "")))
 
-; A factory returns the integer five when its flag is false.
+(fn/private imports [] text/T
+  (text/format "(import std/result :as r)\n(import std/option :as o)\n"
+    "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"))
+
+; A missing callback or a factory's data arm supplies the integer five.
 (fn/private run [(input i32/T) (used bool/T) (target text/T)] Run
   (if used
     (match target
@@ -96,10 +100,8 @@
     (used (! (bit i 1)))
     (ok (text/format "(variant _ Ok " (callback left yes) ")"))
     (body (paired-body (i32/% (i32// i 4) 4) ok (callback right no)))
-    (imports (text/format "(import std/result :as r)\n(import std/option :as o)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"))
     (consume (if used "(match (make flag) ((Ok f) (apply f)) ((Err g) (apply g)))" "(do (make flag) 0)"))
-    (source (program imports type named body consume))]
+    (source (program (imports) type named body consume))]
     (predict source type named used (variant _ Paired yes no))))
 
 ; Checks independent grants on the two callback arms, including propagated errors.
@@ -133,3 +135,39 @@
 
 ; Forwards a checked factory result through a signature that grants only the imported read.
 (fn result-producers [] (array/T Case) (array/init 128 imported))
+
+(fn/private nest [(depth i32/T) (wrapper text/T) (value text/T)] text/T
+  (if (= depth 0) value (nest (- depth 1) wrapper (text/format "(" wrapper " " value ")"))))
+
+(fn/private payload [(depth i32/T) (native bool/T) (name text/T)] text/T
+  (if (text/= name "") "(variant _ None)" (nest depth "variant _ Some" (callback native name))))
+
+; Each input selects a different permission, including when an inner option is absent.
+(fn/private optional-case [(i i32/T)] Case
+  (let/* [
+    (outer (i32/% (+ 1 (i32// i 120)) 3))
+    (shape (i32/% (i32// i 40) 3))
+    (left (if (= shape 1) 2 1))
+    (right (if (= shape 2) 2 1))
+    (native (bit (i32// i 20) 0))
+    (targets (i32/% (i32// i 4) 5))
+    (yes (match targets (1 "tick") (3 "") (_ "read")))
+    (no (match targets (0 "read") (4 "") (_ "tick")))
+    (named (bit i 0))
+    (used (! (bit i 1)))
+    (type (nest outer "o/T" (text/format "(r/T " (nest left "o/T" (arrow native "read"))
+      " " (nest right "o/T" (arrow (! native) "tick")) ")")))
+    (ok (nest outer "variant _ Some" (text/format "(variant _ Ok " (payload left native yes) ")")))
+    (err (nest outer "variant _ Some" (text/format "(variant _ Err " (payload right (! native) no) ")")))
+    (body (if native (text/format "(if flag (return " ok ") " err ")")
+      (text/format "(if flag " ok " (return " err "))")))
+    (consume (if used
+      (text/format "(match (make flag) ("
+        (nest outer "Some" (text/format "(Ok " (nest left "Some" "f") ")")) " (apply f)) ("
+        (nest outer "Some" (text/format "(Err " (nest right "Some" "g") ")")) " (apply g)) (_ 5))")
+      "(do (make flag) 0)"))
+    (source (program (imports) type named body consume))]
+    (predict source type named used (variant _ Paired yes no))))
+
+; Checks optional callbacks on both result arms under zero, one or two outer options.
+(fn optional-case-producers [] (array/T Case) (array/init 360 optional-case))

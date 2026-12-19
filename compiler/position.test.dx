@@ -1497,6 +1497,16 @@
     (text/= (query 2 5) (text/format "(-> bool/T " failure " " success
       " (o/T (o/T (r/T " success " " failure "))) :effects [])"))))
 
+(test "both optional callback cases preserve their own positions and the construction row"
+  (let query (wrapper-query (text/format
+    "(import std/result :as r) (import std/option :as o)\n"
+    "(fn make [(read (-> i32/T)) (run (FnRef i32/T)) (flag bool/T)] "
+    "(r/T (o/T (-> i32/T :effects [(call read)])) (o/T (o/T (FnRef i32/T :effects [(call run)])))) "
+    ":effects [] (if flag (variant _ Ok (variant _ Some read)) "
+    "(variant _ Err (variant _ Some (variant _ Some run)))))"))
+    (text/= (query 2 5) (text/format "(-> (-> i32/T :effects [(row 0)]) (FnRef i32/T :effects [(row 1)]) bool/T "
+      "(r/T (o/T (-> i32/T :effects [(row 0)])) (o/T (o/T (FnRef i32/T :effects [(row 1)])))) :effects [])"))))
+
 (test "an explicit shared result row keeps one slot on both callbacks and the call"
   (let query (wrapper-query (text/format
     "(import std/result :as r)\n"

@@ -72,3 +72,39 @@
       (result ok 1 1 0 7)
       (match (get ignored report) ((Some "(effects)") true) (_ false))
       (result ignored 1 0 0 0))))
+
+(test "an outer option retains an inner callback violation even when the consumer discards it"
+  (let/* [
+    (items (sample/optional-case-producers))
+    (error (array/get items 0))
+    (discard (array/get items 3))
+    (success (array/get items 124))]
+    (and
+      (= (array/length items) 360)
+      (text/contains (get error text) "(o/T (r/T (o/T (->")
+      (get error expected)
+      (= (get error input) 0)
+      (match (get error denied) ((:array "read") true) (_ false))
+      (result error 0 1 0 7)
+      (get discard expected)
+      (get discard sameAsPrevious)
+      (result discard 0 0 0 0)
+      (text/contains (get success text) "(o/T (o/T (r/T")
+      (= (get success input) 1)
+      (match (get success denied) ((:array "tick") true) (_ false))
+      (result success 1 0 1 11))))
+
+(test "an absent inner callback selects the fallback without invoking the other result arm"
+  (let/* [
+    (items (sample/optional-case-producers))
+    (ok (array/get items 52))
+    (err (array/get items 336))]
+    (and
+      (! (get ok expected))
+      (text/contains (get ok text) "(Ok (Some (Some f)))")
+      (result ok 1 0 0 5)
+      (result ok 0 0 1 11)
+      (! (get err expected))
+      (text/contains (get err text) "(Err (Some (Some g)))")
+      (result err 1 1 0 7)
+      (result err 0 0 0 5))))

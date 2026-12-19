@@ -1290,6 +1290,7 @@ const producers = new Delivery('producers', 'verify/producer.dx')
 const nativeProducers = new Delivery('native-producers', 'verify/producer.dx')
 const optionalProducers = new Delivery('optional-producers', 'verify/producer.dx')
 const pairedProducers = new Delivery('paired-producers', 'verify/result-producer.dx')
+const optionalCaseProducers = new Delivery('optional-case-producers', 'verify/result-producer.dx')
 const resultProducers = new Delivery('result-producers', 'verify/result-producer.dx')
 const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
@@ -3209,6 +3210,8 @@ const models = [
   [openRows, 256, '(array/all (get result imports) (lambda [decl] (permits allowed decl)))',
     '(or (> (array/length (get result slots)) 0) (array/all (get result imports) (lambda [decl] (permits allowed decl))))'],
   [substitutions, 64, '(join out extra)', '()'],
+  [optionalCaseProducers, 360, '(or (signature/callable (default/row-leaf success)) (signature/callable (default/row-leaf failure)))',
+    '(propagation/callback-result inner)'],
   [pairedProducers, 192, '(new Contract "Ok" ok) (new Contract "Err" err)', '(new Contract "Ok" ok)'],
   [resultProducers, 128, '(errors (if (text/= tag "Err")', '(errors (if false'],
   [optionalProducers, 432, '(apply verify value (variant _ None))',

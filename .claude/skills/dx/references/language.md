@@ -873,6 +873,31 @@ Setup still requires permission even when the caller discards the result.
     (_ false)))
 ```
 
+Either result case can carry its callback inside one or more standard options.
+Put the bound on the callback and match every option before invoking it.
+A missing callback can select a different fallback from the other result case.
+
+```dx
+(import std/result :as r)
+(import std/option :as o)
+
+(fn/private schedule [(ready bool/T) (work (-> i32/T))]
+  (r/T (o/T (-> i32/T :effects [(call work)])) i32/T)
+  :effects []
+  (if ready
+    (variant _ Ok (variant _ Some work))
+    (variant _ Ok (variant _ None))))
+
+(fn/private run [(ready bool/T)] i32/T :effects []
+  (match (schedule ready (lambda [] 42))
+    ((Ok (Some work)) (work))
+    ((Ok (None)) 0)
+    ((Err code) code)))
+
+(test "only a scheduled callback runs"
+  (and (= (run true) 42) (= (run false) 0)))
+```
+
 A function can return a callback with fixed permissions in either or both cases of a standard result.
 A fixed bound on one case can accompany an input dependency on the other.
 For example, `(r/T (-> i32/T :effects [read]) (-> i32/T :effects [retry]))` allows only `read` through the success callback and only `retry` through the error callback.

@@ -1080,12 +1080,20 @@
     (match (get part value)
       ((Group 40 (:array _ child)) (written-bound child :results results))
       ((Group 40 (:array _ ok err)) :when results
-        (or (> (callback-bound ok) 0) (> (callback-bound err) 0)))
+        (or (written-bound ok) (written-bound err)))
       (_ false))))
 
 ; Resolves a standard wrapper after checking the contracts on its payloads.
 (fn callback-wrapper [(ctx Context) (token reader/Form) (name text/T) (items (array/T Type))] (result/T Type Error)
   (make-type ctx token name items))
+
+; Reads one result arm's callback contract beneath its standard options.
+; A nested result has its own case identities and cannot supply a single permission list.
+(fn payload-permissions [(type Type)] (option/T Effects)
+  (match type
+    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
+      (payload-permissions item))
+    (_ (get type permissions))))
 
 ; Reads a representative bound for a checked boundary.
 ; For two fixed result callbacks, check the permissions on each payload separately.
@@ -1095,9 +1103,9 @@
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (permissions item))
     ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
-      (match (get ok permissions)
-        ((None) (get err permissions))
-        (_ (get ok permissions))))
+      (match (payload-permissions ok)
+        ((None) (payload-permissions err))
+        ((:as _ bound) bound)))
     (_ (get type permissions))))
 
 ; Recognizes a callback guarantee retained on a checked annotation.

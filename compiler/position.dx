@@ -249,7 +249,7 @@
       (match (signature/ordinary-reference input)
         ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
         (_ false))))
-    (factory (callback result))
+    (factory (or (signature/bounded result) (callback result)))
     (row-input (lambda [(input signature/Type)] bool/T
       (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
     ; Data-only records cannot project callbacks.

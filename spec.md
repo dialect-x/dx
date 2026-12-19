@@ -34,6 +34,9 @@ Compare fresh builds when imports, aliases and predicted call targets change.
 
 ## Bootstrap details
 
+A [standard result](.claude/skills/dx/references/language.md#host-access-bounds) can now carry an optional callback with its own effect bound in either case.
+The [checker tests](compiler/program.test.dx) cover early returns, stored values, mapper setup and calls through imported factories.
+
 The [dX result producers](verify/result-producer.dx) check permissions on both result cases across 320 programs.
 The [tests](verify/result-producer.test.dx) select the offending arm and separate callback construction from invocation.
 
@@ -4751,6 +4754,9 @@ The [compiler tests](compiler/program.test.dx) also reject forbidden callback bo
 The [result storage models](verify/README.md#host-access-through-callbacks) check imported fields and enum payloads with fixed callback permissions in one result case.
 They cover mutable aliases, discarded writes and error propagation through field reads and patterns.
 
+The [optionalCaseProducers model](verify/README.md#host-access-through-callbacks) checks 360 programs with optional callbacks on both result arms.
+The verifier runs both flag values and compares inline and aliased signatures even when the consumer discards the result.
+
 The [resultProducers model](verify/README.md#host-access-through-callbacks) checks fixed permissions on callbacks returned in either standard result case.
 It compares imported closure and native reference factories across explicit returns, fallthrough and early errors.
 
@@ -6467,7 +6473,9 @@ Each reference resolves to the enclosing parameter and uses that input’s effec
 The dependency says nothing about the arguments passed to that input or the value it returns.
 Only the proof of a returned callback can use these permissions.
 Construction, field initialization and passing a callback to another checked function have their own obligations.
-A standard option can wrap either result.
+A standard option can wrap the entire result or a callback in either case.
+Each case can have its own number of option layers and its own permission list.
+The checker distinguishes an absent outer result from a present case with no callback.
 Record fields check direct, option-wrapped and result-wrapped callback bounds at construction, replacement and assignment through aliases.
 Enum payloads check the same bounds at construction and carry them into case patterns.
 Check higher-order calls, trait dispatch and imported signatures across library boundaries.

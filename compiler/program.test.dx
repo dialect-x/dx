@@ -7869,6 +7869,75 @@
       (valid "(option/T (option/T (FnRef i32/T :effects [])))")
       (! (valid "(option/T (Box (FnRef i32/T :effects [])))")))))
 
+(test "optional callbacks inside result cases keep independent grants across imports and outer options"
+  (let/* [
+    (dep (text/format "(import std/result :as r) (import std/option :as o) "
+      "(fn make [(f (-> i32/T)) (g (FnRef i32/T)) (flag bool/T)] "
+      "(o/T (r/T (o/T (-> i32/T :effects [(call f)])) (o/T (o/T (FnRef i32/T :effects [(call g)]))))) "
+      ":effects [] (if flag (return (variant _ Some (variant _ Ok (variant _ Some f)))) "
+      "(variant _ Some (variant _ Err (variant _ Some (variant _ Some g))))))"))
+    (source (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn run [(flag bool/T)] i32/T :effects [tick] "
+      "(match (dep/make read (ref/func tick) flag) ((Some (Err (Some (Some h)))) (apply h)) (_ 0)))"))
+    (bad (lambda [(code text/T) (reason text/T)] bool/T
+      (match (check code dep) ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and (result/is-ok (check source dep))
+      (bad (text/replace source "[tick]" "[]") "run -> tick -> env.tick")
+      (bad (text/replace source "(Err (Some (Some h)))" "(Ok (Some h))") "run -> read -> env.read")
+      (match (check source (text/replace dep "(call g)" ""))
+        ((Err {message message}) (text/contains message "returned callback must be host-independent"))
+        (_ false)))))
+
+(test "forwarding an optional error callback defers its body but still checks mapper setup"
+  (let/* [
+    (source (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn original [] (r/T i32/T (o/T (-> i32/T))) (variant _ Err (variant _ Some (lambda [] (read))))) "
+      "(fn pass [] (r/T i32/T (o/T (-> i32/T :effects [read]))) :effects [] "
+      "(variant _ Ok (try/result (original)))) "
+      "(fn run [] i32/T :effects [read] (match (pass) ((Err (Some f)) (f)) (_ 0)))"))
+    (mapped (text/replace source "(original)" (text/format "(original) :map-error "
+      "(lambda [e] (variant (o/T (-> i32/T)) Some (lambda [] (read))))")))
+    (bad (lambda [(code text/T) (reason text/T)] bool/T
+      (match (check code "") ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and (result/is-ok (check source "")) (result/is-ok (check mapped ""))
+      (bad (text/replace source "[read]" "[]") "returned callback must be host-independent")
+      (bad (text/replace mapped "[read]" "[]") "returned callback must be host-independent")
+      (bad (text/replace mapped "(variant (o/T (-> i32/T)) Some (lambda [] (read)))"
+        "(do (read) (variant (o/T (-> i32/T)) Some (lambda [] (read))))") "pass -> read -> env.read"))))
+
+(test "a missing optional callback is legal where a stored or discarded host callback is forbidden"
+  (let/* [
+    (prefix (text/format "(import std/result :as r) (import std/option :as o) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Hook (o/T (-> i32/T :effects []))) "))
+    (fails (lambda [(boundary text/T) (use text/T) (reason text/T)] bool/T
+      (let source (text/format prefix (text/replace boundary "TYPE" "(r/T Hook i32/T)")
+        " (fn run [] i32/T (do " (text/replace use "VALUE" "(variant _ Ok (variant _ Some read))") " 0))")
+        (and (result/is-ok (check (text/replace source "(variant _ Some read)" "(variant _ None)") ""))
+          (match (check source "")
+            ((Err {message message}) (and (text/contains message reason) (text/contains message "read -> env.read")))
+            (_ false))))))]
+    (and
+      (fails "(fn/private take [(job TYPE)] i32/T 0)" "(take VALUE)" "callback argument 'job'")
+      (fails "(struct Box [(mut job TYPE)])" "(new Box VALUE)" "callback field 'job'")
+      (fails "(struct Box [(mut job TYPE)])"
+        "(let box (new Box (variant _ Err 1)) (set box job VALUE))" "callback field 'job'")
+      (fails "(enum Job (Run TYPE))" "(variant Job Run VALUE)" "callback payload 'Run[1]'"))))
+
+(test "a result permission cannot cross a custom wrapper or cover an unbounded sibling"
+  (let accepts (lambda [(type text/T)] bool/T
+    (result/is-ok (check (text/format "(import std/option :as o) (import std/result :as r) "
+      "(type/alias Hook (-> i32/T :effects [])) (enum (Box A) (Some A) (None)) "
+      "(fn/private ignore [(x " type ")] i32/T 0)") "")))
+    (and
+      (accepts "(r/T (o/T Hook) (o/T i32/T))")
+      (accepts "(r/T (o/T Hook) (o/T (o/T (FnRef i32/T :effects []))))")
+      (! (accepts "(r/T (Box Hook) i32/T)"))
+      (! (accepts "(r/T (o/T Hook) (o/T (-> i32/T)))"))
+      (! (accepts "(r/T (o/T (-> i32/T :effects [(call f)])) i32/T)")))))
+
 (test "fixed result inputs require data or a fixed callback in the opposite case"
   (let accepts (lambda [(input text/T)] bool/T
     (result/is-ok (check (text/format

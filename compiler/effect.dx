@@ -232,7 +232,10 @@
     ((Some inner)
       (match (signature/underlying inner)
         ({head (Builtin) name "Nullable"} (optional-callback inner))
-        (_ (or (propagation/callback-result inner) (tagged-option inner)))))
+        (_ (match (propagation/parts inner)
+          ((Some {success success failure failure})
+            (or (signature/callable (default/row-leaf success)) (signature/callable (default/row-leaf failure))))
+          (_ (tagged-option inner))))))
     (_ false)))
 
 (fn/private tracked [(expr body/Expr)] bool/T
@@ -425,10 +428,15 @@
 ; Lists the separate obligations on a checked boundary in success and error order.
 (fn contracts-of [(type signature/Type)] (array/T Contract)
   (match (propagation/parts (default/row-leaf type))
-    ((Some {success {permissions (Some ok)} failure {permissions (Some err)}})
-      (array/literal Contract (new Contract "Ok" ok) (new Contract "Err" err)))
-    ((Some {success {permissions (Some ok)}}) (array/literal Contract (new Contract "Ok" ok)))
-    ((Some {failure {permissions (Some err)}}) (array/literal Contract (new Contract "Err" err)))
+    ((Some {success success failure failure})
+      (let error (signature/payload-permissions failure)
+        (match (signature/payload-permissions success)
+          ((Some ok) (match error
+            ((Some err) (array/literal Contract (new Contract "Ok" ok) (new Contract "Err" err)))
+            (_ (array/literal Contract (new Contract "Ok" ok)))))
+          (_ (match error
+            ((Some err) (array/literal Contract (new Contract "Err" err)))
+            (_ (array/literal Contract)))))))
     (_ (match (signature/permissions type)
       ((Some bound) (array/literal Contract (new Contract "" bound)))
       (_ (array/literal Contract))))))
@@ -439,7 +447,7 @@
   (match (propagation/parts (default/row-leaf type))
     ((Some {success success failure failure})
       (match (result-input ctx type (lambda [name]
-        (match (get (if (text/= name "Ok") success failure) permissions)
+        (match (signature/payload-permissions (if (text/= name "Ok") success failure))
           ((Some (:as {calls (:array)} grant)) (permitted-targets grant))
           ((Some grant) (result-targets grant args))
           (_ (variant Known Direct (single (variant _ Unknown)))))))
@@ -2869,7 +2877,7 @@
           ((Lambda _ _)
             ; The return proof checks the delayed callback, while the mapper still runs on failure.
             (let producer (match (propagation/parts destination)
-              ((Some {failure {permissions (Some _)}}) true)
+              ((Some {failure error}) (signature/bounded error))
               (_ false))
               (capture search work (variant _ Captured target bindings scope) target bindings scope args producer)))
           (_ (invoke search work (targets bindings scope target) args)))))
@@ -3852,11 +3860,23 @@
         (and (plain success) (plain failure))))
     (_ false)))
 
+; Retain forwarding targets inside an unbounded option in either result arm.
+; The option and result constructors still carry their tags through the effect pass.
+(fn/private optional-arm [(type signature/Type)] bool/T
+  (match (propagation/parts type)
+    ((Some {success success failure failure}) :when (! (signature/bounded type))
+      (let wrapped (lambda [(item signature/Type)] bool/T
+        (match (default/payload item)
+          ((Some child) (function/closure-input child))
+          (_ false)))
+        (or (wrapped success) (wrapped failure))))
+    (_ false)))
+
 ; Only the effect pass sees this view.
 ; Explicit result permissions retain their own obligations and upper bounds.
 (fn/private effect-body [(forwards Forwarder) (checked body/Function) (output signature/Type) (split bool/T)] body/Function
   (match (get checked body)
-    ((Some expr) :when (or split (match (signature/ordinary-reference output)
+    ((Some expr) :when (or split (optional-arm output) (match (signature/ordinary-reference output)
       ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
       (_ false)))
       (let/* [

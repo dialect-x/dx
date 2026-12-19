@@ -287,6 +287,9 @@ Each propagation projects one payload and only a complete summary without `Some`
 Run `--model delegatedResults --mutate` to test that removing the selected targets exposes a host call through propagation.
 Use `effect/exits` to check normal values and process each propagated error against an empty set of normal cases.
 Run `--model resultProducers --mutate` to expose a forbidden import when the checker skips early errors.
+For options inside a result case, use `signature/payload-permissions` to read the contract of that case and preserve the outer tags in `effect/tagged-option`.
+Run `--model optionalCaseProducers --mutate` with an outer option and two different case permissions.
+Verify a discarded callback and a mapper with a setup call separately.
 Run `--model pairedProducers --model inlineMappers --mutate` to compare setup reports with host traces and verify both the mapper and the callback it returns.
 In `effect/prove-case`, project the selected case with `case-targets` so a known data case contributes no calls and an unknown target still needs proof.
 Run `--model resultBounds --mutate` to check that removing the argument proof exposes a forbidden host call.
