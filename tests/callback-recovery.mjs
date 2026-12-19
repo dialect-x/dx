@@ -337,6 +337,58 @@ function checkExactGlobals(compile, assemble, recover, recoverAll, step) {
   return clients
 }
 
+function checkDescriptorInheritance(compile, assemble, recover, recoverAll) {
+  const root = '(type $row (sub (descriptor $meta) (struct (field i32))))'
+  const meta = '(type $meta (sub (describes $row) (struct (field i32))))'
+  const child = '(type $child (sub final $row (descriptor $detail) (struct (field i32 i64))))'
+  const detail = '(type $detail (sub final $meta (describes $child) (struct (field i32 f32))))'
+  const modules = []
+  for (const types of [`(rec ${root} ${child} ${meta} ${detail})`, `(rec ${root} ${meta}) (rec ${child} ${detail})`]) {
+    const provider = assemble(`(module ${types}
+      (func (export "create") (result (ref (exact $child)))
+        i32.const 42 i64.const 91 i32.const 23 f32.const 5 struct.new $detail struct.new_desc $child)
+      (func (export "root") (result (ref (exact $row)))
+        i32.const 31 i32.const 4 struct.new $meta struct.new_desc $row))`)
+    const original = assemble(`(module ${types}
+      (func (export "read") (param (ref $row)) (result i32) local.get 0 struct.get $row 0)
+      (func (export "child") (param (ref $child)) (result i64) local.get 0 struct.get $child 1)
+      (func (export "exact") (param anyref) (result i32) local.get 0 ref.test (ref (exact $row))))`)
+    const source = recoverAll(original)
+    assert.match(source, /:wasm\/open :wasm\/descriptor /)
+    assert.match(source, /:wasm\/parent \S+ :wasm\/descriptor /)
+    const rebuilt = compile(source)
+    modules.push([provider, original, rebuilt, compile(recoverAll(rebuilt)), compile(recover(original, 'child'))])
+  }
+  for (const input of modules.flat()) execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input})
+  const alias = `(rec ${root} ${meta})`.replaceAll('$row', '$other').replaceAll('$meta', '$peer')
+  // Check both sides of every edge even when selection would omit all records.
+  for (const types of [
+    `(rec ${root} ${meta}) (type (sub final $row (struct (field i32))))`,
+    `(rec ${root} ${meta}) (type (sub final $meta (struct (field i32))))`,
+    `(rec ${root} ${meta.replace('sub ', 'sub final ')})`,
+    `(rec ${root.replace('sub ', 'sub final ')} ${meta})`,
+    `(rec ${root} ${meta} ${child} ${detail.replace('final $meta', 'final')})`,
+    // Structurally equal earlier groups still name different immediate pairs.
+    `(rec ${root} ${meta}) ${alias} (rec ${child} ${detail.replace('$meta', '$peer')})`,
+    `(rec ${root} ${meta} ${child.replace('i32 i64', 'i16 i64')} ${detail})`,
+    `(type $row (sub (struct (field i32)))) (rec ${child} ${detail.replace('final $meta', 'final')})`
+  ]) {
+    const bad = assemble(`(module ${types} (func (export "keep")))`)
+    assert.equal(recover(bad, 'keep'), 'invalid', types)
+  }
+  // A mutable sibling of an earlier parent prevents this group from using structural records.
+  const blocked = assemble(`(module
+    (rec (type $base (sub (struct))) (type (struct (field (mut i32)))))
+    (rec (type (sub final $base (struct))) ${root} ${meta})
+    (func (export "take") (param (ref $row)))
+    (func (export "keep") (result i32) i32.const 42))`)
+  assert.equal(recover(blocked, 'take'), 'signature')
+  const kept = recover(blocked, 'keep')
+  assert.match(kept, /\(export "keep"/)
+  assert.doesNotMatch(kept, /:wasm\/descriptor/)
+  return modules
+}
+
 function checkDescriptorRecords(compile, assemble, recover, recoverAll) {
   const types = `
     (rec
@@ -583,6 +635,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     assert.equal(wat.match(/\(exact \(type /g).length, index === clients.length - 1 ? 1 : 2)
   }
 
+  const ancestry = checkDescriptorInheritance(compile, assemble, recover, recoverAll)
   const descriptors = checkDescriptorRecords(compile, assemble, recover, recoverAll)
   const calls = checkExactArguments(compile, assemble, recover, recoverAll)
   const fields = checkExactFields(compile, assemble, recover, recoverAll)
@@ -623,7 +676,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
     (func (export "split") (param i32) (result i32 i64) local.get 0 i64.const 9007199254740993))`)
   const flags = WebAssembly.validate(original) && WebAssembly.validate(globals[0]) && WebAssembly.validate(targets[0])
     && WebAssembly.validate(tables[0]) && WebAssembly.validate(fields[0]) && WebAssembly.validate(calls[0])
-    && WebAssembly.validate(descriptors[0])
+    && WebAssembly.validate(descriptors[0]) && WebAssembly.validate(ancestry[0][0])
     ? [] : ['--experimental-wasm-custom-descriptors']
   if (flags.length && !execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'}).includes(flags[0])) {
     console.warn('Validated exact references and descriptor records without execution (V8 lacks custom descriptors)')
@@ -631,7 +684,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
   }
   execFileSync(process.execPath, [...flags, '-e', `
     const assert = require('node:assert/strict')
-    const [[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors] = JSON.parse(require('node:fs').readFileSync(0))
+    const [[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, ...ancestry] = JSON.parse(require('node:fs').readFileSync(0))
       .map(group => group.map(data => new WebAssembly.Module(Buffer.from(data, 'base64'))))
     const {parent, child, split, base, unmarked, derived, empty, row, plain, item} = new WebAssembly.Instance(provider).exports
     const {ordinaryRows, childRows, requiredRows} = new WebAssembly.Instance(provider).exports
@@ -670,6 +723,21 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
         assert.equal(api.absent.value, null)
         assert.throws(() => link(base, plain), WebAssembly.LinkError)
         assert.throws(() => link(base, item), WebAssembly.LinkError)
+      }
+    }
+    for (const [i, [source, ...readers]] of ancestry.entries()) {
+      const {root, create} = new WebAssembly.Instance(source).exports
+      const wrong = new WebAssembly.Instance(ancestry[1 - i][0]).exports
+      const sub = create()
+      for (const [j, binary] of readers.entries()) {
+        const api = new WebAssembly.Instance(binary).exports
+        assert.equal(api.child(sub), 91n)
+        assert.throws(() => api.child(wrong.create()), TypeError)
+        if (j === readers.length - 1) continue
+        assert.equal(api.read(root()), 31)
+        assert.equal(api.read(sub), 42)
+        assert.equal(api.exact(root()), 1)
+        assert.equal(api.exact(sub), 0)
       }
     }
     const [consumer, unlinked, metadata, ...records] = descriptors
@@ -779,7 +847,7 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(client.run(parent), 42)
       assert.throws(() => client.run(child), WebAssembly.RuntimeError)
     }
-  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors].map(group =>
+  `], {input: JSON.stringify([[provider, contract, alias], clients, globals, targets, tables, fields, calls, descriptors, ...ancestry].map(group =>
     group.map(bytes => Buffer.from(bytes).toString('base64'))))})
 }
 

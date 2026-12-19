@@ -3476,6 +3476,8 @@
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
     (_ (set visibility castable (and (= count (get group count)) (array/all members structural-member))))
+    ; An earlier parent can have a sibling that would require an unsupported structural layout.
+    (_ (if (and (get visibility structural) (! (get visibility castable))) (raise fail) ()))
     ; The separator is outside the alphabet of generated field types.
     (shapes (text/join (array/map members (lambda [member] (get member shape))) "|"))
     ; The signature and position distinguish groups even when no field names the callback.
@@ -8666,37 +8668,78 @@
       (variant _ Ok (pair/make (variant _ Some (get index value)) (get index end))))
     (variant _ Ok (pair/make (variant _ None) at))))
 
-(type/alias/private DescriptorCheck (-> (vector/T Subtype) i32/T bool/T))
+(type/alias/private DescriptorCheck (-> (vector/T Subtype) i32/T bool/T bool/T))
 
-; The compiler can reproduce a descriptor group with immutable numeric records and no inheritance.
-; Every forward edge must point to its unique reverse edge inside the group.
-(fn/private descriptor-group [(types (vector/T Subtype)) (first i32/T)] bool/T
+; Packed widths and full numeric fields must match throughout the inherited prefix.
+; Return the binary tag for each supported storage type.
+(fn/private descriptor-storage [(field FieldType)] i32/T
+  (if (get field mutable) -1
+    (match (get field storage)
+      ((I8) 120) ((I16) 119)
+      ((Value (Numeric n)) (match n ((I32) 127) ((I64) 126) ((F32) 125) ((F64) 124)))
+      ((Value (Vector)) 123)
+      (_ -1))))
+
+(fn/private descriptor-fields [(fields (list/T FieldType)) (base (list/T FieldType))] bool/T
+  (match base
+    ((Empty) (list/all fields (lambda [field] (>= (descriptor-storage field) 0))))
+    ((Link parent tail) (match fields
+      ((Link child rest) (let tag (descriptor-storage child)
+        (and (>= tag 0) (= tag (descriptor-storage parent)) (descriptor-fields rest tail))))
+      (_ false)))))
+
+; The records at the opposite ends of a link must have the same immediate parent relation.
+(fn/private inherited-link [(types (vector/T Subtype)) (child (option/T i32/T)) (base (option/T i32/T))] bool/T
+  (match child
+    ((None) (match base ((None) true) (_ false)))
+    ((Some i) (match base
+      ((Some j) (match (get (vector/get types i) supertype) ((Some p) (= j p)) (_ false)))
+      (_ false)))))
+
+; Validate both roles even for descriptor chains and for groups omitted from the recovered source.
+(fn/private descriptor-group [(types (vector/T Subtype)) (first i32/T) (linked bool/T)] bool/T
   (let end (vector/length types)
     (iter/all (iter/range first end) (lambda [i]
       (let ty (vector/get types i)
-        (and (root-type ty)
-          (match (get ty composite)
-            ((Struct fields) (list/all fields (lambda [field]
-              (match field
-                ({mutable false storage (:or (I8) (I16) (Value (:or (Numeric _) (Vector))))} true)
-                (_ false)))))
-            (_ false))
-          (match (get ty descriptor)
-            ((Some j) (and (> j i) (< j end)
-              (match (get (vector/get types j) describes) ((Some k) (= k i)) (_ false))))
+        (if (! linked)
+          ; A plain child cannot drop a link inherited from an earlier group.
+          (match (get ty supertype)
+            ((Some j) :when (i32/less-unsigned j first)
+              (match (vector/get types j) ({descriptor (None) describes (None)} true) (_ false)))
             (_ true))
-          (match (get ty describes)
-            ((Some j) (and (>= j first) (< j i)
-              (match (get (vector/get types j) descriptor) ((Some k) (= k i)) (_ false))))
-            (_ true))))))))
+          (and
+            (match (get ty descriptor)
+              ((Some j) (and (> j i) (< j end)
+                (match (vector/get types j)
+                  ({describes (Some k) :final} (and (= k i) (bool/= final (get ty final))))
+                  (_ false))))
+              (_ true))
+            (match (get ty describes)
+              ((Some j) (and (>= j first) (< j i)
+                (match (get (vector/get types j) descriptor) ((Some k) (= k i)) (_ false))))
+              (_ true))
+            (match (get ty composite)
+              ((Struct fields)
+                (match (get ty supertype)
+                  ((None) (descriptor-fields fields (list/empty)))
+                  ((Some j) :when (i32/less-unsigned j i)
+                    (match (vector/get types j)
+                      ({final false composite (Struct prefix) :descriptor :describes}
+                        (and (inherited-link types (get ty descriptor) descriptor)
+                          (inherited-link types (get ty describes) describes)
+                          (descriptor-fields fields prefix)))
+                      (_ false)))
+                  (_ false)))
+              (_ false)))))))))
 
 ; Check links after reading the complete group, even when no export uses it.
 ; Structural type inspection preserves these indices unchecked.
 (fn/private group-subtypes [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (types (vector/T Subtype))
-  (first i32/T) (check DescriptorCheck) (prefix i32/T :default -1)] (result/T i32/T TypeSectionError)
+  (first i32/T) (check DescriptorCheck) (prefix i32/T :default -1) (parent-at i32/T :default -1)]
+  (result/T i32/T TypeSectionError)
   (if (= remaining 0)
-    (if (or (< prefix 0) (check types first)) (variant _ Ok at)
-      (raise (variant _ UnsupportedComposite prefix)))
+    (if (or (and (< prefix 0) (< parent-at 0)) (check types first (>= prefix 0))) (variant _ Ok at)
+      (raise (variant _ UnsupportedComposite (if (< prefix 0) parent-at prefix))))
     (let/* [
       (tag (try/result (composite-tag bytes at end)))
       ([parent pos] (if (or (= tag 79) (= tag 80)) (try/result (supertype bytes (+ at 1) end))
@@ -8704,9 +8747,10 @@
       ([describes next] (try/result (type-clause bytes pos end 76)))
       ([descriptor start] (try/result (type-clause bytes next end 77)))
       ([ty after] (try/result (composite-type bytes start end)))
-      (link (if (and (< prefix 0) (!= start pos)) pos prefix))]
+      (link (if (and (< prefix 0) (!= start pos)) pos prefix))
+      (base (match parent ((Some _) :when (< parent-at 0) at) (_ parent-at)))]
       (do (vector/push types (new Subtype (!= tag 80) parent ty describes descriptor))
-        (group-subtypes bytes after end (- remaining 1) types first check :prefix link)))))
+        (group-subtypes bytes after end (- remaining 1) types first check :prefix link :parent-at base)))))
 
 (fn/private type-groups [(bytes byte-array/T) (at i32/T) (end i32/T) (remaining i32/T) (groups (vector/T RecGroup)) (types (vector/T Subtype))
   (check DescriptorCheck)] (result/T TypeSection TypeSectionError)
@@ -8726,7 +8770,7 @@
 ; Inspects all declared types in a module.
 ; Preserves recursive groups and descriptor clauses without validating type references.
 (fn type-section [(bytes byte-array/T)] (result/T TypeSection TypeSectionError)
-  (read-types bytes (lambda [_ _] true)))
+  (read-types bytes (lambda [_ _ _] true)))
 
 (fn/private read-types [(bytes byte-array/T) (check DescriptorCheck)] (result/T TypeSection TypeSectionError)
   (let directory (try/result (sections bytes) :map-error type-section-read-error)

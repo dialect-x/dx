@@ -470,11 +470,12 @@ A repeated or reversed prefix reports `UnsupportedComposite` at the offending by
 Use `wasm/composite-type` at the bare layout tag after those prefixes.
 
 Type section inspection does not check index bounds, reciprocal links within one recursion group or the requirement that both members be structs.
-The function interface and source recovery check reciprocal links in a group of final records without parents.
-Each descriptor must follow its record in the same group.
-All fields in that group must use immutable numeric storage, including packed integers and vectors.
+The function interface and source recovery check reciprocal links within each descriptor group.
+Each descriptor must follow its record in the same group and have the same finality.
+All members must be records with immutable numeric storage, including packed integers and vectors.
 A malformed link or unsupported group reports `UnsupportedComposite` at its first descriptor clause even when the selection omits that group.
-An unused group contributes no declarations to the recovered source.
+If an ordinary group drops an inherited link, the error points to that group’s first subtype declaration with a parent.
+An unused valid group contributes no declarations to the recovered source.
 
 The `groups` array records each group’s first type index, member count and whether it used an explicit recursion group.
 An absent section yields two empty arrays.
@@ -1013,6 +1014,12 @@ Recovery emits the forward `:wasm/descriptor` link, marks every record `:wasm/st
 The compiler derives the reciprocal `describes` link.
 Equivalent groups reuse the same names even when their type indices differ.
 Changing a link or removing both clauses produces a distinct group.
+
+Open records and their descriptors can be extended together.
+Both children must name the corresponding immediate parents, either earlier in the same group or in an earlier group.
+Their fields must retain the inherited prefix including packed widths.
+A child cannot add or drop either descriptor role, even when it belongs to a group with no descriptor clauses.
+The reader checks the original pair of parent indices before merging duplicate groups.
 
 A descriptor may have its own descriptor later in the group.
 Only records without a forward link permit ordinary `struct.new` and `struct.new_default`.

@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover open descriptor records and parent links within one recursion group and across groups.
-Reject a missing or mismatched role even in a group that no export needs.
+Read a custom descriptor with `(ref/descriptor Record value)`.
+Preserve exactness for the selected type, trap on null and include descriptor fields when checking callback contracts.
 
 ## Bootstrap details
+
+[Wasm recovery](.claude/skills/dx/references/wasm-reader.md#custom-descriptor-records) checks open and inherited descriptors before merging equivalent recursion groups.
+The [link tests](tests/callback-recovery.mjs) pass child records through their open parents and reject mismatched links.
 
 The [compiler](compiler/record.dx) checks parent links and matching finality for custom descriptor pairs.
 An [independent client](tests/commands/proposals.sh) uses an exact child descriptor from dX to allocate a record and passes it to a function expecting the parent.
@@ -1643,7 +1646,9 @@ Records that require a descriptor can cross a module boundary, but ordinary `new
 Use `:wasm/structural` throughout the group when linking against a client without dX package markers.
 
 Recovery checks the reciprocal links of every descriptor group, including groups omitted by export selection.
-A selected member retains the complete ordered group and its descriptor links.
+A selected member retains the complete ordered group, descriptor links and parent groups.
+The two sides of an inherited link must point to the original parent pair even if another pair has an equivalent layout.
+An ordinary child cannot drop an inherited descriptor role.
 Accessors, typed nulls and ordinary construction of a descriptor with no descriptor of its own can round-trip.
 Direct host signatures retain their package identity requirements.
 
