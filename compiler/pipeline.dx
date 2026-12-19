@@ -310,9 +310,13 @@
     (header (text/format declarations "(fn/private " name " [] _ :effects []\n"))
     (helpers (match planned ((Some plan) (get plan source)) (_ "")))
     (wrapper (text/format header expression "\n)\n" helpers))
+    ; Library tokens belong to their own files and generated helper tokens lie outside the expression.
     (report (lambda [(problem signature/Error)] text/T
-      (let at (- (get (get problem token) start) (text/code-unit-length header))
-        (text/format (reader/location "<eval>" expression (if (< at 0) 0 at)) ": " (get problem message)))))
+      (if (text/starts-with (get (get problem source) path) "std/") (signature/format-error problem)
+        (let/* [
+          (at (- (get (get problem token) start) (text/code-unit-length header)))
+          (offset (if (or (< at 0) (> at (text/code-unit-length expression))) 0 at))]
+          (text/format (reader/location "<eval>" expression offset) ": " (get problem message))))))
     (prepared (try/result (match imports
       ((None) (prepare (try/result (source/single (source/create "<eval>" wrapper))
         :map-error source/format-error) "function" name))

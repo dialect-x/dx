@@ -188,11 +188,14 @@ Piped checks and inspections can now use an explicit `--workspace` directly with
 The [launcher](dx) grants the resolved directory and the standard library.
 [Checkout tests](tests/local-compiler.mjs) cover local dependency edits and diagnostics when a workspace link moves during a query.
 
+The [evaluator](compiler/pipeline.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
+[Session tests](tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
+
 ## Next small milestone
 
-Keep evaluator failures attached to the source that produced them.
-An error in a standard module should identify the module and a generated display error should point inside the user expression.
-Exercise type and value requests followed by a successful query in the same session.
+Preview dates, datetimes, durations, timestamps and UUIDs with their dX display implementations.
+Keep the original result type and the existing limit on nested previews.
+Check nullable and nested values, type-only requests and changes to an imported formatter.
 
 ## Bootstrap details
 

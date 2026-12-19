@@ -721,6 +721,11 @@ async function checkEvaluationEdits() {
   try {
     assert.equal(await value(), 41)
     assert.deepEqual(await session.type(expression), {ok: true, type: 'i32/T'})
+    // A library location can be further into its source than the complete expression.
+    writeFileSync(file, '; ' + 'x'.repeat(128) + '\n' + text(false))
+    const failure = {ok: false, diagnostic: 'std/leaf.dx:2:21: function result expects i32/T, got bool/T'}
+    assert.deepEqual(await session.type(expression), failure)
+    assert.deepEqual(await session.compile(expression), failure)
     writeFileSync(file, text(42))
     assert.equal(await value(), 42)
     rmSync(file)

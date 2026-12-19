@@ -142,6 +142,9 @@ Infer the result type before generating typed accessors in [the preview planner]
 For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
 Check that the compiler session itself returns only `ok` and `type` so a launcher that merely hides the Wasm cannot pass.
 Generate helpers only for supported concrete types and check them together with the expression before emission.
+Check which source owns a diagnostic before subtracting a generated wrapper’s header length.
+Use the original library location for imported code and anchor generated helper errors at the start of the expression.
+Test a short expression against a longer broken import and send a valid request in the same session afterward.
 Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
 Validate every leaf even when its branch is inactive or too deep to display.
 Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.

@@ -1244,6 +1244,29 @@
         (array/set leaf 0 pure)
         (match (query "(demo/read)") ((Ok (Typed "text/T")) true) (_ false))))))
 
+(test "evaluation locates library errors and keeps generated previews within the expression"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/vector.dx" (variant _ Ok (text/format
+          "(struct/opaque (T A) [(value A)])\n"
+          "(fn make [] (T i32/T) (new (T i32/T) 9))\n"
+          "(fn broken [] i32/T false)")))
+        (_ (trap)))))
+    (imports (variant (option/T pipeline/EvaluationImports) Some
+      (new pipeline/EvaluationImports (array/literal _ "std/vector") load (pipeline/evaluation-cache))))
+    (query (lambda [expression] (pipeline/evaluate expression :imports imports)))]
+    (and
+      (match (query "(vector/make)")
+        ((Err "<eval>:1:1: unbound name 'vector/length'") true)
+        (_ false))
+      (match (query "(vector/broken)")
+        ((Err "std/vector.dx:3:21: function result expects i32/T, got bool/T") true)
+        (_ false))
+      (match (pipeline/evaluate "(vector/make)" :imports imports :type-only true)
+        ((Ok (Typed "(vector/T i32/T)")) true)
+        (_ false)))))
+
 (test "option previews use declaration order and preserve transitive type names"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
