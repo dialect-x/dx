@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate returned field callbacks and delayed field grants in dX.
-Compare inferred types, diagnostics, effects, emitted bytes and executions against the current models.
+Check whether redoing a header edit can reuse the verified declarations from an earlier editor request.
+Preserve export checks, fresh build results and the cost of checking an edit before a build.
 
 ## Bootstrap details
+
+The [returned field models](verify/field-result.dx) compare inferred and declared callback types, effects, diagnostics and emitted bytes.
+Their [tests](verify/field-result.test.dx) distinguish a missing case grant from a host read on the selected arm.
 
 The [result proof](verify/result-law.dx) checks which payload reaches a callback and whether its reply is returned directly or wrapped.
 The [runtime examples](verify/result-law.test.dx) exercise both reply constructors with distinct reference values.

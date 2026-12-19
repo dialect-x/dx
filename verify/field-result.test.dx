@@ -1,0 +1,140 @@
+(import field-result)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/set)
+(import std/text)
+
+(fn/private valid [(c field-result/Case) (i i32/T) (paired bool/T)] bool/T
+  (let/* [
+    (runs (get c runs))
+    (host (array/any runs (lambda [run] (> (get run calls) 0))))
+    (query (array/get (get c queries) 0))]
+    (and
+      (match (get c reports)
+        ((None) (! paired))
+        ((Some reports) (and paired (text/= (get reports helper) "(effects)"))))
+      (if (and paired (= (i32/% i 2) 1)) (get c sameAsPrevious) (! (get c sameAsPrevious)))
+      (= (array/length (get c diagnostics)) (if (get c expected) 1 0))
+      (text/= (get c replay) (get c unbounded))
+      (match (get c path)
+        ((Some path) (and host (text/= (text/join path " ") "root read")))
+        ((None) (! host)))
+      (if (and paired (< i 192))
+        (and
+          (text/= (array/get query 0) "5 5")
+          (= (array/length runs) 1)
+          (match (json/field (json/of (array/get runs 0)) "input") ((None) true) (_ false)))
+        (and
+          (text/= (array/get query 0) "6 5")
+          (= (array/length runs) 2)
+          (= (option/value-or (get (array/get runs 0) input) -1) 0)
+          (= (option/value-or (get (array/get runs 1) input) -1) 1))))))
+
+(fn/private selection [(cases (array/T field-result/Case)) (total i32/T) (denied i32/T)
+  (check (-> i32/T field-result/Case bool/T))] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) total)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
+      (= (array/length (array/filter-indexed cases (lambda [i c]
+        (and (set/insert seen (get c text)) (check i c))))) total))))
+
+(fn/private type-of [(c field-result/Case)] text/T
+  (array/get (array/get (get c queries) 0) 1))
+
+(test "copying a native callback field into a closure preserves its row and changes the returned type"
+  (let/* [
+    (cases (field-result/inferred-fields))
+    (direct (array/get cases 144))
+    (copy (array/get cases 172))]
+    (and
+      (selection cases 256 128 (lambda [i c] (valid c i true)))
+      (text/= (type-of direct) "(-> Outer (FnRef i32/T :effects [(row (get (get 0 inner) run))]) :effects [])")
+      (get direct expected)
+      (text/contains (get copy text) "(let copy box (apply (get (get copy inner) other)))")
+      (text/= (type-of copy) "(-> Outer (-> i32/T :effects [(row (get (get 0 inner) other))]) :effects [])")
+      (text/= (type-of copy) (type-of (array/get cases 173)))
+      (! (get copy expected))
+      (= (get (array/get (get copy runs) 0) result) 42))))
+
+(test "a returned callback needs the selected case even when neither replay calls the host"
+  (let/* [
+    (cases (field-result/delayed-fields))
+    (wrong (array/get cases 4))
+    (correct (array/get cases 5))
+    (runs (get wrong runs))]
+    (and
+      (selection cases 64 48 (lambda [i c] (valid c i false)))
+      (= (array/length (array/filter cases (lambda [c]
+        (and (get c expected) (match (get c path) ((None) true) (_ false)))))) 16)
+      (text/= (get wrong replay) (get correct replay))
+      (! (get correct expected))
+      (text/= (array/get (get wrong diagnostics) 0)
+        "returned callback exceeds its permitted effects: cannot verify :effects [(call (get box task) Err)]: helper -> indirect call")
+      (text/= (type-of wrong) "(-> Box (-> i32/T :effects [(row (get 0 task) Ok)]) :effects [])")
+      (= (get wrong input) 1)
+      (array/all runs (lambda [run] (= (get run calls) 0)))
+      (match (json/field (json/of (array/get runs 0)) "input") ((Some (Number n)) (text/= n "0")) (_ false))
+      (= (get (array/get runs 0) result) 0)
+      (= (get (array/get runs 1) result) 42))))
+
+(fn/private arms [(i i32/T) (c field-result/Case) (grants bool/T)] bool/T
+  (let/* [
+    (runs (get c runs))
+    (optional (text/contains (get c text) "(import std/option)"))
+    (host (array/any runs (lambda [run] (> (get run calls) 0))))]
+    (and
+      (= (array/length (get c diagnostics)) (if (get c expected) 1 0))
+      (= (array/length (get c queries)) 0)
+      (match (get c reports) ((Some _) true) (_ false))
+      (if (text/contains (get c text) " :effects []")
+        (= (get c input) (get (array/get runs 1) calls))
+        (= (get c input) (if (text/contains (get c text) "task) Ok)]") 0 1)))
+      (text/= (get c replay) (get c unbounded))
+      (if (and grants (= (i32/% i 4) 3)) (get c sameAsPrevious) (! (get c sameAsPrevious)))
+      (match (get c path)
+        ((Some path) (and host (text/= (text/join path " ") "root helper read")))
+        ((None) (! host)))
+      (= (array/length runs) (if optional 4 2))
+      (= (array/length (array/filter-indexed runs (lambda [input run]
+        (and
+          (= (option/value-or (get run input) -1) input)
+          (or (< input 2) (and (= (get run calls) 0) (= (get run result) 0))))))) (array/length runs)))))
+
+(fn/private helper [(c field-result/Case)] text/T
+  (match (get c reports) ((Some report) (get report helper)) ((None) "")))
+
+(test "a missing result grant points to that case even when only the permitted case reads the host"
+  (let/* [
+    (cases (field-result/result-field-cases))
+    (wrong (array/get cases 36))
+    (other (array/get cases 37))
+    (runs (get wrong runs))]
+    (and
+      (selection cases 960 680 (lambda [i c] (arms i c true)))
+      (text/= (get wrong replay) (get other replay))
+      (text/= (array/get (get wrong diagnostics) 0)
+        "cannot verify :effects [(call (get box task) Ok)]: helper -> indirect call")
+      (= (get wrong input) 0)
+      (= (get other input) 1)
+      (= (get (array/get runs 0) calls) 0)
+      (= (get (array/get runs 0) result) 42)
+      (= (get (array/get runs 1) calls) 1)
+      (text/= (helper wrong) (helper (array/get cases 39)))
+      (text/contains (get (array/get cases 39) text) "[(call (get box task) Err) (call (get box task) Ok)]"))))
+
+(test "a nested result pattern reports only invoked cases and skips both absent option layers"
+  (let/* [
+    (cases (field-result/result-field-paths))
+    (err-only (array/get cases 42))
+    (both (array/get cases 47))]
+    (and
+      (selection cases 240 140 (lambda [i c] (arms i c false)))
+      (! (get err-only expected))
+      (get both expected)
+      (text/contains (get err-only text) "(match (get box inner) ({task task} (match task")
+      (text/= (helper err-only) "(effects\n  (callback \"box\" \"inner\" \"task\" (case \"Err\") (path \"helper\")))")
+      (text/= (helper both) (text/format "(effects"
+        "\n  (callback \"box\" \"inner\" \"task\" (case \"Err\") (path \"helper\"))"
+        "\n  (callback \"box\" \"inner\" \"task\" (case \"Ok\") (path \"helper\")))")))))

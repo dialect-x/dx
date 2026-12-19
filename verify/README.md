@@ -1041,24 +1041,26 @@ Only the 128 callers that select the local function satisfy the empty bound.
 Each unbounded caller must return the selected callback's result plus one and make exactly the expected number of host calls.
 
 Run `node verify/effect.mjs --model inferredFields --mutate` for 128 pairs of inferred and explicitly bounded field reads.
-Compare displayed rows, construction and invocation reports, emitted bytes and host calls.
-Include alias copies, nested records and both result cases.
+The [dX models](field-result.dx) compare displayed rows, construction and invocation reports, emitted bytes and host calls.
+They cover alias copies, nested records and both result cases.
+A direct native field returns a `FnRef` while a closure around the same read returns an ordinary function with the same row.
 Erasing field identity must admit an executable forbidden read.
 
 Run `node verify/effect.mjs --model delayedFields --mutate` for 64 programs and 128 executions.
 Check the returned type and the caller’s host access for direct and nested result fields.
-Switch the permitted case while keeping the body fixed and verify that granting both cases would admit a forbidden host call.
+All 32 grants for the wrong case must fail at the returned lambda, even for the [16 with no host calls](field-result.test.dx) on either input.
+Replay both inputs with the correct grant and verify that granting both cases would admit a forbidden host call.
 
 Run `node verify/effect.mjs --model resultFieldCases --mutate` for 960 programs and 2,304 executions.
-Check each case permission separately and both orders of complementary permissions.
+The [dX models](field-result.dx) check each case permission separately and compare all 240 pairs of complementary permissions in opposite orders for identical Wasm.
 Diagnose a missing grant on the helper with an unrestricted caller and replay the same body with a whole-field grant.
-Require both orders of complementary permissions to emit identical Wasm.
+Among the 320 missing grants, replay reaches a host read on the missing arm in 160 programs, only on the [permitted arm](field-result.test.dx) in 40 and on neither arm in 120.
 Widening a single case to the entire field must allow an executable forbidden read.
 
 Run `node verify/effect.mjs --model resultFieldPaths --mutate` for 240 programs and 576 executions.
 Select one or both result callbacks through a direct or nested field using a read or a record pattern.
 Both field models also wrap a closure and a native function reference in a result under two options.
-Replay both result cases and each absent layer, which must make no host calls.
+Replay both result cases and each absent layer, which must return zero without calling the host.
 Check the reported field and case against each selected arm and compare the caller’s bound with the observed host calls.
 Dropping one branch from a merged result must expose a forbidden read.
 

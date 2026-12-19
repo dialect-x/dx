@@ -24,147 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-function* compareFieldContracts(example, grant) {
-  const infer = text => text.replace(` :effects [${grant}]`, '')
-  const replay = infer(example.replay)
-  yield {...example, reports: {helper: '(effects)'}, text: infer(example.text), replay, unbounded: replay}
-  yield {...example, reports: {helper: '(effects)'}, sameAsPrevious: true}
-}
-
-function* inferredFields() {
-  for (const kind of ['->', 'FnRef']) for (const nested of [false, true]) {
-    const ref = name => kind === '->' ? name : `(ref/func ${name})`
-    const type = nested ? 'Outer' : 'Box'
-    // Exercise a missed import before a spurious one when field identity is erased.
-    for (const key of ['run', 'other']) for (const left of ['read', 'local']) for (const right of targets) {
-      const field = nested ? `(get (get box inner) ${key})` : `(get box ${key})`
-      const value = `(new Box ${ref(left)} ${ref(right)})`
-      const calls = Number((key === 'run' ? left : right) === 'read')
-      const path = calls ? ['root', 'read'] : null
-      const grant = `(call ${field})`
-      for (const form of ['direct', 'lambda', 'copy']) {
-        const output = form === 'direct' ? kind : '->'
-        const body = form === 'direct' ? field : form === 'lambda' ? `(lambda [] (apply ${field}))`
-          : `(lambda [] (let copy box (apply ${field.replace('box', 'copy')})))`
-        const program = bound => `(import/fn read "env" "read" [] i32/T)
-(struct Box [(run (${kind} i32/T)) (other (${kind} i32/T))])
-(struct Outer [(inner Box)])
-(fn local [] i32/T 42)
-(fn helper [(box ${type})] (${output} i32/T :effects [${grant}]) :effects [] ${body})
-(fn root [] i32/T${bound} (apply (helper ${nested ? `(new Outer ${value})` : value})))`
-        const replay = program('')
-        const queries = [['5 5', `(-> ${type} (${output} i32/T :effects [(row ${field.replace('box', '0')})]) :effects [])`]]
-        yield* compareFieldContracts({text: program(' :effects []'), expected: !!calls, path, queries, calls,
-          result: calls ? 7 : 42, replay, unbounded: replay, bound: [], via: ''}, grant)
-      }
-    }
-  }
-  yield* delayedFields(true)
-}
-
-// Check delayed field reads against the host calls reached by both runtime branches.
-function* delayedFields(inferred = false) {
-  for (const kind of ['->', 'FnRef']) for (const nested of [false, true]) {
-    const ref = name => kind === '->' ? name : `(ref/func ${name})`
-    const field = nested ? '(get (get box inner) task)' : '(get box task)'
-    const type = nested ? 'Outer' : 'Box'
-    for (const tag of ['Ok', 'Err']) for (const yes of ['read', 'local']) for (const no of ['read', 'local']) {
-      const value = `(new Box (if flag (variant _ Ok ${ref(yes)}) (variant _ Err ${ref(no)})))`
-      const runs = [no, yes].map((name, input) => {
-        const active = input === Number(tag === 'Ok')
-        return {input, calls: Number(active && name === 'read'), result: !active ? 0 : name === 'read' ? 7 : 42}
-      })
-      const expected = runs.some(run => run.calls)
-      const path = expected ? ['root', 'read'] : null
-      const program = (grant, bound) => `(import std/result)
-(import/fn read "env" "read" [] i32/T)
-(struct Box [(task (result/T (${kind} i32/T) (${kind} i32/T)))])
-(struct Outer [(inner Box)])
-(fn local [] i32/T 42)
-(fn helper [(box ${type})] (-> i32/T :effects [(call ${field} ${grant})]) :effects []
-  (lambda [] (match ${field} ((Ok f) ${tag === 'Ok' ? '(apply f)' : '0'}) ((Err g) ${tag === 'Err' ? '(apply g)' : '0'}))))
-(fn root [(flag bool/T)] i32/T${bound}
-  (apply (helper ${nested ? `(new Outer ${value})` : value})))`
-      const replay = program(tag, '')
-      const queries = [['6 5', `(-> ${type} (-> i32/T :effects [(row ${field.replace('box', '0')} ${tag})]) :effects [])`]]
-      const common = {runs, input: Number(tag === 'Ok'), path, queries, replay, unbounded: replay}
-      if (inferred) {
-        yield* compareFieldContracts({...common, text: program(tag, ' :effects []'), expected, bound: [], via: ''},
-          `(call ${field} ${tag})`)
-        continue
-      }
-      const other = tag === 'Ok' ? 'Err' : 'Ok'
-      yield {...common, text: program(other, ''), expected: true, slot: `(call ${field} ${other})`}
-      yield {...common, text: program(tag, ' :effects []'), expected, slot: null, bound: [], via: ''}
-    }
-  }
-}
-
-// Compare one case and both orders of complementary grants against the same calls.
-function* resultFieldCases() {
-  yield* resultFieldPaths(true)
-}
-
-function* resultFieldPaths(caseGrants = false) {
-  // Start the mutation replay with a reachable host call in either case.
-  const candidates = caseGrants ? [...targets].reverse() : targets
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  // Check both absent layers and a mixed callback pair before the direct results.
-  for (const [ok, err, optional] of [['->', 'FnRef', true], ['->', '->'], ['->', 'FnRef'], ['FnRef', '->'], ['FnRef', 'FnRef']]) {
-    const result = `(result/T (${ok} i32/T) (${err} i32/T))`
-    const task = optional ? `(option/T (option/T ${result}))` : result
-    const arm = pattern => optional ? `(Some (Some ${pattern}))` : pattern
-    for (const nested of [false, true]) for (const pattern of [false, true]) {
-      const fields = nested ? '"inner" "task"' : '"task"'
-      const field = nested ? '(get (get box inner) task)' : '(get box task)'
-      const source = nested ? '(get box inner)' : 'box'
-      const tag = nested ? 'Outer' : 'Box'
-      for (const mask of [1, 2, 3]) for (const success of candidates) for (const failure of candidates) {
-        const cases = [mask & 2 && 'Err', mask & 1 && 'Ok'].filter(Boolean)
-        const rows = cases.map(name => `(callback "box" ${fields} (case "${name}") (path "helper"))`)
-        const reports = {helper: `(effects\n  ${rows.join('\n  ')})`}
-        const match = `(match ${pattern ? 'task' : field} (${arm('(Ok f)')} ${mask & 1 ? '(apply f)' : '0'}) (${arm('(Err g)')} ${mask & 2 ? '(apply g)' : '0'})${optional ? ' (_ 0)' : ''})`
-        const body = pattern ? `(match ${source} ({task task} ${match}))` : match
-        const choice = `(if ${optional ? '(= flag 1)' : 'flag'} (variant _ Ok ${ref(ok, success)}) (variant _ Err ${ref(err, failure)}))`
-        const selected = optional
-          ? `(if (= flag 2) (variant _ None) (variant _ Some (if (= flag 3) (variant _ None) (variant _ Some ${choice}))))`
-          : choice
-        const value = `(new Box ${selected})`
-        const text = `(import std/result)${optional ? ' (import std/option)' : ''}
-(import/fn read "env" "read" [] i32/T)
-(struct Box [(task ${task})])
-(struct Outer [(inner Box)])
-(fn local [] i32/T 42)
-(fn helper [(box ${tag})] i32/T :effects [(call ${field})]
-  ${body})
-(fn root [(flag ${optional ? 'i32/T' : 'bool/T'})] i32/T :effects []
-  (helper ${nested ? `(new Outer ${value})` : value}))`
-        const runs = [failure, success].map((name, input) => {
-          const called = mask & (input ? 1 : 2)
-          return {input, calls: Number(!!called && name === 'read'), result: !called ? 0 : name === 'read' ? 7 : 42}
-        })
-        if (optional) runs.push({input: 2, calls: 0, result: 0}, {input: 3, calls: 0, result: 0})
-        const expected = runs.some(run => run.calls)
-        const path = expected ? ['root', 'helper', 'read'] : null
-        if (caseGrants) {
-          const whole = `(call ${field})`
-          const replay = text.replace(' :effects []', '')
-          const grant = name => `(call ${field} ${name})`
-          for (const names of [['Ok'], ['Err'], ['Ok', 'Err'], ['Err', 'Ok']]) {
-            const missing = cases.find(name => !names.includes(name))
-            const permission = names.map(grant).join(' ')
-            const checked = (missing ? replay : text).replace(whole, permission)
-            const valid = missing ? replay : replay.replace(whole, permission)
-            yield {text: checked, expected: !!missing || expected, reports, path, runs, replay: valid, unbounded: valid,
-              slot: missing ? permission : null, input: missing ? Number(missing === 'Ok') : runs[1].calls,
-              sameAsPrevious: names.length === 2 && names[0] === 'Err'}
-          }
-        } else yield {text, expected, reports, path, runs, input: runs[1].calls}
-      }
-    }
-  }
-}
-
 // One recursive edge visits every permutation reachable under the chosen swap.
 // Weight the first result to distinguish the two invocation orders at runtime.
 function* records() {
@@ -2053,6 +1912,10 @@ const mixedRows = new Delivery('mixed-rows')
 const projectedInputs = new Delivery('projected-inputs')
 const aggregateInputs = new Delivery('aggregate-inputs')
 const recordUpdates = new Delivery('record-updates')
+const inferredFields = new Delivery('inferred-fields', 'verify/field-result.dx')
+const delayedFields = new Delivery('delayed-fields', 'verify/field-result.dx')
+const resultFieldCases = new Delivery('result-field-cases', 'verify/field-result.dx')
+const resultFieldPaths = new Delivery('result-field-paths', 'verify/field-result.dx')
 const fields = new Delivery('fields', 'verify/projection.dx')
 const indexedInputs = new Delivery('indexed-inputs', 'verify/projection.dx')
 const projections = new Delivery('projections', 'verify/projection.dx')
@@ -4273,9 +4136,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields ||
           source === resultWrites || (source === nullableBounds && slot === 'run')
-        if ((source === resultFieldCases || source === delayedFields) && slot) {
-          assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
-        } else if (sample.diagnostics !== undefined) {
+        if (sample.diagnostics !== undefined) {
           const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
           assert.ok(sample.diagnostics.includes(body), text + '\n' + diagnostic)
         } else if (source === pairedStorage || source === optionalResultStorage) {

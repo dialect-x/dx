@@ -1,0 +1,258 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+; Predicts a call to a parameterless root or one branch of a root that takes a flag.
+(struct Run [(calls i32/T) (result i32/T) (input (option/T i32/T))])
+
+(struct/private Direct [(calls i32/T) (result i32/T)] :derive [json/Encode])
+(struct/private Branch [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
+
+; A parameterless root has no input, while a false branch has the explicit input zero.
+(fn/private encode-run [(run Run)] json/T
+  (match (get run input)
+    ((None) (json/of (new Direct (get run calls) (get run result))))
+    ((Some input) (json/of (new Branch input (get run calls) (get run result))))))
+
+(impl json/Encode Run (encode encode-run))
+
+; Predicts the helper report independently of any callback its caller may invoke.
+(struct Reports [(helper text/T)] :derive [json/Encode])
+
+; Keeps the bounded program, unbounded replay and expected diagnostic separate.
+; A null path requests a root report without any reachable host import.
+(struct Case [(text text/T) (expected bool/T) (path (option/T (array/T text/T)))
+  (reports (option/T Reports)) (unbounded text/T) (replay text/T) (queries (array/T (array/T text/T)))
+  (runs (array/T Run)) (input i32/T) (sameAsPrevious bool/T) (diagnostics (array/T text/T))]
+  :derive [json/Encode])
+
+; Encodes the selected cases before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(fn/private bit [(i i32/T) (place i32/T)] bool/T
+  (!= (i32/& i (i32/<< 1 place)) 0))
+
+(fn/private reference [(native bool/T) (host bool/T)] text/T
+  (let name (if host "read" "local")
+    (if native (text/format "(ref/func " name ")") name)))
+
+(fn/private field [(name text/T) (nested bool/T) (key text/T)] text/T
+  (let box (if nested (text/format "(get " name " inner)") name)
+    (text/format "(get " box " " key ")")))
+
+(fn/private invoke [(nested bool/T) (inner text/T)] text/T
+  (text/format "(apply (helper " (if nested (text/format "(new Outer " inner ")") inner) "))"))
+
+(fn/private read [(host bool/T)] i32/T (if host 1 0))
+(fn/private value [(host bool/T)] i32/T (if host 7 42))
+
+(fn/private query [(at text/T) (box text/T) (kind text/T) (slot text/T)] (array/T (array/T text/T))
+  (let type (text/format "(-> " box " (" kind " i32/T :effects [(row " slot ")]) :effects [])")
+    (array/literal _ (array/literal _ at type))))
+
+(fn/private predict [(source text/T) (replay text/T) (queries (array/T (array/T text/T)))
+  (runs (array/T Run)) (input i32/T) (compare bool/T) (declared bool/T)
+  (wrong (option/T text/T) :default (variant _ None))] Case
+  (let/* [
+    (host (array/any runs (lambda [run] (> (get run calls) 0))))
+    (path (if host (variant (option/T (array/T text/T)) Some (array/literal _ "root" "read")) (variant _ None)))
+    (reports (if compare (variant (option/T Reports) Some (new Reports "(effects)")) (variant _ None)))
+    ; An incorrect grant fails at the lambda even if neither concrete callback uses the host.
+    (diagnostics (match wrong
+      ((Some grant) (array/literal text/T (text/format
+        "returned callback exceeds its permitted effects: cannot verify :effects [" grant "]: helper -> indirect call")))
+      ((None) (if host (array/literal _ "cannot verify :effects []: root -> read -> env.read") (array/literal _)))))]
+    (new Case source (> (array/length diagnostics) 0) path reports replay replay queries
+      runs input (and compare declared) diagnostics)))
+
+(fn/private projected [(i i32/T)] Case
+  (let/* [
+    (shape (i32// i 6))
+    (native (bit shape 4))
+    (nested (bit shape 3))
+    (other (bit shape 2))
+    (left (! (bit shape 1)))
+    (right (bit shape 0))
+    (form (i32/% (i32// i 2) 3))
+    (declared (bit i 0))
+    (kind (if native "FnRef" "->"))
+    (box (if nested "Outer" "Box"))
+    (key (if other "other" "run"))
+    (slot (field "box" nested key))
+    (output (if (= form 0) kind "->"))
+    (body (match form
+      (0 slot)
+      (1 (text/format "(lambda [] (apply " slot "))"))
+      (_ (text/format "(lambda [] (let copy box (apply " (field "copy" nested key) ")))"))))
+    (grant (if declared (text/format " :effects [(call " slot ")]") ""))
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Box [(run (" kind " i32/T)) (other (" kind " i32/T))])\n"
+      "(struct Outer [(inner Box)])\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn helper [(box " box ")] (" output " i32/T" grant ") :effects [] " body ")\n"
+      "(fn root [] i32/T"))
+    (record (text/format "(new Box " (reference native left) " " (reference native right) ")"))
+    (tail (text/format " " (invoke nested record) ")"))
+    (queries (query "5 5" box output (field "0" nested key)))
+    (host (if other right left))
+    (run (new Run (read host) (value host) (variant _ None)))]
+    (predict (text/format head " :effects []" tail) (text/format head tail) queries
+      (array/literal _ run) 0 true declared)))
+
+(fn/private branch [(input i32/T) (selected bool/T) (host bool/T)] Run
+  (new Run (read (and selected host)) (if selected (value host) 0) (variant _ Some input)))
+
+(fn/private delayed [(i i32/T) (compare bool/T)] Case
+  (let/* [
+    (native (bit i 5))
+    (nested (bit i 4))
+    (ok (! (bit i 3)))
+    (yes (! (bit i 2)))
+    (no (! (bit i 1)))
+    (second (bit i 0))
+    (kind (if native "FnRef" "->"))
+    (box (if nested "Outer" "Box"))
+    (slot (field "box" nested "task"))
+    (tag (if ok "Ok" "Err"))
+    (other (if ok "Err" "Ok"))
+    (opposite (text/format "(call " slot " " other ")"))
+    (wrong (and (! compare) (! second)))
+    (grant (if (and compare (! second)) "" (text/format " :effects [(call " slot " " tag ")]")))
+    (head (text/format
+      "(import std/result)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Box [(task (result/T (" kind " i32/T) (" kind " i32/T)))])\n"
+      "(struct Outer [(inner Box)])\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn helper [(box " box ")] (-> i32/T"))
+    (middle (text/format
+      ") :effects []\n"
+      "  (lambda [] (match " slot " ((Ok f) " (if ok "(apply f)" "0") ") ((Err g) "
+      (if ok "0" "(apply g)") "))))\n"
+      "(fn root [(flag bool/T)] i32/T"))
+    (record (text/format "(new Box (if flag (variant _ Ok " (reference native yes)
+      ") (variant _ Err " (reference native no) ")))"))
+    (tail (text/format "\n  " (invoke nested record) ")"))
+    (source (if wrong (text/format head " :effects [" opposite "]" middle tail)
+      (text/format head grant middle " :effects []" tail)))
+    (queries (query "6 5" box "->" (text/format (field "0" nested "task") " " tag)))
+    (input (if ok 1 0))
+    (runs (array/literal _ (branch 0 (! ok) no) (branch 1 ok yes)))]
+    (predict source (text/format head grant middle tail) queries runs input compare second
+      (if wrong (variant _ Some opposite) (variant _ None)))))
+
+; Pairs inferred and declared rows for field reads, closure captures and result arms.
+(fn inferred-fields [] (array/T Case)
+  (array/init 256 (lambda [i] (if (< i 192) (projected i) (delayed (- i 192) true)))))
+
+; Switches the permitted result arm and replays both inputs with the correct grant.
+(fn delayed-fields [] (array/T Case)
+  (array/init 64 (lambda [i] (delayed i false))))
+
+(enum/private Permission (Whole) (OkOnly) (ErrOnly) (OkFirst) (ErrFirst))
+
+(fn/private permission [(rule Permission) (slot text/T)] text/T
+  (let/* [
+    (ok (text/format "(call " slot " Ok)"))
+    (err (text/format "(call " slot " Err)"))]
+    (match rule
+      ((Whole) (text/format "(call " slot ")"))
+      ((OkOnly) ok)
+      ((ErrOnly) err)
+      ((OkFirst) (text/format ok " " err))
+      ((ErrFirst) (text/format err " " ok)))))
+
+(fn/private helper-report [(nested bool/T) (ok bool/T) (err bool/T)] Reports
+  (let/* [
+    (path (if nested "\"inner\" \"task\"" "\"task\""))
+    (row (lambda [(tag text/T)] (text/format
+      "\n  (callback \"box\" " path " (case \"" tag "\") (path \"helper\"))")))]
+    (new Reports (text/format "(effects" (if err (row "Err") "") (if ok (row "Ok") "") ")"))))
+
+(fn/private read-arms [(nested bool/T) (pattern bool/T) (optional bool/T)
+  (ok bool/T) (err bool/T) (slot text/T)] text/T
+  (let/* [
+    (arm (lambda [(tag text/T)] (if optional (text/format "(Some (Some " tag "))") tag)))
+    (body (text/format "(match " (if pattern "task" slot)
+      " (" (arm "(Ok f)") " " (if ok "(apply f)" "0") ")"
+      " (" (arm "(Err g)") " " (if err "(apply g)" "0") ")"
+      (if optional " (_ 0)" "") ")"))]
+    (if pattern
+      (text/format "(match " (if nested "(get box inner)" "box") " ({task task} " body "))")
+      body)))
+
+(fn/private result-value [(optional bool/T) (nested bool/T) (yes text/T) (no text/T)] text/T
+  (let/* [
+    (choice (text/format "(if " (if optional "(= flag 1)" "flag")
+      " (variant _ Ok " yes ") (variant _ Err " no "))"))
+    (selected (if optional
+      (text/format "(if (= flag 2) (variant _ None) (variant _ Some (if (= flag 3) (variant _ None) (variant _ Some " choice "))))")
+      choice))
+    (box (text/format "(new Box " selected ")"))]
+    (if nested (text/format "(new Outer " box ")") box)))
+
+(fn/private result-field [(i i32/T) (rule Permission)] Case
+  (let/* [
+    ; Each type pair has four access forms, three arm selections and four callback assignments.
+    (shape (i32// i 48))
+    (optional (= shape 0))
+    (native-ok (> shape 2))
+    (native-err (or optional (= shape 2) (= shape 4)))
+    (form (i32/% (i32// i 12) 4))
+    (nested (bit form 1))
+    (pattern (bit form 0))
+    (mask (i32/% (i32// i 4) 3))
+    (ok (!= mask 1))
+    (err (!= mask 0))
+    ; Try a reachable import first when mutating individual case grants.
+    (whole (match rule ((Whole) true) (_ false)))
+    (success (if whole (bit i 1) (! (bit i 1))))
+    (failure (if whole (bit i 0) (! (bit i 0))))
+    (slot (field "box" nested "task"))
+    (result (text/format "(result/T (" (if native-ok "FnRef" "->")
+      " i32/T) (" (if native-err "FnRef" "->") " i32/T))"))
+    (task (if optional (text/format "(option/T (option/T " result "))") result))
+    (tag (if nested "Outer" "Box"))
+    (head (text/format
+      "(import std/result)" (if optional " (import std/option)" "") "\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Box [(task " task ")])\n"
+      "(struct Outer [(inner Box)])\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn helper [(box " tag ")] i32/T :effects ["))
+    (middle (text/format "]\n  " (read-arms nested pattern optional ok err slot) ")\n"
+      "(fn root [(flag " (if optional "i32/T" "bool/T") ")] i32/T"))
+    (value (result-value optional nested (reference native-ok success) (reference native-err failure)))
+    (tail (text/format "\n  (helper " value "))"))
+    (allowed (permission rule slot))
+    (missing (match rule ((OkOnly) err) ((ErrOnly) ok) (_ false)))
+    (source (text/format head allowed middle (if missing "" " :effects []") tail))
+    (grant (if missing (permission (variant _ Whole) slot) allowed))
+    (replay (text/format head grant middle tail))
+    (no (branch 0 err failure))
+    (yes (branch 1 ok success))
+    (runs (if optional (array/literal _ no yes (branch 2 false false) (branch 3 false false)) (array/literal _ no yes)))
+    (host (> (+ (get no calls) (get yes calls)) 0))
+    (path (if host (variant (option/T (array/T text/T)) Some (array/literal _ "root" "helper" "read")) (variant _ None)))
+    (diagnostics (if missing
+      (array/literal text/T (text/format "cannot verify :effects [" allowed "]: helper -> indirect call"))
+      (if host (array/literal _ "cannot verify :effects []: root -> helper -> read -> env.read") (array/literal _))))
+    (input (if missing (match rule ((OkOnly) 0) (_ 1)) (get yes calls)))
+    (compare (match rule ((ErrFirst) true) (_ false)))]
+    (new Case source (or missing host) path (variant _ Some (helper-report nested ok err))
+      replay replay (array/literal _) runs input compare diagnostics)))
+
+; Checks each case grant and both orders of a complementary pair.
+(fn result-field-cases [] (array/T Case)
+  (array/init 960 (lambda [i]
+    (result-field (i32// i 4) (match (i32/% i 4)
+      (0 (variant _ OkOnly))
+      (1 (variant _ ErrOnly))
+      (2 (variant _ OkFirst))
+      (_ (variant _ ErrFirst)))))))
+
+; Predicts both result arms and each absent layer under a whole-field grant.
+(fn result-field-paths [] (array/T Case)
+  (array/init 240 (lambda [i] (result-field i (variant _ Whole)))))
