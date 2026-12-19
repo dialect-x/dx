@@ -240,8 +240,28 @@ for (const [result, produce, consume] of [
   }
 }
 {
+  // Equivalent groups can share a signature, but same-shaped siblings occupy distinct slots.
+  const group = '(rec (type $s (struct (field i32))) (type $t (struct (field i32))))'
+  const alias = group.replace('$s', '$a').replace('$t', '$b')
+  const original = execFileSync('wasm-tools', ['parse'], {input: `(module ${group} ${alias}
+    (type $f (func (result (ref null $a))))
+    (func $same (result (ref null $s)) i32.const 42 struct.new $s)
+    (func $other (result (ref null $t)) i32.const -1 struct.new $t)
+    (table 2 funcref) (elem (i32.const 0) func $same $other)
+    (func (export "run") (param i32) (result i32)
+      local.get 0 call_indirect (type $f) struct.get $s 0))`})
+  writeFileSync(binaryPath, original)
+  const recovered = reverse('run')
+  assert.equal(recovered.status, 0, recovered.stderr)
+  assert.equal(recovered.stdout.match(/:wasm\/structural/g).length, 2)
+  assert.equal(recovered.stdout.match(/\(wasm\/rec /g).length, 1)
+  for (const bytes of [original, compileFile('--file', file('record-slots.dx', recovered.stdout))]) {
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(run(0), 42)
+    assert.throws(() => run(1), WebAssembly.RuntimeError)
+  }
   const bytes = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (type $s (struct (field i32)))
+    (type $s (struct (field (mut i32))))
     (type $f (func (result (ref null $s))))
     (table 1 funcref)
     (func (export "run") i32.const 0 call_indirect (type $f) drop))`})

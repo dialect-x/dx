@@ -872,7 +872,7 @@ For example, `(FnRef Node (cont/T Point i32/T) (cont/T Point i32/T))` can pass a
 Selecting an export that exposes only `Node` also exposes `Point` through the continuation signature.
 The [continuation tests](../../../../tests/continuation-recovery.mjs) resume the returned continuation with a record and check its field value.
 The callback can return zero, one or multiple values.
-The same types work as results subject to the [package identity restriction on records in native result lists](#recovering-a-function).
+The same types work as results subject to the [identity rules for records in native result lists](#recovering-a-function).
 A callback whose signature refers back to the record must be final and have no parent.
 The first record can extend an earlier open record outside the group.
 At least one field must refer to the callback.
@@ -1036,7 +1036,8 @@ The reader can recover accessors, imported storage and nullable or exact referen
 A direct parameter or result can name either side of a descriptor link in a function import, indirect table call or native result list.
 These records already have a complete [structural layout](types.md#records).
 The reader preserves the exact and nullable qualifiers of each position.
-An unrelated member of the group or an enclosing array still needs its own identity.
+A sibling without a descriptor link keeps its own position and can qualify independently as a direct record slot.
+An enclosing array still needs its own identity.
 See the [linking tests](../../../../tests/callback-recovery.mjs) for selected and complete clients, re-exported imports and three native results.
 
 For `struct.new_desc`, recovery appends the descriptor to the field list, as in `(new Row 42 :wasm/descriptor info)`.
@@ -1180,8 +1181,12 @@ Test both single-export and whole-module recovery.
 See the [record fixtures](../../../../tests/gc-recovery.mjs) for object identity across modules, null receivers and deep dependencies.
 
 Local functions can take records and arrays of records as parameters and return one such value.
-Direct imports, table calls and native result lists can name a record participating in a descriptor link.
-Other records in those signatures still require a package identity that standalone recovery cannot supply.
+A direct record slot in a function import, indirect table call or native result list can use a [structural layout](wasm-interop.md#typed-callbacks).
+Every member of its recursion group and each parent group must be a record or declared array with immutable numeric storage.
+The reader marks the complete layout `:wasm/structural` and preserves field packing, parent links and member positions.
+Equivalent groups can share declarations, but equal-looking siblings remain distinct.
+A mutable field, a reference field or a callback sibling prevents this conversion for the whole group.
+Using a record directly does not give it a package identity inside a separate array or callback.
 A dynamic downcast to a record or declared array can use a checked immutable numeric layout.
 Reject unsupported signatures and dynamic targets, including arrays nested around records and arrays of callbacks whose signatures mention records.
 Ordinary arrays, packed bytes and supported callback arrays can still cross these boundaries.
@@ -1471,7 +1476,7 @@ Reference fields retain nullability.
 For example, a nullable unary callback followed by an i64 becomes `(pair/T (Nullable (FnRef i32/T i32/T)) i64/T)`.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
 Any result can also hold a [supported mutable array](#struct-and-array-instructions).
-A record returned directly among several native results must have a descriptor link or a stable package identity.
+A record returned directly among several native results can use a [checked structural layout](#struct-and-array-instructions).
 Selected functions export all native results in declaration order.
 A tail call checks every result type.
 
@@ -1924,6 +1929,7 @@ The [cross-module tests](../../../../tests/cli-array-recovery.mjs) cover importe
 Its parameters and results can mix i32, i64, f32, f64, supported abstract GC references, exception references and typed callbacks.
 Parameters and results can also reference arrays whose element types preserve identity across modules.
 An array alias used only inside the call stays private.
+A direct record parameter or result can use an [immutable numeric layout](#struct-and-array-instructions).
 Records and arrays that depend on nominal record identity cannot cross this boundary.
 Use the [callback signature rules](#references-elements-and-calls) for parameter and result types.
 Nullability is preserved.

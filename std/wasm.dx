@@ -5187,16 +5187,18 @@
 ; A sibling may refer to this signature before its slots have been read.
 (struct/private CallSignature [(mut parameters ParameterLayout) (mut result ResultLayout) (label text/T)])
 
-; Either side of a descriptor link already requires a complete structural group.
-; Check the selected member so a cast elsewhere cannot make an unrelated record eligible.
-(fn/private direct-aggregate [(bindings DeclarationBindings) (layout AggregateLayout)] bool/T
+; A direct record slot can opt its entire group into a checked structural layout.
+; A separate cast or import must not relax identity checks inside callbacks.
+(fn/private abi-aggregate [(bindings DeclarationBindings) (layout AggregateLayout) (direct bool/T)] bool/T
   (or (get layout abi-stable)
+    (and direct (! (get layout is-array)) (structural-cast (get layout visibility)))
+    ; Either side of a descriptor link already requires a complete structural group.
     (let types (get (get bindings interface) types)
       (match (array/get (get types types) (get layout index))
         ((:or {descriptor (Some _)} {describes (Some _)}) true)
         (_ false)))))
 
-(fn/private signature-aggregate-layout [(use AggregateUse) (index i32/T) (kind HeapType)]
+(fn/private signature-aggregate-layout [(use AggregateUse) (index i32/T) (kind HeapType) (direct bool/T :default false)]
   (result/T AggregateLayout ExpressionError)
   (let/* [
     (fail (variant ExpressionError UnsupportedSignature))
@@ -5207,16 +5209,16 @@
     (do
       (match use
         ; The table can hold a function from another module even when the signature is private.
-        ((TableCall _) :when (! (direct-aggregate bindings layout)) (return (raise fail)))
+        ((TableCall _) :when (! (abi-aggregate bindings layout direct)) (return (raise fail)))
         ((Exposed _ identity)
-          (if (and identity (! (direct-aggregate bindings layout))) (return (raise fail))
+          (if (and identity (! (abi-aggregate bindings layout direct))) (return (raise fail))
             (set (get layout visibility) exposed true)))
         (_ ()))
       (variant _ Ok layout))))
 
-(fn/private signature-aggregate [(use AggregateUse) (index i32/T) (kind HeapType) (nullable bool/T)]
+(fn/private signature-aggregate [(use AggregateUse) (index i32/T) (kind HeapType) (nullable bool/T) (direct bool/T)]
   (result/T SlotType ExpressionError)
-  (let layout (try/result (signature-aggregate-layout use index kind))
+  (let layout (try/result (signature-aggregate-layout use index kind direct))
     (variant _ Ok (aggregate-slot layout nullable))))
 
 ; Use the canonical record for equivalent groups and charge each inline visitor to the enclosing signature.
@@ -5303,7 +5305,7 @@
               (match (indexed-heap-kind types i)
                 ((Some (Cont)) (return (continuation-slot (variant SignatureScope Module types budget use) types i ref fail)))
                 ((Some (:as (:or (Struct) (Array)) kind))
-                  (return (signature-aggregate use i kind (get ref nullable))))
+                  (return (signature-aggregate use i kind (get ref nullable) true)))
                 ((Some (Func)) :when (or (grouped-callback types i) (declared-function types i))
                   (return (signature-visitor use i (get ref nullable) 1 budget)))
                 (_ (variant SignatureScope Module types budget use)))))
@@ -5314,7 +5316,7 @@
                   ((Some (Cont))
                     (return (continuation-slot scope types i ref fail)))
                   ((Some (:as (:or (Struct) (Array)) kind)) :when (callback-aggregate types i parent)
-                    (return (signature-aggregate use i kind (get ref nullable))))
+                    (return (signature-aggregate use i kind (get ref nullable) false)))
                   ((Some (Func)) :when (or (grouped-callback types i) (declared-function types i))
                     (return (signature-visitor use i (get ref nullable) (+ depth 1) budget)))
                   (_ scope)))

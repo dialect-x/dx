@@ -2361,12 +2361,33 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     (func (export "run") (param i32) (result i32)
       local.get 0 call $make struct.new $wrapper struct.get $wrapper 0 call $value))`)
   assert.ok(WebAssembly.validate(client))
-  for (const lib of [original, restored]) {
-    const {run} = new WebAssembly.Instance(new WebAssembly.Module(client), {lib}).exports
-    assert.equal(run(-123), -123)
+  const selectedClient = recover(client, 'run')
+  assert.match(selectedClient, /\(struct leaf .* :wasm\/structural\)/)
+  assert.match(selectedClient, /\(struct\/private wrapper \[\(field0 leaf\)\]\)/)
+  const linked = compile(recoverAll(client))
+  const wrong = assemble(`(module (type $leaf (struct (field (mut i32))))
+    (func (export "new") (param i32) (result (ref $leaf)) local.get 0 struct.new $leaf))`)
+  const other = new WebAssembly.Instance(new WebAssembly.Module(wrong)).exports
+  for (const bytes of [client, compile(selectedClient), linked, compile(recoverAll(linked))]) {
+    const module = new WebAssembly.Module(bytes)
+    for (const lib of [original, restored]) {
+      const {run} = new WebAssembly.Instance(module, {lib}).exports
+      assert.equal(run(-123), -123)
+    }
+    assert.throws(() => new WebAssembly.Instance(module, {lib: {...original, new: other.new}}), WebAssembly.LinkError)
   }
-  // A generated standalone record cannot name a package-owned import type.
-  assert.equal(recover(client, 'run'), 'signature')
+  // A direct use must not make the same record eligible in a nested callback.
+  const nested = assemble(`(module
+    (type $leaf (struct (field i32)))
+    (type $read (func (result (ref $leaf))))
+    (import "lib" "read" (func $read (type $read)))
+    (import "lib" "use" (func $use (param (ref null $read))))
+    (func (export "first") (result i32) call $read struct.get $leaf 0)
+    (func (export "both") call $read drop ref.null $read call $use))`)
+  assert.ok(WebAssembly.validate(nested))
+  assert.match(recover(nested, 'first'), /:wasm\/structural/)
+  assert.equal(recover(nested, 'both'), 'signature')
+  assert.equal(recoverAll(nested), 'signature')
   const arrayClient = assemble(`(module
     (type $leaf (struct (field i32)))
     (type $items (array (mut (ref $leaf))))
@@ -2374,9 +2395,17 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     (func (export "run") (result i32) call $items array.len))`)
   assert.ok(WebAssembly.validate(arrayClient))
   assert.equal(recover(arrayClient, 'run'), 'signature')
-  for (const results of ['(ref $leaf) i32', 'i32 (ref null $items)']) {
+  const multi = assemble(`(module (type $leaf (struct (field i32)))
+    (func (export "run") (result (ref $leaf) i32) i32.const 42 struct.new $leaf i32.const -1))`)
+  for (const bytes of [multi, compile(recover(multi, 'run')), compile(recoverAll(multi))]) {
+    const [leaf, tag] = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run()
+    assert.equal(original.value(leaf), 42)
+    assert.equal(tag, -1)
+  }
+  for (const results of ['(ref $cell) i32', 'i32 (ref null $items)']) {
     const pair = assemble(`(module
       (type $leaf (struct (field i32)))
+      (type $cell (struct (field (mut i32))))
       (type $items (array (mut (ref $leaf))))
       (func (export "run") (result ${results}) unreachable))`)
     assert.ok(WebAssembly.validate(pair))
@@ -3401,15 +3430,19 @@ function checkPackedRecords(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(raw))
     for (const name of ['test', 'cast']) assert.equal(recover(raw, name), 'invalid', types)
   }
-  // A direct cast does not change eligibility for imports or multiple results.
-  for (const [body, error] of [
-    ['(import "lib" "make" (func $make (result (ref $s)))) (func (export "run") (result i32) call $make struct.get_u $s 0)', 'signature'],
-    ['(func (export "run") (result (ref $s) i32) unreachable)', 'signature'],
-    ['(func (export "run") (result i32 (ref $s)) unreachable)', 'signature'],
+  // Packing contributes to identity in both directions of the function boundary.
+  for (const body of [
+    '(import "lib" "make" (func $make (result (ref $s)))) (func (export "run") (result i32) call $make struct.get_u $s 0)',
+    '(func (export "run") (result (ref $s) i32) unreachable)',
+    '(func (export "run") (result i32 (ref $s)) unreachable)',
   ]) {
-    const boundary = assemble(`(module (type $s (struct (field i8))) ${body})`)
-    assert.ok(WebAssembly.validate(boundary))
-    assert.equal(recover(boundary, 'run'), error, body)
+    const boundary = storage => assemble(`(module (type $s (struct (field ${storage}))) ${body})`)
+    const source = recover(boundary('i8'), 'run')
+    assert.match(source, /:packed 8\)\] :wasm\/structural/)
+    assert.ok(WebAssembly.validate(compile(source)))
+    const mutable = boundary('(mut i8)')
+    assert.ok(WebAssembly.validate(mutable))
+    assert.equal(recover(mutable, 'run'), 'signature', body)
   }
   for (const [storage, op] of [['i8', 'struct.get'], ['i16', 'struct.get'],
     ['i32', 'struct.get_s'], ['i32', 'struct.get_u'], ['f32', 'struct.get_s']]) {

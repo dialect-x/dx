@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover direct imports and indirect calls with immutable numeric record slots.
-Keep unsupported nested record signatures out of the structural interface.
+Let the dX selector read JSON views directly from a file or a filtered directory.
+Keep the view read-only and preserve source labels, size limits and diagnostics.
 
 ## Bootstrap details
+
+The [reader](std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group has immutable numeric storage.
+[Link tests](tests/gc-recovery.mjs) check the recovered provider and client independently and [table tests](tests/cli-recovery.mjs) distinguish equal-looking siblings.
 
 The [callback permission models](verify/row.dx) generate 108 ordinary and 144 native cases with complete rejection diagnostics.
 The [tests](verify/row.test.dx) cover forbidden arguments even when the helper never calls them and paths to distinct forbidden imports.

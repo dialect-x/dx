@@ -3129,6 +3129,7 @@ export function interfaceFixture(compile) {
   (match (wasm/all-declarations b)
     ((Ok source) source)
     ((Err (Expression (Globals (UnsupportedType _)))) "unsupported global type")
+    ((Err (Expression (UnsupportedSignature))) "signature")
     (_ (trap))))
 (fn declaration [(b byte-array/T) (key byte-array/T)] text/T
   (let name (match (utf8/decode key) ((Ok s) s) (_ (trap)))
@@ -5961,8 +5962,14 @@ export function checkFunctionInterface(compile, work) {
         assert.equal(invoke(), undefined)
       }
     }
-    const unsupported = assemble(`(module
+    const nullable = assemble(`(module
       (type $struct (struct))
+      (func (export "run") (result i32 (ref null $struct)) i32.const 42 ref.null $struct))`)
+    for (const bytes of [nullable, compile(recover(nullable, 'run'))]) {
+      assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), [42, null])
+    }
+    const unsupported = assemble(`(module
+      (type $struct (struct (field anyref)))
       (func (export "run") (result i32 (ref null $struct)) unreachable))`)
     execFileSync('wasm-tools', ['validate'], {input: unsupported})
     assert.equal(recover(unsupported, 'run'), 'signature')
