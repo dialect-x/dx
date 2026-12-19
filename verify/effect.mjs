@@ -2707,11 +2707,6 @@ function* delegation() {
   }
 }
 
-// Check the helper's grant independently of the caller's import bound.
-function* distinctRows() {
-  yield* casePermissions(false)
-}
-
 // Build the expected report from the calls that can occur in either execution.
 function resultReport(path, tags, imports) {
   const steps = path.map(name => JSON.stringify(name)).join(' ')
@@ -2892,77 +2887,6 @@ ${helper('pass', '(variant _ Ok (try/result (make f flag)))')}
   }
 }
 
-function* returnedCases() {
-  yield* casePermissions(true)
-}
-
-// Direct case grants and named rows should agree on the inferred type and the entire Wasm module.
-function* caseCalls() {
-  // Exercise both option layers in the first forbidden call reached by the mutation.
-  for (const depth of [2, 1, 0]) for (const delayed of [false, true]) {
-    const named = casePermissions(delayed, depth)
-    for (const direct of casePermissions(delayed, depth, true)) {
-      yield direct
-      yield {...named.next().value, sameAsPrevious: true}
-    }
-    assert.ok(named.next().done)
-  }
-}
-
-function* casePermissions(delayed, depth = 0, direct = false) {
-  const wrap = type => optionLayers(type, depth, child => `(o/T ${child})`)
-  const present = pattern => optionLayers(pattern, depth, child => `(Some ${child})`)
-  const mode = ['', ' :optional', ' :default (variant _ None)'][depth]
-  const label = name => direct ? `(call task ${name === 'E' ? 'Ok' : 'Err'})` : `(row ${name})`
-  const binder = name => direct ? '' : ` :effects [(row ${name})]`
-  const ref = (kind, name) => kind === '->' ? name : `(ref/func ${name})`
-  for (const yes of ['->', 'FnRef']) for (const no of ['->', 'FnRef']) for (const ok of [true, false]) {
-    const active = ok ? 'E' : 'F'
-    const type = wrap(`(r/T (${yes} i32/T :effects [(row 0 Ok)]) (${no} i32/T :effects [(row 0 Err)]))`)
-    const arms = depth ? `(${present(ok ? '(Ok f)' : '(Err f)')} (apply f)) (_ 0)` :
-      ok ? '((Ok f) (apply f)) ((Err _) 0)' : '((Ok _) 0) ((Err g) (apply g))'
-    const input = Number(ok)
-    const denied = [ok ? 'read' : 'tick']
-    const runs = [0, 1].map(flag => ({
-      input: flag, calls: Number(ok && flag === 1), ticks: Number(!ok && flag === 0),
-      result: flag === input ? (ok ? 7 : 11) : 0,
-    }))
-    for (const rows of ['E', 'F', 'E F', 'F E']) {
-      const permission = rows.split(' ').map(label).join(' ')
-      // A returned contract promises an upper bound even when the body uses less.
-      const both = delayed && rows.length > 1
-      const grant = both ? '(row 0 Ok) (row 0 Err)' : `(row 0 ${ok ? 'Ok' : 'Err'})`
-      const output = effects => delayed ? `(-> i32/T :effects [${effects}]) :effects []` : `i32/T :effects [${effects}]`
-      const arrow = `(-> ${type} ${output(grant)})`
-      const queries = [['4 5', arrow], [delayed ? '8 11' : '8 4', arrow]]
-      const body = `(match task ${arms})`
-      const choice = `(if flag (variant _ Ok ${ref(yes, 'read')}) (variant _ Err ${ref(no, 'tick')}))`
-      const value = optionLayers(choice, depth === 1 ? 0 : depth, child => `(variant _ Some ${child})`)
-      const call = `(helper ${depth ? ':task ' : ''}${value})`
-      const task = wrap(`(r/T (${yes} i32/T${binder('E')}) (${no} i32/T${binder('F')}))`)
-      const program = effects => `(import std/result :as r)${depth ? ' (import std/option :as o)' : ''}
-(import/fn read "env" "read" [] i32/T)
-(import/fn tick "env" "tick" [] i32/T)
-(fn helper [(task ${task}${mode})]
-  ${output(effects)}
-  ${delayed ? `(lambda [] ${body})` : body})
-(fn root [(flag bool/T)] i32/T
-  ${delayed ? `(apply ${call})` : call})`
-      const text = program(permission)
-      if (!rows.includes(active)) {
-        const replay = program(label(active))
-        yield {text, replay, runs, queries, input, expected: true, denied, slot: permission}
-        continue
-      }
-      for (const expected of [false, true]) {
-        const bound = expected ? (both ? [ok ? 'tick' : 'read'] : []) : (both ? ['read', 'tick'] : denied)
-        const checked = text.replace('bool/T)] i32/T', `bool/T)] i32/T :effects [${bound.join(' ')}]`)
-        yield {text: checked, replay: text, runs, queries, input, expected, bound, denied, slot: delayed ? 'returned' : 'direct'}
-      }
-    }
-  }
-}
-
 // Compare an explicit shared binder with a whole-parameter permission on independent cases.
 function* pairedRows() {
   const imports = ['read', 'tick']
@@ -3091,6 +3015,9 @@ const namedRows = new Delivery('named-rows', 'verify/row.dx')
 const namedResultRows = new Delivery('named-result-rows', 'verify/row.dx')
 const genericRows = new Delivery('generic-rows', 'verify/row.dx')
 const substitutions = new Delivery('substitutions', 'verify/row.dx')
+const distinctRows = new Delivery('distinct-rows', 'verify/row.dx')
+const returnedCases = new Delivery('returned-cases', 'verify/row.dx')
+const caseCalls = new Delivery('case-calls', 'verify/row.dx')
 const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
 const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
 const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
@@ -5362,9 +5289,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         const producer = source === producers || source === nativeProducers || source === optionalProducers || source === resultProducers || source === pairedProducers
         const field = source === fieldBounds || source === optionalFields || source === fieldWrites || source === resultFields ||
           source === resultWrites || (source === nullableBounds && slot === 'run')
-        if (source === indexedGrants || ((source === distinctRows || source === returnedCases || source === caseCalls) && !bound)) {
-          assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
-        } else if ((source === resultFieldCases || source === delayedFields) && slot) {
+        if (source === indexedGrants || ((source === resultFieldCases || source === delayedFields) && slot)) {
           assert.ok(diagnostic.endsWith(`cannot verify :effects [${slot}]: helper -> indirect call`), text + '\n' + diagnostic)
         } else if (sample.diagnostics !== undefined) {
           const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
@@ -5400,7 +5325,7 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
         } else if (source === nestedPropagation || source === splitPropagation || source === splitResults || source === optionalSplit || source === nativeSplit || source === resultChoices || source === enumResults || source === deferredHelpers || source === capturedResults || source === capturedEnums || source === enumParameters) {
           assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
         } else if (bound) {
-          const via = route ?? ((source === pairedRows || source === returnedCases || source === caseCalls) && slot === 'returned' ? '' : 'helper -> ')
+          const via = route ?? (source === pairedRows && slot === 'returned' ? '' : 'helper -> ')
           const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${via}`
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)

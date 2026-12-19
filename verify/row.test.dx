@@ -356,3 +356,73 @@
           "cannot verify :effects []: root -> pass -> helper -> read -> env.read"
           "cannot verify :effects []: root -> pass -> helper -> tick -> env.tick")} true)
         (_ false)))))
+
+(fn/private permission-cases [(cases (array/T row/Case)) (count i32/T) (rejected i32/T)] bool/T
+  (and (selection cases count rejected)
+    (array/all cases (lambda [item]
+      (match item
+        ({queries (:array (:array "4 5" type) (:array at use)) replay source}
+          (and (text/= type use)
+            (text/= at (if (text/contains source "(apply (helper ") "8 11" "8 4"))
+            (match item
+              ({input 1 denied (:array "read")
+                runs (:array {input 0 calls 0 ticks 0 result 0} {input 1 calls 1 ticks 0 result 7})}
+                (text/contains source "(Ok f)"))
+              ({input 0 denied (:array "tick")
+                runs (:array {input 0 calls 0 ticks 1 result 11} {input 1 calls 0 ticks 0 result 0})}
+                (or (text/contains source "(Err g)") (text/contains source "(Err f)")))
+              (_ false))))
+        (_ false))))))
+
+(test "an incompatible helper grant is repaired before replaying either input"
+  (let/* [
+    (ordinary (row/distinct-rows))
+    (returned (row/returned-cases))
+    (message "cannot verify :effects [(row F)]: helper -> indirect call")]
+    (and
+      (permission-cases ordinary 56 32)
+      (permission-cases returned 56 32)
+      (= (reports ordinary message) 4)
+      (= (reports returned (text/format "returned callback exceeds its permitted effects: " message)) 4)
+      (match (array/get returned 2)
+        ({text before replay after input 1}
+          (and
+            (text/contains before "(-> i32/T :effects [(row F)]) :effects []")
+            (text/contains after "(-> i32/T :effects [(row E)]) :effects []")))
+        (_ false)))))
+
+(test "a returned callback keeps both declared cases while the immediate helper infers only Ok"
+  (and
+    (match (array/get (row/distinct-rows) 4)
+      ({queries (:array (:array _ type) _) diagnostics (:array
+        "cannot verify :effects []: root -> helper -> read -> env.read")}
+        (text/ends-with type " i32/T :effects [(row 0 Ok)])"))
+      (_ false))
+    (match (array/get (row/returned-cases) 4)
+      ({queries (:array (:array _ type) _) diagnostics (:array
+        "cannot verify :effects [tick]: root -> read -> env.read")}
+        (text/ends-with type "(-> i32/T :effects [(row 0 Ok) (row 0 Err)]) :effects [])"))
+      (_ false))))
+
+(test "each direct case permission precedes the matching named contract at every option depth"
+  (let cases (row/case-calls)
+    (and
+      (permission-cases cases 672 384)
+      (iter/all (iter/range 0 336) (lambda [i]
+        (let/* [
+          (direct (array/get cases (* i 2)))
+          (named (array/get cases (+ (* i 2) 1)))]
+          (and
+            (! (get direct sameAsPrevious)) (get named sameAsPrevious)
+            (text/contains (get direct text) "(call task ")
+            (text/contains (get named text) "(row E)")
+            (bool/= (get direct expected) (get named expected))
+            (= (get direct input) (get named input))
+            (text/= (array/get (array/get (get direct queries) 0) 1)
+              (array/get (array/get (get named queries) 0) 1))))))
+      (text/contains (get (array/get cases 0) text) " :default (variant _ None)")
+      (text/contains (get (array/get cases 224) text) " :optional")
+      (! (text/contains (get (array/get cases 448) text) "(import std/option"))
+      (= (reports cases "cannot verify :effects [(call task Err)]: helper -> indirect call") 12)
+      (= (reports cases (text/format "returned callback exceeds its permitted effects: "
+        "cannot verify :effects [(call task Err)]: helper -> indirect call")) 12))))

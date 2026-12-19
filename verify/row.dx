@@ -561,3 +561,87 @@
         (wrapped (uses left right "wrapped"))
         (execution (run (+ direct wrapped) (+ 2 (uses left right "tick"))))]
         (grants program i execution "pass -> helper -> " :wrapped (and (= direct 0) (> wrapped 0))))))))
+
+; A valid helper contract is checked with the selected import granted and then denied.
+(fn/private root-bounds [(sample Case) (host text/T) (delayed bool/T) (both bool/T)] (iter/T Case)
+  (iter/map (iter/of-array (array/literal bool/T false true)) (lambda [reject]
+    (let/* [
+      (other (if (text/= host "read") "tick" "read"))
+      (root (if reject (bound (if both other "") "") (if both " :effects [read tick]" (bound host ""))))
+      (prefix "bool/T)] i32/T")
+      (checked (text/replace (get sample text) prefix (text/format prefix root)))]
+      (with sample {text checked expected reject
+        diagnostics (if reject (array/literal _ (text/format "cannot verify" root ": root -> "
+          (if delayed "" "helper -> ") host " -> env." host)) (array/literal _))})))))
+
+; Each helper uses one result case and declares either case alone or both in either order.
+(fn/private permission [(depth i32/T) (delayed bool/T) (direct bool/T) (i i32/T)] (iter/T Case)
+  (let/* [
+    (yes (bit i 4))
+    (no (bit i 3))
+    (ok (! (bit i 2)))
+    (pair (bit i 1))
+    (reverse (bit i 0))
+    (invalid (and (! pair) (if ok reverse (! reverse))))
+    (active (if ok "Ok" "Err"))
+    (host (if ok "read" "tick"))
+    (first (if direct "(call task Ok)" "(row E)"))
+    (second (if direct "(call task Err)" "(row F)"))
+    (limit (bound (if reverse second first) (if pair (if reverse first second) "")))
+    (mode (match depth (0 "") (1 " :optional") (_ " :default (variant _ None)")))
+    (task (lambda [(a text/T) (b text/T)]
+      (nested "o/T" depth (text/format "(r/T " (callback-type yes a) " " (callback-type no b) ")"))))
+    (parameter (if direct (task "" "") (task (bound first "") (bound second ""))))
+    (type (task " :effects [(row 0 Ok)]" " :effects [(row 0 Err)]"))
+    (output (lambda [(effects text/T)]
+      (if delayed (text/format "(-> i32/T" effects ") :effects []") (text/format "i32/T" effects))))
+    ; A returned callback keeps its declared upper bound even when the body uses less.
+    (both (and delayed pair))
+    (grant (if both " :effects [(row 0 Ok) (row 0 Err)]" (text/format " :effects [(row 0 " active ")]")))
+    (arrow (text/format "(-> " type " " (output grant) ")"))
+    (arms (if (= depth 0)
+      (if ok "((Ok f) (apply f)) ((Err _) 0)" "((Ok _) 0) ((Err g) (apply g))")
+      (text/format "(" (nested "Some" depth (text/format "(" active " f)")) " (apply f)) (_ 0)")))
+    (body (text/format "(match task " arms ")"))
+    (choice (text/format "(if flag (variant _ Ok " (reference yes "read")
+      ") (variant _ Err " (reference no "tick") "))"))
+    ; A supplied :optional argument gets its outer Some from the caller.
+    (value (if (= depth 1) choice (nested "variant _ Some" depth choice)))
+    (call (text/format "(helper " (if (= depth 0) "" ":task ") value ")"))
+    (program (lambda [(effects text/T)]
+      (text/format "(import std/result :as r)" (if (= depth 0) "" " (import std/option :as o)") "\n"
+        "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+        "(fn helper [(task " parameter mode ")]\n  " (output effects) "\n  "
+        (if delayed (text/format "(lambda [] " body ")") body) ")\n"
+        "(fn root [(flag bool/T)] i32/T\n  " (if delayed (text/format "(apply " call ")") call) ")")))
+    (source (program limit))
+    (runs (array/literal _ (run 0 (if ok 0 1)) (run (if ok 1 0) 0 :input 1)))
+    (sample (new Case {text source expected invalid :runs input (if ok 1 0) denied (array/literal _ host)
+      replay (if invalid (program (bound (if ok first second) "")) source)
+      diagnostics (if invalid (array/literal _ (text/format
+        (if delayed "returned callback exceeds its permitted effects: " "") "cannot verify" limit ": helper -> indirect call"))
+        (array/literal _))
+      queries (array/literal _ (array/literal _ "4 5" arrow) (array/literal _ (if delayed "8 11" "8 4") arrow))}))]
+    (if invalid (iter/of-array (array/literal _ sample)) (root-bounds sample host delayed both))))
+
+(fn/private permissions [(depth i32/T) (delayed bool/T) (direct bool/T)] (iter/T Case)
+  (iter/flat-map (iter/range 0 32) (lambda [i] (permission depth delayed direct i))))
+
+; Checks the helper's permission separately from the caller's grant.
+(fn distinct-rows [] (array/T Case)
+  (array/of-iter (permissions 0 false false)))
+
+; Checks the same permissions when the helper returns a callback for the caller to invoke.
+(fn returned-cases [] (array/T Case)
+  (array/of-iter (permissions 0 true false)))
+
+; Compares named and direct case permissions, starting with two nested options for the mutation.
+(fn case-calls [] (array/T Case)
+  (array/of-iter (iter/flat-map (iter/range 0 6) (lambda [i]
+    (let/* [
+      (depth (- 2 (i32// i 2)))
+      (delayed (bit i 0))
+      (direct (permissions depth delayed true))
+      (named (permissions depth delayed false))]
+      (iter/interleave (array/literal _ direct
+        (iter/map named (lambda [item] (with item {sameAsPrevious true}))))))))))

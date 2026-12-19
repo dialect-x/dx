@@ -348,6 +348,7 @@ When a callback can be allowed or denied, the effect query drops the bound and e
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
 The same module generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
 The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
+`distinctRows`, `returnedCases` and `caseCalls` share a generator for independent result case permissions.
 Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.
 The row and receiver models return an empty `diagnostics` array for acceptance and otherwise list every shortest permitted diagnostic body.
 Of 68 grant cases that forbid both imports, 63 have two equally short paths.
@@ -1387,6 +1388,7 @@ The mutation checks that an abstract callback permission cannot authorize an unr
 Run `node verify/effect.mjs --model caseCalls --mutate` to compare direct case permissions with named rows across 672 programs.
 The same choices flow through a bare result, an optional result argument and a defaulted parameter with two option layers.
 The model compares emitted Wasm for equivalent contracts and checks host calls for both immediate and delayed invocations.
+It alternates direct and named case permissions, starting with the two nested options that exercise the mutation.
 
 Run `node verify/effect.mjs --model distinctRows --mutate` for 56 programs with independently named result callbacks.
 Vary the selected case, closure or native reference, grant order and caller bound.
@@ -1397,6 +1399,8 @@ Granting the opposite case must expose an executable forbidden call.
 Run `node verify/effect.mjs --model returnedCases --mutate` for the corresponding 56 returned callback contracts.
 A contract that grants both cases retains both in the displayed return type even if the body invokes only one.
 Check an invalid grant with an unrestricted caller, then check the caller against a valid grant.
+An invalid returned contract identifies the returned callback before giving the path to the indirect call.
+A valid contract can instead fail at the caller when it invokes the returned callback.
 Dropping a selected case during substitution must allow an executable forbidden import.
 
 Run `node verify/effect.mjs --model pairedRows --mutate` for 288 pairs of shared names and whole-parameter permissions.

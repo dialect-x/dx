@@ -5576,6 +5576,8 @@ For callbacks carried by a result, the [handler tests](verify/row.test.dx) compa
 The expected diagnostic includes `invoke` only when a named helper makes the call.
 The [grant tests](verify/row.test.dx) retain every denied import for execution and accept each shortest diagnostic path.
 A direct `tick` outranks a `read` reached only through a wrapper.
+The [case permission tests](verify/row.test.dx) compare immediate and returned callbacks across optional arguments.
+A returned callback keeps its written upper bound even when its body invokes just one case.
 
 Named rows can include a required callback and a callback inside a standard option.
 The [program tests](compiler/program.test.dx) check cross-library calls, aliases and effects in fallback branches.
