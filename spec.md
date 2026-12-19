@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Omit the unit drop at a native return after an unconditional exit.
-Keep the drop after a conditional branch with a path that returns normally.
+Forward suspension handler payloads and their captured continuations directly to matching outer blocks.
+Keep the handler body when any argument, slot type or destination differs.
 
 ## Bootstrap details
+
+The [emitter](compiler/emit.dx) skips conversion of a unit result that cannot reach the native caller.
+The [pipeline tests](compiler/pipeline.test.dx) distinguish a tail call and a trap from a conditional with one normal return.
 
 The [result argument model](verify/result-delegation.dx) predicts both inputs, callback reports and failure paths for a named effect row paired with a fixed callback bound.
 The [effect verifier](verify/README.md) checks the diagnostic even when the consumer discards that callback.

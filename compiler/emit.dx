@@ -3450,7 +3450,8 @@
       ((Call {op (Function target (:array)) type sig} args) :when (and tail (native-body state))
         (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
           (instruction-hints state (get expr form))
-          (native-call state target true)))
+          (try/result (native-call state target true))
+          (return (variant _ Ok true))))
       ((Call {op (Function _ _)} (:array {value {op (Call {op (:or (Function _ _) (Local _))} (:array _))}}))
         (return (unary-calls state expr tail (list/empty))))
       ((Call {op (Function {owner (:as (:or "std/option" "std/result") owner)
@@ -3722,8 +3723,8 @@
   (match (get state native-output)
     ((None) (expression state expr tail))
     ((Some (:array))
-      (do (try/result (expression state expr tail))
-        (variant _ Ok (vector/push (get state out) 26))))
+      (let stopped (try/result (strict state expr tail))
+        (variant _ Ok (if (or stopped (signature/exits (get expr type))) () (vector/push (get state out) 26)))))
     ((Some results) (emit-results state expr (ordinary results) :tail tail))))
 
 ; Add a typed loop only when at least one tail call branches back to this exact specialization.

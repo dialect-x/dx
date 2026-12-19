@@ -1520,6 +1520,30 @@
             (_ false))))
       (_ false))))
 
+(test "native unit exits drop a normal result but leave no instruction after a tail call or trap"
+  (let bytes (output (editor (text/format
+    "(module/exports explicit)\n"
+    "(import/fn record \"host\" \"record\" [i32/T] unit/T)\n"
+    "(fn send [(n i32/T)] unit/T (record n))\n"
+    "(fn abort [] unit/T (trap))\n"
+    "(fn maybe [(n i32/T)] unit/T (if (= n 0) () (record n)))\n"
+    "(export/values \"send\" send)\n"
+    "(export/values \"abort\" abort)\n"
+    "(export/values \"maybe\" maybe)")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array send abort maybe))
+        (and
+          (match (instructions bytes send)
+            ((:array (LocalGet 0) (ReturnCall _ 0) (End)) true)
+            (_ false))
+          (match (instructions bytes abort)
+            ((:array (Unreachable) (End)) true)
+            (_ false))
+          (match (instructions bytes maybe)
+            ((:array (LocalGet 0) (I32Const 0) _ (If _ _ _ _) (Drop) (End)) true)
+            (_ false))))
+      (_ false))))
+
 (test "zero argument self calls loop while annotated calls retain their instructions"
   (let bytes (output (editor (text/format
     "(fn again [] i32/T (again))\n"
