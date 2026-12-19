@@ -1447,13 +1447,13 @@ A final program exports both a producer and a consumer.
 Returning the import as a closure requires no host call and the consumer reports a dependency on its argument.
 Check that passing the closure inside dX and passing it back through the host each reach the same import exactly once.
 
+The [dX list callback models](list-callback.dx) use an array of captured arguments to predict which stored callbacks run.
+The nine models check 703 generated programs over 916 executions.
+Their [tests](list-callback.test.dx) distinguish possible calls in the diagnostic path from the exact arguments passed to the host on each input.
+
 Run `node verify/effect.mjs --model delayedPayloads --mutate` for 176 programs returning lists or pairs of closures.
 Compare direct constructors with `list/prepend` and a helper that swaps two arguments and copies one through an immutable binding.
 Compare the setup call with the ordered inputs observed when the caller discards the result, invokes either slot or calls the same head twice.
-
-The [dX list callback models](list-callback.dx) use an array of captured arguments to predict which stored callbacks run.
-The eight models check 527 generated programs over 740 executions.
-Their [tests](list-callback.test.dx) distinguish possible calls in the diagnostic path from the exact arguments passed to the host on each input.
 
 Run `node verify/effect.mjs --model listTails --mutate` for 68 programs reading callbacks through `list/head` and `list/tail`.
 The longer lists select the first, middle or last callback after merging two calls to the same factory.

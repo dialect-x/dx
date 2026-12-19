@@ -95,3 +95,33 @@
             (_ false))
           (match (json/field traced "input") ((Some (Number "1")) true) (_ false))))
       (_ false))))
+
+(test "reordering constructor arguments preserves the first and second callback positions"
+  (let cases (model/delayed-payloads)
+    (and
+      (matrix cases 176 124 176 176)
+      (match (array/get cases 4)
+        ({path (Some (:array "root" "delay" "read")) runs (:array {result 0 readInputs (:array 9)})} true)
+        (_ false))
+      (array/all (array/literal i32/T 11 99) (lambda [i]
+        (match (array/get cases i)
+          ({path (Some (:array "root" "read")) runs (:array {result 11 readInputs (:array 5)})} true)
+          (_ false))))
+      (array/all (array/literal i32/T 31 63 119 151) (lambda [i]
+        (match (get (array/get cases i) runs)
+          ((:array {result 14 readInputs (:array 9 3 5)}) true)
+          (_ false))))
+      (text/contains (get (array/get cases 119) text) "(pack (lambda [] (g 5)) (read 9) (lambda [] (f 3)))"))))
+
+(test "discarding a list skips its head while two calls reuse the same captured input"
+  (let cases (model/delayed-payloads)
+    (and
+      (match (array/get cases 70)
+        ({expected false path (None) runs (:array {result 0 readInputs (:array)})} true)
+        (_ false))
+      (array/all (array/literal i32/T 75 87 163 175) (lambda [i]
+        (match (array/get cases i)
+          ({path (Some (:array "root" "read")) runs (:array {result 14 readInputs (:array 9 3 3)})} true)
+          (_ false))))
+      (text/contains (get (array/get cases 175) text) "(list/prepend (lambda [] (f 3))")
+      (text/contains (get (array/get cases 175) text) "(delay (lambda [n] (read n)) (lambda [n] (local n)))"))))

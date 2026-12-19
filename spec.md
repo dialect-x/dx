@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate delayed payload checks in dX.
-Trace the order of callback setup and invocation when storing functions in lists and pairs.
+Check long ASCII blocks sixteen bytes at a time before widening them to text.
+Keep byte offsets exact for malformed input in every lane and at the end of a short read.
 
 ## Bootstrap details
+
+The [list callback models](verify/list-callback.dx) track argument order when a list or pair stores a delayed callback.
+[Tests](verify/list-callback.test.dx) cover discarded lists, repeated calls and reordered arguments.
 
 The [Wasm reader](std/wasm.dx) recovers writable scalar fields in private records of closed modules.
 [Alias checks](tests/gc-recovery.mjs) cover inherited fields and a UTF-16 decoder that holds a partial surrogate between reads.
@@ -67,7 +70,7 @@ The [conditional models](verify/pattern.dx) check captured inputs and both setup
 The [Wasm reader](std/wasm.dx) recovers private records with immutable fields that point to numeric arrays.
 [Tests](tests/gc-recovery.mjs) cover writes to the underlying arrays and reject reference imports and exports even when only one function is selected.
 
-The [list callback models](verify/list-callback.dx) predict the host arguments of 527 programs over 740 executions.
+The [list callback models](verify/list-callback.dx) predict the host arguments of 703 programs over 916 executions.
 Their [tests](verify/list-callback.test.dx) cover repeated calls, short-circuiting predicates and setup before an empty slice.
 
 The [REPL loader](compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.

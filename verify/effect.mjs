@@ -246,6 +246,7 @@ const forwardedErrors = new Delivery('forwarded-errors', 'verify/error-mapper.dx
 const libraryMappers = new Delivery('library-mappers', 'verify/error-mapper.dx')
 const savedMappers = new Delivery('saved-mappers', 'verify/error-mapper.dx')
 const savedPropagation = new Delivery('saved-propagation', 'verify/error-mapper.dx')
+const delayedPayloads = new Delivery('delayed-payloads', 'verify/list-callback.dx')
 const listTails = new Delivery('list-tails', 'verify/list-callback.dx')
 const listReverse = new Delivery('list-reverse', 'verify/list-callback.dx')
 const listSlices = new Delivery('list-slices', 'verify/list-callback.dx')
@@ -840,42 +841,6 @@ function* genericResults() {
         // Checking the discarded scalar result after the callable error needs a fresh specialization.
         const cacheProbe = !wrapped && reverse && type === 'i32/T' && target === 'read' && mode === 'discard'
         yield {text, replay, queries, runs, path, expected: failureCall || host, input: Number(host), cacheProbe}
-      }
-    }
-  }
-}
-
-// A returned case stores its closures while every other argument runs immediately.
-function* delayedPayloads() {
-  for (const helper of [false, true]) for (const list of [false, true]) for (const inline of [false, true]) {
-    const type = list ? '(list/T (-> i32/T))' : 'Tasks'
-    const decl = list ? '(import std/list)' : `(enum Tasks (Pair (-> i32/T) i32/T (-> i32/T)))
-(fn pack [(b (-> i32/T)) (n i32/T) (a (-> i32/T))] Tasks (let saved a (variant _ Pair saved n b)))`
-    const argument = name => inline ? `(lambda [n] (${name} n))` : name
-    for (const first of ['local', 'read']) for (const second of list ? ['local'] : ['local', 'read']) {
-      for (const setup of [false, true]) for (const calls of list ? ['', 'a', 'aa'] : ['', 'a', 'b', 'ab']) {
-        const init = setup ? '(read 9)' : '0'
-        const make = list ? `(${helper ? 'list/prepend' : 'variant _ Link'} (lambda [] (f 3)) (do ${init} (list/empty)))`
-          : helper ? `(pack (lambda [] (g 5)) ${init} (lambda [] (f 3)))`
-          : `(variant _ Pair (lambda [] (f 3)) ${init} (lambda [] (g 5)))`
-        const jobs = `(delay ${argument(first)} ${argument(second)})`
-        const sum = [...calls].reduce((acc, name) => `(+ ${acc} (${name}))`, '0')
-        const body = !calls ? `(do ${jobs} 0)` : list ? `(match ${jobs} ((Empty) 0) ((Link a _) ${sum}))`
-          : `(match ${jobs} ((Pair a _ b) ${sum}))`
-        const text = `${decl}
-(import/fn read "env" "read" [i32/T] i32/T)
-(fn local [(n i32/T)] i32/T (+ n 1))
-(fn delay [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] ${type} ${make})
-(fn root [] i32/T :effects [] ${body})`
-        const inputs = setup ? [9] : []
-        let result = 0
-        for (const name of calls) {
-          const [target, n] = name === 'a' ? [first, 3] : [second, 5]
-          if (target === 'read') inputs.push(n)
-          result += target === 'read' ? 7 : n + 1
-        }
-        const path = inputs.length > Number(setup) ? ['root', 'read'] : setup ? ['root', 'delay', 'read'] : null
-        yield {text, expected: !!path, path, runs: [{result, calls: inputs.length, readInputs: inputs}]}
       }
     }
   }

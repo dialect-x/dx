@@ -50,8 +50,8 @@
 (fn/private direct [(host bool/T)] (option/T (array/T text/T))
   (if host (variant _ Some (array/literal _ "root" "read")) (variant _ None)))
 
-(fn/private header [] text/T
-  (text/format "(import std/list)\n(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+(fn/private header [(declaration text/T :default "(import std/list)")] text/T
+  (text/format declaration "\n(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
     "(fn local [(n i32/T)] i32/T (+ n 1))\n"))
 
 (fn/private orders [] (array/T text/T) (array/literal _ "" "l" "r" "lr" "rl" "llr" "rlr" "rrrr"))
@@ -396,3 +396,48 @@
       (iter/for-each (iter/range 0 6) (lambda [i] (vector/push out (discarded values i))))
       (flags out values)
       (array/of-vector out))))
+
+; A pair stores two different callbacks while a list can repeat the first one.
+(fn/private delayed [(i i32/T)] Case
+  (let/* [
+    (helper (>= i 88))
+    (offset (i32/% i 88))
+    (list (>= offset 64))
+    (index (if list (- offset 64) offset))
+    (width (if list 3 4))
+    (group (i32// index width))
+    (setup (!= (i32/& group 1) 0))
+    (second (and (! list) (!= (i32/& group 2) 0)))
+    (first (!= (i32/& group (if list 2 4)) 0))
+    (inline (!= (i32/& group (if list 4 8)) 0))
+    (argument (lambda [(host bool/T)] (if inline (text/format "(lambda [n] (" (target host) " n))") (target host))))
+    (decl (if list "(import std/list)" (text/format
+      "(enum Tasks (Pair (-> i32/T) i32/T (-> i32/T)))\n"
+      "(fn pack [(b (-> i32/T)) (n i32/T) (a (-> i32/T))] Tasks (let saved a (variant _ Pair saved n b)))")))
+    (type (if list "(list/T (-> i32/T))" "Tasks"))
+    (init (if setup "(read 9)" "0"))
+    (make (if list
+      (text/format "(" (if helper "list/prepend" "variant _ Link") " (lambda [] (f 3)) (do " init " (list/empty)))")
+      (if helper
+        (text/format "(pack (lambda [] (g 5)) " init " (lambda [] (f 3)))")
+        (text/format "(variant _ Pair (lambda [] (f 3)) " init " (lambda [] (g 5)))"))))
+    (jobs (text/format "(delay " (argument first) " " (argument second) ")"))
+    (calls (match (i32/% index width)
+      (0 (array/literal text/T)) (1 (array/literal _ "a"))
+      (2 (if list (array/literal _ "a" "a") (array/literal _ "b"))) (_ (array/literal _ "a" "b"))))
+    (sum (array/fold calls "0" (lambda [acc name] (text/format "(+ " acc " (" name "))"))))
+    (body (if (= (array/length calls) 0) (text/format "(do " jobs " 0)")
+      (text/format "(match " jobs (if list " ((Empty) 0) ((Link a _) " " ((Pair a _ b) ") sum "))")))
+    (source (text/format (header :declaration decl)
+      "(fn delay [(f (-> i32/T i32/T)) (g (-> i32/T i32/T))] " type " " make ")\n"
+      "(fn root [] i32/T :effects [] " body ")"))
+    (inputs (if setup (vector/single 9) ((vector/create i32/T))))
+    (result (array/fold calls 0 (lambda [acc name]
+      (+ acc (call (if (text/= name "a") (new Item first 3) (new Item second 5)) inputs)))))
+    (run (new Run (variant _ Direct) result (array/of-vector inputs)))
+    (path (if (and setup (= (vector/length inputs) 1)) (variant _ Some (array/literal _ "root" "delay" "read"))
+      (direct (> (vector/length inputs) 0))))]
+    (sample source path (array/literal _ run))))
+
+; Checks repeated and reordered callback payloads with an independent eager setup argument.
+(fn delayed-payloads [] (array/T Case) (array/init 176 delayed))
