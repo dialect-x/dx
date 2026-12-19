@@ -810,9 +810,23 @@
   (and
     (rejects "(trait Measure (read [Self] i32/T :default 7))" 44 "expected a default method function")
     (rejects "(trait Measure (read [Self] i32/T) (calc [Self] i32/T :default fallback)) (fn (fallback (T Measure)) [(x T)] i32/T 0) (impl Measure i32/T)"
-      119 "missing method 'read'")
-    (rejects "(trait Measure (read [Self] i32/T :default fallback)) (struct (Box T) [(x T)]) (impl Measure Box) (impl Measure i32/T) (fn (fallback (T Measure)) [(x T)] i32/T (method Measure read (new Box x))) (fn start-here [] i32/T (method Measure read 0))"
-      161 "expanding generic method is unsupported")))
+      119 "missing method 'read'")))
+
+(test "a non-generic caller can start a growing method specialization"
+  (let grows (lambda [(body text/T)]
+    (rejects (text/format
+      "(trait Measure (read [Self] i32/T :default fallback)) "
+      "(struct (Box T) [(x T)]) (impl Measure Box) (impl Measure i32/T) "
+      "(fn (fallback (T Measure)) [(x T)] i32/T (method Measure read (new Box x))) "
+      "(fn start-here [] i32/T " body ")")
+      161 "expanding generic method is unsupported"))
+    (and
+      (grows "(method Measure read 0)")
+      (grows "(apply (method/bind Measure read 0))")
+      (grows "(apply (method/ref Measure read i32/T) 0)")
+      (grows "(if false (fallback 0) 1)")
+      (grows "(apply (ref/func fallback) 0)")
+      (grows "(let unused (lambda [] (fallback 0)) 1)"))))
 
 (test "inherited methods require unambiguous evidence from every parent"
   (and

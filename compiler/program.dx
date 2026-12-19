@@ -72,13 +72,13 @@
       (variant _ Ok checked))))
 
 ; Local calls and declarations resolve the same signature in either source order.
-; Each body still records its own callback obligations and helper uses.
+; Each body records its own callback obligations, helper uses and generic targets.
 (fn/private body-signature [(index symbol/T) (item symbol/Definition)] (result/T function/T signature/Error)
   (let/* [
     ([owner name] (symbol/result-key item))
     (_ (match (symbol/callee index owner name)
       ((Some prior) :when (ref/same item (get prior definition))
-        (return (variant _ Ok (with prior {contracts false helpers false}))))
+        (return (variant _ Ok (with prior {contracts false helpers false generic-targets 0}))))
       (_ ())))
     (before (symbol/report-count index))
     (sig (try/result (body/resolve index item)))]
@@ -86,7 +86,7 @@
       ; Synthetic entry points must never become callable names.
       (match (symbol/lookup index owner (variant _ Function) name)
         ((Ok target) :when (ref/same target item)
-          (symbol/remember-callee index owner name (with sig {contracts false helpers false}) before))
+          (symbol/remember-callee index owner name (with sig {contracts false helpers false generic-targets 0}) before))
         (_ ()))
       (variant _ Ok sig))))
 

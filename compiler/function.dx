@@ -27,9 +27,15 @@
 ; Groups the declaration with its bounds, parameters and result.
 ; The contracts flag records whether checking the body produced any callback obligations.
 ; The helpers flag enables local invocation analysis even in a body without contracts.
+; The generic-targets field summarizes direct generic references and possible method dispatches.
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)
-  (mut contracts bool/T) (mut helpers bool/T) (priority (array/T i32/T)) (native (option/T signature/Type))])
+  (mut contracts bool/T) (mut helpers bool/T) (mut generic-targets i32/T) (priority (array/T i32/T)) (native (option/T signature/Type))])
+
+; Marks one possible specialization target by the low bits of its declaration offset.
+; Collisions keep an extra body in the reference walk.
+(fn target-bit [(item symbol/Definition)] i32/T
+  (i32/<< 1 (get (get item token) start)))
 
 ; Recognizes a test wrapper whose generated name and function head share the source keyword.
 (fn is-test [(item symbol/Definition)] bool/T
@@ -1097,7 +1103,7 @@
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
           (let sig (try/result (bind-native ctx (new T (array/literal signature/Bound) item (array/literal reader/Form)
-            inputs output (variant _ None) ctx false false priority (variant _ None)) native))
+            inputs output (variant _ None) ctx false false 0 priority (variant _ None)) native))
             (match native
               ((Some token) :when (! (bool/= (native-values sig)
                 (or (imports-values item) (text/= (get (signature/underlying output) name) "unit/T"))))
@@ -1127,7 +1133,7 @@
               (new signature/Constructor (try/result (contract-type index ctx result :parameters (variant _ Some inputs))) (array/literal reader/Form)))
             (_ (try/result (result-alias ctx result inputs (and (get item private)
               (match resolve ((Some _) true) (_ false))))))))
-          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false priority (variant _ None)))
+          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx) false false 0 priority (variant _ None)))
           (resolved (match resolve
             ((Some infer) :when (> (array/length (get plan variables)) 0)
               (with sig {result (try/result (apply infer sig plan))}))

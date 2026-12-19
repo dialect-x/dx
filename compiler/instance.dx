@@ -1,5 +1,6 @@
 (import body)
 (import demand)
+(import function)
 (import inference)
 (import std/reader)
 (import signature)
@@ -118,27 +119,33 @@
 ; Dispatch, expansion and growth checks always use the current graph.
 (fn check [(index symbol/T) (items (array/T body/Function)) (cache (option/T Cache))]
   (result/T unit/T signature/Error)
-  (if (! (array/any items (lambda [item] (> (array/length (get (get item signature) variables)) 0))))
-    (variant _ Ok ())
-    (let/* [
-      (graph (new Graph index (map/create) (map/create) (vector/create)))
-      (prior (match cache ((Some stored) (get stored roots)) (_ (array/literal Pending))))]
-      (do
-        (array/for-each items (lambda [item]
-          (match (get item body)
-            ((Some expr)
-              (let/* [
-                (node (root prior (vector/length (get graph queue)) item expr))
-                (nodes (get graph nodes))
-                (id (offset (get (get node origin) target)))]
-                (do
-                  (if (> (array/length (get (get item signature) variables)) 0)
-                    (map/put nodes id (list/prepend node (option/value-or (map/get nodes id) (list/empty)))) ())
-                  (vector/push (get graph queue) node))))
-            (_ ()))))
-        ; Snapshot only the initial roots before following specialized edges.
-        (match cache
-          ((Some stored) :when (= (array/length prior) 0)
-            (set stored roots (array/of-vector (get graph queue))))
-          (_ ()))
-        (visit graph 0)))))
+  (let/* [
+    (targets (array/fold items 0 (lambda [bits item]
+      (let sig (get item signature)
+        (if (= (array/length (get sig variables)) 0) bits
+          (i32/| bits (function/target-bit (get sig definition))))))))
+    (_ (if (= targets 0) (return (variant _ Ok ())) ()))
+    (graph (new Graph index (map/create) (map/create) (vector/create)))
+    (prior (match cache ((Some stored) (get stored roots)) (_ (array/literal Pending))))]
+    (do
+      (array/for-each items (lambda [item]
+        ; Only discard non-generic callers that cannot reach any checked specialization.
+        ; The cache retains the complete walk of every included root.
+        (match item
+          ({body (Some expr) signature sig}
+            :when (or (> (array/length (get sig variables)) 0) (!= (i32/& targets (get sig generic-targets)) 0))
+            (let/* [
+              (node (root prior (vector/length (get graph queue)) item expr))
+              (nodes (get graph nodes))
+              (id (offset (get (get node origin) target)))]
+              (do
+                (if (> (array/length (get sig variables)) 0)
+                  (map/put nodes id (list/prepend node (option/value-or (map/get nodes id) (list/empty)))) ())
+                (vector/push (get graph queue) node))))
+          (_ ()))))
+      ; Snapshot only the initial roots before following specialized edges.
+      (match cache
+        ((Some stored) :when (= (array/length prior) 0)
+          (set stored roots (array/of-vector (get graph queue))))
+        (_ ()))
+      (visit graph 0))))

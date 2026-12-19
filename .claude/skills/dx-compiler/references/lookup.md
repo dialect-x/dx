@@ -663,6 +663,11 @@ Keep the checked signature and optional expression together in `body/Function`.
 Both `program` and `instance` consume it so the specialization checker can inspect a function without importing the program checker.
 Check `./dx check compiler/program.dx` as well as `./dx check compiler/lookup.dx` after moving a shared type.
 Keep both branches and unused lambda bodies in `demand/references` even when the emitter can discard them.
+When constructing a generic function or native reference, mark its declaration with `function/target-bit` in the caller’s `generic-targets`.
+Use `body/method-op` for checked methods because later specialization can select any implementation.
+Only skip a non-generic caller when its mask misses every checked generic declaration.
+A collision requires the full walk with declaration identity checks.
+Exercise the direct, native and method paths with `./dx test --filter "non-generic caller" compiler/diagnostic.test.dx`.
 Normalize substituted receivers before resolving trait methods so aliases and substitutions retain the same dispatch as emitted calls.
 The types `i32/T`, `bool/T` and `unit/T` use Wasm `i32` storage.
 Exported functions accept any nonzero integer as true and ignore the host value of a unit argument.

@@ -32,6 +32,9 @@ Exercise nullable defaults, reads, writes and copies across local and imported t
 
 ## Bootstrap details
 
+The [specialization checker](compiler/instance.dx) skips a non-generic caller when its recorded targets rule out every checked generic declaration.
+Method calls and collisions between declaration offsets keep the full reference walk and declaration identity checks.
+
 The [test runner](tools/test.mjs) shares a larger Wasmtime heap across ordinary suites when discovery finds a large test file.
 The [launcher checks](tests/local-compiler.mjs) cover mixed suites, documentation examples, file links and memory limits.
 
