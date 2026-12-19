@@ -1479,6 +1479,10 @@ Other value types and unsupported initializer expressions produce explicit error
 The reader handles all i32 comparisons, including the unary zero test and signed and unsigned ordering.
 A Wasm comparison produces an integer.
 The recovered dX spells that conversion explicitly, for example `(i32/+ (if (= p0 p1) 1 0) 7)`.
+A comparison, reference predicate or SIMD truth test already produces zero or one.
+If the next instruction is an unhinted `if (result i32)` with only `i32.const 1` and `i32.const 0` in its respective arms, recovery keeps just the predicate conversion.
+This prevents another conditional from appearing on every rebuild.
+Recovery preserves general i32 conditions, reversed arms, branch hints and frequency annotations.
 
 The body reader preserves the value type of a typed `select` as `(TypedSelect ty)`.
 It requires exactly one type and reports an invalid count at the start of the encoded count.

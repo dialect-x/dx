@@ -8009,12 +8009,14 @@
             ((Link item remaining)
               (let/* [
                 ([source value] (try/result (cast-operand ctx item position)))
-                (plan (try/result (cast-plan ctx source target value position)))
-                (result (match op
-                  ((RefTest _) (variant Expression Binary (variant Operator Predicate (get plan test-prefix)) (get plan annotation) value))
+                (plan (try/result (cast-plan ctx source target value position)))]
+                (match op
+                  ((RefTest _) (reconstruct-predicate
+                    (variant Expression Binary (variant Operator Predicate (get plan test-prefix)) (get plan annotation) value)
+                    rest ctx position remaining))
                   (_ (let cast (capture ctx position (get plan cast))
-                    (variant Expression Reference (variant ReferenceValue Dynamic (get plan target) cast))))))]
-                (reconstruct rest ctx (+ position 1) (list/prepend result remaining))))
+                    (reconstruct rest ctx (+ position 1) (list/prepend
+                      (variant Expression Reference (variant ReferenceValue Dynamic (get plan target) cast)) remaining)))))))
             ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
         ((RefEq)
           (match stack
@@ -8028,7 +8030,7 @@
                 (a (try/result (slot-operand ctx slot left position)))
                 (b (try/result (slot-operand ctx slot right position)))
                 (same (variant Expression Binary (variant Operator Predicate "(ref/same ") a b))]
-                (reconstruct rest ctx (+ position 1) (list/prepend same remaining))))
+                (reconstruct-predicate same rest ctx position remaining)))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position)))))
         ; The assertion raises the Wasm null trap.
         ; The trailing trap gives this terminator a dX type that fits every enclosing result shape.
@@ -8052,7 +8054,7 @@
             ((Link (Reference (Dynamic ty value)) remaining)
               (let test (if (get ty nullable) (variant Expression Unary (variant Operator Predicate "(ref/is-null ") value)
                 (variant Expression Constant 0))
-                (reconstruct rest ctx (+ position 1) (list/prepend test remaining))))
+                (reconstruct-predicate test rest ctx position remaining)))
             ((Link (Reference (Function _ _)) remaining)
               (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Constant 0) remaining)))
             ((Link (Reference (Null _)) remaining)
@@ -8652,7 +8654,7 @@
       (let/* [
         (arg (try/result (slot-operand ctx ty operand position)))
         (value (capture ctx position (variant Expression Unary op arg)))]
-        (reconstruct rest ctx (+ position 1) (list/prepend (numeric-operation-result ty op value) remaining))))
+        (reconstruct-numeric ty op value rest ctx position remaining)))
     ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
 
 (fn/private reconstruct-binary [(ty SlotType) (op Operator) (rest (list/T Instruction)) (ctx Reconstructor)
@@ -8667,13 +8669,25 @@
         (a (try/result (slot-operand ctx ty left position)))
         (b (try/result (slot-operand ctx right-type right position)))
         (value (capture ctx position (variant Expression Binary op a b)))]
-        (reconstruct rest ctx (+ position 1) (list/prepend (numeric-operation-result ty op value) remaining))))
+        (reconstruct-numeric ty op value rest ctx position remaining)))
     (_ (variant result/T Err (variant ExpressionError MissingOperand position)))))
 
-(fn/private numeric-operation-result [(ty SlotType) (op Operator) (value Expression)] Expression
+; The recovered predicate already produces a canonical i32, so a second unhinted normalization is redundant.
+(fn/private reconstruct-predicate [(value Expression) (rest (list/T Instruction)) (ctx Reconstructor)
+  (position i32/T) (remaining (list/T Expression))] (result/T text/T ExpressionError)
+  (let stack (list/prepend value remaining)
+    (match rest
+      ((Link (If offset (Value (Numeric (I32))) (Link (I32Const 1) (Empty))
+        (Some (Link (I32Const 0) (Empty)))) next)
+        :when (unhinted ctx offset)
+        (reconstruct next ctx (+ position 2) stack))
+      (_ (reconstruct rest ctx (+ position 1) stack)))))
+
+(fn/private reconstruct-numeric [(ty SlotType) (op Operator) (value Expression) (rest (list/T Instruction))
+  (ctx Reconstructor) (position i32/T) (remaining (list/T Expression))] (result/T text/T ExpressionError)
   (match op
-    ((Predicate _) value)
-    ((Numeric _) (slot-value ty value))
+    ((Predicate _) (reconstruct-predicate value rest ctx position remaining))
+    ((Numeric _) (reconstruct rest ctx (+ position 1) (list/prepend (slot-value ty value) remaining)))
     (_ (trap))))
 
 (fn/private reconstruct-wide-arithmetic [(name text/T) (rest (list/T Instruction)) (ctx Reconstructor)
@@ -8693,7 +8707,7 @@
   (match stack
     ((Link (Wide operand) remaining)
       (let value (capture ctx position (variant Expression Unary op operand))
-        (reconstruct rest ctx (+ position 1) (list/prepend (numeric-operation-result (variant SlotType Wide) op value) remaining))))
+        (reconstruct-numeric (variant SlotType Wide) op value rest ctx position remaining)))
     ((Link _ _) (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))
     ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
 
@@ -8702,7 +8716,7 @@
   (match stack
     ((Link (Wide right) (Link (Wide left) remaining))
       (let value (capture ctx position (variant Expression Binary op left right))
-        (reconstruct rest ctx (+ position 1) (list/prepend (numeric-operation-result (variant SlotType Wide) op value) remaining))))
+        (reconstruct-numeric (variant SlotType Wide) op value rest ctx position remaining)))
     ((Link _ (Link _ _)) (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))
     (_ (variant result/T Err (variant ExpressionError MissingOperand position)))))
 

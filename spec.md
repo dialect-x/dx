@@ -35,6 +35,7 @@ Keep default validation strict and check both paths of branches whose target is 
 [Wasm recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) preserves direct arguments and results on either side of a descriptor link.
 The [link tests](tests/callback-recovery.mjs) exercise imported functions, indirect calls and native results across modules.
 The reader recognizes the compiler’s two-block descriptor test and recovers one `ref/test` so repeated builds keep the same number of tests and casts.
+It also removes an unhinted conversion of a comparison or reference predicate to zero or one when that conversion would repeat on every rebuild.
 For a nested local assigned once before every read, recovery can bind the value directly when every read stays inside the assigning scope.
 Earlier arguments to a cast branch have the label’s declared types on both paths.
 The [reader tests](tests/standalone/wasm.test.dx) check the label and the following `return` or `end` even when the branch is skipped.

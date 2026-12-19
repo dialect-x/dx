@@ -3284,7 +3284,7 @@ function checkCallTargets(compile, {assemble, recover, recoverAll}) {
   }
 }
 
-function checkConditionalFrequencies(compile, {recoverAll}) {
+function checkConditionalFrequencies(compile, {assemble, recover, recoverAll}) {
   const direction = 'metadata.code.branch_hint'
   const frequency = 'metadata.code.instr_freq'
   const raw = compile(`(fn run [(x i32/T)] i32/T
@@ -3298,6 +3298,36 @@ function checkConditionalFrequencies(compile, {recoverAll}) {
       entries.slice(0, 2).map(([op, , index, offset], i) => [op, 1 - i, index, offset]))
     const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     assert.deepEqual([run(0), run(1), run(2), run(3)], [42, 7, 9, 3])
+  }
+  const predicates = assemble(`(module
+    (func (export "numeric") (param i32 i32) (result i32)
+      local.get 0 local.get 1 i32.eq if (result i32) i32.const 1 else i32.const 0 end)
+    (func (export "reference") (param eqref eqref) (result i32)
+      local.get 0 local.get 1 ref.eq if (result i32) i32.const 1 else i32.const 0 end)
+    (func (export "ordinary") (param i32) (result i32)
+      local.get 0 if (result i32) i32.const 1 else i32.const 0 end)
+    (func (export "reversed") (param i32) (result i32)
+      local.get 0 i32.eqz if (result i32) i32.const 0 else i32.const 1 end))`)
+  for (const [label, cases] of [
+    ['numeric', [[1, 1, 1], [2, 3, 0]]],
+    ['reference', [[null, null, 1], [1, null, 0], [2, 2, 1]]],
+    ['ordinary', [[-1, 1], [0, 0], [42, 1]]],
+    ['reversed', [[-1, 1], [0, 0], [42, 1]]],
+  ]) {
+    const source = recover(predicates, label)
+    const first = compile(source)
+    const second = compile(recover(first, label))
+    assert.deepEqual(second, first, label)
+    for (const bytes of [predicates, first]) {
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      for (const entry of cases) assert.equal(api[label](...entry.slice(0, -1)), entry.at(-1), label)
+    }
+  }
+  const annotated = compile(`(fn directed [(x i32/T)] i32/T (if/unlikely (= x 0) 1 0))
+    (fn frequent [(x i32/T)] i32/T (if :frequency 0 (= x 0) 1 0))`)
+  for (const bytes of [annotated, compile(recoverAll(annotated))]) {
+    assert.deepEqual(instructionHints(bytes, direction).map(([op, hint]) => [op, hint]), [[4, 0]])
+    assert.deepEqual(instructionFrequencies(bytes), [[4, 0]])
   }
   const folded = new WebAssembly.Module(compile('(fn run [] i32/T (if/likely :frequency 32 true 42 (trap)))'))
   for (const label of [direction, frequency]) assert.deepEqual(WebAssembly.Module.customSections(folded, label), [])
