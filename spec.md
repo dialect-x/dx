@@ -236,10 +236,14 @@ The [bootstrap heap](tools/standalone.mjs) increases on large Linux hosts for co
 The [launcher tests](tests/local-compiler.mjs) exercise the memory threshold, parent limits and limits at the cgroup mount root.
 Ordinary projects keep the same settings.
 
+A [loose file check](.claude/skills/dx/references/commands.md) can return directly to the dX compiler after an edit on Linux.
+The [launcher](dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
+The [launcher tests](tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
+
 ## Next small milestone
 
-Reduce the time to check a loose file after editing it or one of its imports.
-Keep the cache tied to the exact compiler and source contents and compare diagnostics with a fresh check.
+Reduce allocation and copying when reading a complete byte stream from stdin or a file.
+Check repeated short reads, exact limits and the amount consumed after a limit error.
 
 ## Bootstrap details
 

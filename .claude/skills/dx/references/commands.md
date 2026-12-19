@@ -554,6 +554,8 @@ Checking never invokes the script.
 
 A successful file check can be reused while the compiler, directory grants and all recorded source hashes still match.
 Editing an unused import or changing the project manifest or lockfile invalidates the check.
+On Linux with `sha256sum`, a previously checked loose file can go straight to the dX compiler after an edit.
+The next check verifies the contents that the compiler actually read.
 Errors and piped inputs are checked afresh.
 
 When the last two path components name a registered source file such as `std/map.dx`, `check`, `type` and `definition` read that file in its standard library namespace.

@@ -47,7 +47,7 @@ function selection() {
   return {compiler: path, checkout}
 }
 
-// Piped checks and inspections can reuse the command through the same proof as a loose run.
+// File and piped checks and inspections can reuse the command through the same proof as a loose run.
 function saveCompiler(checkout) {
   if (process.platform !== 'linux' || !checkout) return
   const {seed, layout} = checkout
@@ -70,7 +70,7 @@ function invoke({compiler, checkout}, destination, args) {
     }
   }
   const [workspace, entry, output, format, option] = args
-  if (entry === '-' && !output) saveCompiler(checkout)
+  if (!output && (entry === '-' || format === 'check')) saveCompiler(checkout)
   return runStandalone(compiler, destination, workspace, entry, output, format, option, checkout)
 }
 

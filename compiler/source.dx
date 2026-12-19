@@ -23,6 +23,7 @@
 ; Shares the reader's top-level forms with every namespace from the same file.
 (struct Unit [(source Source) (body module/T) (roots (array/T reader/Form))])
 ; Passes a resolved import graph between compiler stages.
+; Stores the entry namespace in `entry` and the filename on its unit’s source.
 ; Keeps the entry syntax alongside resolved units so editor queries see the original written forms.
 ; Retains the library resolver so edit previews use the same namespace and lockfile decisions.
 (struct Program [(entry text/T) (units (array/T Unit)) (document reader/Document) (resolver (option/T Resolver))])

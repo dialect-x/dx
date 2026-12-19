@@ -146,6 +146,11 @@ if [[ -n $MOVE_WORKSPACE && $* == *' inspect -- '* ]]; then
   mv "$MOVE_WORKSPACE" "$MOVE_WORKSPACE.old" || exit 1
 fi
 if [[ -n $SESSION_LOG ]]; then echo "$*" >> "$SESSION_LOG"; fi
+if [[ -n $EDIT_CHECKED && $* == *' check-inputs -- --proof '* ]]; then
+  "$ENGINE" "$@" || exit 1
+  printf '%s' '(fn unused [] i32/T 4x)' > "$EDIT_CHECKED"
+  exit
+fi
 if [[ -n $NO_HELP && $* == *' --help' ]]; then
   echo "unrecognized compiler option" >&2
   exit 2
@@ -259,12 +264,51 @@ exec "$ENGINE" "$@"`)
       const args = compilerArgs(seed, {root: app, file: 'app.dx'}, '--help')
       assert.doesNotMatch(execFileSync(env.ENGINE, args, {encoding: 'utf8'}), /\bcheck-inputs\b/)
     }
-    const fresh = fallback ? / check-inputs\n[^\n]+ check\n$/ : / check-inputs\n$/
+    const fresh = fallback ? / check-inputs\n[^\n]+ check\n$/ : / check-inputs(?: -- --proof [^\n]+)?\n$/
     assert.match(first, fresh)
     verify()
     const repeated = readFileSync(log, 'utf8').slice(first.length)
     if (fallback) assert.match(repeated, fresh)
     else assert.equal(repeated, '')
+    if (!fallback && process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum mv'], {env}).status === 0) {
+      const withoutNode = mkdtempSync(join(work, 'direct check '))
+      writeFileSync(join(withoutNode, 'node'), '#!/bin/bash\necho "unexpected Node check" >&2\nexit 91\n',
+        {flag: 'wx', mode: 0o755})
+      const direct = {...options, PATH: withoutNode + ':' + env.PATH}
+      const revise = n => {
+        writeFileSync(file, valid.replace('42', n))
+        utimesSync(file, 1, 1)
+      }
+      // Edit the dependency again after checking it but before the launcher publishes the result.
+      revise('41')
+      check(0, /^$/, {...direct, EDIT_CHECKED: file}, [], 'checked/main.dx')
+      assert.equal(readFileSync(file, 'utf8'), valid.replace('42', '4x'))
+      utimesSync(file, 1, 1)
+      check(1, /unused\.dx:1:21: unbound name '4x'/, direct, [], 'checked/main.dx')
+      revise('43')
+      check(0, /^$/, direct, [], 'checked/main.dx')
+      check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], 'checked/main.dx')
+      writeFileSync(file, Buffer.from([255]))
+      check(1, /main\.dx:1:1: unused\.dx: invalid UTF-8 at byte 0\n$/, direct, [], 'checked/main.dx')
+      const main = join(dir, 'main.dx')
+      const source = readFileSync(main)
+      writeFileSync(main, Buffer.from([255]))
+      check(1, /^main\.dx: invalid UTF-8 at byte 0\n$/, direct, [], 'checked/main.dx')
+      writeFileSync(main, source)
+      revise('44')
+      // A failed host fallback must still remove the private staging directory.
+      check(91, /unexpected Node check/, {...direct, STOP_COMPILER: '1'}, [], 'checked/main.dx')
+      const records = join(root, '_build/dx-check-v1')
+      assert.ok(!readdirSync(records).some(name => name.startsWith('.check.')))
+      check(0, /^$/, direct, [], 'checked/main.dx')
+      check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], 'checked/main.dx')
+      for (const name of readdirSync(records)) assert.equal(lstatSync(join(records, name)).mode & 0o777, 0o600)
+      const cold = mkdtempSync(join(work, 'fresh check '))
+      check(0, /^$/, {...options, DX_CACHE_DIR: cold}, [], 'checked/main.dx')
+      const other = join(cold, 'dx-check-v1')
+      const [name] = readdirSync(other)
+      assert.deepEqual(readFileSync(join(records, name)), readFileSync(join(other, name)))
+    }
     // The default cache moves with this temporary installation.
     function verifyMovedInstallation() {
       const moved = join(work, 'moved')
@@ -272,7 +316,12 @@ exec "$ENGINE" "$@"`)
       renameSync(root, moved)
       try {
         execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
-        assert.match(readFileSync(log, 'utf8').slice(previous.length), fresh)
+        const after = readFileSync(log, 'utf8')
+        assert.match(after.slice(previous.length), fresh)
+        if (!fallback) {
+          execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
+          assert.equal(readFileSync(log, 'utf8'), after)
+        }
       } finally {
         renameSync(moved, root)
       }

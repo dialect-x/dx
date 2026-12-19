@@ -356,13 +356,22 @@ cached_inputs() {
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
     cp -- "$base.wasm" "$run_module" || return 1
-    verify_inputs "$proof" "${files[@]}" < "$run_module"
+    if [[ ${2-} == --capture ]]; then
+      local actual
+      snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
+      actual=$(sha256sum <<< "$snapshot") || return 1
+      [[ ${actual%% *} == "$proof" ]] || return 1
+      # The first line covers the private copy, which the seed and checkout inputs already identify.
+      snapshot=${snapshot#*$'\n'}
+    else
+      verify_inputs "$proof" "${files[@]}" < "$run_module"
+    fi
   fi
 }
 # Copy a verified checkout compiler before consuming any source on stdin.
 cached_checkout() {
   local mode=run local_seed= entry=$repo/compiler/lookup.dx run_module=$1 standalone=$repo/lib/dx.wasm
-  [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null && cached_inputs --check-times
+  [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null && cached_inputs --check-times "${2-}"
 }
 # Keep the verified private command alive until the last compiler call.
 checkout_for_query() {
@@ -724,7 +733,69 @@ if [[ $mode == check ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
   if [[ $format == check ]] && cached_inputs 2>/dev/null; then exit 0; fi
+fi
+# Recheck an edited loose file against a private copy of its compiler.
+# Publish the digests observed by the compiler even if another edit arrives during the check.
+recheck_file() {
+  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-check-v1 key base snapshot selected heap message status
+  local -a args=("${plain_compiler[@]}")
+  [[ $entry == *.dx && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* && -d $cache &&
+     $dir != *::* && $repo != *::* && ! $dir -ef $repo/std && ! -L $repo/std &&
+     ! -L $repo/tools/standalone.mjs && ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
+     $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] || return 0
+  key=$(printf '%s' "$entry" | sha256sum) || return 0
+  base=$cache/${key%% *}
+  if [[ -n $local_seed ]]; then base+=.local; fi
+  [[ -f $base.inputs && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
+    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
+    type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || return 0
+  # The exit trap still needs this path after the function unwinds on failure.
+  work=$(mktemp -d "$cache/.check.XXXXXXXX" 2>/dev/null) || return 0
+  trap 'rm -rf -- "$work"' EXIT
+  if [[ -n $local_seed ]]; then
+    if ! cached_checkout "$work/dx.wasm" --capture 2>/dev/null || (( ${#snapshot} > 65536 )); then
+      node "${runner[@]}"; exit
+    fi
+  else
+    case $standalone in /*) selected=$standalone ;; *) selected=$PWD/${standalone#./} ;; esac
+    if ! cp -- "$selected" "$work/dx.wasm" 2>/dev/null || ! snapshot=$(sha256sum < "$work/dx.wasm"); then
+      node "${runner[@]}"; exit
+    fi
+    snapshot="${snapshot%% *}  $selected"
+  fi
+  if large_inspection "$entry" 2>/dev/null; then
+    args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
+  fi
+  if message=$(umask 077; "${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
+    --entry "${entry##*/}" check-inputs -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>&1 >"$work/inputs"); then
+    if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
+      mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || :
+    fi
+    exit 0
+  else
+    status=$?
+  fi
+  if [[ $status == 1 && $message != *[[:space:]] ]]; then
+    if [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.dx:[0-9]+:[0-9]+:\  ]]; then
+      if [[ $message == std/* ]]; then dir=$repo; fi
+      printf '%s/%s\n' "$dir" "$message" >&2
+      exit 1
+    elif [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.dx:\  ]]; then
+      printf '%s\n' "$message" >&2
+      exit 1
+    fi
+  fi
+  if [[ $status == 1 && $message == *.dx:* && $message != "lookup: "* ]]; then
+    node "$repo/tools/standalone.mjs" --source-error "$dir" "${entry##*/}" "Standalone compiler exited with $status" <<< "$message"
+    exit 1
+  fi
+  # Leave older compilers and host failures to the ordinary runner.
+  node "${runner[@]}"
+  exit
+}
+if [[ $mode == check ]]; then
   runner+=("" "$workspace" "$entry" "" "$format")
+  if [[ $format == check ]]; then recheck_file; fi
   if [[ $entry == - && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
      stdin_workspace "$workspace"; then
     if [[ -n $local_seed ]]; then

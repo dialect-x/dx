@@ -38,6 +38,13 @@ When measuring checkout startup, compare a seed that reproduces itself with one 
 Keep a verified digest with the bytes it describes and check for changes again before publishing results compiled from a file path.
 The [launcher tests](../../../../tests/local-compiler.mjs) restore modification times after changing a compiler and a source file.
 
+On Linux a loose file with a previous check record can use `check-inputs -- --proof ROOT REPO CHECKSUMS` after an edit.
+The launcher verifies a private copy of the compiler and passes the seed checksum and any checkout inputs in `sha256sum` order.
+The compiler combines these with digests of the sources it read and returns the same record as `saveProof`.
+A concurrent edit can land before the launcher publishes the record.
+Never reopen source files to compute the digests of an earlier check.
+Use the `local-compiler` group to exercise an edit during publication, compare a fresh record and check cleanup on failure.
+
 For [selector sessions](../../dx/references/commands.md#selector-sessions), measure both interactive requests and a continuous batch from launch to exit.
 Compare complete replies and peak memory as well as per-request time.
 Temporary buffers can improve individual queries while slowing sustained use.
