@@ -1541,6 +1541,32 @@
     ((Ok items) (array/of-list items))
     (_ (trap))))
 
+(test "integer equality with a literal zero emits the unary zero test at both widths"
+  (let compile (lambda [(expressions text/T)]
+    (output (editor (text/format "(fn f [(x i32/T) (y i64/T)] bool/T " expressions ")")) false))
+    (and
+      (equal/same (compile "(= (+ x 1) 0)") (compile "(i32/is-zero (+ x 1))"))
+      (equal/same (compile "(i64/= y (i64/literal \"0\"))") (compile "(i64/is-zero y)"))
+      (equal/same
+        (compile "(and (i32/= x 0) (i64/= y (i64/literal \"0\")))")
+        (compile "(and (i32/is-zero x) (i64/is-zero y))")))))
+
+(test "empty arrays and zero literals use zero tests inside patterns"
+  (let check (lambda [(pattern text/T) (kind text/T) (wide bool/T)]
+    (let bytes (output (editor (text/format "(fn f [(x " kind ")] i32/T (match x (" pattern " 1) (_ 2)))")) false)
+      (match (wasm/defined-functions bytes)
+        ((Ok (:array f))
+          (array/any (instructions bytes f) (lambda [op]
+            (match op
+              ((Block _ body)
+                (list/any body (lambda [step]
+                  (match step ((I32Eqz) (! wide)) ((I64Eqz) wide) (_ false)))))
+              (_ false)))))
+        (_ false))))
+    (and (check "(:array)" "(array/T i32/T)" false)
+      (check "0" "i32/T" false)
+      (check "(i64/literal \"0\")" "i64/T" true))))
+
 (test "a switch-only resume uses the enclosing result stack"
   (let bytes (output (editor (text/format
     "(tag hand [] i32/T) "
@@ -1592,7 +1618,7 @@
             ((:array (Unreachable) (End)) true)
             (_ false))
           (match (instructions bytes maybe)
-            ((:array (LocalGet 0) (I32Const 0) _ (If _ _ _ _) (Drop) (End)) true)
+            ((:array (LocalGet 0) (I32Eqz) (If _ _ _ _) (Drop) (End)) true)
             (_ false))))
       (_ false))))
 
@@ -1625,6 +1651,18 @@
     (and (result/is-ok compiled)
       (text/contains positions "[0,0,\"sample.dx\",1,2]")
       (text/contains positions ",\"sample.dx\",2,4]"))))
+
+(test "discarded record fields preserve operand order before a saved result"
+  (let/* [
+    (program (lambda [(body text/T)] (editor (text/format
+      "(import/fn mark \"host\" \"mark\" [i32/T] i32/T)\n"
+      "(struct Pair [(first i32/T) (second i32/T)])\n"
+      "(fn answer [] i32/T (let saved (mark 1) " body "))\n"
+      "(fn main [] unit/T (do (mark (answer)) ()))"))))
+    (direct (program "(do (mark 2) (mark 3) (mark 4) (+ saved (mark 5)))"))]
+    (same-output direct (program (text/format
+      "(let unused (get (new Pair (mark 2) (mark 3)) second) "
+      "(do (mark 4) (+ saved (mark 5))))")))))
 
 (test "sequences emit no operands after an unconditional return"
   (let bytes (output (editor (text/format
@@ -1760,7 +1798,7 @@
           ((:array (I32Const -1) (Call _ 0) (ReturnCall _ 0) (End)) true)
           (_ false))
           (match (instructions bytes branch)
-            ((:array (LocalGet 0) (I32Const 0) (I32Eq)
+            ((:array (LocalGet 0) (I32Eqz)
               (If _ (Value (Numeric (I32))) (Link (I32Const 1) (Empty)) (Some (Link (I32Const 2) (Empty))))
               (End)) true)
             (_ false))))

@@ -529,13 +529,14 @@
       (_ false))))
 
 (enum/private LocalStep
-  (Evaluate body/Expr bool/T)
-  (Bind (array/T body/Binding) i32/T body/Expr bool/T)
-  (Save reader/Form signature/Type)
-  (Invoke reader/Form i32/T i32/T bool/T)
-  (Sequence (array/T body/Expr) i32/T bool/T)
-  (Operands (array/T body/Expr) i32/T i32/T)
-  (Drop))
+  (Done)
+  (Evaluate body/Expr bool/T LocalStep)
+  (Bind (array/T body/Binding) i32/T body/Expr bool/T LocalStep)
+  (Save reader/Form signature/Type LocalStep)
+  (Invoke reader/Form i32/T i32/T bool/T LocalStep)
+  (Sequence (array/T body/Expr) i32/T bool/T LocalStep)
+  (Operands (array/T body/Expr) i32/T i32/T LocalStep)
+  (Drop LocalStep))
 
 ; Local emission schedules the expression again, so retain any control-flow rewrite.
 (fn/private with-op [(expr body/Expr) (op body/Op)] body/Expr
@@ -546,115 +547,122 @@
   (let scope (match (get state live)
     ((Some _) state)
     (_ (with state {live (variant _ Some (demand/analyze expr total :command (get (get state plan) command)))})))
-    (local-steps scope results (list/prepend (variant LocalStep Evaluate expr tail) (list/empty)))))
+    (local-steps scope results (variant _ Evaluate expr tail (variant _ Done)))))
 
 ; Leave the work list dispatcher before descending into a nested control expression.
-(fn/private local-operand [(state State) (results Results) (rest (list/T LocalStep)) (expr body/Expr) (tail bool/T)]
+(fn/private local-operand [(state State) (results Results) (rest LocalStep) (expr body/Expr) (tail bool/T)]
   (result/T bool/T signature/Error)
   (if (or (try/result (strict state expr tail)) (signature/exits (get expr type)))
     (variant _ Ok true)
     (local-steps state results rest)))
 
 (fn/private discard-value [(state State) (results Results) (value body/Expr)] (result/T bool/T signature/Error)
-  (local-steps state results
-    (list/prepend (variant _ Evaluate value false) (list/prepend (variant _ Drop) (list/empty)))))
+  (local-steps state results (variant _ Evaluate value false (variant _ Drop (variant _ Done)))))
+
+; Inspect a discarded expression only when its next step drops the result.
+(fn/private evaluate-step [(state State) (results Results) (expr body/Expr) (tail bool/T) (rest LocalStep)]
+  (result/T bool/T signature/Error)
+  (do
+    (match rest
+      ((Drop next)
+        (match expr
+          ({op (:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
+            (Vector128 _) (Local _) (GlobalGet _) (Lambda _ _) (Native _ _) (Function _ _))}
+            (return (local-steps state results next)))
+          ((:or {op (If _ _ _)} {type {head (Builtin) name "unit/T"} op (Block _ _)})
+            (if (try/result (branch-steps (get state out) false (ordinary) true
+              (list/prepend (variant _ Arm state expr) (list/empty))))
+              (return (variant _ Ok true))
+              (return (local-steps state results next))))
+          ({op (Primitive name args)} :when (total name)
+            (return (local-steps state results (variant _ Operands args 0 -1 next))))
+          ({op (Get value _ _)}
+            (return (local-steps state results (variant _ Evaluate value false rest))))
+          ({op (Variant _ _ args)}
+            (return (local-steps state results (variant _ Operands args 0 -1 next))))
+          ({op (New items)}
+            (return (local-steps state results
+              (variant _ Operands (array/map items (lambda [item] (get item value))) 0 -1 next))))
+          ({op (Call target args)} :when (discard-call state target)
+            (return (local-steps state results
+              (variant _ Operands (array/map args (lambda [arg] (get arg value))) 0 -1 next))))
+          (_ ())))
+      (_ ()))
+    (match (get expr op)
+      ; Keep immediate calls on the same work list as the bindings they simplify to.
+      ; A body with its own return needs a separate function and its original environment.
+      ((Call (:as {op (Lambda _ _)} callee) (:array arg))
+        :when (or (<= (array/length (get results slots)) 1) (match rest ((Done) false) (_ true)))
+        (let reduced (demand/simplify expr total)
+          (if (ref/same reduced expr)
+            (let/* [
+              (base (try/result (callback-index state (get callee type))))
+              (_ (try/result (expression state callee false)))
+              (local (save state (variant _ Ref base)))]
+              (do (load (get state out) local)
+                (local-steps state results (variant _ Evaluate (get arg value) false
+                  (variant _ Invoke (get expr form) local base tail rest)))))
+            (local-steps state results (variant _ Evaluate reduced tail rest)))))
+      ((Let bindings body)
+        (local-steps state results (variant _ Bind bindings 0 body tail rest)))
+      ((:or (Do steps) (Interrupted _ steps))
+        (local-steps state results (variant _ Sequence steps 0 tail rest)))
+      (_ :when (and (match rest ((Done) true) (_ false)) (> (array/length (get results slots)) 1))
+        (do (try/result (emit-results state expr results :tail tail)) (variant _ Ok false)))
+      (_ (local-operand state results rest expr tail)))))
 
 ; Store a local only after its initializer completes.
 ; Only a binding body or the final step of a sequence inherits tail position.
-(fn/private local-steps [(state State) (results Results) (pending (list/T LocalStep))] (result/T bool/T signature/Error)
+(fn/private local-steps [(state State) (results Results) (pending LocalStep)] (result/T bool/T signature/Error)
   (match pending
-    ((Empty) (variant _ Ok false))
-    ((Link (Evaluate {op (:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _)
-      (Vector128 _) (Local _) (GlobalGet _) (Lambda _ _) (Native _ _) (Function _ _))} _) (Link (Drop) rest))
-      (local-steps state results rest))
-    ((Link (Evaluate (:as (:or {op (If _ _ _)} {type {head (Builtin) name "unit/T"} op (Block _ _)}) expr) _) (Link (Drop) rest))
-      (if (try/result (branch-steps (get state out) false (ordinary) true
-        (list/prepend (variant _ Arm state expr) (list/empty))))
-        (variant _ Ok true)
-        (local-steps state results rest)))
-    ((Link (Evaluate {op (Primitive name args)} _) (Link (Drop) rest)) :when (total name)
-      (local-steps state results (list/prepend (variant _ Operands args 0 -1) rest)))
-    ((Link (Evaluate {op (Get value _ _)} _) (Link (Drop) rest))
-      (local-steps state results (list/prepend (variant _ Evaluate value false) (list/prepend (variant _ Drop) rest))))
-    ((Link (Evaluate {op (Variant _ _ args)} _) (Link (Drop) rest))
-      (local-steps state results (list/prepend (variant _ Operands args 0 -1) rest)))
-    ((Link (Evaluate {op (New items)} _) (Link (Drop) rest))
-      (local-steps state results (list/prepend
-        (variant _ Operands (array/map items (lambda [item] (get item value))) 0 -1) rest)))
-    ((Link (Evaluate {op (Call target args)} _) (Link (Drop) rest)) :when (discard-call state target)
-      (local-steps state results (list/prepend
-        (variant _ Operands (array/map args (lambda [arg] (get arg value))) 0 -1) rest)))
+    ((Done) (variant _ Ok false))
+    ((Evaluate expr tail rest) (evaluate-step state results expr tail rest))
     ; Keep one operand on the stack across later initializers or discard all of them.
-    ((Link (Operands args i keep) rest)
+    ((Operands args i keep rest)
       (if (= i (array/length args)) (local-steps state results rest)
-        (let next (list/prepend (variant LocalStep Operands args (+ i 1) keep) rest)
-          (local-steps state results (list/prepend (variant _ Evaluate (array/get args i) false)
-            (if (= i keep) next (list/prepend (variant _ Drop) next)))))))
-    ; Keep immediate calls on the same work list as the bindings they simplify to.
-    ; A body with its own return needs a separate function and its original environment.
-    ((Link (Evaluate (:as {op (Call (:as {op (Lambda _ _)} callee) (:array arg))} expr) tail) rest)
-      :when (or (<= (array/length (get results slots)) 1) (match rest ((Link _ _) true) (_ false)))
-      (let reduced (demand/simplify expr total)
-        (if (ref/same reduced expr)
-          (let/* [
-            (base (try/result (callback-index state (get callee type))))
-            (_ (try/result (expression state callee false)))
-            (local (save state (variant _ Ref base)))]
-            (do (load (get state out) local)
-              (local-steps state results (list/prepend (variant _ Evaluate (get arg value) false)
-                (list/prepend (variant _ Invoke (get expr form) local base tail) rest)))))
-          (local-steps state results (list/prepend (variant _ Evaluate reduced tail) rest)))))
-    ((Link (Invoke site local base tail) rest)
+        (let next (variant LocalStep Operands args (+ i 1) keep rest)
+          (local-steps state results (variant _ Evaluate (array/get args i) false
+            (if (= i keep) next (variant _ Drop next)))))))
+    ((Invoke site local base tail rest)
       (do (invoke-saved state site false local base (and tail (! (native-body state))))
         (local-steps state results rest)))
-    ((Link (Evaluate expr tail) rest)
-      (match (get expr op)
-        ((Let bindings body)
-          (local-steps state results (list/prepend (variant _ Bind bindings 0 body tail) rest)))
-        ((:or (Do steps) (Interrupted _ steps))
-          (local-steps state results (list/prepend (variant _ Sequence steps 0 tail) rest)))
-        (_ :when (and (match rest ((Empty) true) (_ false)) (> (array/length (get results slots)) 1))
-          (do (try/result (emit-results state expr results :tail tail)) (variant _ Ok false)))
-        (_ (local-operand state results rest expr tail))))
-    ((Link (Bind bindings i body tail) rest)
+    ((Bind bindings i body tail rest)
       (if (= i (array/length bindings))
-        (local-steps state results (list/prepend (variant _ Evaluate body tail) rest))
+        (local-steps state results (variant _ Evaluate body tail rest))
         (let/* [
           (binding (array/get bindings i))
           (value (get binding value))
-          (next (list/prepend (variant LocalStep Bind bindings (+ i 1) body tail) rest))]
+          (next (variant LocalStep Bind bindings (+ i 1) body tail rest))]
           (match (get state live)
             ((Some live) :when (! (demand/reads live (get binding token)))
-              (local-steps state results (list/prepend (variant _ Evaluate value false)
-                (list/prepend (variant _ Drop) next))))
+              (local-steps state results (variant _ Evaluate value false (variant _ Drop next))))
             (_ (match (get value op)
               ; A narrower initializer can widen on a later write.
               ((Primitive "array/literal" (:array item)) :when (local-cell state (get binding token))
                 (let type (array/get (get (get value type) args) 0)
-                  (local-steps state results (list/prepend (variant _ Evaluate item false)
-                    (list/prepend (variant _ Save (get binding token) type) next)))))
+                  (local-steps state results (variant _ Evaluate item false
+                    (variant _ Save (get binding token) type next)))))
               ; Resolve a live copy in this function so outer inputs still become captures.
               ((Local token)
                 (let index (try/result (slot state token (get value type)))
                   (do
                     (vector/push (get state slots) (new Binding (get binding token) index))
                     (local-steps state results next))))
-              (_ (local-steps state results (list/prepend (variant _ Evaluate value false)
-                (list/prepend (variant _ Save (get binding token) (get value type)) next))))))))))
-    ((Link (Save token type) rest)
+              (_ (local-steps state results (variant _ Evaluate value false
+                (variant _ Save (get binding token) (get value type) next))))))))))
+    ((Save token type rest)
       (let index (try/result (store state type))
         (do (vector/push (get state slots) (new Binding token index))
           (local-steps state results rest))))
-    ((Link (Sequence steps i tail) rest)
+    ((Sequence steps i tail rest)
       (if (= i (array/length steps))
         (do (binary/unit (get state out)) (local-steps state results rest))
         (let step (array/get steps i)
           (if (or (= (+ i 1) (array/length steps)) (signature/exits (get step type)))
-            (local-steps state results (list/prepend (variant _ Evaluate step tail) rest))
-            (local-steps state results (list/prepend (variant _ Evaluate step false)
-              (list/prepend (variant _ Drop)
-                (list/prepend (variant _ Sequence steps (+ i 1) tail) rest))))))))
-    ((Link (Drop) rest)
+            (local-steps state results (variant _ Evaluate step tail rest))
+            (local-steps state results (variant _ Evaluate step false
+              (variant _ Drop (variant _ Sequence steps (+ i 1) tail rest))))))))
+    ((Drop rest)
       (do (vector/push (get state out) 26) (local-steps state results rest)))))
 
 (fn/private word [(out (vector/T i32/T)) (bits i32/T)] unit/T
@@ -665,6 +673,10 @@
 
 (fn/private constant [(out (vector/T i32/T)) (n i32/T)] unit/T
   (do (vector/push out 65) (binary/signed out n)))
+
+(fn/private equal-constant [(out (vector/T i32/T)) (value i32/T)] unit/T
+  (if (= value 0) (vector/push out 69)
+    (do (constant out value) (vector/push out 70))))
 
 (fn/private load [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 32) (binary/unsigned out index)))
@@ -723,8 +735,9 @@
     (do (read-slot state index)
       (vector/push out 251)
       (vector/push out 15)
-      (constant out (array/length parts))
-      (vector/push out (match rest ((Exact) 70) (_ 79)))
+      (match rest
+        ((Exact) (equal-constant out (array/length parts)))
+        (_ (do (constant out (array/length parts)) (vector/push out 79))))
       (vector/push out 4)
       (vector/push out 127)
       (constant out 1)
@@ -854,8 +867,7 @@
     (do (read-slot state index)
       (gc out 2 (get group base))
       (binary/unsigned out 0)
-      (constant out (get item index))
-      (vector/push out 70)
+      (equal-constant out (get item index))
       (if (= (array/length parts) 0) (variant _ Ok ())
         (let target (binary/case-type group (get item index))
           (do (vector/push out 4)
@@ -964,6 +976,8 @@
           (if wide (do (vector/push out 66) (binary/signed64 out n))
             (constant out (i64/low-bits n))))
           (do (read-slot state index)
+            (if (and (i64/is-zero low) (i64/is-zero high))
+              (return (variant _ Ok (vector/push out (if wide 80 69)))) ())
             (emit-bound low)
             (if (i64/= low high) (variant _ Ok (vector/push out (if wide 81 70)))
               (do (vector/push out (if wide 125 107))
@@ -1150,8 +1164,7 @@
   (result/T bool/T signature/Error)
   (let value (get item value)
     (match binder
-      ((None) (local-steps state (ordinary)
-        (list/prepend (variant _ Evaluate value false) (list/prepend (variant _ Drop) (list/empty)))))
+      ((None) (discard-value state (ordinary) value))
       ((Some token)
         (let/* [
           (_ (if (or (try/result (strict state value false)) (signature/exits (get value type)))
@@ -1629,7 +1642,7 @@
             (i32/& n mask))))
         (_ (variant _ None)))))
     (keep (match known ((Some _) -1) (_ selected)))
-    (steps (list/prepend (variant LocalStep Operands items 0 keep) (list/empty)))]
+    (steps (variant LocalStep Operands items 0 keep (variant _ Done)))]
     (do
       (try/result (local-steps state (ordinary) steps))
       (variant _ Ok (match known
@@ -2690,6 +2703,15 @@
 
 (enum/private ScalarStep (Read body/Expr) (Write reader/Form i32/T))
 
+; The Wasm zero tests immediately precede their corresponding integer equality opcodes.
+(fn/private scalar-pair [(form reader/Form) (code i32/T) (left body/Expr) (right body/Expr)
+  (rest (list/T ScalarStep))] (list/T ScalarStep)
+  (let tail (match code
+    ((:or 70 81) :when (match (get right op) ((:or (Int 0) (Int64 (i64/literal "0"))) true) (_ false))
+      (list/prepend (variant _ Write form (- code 1)) rest))
+    (_ (list/prepend (variant _ Read right) (list/prepend (variant _ Write form code) rest))))
+    (list/prepend (variant _ Read left) tail)))
+
 ; Postorder traversal preserves eager evaluation and the source of each trapping instruction.
 (fn/private scalar-steps [(state State) (steps (list/T ScalarStep))] (result/T bool/T signature/Error)
   (match steps
@@ -2701,8 +2723,7 @@
         ((Primitive name (:array left right))
           (match (scalar-op/opcode name)
             ((Some code)
-              (return (scalar-steps state (list/prepend (variant _ Read left)
-                (list/prepend (variant _ Read right) (list/prepend (variant _ Write (get expr form) code) rest))))))
+              (return (scalar-steps state (scalar-pair (get expr form) code left right rest))))
             (_ ())))
         (_ ()))
         (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state rest))))))
@@ -3099,8 +3120,7 @@
         (_ ()))
       (if wrap (constant out tag) ())
       (if (try/result (strict state payload false)) (return (variant _ Ok true)) ())
-      (if (try/result (local-steps state (ordinary) (list/prepend (variant _ Evaluate fallback false)
-        (list/prepend (variant _ Drop) (list/empty))))) (return (variant _ Ok true)) ())
+      (if (try/result (discard-value state (ordinary) fallback)) (return (variant _ Ok true)) ())
       (if wrap (gc out 0 (binary/case-type (try/result (enum-group state target)) tag)) ())
       (variant _ Ok false))))
 
@@ -3472,9 +3492,8 @@
         (let op (scalar-op/opcode name)
           (do (match op
             ((Some code) :when (= (array/length args) 2)
-              (return (scalar-steps state (list/prepend (variant _ Read (array/get args 0))
-                (list/prepend (variant _ Read (array/get args 1))
-                  (list/prepend (variant _ Write (get expr form) code) (list/empty)))))))
+              (return (scalar-steps state (scalar-pair (get expr form) code
+                (array/get args 0) (array/get args 1) (list/empty)))))
             (_ ()))
             (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (match op
@@ -3833,12 +3852,13 @@
       (array/for-each params (lambda [param]
         (let index (vector/length slots)
           (do (vector/push slots (new Binding (get param token) index))
-            (match (concrete state (get param type))
-              ({name "bool/T"} :when exported (normalize (get state out) index))
-              ({name "unit/T"} :when exported
-                (do (constant (get state out) 0)
-                  (binary/local-set (get state out) index)))
-              (_ ()))))))
+            (if exported
+              (match (concrete state (get param type))
+                ({name "bool/T"} (normalize (get state out) index))
+                ({name "unit/T"}
+                  (do (constant (get state out) 0)
+                    (binary/local-set (get state out) index)))
+                (_ ())) ())))))
       (match unpack
         ((Some _) :when (function/imports-values target)
           (try/result (host-call state sig true)))
@@ -3976,7 +3996,7 @@
           (lambda [(entry declaration/Case)] (result/T unit/T signature/Error)
             (let tag (get entry index)
               (do (read-field out 0 base 0 false)
-                (constant out tag) (vector/push out 70)
+                (equal-constant out tag)
                 (vector/push out 4) (vector/push out 64)
                 (match op ((Hash) (constant out tag)) (_ ()))
                 (try/result (derived-fields plan item out (binary/case-type group tag) (get entry payload) true))

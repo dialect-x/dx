@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations while emitting local expressions.
-Check evaluation order, source locations and the normalization of exported parameters before comparing self-build times.
+Keep enum payload checks consistent between ordered matches and branch tables.
+Verify that foreign values with mismatched payload types trap even when the selected arm ignores every field.
 
 ## Bootstrap details
+
+The [emitter](compiler/emit.dx) links pending local operations directly and normalizes boolean and unit parameters only at export boundaries.
+Integer equality against a right-hand zero literal uses a Wasm zero test while preserving traps and effects in the other operand.
 
 The [dX projection models](verify/projection.dx) check 256 single-field calls and 128 pairs of calls through nested records.
 The [tests](verify/projection.test.dx) distinguish the first visit from the second after a swap and require the helper report to name only the field it invokes.

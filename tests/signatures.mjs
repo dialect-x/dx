@@ -1411,6 +1411,13 @@ function checkScalarEmission() {
   }
   checkWideIntegers()
   checkScalarOperators()
+  // The zero comparison must still evaluate its other operand exactly once.
+  const hits = compareEmission(`(global (mut ticks) i32/T 0)
+(fn f [(n i32/T)] i32/T
+  (if (= (do (global/set ticks (+ (global/get ticks) 1)) (i32// 3 n)) 0)
+    (global/get ticks) 0))`, [[4], [1], [-4]], {results: [1, 0, 3], traps: [[0]]})
+  const emitted = execFileSync('wasm-tools', ['print', '-'], {input: hits, encoding: 'utf8'})
+  assert.match(emitted, /i32\.div_s\s+i32\.eqz\b/)
   // Keep NaN payloads in Wasm until both words have been inspected.
   const words = [[0, 1], [-2147483648, 0], [0x7ff00000, 1], [0x7ff80000, -1], [-524288, 42]]
   const bits = words.map(([hi, lo]) => (BigInt(hi) << 32n) | BigInt(lo >>> 0))
@@ -2366,6 +2373,8 @@ function checkJumpTables() {
   const wat = listing(fields)
   assert.doesNotMatch(wat, /struct\.get \d+ 1\b|i32\.and\b/)
   assert.match(wat, /struct\.get \d+ 2\b/)
+  assert.match(wat, /struct\.get \d+ 0\s+i32\.eqz\b/)
+  assert.match(wat, /struct\.get \d+ 0\s+i32\.const 1\s+i32\.eq\b/)
   // A foreign module can supply Pair fields with the tag of Single.
   const malformed = assemble(wat.replace(/i32\.const 0(?=\s+i32\.const 7\s+local\.get 0\s+struct\.new)/, 'i32.const 1'))
   assert.throws(() => malformed.f(5), WebAssembly.RuntimeError)
