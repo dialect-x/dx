@@ -32,6 +32,9 @@ Start with ordinary references and check identity, nullability and calls across 
 
 ## Bootstrap details
 
+The [body checker](compiler/body.dx) dispatches calls by their symbolic head before checking each special form’s arguments.
+The [regression tests](compiler/body.test.dx) cover local `get` and `set` calls and malformed special forms.
+
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) preserves exact record and array references in fields and array elements, including nullable recursive slots.
 Mutable storage keeps its declared type while read-only fields can narrow it.
 

@@ -30,6 +30,14 @@
       ((Err problem) (text/= (if located (signature/format-error problem) (get problem message)) expected))
       (_ false))))
 
+(test "field operators preserve local calls and malformed special forms keep their diagnostics"
+  (let index (index-of "(fn f [(get (-> i32/T)) (set (-> i32/T i32/T))] i32/T (set (get)))")
+    (and
+      (match (body/check index (signature index "f")) ((Ok _) true) (_ false))
+      (reports "(fn f [] i32/T (match))" "input.dx:1:16: unsupported expression in body check" true)
+      (reports "(fn f [] i32/T (variant))" "input.dx:1:16: unsupported expression in body check" true)
+      (reports "(fn f [] i32/T (variant/fn))" "input.dx:1:16: expected an enum type and a case name" true))))
+
 (test "compositions blame the conflicting callback in written argument order"
   (let check (lambda [(params text/T) (args text/T) (problem text/T)]
     (reports (text/format
