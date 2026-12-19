@@ -6,6 +6,7 @@
 (import source)
 (import symbol)
 (import std/array)
+(import std/equal)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -43,6 +44,43 @@
           (! (ref/same value (array/get old 3)))
           (ref/same id (array/get old 4))))
       (_ false))))
+
+(test "plain module edits refresh import cycles after failures and preserve independent specializations"
+  (let/* [
+    (cache (pipeline/builds))
+    (build (lambda [(value text/T)] (pipeline/build-module cache (edit value))))
+    (first (match (build "(stable/id 1)") ((Ok bytes) bytes) (_ (trap))))
+    (same (lambda [(value text/T) (valid bool/T)]
+      (let built (build value)
+        (and (equal/same (result/is-ok built) valid)
+          (equal/same built (pipeline/build-module (pipeline/builds) (edit value)))))))]
+    (and
+      (same "(stable/id false)" false)
+      (same "(stable/missing 1)" false)
+      (same "(stable/id 200)" true)
+      (match (build "(stable/id 1)") ((Ok bytes) (equal/same first bytes)) (_ false)))))
+
+(test "module edits retain the call target metadata of an unchanged dependency"
+  (let/* [
+    (cache (pipeline/builds))
+    (load (lambda [(value text/T)]
+      (match (source/load "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok (text/format "(import dep) "
+            "(fn run [(f (FnRef i32/T i32/T))] i32/T (+ (dep/use f) " value "))")))
+          ("dep.dx" (variant _ Ok (text/format "(fn/private inc [(n i32/T)] i32/T (+ n 1)) "
+            "(fn use [(f (FnRef i32/T i32/T))] i32/T (+ (call/targets [(inc 95)] (apply f 40)) (inc 0)))")))
+          (_ (variant _ Err path)))))
+        ((Ok input) input)
+        (_ (trap)))))
+    (before (load "1"))
+    (after (load "2"))]
+    (and
+      (result/is-ok (pipeline/build-module cache before))
+      (match (pipeline/build-module cache after)
+        ((Ok bytes) (match (pipeline/build-module (pipeline/builds) after)
+          ((Ok fresh) (equal/same bytes fresh)) (_ false)))
+        (_ false)))))
 
 (test "a private body edit rechecks the import cycle and reuses an independent generic function"
   (rechecks-cycle (edit "1") (edit "(stable/id 200)")))
@@ -423,15 +461,20 @@
 (fn/private proof-change [(gate text/T) (extension text/T) (before text/T) (after text/T) (route text/T)] bool/T
   (let/* [
     (history (pipeline/history))
-    (check (lambda [(session pipeline/History) (provider text/T)]
-      (pipeline/check (proof-edit session "(fn run [] i32/T 0)" gate extension provider))))]
+    (builds (pipeline/builds))
+    (prepare (lambda [(session pipeline/History) (provider text/T)]
+      (proof-edit session "(fn run [] i32/T 0)" gate extension provider)))
+    (build (lambda [(provider text/T)] (pipeline/build-module builds (get (prepare (pipeline/history) provider) graph))))]
     (and
-      (result/is-ok (check history before))
-      (match (check history after)
+      (result/is-ok (pipeline/check (prepare history before)))
+      (result/is-ok (build before))
+      (match (pipeline/check (prepare history after))
         ((Err message) (and (text/contains message route)
-          (match (check (pipeline/history) after) ((Err expected) (text/= message expected)) (_ false))))
+          (match (pipeline/check (prepare (pipeline/history) after)) ((Err expected) (text/= message expected)) (_ false))
+          (match (build after) ((Err actual) (text/= message actual)) (_ false))))
         (_ false))
-      (result/is-ok (check history before)))))
+      (result/is-ok (pipeline/check (prepare history before)))
+      (result/is-ok (build before)))))
 
 (test "an imported helper rechecks a fixed callback grant after a same-length edit"
   (let/* [

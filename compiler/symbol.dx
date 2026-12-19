@@ -66,6 +66,9 @@
 (fn remember-targets [(index T) (owner text/T) (form reader/Form) (items (array/T Prediction))] unit/T
   (map/put (get index targets) (pair/make owner (get form start)) items))
 
+; Checks whether emission needs call target predictions from this pass.
+(fn has-predictions [(index T)] bool/T (> (map/size (get index targets)) 0))
+
 ; Retrieves checked predictions for one invocation in the same checking pass.
 (fn predictions [(index T) (owner text/T) (form reader/Form)] (array/T Prediction)
   (option/value-or (map/get (get index targets) (pair/make owner (get form start))) (array/literal _)))

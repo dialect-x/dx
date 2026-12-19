@@ -13,15 +13,18 @@
 (import std/result)
 
 ; Holds one revision of the workspace and bounded caches shared by its branches.
-(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History)])
+(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds pipeline/Builds)])
 
-; Pairs a file lookup function with its syntax cache and independent editor baseline.
-(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History)])
+; Pairs the source loader with a syntax cache and separate baselines for editor queries and module builds.
+(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds pipeline/Builds)])
+
+(fn/private program [(entry text/T) (loader Workspace) (standard bool/T)] (result/T source/Program text/T)
+  (result/map-error (source/load-entry entry (get loader read) standard
+    (variant _ None) (variant _ None) :reuse (variant _ Some (get loader cache))) source/format-error))
 
 (fn/private prepare [(entry text/T) (loader Workspace) (standard bool/T) (name text/T) (editor bool/T :default false)]
   (result/T pipeline/Prepared text/T)
-  (let input (try/result (source/load-entry entry (get loader read) standard
-    (variant _ None) (variant _ None) :reuse (variant _ Some (get loader cache))) :map-error source/format-error)
+  (let input (try/result (program entry loader standard))
     (if editor
       (pipeline/prepare-edit (get loader history) input "function" name)
       (pipeline/prepare input "function" name))))
@@ -120,8 +123,7 @@
 ; Compiles a plain module with the exports declared in its source.
 (fn compile-module [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
-  (let prepared (try/result (prepare entry loader standard ""))
-    (pipeline/plain-module (get prepared graph) (get prepared index))))
+  (pipeline/build-module (get loader builds) (try/result (program entry loader standard))))
 
 ; Builds a WASI command without executing it or granting it host access.
 (fn build-command [(entry text/T) (loader Workspace) (standard bool/T :default false)]
@@ -131,7 +133,7 @@
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.
-(fn files [] Files (new Files (map/create) (source/cache) (pipeline/history)))
+(fn files [] Files (new Files (map/create) (source/cache) (pipeline/history) (pipeline/builds)))
 
 ; Supplies a file to the loader.
 ; Stores the source under its relative path.
@@ -158,7 +160,7 @@
 ; Shares immutable texts and bounded caches without keeping the parent workspace.
 (fn copy-files [(files Files)] Files
   (new Files (map/of-iter (iter/of-array (map/entries-unsorted (get files texts))))
-    (get files cache) (get files history)))
+    (get files cache) (get files history) (get files builds)))
 
 ; Resolves imports from a snapshot.
 ; Looks up request files before the shared library.
@@ -173,7 +175,7 @@
 
 ; Opens a workspace that can reuse unchanged syntax during checks and builds.
 (fn loader [(files Files) (library Files)] Workspace
-  (new Workspace (read-files files library) (get files cache) (get files history)))
+  (new Workspace (read-files files library) (get files cache) (get files history) (get files builds)))
 
 ; Requests multiple exports from a host.
 ; Allocates an array of empty names.

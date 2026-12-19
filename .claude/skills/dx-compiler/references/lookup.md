@@ -107,7 +107,12 @@ To check retention, rotate calls through previously unused standard helpers and 
 The adapter shares that baseline through `adapter/copy-files` and calls `pipeline/prepare-edit` for editor requests.
 Expand packed traits before planning reuse and collect the final index against the selected units once.
 Compare sibling snapshots with fresh checks in `tests/editor.mjs` and assert checked function identity in `compiler/pipeline.test.dx`.
-Start emission with a fresh pass.
+Keep module emission separate from cursor recording.
+Plain adapter builds can retain one independent successful check through `pipeline/build-module`.
+Use the same revision plan and declaration identity checks as the editor and rebuild the symbol index, layout checks, exports and Wasm for each module.
+Skip reuse when a baseline recorded `call/targets` predictions because the index stores them separately from the checked bodies.
+Compare metadata on an unchanged dependency with a fresh build after editing its caller.
+Selected exports and command builds still start with a fresh checking pass.
 Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]`.
 Use `--site validate-offset` for a private compound result, `--site spelling-at` for a public one or `--site record` for a generic function.
 Run `./dx test compiler/revision.test.dx` to check reuse through a cycle, full validation fallbacks and recovery.

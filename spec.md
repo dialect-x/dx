@@ -32,6 +32,9 @@ Check their initializers and linking against independent Wasm consumers and pres
 
 ## Bootstrap details
 
+The [in-memory compiler](compiler/adapter.dx) reuses checked functions when rebuilding related module snapshots.
+The [editor tests](tests/editor.mjs) compare results with fresh builds after edits, failures and repairs.
+
 The checker preserves [exact types on fresh allocations](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) without a runtime cast.
 The [Wasm reader](std/wasm.dx) reconstructs the annotation from matching function and control results or a direct assignment to an exact local.
 
@@ -1409,7 +1412,9 @@ A single reverse traversal from all edited files visits shared importers once.
 The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
 A change to a header or a body with an inferred result prevents checked body reuse.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
-A changed signature requires a fresh check and builds always check independently.
+A changed signature requires a fresh check.
+Plain module builds from related adapter snapshots use the same revision planner with a separate baseline.
+The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.
 The [snapshot benchmark](bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.
 Each ranged edit currently rebuilds the line index for its input.
 
@@ -2458,7 +2463,7 @@ It can reuse a list of generic references and method calls only for the identica
 Every pass rebuilds the specialization graph and revalidates growth, exports and tests.
 Namespaces in the same source file are rechecked together.
 Position queries and analysis reports share the recorded pass with checks in any request order.
-Builds still check bodies afresh.
+Resident command builds still check bodies afresh.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported callbacks with zero, one or multiple native results.
 The final `[]` in `(FnRef i32/T [])` or `(cont/T [])` denotes zero native results.

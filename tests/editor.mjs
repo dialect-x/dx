@@ -701,16 +701,21 @@ function checkWorkspaceChanges() {
   }
   const root = compiler.snapshot(files)
   assert.deepEqual(root.check(entry), {ok: true})
+  assert.ifError(root.compile(entry).error)
   const offsets = ['left/a', 'right/b'].map(name => app.indexOf(name))
-  for (const [x, b, ok] of [['(+ 1 2)', '42', true], ['123', 'false', false], ['7', '8', true]]) {
+  for (const [x, b, expected] of [['(+ 1 2)', '42', 45], ['123', 'false', null], ['7', '8', 15]]) {
     const left = files['left.dx'].replace('1', x)
     const right = files['right.dx'].replace('2)', b + ')')
     const edited = root.withChanges('left.dx', [{text: left}]).withChanges('right.dx', [{text: right}])
     const fresh = compiler.snapshot({...files, 'left.dx': left, 'right.dx': right})
     assert.deepEqual(edited.detailsAtOffsets(entry, offsets), fresh.detailsAtOffsets(entry, offsets))
     assert.deepEqual(edited.check(entry), fresh.check(entry))
-    assert.equal(edited.check(entry).ok, ok)
+    assert.equal(edited.check(entry).ok, expected !== null)
     assert.deepEqual(edited.compile(entry, 'run'), fresh.compile(entry, 'run'))
+    const built = edited.compile(entry)
+    assert.deepEqual(built, fresh.compile(entry))
+    if (expected !== null) assert.equal(new WebAssembly.Instance(new WebAssembly.Module(built.bytes)).exports.run(), expected)
+    else assert.equal(built.error, edited.check(entry).diagnostic)
   }
 }
 
@@ -723,6 +728,7 @@ function checkBodyChanges() {
     `(import dep) (import other)\n(fn read [] ${type} ${body})`
   const root = compiler.snapshot({...deps, [entry]: source('(dep/value)')})
   assert.deepEqual(root.check(entry), {ok: true})
+  assert.ifError(root.compile(entry).error)
   function compare(parent, text, ok) {
     const revision = parent.withChanges(entry, [{text}])
     const fresh = compiler.snapshot({...deps, [entry]: text})
@@ -731,6 +737,7 @@ function checkBodyChanges() {
     assert.deepEqual(revision.check(entry), fresh.check(entry))
     assert.equal(revision.check(entry).ok, ok)
     assert.deepEqual(revision.referencesAtOffset(entry, offsets[0]), fresh.referencesAtOffset(entry, offsets[0]))
+    assert.deepEqual(revision.compile(entry), fresh.compile(entry))
     return revision
   }
   const broken = compare(root, source('(other/id false)'), false)

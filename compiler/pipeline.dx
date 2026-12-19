@@ -189,9 +189,45 @@
 ; Emits a plain module with implicit functions and explicit exports.
 ; Uses structural function types at the canonical ABI boundary for component targets.
 (fn plain-module [(input source/Program) (index symbol/T) (component bool/T :default false)] (result/T byte-array/T text/T)
+  (let items (try/result (graph/check input index) :map-error signature/format-error)
+    (module-of input index items component)))
+
+; Retain one independent module check separately from the editor's cursor recording.
+(struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))])
+
+; Keeps a checked baseline for plain module builds in one workspace.
+(struct/opaque Builds [(mut current (option/T ModuleCheck))])
+
+; Starts a module compiler without a previous check.
+(fn builds [] Builds (new Builds (variant _ None)))
+
+; Rechecks affected declarations and emits a fresh module after every edit.
+(fn build-module [(cache Builds) (input source/Program)] (result/T byte-array/T text/T)
+  (let/* [
+    (expanded (try/result (expand input "function" "")))
+    (prior (get cache current))
+    (plan (option/and-then prior (lambda [old] (revision/plan (get old input) expanded))))
+    (graph (option/value-or plan expanded))
+    (index (try/result (symbol/collect graph (option/map prior (lambda [old] (get old index))))
+      :map-error (lambda [error] (explain "function" "" error))))
+    (previous (match prior
+      ((Some old) :when (match plan ((Some _) true) (_ false)) (get old functions))
+      (_ (array/literal _))))
+    (items (try/result (graph/check graph index :previous previous) :map-error signature/format-error))
+    (bytes (try/result (module-of graph index items false)))]
+    (do
+      ; A reused body does not record its predictions in the new symbol index.
+      ; Never retain a dependent pass or one with call target annotations.
+      (match plan
+        ((None) (set cache current (if (or (< (array/length (get graph units)) 2) (symbol/has-predictions index))
+          (variant _ None) (variant _ Some (new ModuleCheck graph index (get items functions))))))
+        (_ ()))
+      (variant _ Ok bytes))))
+
+(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (component bool/T)]
+  (result/T byte-array/T text/T)
   (let/* [
     (start (get input entry))
-    (items (try/result (graph/check input index) :map-error signature/format-error))
     (declared (try/result (explicit-exports input index false)))
     (exports ((vector/create emit/Export)))
     (entry (get (get items entry) body))]

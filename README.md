@@ -1056,8 +1056,9 @@ Both positions use zero-based `line` and `character` values measured in UTF-16 c
 Omitting the range replaces the entire document.
 Each range refers to the result of the preceding change.
 Related snapshots share the parsed documents of the last successfully loaded project.
-When edits change only function bodies, editor queries can reuse checked functions in unaffected namespaces across files.
-Builds still check the whole program.
+When edits change only function bodies, editor queries and plain module builds can reuse checked functions in unaffected namespaces across files.
+A call such as `project.compile('math.dx')` uses its own baseline and emits fresh bytes every time.
+Compiling selected functions or building a command still starts a fresh checking pass.
 Opening a different entry can evict those documents without affecting the results of earlier snapshots.
 An unknown file or an invalid range throws a `RangeError` and leaves the original snapshot intact.
 

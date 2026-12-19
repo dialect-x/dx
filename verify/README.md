@@ -109,6 +109,8 @@ The comparison runs the selected row models through fresh sessions and compares 
 For bound mutations, the verifier groups identical edits of the same file and builds one import-free compiler adapter per revision.
 The [revision workers](effect-mutant.mjs) use the same job limit and recheck available memory before starting when no limit was supplied.
 A single job or a single revision needs no worker threads.
+Each worker can reuse checked functions outside the edited file and its importers after validating the revision plan.
+Every revision still emits a fresh adapter.
 Each model has an independent compiler instance and supplies only the current entry, the fixed support modules and the standard library.
 A second instance emits the first incorrectly accepted program and the verifier executes the resulting Wasm to confirm the forbidden call.
 

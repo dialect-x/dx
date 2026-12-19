@@ -108,7 +108,7 @@
 
 ; Starts a fresh body cache or reads from an independent editor baseline.
 ; A new body holds its revision's symbol index, so never publish it into the baseline.
-; Only the editor reuses checked local functions across requests.
+; Only the editor retains generic references for the next specialization check.
 ; @param baseline-index Identifies validated units after a successful revision plan.
 (fn dependency-cache [(baseline (option/T Dependencies) :default (variant _ None)) (editor bool/T :default false)
   (baseline-index (option/T symbol/T) :default (variant _ None))] Dependencies
@@ -257,7 +257,7 @@
 ; Checks local definitions and retains host signatures without executable bodies.
 ; @param command-main Identifies the function the command wrapper will invoke after initialization.
 ; @param dependencies Reuses library bodies only while all standard sources and imported namespaces remain unchanged.
-; @param previous Supplies a successful check in declaration order after planning an editor revision.
+; @param previous Supplies a successful check in declaration order after planning a revision.
 (fn check [(input source/Program) (index symbol/T)
   (command-main (option/T symbol/Definition) :default (variant _ None))
   (previous (array/T body/Function) :default (array/literal _))

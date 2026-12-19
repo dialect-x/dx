@@ -311,8 +311,9 @@
 
 (test "adapter details reuse the checked snapshot after invalid coordinates"
   (let/* [
-    (input (adapter/open "sample.dx"
-      (new adapter/Workspace (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)")) (source/cache) (pipeline/history)) false))
+    (loader (new adapter/Workspace (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)"))
+      (source/cache) (pipeline/history) (pipeline/builds)))
+    (input (adapter/open "sample.dx" loader false))
     (prepared (match input ((Ok value) value) (_ (trap))))
     (hits (adapter/selector-details input "(atom x)"))
     (initial (match (saved prepared) ((Some pass) pass) (_ (trap))))
