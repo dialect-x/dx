@@ -1429,7 +1429,7 @@ Use the [analysis package](../../../../pkg/analysis) to validate a snapshot and 
 
 ## Running tests
 
-Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]`.
+Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx]`.
 With no paths the runner searches the working directory.
 It walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
 An explicit source file can have any name.
@@ -1439,6 +1439,21 @@ Use `--` before a path starting with a dash.
 ```dx
 (test "addition"
   (= (+ 20 22) 42))
+```
+
+Pass `-` to run one suite of named tests from standard input.
+An anonymous suite can import standard modules and uses `--workspace DIR` as the root for loose imports.
+For a library, use `--stdin-file FILE.dx` instead to give the suite a path under an existing directory.
+The runner uses that directory's `dx.lib` and the usual workspace grants.
+The file may be absent or contain a saved version.
+Neither mode writes the source or uses the saved test cache.
+Use explicit file paths for documentation examples.
+
+```sh
+printf '%s\n' '(test "sum" (= (+ 20 22) 42))' | ./dx test -
+printf '%s\n' '(test "sum" (= (+ 20 21) 42))' |
+  ./dx select --source '(replace (atom 21) 22 :expect 1)' - |
+  ./dx test --stdin-file sum.test.dx
 ```
 
 Put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).

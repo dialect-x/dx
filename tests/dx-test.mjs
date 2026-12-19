@@ -18,9 +18,57 @@ function cache(file) {
 }
 const write = (file, source) => writeFileSync(join(cwd, file), source)
 function run(status, ...args) {
-  const r = spawnSync(launcher, ['test', ...args], {cwd, encoding: 'utf8'})
+  return runInput(status, undefined, ...args)
+}
+function runInput(status, input, ...args) {
+  const r = spawnSync(launcher, ['test', ...args], {cwd, input, encoding: 'utf8'})
   assert.equal(r.status, status, r.stdout + r.stderr)
   return r
+}
+function checkInput() {
+  const source = `(test "skip" false)
+(test "probe" [seed] (= seed -2))`
+  const result = runInput(0, source, '--filter', 'probe', '--seed', '-2', '--cases', '1', '-')
+  assert.match(result.stdout, /ok <stdin> · probe \(1 case\)\n1 passed, 0 failed/)
+  assert.equal(runInput(0, source, '--list', '-').stdout, '<stdin>:1:14 skip\n<stdin>:2:22 probe\n')
+  assert.match(runInput(1, source, '--filter', 'probe', '-').stderr, /<stdin>:2:22: FAIL probe .*replay with --seed 0 --cases 1/s)
+  assert.match(runInput(1, Buffer.from([255]), '-').stderr, /<stdin>: invalid UTF-8/)
+  for (const args of [['-', '-'], ['-', '.'], ['--stdin-file'], ['--stdin-file', 'a.md'],
+    ['--stdin-file', 'a.dx', '-'], ['a.dx', '--stdin-file', 'b.dx']]) {
+    assert.match(runInput(2, source, ...args).stderr, /Usage: dx test/)
+  }
+  // Only an explicit workspace can expose loose dependencies to an anonymous suite.
+  mkdirSync(join(cwd, '.input'))
+  write('.input/value.dx', '(fn two [] i32/T 2)')
+  const loose = '(import value) (test "two" (= (value/two) 2))'
+  assert.match(runInput(1, loose, '-').stderr, /value\.dx/)
+  assert.match(runInput(0, loose, '--workspace', '.input', '-').stdout, /1 passed/)
+
+  // A virtual entry keeps the same library and workspace boundaries as a saved test.
+  mkdirSync(join(cwd, '.input/app'))
+  mkdirSync(join(cwd, '.input/provider'))
+  write('.input/provider/dx.lib', '(library "numbers" (expose math))')
+  write('.input/provider/math.dx', '(fn two [] i32/T 2)')
+  write('.input/app/dx.lib', '(library "app" (depend n (path "../provider")))')
+  write('.input/app/local.dx', '(fn three [] i32/T 3)')
+  const path = '.input/app/probe.test.dx'
+  const args = ['--workspace', '.input', '--stdin-file', path]
+  const probe = '(import local)\n(import n/math)\n(test "sum" (= (+ (math/two) (local/three)) 5))'
+  assert.match(runInput(1, probe, '--stdin-file', path).stderr, /outside the granted directory/)
+  assert.match(runInput(1, probe, '--workspace', '.input/provider', '--stdin-file', path).stderr, /inside the granted workspace/)
+  assert.match(runInput(0, probe, ...args).stdout, /ok \.input\/app\/probe\.test\.dx · sum/)
+  assert.equal(statSync(join(cwd, path), {throwIfNoEntry: false}), undefined)
+  assert.equal(statSync(cache(path), {throwIfNoEntry: false}), undefined)
+  const saved = '(test "saved" true)'
+  write(path, saved)
+  assert.match(run(0, '--workspace', '.input', path).stdout, /· saved/)
+  utimesSync(cache(path), 100, 100)
+  assert.equal(runInput(0, probe, ...args, '--list').stdout, path + ':3:13 sum\n')
+  assert.match(runInput(1, probe.replace(' 5)', ' 6)'), ...args).stderr, /:3:13: FAIL sum .*expected: 6\n    actual: 5/s)
+  const invalid = runInput(1, probe.replace('math/two', 'math/absent'), ...args)
+  assert.ok(invalid.stderr.startsWith(join(cwd, path) + ':3:20: unbound name'), invalid.stderr)
+  assert.equal(readFileSync(join(cwd, path), 'utf8'), saved)
+  assert.equal(statSync(cache(path)).mtimeMs, 100000)
 }
 // The same external entry and compiler can be used with different standard libraries.
 function checkStandardRoots(compiler) {
@@ -106,6 +154,7 @@ function changingImport(compiler, module) {
 try {
   assert.match(run(1).stderr, /No tests found/)
   assert.match(run(2, '--filter').stderr, /Usage: dx test/)
+  checkInput()
   mkdirSync(join(cwd, 'nested'))
   for (const dir of ['.local', 'node_modules', '_build']) {
     mkdirSync(join(cwd, dir))

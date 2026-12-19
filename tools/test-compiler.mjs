@@ -4,7 +4,10 @@ import {encodeArtifact, hash, publish, readArtifact} from './artifact.mjs'
 import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
-import {compilerArgs, compilerFeatures, compilerSuite, definitionPath, entryPath, sourceLayout, standard, testHeap} from './standalone.mjs'
+import {
+  compileStandalone, compilerArgs, compilerFeatures, compilerSuite, definitionPath, entryPath,
+  sourceDiagnostic, sourceLayout, standard, testHeap, withSourceLayout,
+} from './standalone.mjs'
 import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 
@@ -58,7 +61,7 @@ function exportedTests(module) {
 }
 
 // Both queries supply the diagnostic coordinates and a half-open UTF-16 range for the expression.
-function standaloneSuite(digest, {entry, list, path, layout, source, heap}, bytes, current) {
+function decodeSuite(list, source, bytes) {
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
   const table = !list && WebAssembly.Module.customSections(module, 'dx.test-list')[0]
@@ -74,8 +77,28 @@ function standaloneSuite(digest, {entry, list, path, layout, source, heap}, byte
     offset = end
     return [name.slice('dx.test:'.length), table ? index : name, line, column, source.slice(start, end)]
   })
+  return {module, tests, moduleBytes: bytes.length, inputs: report?.inputs}
+}
+
+/** Compiles one unsaved suite without reading or populating the saved suite cache. */
+export function compileTestSource(file, source, list, standalone) {
+  return withSourceLayout(file, standalone.workspace, layout => {
+    // A named entry uses the same source override as a documentation example.
+    try {
+      const bytes = compileStandalone(standalone.compiler, file, list ? 'test-list' : 'tests', {
+        layout, source, block: !layout.stdin, heap: testHeap(file, true, standalone), names: list ? [] : ['--', '--table'],
+      })
+      return decodeSuite(list, source, bytes)
+    } catch (error) {
+      throw new Error(sourceDiagnostic(error.message, layout))
+    }
+  })
+}
+
+function standaloneSuite(digest, {entry, list, path, layout, source, heap}, bytes, current) {
+  const {module, tests, inputs: listed} = decodeSuite(list, source, bytes)
   const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
-  const files = list ? report.inputs : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
+  const files = list ? listed : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
   if (files) {
     const inputs = Object.fromEntries(files.map(([name, sum]) => [definitionPath(name, layout), sum]))
     const workspace = layout.library ? layout.root : undefined

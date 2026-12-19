@@ -10,6 +10,7 @@ On a [fresh checkout](README.md#quick-start) without `lib/dx.wasm`, run `node to
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands.md#running-tests) can report the values of the first failed comparison in a final `and`.
+Run unsaved tests with `./dx test -` or give them a library path with `./dx test --workspace . --stdin-file FILE.test.dx`.
 
 The [type system](.claude/skills/dx/references/types.md) supports generic functions, traits, typed callbacks and pattern matching.
 The [effect checker](#typed-effects) follows host calls through known callbacks and checks explicit bounds.
