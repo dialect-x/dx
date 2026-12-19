@@ -1,0 +1,62 @@
+(import contract)
+(import std/array)
+(import std/set)
+(import std/text)
+
+(fn/private selection [(cases (array/T contract/Case)) (total i32/T) (rejected i32/T)] bool/T
+  (let seen ((set/create text/T))
+    (and
+      (= (array/length cases) total)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
+      (array/all cases (lambda [c]
+        (and (set/insert seen (get c text))
+          (= (array/length (get c diagnostics)) (if (get c expected) 1 0))))))))
+
+(test "a rejected callback can be ignored or hidden behind a false condition"
+  (let/* [
+    (cases (contract/contracts))
+    (silent (array/filter cases (lambda [c] (and (get c expected) (= (get c calls) 0)))))
+    (local (array/filter silent (lambda [c] (= (get c result) 42))))]
+    (and
+      (selection cases 48 24)
+      (= (array/length silent) 14)
+      (= (array/length local) 2)
+      (array/all local (lambda [c] (text/contains (get c text) "(if false read local)")))
+      (array/all cases (lambda [c]
+        (and (! (text/contains (get c replay) ":effects"))
+          (or (! (get c expected))
+            (text/= (array/get (get c diagnostics) 0)
+              "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read"))))))))
+
+(test "a captured helper call blames the parameter of pass even if invoke has no bound"
+  (let cases (contract/higher)
+    (and
+      (selection cases 48 24)
+      (array/all cases (lambda [c]
+        (if (get c expected)
+          (and (= (get c calls) 1) (= (get c result) 7)
+            (! (text/contains (get c replay) ":effects"))
+            (text/= (array/get (get c diagnostics) 0)
+              "callback argument 'k' must be host-independent: cannot verify :effects []: pass -> read -> env.read"))
+          (and (= (get c calls) 0) (= (get c result) 42)
+            (text/= (get c replay) (get c text)))))))))
+
+; Both alias calls violate their respective bounds after exchanging the aliases.
+(fn/private exchanged [(denied contract/Case) (accepted contract/Case) (slot text/T) (result i32/T)] bool/T
+  (and
+    (get denied expected) (! (get accepted expected))
+    (= (get denied calls) 2) (= (get accepted calls) 2)
+    (= (get denied result) result) (= (get accepted result) result)
+    (text/= (get accepted replay) (get accepted text))
+    (! (text/contains (get denied replay) ":effects"))
+    (text/= (array/get (get denied diagnostics) 0)
+      (text/format "callback argument '" slot "' must be host-independent: cannot verify :effects []: root -> read -> env.read"))))
+
+(test "the first alias violation wins even when reversing both contracts preserves the weighted result"
+  (let cases (contract/aliases)
+    (and
+      (selection cases 64 48)
+      (array/all (array/literal _ 0 16) (lambda [form]
+        (and
+          (exchanged (array/get cases (+ form 9)) (array/get cases (+ form 41)) "f" 315)
+          (exchanged (array/get cases (+ form 38)) (array/get cases (+ form 6)) "g" 420)))))))

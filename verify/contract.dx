@@ -1,0 +1,115 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/transfer)
+
+(export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "units" transfer/unit-count) ; Counts output code units.
+(export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
+
+; Predicts a callback check and one execution of its parameterless root.
+; A callback can violate the contract even when execution never reaches the import.
+(struct Case [(text text/T) (expected bool/T) (replay text/T) (calls i32/T) (result i32/T)
+  (diagnostics (array/T text/T))] :derive [json/Encode])
+
+; Encodes the selected programs before compiling any mutant.
+(fn encode [(cases (array/T Case))] text/T
+  (match (json/write cases)
+    ((Ok line) line)
+    (_ (trap))))
+
+(fn/private bit [(n i32/T) (place i32/T)] bool/T
+  (!= (i32/& n (i32/<< 1 place)) 0))
+
+(fn/private target [(host bool/T)] text/T (if host "read" "local"))
+(fn/private value [(host bool/T)] i32/T (if host 7 42))
+
+(fn/private prelude [(generic bool/T :default true)] text/T
+  (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 42)\n"
+    (if generic "(fn (keep A) [(x A)] A x)\n" "")))
+
+(fn/private predict [(source text/T) (slot text/T) (calls i32/T) (result i32/T)
+  (via text/T :default "root") (erase bool/T :default false)] Case
+  (let/* [
+    (expected (! (text/= slot "")))
+    (replay (if (or erase expected) (text/replace source " :effects []" "") source))
+    (diagnostics (if expected (array/literal _ (text/format "callback argument '" slot
+      "' must be host-independent: cannot verify :effects []: " via " -> read -> env.read"))
+      (array/literal _)))]
+    (new Case source expected replay calls result diagnostics)))
+
+(fn/private argument [(name text/T) (form i32/T)] text/T
+  (match form
+    (0 name)
+    (1 (text/format "(keep " name ")"))
+    (2 (text/format "(let alias " name " alias)"))
+    (3 (text/format "(lambda [] (" name "))"))
+    (4 (text/format "(wrap " name ")"))
+    (_ (text/format "(if false " name " local)"))))
+
+(fn/private direct [(i i32/T)] Case
+  (let/* [
+    (used (< i 24))
+    (host (bit (i32// i 12) 0))
+    (form (i32/% (i32// i 2) 6))
+    (arg (argument (target host) form))
+    (call (text/format (if (bit i 0) "(apply use " "(use :f ") arg ")"))
+    (source (text/format (prelude)
+      "(fn wrap [(g (-> i32/T))] (-> i32/T) (lambda [] (g)))\n"
+      "(fn/private use [(f (-> i32/T :effects []))] i32/T " (if used "(f)" "0") ")\n"
+      "(fn root [] i32/T " call ")"))
+    ; The false condition always selects local, but the argument still carries both targets.
+    (reads (and used host (!= form 5)))]
+    (predict source (if host "f" "") (if reads 1 0) (if used (value reads) 0) :erase true)))
+
+; Checks every target of a host-independent parameter and always replays its unrestricted helper.
+(fn contracts [] (array/T Case) (array/init 48 direct))
+
+(fn/private helper [(i i32/T)] Case
+  (let/* [
+    (flags (i32// i 3))
+    (host (bit flags 0))
+    (capture (bit flags 1))
+    (apply (bit flags 2))
+    (strict (! (bit flags 3)))
+    (form (i32/% i 3))
+    (arg (argument (target host) (if (= form 2) 3 form)))
+    (call (text/format (if apply "(apply k " "(k ") arg ")"))
+    (source (text/format (prelude)
+      "(fn/private invoke [(f (-> i32/T" (if strict " :effects []" "") "))] i32/T (f))\n"
+      "(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T\n  "
+      (if capture (text/format "(let run (lambda [] " call ") (run))") call) ")\n"
+      "(fn root [] i32/T (pass invoke))"))]
+    (predict source (if host "k" "") (if host 1 0) (value host) :via "pass")))
+
+; Checks arguments supplied to a helper parameter directly or through a captured call.
+(fn higher [] (array/T Case) (array/init 48 helper))
+
+(struct/private Call [(text text/T) (slot text/T) (calls i32/T) (result i32/T)])
+
+; The left alias constrains f and the right alias constrains g.
+(fn/private invoke [(name text/T) (left bool/T) (apply bool/T) (f bool/T) (g bool/T)] Call
+  (new Call (text/format (if apply "(apply " "(") name " " (target f) " " (target g) ")")
+    (if left (if f "f" "") (if g "g" ""))
+    (+ (if f 1 0) (if g 1 0))
+    (+ (* 2 (value f)) (value g))))
+
+(fn/private alias [(i i32/T)] Case
+  (let/* [
+    (reverse (bit i 5))
+    (apply (bit i 4))
+    (first (invoke "alias" (! reverse) apply (bit i 3) (bit i 2)))
+    (second (invoke (if reverse "left" "right") reverse apply (bit i 1) (bit i 0)))
+    (source (text/format (prelude false)
+      "(fn/private pair [(f (-> i32/T)) (g (-> i32/T))] i32/T (+ (* 2 (f)) (g)))\n"
+      "(fn root [] i32/T\n  (let/* [\n"
+      "    ((left (-> (-> i32/T :effects []) (-> i32/T) i32/T)) pair)\n"
+      "    ((right (-> (-> i32/T) (-> i32/T :effects []) i32/T)) pair)\n"
+      "    (alias " (if reverse "right" "left") ")]\n"
+      "    (+ (* 4 " (get first text) ") " (get second text) ")))"))
+    (slot (if (text/= (get first slot) "") (get second slot) (get first slot)))]
+    (predict source slot (+ (get first calls) (get second calls))
+      (+ (* 4 (get first result)) (get second result)))))
+
+; Checks two opposing contracts for one declaration and reports the first failing argument.
+(fn aliases [] (array/T Case) (array/init 64 alias))

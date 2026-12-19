@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate callback contract, alias and higher-order checks in dX.
-Keep argument-free execution and check the complete rejection paths.
+Reuse independent bodies when an editor request retries after a failed recording.
+Preserve diagnostics and visit any dependency containing a requested position.
 
 ## Bootstrap details
+
+Three [dX callback models](verify/contract.dx) check argument contracts, aliases and higher-order calls in 160 generated programs.
+The [tests](verify/contract.test.dx) include rejected callbacks that never call a host function.
 
 The [Wasm reader](std/wasm.dx) can preserve declared arrays with immutable numeric storage across direct imports and indirect calls.
 [Recovery tests](tests/gc-recovery.mjs) check packed fields, parent groups and mismatched siblings across a call boundary.

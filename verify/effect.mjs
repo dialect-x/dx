@@ -1021,48 +1021,6 @@ ${decl}
   }
 }
 
-// Admission depends on every possible target, even when the helper ignores the callback.
-function* contracts() {
-  for (const used of [true, false]) for (const name of targets) {
-    for (const value of [name, `(keep ${name})`, `(let alias ${name} alias)`,
-      `(lambda [] (${name}))`, `(wrap ${name})`, `(if false ${name} local)`]) {
-      for (const apply of [false, true]) {
-        const call = apply ? `(apply use ${value})` : `(use :f ${value})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 42)
-(fn (keep A) [(x A)] A x)
-(fn wrap [(g (-> i32/T))] (-> i32/T) (lambda [] (g)))
-(fn/private use [(f (-> i32/T :effects []))] i32/T ${used ? '(f)' : '0'})
-(fn root [] i32/T ${call})`
-        const expected = name === 'read'
-        const calls = Number(used && expected && !value.startsWith('(if'))
-        yield {text, expected, calls, result: used ? (calls ? 7 : 42) : 0}
-      }
-    }
-  }
-}
-
-// A helper parameter limits which arguments the receiving function may supply.
-function* higher() {
-  for (const strict of [true, false]) for (const apply of [false, true]) {
-    for (const capture of [false, true]) for (const name of targets) {
-      for (const value of [name, `(keep ${name})`, `(lambda [] (${name}))`]) {
-        const call = `(${apply ? 'apply ' : ''}k ${value})`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 42)
-(fn (keep A) [(x A)] A x)
-(fn/private invoke [(f (-> i32/T${strict ? ' :effects []' : ''}))] i32/T (f))
-(fn/private pass [(k (-> (-> i32/T :effects []) i32/T))] i32/T
-  ${capture ? `(let run (lambda [] ${call}) (run))` : call})
-(fn root [] i32/T (pass invoke))`
-        const expected = name === 'read'
-        yield {text, replay: expected ? text.replaceAll(' :effects []', '') : text, expected, slot: 'k',
-          calls: Number(expected), result: expected ? 7 : 42}
-      }
-    }
-  }
-}
-
 // Count evaluation separately from invoking the resulting callback.
 function* eager() {
   const values = ['local', 'read', 'prepare']
@@ -1115,33 +1073,6 @@ function* selection() {
         yield {text, expected, runs, input: Number(left === 'host'), unbounded,
           replay: expected ? unbounded : text, path: expected ? ['root', 'pass', 'host', 'read'] : null}
       }
-    }
-  }
-}
-
-// The aliases name one declaration but impose requirements on opposite slots.
-function* aliases() {
-  const strict = '(-> i32/T :effects [])'
-  const plain = '(-> i32/T)'
-  for (const reversed of [false, true]) for (const apply of [false, true]) {
-    for (const a of targets) for (const b of targets) for (const c of targets) for (const d of targets) {
-      const invoke = (alias, x, y) => `(${apply ? 'apply ' : ''}${alias} ${x} ${y})`
-      const first = reversed ? 'right' : 'left'
-      const second = reversed ? 'left' : 'right'
-      const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 42)
-(fn/private pair [(f (-> i32/T)) (g (-> i32/T))] i32/T (+ (* 2 (f)) (g)))
-(fn root [] i32/T
-  (let/* [
-    ((left (-> ${strict} ${plain} i32/T)) pair)
-    ((right (-> ${plain} ${strict} i32/T)) pair)
-    (alias ${first})]
-    (+ (* 4 ${invoke('alias', a, b)}) ${invoke(second, c, d)})))`
-      const violation = (side, x, y) => side === 'left' ? x === 'read' && 'f' : y === 'read' && 'g'
-      const slot = violation(first, a, b) || violation(second, c, d)
-      const values = [a, b, c, d]
-      const result = values.reduce((total, name) => total * 2 + (name === 'read' ? 7 : 42), 0)
-      yield {text, replay: slot ? text.replaceAll(' :effects []', '') : text, expected: Boolean(slot), slot, result, calls: values.filter(name => name === 'read').length}
     }
   }
 }
@@ -2718,6 +2649,9 @@ const mixedRows = new Delivery('mixed-rows')
 const projectedInputs = new Delivery('projected-inputs')
 const aggregateInputs = new Delivery('aggregate-inputs')
 const recordUpdates = new Delivery('record-updates')
+const contracts = new Delivery('contracts', 'verify/contract.dx')
+const aliases = new Delivery('aliases', 'verify/contract.dx')
+const higher = new Delivery('higher', 'verify/contract.dx')
 const permissions = new Delivery('permissions', 'verify/row.dx')
 const native = new Delivery('native', 'verify/row.dx')
 const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
@@ -4948,9 +4882,6 @@ async function verify(command, source, count, {mutation, evidence, worker, execu
             ? `returned callback ${reason}: cannot verify :effects [${bound.join(' ')}]: make -> `
             : `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
           assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + (source === resultProducers ? 'factory/' : '') + name + ' -> env.' + name)), text + '\n' + diagnostic)
-        } else if (source === contracts || source === aliases || source === higher) {
-          assert.ok(diagnostic.includes(`callback argument '${slot}' must be host-independent`), text + '\n' + diagnostic)
-          assert.ok(diagnostic.endsWith(source === higher ? 'pass -> read -> env.read' : 'root -> read -> env.read'), text + '\n' + diagnostic)
         } else if (path) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),

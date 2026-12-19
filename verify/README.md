@@ -348,17 +348,18 @@ The mutations skip checking an enum argument or an optional initializer that can
 
 The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `recordUpdates`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
+The [dX contract models](contract.dx) predict diagnostics, replay sources, host calls and results for 160 parameterless programs across `contracts`, `aliases` and `higher`.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
 The same module generates `permissions` and `native` for 252 choices whose callback bound applies even when the helper ignores its argument.
 It also generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
 The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
 `distinctRows`, `returnedCases` and `caseCalls` share a generator for independent result case permissions.
 Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.
-The row and receiver models return an empty `diagnostics` array for acceptance and otherwise list every shortest permitted diagnostic body.
+The contract, row and receiver models return an empty `diagnostics` array for acceptance and otherwise list every shortest permitted diagnostic body.
 Of 68 grant cases that forbid both imports, 63 have two equally short paths.
 The other five keep both imports forbidden during execution but accept only the shorter path to `tick`.
 `openRows` and `rowChoices` also supply a type query at the outer function’s declaration and choose an input that executes a denied read on rejection.
-The row models omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
+The contract and row models omit the path to skip an effect query, while a null path in a delivery case requests a report with no reachable import.
 The [dX receiver models](receiver.dx) generate `receiverRows`, `relayRows`, `forwardRows` and `aliasRows`.
 Their 296 programs check the effect path and the callback types at each use.
 They predict the complete diagnostic before repairing a rejected contract for execution.
@@ -1114,14 +1115,14 @@ Running each unbounded module on both inputs checks the conservative rejection e
 Run `node verify/effect.mjs --model contracts --mutate` for 48 programs that pass callbacks to a helper with a host-independent parameter.
 Use a local function or host import directly, through an identity or alias, in a lambda or factory or as an alternative in a conditional.
 Call the helper with a label or with `apply` and vary whether the helper uses the parameter.
-The requirement applies even to unused callbacks and branches that only run on other inputs.
+Of the 24 rejected programs, 12 ignore the callback and two use a literal false condition that always selects the local function.
 Remove the parameter guarantee for runtime comparisons so rejected cases can execute.
 Check both the returned value and the number of host calls.
 
 Run `node verify/effect.mjs --model aliases --mutate` for 64 programs with two aliases of one declaration.
 One alias restricts the first callback and the other restricts the second.
 Vary the order of the aliases, call syntax and all four callback arguments.
-Require the first failing argument in source order to name the correct parameter.
+Require the first failing argument in source order to name the correct parameter even in the 16 programs where both calls violate a contract.
 Run accepted modules with both requirements intact and remove them for the rejected cases.
 Check the weighted result and exact number of host invocations.
 
@@ -1172,6 +1173,7 @@ Skipping the payload check only on defaulted parameters must allow a forbidden c
 
 Run `node verify/effect.mjs --model higher --mutate` for 48 programs that pass a helper to another function.
 Vary the helper’s own requirement, direct or captured invocation, call syntax and callback expression.
+All 24 rejections identify the parameter of `pass` even when `invoke` accepts an unrestricted callback.
 Check accepted modules unchanged and remove the requirements from denied modules before replay.
 Skipping the indirect check lets a constrained helper call a host import.
 
