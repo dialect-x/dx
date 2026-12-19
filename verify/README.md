@@ -1343,6 +1343,11 @@ Vary the number of options on each arm independently of the options surrounding 
 Match both cases or discard the result, then compare both flag values and the inline and aliased signatures.
 Removing the inner options from the tag check must allow a forbidden call through a present outer option.
 
+The [dX result storage models](result-storage.dx) generate a single `store.dx` library for any selection of the five models.
+Its paired declarations give the success and failure callbacks different bounds.
+Its forwarding declarations let `resultFields`, `resultWrites` and `resultPayloads` vary the signature while keeping the stored type fixed.
+The [model tests](result-storage.test.dx) check both input values, alias order and the diagnostic slot for each kind of write.
+
 Run `node verify/effect.mjs --model pairedStorage --mutate` for 80 writes of a closure or native reference to imported storage.
 Compare construction, replacement, mutation through an alias and direct or indirect enum construction.
 Exercise both inputs while invoking either callback, selecting just one case or discarding the result.
@@ -1358,10 +1363,6 @@ Vary the callback representation, permissions, early return and which branch sup
 Match the result, forward it to a checked helper or discard it.
 Check both input values against the expected number of calls for construction and invocation.
 Skipping the result proof must allow a forbidden host call in the present branch.
-
-The five storage models pair each inline contract with a generic alias declared after its use.
-Compare diagnostics for rejected pairs and require identical Wasm for accepted pairs.
-Replay rejected inputs without bounds to observe the forbidden calls.
 
 Run `node verify/effect.mjs --model storageSetup --mutate` to compare the reported imports with 420 executions of 210 programs.
 The [dX generator](pattern.dx) predicts 180 denials and 30 accepted programs.
@@ -1381,7 +1382,8 @@ Replay rejected writes with an unchecked storage declaration and confirm that re
 
 The [dX storage models](storage.dx) generate the next five sets of programs in pairs.
 Each pair declares the same callback inline and through a generic alias declared after its use.
-Compare the Wasm bytes of accepted pairs and replay rejected pairs with the same unchecked inline declaration.
+Compare the Wasm bytes of accepted pairs and the diagnostics of rejected pairs.
+Replay rejected pairs with the same unchecked inline declaration.
 The [model tests](storage.test.dx) count denied callbacks separately from calls that actually execute.
 
 Run `node verify/effect.mjs --model fieldBounds --mutate` for 144 pairs of immutable record programs.

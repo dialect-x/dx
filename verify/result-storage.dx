@@ -1,0 +1,196 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Predicts the host calls and result for one branch of the stored result.
+(struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Distinguishes a forwarded result and its alias from the two paired storage diagnostics.
+(enum Site (Forwarded bool/T) (Field) (Payload))
+
+; Predicts storage validation, both executions and the forbidden call exposed by a mutation.
+(struct Case [(text text/T) (replay text/T) (expected bool/T) (runs (array/T Run))
+  (input i32/T) (site Site) (bound text/T) (denied text/T)])
+
+; The single-callback models use a numeric slot and only the alias requests byte comparison.
+(fn/private encode-case [(item Case)] json/T
+  (let/* [
+    (source (new json/Member "text" (json/of (get item text))))
+    (replay (new json/Member "replay" (json/of (get item replay))))
+    (expected (new json/Member "expected" (json/of (get item expected))))
+    (runs (new json/Member "runs" (json/of (get item runs))))
+    (input (new json/Member "input" (json/of (get item input))))
+    (bound (new json/Member "bound" (json/of (array/literal _ (get item bound)))))
+    (denied (new json/Member "denied" (json/of (array/literal _ (get item denied)))))
+    (slot (new json/Member "slot" (match (get item site)
+      ((Forwarded _) (json/of 1))
+      ((Field) (json/of "callback field 'run'"))
+      ((Payload) (json/of "callback payload 'Run[1]'")))))]
+    (variant _ Object (match (get item site)
+      ((Forwarded true) (array/literal _ source replay expected runs input slot bound denied
+        (new json/Member "sameAsPrevious" (json/of true))))
+      ((Forwarded false) (array/literal _ source replay expected runs input slot bound denied))
+      (_ (array/literal _ source expected runs input denied slot bound replay))))))
+
+; Encodes the selected cases before compiling any mutant.
+(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+
+(struct/private Shape [(ok bool/T) (native bool/T)])
+(enum/private Write (New) (Copy) (Set) (Variant) (Apply))
+
+(fn/private odd [(i i32/T)] bool/T (= (i32/% i 2) 1))
+
+(fn/private shape [(i i32/T)] Shape (new Shape (< i 2) (odd i)))
+
+(fn/private case-name [(ok bool/T)] text/T (if ok "Ok" "Err"))
+
+(fn/private id [(spec Shape)] text/T
+  (text/format (case-name (get spec ok)) (if (get spec native) "Native" "Closure")))
+
+(fn/private result-type [(spec Shape) (item text/T) (grant text/T)] text/T
+  (let hook (text/format "(" (if (get spec native) "FnRef" "->") " " item
+    (if (text/= grant "") "" (text/format " :effects [" grant "]")) ")")
+    (if (get spec ok) (text/format "(r/T " hook " i32/T)") (text/format "(r/T i32/T " hook ")"))))
+
+(fn/private declarations [(prefix text/T) (suffix text/T) (field text/T)] text/T
+  (text/format "\n(struct " prefix "Box" suffix " [(run " field ")])"
+    "\n(struct " prefix "Cell" suffix " [(mut run " field ")])"
+    "\n(enum " prefix "Event" suffix " (Run " field "))"))
+
+; Supplies the imported storage declarations shared by all five models.
+; A rejected case replays with the same representation and no callback bound.
+(fn store [] text/T
+  (let plain "(r/T (-> i32/T) (FnRef i32/T))"
+    (text/format "(import std/result :as r)\n(import std/option :as o)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(type/alias Pair (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])))"
+      (declarations "Paired" "" "Pair")
+      (declarations "PlainPaired" "" plain)
+      (declarations "PairedOption" "" "(o/T (o/T Pair))")
+      (declarations "PlainPairedOption" "" (text/format "(o/T (o/T " plain "))"))
+      (text/join (array/init 4 (lambda [i]
+        (let/* [
+          (spec (shape i))
+          (name (id spec))]
+          (text/format
+            (declarations "Inline" name (result-type spec "i32/T" "read"))
+            (declarations "Alias" name (text/format "(Task" name " i32/T)"))
+            (declarations "Plain" name (result-type spec "i32/T" ""))
+            "\n(type/alias (Task" name " A) " (result-type spec "A" "read") ")")))) ""))))
+
+(fn/private container [(write Write)] text/T
+  (match write ((Set) "Cell") ((:or (Variant) (Apply)) "Event") (_ "Box")))
+
+(fn/private construct [(write Write) (name text/T) (initial text/T) (value text/T)] text/T
+  (match write
+    ((New) (text/format "(new " name " " value ")"))
+    ((Copy) (text/format "(with (new " name " " initial ") {run " value "})"))
+    ((Set) (text/format "(let b (new " name " " initial ") (do (let alias b (set alias run " value ")) b))"))
+    ((Variant) (text/format "(variant " name " Run " value ")"))
+    ((Apply) (text/format "(apply (variant/fn " name " Run) " value ")"))))
+
+; Construction can call tick even when the consumer ignores the stored callback.
+(fn/private run [(input i32/T) (used bool/T) (target text/T) (setup bool/T :default false)] Run
+  (let ticks (if setup 1 0)
+    (if used (match target
+      ("tick" (new Run input 0 (+ ticks 1) 11))
+      ("local" (new Run input 0 ticks 42))
+      ((:or "read" "store/read") (new Run input 1 ticks 7))
+      (_ (trap)))
+      (new Run input 0 ticks 0))))
+
+; The true branch stores the callback and the false branch stores the integer five.
+; Vary the forwarding signature while holding the nominal storage type fixed.
+(fn/private forward [(spec Shape) (write Write) (direct bool/T) (used bool/T) (target text/T)
+  (alias bool/T) (named bool/T)] Case
+  (let/* [
+    (name (id spec))
+    (kind (container write))
+    (active (case-name (get spec ok)))
+    (other (case-name (! (get spec ok))))
+    (callback (if (get spec native) (text/format "(ref/func " target ")") (text/format "(lambda [] (" target "))")))
+    (data (text/format "(variant _ " other " 5)"))
+    (value (text/format "(if flag (variant _ " active " " callback ") " data ")"))
+    (access (if (text/= kind "Event") "(match b ((Run task) task))"
+      (if direct "(get b run)" "(let {run task} b task)")))
+    (consume (if used (text/format "(match (forward b) ((" active " f) (apply f)) ((" other " n) n))") "0"))
+    (denied (text/= target "tick"))
+    (source (lambda [(prefix text/T) (type text/T) (effects text/T)]
+      (let box (text/format "store/" prefix kind name)
+        (text/format "(import store)\n(import std/result :as r)\n"
+          "(import/fn tick \"env\" \"tick\" [] i32/T)\n(fn local [] i32/T 42)\n"
+          "(fn/private forward [(b " box ")] " type " :effects []\n  (variant _ Ok (try/result " access ")))\n"
+          "(fn root [(flag bool/T)] i32/T" effects " (let b " (construct write box data value) " " consume "))"))))
+    (type (if named (text/format "(store/Task" name " i32/T)") (result-type spec "i32/T" "store/read")))
+    (grants (if denied "store/read tick" (if used "store/read" "")))
+    (code (source (if alias "Alias" "Inline") type (text/format " :effects [" grants "]")))
+    (replay (if denied (source "Plain" (result-type spec "i32/T" "") "") code))
+    (runs (array/literal _ (new Run 0 0 0 (if used 5 0)) (run 1 used target)))]
+    (new Case code replay denied runs 1 (variant _ Forwarded named) "store/read" "tick")))
+
+; Each target crosses the storage spelling with the forwarding spelling, with the latter varying first.
+(fn/private forwarded [(writes (array/T Write)) (modes i32/T)] (array/T Case)
+  (let/* [
+    (per-write (* 12 modes))
+    (per-shape (* per-write (array/length writes)))]
+    (array/init (* 4 per-shape) (lambda [i]
+      (let/* [
+        (spec (shape (i32// i per-shape)))
+        (write (array/get writes (i32// (i32/% i per-shape) per-write)))
+        (mode (i32/% (i32// i 12) modes))
+        (target (match (i32/% (i32// i 4) 3) (0 "tick") (1 "store/read") (_ "local")))]
+        (forward spec write (= mode 0) (< mode (- modes 1)) target (odd (i32// i 2)) (odd i)))))))
+
+; Constructs or copies a field containing a result with a bounded callback.
+(fn result-fields [] (array/T Case)
+  (forwarded (array/literal _ (variant _ New) (variant _ Copy)) 3))
+
+; Assigns the result through a second reference to the same cell.
+(fn result-writes [] (array/T Case) (forwarded (array/literal _ (variant _ Set)) 3))
+
+; Constructs a result payload directly or through a first-class constructor.
+(fn result-payloads [] (array/T Case)
+  (forwarded (array/literal _ (variant _ Variant) (variant _ Apply)) 2))
+
+; The success callback may read and the failure callback may tick.
+; Choosing the same import for both cases always violates exactly one bound.
+(fn/private paired [(wrapped bool/T)] (array/T Case)
+  (let writes (array/literal Write (variant _ Set) (variant _ New) (variant _ Copy) (variant _ Variant) (variant _ Apply))
+    (array/init 80 (lambda [i]
+      (let/* [
+        (write (array/get writes (i32// i 16)))
+        (mode (i32/% (i32// i 4) 4))
+        (choice (i32/% i 4))
+        (success (< mode 2))
+        (failure (! (odd mode)))
+        (yes (if (= choice 1) "tick" "read"))
+        (no (if (= choice 0) "read" "tick"))
+        (setup (= choice 2))
+        (denied (text/= yes no))
+        (name (text/format "store/Paired" (if wrapped "Option" "") (container write)))
+        (event (text/= (container write) "Event"))
+        (result (text/format "(if flag (variant _ Ok (lambda [] (store/" yes "))) (variant _ Err (ref/func store/" no ")))"))
+        (task (if wrapped (text/format "(variant _ Some (variant _ Some " result "))") result))
+        (value (if setup (text/format "(do (store/tick) " task ")") task))
+        (initial (if wrapped "(variant _ None)" "(variant _ Ok (lambda [] 0))"))
+        (stored (if event "(match b ((Run task) task))" "(get b run)"))
+        (pattern (lambda [(inner text/T)] (if wrapped (text/format "(Some (Some " inner "))") inner)))
+        (consume (if (= mode 3) "0" (text/format "(match " stored " (" (pattern "(Ok f)") " "
+          (if success "(f)" "0") ") (" (pattern "(Err g)") " " (if failure "(apply g)" "0") ")"
+          (if wrapped " (_ 0)" "") ")")))
+        (tick (or failure setup))
+        (grants (if success (if tick "store/read store/tick" "store/read") (if tick "store/tick" "")))
+        (effects (if denied "" (text/format " :effects [" grants "]")))
+        (code (text/format "(import store)\n(import std/result :as r)\n(fn root [(flag bool/T)] i32/T" effects
+          " (let b " (construct write name initial value) " " consume "))"))
+        (replay (if denied (text/replace code "store/Paired" "store/PlainPaired") code))
+        (runs (array/literal _ (run 0 failure no :setup setup) (run 1 success yes :setup setup)))
+        (bad-success (text/= yes "tick"))]
+        (new Case code replay denied runs (if bad-success 1 0) (if event (variant _ Payload) (variant _ Field))
+          (if bad-success "store/read" "store/tick") yes))))))
+
+; Stores independently bounded success and failure callbacks.
+(fn paired-storage [] (array/T Case) (paired false))
+
+; Stores both callbacks inside two nested options.
+(fn optional-result-storage [] (array/T Case) (paired true))

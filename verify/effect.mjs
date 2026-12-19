@@ -24,150 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-function* resultStorageTypes() {
-  for (const tag of ['Ok', 'Err']) for (const native of [false, true]) {
-    const id = tag + (native ? 'Native' : 'Closure')
-    const type = (item, clause) => {
-      const hook = `(${native ? 'FnRef' : '->'} ${item}${clause})`
-      return tag === 'Ok' ? `(r/T ${hook} i32/T)` : `(r/T i32/T ${hook})`
-    }
-    yield {id, tag, native, type, other: tag === 'Ok' ? 'Err' : 'Ok'}
-  }
-}
-
-function* resultStorageLibrary() {
-  yield '(import std/result :as r)'
-  yield '(import std/option :as o)'
-  yield '(import/fn read "env" "read" [] i32/T)'
-  yield '(import/fn tick "env" "tick" [] i32/T)'
-  yield '(type/alias Pair (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects [tick])))'
-  const plain = '(r/T (-> i32/T) (FnRef i32/T))'
-  for (const [prefix, type] of [['Paired', 'Pair'], ['PlainPaired', plain],
-    ['PairedOption', '(o/T (o/T Pair))'], ['PlainPairedOption', `(o/T (o/T ${plain}))`]]) {
-    yield `(struct ${prefix}Box [(run ${type})])`
-    yield `(struct ${prefix}Cell [(mut run ${type})])`
-    yield `(enum ${prefix}Event (Run ${type}))`
-  }
-  for (const {id, type} of resultStorageTypes()) {
-    for (const [prefix, field] of [['Inline', type('i32/T', ' :effects [read]')],
-      ['Alias', `(Task${id} i32/T)`], ['Plain', type('i32/T', '')]]) {
-      yield `(struct ${prefix}Box${id} [(run ${field})])`
-      yield `(struct ${prefix}Cell${id} [(mut run ${field})])`
-      yield `(enum ${prefix}Event${id} (Run ${field}))`
-    }
-    yield `(type/alias (Task${id} A) ${type('A', ' :effects [read]')})`
-  }
-}
-
-// Store the same mixed callback pair through immutable, mutable and enum boundaries.
-function* pairedStorage(wrapped = false) {
-  const type = wrapped ? 'store/PairedOption' : 'store/Paired'
-  const pattern = inner => wrapped ? `(Some (Some ${inner}))` : inner
-  for (const write of ['set', 'new', 'with', 'variant', 'apply']) {
-    const event = write === 'variant' || write === 'apply'
-    for (const mode of ['both', 'ok', 'err', 'drop']) {
-      const success = mode === 'both' || mode === 'ok'
-      const failure = mode === 'both' || mode === 'err'
-      for (const [yes, no, setup] of [['read', 'read', false], ['tick', 'tick', false],
-        ['read', 'tick', true], ['read', 'tick', false]]) {
-        const expected = yes === no
-        const choice = `(if flag (variant _ Ok (lambda [] (store/${yes}))) (variant _ Err (ref/func store/${no})))`
-        const task = wrapped ? `(variant _ Some (variant _ Some ${choice}))` : choice
-        const value = setup ? `(do (store/tick) ${task})` : task
-        const initial = wrapped ? '(variant _ None)' : '(variant _ Ok (lambda [] 0))'
-        const init = {
-          set: `(let b (new ${type}Cell ${initial}) (do (let alias b (set alias run ${value})) b))`,
-          new: `(new ${type}Box ${value})`,
-          with: `(with (new ${type}Box ${initial}) {run ${value}})`,
-          variant: `(variant ${type}Event Run ${value})`,
-          apply: `(apply (variant/fn ${type}Event Run) ${value})`,
-        }[write]
-        const stored = event ? '(match b ((Run task) task))' : '(get b run)'
-        const ok = `(${pattern('(Ok f)')} ${success ? '(f)' : '0'})`
-        const err = `(${pattern('(Err g)')} ${failure ? '(apply g)' : '0'})`
-        const consume = mode === 'drop' ? '0' : `(match ${stored} ${ok} ${err}${wrapped ? ' (_ 0)' : ''})`
-        const grants = [success && 'store/read', (failure || setup) && 'store/tick'].filter(Boolean)
-        const effects = expected ? '' : ` :effects [${grants.join(' ')}]`
-        const text = `(import store)
-(import std/result :as r)
-(fn root [(flag bool/T)] i32/T${effects} (let b ${init} ${consume}))`
-        const runs = [0, 1].map(input => {
-          const used = input ? success : failure
-          const read = (input ? yes : no) === 'read'
-          return {input, calls: Number(used && read), ticks: Number(setup) + Number(used && !read),
-            result: !used ? 0 : read ? 7 : 11}
-        })
-        yield {text, expected, runs, input: Number(yes === 'tick'), denied: [yes],
-          slot: event ? "callback payload 'Run[1]'" : "callback field 'run'",
-          bound: [yes === 'tick' ? 'store/read' : 'store/tick'],
-          replay: expected ? text.replaceAll('store/Paired', 'store/PlainPaired') : text}
-      }
-    }
-  }
-}
-
-function* optionalResultStorage() {
-  yield* pairedStorage(true)
-}
-
-function* resultFields() {
-  yield* resultStorage('Box', ['new', 'with'])
-}
-
-function* resultWrites() {
-  yield* resultStorage('Cell', ['set'])
-}
-
-function* resultPayloads() {
-  yield* resultStorage('Event', ['variant', 'apply'])
-}
-
-// Read through an imported declaration and forward either case through early propagation.
-function* resultStorage(container, writes) {
-  for (const {id, tag, native, type, other} of resultStorageTypes()) {
-    for (const write of writes) for (const mode of container === 'Event' ? ['pattern', 'drop'] : ['get', 'pattern', 'drop']) {
-      for (const target of ['tick', 'store/read', 'local']) for (const alias of [false, true]) {
-        const name = 'store/' + (alias ? 'Alias' : 'Inline') + container + id
-        const callback = native ? `(ref/func ${target})` : `(lambda [] (${target}))`
-        const data = `(variant _ ${other} 5)`
-        const value = `(if flag (variant _ ${tag} ${callback}) ${data})`
-        const init = {
-          new: `(new ${name} ${value})`,
-          with: `(with (new ${name} ${data}) {run ${value}})`,
-          set: `(let b (new ${name} ${data}) (do (let alias b (set alias run ${value})) b))`,
-          variant: `(variant ${name} Run ${value})`,
-          apply: `(apply (variant/fn ${name} Run) ${value})`,
-        }[write]
-        const read = container === 'Event' ? '(match b ((Run task) task))'
-          : mode === 'get' ? '(get b run)' : '(let {run task} b task)'
-        const used = mode !== 'drop'
-        const consume = used ? `(match (forward b) ((${tag} f) (apply f)) ((${other} n) n))` : '0'
-        const expected = target === 'tick'
-        const effects = expected ? 'store/read tick' : used ? 'store/read' : ''
-        const text = `(import store)
-(import std/result :as r)
-(import/fn tick "env" "tick" [] i32/T)
-(fn local [] i32/T 42)
-(fn/private forward [(b ${name})] ${type('i32/T', ' :effects [store/read]')} :effects []
-  (variant _ Ok (try/result ${read})))
-(fn root [(flag bool/T)] i32/T :effects [${effects}] (let b ${init} ${consume}))`
-        const runs = [0, 1].map(input => {
-          const active = used && Boolean(input)
-          return {input, calls: Number(active && target === 'store/read'), ticks: Number(active && expected),
-            result: !used ? 0 : !active ? 5 : expected ? 11 : target === 'local' ? 42 : 7}
-        })
-        const replay = expected ? text.replaceAll(name, 'store/Plain' + container + id)
-          .replace(' :effects [store/read]', '').replace(' :effects [store/read tick]', '') : text
-        const example = {text, replay, expected, runs, input: 1, slot: 1, bound: ['store/read'], denied: ['tick']}
-        yield example
-        // Hold the nominal storage type fixed while varying the forwarding signature.
-        const named = text.replace(type('i32/T', ' :effects [store/read]'), `(store/Task${id} i32/T)`)
-        yield {...example, text: named, replay: expected ? replay : named, sameAsPrevious: true}
-      }
-    }
-  }
-}
-
 // Compare explicit types with a generic alias declared in the receiving library.
 function* guardHelpers() {
   for (const kind of ['->', 'FnRef']) for (const mode of ['invoke', 'defer', 'ignore']) {
@@ -392,10 +248,11 @@ function prepareDeliveries(command) {
   const {inputText, readText} = transfer(writer)
   for (const [module, models] of groups) {
     const api = open(module)
+    // Several models can import the same fixture supplied by this module.
+    for (const library of new Set(models.map(model => model.library).filter(Boolean))) {
+      writeFileSync(join(work, library + '.dx'), readText(api[library]()), {flag: 'wx'})
+    }
     for (const model of models) {
-      if (model.library) {
-        writeFileSync(join(work, model.library + '.dx'), readText(api[model.library]()), {flag: 'wx'})
-      }
       const args = model.fixture ? [writer['seal-text'](inputText(readFileSync(model.fixture, 'utf8')))] : []
       const cases = api.encode(api[model.entry](...args))
       model.cases = JSON.parse(readText(writer.write(cases)))
@@ -411,6 +268,11 @@ const optionalFields = new Delivery('optional-fields', 'verify/storage.dx')
 const fieldWrites = new Delivery('field-writes', 'verify/storage.dx')
 const payloadBounds = new Delivery('payload-bounds', 'verify/storage.dx')
 const constructorAliases = new Delivery('constructor-aliases', 'verify/storage.dx')
+const resultFields = new Delivery('result-fields', 'verify/result-storage.dx', {library: 'store'})
+const resultWrites = new Delivery('result-writes', 'verify/result-storage.dx', {library: 'store'})
+const resultPayloads = new Delivery('result-payloads', 'verify/result-storage.dx', {library: 'store'})
+const pairedStorage = new Delivery('paired-storage', 'verify/result-storage.dx', {library: 'store'})
+const optionalResultStorage = new Delivery('optional-result-storage', 'verify/result-storage.dx', {library: 'store'})
 const returns = new Delivery('returns', 'verify/factory.dx')
 const factories = new Delivery('factories', 'verify/factory.dx')
 const wrappers = new Delivery('wrappers', 'verify/factory.dx')
@@ -2868,9 +2730,6 @@ function mutationBuilder(command) {
 }
 
 try {
-  if ([resultFields, resultWrites, resultPayloads, pairedStorage, optionalResultStorage].some(model => inputs.has(model))) {
-    writeFileSync(join(work, 'store.dx'), [...resultStorageLibrary()].join('\n'), {flag: 'wx'})
-  }
   if (inputs.has(resultProducers)) {
     writeFileSync(join(work, 'factory.dx'), readFileSync('tests/fixtures/result-factory.dx'), {flag: 'wx'})
   }

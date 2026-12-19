@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the verifier’s result storage and forwarding programs in dX.
-Preserve the generated library, diagnostic slots, ordered inline and aliased cases and the observed host calls.
+Infer effects precisely when a known `select` chooses between two inline closures.
+Check both bodies against their own contracts and keep any calls that evaluate the operands or condition.
 
 ## Bootstrap details
+
+The [result storage verifier](verify/result-storage.dx) generates a shared library for 312 pairs of forwarding signatures and 160 programs with separate bounds on success and failure.
+Its [tests](verify/result-storage.test.dx) count setup calls even when the program discards the result.
 
 The [revision planner](compiler/revision.dx) builds only the incoming edges it visits to identify affected files.
 The [tests](compiler/revision.test.dx) cover repeated imports, inline namespaces, cycles and a resolver redirect with unchanged source.
