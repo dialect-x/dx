@@ -161,6 +161,13 @@ A guard can read even when the helper ignores its callback.
 Of the 73 rejected programs, 19 have equally short paths through `enabled` and `invoke`.
 The model accepts either diagnostic path and selects the first input that reaches a forbidden read.
 
+Run `node verify/effect.mjs --model derived --model defaults --mutate` for the 148 [derived implementation checks](bound.dx).
+The `derived` model varies whether equality, hashing and ordering reach the host through a field of a record or enum.
+Each operation contributes a path only if the program uses it and its field implementation reads.
+The `defaults` model checks a generic box with two nested fields.
+A written default or an optional field bypasses its element’s default implementation.
+The verifier accepts every equally short diagnostic path in 20 operation checks and one default check.
+
 Run `node verify/effect.mjs --model pipelines --model pipelineApply --model pipelineExits --mutate` to compare first-argument pipelines with nested calls.
 All three models check the full unbounded effect report and the verdict under each of `:effects []` and `:effects [read]`.
 For a denied program the runtime check removes only the root bound.

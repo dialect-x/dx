@@ -66,3 +66,53 @@
               (1 (and (! (or guard first)) second))
               (2 (and (! (or guard first second)) third))
               (_ false)))))))))
+
+(fn/private includes [(c bound/Case) (path text/T)] bool/T
+  (let message (text/format "cannot verify :effects []: root -> " path " -> read -> env.read")
+    (array/any (get c diagnostics) (lambda [m] (text/= m message)))))
+
+(fn/private paths [(c bound/Case) (count i32/T)] bool/T
+  (and
+    (= (get c input) 0)
+    (bool/= (get c expected) (> count 0))
+    (= (array/length (get c diagnostics)) count)))
+
+(test "derived operations retain every used field implementation that can read"
+  (let/* [
+    (cases (bound/derived))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 112)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) 74)
+      (= (array/length (array/filter cases (lambda [c] (paths c 3)))) 2)
+      (array/all cases (lambda [c]
+        (let/* [
+          (source (get c text))
+          (same (and (text/contains source "(equal/same x x)") (text/contains source "(do (read) true)")))
+          (code (and (text/contains source "(hash/of x)") (text/contains source "i32/T (read))")))
+          (compare (and (text/contains source "(order/compare x x)") (text/contains source "(do (read) (variant order/T Equal)")))]
+          (and
+            (set/insert seen source)
+            (paths c (+ (if same 1 0) (+ (if code 1 0) (if compare 1 0))))
+            (bool/= same (includes c "equal/same -> Box -> same"))
+            (bool/= code (includes c "hash/of -> Box -> code"))
+            (bool/= compare (includes c "order/compare -> Box -> compare")))))))))
+
+(test "written and optional fields both bypass a default factory that reads"
+  (let/* [
+    (cases (bound/defaults))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 36)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) 11)
+      (= (array/length (array/filter cases (lambda [c] (paths c 2)))) 1)
+      (array/all cases (lambda [c]
+        (let/* [
+          (source (get c text))
+          (first (and (text/contains source "(a A)") (text/contains source "(fn first [] A (do (read)")))
+          (second (and (text/contains source "(b B)") (text/contains source "(fn second [] B (do (read)")))]
+          (and
+            (set/insert seen source)
+            (paths c (+ (if first 1 0) (if second 1 0)))
+            (bool/= first (includes c "d/value -> Box -> Config -> first"))
+            (bool/= second (includes c "d/value -> Box -> Config -> second")))))))))

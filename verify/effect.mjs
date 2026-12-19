@@ -1738,67 +1738,6 @@ function* optionalCases(native, declared) {
   }
 }
 
-// Each operation on the outer type visits exactly one field with a custom implementation.
-// The field accesses the host precisely when its bit is set in the access mask.
-function* derived() {
-  const operations = ['(equal/same x x)', '(hash/of x)', '(order/compare x x)']
-  for (const shape of ['struct', 'enum']) {
-    const record = shape === 'struct'
-    const declaration = record ? 'struct Box [(item Key)]' : 'enum Box (Empty) (Full Key)'
-    const construct = record ? 'new Box' : 'variant Box Full'
-    for (let access = 0; access < 8; access++) {
-      const body = bit => access & bit ? '(read)' : '0'
-      for (let used = 1; used < 8; used++) {
-        const calls = operations.filter((_, i) => used & (1 << i)).join(' ')
-        const text = `(import std/equal)
-(import std/hash)
-(import std/order)
-(import/fn read "env" "read" [] i32/T)
-(struct Key [])
-(fn same [(a Key) (b Key)] bool/T (do ${body(1)} true))
-(fn code [(a Key)] i32/T ${body(2)})
-(fn compare [(a Key) (b Key)] order/T (do ${body(4)} (variant order/T Equal)))
-(impl equal/Eq Key (equal same))
-(impl hash/Hash Key (hash code))
-(impl order/Ord Key (compare compare))
-(${declaration} :derive [equal/Eq hash/Hash order/Ord])
-(fn root [] i32/T :effects []
-  (let x (${construct} (new Key))
-    (do ${calls} 0)))`
-        yield {text, expected: (access & used) !== 0}
-      }
-    }
-  }
-}
-
-// A written case or an optional field bypasses the factory for its element type.
-function* defaults() {
-  const modes = ['required', 'written', 'optional']
-  function field(name, type, mode) {
-    if (mode === 'optional') return `(${name} (option/T ${type}) :optional)`
-    if (mode === 'written') return `(${name} ${type} :default (variant _ Off))`
-    return `(${name} ${type})`
-  }
-  for (const a of modes) for (const b of modes) {
-    for (let access = 0; access < 4; access++) {
-      const text = `(import std/default :as d)
-(import std/option)
-(import/fn read "env" "read" [] i32/T)
-(enum A (Off))
-(enum B (Off))
-(fn first [] A (do ${access & 1 ? '(read)' : '0'} (variant _ Off)))
-(fn second [] B (do ${access & 2 ? '(read)' : '0'} (variant _ Off)))
-(impl d/T A (value first))
-(impl d/T B (value second))
-(struct Config [${field('a', 'A', a)} ${field('b', 'B', b)}] :derive [d/T])
-(struct (Box Item) [(item Item)] :derive [d/T])
-(fn root [] i32/T :effects [] (do ((d/value (Box Config))) 0))`
-      const expected = (a === 'required' && !!(access & 1)) || (b === 'required' && !!(access & 2))
-      yield {text, expected}
-    }
-  }
-}
-
 // Construction and replacement require the same proof, including for discarded records.
 // Declare the alias after its use so discovery cannot depend on declaration order.
 function* storageContracts(examples) {
@@ -2458,6 +2397,8 @@ function prepareDeliveries(command) {
   }
 }
 
+const derived = new Delivery('derived', 'verify/bound.dx')
+const defaults = new Delivery('defaults', 'verify/bound.dx')
 const choices = new Delivery('choices', 'verify/bound.dx')
 const matches = new Delivery('matches', 'verify/bound.dx')
 const callbacks = new Delivery('callbacks', 'verify/recursion.dx')

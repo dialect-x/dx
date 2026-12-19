@@ -87,3 +87,76 @@
 
 ; Checks a match whose guard can read independently of the selected callback.
 (fn matches [] (array/T Case) (array/init 108 guarded))
+
+(fn/private selected [(mask i32/T) (values (array/T text/T))] (array/T text/T)
+  (array/filter-indexed values (lambda [i _] (!= (i32/& mask (i32/<< 1 i)) 0))))
+
+(fn/private body [(access i32/T) (bit i32/T)] text/T
+  (if (= (i32/& access bit) 0) "0" "(read)"))
+
+; Only a reachable implementation that reads contributes a path through the derived method.
+(fn/private generated [(source text/T) (used i32/T) (access i32/T) (paths (array/T text/T))] Case
+  (let/* [
+    (denied (i32/& used access))
+    (diagnostics (array/map (selected denied paths) (lambda [path]
+      (text/format "cannot verify :effects []: root -> " path " -> read -> env.read"))))]
+    (new Case source (!= denied 0) 0 diagnostics)))
+
+(fn/private operation [(i i32/T)] Case
+  (let/* [
+    (record (< i 56))
+    (access (i32/% (i32// i 7) 8))
+    (used (+ 1 (i32/% i 7)))
+    (calls (selected used (array/literal _ "(equal/same x x)" "(hash/of x)" "(order/compare x x)")))
+    (source (text/format
+      "(import std/equal)\n(import std/hash)\n(import std/order)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Key [])\n"
+      "(fn same [(a Key) (b Key)] bool/T (do " (body access 1) " true))\n"
+      "(fn code [(a Key)] i32/T " (body access 2) ")\n"
+      "(fn compare [(a Key) (b Key)] order/T (do " (body access 4) " (variant order/T Equal)))\n"
+      "(impl equal/Eq Key (equal same))\n(impl hash/Hash Key (hash code))\n"
+      "(impl order/Ord Key (compare compare))\n"
+      (if record "(struct Box [(item Key)]" "(enum Box (Empty) (Full Key)")
+      " :derive [equal/Eq hash/Hash order/Ord])\n"
+      "(fn root [] i32/T :effects []\n  (let x (" (if record "new Box" "variant Box Full")
+      " (new Key))\n    (do " (text/join calls " ") " 0)))"))]
+    (generated source used access (array/literal _
+      "equal/same -> Box -> same" "hash/of -> Box -> code" "order/compare -> Box -> compare"))))
+
+; Checks the operations selected on a record or enum with custom field implementations.
+(fn derived [] (array/T Case) (array/init 112 operation))
+
+(enum/private Field (Required) (Written) (Optional))
+
+(fn/private mode [(i i32/T)] Field
+  (match i (0 (variant _ Required)) (1 (variant _ Written)) (_ (variant _ Optional))))
+
+(fn/private field [(name text/T) (type text/T) (kind Field)] text/T
+  (text/format "(" name " "
+    (match kind
+      ((Required) type)
+      ((Written) (text/format type " :default (variant _ Off)"))
+      ((Optional) (text/format "(option/T " type ") :optional"))) ")"))
+
+(fn/private default-value [(i i32/T)] Case
+  (let/* [
+    (a (mode (i32// i 12)))
+    (b (mode (i32/% (i32// i 4) 3)))
+    (access (i32/% i 4))
+    (used (+ (match a ((Required) 1) (_ 0)) (match b ((Required) 2) (_ 0))))
+    (source (text/format
+      "(import std/default :as d)\n(import std/option)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(enum A (Off))\n(enum B (Off))\n"
+      "(fn first [] A (do " (body access 1) " (variant _ Off)))\n"
+      "(fn second [] B (do " (body access 2) " (variant _ Off)))\n"
+      "(impl d/T A (value first))\n(impl d/T B (value second))\n"
+      "(struct Config [" (field "a" "A" a) " " (field "b" "B" b) "] :derive [d/T])\n"
+      "(struct (Box Item) [(item Item)] :derive [d/T])\n"
+      "(fn root [] i32/T :effects [] (do ((d/value (Box Config))) 0))"))]
+    (generated source used access (array/literal _
+      "d/value -> Box -> Config -> first" "d/value -> Box -> Config -> second"))))
+
+; Checks that optional fields and written defaults bypass the element's default implementation.
+(fn defaults [] (array/T Case) (array/init 36 default-value))

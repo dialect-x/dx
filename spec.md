@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check the effects of derived trait operations and default factories with dX models.
-Distinguish supplied and optional fields from those that run a default factory.
+Retain independent dependencies when replacing a function declaration in an editor session.
+Recheck changed signatures and their importers before relying on a new header.
 
 ## Bootstrap details
+
+The [dX bound models](verify/bound.dx) follow derived comparisons, hashing and default construction.
+Their [tests](verify/bound.test.dx) distinguish omitted fields from written or optional fields and check all equally short diagnostic paths.
 
 The [dX bound models](verify/bound.dx) choose an input that reaches a forbidden host call in each rejected conditional or guarded match.
 The [tests](verify/bound.test.dx) include 56 cases that require a true flag and 19 matches with equally short diagnostic paths.
