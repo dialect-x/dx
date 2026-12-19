@@ -49,7 +49,7 @@
 ; Record the actual function and heap indices when emitting the closure.
 ; Every forwarder shares the index so one conflicting caller disables the whole chain.
 (struct/private StaticCode [(expr body/Expr) (mut index i32/T) (mut base i32/T)])
-(struct/private StaticArgument [(slot i32/T) (code StaticCode)])
+(struct/private StaticArgument [(slot i32/T) (code StaticCode) (literal bool/T)])
 ; Each invocation still passes the actual environment, including newly captured values.
 (struct/private PendingCall [(code StaticCode) (tail bool/T) (fallback (array/T i32/T))])
 ; Retain the function index even when closures load their code pointer from a global.
@@ -209,13 +209,15 @@
       (match (vector/maybe-get queue i)
         ((Some entry) :when (can-reuse item entry)
           (do
-            ; Multiple forwarding paths can share the same code proof in the same parameter.
-            ; A late conflict still invalidates every pending call along the chain.
+            ; A new literal may independently load the same immutable adapter.
+            ; A forwarded parameter can change later and must share the original proof.
             (match entry
               ((User _ (Some known))
                 (match item
                   ((User _ (Some next)) :when (and (= (get known slot) (get next slot))
-                    (ref/same (get known code) (get next code))) ())
+                    (if (get next literal)
+                      (= (get (get known code) index) (get (get next code) index))
+                      (ref/same (get known code) (get next code)))) ())
                   (_ (set (get known code) index -1))))
               (_ ()))
             true))
@@ -3023,14 +3025,14 @@
           ((:or (Lambda _ _) (Function _ _))
             (match (get state plan)
               ({delayed (None) mapping (None)}
-                (return (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1)))))
+                (return (variant _ Some (new StaticArgument (get item slot) (new StaticCode (get item value) -1 -1) true))))
               (_ (return (variant _ None)))))
           ((Local token)
             (match (get state recursion)
               ((Some {entry (User _ (Some {slot formal code code}))}) :when (>= (get code index) 0)
                 (match (slot state token (get (get item value) type))
                   ((Ok local) :when (= formal local)
-                    (return (variant _ Some (new StaticArgument (get item slot) code))))
+                    (return (variant _ Some (new StaticArgument (get item slot) code false))))
                   (_ ())))
               (_ ())))
           (_ ()))

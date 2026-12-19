@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Emit a direct call when several calls to one specialization pass the same named function at the same parameter.
-Keep forwarded arguments indirect if a later caller can change the target and check the result against the [callback tests](docs/spec/callbacks.md).
+Let a [structural rewrite](.claude/skills/dx/references/commands/rewrite.md) reuse several parts of each match in one template.
+Check reordered arguments, repeated captures and the final size before applying any edits.
 
 ## Bootstrap details
+
+The [emitter](docs/spec/callbacks.md) can call a shared adapter directly when several callers pass the same named function.
+A later change to a forwarded callback restores indirect calls.
 
 The [README](README.md) keeps setup, the first program and two named tests together.
 Nine [walkthroughs](docs/index.md#walkthroughs) cover scripts, services, tools, integration and compiler builds.
@@ -46,9 +49,6 @@ It keeps source ranges in the cache and reads failed expressions from the revisi
 
 The [UTF-16 prefix proof](verify/text-prefix.md) checks the text library's source for safe reads and slices, complete pairs and the longest prefix within each signed budget.
 The proof driver replays five deliberately broken versions in Wasm.
-
-The [in-memory compiler](docs/spec/embedding.md) can reuse checked standard library functions across related module edits.
-It checks callback effects against current arguments and emits a fresh module.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

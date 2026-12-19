@@ -11,7 +11,9 @@ It tracks one destination parameter while preserving evaluation order for positi
 The [closure checks](../../tests/closure.mjs) preserve fresh closure identity and exercise loops that replace the callback.
 [Pipeline tests](../../compiler/pipeline.test.dx) cover nested arguments, reused adapters and late callers that require indirect calls.
 
-The [emitter](../../compiler/emit.dx) keeps direct calls when several paths forward the same closure code to the same parameter.
+Repeated calls can pass the same named function or constructor directly when the destination parameter and adapter match.
+Several paths can also forward the same parameter through immutable aliases.
+Independently forwarded parameters still require an indirect call because a later caller can change either one.
 The [closure tests](../../tests/closure.mjs) exercise different destination slots and recursive calls with live captures.
 
 The [emitter](../../compiler/emit.dx) shares the code reference for each closure site while allocating a fresh environment on every evaluation.

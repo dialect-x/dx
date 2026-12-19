@@ -68,6 +68,26 @@ export async function checkClosures(build) {
   }
 
   {
+    const prefix = `(fn/private bump [(x i32/T)] i32/T (+ x 1))
+(fn/private twice [(x i32/T) (f (-> i32/T i32/T))] i32/T (f (f x)))
+(export "run" run)
+(fn main [] unit/T ())`
+    const repeated = await build(prefix + `
+(fn run [(x i32/T)] i32/T (+ (twice x bump) (twice :f bump :x (+ x 1))))`)
+    assert.equal((await WebAssembly.instantiate(repeated)).instance.exports.run(10), 25)
+
+    // Both forwarders see bump before a later call changes the right one.
+    const divergent = await build(prefix + `
+(fn/private dec [(x i32/T)] i32/T (- x 1))
+(fn/private left [(x i32/T) (f (-> i32/T i32/T))] i32/T (twice x f))
+(fn/private right [(x i32/T) (f (-> i32/T i32/T))] i32/T (let alias f (twice :f alias :x x)))
+(fn/private late [(x i32/T)] i32/T (right x dec))
+(fn/private later [(x i32/T)] i32/T (late x))
+(fn run [(x i32/T)] i32/T (+ (+ (left x bump) (right x bump)) (later x)))`)
+    assert.equal((await WebAssembly.instantiate(divergent)).instance.exports.run(10), 32)
+  }
+
+  {
     const captured = await build(`(fn answer [(offset i32/T)] i32/T
   (let add (lambda [(x i32/T)] (+ x offset)) (add (add 40))))
 (export "answer" answer)
