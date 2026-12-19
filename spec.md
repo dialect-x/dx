@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover `ref.cast_desc_eq` with its selected target, exactness and nullability.
-Keep the descriptor comparison and its traps even for a dropped result or a statically null source.
+Let `ref/test` compare descriptor identity with the same targets as `ref/cast`.
+Return false on a mismatch and preserve the trap on a null descriptor.
 
 ## Bootstrap details
+
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) recovers descriptor casts with their exactness, nullability and operand order.
+It retains the identity check and possible traps when the result is discarded.
 
 A [descriptor cast](.claude/skills/dx/references/types.md#custom-descriptors) returns the source reference only when its metadata matches the supplied object or a nullable result allows a null source.
 A null descriptor always traps.

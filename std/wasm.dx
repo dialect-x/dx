@@ -1093,7 +1093,7 @@
   (Resume i32/T (list/T ResumeHandler)) (ResumeThrow i32/T i32/T (list/T ResumeHandler))
   (ResumeThrowRef i32/T (list/T ResumeHandler)) (Switch i32/T i32/T)
   (RefNull HeapType) (RefIsNull) (RefFunc i32/T) (RefEq) (RefAsNonNull)
-  (RefTest RefType) (RefCast RefType) (RefGetDesc i32/T)
+  (RefTest RefType) (RefCast RefType) (RefGetDesc i32/T) (RefCastDescEq RefType)
   (StructNew i32/T) (StructNewDefault i32/T) (StructNewDesc i32/T) (StructNewDefaultDesc i32/T)
   (StructGet i32/T i32/T)
   (StructGetS i32/T i32/T) (StructGetU i32/T i32/T) (StructSet i32/T i32/T)
@@ -1725,12 +1725,16 @@
             ((:or (:range 0 19) (:range 32 34))
               (let [op after] (try/result (aggregate-instruction bytes (get sub end) end (get sub value)))
                 (read-instructions bytes after end frames (list/prepend op acc))))
-            ((:range 20 23)
+            ((:or (:range 20 23) 35 36)
               (let/* [
                 (code (get sub value))
                 (heap (try/result (explicit-heap bytes (get sub end) end) :map-error instruction-type-error))
-                (target (new RefType (!= (i32/& code 1) 0) (get heap value)))
-                (op (if (< code 22) (variant Instruction RefTest target) (variant Instruction RefCast target)))]
+                (nullable (match code ((:or 21 23 36) true) (_ false)))
+                (target (new RefType nullable (get heap value)))
+                (op (match code
+                  ((:or 20 21) (variant Instruction RefTest target))
+                  ((:or 22 23) (variant Instruction RefCast target))
+                  (_ (variant Instruction RefCastDescEq target))))]
                 (read-instructions bytes (get heap end) end frames (list/prepend op acc))))
             ((:or 24 25)
               (let [op after] (try/result (cast-branch bytes at (get sub end) end (= (get sub value) 24)))
@@ -2636,7 +2640,23 @@
     ((StructNewDefault _) "struct.new_default")
     ((StructNewDesc _) "struct.new_desc")
     ((StructNewDefaultDesc _) "struct.new_default_desc")
+    ((RefCastDescEq _) "ref.cast_desc_eq")
     (_ "ref.get_desc")))
+
+; The operands of a descriptor cast can be stack-polymorphic but its result is fixed.
+; A zero-result return may discard it, while the function's final end may not.
+(fn/private check-cast-return [(ctx Reconstructor) (target RefType) (rest (list/T Instruction)) (position i32/T)]
+  (result/T unit/T ExpressionError)
+  (match rest
+    ((Link (Nop) tail) (check-cast-return ctx target tail position))
+    ((Link (:or (End) (Return)) _) :when (> (get (get ctx result) count) 0)
+      (match (get (get ctx result) last)
+        ((Gc expected _) :when (and (or (get expected nullable) (! (get target nullable)))
+          (try/result (gc-slot-fits ctx (get target heap) (get expected heap) position)))
+          (variant _ Ok ()))
+        (_ (raise (variant _ UnsupportedOperandType position)))))
+    ((Link (End) _) (raise (variant _ ResultArity)))
+    (_ (variant _ Ok ()))))
 
 (fn/private scan-branches [(ops (list/T Instruction)) (pending (list/T (list/T Instruction)))
   (ctx Reconstructor) (position i32/T)] (result/T unit/T ExpressionError)
@@ -2648,13 +2668,19 @@
         (next (+ position 1))]
         (match op
           ; A dead suffix can still reference a nonexistent record or a record with no descriptor.
-          ((:or (RefGetDesc i) (StructNewDesc i) (StructNewDefaultDesc i))
+          ((:or (RefGetDesc i) (StructNewDesc i) (StructNewDefaultDesc i)
+            (RefCastDescEq {heap (:or (TypeIndex i) (Exact i))}))
             (let/* [
               (fail (variant ExpressionError UnsupportedAggregate position (record-operation op)))
               (types (try/result (recovery-types ctx fail)))]
               (match (array/maybe-get (get types types) i)
-                ((Some {descriptor (Some _)}) (scan-branches rest pending ctx next))
+                ((Some {descriptor (Some _)})
+                  (do (match op
+                    ((RefCastDescEq target) (try/result (check-cast-return ctx target rest position)))
+                    (_ ()))
+                    (scan-branches rest pending ctx next)))
                 (_ (raise fail)))))
+          ((RefCastDescEq _) (raise (variant _ UnsupportedAggregate position "ref.cast_desc_eq")))
           ((:or (DataDrop i) (MemoryInit i _) (ArrayNewData _ i) (ArrayInitData _ i))
             (do (match (get info data-index)
               ((Some prior) :when (i32/less-unsigned i prior) ())
@@ -2683,7 +2709,7 @@
     ((:or (Link (AnyConvertExtern) _) (Link (ExternConvertAny) _)
       ; A non-null reference can have a trapping producer even when the test folds to zero.
       (Link (RefIsNull) _)
-      (Link (ArrayLen) _) (Link (RefCast _) _) (Link (RefGetDesc _) _) (Link (RefI31) _) (Link (I31GetS) _) (Link (I31GetU) _) (Link (I64Add128 _) _) (Link (I64Sub128 _) _) (Link (I64MulWideS _) _) (Link (I64MulWideU _) _)
+      (Link (ArrayLen) _) (Link (RefCast _) _) (Link (RefGetDesc _) _) (Link (RefCastDescEq _) _) (Link (RefI31) _) (Link (I31GetS) _) (Link (I31GetU) _) (Link (I64Add128 _) _) (Link (I64Sub128 _) _) (Link (I64MulWideS _) _) (Link (I64MulWideU _) _)
       (Link (ArrayNewData _ _) _) (Link (ArrayInitData _ _) _) (Link (ArrayNewElem _ _) _) (Link (ArrayInitElem _ _) _)
       (Link (ArrayNew _) _) (Link (ArrayNewDefault _) _) (Link (ArrayNewFixed _ _) _)
       (Link (ArrayGet _) _) (Link (ArrayGetS _) _) (Link (ArrayGetU _) _) (Link (ArraySet _) _) (Link (ArrayFill _) _) (Link (ArrayCopy _ _) _)
@@ -3922,9 +3948,9 @@
   (let i (try/result (result/of-option (get record descriptor) fail))
     (aggregate-layout ctx i false fail)))
 
-; The descriptor is above the fields on the stack and follows the last field in the source.
+; The descriptor follows the fields of a constructor or the value of a cast.
 (fn/private descriptor-argument [(ctx Reconstructor) (record AggregateLayout) (position i32/T)
-  (stack (list/T Expression)) (fail ExpressionError)]
+  (stack (list/T Expression)) (fail ExpressionError) (exact bool/T)]
   (result/T (pair/T (list/T Expression) (list/T Expression)) ExpressionError)
   (let info (try/result (descriptor-layout ctx record fail))
     (match stack
@@ -3932,10 +3958,36 @@
       ((Link value rest)
         (let/* [
           (nullable (match value ((Reference (Dynamic ref _)) (get ref nullable)) (_ true)))
-          (slot (try/result (exact-slot (aggregate-slot info nullable) fail)))
-          (input (try/result (allocation-operand ctx slot value position)))]
+          (slot (aggregate-slot info nullable))
+          (input (try/result (allocation-operand ctx (if exact (try/result (exact-slot slot fail)) slot) value position)))]
           (variant _ Ok (pair/make rest (list/prepend (variant Expression Fragment ":wasm/descriptor")
             (list/prepend input (list/empty))))))))))
+
+; A nullable descriptor can trap even when the source is null or already has the requested type.
+(fn/private descriptor-cast [(ctx Reconstructor) (target RefType) (stack (list/T Expression)) (position i32/T)]
+  (result/T (list/T Expression) ExpressionError)
+  (let/* [
+    (fail (variant ExpressionError UnsupportedAggregate position "ref.cast_desc_eq"))
+    (index (match (get target heap)
+      ((:or (TypeIndex i) (Exact i)) i)
+      (_ (raise fail))))
+    (record (try/result (aggregate-layout ctx index false fail)))
+    (exact (exact-reference target))
+    ([values suffix] (try/result (descriptor-argument ctx record position stack fail exact)))]
+    (match values
+      ((Empty) (raise (variant _ MissingOperand position)))
+      ((Link item rest)
+        (let/* [
+          ([source value] (match item
+            ((Reference (Null heap)) (pair/make (new RefType true heap) (gc-null-expression "any/T")))
+            (_ (try/result (cast-operand ctx item position)))))
+          (heap (try/result (resolve-heap ctx (get source heap) position)))
+          (_ (if (cast-compatible heap (variant HeapType Struct)) () (raise (variant _ UnsupportedOperandType position))))
+          (slot (aggregate-slot record (get target nullable)))
+          (type (gc-annotation target (get record label)))
+          (head (text/format "(ref/cast " (if exact ":wasm/exact " "") type))
+          (cast (capture ctx position (variant Expression Bulk head (list/prepend value suffix))))]
+          (variant _ Ok (list/prepend (slot-value (if exact (try/result (exact-slot slot fail)) slot) cast) rest)))))))
 
 ; Reading an exact child at a parent type only promises the parent's ordinary descriptor.
 ; Bottom null fits the exact input slot and the instruction still traps when its result is discarded.
@@ -7715,6 +7767,8 @@
             ((Link operand remaining)
               (let value (try/result (descriptor-read ctx index operand position))
                 (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))))
+        ((RefCastDescEq target)
+          (reconstruct rest ctx (+ position 1) (try/result (descriptor-cast ctx target stack position))))
         ((:or (RefTest target) (RefCast target))
           (match stack
             ((Link (Reference (Null heap)) remaining)
@@ -8097,7 +8151,7 @@
             (fail (variant ExpressionError UnsupportedAggregate position (record-operation op)))
             (record (try/result (aggregate-layout ctx index false fail)))
             ([fields suffix] (match op
-              ((:or (StructNewDesc _) (StructNewDefaultDesc _)) (try/result (descriptor-argument ctx record position stack fail)))
+              ((:or (StructNewDesc _) (StructNewDefaultDesc _)) (try/result (descriptor-argument ctx record position stack fail true)))
               (_ (match (get record descriptor)
                 ((Some _) (raise fail))
                 ((None) (pair/make stack (list/empty)))))))

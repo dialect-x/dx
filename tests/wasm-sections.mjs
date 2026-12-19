@@ -1603,6 +1603,7 @@ export function checkFunctionSections(compile) {
       ((RefTest target) (report-ref 20 target))
       ((RefCast target) (report-ref 22 target))
       ((RefGetDesc ty) (group 34 ty))
+      ((RefCastDescEq target) (report-ref 35 target))
       ((TypedSelect ty) (group 28 (kind ty)))
       ((I32Eqz) (group 69 0))
       ((I64Eqz) (group 80 0))
@@ -1907,7 +1908,7 @@ export function checkFunctionSections(compile) {
     [[0, 28, 1, 99], [2, 5]], [[0, 28, 0], [7, 3]], [[0, 28, 2, 127, 127], [7, 3]],
     [[0, 28, 1, 0], [8, 4]], [[0, 28, 128, 128, 128, 128, 16], [3, 7]],
   ]) instructions(body, [], status)
-  for (const sub of [20, 21, 22, 23]) {
+  for (const sub of [20, 21, 22, 23, 35, 36]) {
     instructions([0, 251, sub, 108, 1, 11], [[sub, 108], [1, 0], [11, 0]])
     instructions([0, 251, sub | 128, 0, 255, 0, 11], [[256 + sub, 127], [11, 0]])
     instructions([0, 251, sub, 255, 255, 255, 255, 15, 11], [[256 + sub, -1], [11, 0]])

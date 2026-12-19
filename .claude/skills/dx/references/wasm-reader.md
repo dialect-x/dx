@@ -601,13 +601,15 @@ Stack typing and local index validation require the function signature and are o
 
 ### Struct and array instructions
 
-The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem` and the descriptor operations at subopcodes 32 through 34.
+The body reader decodes the 20 GC subopcodes from `struct.new` through `array.init_elem` and the descriptor operations at subopcodes 32 through 36.
 It reads unsigned LEB128 indices into i32 values, preserving high bits.
+Descriptor casts at 35 and 36 carry a heap type, with target nullability encoded by the subopcode.
 Type and segment lookup belong to later validation.
 
 | Immediate fields | Instruction cases |
 |---|---|
 | Type | `StructNew`, `StructNewDefault`, `ArrayNew`, `ArrayNewDefault`, `ArrayGet`, `ArrayGetS`, `ArrayGetU`, `ArraySet`, `ArrayFill`, `StructNewDesc`, `StructNewDefaultDesc`, `RefGetDesc` |
+| Heap type | `RefCastDescEq` |
 | Type, field | `StructGet`, `StructGetS`, `StructGetU`, `StructSet` |
 | Type, count | `ArrayNewFixed` |
 | Type, data segment | `ArrayNewData`, `ArrayInitData` |
@@ -1025,7 +1027,7 @@ A descriptor may have its own descriptor later in the group.
 Only records without a forward link permit ordinary `struct.new` and `struct.new_default`.
 The reader can recover accessors, imported storage and nullable or exact references to described records.
 Direct host function imports and native result pairs still require the usual package identity.
-Descriptor equality casts and branches remain unsupported.
+Descriptor equality branches remain unsupported.
 
 For `struct.new_desc`, recovery appends the descriptor to the field list, as in `(new Row 42 :wasm/descriptor info)`.
 The descriptor follows all fields in the evaluation order.
@@ -1042,6 +1044,14 @@ The result is non-null and has the descriptor type of the named record.
 An exact input of that same canonical type yields an exact descriptor.
 Reading an exact child through its parent yields the parent's ordinary descriptor.
 A bottom null fits the exact input type and recovery emits an exact typed null to preserve the result type.
+
+For `ref.cast_desc_eq`, the reader emits `(ref/cast Base value :wasm/descriptor info)`.
+An ordinary target accepts the descriptor of a child.
+An exact target such as `(ref/cast :wasm/exact (Nullable Base) value :wasm/descriptor info)` requires an exact descriptor of `Base`.
+The cast evaluates the value before the descriptor and traps on a null descriptor even for a null value.
+A non-null value must carry that same descriptor object.
+The reader keeps the cast even when the value already has the requested type or the caller drops the result.
+A cast feeding the function's final `end` or an explicit `return` must fit the declared result even when its operands are unreachable.
 
 ### Mutually recursive records and arrays
 
@@ -1407,7 +1417,7 @@ The allocation supplies the exact type without an extra cast.
 Storing it in an ordinary local discards that information.
 Function constants and native function global reads expose the ordinary dX callback type.
 Recovery rejects an exact result supplied by an ordinary reference, including a bare `ref.func` or a read of an ordinary global.
-Exact continuation references in signatures, exact function tables and segments, descriptor equality casts and other casts that lack a representable runtime identity remain unsupported.
+Exact continuation references in signatures, exact function tables and segments, descriptor equality branches and casts that lack a representable runtime identity remain unsupported.
 `UnknownExport` carries the missing label.
 Run `./dx recover FILE EXPORT` to write the standalone source to stdout.
 
@@ -2216,7 +2226,7 @@ Match `(TypeIndex i)` for an indexed heap, or a case such as `(Eq)` for an abstr
 `(RefFunc i)` carries the original unsigned function index as i32.
 The operand-free instructions are `(RefIsNull)`, `(RefEq)` and `(RefAsNonNull)`.
 
-In a `wasm/body-instructions` result, match `(RefTest target)` or `(RefCast target)` and read `(get target nullable)` and `(get target heap)`.
+In a `wasm/body-instructions` result, match `(RefTest target)`, `(RefCast target)` or `(RefCastDescEq target)` and read `(get target nullable)` and `(get target heap)`.
 The heap can be abstract, `(TypeIndex index)`, or `(Exact index)`.
 Index resolution belongs to module validation.
 The body reader decodes the immediate within the supplied body span.
