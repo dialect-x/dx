@@ -17,6 +17,7 @@
 (import std/result)
 (import std/text)
 (import std/transfer)
+(import std/utf8)
 (import std/vector)
 
 (fn/private editor [(code text/T)] pipeline/Prepared
@@ -61,6 +62,23 @@
         (and (match (suite/position first) ({line 1 column 12} true) (_ false))
           (match (suite/position second) ({line 3 column 3} true) (_ false))))
       (_ false))))
+
+(test "empty and single-test runner modules use the same source ranges as listings"
+  (let agrees (lambda [(code text/T)]
+    (let/* [
+      (prepared (editor code))
+      (graph (get prepared graph))
+      (index (get prepared index))
+      (tests (match (suite/list graph index) ((Ok rows) rows) (_ (trap))))
+      (bytes (match (suite/compile graph index :table true) ((Ok data) data) (_ (trap))))]
+      (match (wasm/custom-sections bytes "dx.test-list")
+        ((Ok (:array data)) (match (utf8/decode data)
+          ((Ok rows) (text/= rows (suite/listing tests)))
+          (_ false)))
+        (_ false))))
+    (and
+      (agrees "(fn unused [] bool/T false)")
+      (agrees "(test \"one 🙂\"\r\n  false)"))))
 
 (test "a filtered suite retains only selected roots and checks excluded bodies"
   (let/* [

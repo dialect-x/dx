@@ -144,7 +144,8 @@ An explicit exit fails that test.
 Run trusted code only.
 Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
 
-`_build/dx-tests-v3` holds compiled modules and test locations.
+`_build/dx-tests-v4` holds compiled modules and test locations.
+The runner reads a failed expression from the same source text it checked against the cache.
 When two installations share `DX_CACHE_DIR`, each standard library root gets its own entries for external tests and documentation examples.
 A listing-only record contains no executable bytes and can serve only another listing.
 If a saved suite needs an unavailable host, a filtered run can keep a separate compiled selection beside the complete suite.

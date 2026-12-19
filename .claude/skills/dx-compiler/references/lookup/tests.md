@@ -17,15 +17,20 @@ A file error prevents all its tests from running.
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
 Use `test-list` in place of `tests` for a JSON report with `tests` rows of export name, start, end, line and column.
 The `dx.tests` section carries the four numbers as little-endian 32-bit words in export order.
-The runner requests `tests -- --table` or `tests -- --table --batch FILE ...` to reduce repeated instance startup in larger suites.
-When present, `dx.test-list` contains the same JSON rows as the listing and the first test name exports a table in declaration order.
+The runner requests `tests -- --table` or `tests -- --table --batch FILE ...` for a single listing format across suite sizes.
+The `dx.test-list` section contains the same JSON rows as the listing.
+In a nonempty suite the first test name exports a table in declaration order.
 Use each case's original ordinal after filtering and instantiate the module separately for every seed.
 Keep path and digest checks synchronous within each batch of at most 32 cache entries.
 Limit asynchronous `WebAssembly.compile` calls for matching cached modules to `--jobs` and keep singleton and low-memory batches synchronous.
 A rejected compilation must rebuild just that suite and preserve report order even when its neighbors complete first.
 When changing cached test metadata, give incompatible readers separate cache versions and exercise both launchers against the same compiler and source path.
 Keep the ordinary `tests` query's named function exports for standalone users.
-Use `suite/position` for one-based scalar coordinates in both queries and slice the reported UTF-16 range to recover the expression.
+Use `suite/position` for one-based scalar coordinates in both queries.
+Keep the validated source available until reporting finishes and slice the UTF-16 range only on failure.
+Check that editing a file after a cached suite starts cannot change the reported expression.
+On a miss compare the discovery snapshot with the compiler's entry digest before validating ranges.
+An edit before the compiler opens the file can change its length or replace a single digit.
 When changing this layout, rebuild from the seed and check the new command against `tests/self-host-suite.mjs` before using it with the runner.
 Its `inputs` field and the test module's `dx.inputs` custom section contain pairs of source paths and SHA-256 digests.
 Library resolution records each manifest, every verified file and the lockfile with a null digest if absent.

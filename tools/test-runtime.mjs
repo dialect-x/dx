@@ -87,7 +87,7 @@ async function checkTest({module, table, firstSeed, cases}, label, wasi, start =
     let details = ''
     try {
       const instance = wasi ? await instantiateWasi(module) : new WebAssembly.Instance(module)
-      const check = table ? instance.exports[table].get(label) : instance.exports[label]
+      const check = instance.exports[table].get(label)
       // The test ABI has either no arguments or a single i32 seed.
       property = check.length === 1
       count = property ? cases : 1
@@ -121,13 +121,11 @@ export function testRunner() {
   let limit = 1
 
   async function run(request, workers, report) {
-    const {module, labels} = request
-    if (typeof labels[0] === 'number') {
-      // The table's label belongs to the first declaration, even when a filter skips it.
-      const table = WebAssembly.Module.exports(module).find(e => e.kind === 'table' && e.name.startsWith('dx.test:'))
-      if (!table) return 'Missing test table. Rebuild the standalone compiler from this checkout.'
-      request = {...request, table: table.name}
-    }
+    const {module} = request
+    // A filter can skip the first declaration while the table keeps its name.
+    const table = WebAssembly.Module.exports(module).find(e => e.kind === 'table' && e.name.startsWith('dx.test:'))
+    if (!table) return 'Missing test table. Rebuild the standalone compiler from this checkout.'
+    request = {...request, table: table.name}
     const imports = WebAssembly.Module.imports(module)
     if (imports.length) {
       await flush()

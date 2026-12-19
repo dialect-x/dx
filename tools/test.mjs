@@ -80,7 +80,7 @@ let failed = 0
 let errors = 0
 const matchesFilter = ([name]) => name.includes(filter)
 
-async function run(file, {module, tests, moduleBytes}, workers) {
+async function run(file, {module, tests, moduleBytes, source}, workers) {
   const matches = tests.filter(matchesFilter)
   if (!matches.length) return
   if (list) {
@@ -91,14 +91,14 @@ async function run(file, {module, tests, moduleBytes}, workers) {
   let index = 0
   const labels = matches.map(([, label]) => label)
   return runner.run({module, moduleBytes, labels, firstSeed, cases}, workers, result => {
-    const [name, , line, column, expression] = matches[index++]
+    const [name, , line, column, start, end] = matches[index++]
     selected++
     if (result.ok) {
       const suffix = result.property ? ` (${cases} ${cases === 1 ? 'case' : 'cases'})` : ''
       console.log(`ok ${file} · ${name}${suffix}`)
     } else {
       failed++
-      console.error(`${file}:${line}:${column}: FAIL ${name} (${result.reason})\n  ${expression}${result.details}${result.replay}`)
+      console.error(`${file}:${line}:${column}: FAIL ${name} (${result.reason})\n  ${source.slice(start, end)}${result.details}${result.replay}`)
     }
   })
 }
@@ -119,7 +119,7 @@ function* suites() {
         // A runnable example needs a marker line followed by a fence.
         // Leave comment and fence recognition to the dX reader.
         const example = source && /@example[\r\n]/.test(source) && documentation(file).exampleSource(source)
-        yield example ? {file, block: {index: 0, source: example}} : {file}
+        yield example ? {file, block: {index: 0, source: example}} : {file, source}
       }
     } catch (error) {
       yield {file, error: error.message}

@@ -26,6 +26,28 @@ function runInput(status, input, ...args) {
   assert.equal(r.status, status, r.stdout + r.stderr)
   return r
 }
+async function checkTestSnapshot(compiler) {
+  const file = join(cwd, 'changed.test.dx')
+  const source = '(test "change" (= 42 42))'
+  const changed = '(test "change" (= 43 42))'
+  try {
+    // Force an edit between discovery and the compiler opening the file on a miss.
+    for (const list of [false, true]) {
+      const compiled = list ? changed + '\n(test "extra" false)' : changed
+      writeFileSync(file, compiled, {flag: list ? 'w' : 'wx'})
+      const [{result}] = await Array.fromAsync(compileTests([{file, source}], list, 1, {compiler}))
+      assert.equal(result.error, undefined)
+      assert.equal(result.source, compiled)
+      assert.equal(result.tests.length, list ? 2 : 1)
+      const [, , , , start, end] = result.tests[0]
+      assert.equal(result.source.slice(start, end), '(= 43 42)')
+    }
+  } finally {
+    rmSync(testCachePath(file), {force: true})
+    rmSync(file, {force: true})
+  }
+}
+
 async function checkCachedBatch(compiler, entries) {
   // A valid digest does not guarantee that the current engine will accept the module.
   const second = testCachePath(entries[1].file)
@@ -114,7 +136,8 @@ function checkHostFilter() {
   const full = cache(file)
   const subset = full + '.selected'
   const broad = readArtifact(full)
-  assert.equal(broad.metadata.tests.length, 2)
+  assert.deepEqual(broad.metadata.tests.map(([, slot, , , start, end]) => [slot, mixed.slice(start, end)]),
+    [[0, '(= 5 (+ 2 3))'], [1, '(= (pulse 2) 3)']])
   assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(broad.bytes)),
     [{module: 'demo', name: 'pulse', kind: 'function'}])
   const pure = readArtifact(subset)
@@ -724,16 +747,21 @@ ${many.join('\n')}`)
     if (process.env.DX_COMPILER) {
       const compiler = resolve(process.env.DX_COMPILER)
       const entries = batch.filter(file => readArtifact(cache(file))).map(file => ({file: join(cwd, file)}))
+      await checkTestSnapshot(compiler)
       await checkCachedBatch(compiler, entries.slice(0, 5))
       // Change the shared import while consuming a warm batch with no matching tests.
       // The next batch must still diagnose the change.
       const results = []
       for await (const {result} of compileTests(entries, false, 2, {compiler}, 'absent')) {
-        if (!results.length) write('batch/shared.dx', '(fn ok [] bool/T 1234)')
+        if (!results.length) {
+          write('batch/shared.dx', '(fn ok [] bool/T 1234)')
+          write(batch[2], '(import shared) (test "case 2" other)')
+        }
         results.push(result)
       }
       assert.equal(results.length, 33)
       assert.equal(results[0].tests[0][0], 'case 0')
+      assert.equal(results[1].source, '(import shared) (test "case 2" false)')
       assert.match(results.at(-1).error, /shared\.dx/)
     }
   } finally {

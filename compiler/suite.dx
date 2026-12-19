@@ -55,7 +55,7 @@
 
 ; Builds the tests declared in the entry file.
 ; Each boolean check takes no arguments or one signed 32-bit seed.
-; When requested, large suites share a table in the same order as a listing.
+; When requested, nonempty suites share a table in the same order as a listing.
 ; @param filter Limits emitted roots to tests whose source names contain this text.
 (fn compile [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")]
   (result/T byte-array/T signature/Error)
@@ -66,11 +66,11 @@
       (do
         (try/result (check-tests index all))
         (array/filter all (lambda [test] (text/contains (get test label) filter))))))
-    (compact (and table (>= (array/length tests) 32)))
+    (compact (and table (> (array/length tests) 0)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
       (variant _ Suite compact))))]
-    (variant _ Ok (if compact
+    (variant _ Ok (if table
       (match (utf8/encode (listing tests))
         ((Ok data) (binary/with-custom bytes "dx.test-list" data))
         (_ (trap)))

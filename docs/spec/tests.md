@@ -80,12 +80,16 @@ Native integration schedules the long launcher and effect model groups early.
 [Compiler checks](../../compiler/pipeline.test.dx) compare data segments in large test suites and standalone modules.
 
 The [test runner](../../tools/test-runtime.mjs) can run independent cases from a large import-free suite on spare workers.
-For at least 32 emitted tests the runner requests one function table and indexes it in declaration order.
+The [dX compiler](../../compiler/suite.dx) writes the same test names and source ranges for listings and runner modules.
+Every nonempty runner module exports one function table indexed in declaration order.
 A filtered suite with an unavailable host function can omit the tests that require it.
 The narrowed table uses its own declaration order and keeps module initialization intact.
 Each case and property seed still gets a fresh instance.
 The ordinary standalone `tests` query keeps its named exports.
-The test cache uses `dx-tests-v3` to keep table indices separate from records consumed by older runners.
+The `dx-tests-v4` cache records source ranges and table indices.
+Only a failed check needs the expression text, which the runner slices from its validated source snapshot.
+If the compiler read a newer file, the runner reloads it and verifies the digest before using any range.
+If that revision is already gone, the suite reports the concurrent edit.
 A compiled suite or documentation example belongs to its standard library root, even if two installations share the entry path, compiler and cache directory.
 [Runner checks](../../tests/dx-test.mjs) compare reports, property replay and fresh state across serial and concurrent execution.
 

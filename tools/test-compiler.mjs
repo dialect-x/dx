@@ -12,7 +12,7 @@ import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
 import {missingTestImport} from './test-runtime.mjs'
 
-const cacheDir = join(root, 'dx-tests-v3')
+const cacheDir = join(root, 'dx-tests-v4')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
 /** Separates test suites and documentation blocks by entry path and standard library root. */
@@ -21,7 +21,7 @@ export function testCachePath(entry, index) {
   return join(cacheDir, hash('standalone\0' + standard + '\0' + key) + '.bin')
 }
 
-async function cached(artifact, entry, compiler, list, block, layout, matchesFilter, imports, decode) {
+async function cached(artifact, entry, compiler, list, source, layout, matchesFilter, imports, decode) {
   try {
     const {metadata: suite, bytes} = artifact
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
@@ -36,48 +36,41 @@ async function cached(artifact, entry, compiler, list, block, layout, matchesFil
       if (realpathSync.native(file) !== file) return
       const shared = file !== entry && file.endsWith('.dx')
       if (shared && imports.get(file) === expected) continue
-      const digest = hash(file === entry && block ? block.source : readFileSync(file))
+      const digest = hash(file === entry ? source : readFileSync(file))
       if (shared) imports.set(file, digest)
       if (digest !== expected) return
     }
     // Check inputs first so a filter never hides a new test or a dependency error.
     const skip = list || !suite.tests.some(matchesFilter)
     const module = skip ? null : await decode(bytes)
-    return {tests: suite.tests, module, moduleBytes: bytes.length}
+    return {tests: suite.tests, source, module, moduleBytes: bytes.length}
   } catch {
     // Missing inputs need a fresh diagnostic.
     // An unreadable record is a miss.
   }
 }
 
-function exportedTests(module) {
-  const exports = WebAssembly.Module.exports(module).filter(e => e.kind === 'function' && e.name.startsWith('dx.test:'))
-  const sections = WebAssembly.Module.customSections(module, 'dx.tests')
-  if (sections.length !== 1 || sections[0].byteLength !== exports.length * 16) {
-    throw new Error('Invalid dx.tests section. Rebuild the standalone compiler from this checkout.')
-  }
-  const ranges = new DataView(sections[0])
-  return exports.map(({name}, i) => [name, ...[0, 4, 8, 12].map(offset => ranges.getUint32(i * 16 + offset, true))])
-}
-
 // Both queries supply the diagnostic coordinates and a half-open UTF-16 range for the expression.
-function decodeSuite(list, source, bytes) {
+function decodeSuite(list, bytes) {
   const module = list ? null : new WebAssembly.Module(bytes)
   const report = list ? JSON.parse(decoder.decode(bytes)) : null
   const table = !list && WebAssembly.Module.customSections(module, 'dx.test-list')[0]
-  const rows = list ? report.tests : table ? JSON.parse(decoder.decode(table)) : exportedTests(module)
+  const rows = list ? report.tests : table && JSON.parse(decoder.decode(table))
   if (!Array.isArray(rows)) throw new Error('Invalid test listing. Rebuild the standalone compiler from this checkout.')
+  return {module, rows, inputs: report?.inputs}
+}
+
+function testRanges(rows, source) {
   let offset = 0
-  const tests = rows.map(([name, start, end, line, column], index) => {
+  return rows.map(([name, start, end, line, column], index) => {
     if (!name.startsWith('dx.test:') || !Number.isInteger(start) || !Number.isInteger(end) ||
         start < offset || end <= start || end > source.length || !Number.isInteger(line) || line < 1 ||
         !Number.isInteger(column) || column < 1) {
       throw new Error('Invalid test range. Rebuild the standalone compiler from this checkout.')
     }
     offset = end
-    return [name.slice('dx.test:'.length), table ? index : name, line, column, source.slice(start, end)]
+    return [name.slice('dx.test:'.length), index, line, column, start, end]
   })
-  return {module, tests, moduleBytes: bytes.length, inputs: report?.inputs}
 }
 
 /** Compiles one unsaved suite without reading or populating the saved suite cache. */
@@ -89,28 +82,38 @@ export function compileTestSource(file, source, list, standalone, filter = '') {
         layout, source, block: !layout.stdin, heap: testHeap(file, true, standalone),
         names: list ? [] : ['--', '--table', ...(filter ? ['--filter', filter] : [])],
       })
-      return decodeSuite(list, source, bytes)
+      const {module, rows} = decodeSuite(list, bytes)
+      return {module, tests: testRanges(rows, source), source, moduleBytes: bytes.length}
     } catch (error) {
       throw new Error(sourceDiagnostic(error.message, layout))
     }
   })
 }
 
-function standaloneSuite(digest, {entry, list, path, layout, source, heap, selection}, bytes, current) {
-  const {module, tests, inputs: listed} = decodeSuite(list, source, bytes)
+function standaloneSuite(digest, {entry, list, path, layout, source, block, heap, selection}, bytes, current) {
+  const {module, rows, inputs: listed} = decodeSuite(list, bytes)
   const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
   const files = list ? listed : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
-  if (files) {
-    const inputs = Object.fromEntries(files.map(([name, sum]) => [definitionPath(name, layout), sum]))
+  const inputs = files && Object.fromEntries(files.map(([name, sum]) => [definitionPath(name, layout), sum]))
+  // On a miss the compiler opens ordinary entries again after discovery.
+  // Validate against that revision before interpreting even the first range.
+  if (!inputs?.[entry]) throw new Error('Missing test input digest. Rebuild the standalone compiler from this checkout.')
+  let verified = inputs[entry] === hash(source)
+  if (!verified && !block) {
+    source = readFile(entry)
+    if (inputs[entry] !== hash(source)) throw new Error('Test source changed during compilation.')
+    verified = true
+  }
+  const tests = testRanges(rows, source)
+  if (verified) {
     const workspace = layout.library ? layout.root : undefined
     // A library needs an explicit record of both the manifest and the presence or absence of the lock.
     const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
-    // Do not pair old source locations or a replacement compiler with this module.
-    if (complete && inputs[entry] === hash(source) && current()) {
+    if (complete && current()) {
       publish(path, encodeArtifact({compiler: digest, heap, workspace, inputs, tests, selection}, list ? Buffer.alloc(0) : bytes))
     }
   }
-  return {module, tests, moduleBytes: bytes.length}
+  return {module, tests, source, moduleBytes: bytes.length}
 }
 
 // Each invocation gets only the original entry's workspace and standard library grants.
@@ -218,7 +221,7 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
   const ready = new Set()
   for (const inputs of batches(entries, jobs === 1 ? 1 : 32)) {
     // Results and read errors belong to this pass even when callers reuse entries.
-    const batch = inputs.map(({file, block, error}) => ({file, block, error}))
+    const batch = inputs.map(({file, block, source, error}) => ({file, block, source, error}))
     // Share import digests only during synchronous validation of this batch.
     // Entries can be different documentation blocks in the same file.
     const imports = new Map()
@@ -239,14 +242,14 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
         const entry = entryPath(layout)
         const path = testCachePath(entry, block?.index) + (narrow ? '.selected' : '')
         const heap = testHeap(entry, block, standalone)
+        const source = block?.source ?? item.source ?? readFile(file)
         const record = readArtifact(path)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
         if (record && record.metadata?.selection === selection) {
-          item.result = await cached(record, entry, compiler, list, block, layout, matchesFilter, imports, decode)
+          item.result = await cached(record, entry, compiler, list, source, layout, matchesFilter, imports, decode)
         }
         if (!item.result) {
-          const source = block?.source ?? readFile(file)
           const {promise, resolve: finish} = Promise.withResolvers()
           item.result = promise
           return {entry, path, list, layout, block, source, finish, heap, selection}

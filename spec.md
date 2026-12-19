@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the work of reopening cached [test suites](.claude/skills/dx/references/commands/tests.md) for a filter or listing.
-Keep failure reports tied to the exact source revision that was compiled, even after an edit during the run.
+Let a [structural edit](.claude/skills/dx/references/commands/patch.md) wrap a matched expression or reuse a child with its original spelling.
+Keep literal replacements unchanged and reject missing children, overlapping edits and token merges before writing.
 
 ## Bootstrap details
+
+The [test runner](docs/spec/tests.md) uses the dX compiler's listing format for suites of every size.
+It keeps source ranges in the cache and reads failed expressions from the revision the compiler checked.
 
 The [UTF-16 prefix proof](verify/text-prefix.md) checks the text library's source for safe reads and slices, complete pairs and the longest prefix within each signed budget.
 The proof driver replays five deliberately broken versions in Wasm.
@@ -46,9 +49,6 @@ Nested text keeps isolated UTF-16 units and ends before a surrogate pair that wo
 
 The [in-memory compiler](docs/spec/embedding.md) can reuse checked standard library functions across related module edits.
 It checks callback effects against current arguments and emits a fresh module.
-
-The [verification guide](verify/README.md) groups compiler checks by task.
-Its [model index](verify/models.md) links each selector to the command, assumptions and expected result.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
