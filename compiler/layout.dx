@@ -323,8 +323,8 @@
         (walk state rest)))
     ((Link (:as {node parent pending (Link input remaining)} frame) _)
       (let type (match (signature/underlying input)
-        ({head (Builtin) name "Nullable" args (:array inner)} (signature/callback-view inner))
-        ((:as _ base) (signature/callback-view base)))
+        ({head (Builtin) name "Nullable" args (:array inner)} (signature/ordinary-reference inner))
+        ((:as _ base) (signature/ordinary-reference base)))
         (do
           (set frame pending remaining)
           (match (scalar state type)
@@ -356,7 +356,9 @@
     ({head (Builtin) name "Nullable" args (:array inner)}
       (variant _ Ok (nullable (try/result (value state (signature/underlying inner))))))
     ({head (Builtin) name ":wasm/exact" args (:array inner)}
-      (variant _ Ok (variant _ ExactRef (get (try/result (resolve state (signature/underlying inner))) index) false)))
+      (match (try/result (value state (signature/underlying inner)))
+        ((Ref index) (variant _ Ok (variant _ ExactRef index false)))
+        (_ (trap))))
     (_ (match (scalar state type)
       ((Some item) (variant _ Ok item))
       ((None) (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))))
@@ -364,7 +366,7 @@
 ; Addresses the fields of a concrete record.
 ; Resolves its heap group and returns its fields in declaration order.
 (fn record-layout [(state T) (type signature/Type)] (result/T Record signature/Error)
-  (let node (try/result (resolve state type))
+  (let node (try/result (resolve state (signature/ordinary-reference type)))
     (match (get node shape)
       ((Fields fields _) :when (! (signature/named-array (get node type))) (variant _ Ok (new Record fields (get node index))))
       ((Fields _ _) (raise (signature/problem (get type source) (get type token) "expected a record, found a declared array")))

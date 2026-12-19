@@ -114,8 +114,9 @@ When replacing a binary parser’s length checks, mutate each byte of each trunc
 
 ## Reference casts
 
-When widening concrete cast eligibility, check `TypeEnv::is_abi_value` too.
-It also governs function imports, indirect calls, both result fields, globals and tags.
+When widening concrete cast eligibility, check `reference/concrete` for casts and `function/abi-value` for function imports and indirect calls.
+Use `signature/ordinary-reference` for layout and callable checks and retain the full type when storing a checked reference.
+For an exact array pattern, check the type and emitted local of a copied suffix with `tests/commands.sh proposals`.
 For changes to array element identity, run `tests/run-wasm.sh arrays` alongside the element-specific tests.
 Test both result positions with independent modules.
 Change only one result in negative link tests so a parameter mismatch cannot mask a missing check.

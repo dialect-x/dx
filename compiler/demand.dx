@@ -669,8 +669,8 @@
 (fn callback-array [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name "immutable-array/T" args (:array item)}
-      (match (signature/underlying item)
-        ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
+      (match (signature/ordinary-reference item)
+        ({head (Builtin) name (:or "->" "FnRef")} true)
         ({head (:or (Variable _ _) (Projection _ _ _))} true)
         (_ false)))
     (_ false)))

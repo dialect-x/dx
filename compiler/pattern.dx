@@ -252,7 +252,7 @@
   (result/T T signature/Error)
   (let/* [
     (ctx (get (get scope subject) ctx))
-    (base (signature/underlying type))
+    (base (signature/ordinary-reference type))
     (fields (try/result (record/fields ctx (signature/owner ctx) base (get (get scope subject) source) form :pattern true)))
     (out ((vector/create reader/Form)))
     (_ (vector/push out (array/get items 0)))
@@ -309,10 +309,10 @@
 (fn/private sequence [(scope Scope) (kind text/T) (type signature/Type) (form reader/Form) (items (array/T reader/Form))]
   (result/T T signature/Error)
   (let/* [
-    (base (signature/underlying type))
+    (base (signature/ordinary-reference type))
     (limit (match base ({head (Builtin) name name} (array-type/packed-limit name)) (_ 0)))
     (element (match kind
-      ("array" (try/result (array-type/require-element type (get (get scope subject) source) form :read true)))
+      ("array" (try/result (array-type/require-element base (get (get scope subject) source) form :read true)))
       ("bytes" :when (!= limit 255) (raise (error scope form "expected byte-array/T or immutable-byte-array/T")))
       ("u16" :when (!= limit 65535) (raise (error scope form "expected u16-array/T or immutable-u16-array/T")))
       (_ (signature/make (get (get scope subject) source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))))
@@ -338,8 +338,12 @@
         ((Symbol "_") (variant Remainder Ignore))
         ((Symbol name) :when (array-type/immutable (get base name))
           (raise (error scope end "cannot capture an immutable array suffix")))
+        ; The copied suffix occupies an ordinary array local.
         ((Symbol name)
-          (do (try/result (bind scope end name type)) (variant Remainder Capture end)))
+          (let suffix (match (signature/underlying type)
+            ({head (Builtin) name ":wasm/exact" args (:array inner)} inner)
+            (_ type))
+            (do (try/result (bind scope end name suffix)) (variant Remainder Capture end))))
         (_ (raise (error scope end "expected a binding name after :rest"))))
       (if bare (variant Remainder Ignore) (variant Remainder Exact))))]
     (variant _ Ok (new T form type (variant Op Array children rest)))))
@@ -360,7 +364,7 @@
 ; Check the literal against the current field after validating its spelling.
 (fn/private literal [(scope Scope) (type signature/Type) (form reader/Form) (actual text/T) (op Op)]
   (result/T T signature/Error)
-  (match (signature/underlying type)
+  (match (signature/ordinary-reference type)
     ({head (Builtin) name expected} :when (text/= expected actual)
       (variant _ Ok (new T form type op)))
     (_ (raise (error scope form
@@ -481,7 +485,7 @@
       ((Array _ rest)
         (let prefix (match rest ((Exact) false) (_ true))
           (if (and prefix (= (array/length parts) 0)) (variant _ Any)
-            (variant _ Array (signature/render-type (signature/underlying (get pattern type))) parts prefix))))
+            (variant _ Array (signature/render-type (signature/ordinary-reference (get pattern type))) parts prefix))))
       ((Record labels members)
         (let fields (array/repeat (variant coverage/Pattern Any) (array/length labels))
           (do (array/fold members 0 (lambda [i member]
@@ -628,7 +632,7 @@
       (match (coverage/missing previous label labels)
         ((None) (variant _ Ok ()))
         ; A missing field combination needs the presence pattern to match the original subject.
-        ((Some gap) :when (and (reference/nullable type) (record/is-record (reference/heap type))
+        ((Some gap) :when (and (reference/nullable type) (record/is-record (signature/ordinary-reference (reference/heap type)))
           (! (text/= (get gap type) label)))
           (raise (signature/problem source token
             (text/format "match on " label " is missing case (non-null " (get gap name) ")"))))

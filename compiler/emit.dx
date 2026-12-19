@@ -848,7 +848,7 @@
   (let/* [
     (out (get state out))
     (type (try/result (array-index state subject)))
-    (load (if (> (array-type/packed-limit (get (signature/underlying subject) name)) 0) 13 11))]
+    (load (if (> (array-type/packed-limit (get (signature/ordinary-reference subject) name)) 0) 13 11))]
     (do (read-slot state index)
       (vector/push out 251)
       (vector/push out 15)
@@ -1120,7 +1120,7 @@
         ((Ok slots) (array/length slots))
         (_ 1)))
     ((Call callee _)
-      (let type (signature/callback-view (concrete state (get callee type)))
+      (let type (signature/ordinary-reference (concrete state (get callee type)))
         (if (text/= (get type name) "FnRef") (native-result-count (get type args)) 1)))
     ((:or (Primitive "cont/resume" args) (ResumeThrow _ args))
       (native-result-count (get (reference/heap (concrete state (get (array/get args 0) type))) args)))
@@ -1552,7 +1552,7 @@
 
 (fn/private array-index [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (match (try/result (layout state type))
-    ((Ref index) (variant _ Ok index))
+    ((:or (Ref index) (ExactRef index false)) (variant _ Ok index))
     (_ (raise (signature/problem (get state source) (get type token) "expected an array type")))))
 
 ; Seed large arrays with the first element so non-null references never need a default.
@@ -1658,7 +1658,7 @@
     (source (if (or (text/= name "array/copy") (text/= name "packed-array/copy"))
       (try/result (array-index state (get (array/get args 2) type))) index))
     (_ (if (and (text/= name "packed-array/literal") (> (array/length args) 1)
-      (= (array-type/packed-limit (get (signature/underlying type) name)) 255)
+      (= (array-type/packed-limit (get (signature/ordinary-reference type) name)) 255)
       (constant-bytes state index args))
       (return (variant _ Ok ())) ()))]
     (if (and (or (text/= name "array/literal") (text/= name "packed-array/literal")) (> (array/length args) 10000))
@@ -2267,7 +2267,7 @@
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
-    (type (signature/callback-view (concrete state (get callee type))))
+    (type (signature/ordinary-reference (concrete state (get callee type))))
     (native (text/= (get type name) "FnRef"))
     (multiple (and native (vector-result (get type args))))
     (base (try/result (callback-index state type)))
@@ -2670,7 +2670,7 @@
           (_ (variant _ Ok (variant _ None)))))
       (_
         (let/* [
-          (type (signature/callback-view (concrete state (get callee type))))
+          (type (signature/ordinary-reference (concrete state (get callee type))))
           (native (text/= (get type name) "FnRef"))
           (_ (if (and native (vector-result (get type args))) (return (variant _ Ok (variant _ None))) ()))
           (base (try/result (callback-index state type)))
@@ -3248,7 +3248,7 @@
         ; A declared array's name does not encode the width needed to fold a packed read.
         :when (and (get (get state plan) command) (i32/less-unsigned i (array/length items))
           (! (signature/named-array (signature/underlying type))))
-        (literal-read state items i (array-type/packed-limit (get (signature/underlying type) name))
+        (literal-read state items i (array-type/packed-limit (get (signature/ordinary-reference type) name))
           (text/= name "packed-array/get-signed")))
       ((Primitive (:as (:or "array/literal" "array/new-default" "array/repeat" "array/get" "array/length"
         "array/set" "array/fill" "array/copy" "packed-array/literal" "packed-array/repeat" "packed-array/length"

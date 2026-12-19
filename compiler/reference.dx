@@ -39,14 +39,14 @@
 ; Classifies a reference for type tests and copies.
 ; @returns its abstract heap name or an empty string for unrelated types.
 (fn kind [(type signature/Type)] text/T
-  (match (heap type)
+  (match (signature/ordinary-reference (heap type))
     ((:as {head (Named _)} base) (if (signature/named-array base) "arrayref" "structref"))
     ({head (Builtin) name (:or "structref" "->")} "structref")
     ({head (Builtin) name "arrayref"} "arrayref")
     ({head (Builtin) name label} :when (signature/array-heap label) "arrayref")
     ({head (Builtin) name (:as (:or "any/T" "eq/T" "i31/T" "none/T") name)} name)
     ({head (Builtin) name (:or "exception" "noexn/T")} "exception")
-    ({head (Builtin) name (:or "FnRef" ":wasm/exact" "funcref" "non-null-funcref" "nofunc/T")} "funcref")
+    ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref" "nofunc/T")} "funcref")
     (_ "")))
 
 ; Validates an operand of an equality reference operation.
@@ -109,9 +109,9 @@
 ; A structural record or declared array permits direct reads of immutable numeric storage.
 ; A surrounding array or callback still needs a separate runtime identity for each component.
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
-  (and (match (signature/callback-view type)
+  (and (match (signature/ordinary-reference type)
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
     ({head (Builtin) name label} (signature/array-heap label))
     (_ false))
-    (or (signature/structural-layout type) (identifiable (signature/entry ctx) type))
+    (or (signature/structural-layout (signature/ordinary-reference type)) (identifiable (signature/entry ctx) type))
     (! (guarded ctx type))))

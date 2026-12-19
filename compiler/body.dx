@@ -667,12 +667,15 @@
   (if (and (signature/exits (get value type)) (! (signature/exits type)))
     (let exit (with (get value type) {head (variant _ Exit type)})
       (new Expr (get value form) exit (variant Op Interrupted type (array/literal Expr value))))
-    ; Widening hides the precise signature but the emitter still needs it on the operand.
-    (match (signature/underlying type)
-      ({head (Builtin) name (:or "funcref" "non-null-funcref" "contref/T" "structref" "arrayref" "Nullable")}
-        :when (! (signature/same type (get value type)))
-        (new Expr (get value form) type (variant Op Primitive "ref/widen" (array/literal Expr value))))
-      (_ value))))
+    ; Widening hides exactness from later checks while preserving the operand's type for emission.
+    (if (and (or
+      (match (signature/underlying type)
+        ({head (Builtin) name (:or "funcref" "non-null-funcref" "contref/T" "structref" "arrayref" "Nullable" ":wasm/exact")} true)
+        (_ false))
+      (match (signature/underlying (get value type)) ({head (Builtin) name ":wasm/exact"} true) (_ false)))
+      (! (signature/same type (get value type))))
+      (new Expr (get value form) type (variant Op Primitive "ref/widen" (array/literal Expr value)))
+      value)))
 
 (struct/private Annotation [(plan signature/Constructor) (binder (option/T reader/Form))])
 
@@ -1434,9 +1437,7 @@
     ((Call)
       (match binding
         ((Known type)
-          (match (signature/underlying type)
-            ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
-            (_ false)))
+          (signature/callable type))
         ((:or (Alias _) (Await _)) true)))))
 
 (fn/private unbound [(scope Scope) (token reader/Form) (name text/T) (hint text/T :default "")] signature/Error
@@ -1748,9 +1749,7 @@
         (do
           (if (or (function/helper-candidate type)
             (match params
-              ((:array input) (match (signature/underlying (get input type))
-                ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
-                (_ false)))
+              ((:array input) (signature/callable (get input type)))
               (_ false)))
             (set (get scope caller) helpers true) ())
           (variant _ Ok (new Expr form type (variant Op Lambda params value))))))))
@@ -2105,7 +2104,7 @@
 (fn/private invocation [(scope Scope) (form reader/Form) (target Expr) (args (array/T Expr))] Expr
   (let/* [
     (_ (if (function/helper-candidate (signature/underlying (get target type))) (set (get scope caller) helpers true) ()))
-    (types (get (signature/callback-view (get target type)) args))
+    (types (get (signature/ordinary-reference (get target type)) args))
     (count (array/length args))]
     (new Expr form (array/get types count) (variant Op Call target
       (array/init count (lambda [i]
@@ -2493,11 +2492,11 @@
   (name text/T) (start i32/T) (callee Expr)] (result/T Expr signature/Error)
   (let/* [
     (declared (signature/underlying (declared-type callee)))
-    (view (signature/callback-view declared))
+    (view (signature/ordinary-reference declared))
     (type (try/result (signature/native-shape (get scope index) view)))
     ; A call uses the ordinary signature but must keep the callee's exact type for inspection.
     (target (if (ref/same view type) callee
-      (with callee {type (if (ref/same view declared) type (signature/exact-callback type))})))]
+      (with callee {type (if (ref/same view declared) type (signature/exact-reference type))})))]
     (match type
       ({head (Builtin) name (:or "->" "FnRef") args types}
         (let/* [
@@ -2519,7 +2518,7 @@
   (match (get (array/get items 0) value) ((Symbol label) label) (_ (trap))))
 
 (fn/private native-heap [(scope Scope) (type signature/Type)] (result/T signature/Type signature/Error)
-  (signature/native-shape (get scope index) (signature/callback-view (reference/heap type))))
+  (signature/native-shape (get scope index) (signature/ordinary-reference (reference/heap type))))
 
 (fn/private new-continuation [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
@@ -2775,11 +2774,7 @@
     (annotation (array/get items start))
     (target (try/result (signature/annotation (get scope context) annotation)))
     (heap (reference/heap target))
-    (_ (if (and exact (! (match heap
-      ({head (Named _)} (! (variant/is-enum heap)))
-      ({head (Builtin) name "FnRef"} true)
-      ({head (Builtin) name label} (signature/array-heap label))
-      (_ false))))
+    (_ (if (and exact (! (signature/exact-target heap)))
       (raise (error scope annotation ":wasm/exact requires a concrete record, array or FnRef target")) ()))
     (_ (match heap
       ({head (Builtin) name (:or "eq/T" "any/T" "none/T" "extern/T" "noextern/T" "non-null-funcref" "nofunc/T" "noexn/T" "exception" "structref" "arrayref" "i31/T")} ())
@@ -2796,7 +2791,7 @@
         (try/result (reference-operand scope site (try/result (infer scope site)) :allow-any true)))))
     (test-only (text/= name "ref/test"))
     (result (if test-only (builtin scope form "bool/T")
-      (if (and exact (text/= kind "funcref")) (signature/exact-callback target) target)))]
+      (if exact (signature/exact-reference target) target)))]
     (variant _ Ok (if (signature/exits (get arg type)) arg
       (new Expr form result (variant Op Cast test-only exact target arg))))))
 
@@ -3574,7 +3569,7 @@
 (fn/private check-packed [(scope Scope) (written text/T) (i i32/T) (expected signature/Type)
   (arg Expr) (read bool/T)] (result/T unit/T signature/Error)
   (let/* [
-    (actual (signature/underlying (get arg type)))
+    (actual (signature/ordinary-reference (get arg type)))
     (limit (array-type/packed-limit (get expected name)))]
     (match actual
       (_ :when (and (!= limit 0) (signature/named-array actual))
@@ -3867,7 +3862,7 @@
 
 ; Reads a declared array slot in its defining namespace.
 (fn/private operation-element [(scope Scope) (input Expr) (read bool/T)] (result/T signature/Type signature/Error)
-  (let type (signature/underlying (get input type))
+  (let type (signature/ordinary-reference (get input type))
     (if (signature/named-array type)
       (let slot (array/get (try/result (record/layout-fields (get scope context) (get scope owner)
         type (get scope source) (get input form))) 0)
@@ -3887,7 +3882,7 @@
     (_ (try/result (check-count scope items 1 written arity)))
     (receiver (try/result (infer scope (array/get items 1))))
     (input (if (< arity 3) (as-result receiver) receiver))
-    (_ (match (signature/underlying (get input type))
+    (_ (match (signature/ordinary-reference (get input type))
       ((:as _ type) :when (and (text/= name "array/length")
         (or (signature/named-array type) (match type ({head (Builtin) name "arrayref"} true) (_ false))))
         (return (variant _ Ok (literal scope form "i32/T" (variant Op Primitive name (array/literal Expr input))))))
@@ -4109,7 +4104,7 @@
   (group reader/Form) (entries (array/T reader/Form))] (result/T Expr signature/Error)
   (let/* [
     (value (try/result (infer scope base)))
-    (type (signature/underlying (get value type)))
+    (type (signature/ordinary-reference (get value type)))
     (label (signature/render-type type))
     (fields (try/result (record/fields (get scope context) (get scope owner) type (get scope source) base)))
     (plan (try/result (record/named fields label (get scope source) group entries (variant _ Copy))))
@@ -5096,7 +5091,7 @@
   (let/* [
     (callback (match (get value op)
       ((Indirect _ sig _) sig)
-      ((Call callee _) (signature/callback-view (get callee type)))
+      ((Call callee _) (signature/ordinary-reference (get callee type)))
       (_ (raise (error scope form "expected an indirect call")))))
     (parts (match callback
       ({head (Builtin) name "FnRef" args args} args)

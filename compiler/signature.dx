@@ -394,19 +394,32 @@
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
-; Keeps the callback's exact runtime type separate from its ordinary signature.
-; An exact test on a nullable heap still permits null.
-(fn exact-callback [(type Type)] Type
+; Recognizes non-null indexed heaps whose exact type dX can preserve.
+(fn exact-target [(type Type)] bool/T
+  (match (underlying type)
+    ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"
+      "array/type" "array/type/private"))} :rest))}})} true)
+    ({head (Builtin) name label} (or (text/= label "FnRef") (array-heap label)))
+    (_ false)))
+
+; Preserves exact heap identity and the nullability of the written target.
+(fn exact-reference [(type Type)] Type
   (match (underlying type)
     ((:as {head (Builtin) name "Nullable" args (:array inner)} base)
-      (with base {args (array/literal Type (exact-callback inner))}))
+      (with base {args (array/literal Type (exact-reference inner))}))
     (_ (make (get type source) (get type token) ":wasm/exact" (variant _ Builtin) (array/literal Type type)))))
 
-; Reads the callable heap without changing the type of a stored reference.
-(fn callback-view [(type Type)] Type
+; Removes exactness for operations that use the ordinary heap layout.
+(fn ordinary-reference [(type Type)] Type
   (match (underlying type)
     ({head (Builtin) name ":wasm/exact" args (:array inner)} (underlying inner))
     ((:as _ base) base)))
+
+; Recognizes a closure or a native callback, including an exact native callback.
+(fn callable [(type Type)] bool/T
+  (match (ordinary-reference type)
+    ({head (Builtin) name (:or "->" "FnRef")} true)
+    (_ false)))
 
 ; Wraps a non-null heap reference.
 ; Rejects scalar types and nested nullable types.
@@ -498,9 +511,8 @@
     ((Symbol name) (make-type ctx form name (array/literal Type) contract))
     ((Group 40 (:array {value (Keyword "wasm/exact")} target))
       (let type (try/result (type-form ctx target holes))
-        (match (underlying type)
-          ({head (Builtin) name "FnRef"} (variant _ Ok (exact-callback type)))
-          (_ (raise (error ctx target ":wasm/exact type requires a non-null FnRef"))))))
+        (if (exact-target type) (variant _ Ok (exact-reference type))
+          (raise (error ctx target ":wasm/exact type requires a non-null record, array or FnRef")))))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) (:as {value (Symbol label)} target)
       (:as {value (Symbol name)} member) written))
       (let/* [
@@ -872,18 +884,19 @@
       (match (underlying expected)
         ({head (Builtin) name (:or "exception" "noexn/T")} true)
         (_ false)))
-    ({head (Builtin) name ":wasm/exact" args (:array inner)} (same expected inner))
+    ({head (Builtin) name ":wasm/exact" args (:array inner)}
+      (or (same expected inner) (heap-widens expected inner)))
     ({head (Builtin) name "nofunc/T"}
-      (match (underlying expected)
-        ({head (Builtin) name (:or "FnRef" ":wasm/exact" "funcref" "non-null-funcref" "nofunc/T")} true)
+      (match (ordinary-reference expected)
+        ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref" "nofunc/T")} true)
         (_ false)))
     ({head (Builtin) name "noextern/T"}
       (match (underlying expected)
         ({head (Builtin) name (:or "extern/T" "noextern/T")} true)
         (_ false)))
     ({head (Builtin) name "none/T"}
-      (match (underlying expected)
-        ({head (Builtin) name (:or "FnRef" ":wasm/exact" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T")} false)
+      (match (ordinary-reference expected)
+        ({head (Builtin) name (:or "FnRef" "cont/T" "exception" "extern/T" "noextern/T" "nofunc/T" "noexn/T" "nocont/T" "contref/T")} false)
         (_ (reference expected))))
     (_ false)))
 
@@ -893,13 +906,13 @@
   (or (exits actual) (same expected actual) (heap-widens expected actual)
     (match (underlying expected)
       ({head (Builtin) name "funcref"}
-        (match (underlying actual)
-          ({head (Builtin) name (:or "FnRef" ":wasm/exact" "non-null-funcref")} true)
+        (match (ordinary-reference actual)
+          ({head (Builtin) name (:or "FnRef" "non-null-funcref")} true)
           ({head (Builtin) name "Nullable" args (:array inner)}
-            (match (underlying inner) ({head (Builtin) name (:or "FnRef" ":wasm/exact" "nofunc/T")} true) (_ false)))
+            (match (ordinary-reference inner) ({head (Builtin) name (:or "FnRef" "nofunc/T")} true) (_ false)))
           (_ false)))
       ({head (Builtin) name "non-null-funcref"}
-        (match (underlying actual) ({head (Builtin) name (:or "FnRef" ":wasm/exact")} true) (_ false)))
+        (match (ordinary-reference actual) ({head (Builtin) name "FnRef"} true) (_ false)))
       ({head (Builtin) name "Nullable" args (:array inner)}
         (match (underlying actual)
           ({head (Builtin) name (:or "FnRef" ":wasm/exact" "cont/T")} (or (same inner actual) (heap-widens inner actual)))

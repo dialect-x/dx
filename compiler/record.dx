@@ -258,7 +258,7 @@
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]
   (result/T bool/T signature/Error)
   (let/* [
-    (source (signature/callback-view (field-heap actual)))
+    (source (signature/ordinary-reference (field-heap actual)))
     (target (field-heap expected))]
     (variant _ Ok (and (or (nullable expected) (! (nullable actual)))
       (if (array-reference source) (signature/same source target)
@@ -278,9 +278,9 @@
       (field-reference source) (field-reference target)
       (or (signature/same source target) (signature/accepts expected actual) (signature/heap-widens target source)
         (match target
-          ({head (Builtin) name "any/T"} (data-reference source))
+          ({head (Builtin) name "any/T"} (data-reference (signature/ordinary-reference source)))
           ({head (Builtin) name "eq/T"}
-            (and (data-reference source) (match source ({head (Builtin) name "any/T"} false) (_ true))))
+            (and (data-reference (signature/ordinary-reference source)) (match source ({head (Builtin) name "any/T"} false) (_ true))))
           (_ (try/result (widens ctx expected actual)))))))))
 
 ; Flattens the native result list while preserving the parameter prefix.
@@ -455,7 +455,7 @@
 (fn lookup [(ctx signature/Context) (owner text/T) (receiver signature/Type)
   (source source/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signature/Error)
   (let/* [
-    (type (signature/underlying receiver))
+    (type (signature/ordinary-reference receiver))
     (all (try/result (fields ctx owner type source use)))]
     (find all (signature/render-type type) source use name (array/literal reader/Form) write)))
 

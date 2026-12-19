@@ -202,6 +202,11 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
     (func (export "strict") (param anyref) (result i32) local.get 0 ref.test (ref (exact $base)))
     (func (export "known") (result i32) struct.new $left ref.test (ref (exact $base)))
     (func (export "take") (param anyref) (result anyref) local.get 0 ref.cast (ref null (exact $left)))
+    (func (export "left-only") (param anyref) (result (ref (exact $left))) local.get 0 ref.cast (ref (exact $left)))
+    (func (export "widen") (param (ref (exact $left))) (result (ref $base)) local.get 0)
+    (func (export "packed-only") (param anyref) (result (ref null (exact $packed)))
+      (local (ref null (exact $packed)))
+      local.get 0 ref.cast (ref null (exact $packed)) local.set 1 local.get 1)
     (func (export "branch") (param anyref) (result i32)
       (block (result anyref)
         local.get 0 br_on_cast 0 anyref (ref (exact $left))
@@ -244,6 +249,9 @@ function checkExactTargets(compile, assemble, recover, recoverAll, step) {
   execFileSync('wasm-tools', ['validate', '--features', 'custom-descriptors'], {input: field})
   assert.equal(recover(field, 'bad'), 'signature')
   for (const body of [
+    '(type $r (struct)) (func (export "bad") (param (ref $r)) (result (ref (exact $r))) local.get 0)',
+    '(type $a (array i8)) (func (export "bad") (param (ref null (exact $a))) (result (ref (exact $a))) local.get 0)',
+    '(rec (type $a (struct)) (type $b (struct))) (func (export "bad") (param (ref (exact $a))) (result (ref (exact $b))) local.get 0)',
     '(func (export "bad") (param (ref $step)) (result (ref (exact $step))) local.get 0)',
     '(func (export "bad") (param (ref (exact $child))) (result (ref (exact $step))) local.get 0)',
     '(func (export "bad") (param (ref null (exact $step))) (result (ref (exact $step))) local.get 0)',
@@ -407,6 +415,13 @@ function checkExactImports(compile, assemble, recover, recoverAll) {
       assert.equal(api.take(left), left)
       assert.throws(() => api.take(right), WebAssembly.RuntimeError)
       if (index === targets.length - 1) continue
+      assert.equal(api['left-only'](left), left)
+      assert.throws(() => api['left-only'](right), WebAssembly.RuntimeError)
+      assert.equal(api.widen(left), left)
+      const packed = sample.packed()
+      assert.equal(api['packed-only'](packed), packed)
+      assert.equal(api['packed-only'](null), null)
+      assert.throws(() => api['packed-only'](sample.open()), WebAssembly.RuntimeError)
       assert.equal(api.ordinary(left), 1)
       assert.equal(api.strict(left), 0)
       assert.equal(api.strict(sample.base()), 1)

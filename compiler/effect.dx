@@ -214,8 +214,8 @@
 
 ; Avoid walking non-function control flow again just to collect callback targets.
 (fn/private callable [(type signature/Type)] bool/T
-  (match (signature/underlying type)
-    ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
+  (match (signature/ordinary-reference type)
+    ({head (Builtin) name (:or "->" "FnRef")} true)
     ({head (:or (Variable _ _) (Projection _ _ _))} true)
     (_ false)))
 
@@ -1554,8 +1554,8 @@
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _))
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
-      :when (match (specialize bindings (get value type))
-        ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" ":wasm/exact")}) true)
+      :when (match (signature/ordinary-reference (specialize bindings (get value type)))
+        ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
         ((:as _ type) (or (demand/callback-array type) (optional-callback type))))
       (returned bindings scope value target args stack))
     ((Primitive "array/literal" items) :when (demand/callback-array (specialize bindings (get value type)))
@@ -2904,16 +2904,12 @@
 
 ; Abstract result arguments carry the delegated targets of the callback case directly.
 (fn/private row-parameter [(sig function/T) (type signature/Type)] bool/T
-  (match (signature/underlying (function/row-input (get sig body-context) type))
-    ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
-    (_ false)))
+  (signature/callable (function/row-input (get sig body-context) type)))
 
 ; Only a declared function type can promise a callback dependency.
 ; A generic value may carry a target during specialization without making that promise.
 (fn/private callback-parameter [(type signature/Type)] bool/T
-  (match (callback-type type)
-    ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
-    (_ false)))
+  (signature/callable (callback-type type)))
 
 ; Classify the innermost result but retain each option when joining concrete and projected fields.
 (fn/private result-field [(ctx signature/Context) (type signature/Type) (paths Targets)] (option/T Known)
@@ -3819,8 +3815,8 @@
   (match (propagation/parts (default/row-leaf type))
     ((Some {success success failure failure})
       (let plain (lambda [(type signature/Type)] bool/T
-        (match (signature/underlying type)
-          ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact") permissions (None)} true)
+        (match (signature/ordinary-reference type)
+          ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
           (_ false)))
         (and (plain success) (plain failure))))
     (_ false)))
@@ -3829,8 +3825,8 @@
 ; Explicit result permissions retain their own obligations and upper bounds.
 (fn/private effect-body [(forwards Forwarder) (checked body/Function) (output signature/Type) (split bool/T)] body/Function
   (match (get checked body)
-    ((Some expr) :when (or split (match output
-      ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact") permissions (None)} true)
+    ((Some expr) :when (or split (match (signature/ordinary-reference output)
+      ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
       (_ false)))
       (let/* [
         (fallback (and (propagation/error-callback (get (get checked signature) result))
@@ -4198,8 +4194,8 @@
     (actual (if (or (> (array/length (get view types)) 0) (row-arguments (get (get view checked) signature) types))
       types (array/literal _)))
     (call (try/result (infer index cache owner root resolve true actual)))
-    (result (match (get view output)
-      ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact") permissions (None)}
+    (result (match (signature/ordinary-reference (get view output))
+      ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
         (try/result (infer index cache owner root resolve true actual
           :invocation (result-callback-case (get (get (get view checked) signature) result)))))
       (_ (variant _ None))))
@@ -4315,9 +4311,7 @@
             ((:as _ param) :when (and
               (or (function/row-data (get sig body-context) (specialize bindings (get sig result))) (callback-parameter (get sig result)))
               (or (and compose (! (text/= (function/open-case (get param type)) ""))) (wrapped-row-input sig param bindings))) true)
-            ({presence (Required) :type} (match (signature/underlying type)
-              ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} true)
-              (_ false)))
+            ({presence (Required) :type} (signature/callable type))
             (_ false)))))
         (variant _ Some (new signature/Effects (array/of-vector (get out imports)) slots
           (match fields ((Some paths) (array/of-vector paths)) (_ (array/literal _)))
@@ -4337,7 +4331,7 @@
             (_ :when (wrapped-row-input sig param bindings) true)
             ({presence (Required) :type}
               (let input (specialize bindings type)
-                (match (signature/callback-view input)
+                (match (signature/ordinary-reference input)
                   ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
                     (and (callback-parameter type)
                       (function/callback-data args (lambda [arg] (function/row-data (get sig body-context) arg)))))
@@ -4497,7 +4491,7 @@
 (fn/private proof-inputs [(ctx signature/Context) (contract signature/Type) (permissions signature/Effects)]
   (result/T Callbacks signature/Error)
   (let/* [
-    (args (get (signature/callback-view (callback-type contract)) args))
+    (args (get (signature/ordinary-reference (callback-type contract)) args))
     (slots (get permissions slots))
     (positions (if (signature/receiver contract) (iter/range 0 (- (array/length args) 1)) (iter/of-array slots)))
     (inputs ((vector/create Callback)))

@@ -1793,9 +1793,9 @@ For example, if `Child` extends `Base`, a `Child` passes `(ref/test Base value)`
 The check distinguishes types even when the parent and child have identical fields.
 `(ref/cast :wasm/exact Target value)` traps on a mismatch and returns the same reference on success.
 The modifier accepts concrete record, array and native `FnRef` targets that already support ordinary casts.
-Record and array casts keep the ordinary dX result type.
-For a native function, the result type is [`(:wasm/exact Target)`](wasm-interop.md#exact-function-references).
-A nullable target such as `(Nullable Step)` also accepts null and gives `(Nullable (:wasm/exact Step))` for a native callback.
+The result type is [`(:wasm/exact Target)`](wasm-interop.md#exact-record-and-array-references) for a record or array and [the corresponding exact type](wasm-interop.md#exact-function-references) for a native function.
+A nullable target such as `(Nullable Row)` also accepts null and gives `(Nullable (:wasm/exact Row))`.
+Use `(as Row value)` to expose the ordinary record type again.
 The [custom descriptors proposal](wasm-interop.md#host-function-imports) is required to execute these checks.
 
 Package record and enum identity follows the declared name and package path across independent compilations.

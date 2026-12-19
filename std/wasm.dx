@@ -3335,7 +3335,7 @@
       (iter/any (iter/range 0 (+ count (get results count))) (lambda [i]
         (let slot (if (< i count) (parameter-type params i) (result-slot results (- i count)))
           (match slot
-            ((Gc {heap (TypeIndex child)} _) :when (and (set/insert seen child) (record-callback-member types child))
+            ((Gc {heap (:or (TypeIndex child) (Exact child))} _) :when (and (set/insert seen child) (record-callback-member types child))
               (match (option/and-then (map/get (get bindings aggregates) child) layout-callback)
                 ((Some expected) (same-signature shape expected))
                 (_ false)))
@@ -3632,7 +3632,7 @@
 ; Wrapping a record in a callback array cannot supply the missing package identity.
 (fn/private stable-slot [(bindings DeclarationBindings) (slot SlotType)] bool/T
   (match slot
-    ((Gc {heap (TypeIndex child)} _)
+    ((Gc {heap (:or (TypeIndex child) (Exact child))} _)
       (match (map/get (get bindings aggregates) child)
         ((Some layout) (get layout abi-stable))
         (_ false)))
@@ -3669,7 +3669,7 @@
 
 (fn/private expose-slot [(bindings DeclarationBindings) (slot SlotType)] unit/T
   (match slot
-    ((Gc {heap (TypeIndex child)} _) (expose-aggregate bindings child))
+    ((Gc {heap (:or (TypeIndex child) (Exact child))} _) (expose-aggregate bindings child))
     ((Callback {type {heap (:or (TypeIndex i) (Exact i))} :shape})
       (let types (get (get bindings interface) types)
         (match (type-group types i)
@@ -4280,12 +4280,13 @@
       ((Gc dest _) (match source
         ((Continuation _) (match (get dest heap) ((Cont) true) (_ false)))
         ((Gc src _) (match (get dest heap)
-          ((TypeIndex j) (match (get src heap)
-            ((TypeIndex i) (= i j))
+          ((:or (TypeIndex j) (Exact j)) (match (get src heap)
+            ((TypeIndex i) (and (! (exact-reference dest)) (= i j)))
+            ((Exact i) (= i j))
             ((None) true)
             (_ false)))
           (_ (match (get src heap)
-            ((TypeIndex i) (match (indexed-heap-kind types i)
+            ((:or (TypeIndex i) (Exact i)) (match (indexed-heap-kind types i)
               ((Some kind) (abstract-heap-subtype kind (get dest heap)))
               (_ false)))
             (_ (abstract-heap-subtype (get src heap) (get dest heap)))))))
@@ -4867,9 +4868,11 @@
       (variant _ Ok slot))))
 
 ; Resolve the ordinary reference first so aliases retain their canonical slot.
-; Exact aggregate and continuation slots need their own source types.
+; Wrapping the non-null label keeps nullable slots and typed nulls in sync.
 (fn/private exact-slot [(slot SlotType) (fail ExpressionError)] (result/T SlotType ExpressionError)
   (match slot
+    ((Gc (:as {heap (TypeIndex i)} ref) label)
+      (variant _ Ok (variant SlotType Gc (with ref {heap (variant _ Exact i)}) (text/format "(:wasm/exact " label ")"))))
     ((Callback (:as {type (:as {heap (TypeIndex i)} ref)} cb))
       (variant _ Ok (variant SlotType Callback (with cb {type (with ref {heap (variant _ Exact i)})}))))
     (_ (raise fail))))
@@ -5048,7 +5051,7 @@
     (slot (lambda [(value SlotType)] unit/T
       (do (text/append out " ")
         (match value
-          ((Callback {type {heap (Exact i) :nullable}}) :when (in-group group i)
+          ((:or (Callback {type {heap (Exact i) :nullable}}) (Gc {heap (Exact i) :nullable} _)) :when (in-group group i)
             (text/append out (text/format (if nullable "?!@" "!@") (- i (get group first)))))
           ((:or (Callback {type {heap (TypeIndex i) :nullable}}) (Continuation {type {heap (TypeIndex i) :nullable}})
             (Gc {heap (TypeIndex i) :nullable} _))
@@ -5444,7 +5447,7 @@
     (variant Expression Fragment label)))
 
 (fn/private widen-gc [(ref RefType) (target RefType) (operand Expression)] Expression
-  (if (and (match (get ref heap) ((TypeIndex _) true) (_ false))
+  (if (and (match (get ref heap) ((:or (TypeIndex _) (Exact _)) true) (_ false))
     (match (get target heap) ((:or (Struct) (Array)) true) (_ false)))
     ; Static widening also keeps a call in tail position.
     (variant Expression Unary (variant Operator Numeric (text/format "(as " (gc-type-name target) " ")) operand)
@@ -5466,7 +5469,7 @@
     (match (get target heap)
       ((Func) :when (match (get ref heap) ((Func) false) (_ true))
         (erase-function (get target nullable) operand))
-      ((TypeIndex dest) :when (match (get ref heap) ((TypeIndex src) (!= src dest)) (_ false))
+      ((TypeIndex dest) :when (match (get ref heap) ((TypeIndex src) (!= src dest)) ((Exact _) true) (_ false))
         (let name (if (get target nullable) (text/format "(Nullable " label ")") label)
           (variant Expression Unary (variant Operator Numeric (text/format "(as " name " ")) widened)))
       (_ widened))))
@@ -5481,10 +5484,12 @@
   (result/T bool/T ExpressionError)
   (if (try/result (heap-subtype ctx source target position)) (variant _ Ok true)
     (match target
-      ((TypeIndex dest) (match source
+      ((:or (TypeIndex dest) (Exact dest)) (match source
         ((:or (TypeIndex index) (Exact index))
           (let layout (try/result (aggregate-layout ctx index (match (try/result (resolve-heap ctx target position)) ((Array) true) (_ false)) (variant ExpressionError UnsupportedOperandType position)))
-            (variant _ Ok (layout-fits layout dest))))
+            (variant _ Ok (match target
+              ((Exact _) (and (= (get layout index) dest) (match source ((Exact _) true) (_ false))))
+              (_ (layout-fits layout dest))))))
         (_ (variant _ Ok false))))
       (_ (variant _ Ok false)))))
 
@@ -5497,7 +5502,7 @@
           ((Reference (Null heap)) :when (and (get target nullable)
             (try/result (gc-slot-fits ctx heap (get target heap) position)))
             (variant result/T Ok (gc-null-expression label)))
-          ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((TypeIndex _) true) (_ false)))
+          ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((:or (TypeIndex _) (Exact _)) true) (_ false)))
             (or (get target nullable) (! (get ref nullable)))
             (try/result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
             (variant _ Ok (widen-slot ref target label operand)))
@@ -5879,7 +5884,7 @@
   (or (same-slot from to) (accepts-entry types to from)
     (and (or (! (needs-initializer to)) (needs-initializer from))
       (match from
-        ((Gc {heap (TypeIndex child)} _)
+        ((Gc {heap (:or (TypeIndex child) (Exact child))} _)
           (match to
             ((Gc {heap (TypeIndex parent)} _) (indexed-subtype types child parent use))
             (_ false)))
@@ -6680,12 +6685,13 @@
               (dest (aggregate-ref layout (get target nullable)))
               (label (get layout label))]
               ; A proper subtype proves ordinary membership but fails the exact dynamic check.
-              (if (and (! exact) (! (get layout abi-stable)) (match (get source heap) ((TypeIndex _) true) (_ false))
+              (if (and (! exact) (! (get layout abi-stable)) (match (get source heap) ((:or (TypeIndex _) (Exact _)) true) (_ false))
                 (try/result (gc-slot-fits ctx (get source heap) (get dest heap) position)))
                 (let annotation (variant Expression Fragment (gc-type-name (new RefType (get dest nullable) heap)))
                   (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value) "(ref/test ")))
                 (if (or (get layout abi-stable) (structural-cast (get layout visibility)))
-                  (runtime-cast dest (variant Expression Fragment (gc-annotation dest label)) value :exact exact)
+                  (runtime-cast (if exact (with dest {heap (variant _ Exact (get layout index))}) dest)
+                    (variant Expression Fragment (gc-annotation dest label)) value :exact exact)
                   (variant _ Err failure)))))
           (_ :when (internal-slot-type target)
             (runtime-cast target (variant Expression Fragment (gc-type-name target)) value))
@@ -7008,7 +7014,7 @@
   (let/* [
     (fail (variant ExpressionError UnsupportedOperandType position))
     ([declared label] (match (get source heap)
-      ((TypeIndex _)
+      ((:or (TypeIndex _) (Exact _))
         (match (try/result (block-slot ctx (variant ValueType Reference source) (signature-budget) fail))
           ((Gc ref name) (pair/make ref name))
           (_ (return (raise fail)))))

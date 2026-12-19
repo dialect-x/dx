@@ -203,6 +203,11 @@ cat > exact-target.dx <<'DX'
 (fn take [(f funcref)] (Nullable Step) (ref/cast :wasm/exact (Nullable Step) f))
 (fn checked [(f funcref)] (:wasm/exact Step) (ref/cast :wasm/exact Step f))
 (fn run [(f (:wasm/exact Step))] i32/T (apply f 41))
+(struct Row [(n i32/T)] :wasm/structural)
+(fn row [(x any/T)] (:wasm/exact Row) (ref/cast :wasm/exact Row x))
+(fn read [(x (:wasm/exact immutable-byte-array/T))] i32/T (byte-array/get x 0))
+(fn suffix [(x (:wasm/exact byte-array/T))] byte-array/T
+  (match x ((:bytes 1 :rest tail) tail) (_ x)))
 DX
 "$repo/dx" build --module exact-target.dx -o exact-target.wasm
 printf 'build\n' | "$repo/dx" build --module --stdio exact-target.dx -o exact-target-session.wasm >target-reply

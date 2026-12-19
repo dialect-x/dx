@@ -310,7 +310,7 @@
     (match a
       ({head (Builtin) name (:or "text/T" "u16-array/T")}
         (match b ({head (Builtin) name (:or "text/T" "u16-array/T")} true) (_ false)))
-      ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable") args (:array inner)}
+      ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable" ":wasm/exact") args (:array inner)}
         (and (signature/same-head a b) (same-checked-heap inner (array/get (get b args) 0))))
       (_ (signature/same a b)))))
 
@@ -350,8 +350,11 @@
       (let matching (list/filter-map rows (lambda [items]
         (match items
           ((Link (Any) _) (variant _ Some items))
-          ; An earlier ordinary callback test already includes its exact dynamic type.
+          ; An earlier ordinary heap test also includes its exact dynamic type.
           ((Link (Checked other part) tail) :when (or (same-checked-heap target other)
+            (match (signature/underlying target)
+              ({head (Builtin) name ":wasm/exact" args (:array inner)} (same-checked-heap inner other))
+              (_ false))
             (signature/heap-widens other target))
             (variant _ Some (list/prepend part tail)))
           (_ (variant _ None)))))

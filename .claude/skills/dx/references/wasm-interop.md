@@ -690,6 +690,46 @@ For example, a consumer can receive a numeric pair from a predicate-controlled o
   (get (pick active 17) first))
 ```
 
+### Exact record and array references
+
+Write `(:wasm/exact Row)` to accept only the dynamic type `Row`.
+The inner type must be a non-null record, array or [native function](#exact-function-references).
+Use `(Nullable (:wasm/exact Row))` to allow null.
+Exact references can occur in parameters, results, locals and nested signatures.
+
+```dx
+(struct Row [(n i32/T)] :wasm/open :wasm/structural)
+(struct Child [(n i32/T)] :wasm/parent Row :wasm/structural)
+(type/alias Strict (:wasm/exact Row))
+
+(fn take [(x any/T)] Strict
+  (ref/cast Strict x))
+
+(fn read [(x Strict)] i32/T
+  (get x n))
+
+(fn rank [(x any/T)] i32/T
+  (match x
+    ((:is Strict _) 1)
+    ((:is Row _) 2)
+    (_ 0)))
+```
+
+A `Child` passes the ordinary `Row` check and fails the exact check even when both declarations have the same fields.
+A successful `(ref/cast :wasm/exact Row x)` preserves identity and returns the same type as `(ref/cast Strict x)`.
+The target still needs a [runtime identity](types.md#reference-patterns-and-checked-casts).
+An exact reference widens to its ordinary type.
+Use `as` to widen a child to a declared parent.
+Once widened, an ordinary reference needs a fresh check to supply an exact slot.
+A different sibling in a recursion group cannot supply that slot.
+The GC bottom type `none/T` fits an exact record or array slot and `nofunc/T` fits an exact native function slot.
+
+An exact array qualifies the array itself.
+For example, `(:wasm/exact (array/T Row))` still stores ordinary rows and `(array/T Strict)` stores only exact rows.
+Element mutability and packed widths stay unchanged.
+Exact record and array globals and direct exact table element annotations are unsupported.
+Execution requires [custom descriptors support](#host-function-imports).
+
 ### Exact function references
 
 Write `(:wasm/exact Step)` to require the exact dynamic function type `Step` as a parameter, result or local.

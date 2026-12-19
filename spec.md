@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preserve exact record and array references in WasmGC signatures and casts.
-Check canonical identity, widening and type inspection against independent modules.
+Preview sorted snapshots in `dx eval` using the shared element budget.
+Keep the stored order without running the key projection or comparator and check both text and JSON replies.
 
 ## Bootstrap details
+
+[Exact record and array references](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) preserve a successful runtime check across module boundaries.
+The [reader](std/wasm.dx) keeps exact signatures and local types when recovering source.
 
 The [effect checker](compiler/effect.dx) groups visits and completed factory calls by the cases and fields of their arguments.
 An active call still guards against recursion by declaration.
@@ -6933,10 +6936,9 @@ Use `eq/of-ref` to widen a GC reference without changing identity or nullability
 Use `ref/test` to check the target type and `ref/cast` to narrow the value or trap.
 Place `:wasm/exact` before a concrete record, array or native `FnRef` target to reject proper subtypes.
 A nullable exact target also accepts null.
-A successful exact cast keeps the ordinary type of a record or array.
-For a native function it returns [`(:wasm/exact Step)`](.claude/skills/dx/references/wasm-interop.md#exact-function-references) when the target is `Step` and retains any enclosing `Nullable`.
-An exact function type can occur in parameters, results, local bindings, casts and checked patterns.
-It widens to its ordinary signature.
+A successful exact cast returns `(:wasm/exact T)` for a [record or array](.claude/skills/dx/references/wasm-interop.md#exact-record-and-array-references) or [native function](.claude/skills/dx/references/wasm-interop.md#exact-function-references) of type `T` and retains any enclosing `Nullable`.
+An exact type can occur in parameters, results, local bindings, casts and checked patterns.
+It widens to its ordinary type.
 A value of the ordinary type requires a dynamic check before it can fill an exact slot.
 Executing an exact check requires Wasm custom descriptors.
 Nominal casts require runtime identity for the concrete target, including the components of array and function types.

@@ -3747,9 +3747,53 @@
       (! (accept "(type/alias Bad (:wasm/exact (Nullable Step)))"))
       (! (accept "(type/alias Bad (:wasm/exact funcref))"))
       (! (accept "(type/alias Bad (:wasm/exact (-> i32/T)))"))
-      (! (accept "(type/alias Bad (:wasm/exact (array/T i32/T)))"))
+      (! (accept "(fn bad [(f Strict)] Strict (as Step f))"))
       (! (accept "(global bad (Nullable Strict) (ref/null Strict))"))
       (! (accept "(table bad (Nullable Strict) 1)")))))
+
+(test "exact record and array references preserve their heap and widen only in the declared direction"
+  (let/* [
+    (pre (text/format
+      "(struct Row [(n i32/T)] :wasm/open :wasm/structural) "
+      "(struct Child [(n i32/T)] :wasm/parent Row :wasm/structural) "
+      "(struct Peer [(n i32/T)] :wasm/parent Row :wasm/structural) "
+      "(type/alias Exact (:wasm/exact Row)) (type/alias Sub (:wasm/exact Child)) "
+      "(type/alias Bytes (:wasm/exact immutable-byte-array/T)) "))
+    (accept (lambda [body] (result/is-ok (check (text/format pre body) ""))))]
+    (and
+      (accept "(fn take [(x any/T)] Exact (ref/cast :wasm/exact Row x))")
+      (accept "(fn take [(x any/T)] Exact (match x ((:is Exact r) r) (_ (trap))))")
+      (accept "(fn read [(x any/T)] i32/T (get (ref/cast Exact x) n))")
+      (accept "(fn read [(x Bytes)] i32/T (byte-array/get x 0))")
+      (accept "(fn write [(a (:wasm/exact (array/T i32/T)))] unit/T (array/set a 0 1))")
+      (accept "(fn f [(x Sub)] Row (as Row x))")
+      (accept "(fn f [(x Exact)] (Nullable Exact) x)")
+      (accept "(fn f [(x (Nullable Exact))] (Nullable Row) x)")
+      (accept "(fn f [(x none/T)] Exact x)")
+      (accept "(fn/type A (FnRef Exact Row) :wasm/open) (fn/type B (FnRef Row Exact) :wasm/parent A)")
+      (! (accept "(fn f [(x Row)] Exact x)"))
+      (! (accept "(fn f [(x Exact)] Exact (as Row x))"))
+      (! (accept "(fn f [(x (Nullable Exact))] Exact x)"))
+      (! (accept "(fn f [(x Sub)] Exact (as Exact x))"))
+      (! (accept "(fn f [(x Sub)] (:wasm/exact Peer) x)"))
+      (! (accept "(fn f [(x Exact)] funcref x)"))
+      (! (accept "(fn f [(x nofunc/T)] Exact x)"))
+      (! (accept "(fn f [(x none/T)] (:wasm/exact (FnRef i32/T)) x)"))
+      (! (accept "(fn f [(x Bytes)] unit/T (byte-array/set x 0 1))"))
+      (! (accept "(fn f [(x (array/T Exact))] (array/T Row) x)"))
+      (! (accept (text/format
+        "(type/alias Buffer (:wasm/exact byte-array/T)) "
+        "(fn f [(x Buffer)] Buffer (match x ((:bytes 1 :rest rest) rest) (_ x)))")))
+      (! (accept (text/format
+        "(fn f [(x eq/T)] i32/T (match x "
+        "((:is text/T _) 0) ((:is (:wasm/exact u16-array/T) _) 1) (_ 2)))")))
+      (! (accept (text/format
+        "(fn f [(x (:wasm/exact (immutable-array/T (FnRef i32/T))))] i32/T :effects [] "
+        "(apply (array/get x 0)))")))
+      (! (accept "(fn/type A (FnRef Row Exact) :wasm/open) (fn/type B (FnRef Exact Row) :wasm/parent A)"))
+      (! (accept "(global bad (Nullable Exact) (ref/null Exact))"))
+      (! (accept "(type/alias Bad (:wasm/exact arrayref))"))
+      (! (accept "(enum E (A)) (type/alias Bad (:wasm/exact E))")))))
 
 (test "an exact callback pattern leaves room for a subtype but the ordinary pattern includes both"
   (let/* [

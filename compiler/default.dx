@@ -26,9 +26,7 @@
 (fn row-payload [(type signature/Type)] (option/T signature/Type)
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)}
-      (match (signature/underlying inner)
-        ({head (Builtin) name (:or "->" "FnRef" ":wasm/exact")} (variant _ Some inner))
-        (_ (variant _ None))))
+      (if (signature/callable inner) (variant _ Some inner) (variant _ None)))
     (_ (payload type))))
 
 ; Finds the callback candidate beneath options and an optional nullable reference.

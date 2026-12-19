@@ -1289,6 +1289,17 @@
       (at code 4 15 exact false)
       (at code 4 15 "sample.dx:3:8"))))
 
+(test "exact record casts keep their type until an ordinary ascription"
+  (let code (text/format
+    "(struct Row [(n i32/T)] :wasm/open :wasm/structural)\n"
+    "(fn read [(x any/T)] i32/T\n"
+    "  (let r (ref/cast :wasm/exact Row x)\n"
+    "    (let v (as Row r) (get v n))))")
+    (and (at code 3 8 "(:wasm/exact Row)" false)
+      (at code 4 10 "Row" false)
+      (at code 4 20 "(:wasm/exact Row)" false)
+      (at code 4 28 "Row" false))))
+
 (test "constrained aliases retain the original signature and navigate each link"
   (let/* [
     (code (text/format
