@@ -252,6 +252,27 @@ check_base64 "$repo/dx" run "$base64_script"
 "$repo/dx" build "$base64_script" -o base64.wasm
 check_base64 wasmtime run -W gc=y,function-references=y,tail-call=y base64.wasm
 
+check_wasm_features() {
+  local status=0
+  printf '\0asm\1\0\0\0' | "$@" > out
+  printf '(target-features)\n' | cmp - out
+  # The two entries include an unfamiliar feature whose name contains a newline.
+  printf '\0asm\1\0\0\0\0\x24\x0ftarget_features\2+\7simd128-\x08new\nname' | "$@" > out
+  printf '%s\n' '(target-features (used "simd128") (disallowed "new\nname"))' | cmp - out
+  printf '\0asm\1\0\0\0\0\x13\x0ftarget_features\1=\0' | "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  grep -Fxq 'Unsupported target feature prefix 61 at byte 27' err
+  # Invalid UTF-8 in the second custom section must suppress the first section's output.
+  status=0
+  printf '\0asm\1\0\0\0\0\x14\x0ftarget_features\1+\1x\0\x14\x0ftarget_features\1-\1\xff' | "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  grep -Fxq 'Cannot read Wasm target features at byte 51' err
+}
+feature_script="$repo/tools/wasm-features.dx"
+check_wasm_features "$repo/dx" run "$feature_script"
+"$repo/dx" build "$feature_script" -o features.wasm
+check_wasm_features wasmtime run -W gc=y,function-references=y,tail-call=y features.wasm
+
 check_latest() {
   local status=0
   "$@" --help > out

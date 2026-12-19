@@ -66,6 +66,27 @@ const client = `(import std/array)
     ((Err (Read e)) (read-error e))
     ((Err (InvalidUtf8 at)) (pair/make 9 at))
     ((Err (TrailingBytes at)) (pair/make 11 at))))
+(import/fn feature "test" "feature" [i32/T] unit/T)
+(fn/private target-features [(input byte-array/T)] (pair/T i32/T i32/T)
+  (match (wasm/target-features input)
+    ((Err (Metadata e)) (send-debug-name (variant _ Err e)))
+    ((Err (UnsupportedPrefix at prefix)) (pair/make (+ 100 prefix) at))
+    ((Ok entries)
+      (do
+        (array/for-each entries (lambda [entry]
+          (match entry
+            ((Used name) (do (send-name name 0) (feature 43)))
+            ((Disallowed name) (do (send-name name 0) (feature 45))))))
+        (pair/make 0 0)))))
+(export/values "targetFeatures" target-features)
+(fn rewriteFeatures [(input byte-array/T)] byte-array/T
+  (match (wasm/target-features input)
+    ((Ok entries) (match (wasm/encode-target-features entries) ((Ok bytes) bytes) (_ (trap))))
+    (_ (trap))))
+(fn badFeature [(name text/T)] i32/T
+  (match (wasm/encode-target-features (array/literal wasm/TargetFeature (variant _ Disallowed name)))
+    ((Err (InvalidText at)) at)
+    (_ -1)))
 (import/fn emit-field "test" "producerField" [] unit/T)
 (import/fn emit-producer "test" "producer" [i32/T] unit/T)
 (fn/private producers [(input byte-array/T)] (pair/T i32/T i32/T)
@@ -737,6 +758,10 @@ export function checkWasmSections(compile, work) {
           entries.push([name, kind, count, index])
           name = ''
         },
+        feature(prefix) {
+          entries.push([String.fromCharCode(prefix), name])
+          name = ''
+        },
         producerField() {
           entries.push([name, []])
           name = ''
@@ -829,6 +854,43 @@ export function checkWasmSections(compile, work) {
       [[255, 255, 255, 255, 15], 1, 5], [[1, 0, 255, 255, 255, 255, 15], 1, 7],
     ]) {
       assert.deepEqual(producerFields([...before, ...producers(data), ...custom], [code, start + offset]), [])
+    }
+    const featureSection = data => customSection('target_features', data)
+    function targetFeatures(bytes, status = [0, 0]) {
+      name = ''
+      entries.length = 0
+      assert.deepEqual(api.targetFeatures(buffer(bytes)), status)
+      return entries.slice()
+    }
+    function rewriteFeatures(bytes) {
+      const out = api.rewriteFeatures(buffer(bytes))
+      return Array.from({length: api.byteCount(out)}, (_, i) => api.byteAt(out, i))
+    }
+    const annotated = execFileSync('wasm-tools', ['parse'], {
+      input: String.raw`(module (@custom "target_features" "\02+\07simd128-\07threads"))`,
+    })
+    const [raw] = WebAssembly.Module.customSections(new WebAssembly.Module(annotated), 'target_features')
+    assert.deepEqual(targetFeatures(annotated), [['+', 'simd128'], ['-', 'threads']])
+    assert.deepEqual(rewriteFeatures(annotated), featureSection([...new Uint8Array(raw)]))
+    assert.deepEqual(targetFeatures(prefix), [])
+    assert.deepEqual(rewriteFeatures(prefix), featureSection([0]))
+    const features = Array.from({length: 128}, (_, i) => [i % 2 ? '+' : '-', i === 0 ? '測🙂'.repeat(20) : 'future'])
+    const data = features.flatMap(([prefix, name]) => [prefix.charCodeAt(0), ...wasmName(name)])
+    const part = featureSection([...unsignedLeb(features.length), ...data])
+    const combined = [...prefix, ...part, ...custom, ...featureSection([0]), ...part]
+    assert.deepEqual(targetFeatures(combined), [...features, ...features])
+    assert.deepEqual(rewriteFeatures(combined), featureSection([...unsignedLeb(features.length * 2), ...data, ...data]))
+    assert.equal(api.badFeature(foreignText(work)('A\ud800')), 1)
+    assert.deepEqual(targetFeatures([...annotated, 0, 2, 1, 255], [9, annotated.length + 3]), [])
+    // A declared length cannot borrow bytes from a later custom section.
+    const payloadAt = annotated.length + featureSection([]).length
+    for (const [bytes, code, offset] of [
+      [[], 1, 0], [[128], 1, 1], [[1], 1, 1], [[1, 43], 1, 2], [[0, 43], 11, 1],
+      [[128, 128, 128, 128, 128], 4, 4], [[255, 255, 255, 255, 16], 5, 4],
+      [[1, 61, 0], 161, 1], [[1, 255, 0], 355, 1], [[1, 45, 1, 255], 9, 3],
+      [[1, 43, 2, 65], 6, 3], [[255, 255, 255, 255, 15], 1, 5], [[1, 45, 255, 255, 255, 255, 15], 6, 7],
+    ]) {
+      assert.deepEqual(targetFeatures([...annotated, ...featureSection(bytes), ...custom], [code, payloadAt + offset]), [])
     }
     const urlSection = data => customSection('sourceMappingURL', data)
     function checkURL(bytes, status, expected = '') {

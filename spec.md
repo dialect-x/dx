@@ -372,10 +372,13 @@ The [Wasm reader](std/wasm.dx) keeps these types in signatures and [linked tests
 Short `dx fmt --check` lists can reuse the [dX preview command](tools/preview.dx) without granting directory access.
 [Launcher tests](tests/launcher.mjs) check diagnostic order and failures that precede clean files.
 
+The [Wasm library](.claude/skills/dx/references/wasm-reader.md#target-features) reads and writes ordered `target_features` metadata.
+The [dX inspector](tools/wasm-features.dx) lists the declarations from stdin without running the module.
+
 ## Next small milestone
 
-Read and write an ordered Wasm `target_features` section and inspect it from dX.
-Keep unknown names and distinguish malformed metadata from unsupported prefixes without enabling any runtime features.
+Reduce repeated Wasmtime startup work across one-shot queries and interactive checks.
+Measure cold and warm queries, check memory limits and exercise the Wasm recovery workload after edits.
 
 ## Bootstrap details
 
@@ -3043,6 +3046,9 @@ The runner filters after checking all test bodies and reports locations in Unico
 [Producer metadata](.claude/skills/dx/references/wasm-reader.md#producer-metadata) is optional.
 `wasm/producers` reads ordered fields from all matching sections and `wasm/encode-producers` writes one complete custom section.
 Both preserve duplicate names and empty versions.
+
+`wasm/target-features` reads used and disallowed features in section order and `wasm/encode-target-features` emits a single section.
+These declarations preserve unfamiliar names and carry no authority to change the enabled Wasm proposals.
 
 [Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments.
 The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.

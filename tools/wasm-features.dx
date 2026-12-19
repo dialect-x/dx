@@ -1,0 +1,36 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+(import std/wasm)
+
+(fn/private offset [(error wasm/NameSectionError)] i32/T
+  (match error
+    ((:or (InvalidUtf8 at) (TrailingBytes at) (UnsortedIndex at)) at)
+    ((Read (:or (UnexpectedEnd at) (InvalidMagic at) (UnsupportedVersion at) (LengthTooLong at)
+      (LengthOverflow at) (PayloadOutOfBounds at) (UnknownSection at) (SectionOutOfOrder at))) at)))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private display [(features (array/T wasm/TargetFeature))] unit/T
+  (let out (text/builder)
+    (do (text/append out "(target-features")
+      (array/for-each features (lambda [feature]
+        (match feature
+          ((Used name) (text/append out (text/format " (used " (json/quote name) ")")))
+          ((Disallowed name) (text/append out (text/format " (disallowed " (json/quote name) ")"))))))
+      (text/append out ")")
+      (cli/println (text/of-builder out)))))
+
+; Lists declared target features in a core Wasm binary from stdin.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 2147483647)
+    ((Err (InputLimit)) (fail "Wasm input too large"))
+    ((Err (Io _)) (fail "Cannot read Wasm input"))
+    ((Ok bytes)
+      (match (wasm/target-features bytes)
+        ((Ok features) (display features))
+        ((Err (Metadata error)) (fail (text/format "Cannot read Wasm target features at byte " (offset error))))
+        ((Err (UnsupportedPrefix at prefix))
+          (fail (text/format "Unsupported target feature prefix " prefix " at byte " at)))))))

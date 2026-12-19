@@ -425,21 +425,24 @@
     (if (> total (- 2147483647 n)) (raise (variant WriteError SectionTooLarge))
       (variant _ Ok (+ total n)))))
 
+(fn/private encode-metadata [(name text/T) (chunks (vector/T byte-array/T))] (result/T byte-array/T WriteError)
+  (let/* [
+    (length (try/result (vector/try-fold chunks 0 add-chunk-length)))
+    (label (try/result (encode-name name)))
+    (out (try/result (start-custom-section label length)))]
+    (do
+      (vector/fold chunks (- (byte-array/length out) length) (lambda [at chunk]
+        (let n (byte-array/length chunk)
+          (do (byte-array/copy out at chunk 0 n) (+ at n)))))
+      (variant _ Ok out))))
+
 ; Encodes a complete `producers` custom section in the supplied field and value order.
 (fn encode-producers [(fields (array/T ProducerField))] (result/T byte-array/T WriteError)
   (let chunks ((vector/create byte-array/T))
     (do
       (vector/push chunks (leb128/encode-u32 (array/length fields)))
       (try/result (array/try-for-each fields (lambda [field] (producer-chunks chunks field))))
-      (let/* [
-        (length (try/result (vector/try-fold chunks 0 add-chunk-length)))
-        (label (try/result (encode-name "producers")))
-        (out (try/result (start-custom-section label length)))]
-        (do
-          (vector/fold chunks (- (byte-array/length out) length) (lambda [at chunk]
-            (let n (byte-array/length chunk)
-              (do (byte-array/copy out at chunk 0 n) (+ at n)))))
-          (variant _ Ok out))))))
+      (encode-metadata "producers" chunks))))
 
 (fn/private read-producer-values [(bytes byte-array/T) (at i32/T) (end i32/T)
   (remaining i32/T) (values (vector/T Producer))] (result/T i32/T NameSectionError)
@@ -481,6 +484,60 @@
 (fn producers [(bytes byte-array/T)] (result/T (array/T ProducerField) NameSectionError)
   (let directory (try/result (sections bytes) :map-error name-section-read-error)
     (collect-producers bytes directory (vector/create))))
+
+; Describes a feature marked as used (+) or disallowed (-) in a module's target metadata.
+(enum TargetFeature (Used text/T) (Disallowed text/T))
+
+; Reports malformed metadata or the absolute offset and byte of an unsupported feature prefix.
+(enum TargetFeatureError (Metadata NameSectionError) (UnsupportedPrefix i32/T i32/T))
+
+; Encodes one complete `target_features` custom section in the supplied order.
+; Preserves duplicate declarations and unfamiliar names.
+(fn encode-target-features [(features (array/T TargetFeature))] (result/T byte-array/T WriteError)
+  (let/* [
+    (chunks ((vector/create byte-array/T)))
+    (used (byte-array/literal 43))
+    (disallowed (byte-array/literal 45))]
+    (do
+      (vector/push chunks (leb128/encode-u32 (array/length features)))
+      (try/result (array/try-for-each features (lambda [feature] (result/T unit/T WriteError)
+        (let name (match feature
+          ((Used name) (do (vector/push chunks used) name))
+          ((Disallowed name) (do (vector/push chunks disallowed) name)))
+          (variant _ Ok (vector/push chunks (try/result (encode-name name))))))))
+      (encode-metadata "target_features" chunks))))
+
+; Grow only after decoding a complete entry, even when the unsigned count exceeds i32's positive range.
+(fn/private read-target-features [(bytes byte-array/T) (at i32/T) (end i32/T)
+  (remaining i32/T) (out (vector/T TargetFeature))] (result/T unit/T TargetFeatureError)
+  (if (= remaining 0)
+    (if (= at end) (variant _ Ok ()) (raise (variant _ Metadata (variant _ TrailingBytes at))))
+    (let/* [
+      (_ (if (= at end) (raise (variant _ Metadata (variant _ Read (variant _ UnexpectedEnd at)))) ()))
+      (prefix (byte-array/get bytes at))
+      (_ (if (or (= prefix 43) (= prefix 45)) () (raise (variant _ UnsupportedPrefix at prefix))))
+      (name (try/result (name-section-string bytes (+ at 1) end) :map-error (variant/fn TargetFeatureError Metadata)))]
+      (do
+        (vector/push out (if (= prefix 43) (variant _ Used (get name value)) (variant _ Disallowed (get name value))))
+        (read-target-features bytes (get name end) end (- remaining 1) out)))))
+
+(fn/private collect-target-features [(bytes byte-array/T) (directory (list/T Section)) (out (vector/T TargetFeature))]
+  (result/T (array/T TargetFeature) TargetFeatureError)
+  (match (try/result (next-custom bytes directory "target_features") :map-error (variant/fn TargetFeatureError Metadata))
+    ((None) (variant _ Ok (array/of-vector out)))
+    ((Some payload)
+      (let/* [
+        (end (get payload end))
+        (count (try/result (name-u32 bytes (get payload start) end) :map-error (variant/fn TargetFeatureError Metadata)))
+        (_ (try/result (read-target-features bytes (get count end) end (get count value) out)))]
+        (collect-target-features bytes (get payload rest) out)))))
+
+; Reads every `target_features` section in binary order without inferring or enabling proposals.
+; Returns an empty array if no features are declared.
+(fn target-features [(bytes byte-array/T)] (result/T (array/T TargetFeature) TargetFeatureError)
+  (let directory (try/result (sections bytes)
+    :map-error (lambda [error] (variant TargetFeatureError Metadata (name-section-read-error error))))
+    (collect-target-features bytes directory (vector/create))))
 
 (fn/private find-debug-name [(bytes byte-array/T) (directory (list/T Section)) (query NameQuery) (found (option/T text/T))]
   (result/T (option/T text/T) NameSectionError)

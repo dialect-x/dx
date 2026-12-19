@@ -88,6 +88,46 @@ An empty field array encodes a zero field count.
       (_ false))))
 ```
 
+## Target features
+
+Inspect the declarations in a core Wasm binary without instantiating the module.
+
+```sh
+./dx run tools/wasm-features.dx < module.wasm
+```
+
+The filter prints one S-expression such as `(target-features (used "simd128") (disallowed "threads"))`.
+An empty result prints `(target-features)`.
+This metadata describes the producer's declarations.
+It neither validates instructions nor changes the runtime's enabled proposals.
+
+Use `(wasm/target-features bytes)` for a `(result/T (array/T wasm/TargetFeature) wasm/TargetFeatureError)`.
+A `+` entry becomes `(Used name)` and a `-` entry becomes `(Disallowed name)`.
+The reader keeps unknown feature names, duplicate entries and their binary order across all `target_features` sections.
+It returns an empty array when no features are declared.
+A malformed name, count, length or trailing byte produces `(Metadata error)` with a `wasm/NameSectionError`.
+An unsupported prefix produces `(UnsupportedPrefix offset byte)` with the absolute byte offset and the unsigned prefix value.
+Use `(wasm/custom-sections bytes "target_features")` to retrieve the raw payloads of unfamiliar encodings.
+
+`wasm/encode-target-features` writes a complete custom section using canonical unsigned lengths.
+A single canonical payload round-trips byte for byte.
+Reading several sections and writing their entries together yields one section.
+
+```dx
+(import std/wasm)
+(import std/array)
+(import std/byte-array)
+
+(test "inspect a target feature declaration"
+  (let/* [
+    (features (array/literal wasm/TargetFeature (variant _ Used "simd128")))
+    (section (match (wasm/encode-target-features features) ((Ok bytes) bytes) (_ (trap))))
+    (header (byte-array/literal 0 97 115 109 1 0 0 0))]
+    (match (byte-array/concat (array/literal _ header section))
+      ((Some bytes) (match (wasm/target-features bytes) ((Ok (:array (Used "simd128"))) true) (_ false)))
+      (_ false))))
+```
+
 ## Sections and imports
 
 The Wasm binary reader is written in dX and ships as `std/wasm`.

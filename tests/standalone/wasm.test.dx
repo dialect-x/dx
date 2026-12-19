@@ -851,6 +851,33 @@
     (match (wasm/component-sections (byte-array/literal 0 97 115 109 13 0 1 0 0 1 0 1 3 0 97))
       ((Err (PayloadOutOfBounds 13)) true) (_ false))))
 
+(test "target features preserve policy, unknown names and order across sections"
+  (let/* [
+    (features (array/literal wasm/TargetFeature (variant _ Used "simd128") (variant _ Disallowed "測")))
+    (section (match (wasm/encode-target-features features) ((Ok bytes) bytes) (_ (trap))))
+    (bytes (binary (match (byte-array/concat (array/literal _ section (byte-array/literal 0 1 0) section))
+      ((Some bytes) bytes) (_ (trap)))))]
+    (and
+      (match (wasm/target-features (identity-module)) ((Ok (:array)) true) (_ false))
+      (match (wasm/target-features bytes)
+        ((Ok (:array (Used "simd128") (Disallowed "測") (Used "simd128") (Disallowed "測"))) true)
+        (_ false)))))
+
+(test "target feature errors report absolute offsets inside the current section"
+  (let read (lambda [payload]
+    (match (wasm/encode-custom-section "target_features" payload)
+      ((Ok section) (wasm/target-features (binary section)))
+      (_ (trap))))
+    (and
+      (match (read (byte-array/literal 1 61 0))
+        ((Err (UnsupportedPrefix 27 61)) true) (_ false))
+      (match (read (byte-array/literal 1 43 1 255))
+        ((Err (Metadata (InvalidUtf8 29))) true) (_ false))
+      (match (read (byte-array/literal 255 255 255 255 15))
+        ((Err (Metadata (Read (UnexpectedEnd 31)))) true) (_ false))
+      (match (read (byte-array/literal 0 9))
+        ((Err (Metadata (TrailingBytes 27))) true) (_ false)))))
+
 (test "custom sections keep absolute spans and repeated payloads in file order"
   (let bytes (binary (byte-array/literal 0 3 1 120 42 1 1 0 0 2 1 120))
     (and
