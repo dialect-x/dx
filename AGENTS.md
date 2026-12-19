@@ -68,6 +68,7 @@ Keep the standard library in dX under `std/`.
 Follow the [standard library policy](spec.md#standard-library-policy) when adding or revising APIs.
 Prefer clear contracts over pre-release compatibility aliases and migrate callers in the same change.
 Measure tree shaking on a standalone dX build.
+For unused host functions, compare stripped command builds because `--module` retains declared imports.
 Run `tests/run-wasm.sh` for executable WasmGC checks.
 Both `tests/run-wasm.sh` and `tests/commands.sh` build the current dX compiler from the checkout seed by default.
 Pass `--compiler FILE.wasm` to test a specific build.

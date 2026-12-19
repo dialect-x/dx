@@ -4274,7 +4274,7 @@
       (valid (text/format point cast))
       (valid (text/format base child "(fn f [(v any/T)] bool/T (ref/test (Nullable Child) v))"))
       (valid (text/format base "(struct Extra [(x i32/T :packed 8) (ref text/T)] :wasm/parent Base)"))
-      (! (valid (text/format point "(import/fn read \"host\" \"read\" [Point] i32/T)")))
+      (valid (text/format point "(import/fn read \"host\" \"read\" [Point] i32/T)"))
       (valid "(struct/private Empty [] :wasm/structural) (fn f [(v eq/T)] bool/T (ref/test Empty v))")
       (valid (text/format "(struct Row [(a i32/T) (b i64/T) (c f32/T) (d f64/T) (e v128/T)] :wasm/structural) "
         "(fn f [(v eq/T)] i32/T (match v ((:is Row r) (get r a)) (_ 0)))"))
@@ -4299,6 +4299,30 @@
       (nested "(import dep) " "eq/T" "(array/T dep/Shape)")
       (nested "(import dep) " "funcref" "(FnRef dep/Shape bool/T)")
       (result/is-ok (check "(import dep) (fn f [(x any/T)] dep/Shape (ref/cast dep/Shape x))" record)))))
+
+(test "direct structural slots in Wasm calls keep exactness without admitting containing arrays"
+  (let/* [
+    (pre (text/format "(import std/pair) (struct Data [(n i32/T)] :wasm/descriptor Tag :wasm/structural) "
+      "(struct Tag [] :wasm/structural) (wasm/rec [Data Tag]) "
+      "(array/type Bytes immutable-byte-array/T :wasm/structural) "
+      "(type/alias Strict (:wasm/exact Data)) "))
+    (accept (lambda [(code text/T)] (result/is-ok (check (text/format pre code) ""))))
+    (round-trip (lambda [(type text/T)] (accept
+      (text/format "(import/fn call \"m\" \"f\" [" type "] " type ")"))))]
+    (and
+      (round-trip "Data")
+      (round-trip "(Nullable Strict)")
+      (round-trip "(:wasm/exact Tag)")
+      (round-trip "Bytes")
+      (accept "(import/values read \"m\" \"read\" [(Nullable Tag)] (pair/T Strict Bytes))")
+      (accept "(table t funcref 1) (fn f [(x Data)] Tag (table/call t 0 [Data] Tag x))")
+      (! (round-trip "(array/T Data)"))
+      (! (round-trip "(immutable-array/T (Nullable Strict))"))
+      (! (round-trip "(array/T Bytes)"))
+      (! (accept "(import/values bad \"m\" \"bad\" [] (pair/T (array/T Bytes) Tag))"))
+      (! (accept "(struct Plain [(n i32/T)]) (import/fn read \"m\" \"read\" [Plain] i32/T)"))
+      (! (accept "(array/type Plain immutable-byte-array/T) (import/fn make \"m\" \"make\" [] Plain)"))
+      (! (accept "(import/fn get-data \"m\" \"make\" [] Data) (fn bad [] Strict (get-data))")))))
 
 (test "structural recursion groups require every member to opt in"
   (let/* [
@@ -4336,7 +4360,7 @@
       (! (result/is-ok (check "(import dep) (fn f [(x eq/T)] bool/T (ref/test (array/T dep/Base) x))" base)))
       (! (accept (text/format "(array/type Base immutable-byte-array/T :wasm/open) " child)))
       (! (accept (text/format base "(array/type Other immutable-byte-array/T) (wasm/rec [Base Other])")))
-      (! (accept (text/format base "(import/fn inspect \"host\" \"read\" [Base] i32/T)")))
+      (accept (text/format base "(import/fn inspect \"host\" \"read\" [Base] i32/T)"))
       (! (accept "(array/type Bad immutable-byte-array/T :wasm/structural :wasm/open)"))
       (! (accept "(array/type Bad immutable-byte-array/T :wasm/structural :wasm/structural)"))
       (! (accept "(array/type Bad immutable-byte-array/T :derive [Eq])"))

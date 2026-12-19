@@ -945,8 +945,9 @@
   (match (signature/ordinary-reference (reference/heap type))
     ({head (Builtin) name "unit/T"} output)
     ({head (Builtin) name "->"} false)
-    ; Native signatures are passed directly, while arrays and records need stable identities.
     ({head (Builtin) name (:or "FnRef" "cont/T")} true)
+    ; A direct structural slot has a checked numeric layout even without a package marker.
+    ((:as {head (Named _)} base) (or (signature/structural-layout base) (reference/identifiable entry type)))
     (_ (reference/identifiable entry type))))
 
 (fn/private host-type [(ctx signature/Context) (written reader/Form) (output bool/T)]

@@ -607,6 +607,7 @@ A structural child needs a structural parent.
 The [cast tests](../../../../tests/reference-cast.test.dx) cover equivalent field layouts with different dX names.
 A direct `ref/test`, `ref/cast` or `:is` can use this layout even when the declaration comes from another module.
 A matching object can come from any source with the same Wasm layout.
+A [Wasm function import](wasm-interop.md#host-function-imports) can use the structural type directly as a parameter or result, including one of several native results.
 Use named dX types to distinguish ordinary assignments.
 Array elements and callback signatures still require stable identities for checked casts.
 A structural record or declared array does not supply one for a surrounding type.

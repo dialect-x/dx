@@ -638,6 +638,7 @@ For example, `(pair/T bool/T i32/T)` can cross as one object or as a boolean fol
 With `std/pair` loaded, use `(import/values split "numbers" "split" [i32/T] (pair/T i64/T f32/T))` for a Wasm function with two results.
 Parameters and both results share the single-result value rules.
 They accept bool, i32, i64, f32, f64, v128, erased and typed functions, abstract GC references, exception references, text, bytes, typed arrays and package records and enums with stable identity.
+A direct slot also accepts a record or declared array with `:wasm/structural`.
 A result field cannot be unit.
 Calling `(split n)` evaluates the provider once.
 Use `(let [a b] (split n) body)` to bind the two native results.
@@ -1164,6 +1165,25 @@ Numeric and v128 arrays use their ordinary Wasm array types.
 A boolean array uses `(rec (type (array (mut i32))) (type (func)))`.
 A unit array uses the same layout with a sibling `(type (func (param i32)))`.
 A typed consumer can exchange the original array and mutate it across the import boundary when its slots are mutable.
+
+An explicitly [structural record or declared array](types.md#records) can occupy a direct parameter or result of `import/fn`, `import/values` or an indirect table call.
+Its immutable numeric layout supplies the runtime identity.
+This includes the parent, packing, descriptor links and position in the recursion group.
+A nullable or exact qualifier still applies to the slot.
+Wrapping the type in a separate array still requires a stable element identity.
+
+```dx
+(struct Sample [(n i32/T)] :wasm/structural)
+
+; Receives a sample from a provider with the same Wasm layout.
+(import/fn next-sample "sensor" "next" [] Sample)
+
+; Sends the supplied record back without copying its field.
+(import/fn store-sample "sensor" "store" [Sample] unit/T)
+
+; Forwards the next sample to storage.
+(fn update [] unit/T (store-sample (next-sample)))
+```
 
 A Wasm function import can also take or return a nongeneric package record or enum, or a mutable array of those values.
 Nested arrays preserve both their element identity and their nullability.

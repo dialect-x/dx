@@ -345,6 +345,29 @@ DX
   "$repo/dx" build --module "trap-$site.dx" -o "trap-$site.wasm"
   wasm-tools validate --features custom-descriptors "trap-$site.wasm"
 done
+# Import direct structural records and declared arrays without package markers.
+cat > structural-slots.dx <<'DX'
+(import std/pair)
+(array/type Bytes immutable-byte-array/T :wasm/structural)
+(struct Item [(value i32/T)] :wasm/descriptor Label :wasm/structural)
+(struct Label [(id i32/T)] :wasm/structural)
+(wasm/rec [Item Label])
+
+; Receives two direct results from the external producer.
+(import/values supply "client" "supply" [(:wasm/exact Label)] (pair/T (:wasm/exact Item) Bytes))
+; Sends the described record back across a separate import.
+(import/fn read "dx" "read" [Item] i32/T)
+; Checks the attached object before consuming both results.
+(fn round-trip [] i32/T
+  (let/* [
+    (tag (as (:wasm/exact Label) (new Label 7)))
+    ([item data] (supply tag))
+    (info (ref/descriptor Item item))]
+    (if (ref/same info tag)
+      (+ (read item) (+ (get info id) (byte-array/get data 0))) 0)))
+DX
+"$repo/dx" build --module structural-slots.dx -o structural-slots.wasm
+wasm-tools validate --features custom-descriptors structural-slots.wasm
 wasm-tools parse - -o descriptor-client.wasm <<'WAT'
 (module
   (rec
@@ -364,6 +387,13 @@ wasm-tools parse - -o descriptor-client.wasm <<'WAT'
     (param (ref null (exact $child))) (result (ref (exact $tag)))))
   (import "dx" "read" (func $read (param (ref $row)) (result i32)))
   (import "dx" "make" (func $make (param i32) (result (ref $info))))
+  (type $bytes (array i8))
+  (type $mutable (array (mut i8)))
+  (func (export "supply") (param (ref (exact $info))) (result (ref (exact $row)) (ref $bytes))
+    (struct.new_desc $row (i32.const 24) (local.get 0))
+    (array.new_fixed $bytes 1 (i32.const 11)))
+  (func (export "wrong") (param (ref (exact $info))) (result (ref (exact $row)) (ref $mutable))
+    unreachable)
   (func (export "identity") (result i32)
     (local $info (ref (exact $tag)))
     (local $value (ref (exact $child)))
@@ -410,6 +440,9 @@ const events = []
 const env = {tick(n) { events.push(n); return n }}
 const dx = new WebAssembly.Instance(load('descriptor.wasm'), {env}).exports
 const client = new WebAssembly.Instance(load('descriptor-client.wasm'), {dx}).exports
+const slots = load('structural-slots.wasm')
+assert.equal(new WebAssembly.Instance(slots, {dx, client}).exports['round-trip'](), 42)
+assert.throws(() => new WebAssembly.Instance(slots, {dx, client: {supply: client.wrong}}), WebAssembly.LinkError)
 assert.equal(client.read(), 42)
 assert.equal(client.tag(), 17)
 assert.equal(client.inherited(), 53)

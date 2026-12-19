@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow explicitly structural records and declared arrays as direct Wasm function parameters and results.
-Check their complete layouts at the boundary and keep the identity requirements on surrounding arrays.
+Recover direct function imports and native results that carry a described record or its descriptor.
+Check the complete recursion group, including exact references, against an independently compiled provider.
 
 ## Bootstrap details
+
+[Wasm function imports](.claude/skills/dx/references/wasm-interop.md#host-function-imports) and indirect table calls accept an explicitly structural record or declared array as a direct parameter or result.
+The Wasm layout determines linking and dX still checks its declared type at each call.
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) recovers both descriptor branch directions.
 It evaluates each operand once and preserves the narrowed reference, branch arguments and null descriptor trap.
@@ -1722,7 +1725,7 @@ Record construction, field and descriptor reads and typed nulls can round-trip.
 A recovered `struct.new_desc` supplies its descriptor after every field and `struct.new_default_desc` also supplies the default fields.
 Whole-module recovery retains passive segments with descriptor allocations and rejects such allocations in declarative segments.
 Recovery checks the type index of `ref.get_desc` even in unreachable code.
-Direct host signatures retain their package identity requirements.
+The reader still requires package identity for direct imports and multi-result signatures involving records.
 
 A declaration such as `(array/type Values (array/T i32/T))` creates a final array without a parent.
 Recovery emits positional declarations when expanding structural aliases would reorder a recursion group or merge distinct members.
@@ -1795,6 +1798,9 @@ All fields and elements must be immutable and have type `i32/T`, `i64/T`, `f32/T
 Packed fields and array elements retain their storage widths.
 A structural child requires a structural parent.
 Distinct declarations retain their own dX types even when their layouts match.
+An explicit structural type can occupy a direct argument or result of `import/fn`, `import/values` and calls through an erased function table.
+The [linking tests](tests/commands/proposals.sh) exchange a described record and an immutable packed array in a single call.
+An enclosing array still requires stable element identity.
 
 The checker and reader support chains of up to 63 parent links.
 The [record rules](.claude/skills/dx/references/types.md) require non-generic parent and child declarations with a compatible field prefix.
