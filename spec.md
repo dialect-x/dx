@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Remove unnecessary callback imports from commands that use `select` with a known result.
-Keep setup calls, traps and exits in operand order and measure the emitted Wasm.
+Send the verifier’s generated programs to the compiler in memory for checks and module emission.
+Restrict module emission from unsaved entries to internal batches and compare the complete request and response sequences.
 
 ## Bootstrap details
+
+A command preserves eager `select` evaluation while [dropping the unused value](compiler/emit.dx) when the condition has a known result.
+The [execution tests](tests/known-branch.mjs) cover traps, early returns, mutable globals and repeated closure calls.
 
 The [effect checker](compiler/effect.dx) follows the callback selected by a known boolean, including through immutable records and enum payloads.
 [Execution checks](verify/pattern.dx) distinguish invoking a selected callback from evaluating both operands of `select`.
@@ -3480,6 +3483,7 @@ An out-of-bounds lookup still traps at runtime.
 A text match omits guards for impossible patterns and evaluates remaining guards in order.
 A command can omit imports used only on these unreachable paths.
 The operands of `select` remain eager even with a constant condition.
+A command can drop the unused value and its callback import after preserving the effects and traps of both operands and the condition in source order.
 The compiler can omit later arguments, calls and their imports after an immediate `None` or `Err` in a strict expression.
 Earlier operands still run in source order, including calls with reordered arguments.
 [Executable tests](tests/known-branch.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.

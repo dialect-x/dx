@@ -236,6 +236,15 @@
       (if first (variant _ If subject a b) (variant _ If subject b a)))
     (_ op)))
 
+; Returns the index of the selected value or -1 when the condition can vary.
+; Eager selection still evaluates every operand in order.
+(fn selected [(test body/Expr)] i32/T
+  (match (body/boolean-tail test)
+    ((:or (Immediate flag) (AfterSetup flag)) (if flag 0 1))
+    ((Dynamic) (match (condition test)
+      ((Bool flag) (if flag 0 1))
+      (_ -1)))))
+
 ; Reports whether a completed loop test always skips its body.
 ; The condition can still leave an enclosing loop or return from the function.
 (fn never-enters [(test body/Expr)] bool/T

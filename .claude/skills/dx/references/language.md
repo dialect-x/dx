@@ -3395,6 +3395,8 @@ Binding the length to a local first gives the same result.
 Comparisons and literal text indices can use known integers through immutable aliases and closure captures.
 Dynamic uses still share the stored value, and an out-of-range index still traps.
 An import used only in the other arm is unnecessary at runtime.
+In `(apply (select local read true))`, a command can omit the import for `read` if no other code needs it.
+Setup still runs in order, so `(apply (select local (do (tick) read) true))` calls `tick` before invoking `local`.
 In commands, `and` stops at a known `false` and `or` stops at a known `true`.
 For example, `(and (observe) false (missing))` still calls `observe` once and needs no host import for `missing` if that is its only use.
 An unconditional exit also removes the remaining operands.

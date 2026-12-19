@@ -1642,6 +1642,42 @@
       (equal/same short (compile "(if (! (do (tick) false)) (do (tick) ()) (missing))"))
       (equal/same short (compile "(let run missing (if (let n (tick) true) (do (tick) ()) (run)))")))))
 
+(test "commands omit a discarded callback without removing eager selection effects"
+  (let/* [
+    (source (lambda [code] (editor (text/format
+      "(import/fn missing \"absent\" \"missing\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 7) "
+      "(fn choose [] (-> i32/T) " code ") "
+      "(fn main [] unit/T (do (apply (choose)) ()))"))))
+    (compile (lambda [code] (output (source code) true)))
+    (short (compile "local"))
+    (tick (compile "(do (tick) local)"))]
+    (and
+      (equal/same short (compile "(select local missing true)"))
+      (equal/same short (compile "(select missing local (< 2 1))"))
+      (equal/same short (compile "(let f missing (select local f (! false)))"))
+      (equal/same tick (compile "(select (do (tick) missing) local false)"))
+      (! (equal/same short tick))
+      (match (wasm/imports (output (source "(select local missing true)") false))
+        ((Ok (Link {module "absent"} _)) true)
+        (_ false)))))
+
+(test "a repeated local call retains only the captures needed by a folded select"
+  (let/* [
+    (compile (lambda [choice] (output (editor (text/format
+      "(import/fn mark \"host\" \"mark\" [i32/T] i32/T) "
+      "(fn run [(x i32/T)] i32/T "
+      "  (let/* [(a (mark 1)) (b (mark 2)) (f (lambda [(n i32/T)] " choice "))] "
+      "    (+ (f x) (f (+ x 1))))) "
+      "(export \"run\" run) (fn main [] unit/T ())")) true)))
+    (first (compile "a"))]
+    (and
+      (equal/same first (compile "(select a b true)"))
+      (equal/same first (compile "(select (+ n b) a false)"))
+      (equal/same (compile "n") (compile "(select n (select a b (= n 0)) true)"))
+      (! (equal/same first (compile "(select a (i32// b n) true)"))))))
+
 (test "a false loop with setup emits only the condition's observable work"
   (let/* [
     (compile (lambda [code] (output (editor (text/format

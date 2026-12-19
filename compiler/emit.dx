@@ -69,7 +69,7 @@
   (new Results slots (variant _ None)))
 
 (struct/private Label [(token reader/Form) (results Results) (tail bool/T)])
-(struct/private Lifted [(item demand/Direct) (index i32/T)])
+(struct/private Lifted [(item demand/Direct) (index i32/T) (captures (array/T body/Expr))])
 (struct/private Recursion [(entry Work) (mut used bool/T)])
 (struct/private State [(origin specialization/T) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T) (live (option/T demand/T))
@@ -542,12 +542,14 @@
 (fn/private with-op [(expr body/Expr) (op body/Op)] body/Expr
   (if (ref/same (get expr op) op) expr (with expr {op op})))
 
+(fn/private live-scope [(state State) (expr body/Expr)] State
+  (match (get state live)
+    ((Some _) state)
+    (_ (with state {live (variant _ Some (demand/analyze expr total :command (get (get state plan) command)))}))))
+
 (fn/private locals [(state State) (expr body/Expr) (tail bool/T) (results Results)]
   (result/T bool/T signature/Error)
-  (let scope (match (get state live)
-    ((Some _) state)
-    (_ (with state {live (variant _ Some (demand/analyze expr total :command (get (get state plan) command)))})))
-    (local-steps scope results (variant _ Evaluate expr tail (variant _ Done)))))
+  (local-steps (live-scope state expr) results (variant _ Evaluate expr tail (variant _ Done))))
 
 ; Leave the work list dispatcher before descending into a nested control expression.
 (fn/private local-operand [(state State) (results Results) (rest LocalStep) (expr body/Expr) (tail bool/T)]
@@ -574,7 +576,7 @@
               (list/prepend (variant _ Arm state expr) (list/empty))))
               (return (variant _ Ok true))
               (return (local-steps state results next))))
-          ({op (Primitive name args)} :when (total name)
+          ({op (Primitive name args)} :when (or (total name) (and (get (get state plan) command) (text/= name "select")))
             (return (local-steps state results (variant _ Operands args 0 -1 next))))
           ({op (Get value _ _)}
             (return (local-steps state results (variant _ Evaluate value false rest))))
@@ -2760,9 +2762,9 @@
 ; A repeated local lambda receives captures before its declared arguments.
 ; No environment or indirect call is needed for these immutable bindings.
 (fn/private lift [(state State) (item demand/Direct) (params (array/T declaration/Parameter)) (body body/Expr)]
-  (result/T i32/T signature/Error)
+  (result/T Lifted signature/Error)
   (match (vector/find (get state lifted) (lambda [entry] (ref/same (get entry item) item)))
-    ((Some entry) (variant _ Ok (get entry index)))
+    ((Some entry) (variant _ Ok entry))
     ((None)
       (let/* [
         (plan (get state plan))
@@ -2771,7 +2773,15 @@
         (add (lambda [(token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
           (do (vector/push slots (new Binding token (vector/length slots)))
             (variant _ Ok (vector/push types (try/result (layout state type)))))))
-        (_ (try/result (array/try-for-each (get item captures) (lambda [value]
+        ; An eager operand can run without reading the local that supplied its discarded value.
+        ; Compute the lifted signature and every call from the same ordered set of live captures.
+        (inputs (get item captures))
+        (captures (if (and (get plan command) (> (array/length inputs) 0))
+          (let live (demand/analyze body total true)
+            (array/filter inputs (lambda [value]
+              (match (get value op) ((Local token) (demand/reads live token)) (_ (trap))))))
+          inputs))
+        (_ (try/result (array/try-for-each captures (lambda [value]
           (match (get value op) ((Local token) (add token (get value type))) (_ (trap)))))))
         (_ (try/result (array/try-for-each params (lambda [param] (add (get param token) (get param type))))))
         (inner (initial-state plan (get state origin) (get state source) (get state bindings) slots (vector/length slots)))
@@ -2781,14 +2791,15 @@
         (code (binary/single-result (array/of-vector types) result (array/of-vector (get inner locals))
           (array/of-vector (get inner out))))
         (queue (get plan queue))
-        (index (vector/length queue))]
+        (index (vector/length queue))
+        (entry (new Lifted item index captures))]
         (do (vector/push queue (variant _ Callback code
           (match (get plan mapping)
             ((None) "")
             ((Some _) (text/format (debug-instance (symbol/entry (get plan symbols)) (get state origin))
               "/lambda@" (get (get (get item target) form) start))))))
-          (vector/push (get state lifted) (new Lifted item index))
-          (variant _ Ok index))))))
+          (vector/push (get state lifted) entry)
+          (variant _ Ok entry))))))
 
 (fn/private local-call [(state State) (expr body/Expr) (item demand/Direct)
   (args (array/T body/Argument)) (tail bool/T)] (result/T bool/T signature/Error)
@@ -2809,8 +2820,8 @@
           (_
             (let/* [
               (out (get state out))
-              (index (try/result (lift state item params body)))
-              (_ (try/result (array/try-for-each (get item captures) (lambda [value] (expression state value false)))))
+              ({:index :captures} (try/result (lift state item params body)))
+              (_ (try/result (array/try-for-each captures (lambda [value] (expression state value false)))))
               (stop (try/result (strict-arguments state (get (concrete state (get target type)) args) args)))]
               (do (if stop ()
                 (do (mark state out (get expr form))
@@ -2848,9 +2859,9 @@
             (match (get (get (get item target) form) value)
               ((Group 40 (:array {value (Symbol "variant/fn")} _ _)) false)
               (_ true)))
-            (let index (try/result (lift state item params body))
+            (let {:index :captures} (try/result (lift state item params body))
               (do
-                (try/result (array/try-for-each (get item captures) (lambda [value] (expression state value false))))
+                (try/result (array/try-for-each captures (lambda [value] (expression state value false))))
                 (variant _ Ok (variant _ Some (variant _ Lifted index))))))
           (_ (variant _ Ok (variant _ None)))))
       (_
@@ -3442,7 +3453,13 @@
           (variant _ Ok (vector/push out 167))))
       ((Primitive "text/format" args) (format-text state args tail))
       ((Primitive "select" args)
-        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+        (do
+          (if (get (get state plan) command)
+            (let keep (fold/selected (array/get args 2))
+              (if (>= keep 0)
+                (return (local-steps (live-scope state expr) (ordinary) (variant _ Operands args 0 keep (variant _ Done))))
+                ())) ())
+          (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (vector/push out 28)
           (binary/unsigned out 1)
           (variant _ Ok (binary/value out (try/result (layout state (get expr type)))))))

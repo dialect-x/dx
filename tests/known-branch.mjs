@@ -176,6 +176,61 @@ export async function checkKnownBranches(build) {
     assert.deepEqual(calls, flag ? [1, 2, 3, 8, 9, 10] : [2, 4, 7, 8, 9, 10])
   }
 
+  // A known selection drops one callback but runs both prefixes and then the condition.
+  const selections = await build(`(import/fn mark "host" "mark" [i32/T] i32/T)
+(import/fn missing "absent" "choice" [] i32/T)
+(fn local [] i32/T (mark 4))
+(fn first [(flag bool/T)] i32/T :effects [mark]
+  (apply (select (do (mark 1) local) (do (mark 2) missing)
+    (do (mark 3) (if flag (return 8) ()) true))))
+(fn second [(flag bool/T)] i32/T :effects [mark]
+  (apply (select (do (mark 1) (ref/func missing)) (do (mark 2) (ref/func local))
+    (and flag (do (mark 3) false)))))
+(fn trap-before [(n i32/T)] i32/T
+  (apply (select (do (i32// 42 n) missing) (do (mark 2) local) false)))
+(fn trap-after [(n i32/T)] i32/T
+  (apply (select (do (mark 1) local) (do (i32// 42 n) missing) true)))
+(fn discard [(flag bool/T)] i32/T
+  (do (select (do (mark 1) missing) (do (mark 2) missing) (do (mark 3) flag)) 0))
+(fn capture [] i32/T
+  (let f missing (apply (lambda [] (apply (select local f true))))))
+(global (mut last) i32/T 2)
+(fn snapshot [(x i32/T)] i32/T
+  (select (global/get last) (do (global/set last x) 0) (do (global/set last (+ x 1)) true)))
+(fn twice [(x i32/T)] i32/T
+  (let/* [(a (mark 1)) (b (mark 2)) (f (lambda [(n i32/T)] (select a (i32// b n) true)))]
+    (+ (f x) (f (+ x 1)))))
+(fn main [] unit/T ())
+(export "first" first)
+(export "second" second)
+(export "before" trap-before)
+(export "after" trap-after)
+(export "discard" discard)
+(export "capture" capture)
+(export "snapshot" snapshot)
+(export "twice" twice)`)
+  for (const flag of [0, -1]) {
+    const calls = []
+    const {instance: {exports: api}} = await WebAssembly.instantiate(selections, {
+      host: {mark(n) { calls.push(n); return n }},
+    })
+    assert.equal(api.first(flag), flag ? 8 : 4)
+    assert.deepEqual(calls.splice(0), flag ? [1, 2, 3] : [1, 2, 3, 4])
+    assert.equal(api.second(flag), 4)
+    assert.deepEqual(calls.splice(0), flag ? [1, 2, 3, 4] : [1, 2, 4])
+    assert.throws(() => api.before(0), WebAssembly.RuntimeError)
+    assert.throws(() => api.after(0), WebAssembly.RuntimeError)
+    assert.deepEqual(calls.splice(0), [1])
+    assert.equal(api.discard(flag), 0)
+    assert.equal(api.capture(), 4)
+    assert.deepEqual(calls.splice(0), [1, 2, 3, 4])
+    assert.equal(api.snapshot(6), 2)
+    assert.equal(api.snapshot(9), 7)
+    assert.equal(api.twice(8), 2)
+    assert.throws(() => api.twice(flag), WebAssembly.RuntimeError)
+    assert.deepEqual(calls, [1, 2, 1, 2])
+  }
+
   // A condition can leave its enclosing loop before it reaches its final false value.
   const loops = await build(`(import/fn mark "host" "mark" [i32/T] i32/T)
 (import/fn missing "absent" "body" [] unit/T)
