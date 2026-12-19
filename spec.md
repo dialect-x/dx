@@ -333,10 +333,13 @@ The [Wasm reader](std/wasm.dx) uses `ref/values` for imported functions with zer
 The [compiler](compiler/body.dx) and [Wasm reader](std/wasm.dx) support exact dynamic tests and casts on concrete records, arrays and native function references.
 [Recovery tests](tests/callback-recovery.mjs) distinguish a proper subtype from its parent and exercise both branch directions with null.
 
+The [Node supervisor](app/supervise.mjs) honors shared signals even when a prior listener stops event propagation.
+Cancellation during setup reaches [dX](app/supervise.dx) before the first job starts and a tied deadline wins.
+
 ## Next small milestone
 
-Honor supervisor cancellation during setup and when a caller handles the same abort signal first.
-Keep deadline precedence and release the listener when the group finishes.
+Trace result origins through `try` and its exception handlers.
+Prove that a helper forwards a parameter only when every completing branch returns that same parameter.
 
 ## Bootstrap details
 

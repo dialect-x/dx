@@ -185,13 +185,16 @@ export async function supervise(api, jobs, milliseconds, options = {}) {
   }
 
   const cancel = () => dispatch(api.cancel(session, elapsed()))
-  signal?.addEventListener('abort', cancel, {once: true})
+  let listener
   try {
+    // Setup can abort the signal before the first job is claimed.
+    if (signal?.aborted) cancel()
+    else if (signal) listener = addAbortListener(signal, cancel)
     const running = []
     for (let next = claim(); next; next = claim()) running.push(run(next))
     await Promise.all(running)
   } finally {
-    signal?.removeEventListener('abort', cancel)
+    listener?.[Symbol.dispose]()
     if (armed) clock.clear(armed.timer)
     armed = undefined
   }

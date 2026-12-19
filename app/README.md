@@ -79,7 +79,8 @@ Each job receives an `AbortSignal` and returns a value or a promise.
 On success the adapter returns results in input order.
 A terminal failure, deadline or caller cancellation stops admission and signals all remaining workers.
 After every started job settles, the adapter rejects with the first failure, a `TimeoutError` or the caller’s cancellation reason.
-An already aborted signal prevents any launch.
+An already aborted signal or cancellation during setup prevents any launch.
+A shared signal still cancels the batch if an earlier listener calls `stopImmediatePropagation()`.
 A worker that ignores cancellation can delay cleanup indefinitely.
 Synchronous code can block the event loop until it returns.
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
+import {getEventListeners} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -47,13 +48,15 @@ function worker() {
   }
 }
 
-// Deliver a cancelled timer callback even after the batch has already succeeded.
+// A successful batch removes its caller listener and ignores a late timer callback.
 {
   const clock = manual()
   const first = worker()
-  const run = supervise(api, [signal => first.job(signal), () => 2], 5, {clock})
+  const {signal: caller} = new AbortController()
+  const run = supervise(api, [signal => first.job(signal), () => 2], 5, {clock, signal: caller})
   first.resolve(1)
   assert.deepEqual(await run, [1, 2])
+  assert.deepEqual(getEventListeners(caller, 'abort'), [])
   assert.equal(clock.timers.length, 1)
   assert.ok(clock.timers[0].cleared)
   clock.time = 6000000n
@@ -220,6 +223,8 @@ for (const limit of [0, -1, 0.5, 0x80000000, NaN, null]) {
 for (const cause of ['cancel', 'timeout', 'failure']) {
   const clock = manual()
   const controller = new AbortController()
+  // Another consumer of a shared signal can stop ordinary event propagation.
+  controller.signal.addEventListener('abort', event => event.stopImmediatePropagation())
   const reason = new Error('caller stopped')
   const failure = new Error('worker failed')
   const a = worker()
@@ -256,6 +261,23 @@ for (const cause of ['cancel', 'timeout', 'failure']) {
   let started = false
   await assert.rejects(supervise(api, [() => { started = true }], 1, {clock, signal: controller.signal}),
     {name: 'AbortError'})
+  assert.equal(started, false)
+  assert.equal(clock.timers.length, 0)
+}
+
+// Cancellation during setup prevents the first launch and still gives a tied deadline priority.
+for (const elapsed of [0n, 1000000n]) {
+  const clock = manual()
+  const controller = new AbortController()
+  const reason = new Error('cancelled during setup')
+  clock.now = () => {
+    if (controller.signal.aborted) return elapsed
+    controller.abort(reason)
+    return 0n
+  }
+  let started = false
+  const run = supervise(api, [() => { started = true }], 1, {clock, signal: controller.signal})
+  await assert.rejects(run, error => elapsed === 0n ? error === reason : error.name === 'TimeoutError')
   assert.equal(started, false)
   assert.equal(clock.timers.length, 0)
 }
