@@ -567,6 +567,9 @@ For a direct `throw`, match the declaration of the caught tag and map each paylo
 The final `catch/ref` binder holds the exception.
 Check every operand before using a known callback because evaluating another argument could throw the same tag first.
 Run `node verify/effect.mjs --model caughtCallbacks --mutate` and the caught callback tests in `compiler/pipeline.test.dx` after changing this rule.
+For a callback returned by `try`, combine normal completion and all completing handlers.
+Check that explicit returns, throws and rethrows contribute no fallthrough target.
+Use `--model tryResults --model matches --mutate` to verify that each mutation changes the intended set of arms.
 
 Resolve `(call f)` on a callback result in the enclosing function’s parameter list.
 Give the result proof its own scope so these grants cannot discharge obligations on fields or arguments.

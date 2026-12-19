@@ -252,10 +252,14 @@ The [effect checker](compiler/effect.dx) follows native callbacks from the opera
 The [pipeline tests](compiler/pipeline.test.dx) exercise abstract and concrete callers, argument bounds and explicit returns.
 The [callback model](verify/README.md#host-access-through-callbacks) checks that an earlier throw in another operand cannot supply an unchecked target.
 
+The [effect checker](compiler/effect.dx) combines the possible callback results of a `try` expression and its handlers.
+The [result tests](compiler/pipeline.test.dx) check both sides of a branch, returned references and the dependencies of a callback parameter.
+The [execution model](verify/README.md#host-access-through-callbacks) exercises saved and immediately invoked callbacks, including through rethrows.
+
 ## Next small milestone
 
-Preserve the targets of callbacks returned as the value of a `try` expression.
-Check ordinary completion, handler results and a computed payload that throws before the outer throw.
+Reduce repeated startup time for native applications that embed a large Wasm guest.
+Keep each launch independent and check execution with an empty environment or an unavailable cache.
 
 ## Bootstrap details
 
@@ -5729,6 +5733,8 @@ It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when every operand is a local variable, literal or function reference, including nullable references.
 If an operand can itself throw, the handler may receive different callbacks.
+For a callback returned by a `try` expression, the checker combines the targets of the protected expression with those of every handler.
+A throw or rethrow produces no normal value.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.
 General row unification and quantification in the type checker remain planned.
 

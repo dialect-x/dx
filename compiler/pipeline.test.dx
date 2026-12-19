@@ -533,6 +533,59 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
         (_ false)))))
 
+(test "try results include both the normal callback and a callback from the handler"
+  (let/* [
+    (program (lambda [(bound text/T)] (editor (text/format
+      "(import/fn left \"env\" \"left\" [] i32/T) (import/fn right \"env\" \"right\" [] i32/T) "
+      "(tag retry []) (fn run [(flag bool/T)] i32/T " bound
+      " (let work (try (if flag (ref/func left) (throw retry)) "
+      "   (catch/ref retry [e] (ref/func right))) (work)))"))))
+    (prepared (program ""))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok report) (text/= report (text/format "(effects"
+          "\n  (import/fn \"env\" \"left\" (path \"run\" \"left\"))"
+          "\n  (import/fn \"env\" \"right\" (path \"run\" \"right\")))")))
+        (_ false))
+      (match (pipeline/check (program ":effects [left right]")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program ":effects [left]"))
+        ((Err message) (text/contains message "cannot verify :effects [left]: run -> right -> env.right"))
+        (_ false))
+      (match (pipeline/check (program ":effects [right]"))
+        ((Err message) (text/contains message "cannot verify :effects [right]: run -> left -> env.left"))
+        (_ false)))))
+
+(test "try results preserve the callback dependency of a returned reference"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn sample \"env\" \"sample\" [] i32/T) (tag pass [(FnRef i32/T)]) "
+      "(fn local [] i32/T 42) "
+      "(fn give [(work (FnRef i32/T))] (FnRef i32/T :effects [(call work)]) "
+      "  (try (throw pass work) (catch pass [f] f))) "
+      "(fn run [] i32/T :effects [] (apply (give (ref/func local)))) "
+      "(fn named [] i32/T :effects [sample] (apply (give (ref/func sample))))")))
+    (owner (get (get prepared graph) entry))]
+    (and
+      (match (pipeline/check prepared) ((Ok _) true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "run"))
+        ((Ok "(effects)") true) (_ false))
+      (match (pipeline/effects prepared owner (array/literal _ "named"))
+        ((Ok "(effects\n  (import/fn \"env\" \"sample\" (path \"named\" \"sample\")))") true)
+        (_ false)))))
+
+(test "try results check a caught callback against the function result bound"
+  (let/* [
+    (program (lambda [(target text/T)] (editor (text/format
+      "(import/fn sample \"env\" \"sample\" [] i32/T) (tag pass [(FnRef i32/T)]) "
+      "(fn local [] i32/T 42) (fn give [] (FnRef i32/T :effects []) "
+      "  (try (throw pass (ref/func " target ")) (catch/ref pass [cb ex] cb)))"))))]
+    (and
+      (match (pipeline/check (program "local")) ((Ok _) true) (_ false))
+      (match (pipeline/check (program "sample"))
+        ((Err message) (text/contains message "returned callback must be host-independent: cannot verify :effects []: give -> sample -> env.sample"))
+        (_ false)))))
+
 (test "nullable callback factories preserve the original dependency through a non-null pattern"
   (let/* [
     (prepared (editor (text/format

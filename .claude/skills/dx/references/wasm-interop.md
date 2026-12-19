@@ -1757,6 +1757,8 @@ After `(throw retry (ref/func step))`, a matching arm such as `(catch retry [res
 The effect checker follows the reference through `catch` and `catch/ref` when the protected expression is a direct throw and the operands are simple values such as literals, local variables and function references.
 A call in any operand can throw first and supply different callbacks to the handler.
 The checker leaves the target unresolved in that case.
+When a `try` expression produces a callback, the checker combines the possible targets from the protected expression and its handlers.
+A `throw` or `rethrow` contributes no normal result.
 Both modules must share the same tag instance to catch throws across an import.
 A callback stored in an enum payload can also be called from a pattern guard and its selected body.
 Exception payloads also accept v128 vectors and nullable or non-null untyped function references.

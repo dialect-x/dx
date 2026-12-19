@@ -1642,7 +1642,7 @@
             (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
               (let arg (array/get args i)
                 (if (tracked arg)
-                  (bind scope (array/get (get arm binders) i) (variant _ Direct (targets bindings scope arg)))
+                  (bind-pattern scope (array/get (get arm binders) i) (variant _ Direct (targets bindings scope arg)))
                   ())))))
           (_ ())))))
     (_ ())))
@@ -1806,8 +1806,8 @@
 ; Specialize named targets once in their defining scope before forwarding the set.
 (fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
   (match (get expr op)
-    ; Explicit returns are checked separately at their own source sites.
-    ((:or (Return _) (Trap)) (list/empty))
+    ; Explicit returns are checked separately and a throw supplies no normal result.
+    ((:or (Return _) (Trap) (Throw _ _) (Rethrow _)) (list/empty))
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
     ((Lambda _ _)
@@ -1842,6 +1842,12 @@
         (_ arms))
         (array/fold selected ((list/empty Target)) (lambda [items arm]
           (union items (targets bindings scope (get arm body)))))))
+    ; Any completing arm can supply the callback even when the protected expression also returns one.
+    ((Try value handlers)
+      (do
+        (catch-callbacks bindings scope value handlers)
+        (array/fold handlers (targets bindings scope value) (lambda [items handler]
+          (union items (targets bindings scope (get handler body)))))))
     ((Let entries value) (do (learn bindings scope entries) (targets bindings scope value)))
     ((Do steps) :when (> (array/length steps) 0)
       (targets bindings scope (array/get steps (- (array/length steps) 1))))
