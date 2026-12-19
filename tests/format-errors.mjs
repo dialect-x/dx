@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
+const fmt = process.env.DX_COMPILER ? ['fmt', '--compiler', process.env.DX_COMPILER] : ['fmt']
 const cwd = mkdtempSync(join(tmpdir(), 'dx-fmt-'))
 try {
   const path = join(cwd, 'bad input.dx')
@@ -18,7 +19,7 @@ try {
   ]) {
     writeFileSync(path, source)
     for (const flags of [[], ['--check']]) {
-      const r = spawnSync(dx, ['fmt', ...flags, 'bad input.dx'], {cwd, encoding: 'utf8'})
+      const r = spawnSync(dx, [...fmt, ...flags, 'bad input.dx'], {cwd, encoding: 'utf8'})
       assert.equal(r.status, 1)
       assert.equal(r.stdout, '')
       assert.equal(r.stderr, `bad input.dx:${message}\n`)
@@ -26,7 +27,7 @@ try {
     }
   }
   writeFileSync(path, ']')
-  const pipe = (input, ...options) => spawnSync(dx, ['fmt', ...options, '-'], {cwd, input, encoding: 'utf8'})
+  const pipe = (input, ...options) => spawnSync(dx, [...fmt, ...options, '-'], {cwd, input, encoding: 'utf8'})
   for (const [input, output] of [['(f\nx)', '(f\n  x)'], ['(f\n  x)', '(f\n  x)'], ['', '']]) {
     const result = pipe(input)
     assert.equal(result.status, 0, result.stderr)
@@ -39,10 +40,10 @@ try {
   const guide = join(cwd, 'guide.MD')
   const markdown = '📄\r\n~~~lisp\r\n(f\r\nx)\r\n~~~\n~~~dx\n(g\nx)\n~~~\n~~~js\n(h\nx)\n~~~'
   writeFileSync(guide, markdown, {flag: 'wx'})
-  const rejected = spawnSync(dx, ['fmt', 'guide.MD', 'bad input.dx'], {cwd, encoding: 'utf8'})
+  const rejected = spawnSync(dx, [...fmt, 'guide.MD', 'bad input.dx'], {cwd, encoding: 'utf8'})
   assert.equal(rejected.status, 1)
   assert.equal(readFileSync(guide, 'utf8'), markdown)
-  const formatted = spawnSync(dx, ['fmt', 'guide.MD'], {cwd, encoding: 'utf8'})
+  const formatted = spawnSync(dx, [...fmt, 'guide.MD'], {cwd, encoding: 'utf8'})
   assert.equal(formatted.status, 0, formatted.stderr)
   assert.equal(readFileSync(guide, 'utf8'), markdown.replace(/([fg]\r?\n)x/g, '$1  x'))
   const broken = pipe(']')
@@ -56,13 +57,13 @@ try {
     [], ['--check'], ['valid.dx', '--check'], ['valid.dx', '--unknown'], ['-', 'valid.dx'], ['valid.dx', '-'],
     ['--check', 'valid.dx', 'bad input.dx', '--unknown'], ['--check', 'valid.dx', 'bad input.dx', '-'],
   ]) {
-    const result = spawnSync(dx, ['fmt', ...args], {cwd, encoding: 'utf8'})
+    const result = spawnSync(dx, [...fmt, ...args], {cwd, encoding: 'utf8'})
     assert.equal(result.status, 2)
     assert.match(result.stderr, /dx fmt .*FILE\.\.\./)
     assert.equal(readFileSync(valid, 'utf8'), before)
   }
   for (const flags of [[], ['--check']]) {
-    const result = spawnSync(dx, ['fmt', ...flags, 'missing.dx', 'bad input.dx', 'valid.dx'], {cwd, encoding: 'utf8'})
+    const result = spawnSync(dx, [...fmt, ...flags, 'missing.dx', 'bad input.dx', 'valid.dx'], {cwd, encoding: 'utf8'})
     assert.equal(result.status, 1)
     const lines = result.stderr.trimEnd().split('\n')
     assert.match(lines[0], /^missing\.dx: .*ENOENT/)

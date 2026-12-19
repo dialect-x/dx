@@ -10,7 +10,7 @@ Check both output and a second pass with `./dx test tests/formatter.test.dx`.
 Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
 Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
 Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm instance across the checkout.
-A fresh checkout needs the trusted seed before this check.
+In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files use the [preview command](../../../../../tools/preview.dx) without directory grants.
 On Linux, `dx fmt FILE.dx` can pass a private snapshot to that same formatter.
@@ -24,8 +24,8 @@ Check warm reuse and dependency edits in the `local-compiler` group.
 For a direct stdin path, start with its own empty cache and count Node launches on the first and second calls.
 Use distinct input on each call so replaying a cached result or consuming stdin twice fails the test.
 Compare file labels, invalid UTF-8, byte order marks and early pipe closure with the live reader in the `launcher` and `select` groups.
-Use the current compiler built from that seed for broader launcher and guide checks because they exercise newer syntax.
-When testing in a temporary archive, place a trusted seed at `lib/dx.wasm` even if the command runner has an explicit compiler.
-The formatting and repair fixtures exercise the default seed path.
+Use a compiler built from the current sources for launcher and guide checks because they exercise newer syntax.
+Run `tests/commands.sh --compiler FILE.wasm doc-test format-errors packaging` in a checkout without `lib/dx.wasm` to catch accidental use of the seed.
+These fixtures pass the selected compiler to `dx fmt` with `--compiler`.
 Use `tests/commands.sh --compiler FILE.wasm search-cache` to check that alternating selection with formatting or repair keeps both reader builds available.
 Run the `local-compiler` command group to verify that `dx fix` can restore an unreadable compiler entry without rebuilding it.

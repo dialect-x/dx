@@ -34,7 +34,8 @@ const source = [
   '(test "same" [seed]', '  (= (value) (+ 4 seed)))', '  ~~~~',
 ].join('\r\n')
 try {
-  const reader = catalogReader(process.env.DX_COMPILER || localCompiler())
+  const compiler = process.env.DX_COMPILER || localCompiler()
+  const reader = catalogReader(compiler)
   const padded = 'x'.repeat(32767) + '🙂'
   const opening = padded + '\r\n~~~dx\r\n'
   const body = '(test "' + padded + '"\r\ntrue)\r\n'
@@ -125,7 +126,7 @@ try {
 
   const example = ['````text', '```dx', ' (ignored)', '```', '````', '~~~dx', '(test "x"', 'true)', '~~~'].join('\r\n')
   writeFileSync(entry, example)
-  const fmt = spawnSync(join(repo, 'dx'), ['fmt', file], {cwd})
+  const fmt = spawnSync(join(repo, 'dx'), ['fmt', '--compiler', compiler, file], {cwd})
   assert.equal(fmt.status, 0, String(fmt.stderr))
   assert.equal(readFileSync(entry, 'utf8'), example.replace('true)', '  true)'))
   const module = 'guide/example.dx'

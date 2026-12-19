@@ -13,13 +13,15 @@ cat > expected-fmt <<'DX'
 DX
 sed 's/^ *//' expected-fmt > 'source dir/format me.dx'
 cp 'source dir/format me.dx' original-fmt
-if "$repo/dx" fmt --check 'source dir/format me.dx' 2>fmt-error; then exit 1; fi
+fmt=("$repo/dx" fmt)
+if [[ -n ${DX_COMPILER-} ]]; then fmt+=(--compiler "$DX_COMPILER"); fi
+if "${fmt[@]}" --check 'source dir/format me.dx' 2>fmt-error; then exit 1; fi
 cmp original-fmt 'source dir/format me.dx'
 grep -Fxq 'source dir/format me.dx' fmt-error
-"$repo/dx" fmt 'source dir/format me.dx'
+"${fmt[@]}" 'source dir/format me.dx'
 cmp expected-fmt 'source dir/format me.dx'
-"$repo/dx" fmt --check 'source dir/format me.dx'
-"$repo/dx" fmt 'source dir/format me.dx'
+"${fmt[@]}" --check 'source dir/format me.dx'
+"${fmt[@]}" 'source dir/format me.dx'
 cmp expected-fmt 'source dir/format me.dx'
 cat > 'source dir/helper.dx' <<'DX'
 (fn suffix [] text/T "🙂")

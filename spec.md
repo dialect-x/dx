@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Make the documentation, formatter and packaging checks honor an explicitly selected compiler throughout.
-Verify those groups in a checkout without a local seed.
+Let the [emitter](compiler/emit.dx) recognize a known callback in any argument position.
+Preserve written argument order and indirect calls when recursive or later callers can change the target.
 
 ## Bootstrap details
+
+The [formatter fixtures](.claude/skills/dx-compiler/references/tooling/formatting.md) pass the selected compiler to `dx fmt`.
+The documentation, error and packaging checks work with `--compiler` in a checkout without `lib/dx.wasm`.
 
 The [verification guide](verify/README.md) groups compiler checks by task.
 Its [model index](verify/models.md) links each selector to the command, assumptions and expected result.
