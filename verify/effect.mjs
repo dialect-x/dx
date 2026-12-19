@@ -24,145 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// Keep the collision witnesses runnable through the normal effects command.
-function boundedFixture(name) {
-  const file = `tests/fixtures/${name}.dx`
-  const unbounded = readFileSync(file, 'utf8')
-  const header = '(fn root [(flag bool/T)] i32/T'
-  assert.equal(unbounded.split(header).length, 2, file)
-  return unbounded.replace(header, header + ' :effects []')
-}
-
-// Only the constructor changes between visits, so forgetting the case can hide the second call.
-// Separate the callbacks with an integer to distinguish payload indices from callback ordinals.
-function* payloads() {
-  const collision = boundedFixture('case-collision')
-  const reverse = collision.replace('(+ (invoke safe) (invoke host))', '(+ (invoke host) (invoke safe))')
-  assert.notEqual(collision, reverse)
-  for (const text of [collision, reverse]) {
-    yield {text, expected: true, path: ['root', 'invoke', 'read'],
-      runs: [{input: 0, calls: 1, result: 49}, {input: 1, calls: 1, result: 49}]}
-  }
-  for (const native of [false, true]) for (const boxed of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const subject = boxed ? '(get arg convert)' : 'arg'
-    for (const guarded of [false, true]) {
-      const action = guarded ? ':when (= (apply f) 7) 7' : '(apply f)'
-      for (const a of targets) for (const b of targets) {
-        const use = tag => {
-          const expr = `(variant Convert ${tag} ${ref(a)} 0 ${ref(b)})`
-          return `(invoke ${boxed ? `(new Spec ${expr})` : expr})`
-        }
-        const cases = ['First', 'Second']
-        for (const first of cases) for (const second of cases) {
-          const text = `(import/fn read "env" "read" [] i32/T)
-(enum Convert (First ${type} i32/T ${type}) (Second ${type} i32/T ${type}))
-(struct Spec [(convert Convert)])
-(fn local [] i32/T 42)
-(fn invoke [(arg ${boxed ? 'Spec' : 'Convert'})] i32/T
-  (match ${subject}
-    ((First f _ _) ${action})
-    ((Second _ _ f) ${action})${guarded ? '\n    (_ 42)' : ''}))
-(fn root [] i32/T :effects []
-  (+ (* 2 ${use(first)}) ${use(second)}))`
-          const selected = tag => tag === 'First' ? a : b
-          const calls = Number(selected(first) === 'read') + Number(selected(second) === 'read')
-          const result = 2 * (selected(first) === 'read' ? 7 : 42) + (selected(second) === 'read' ? 7 : 42)
-          yield {text, expected: calls > 0, path: calls ? ['root', 'invoke', 'read'] : null, calls, result}
-        }
-      }
-    }
-  }
-}
-
-// Both cases carry the same record but bind a different field under the same name.
-// Vary the field order independently of the order used by each pattern.
-function* patterns() {
-  yield* patternCases(false)
-}
-
-function* alternatives() {
-  yield {text: boundedFixture('alternative-target'), expected: true, path: ['root', 'invoke', 'read'],
-    runs: [{input: 0, calls: 1, result: 7}, {input: 1, calls: 0, result: 42}]}
-  yield* patternCases(true)
-}
-
-function* patternCases(combined) {
-  for (const native of [false, true]) for (const guarded of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const action = guarded ? ':when (= (apply f) 7) 7' : '(apply f)'
-    const firstArm = '(First _ {right _ left f})'
-    const secondArm = '(Second _ {right f left _})'
-    const arms = combined
-      ? `((:or ${firstArm} ${secondArm}) ${action})`
-      : `(${firstArm} ${action})\n    (${secondArm} ${action})`
-    for (const left of ['read', 'local']) for (const right of targets) {
-      for (const reversed of [false, true]) {
-        const inputs = reversed
-          ? `{right ${ref(right)} left ${ref(left)}}`
-          : `${ref(left)} ${ref(right)}`
-        const use = tag => `(invoke (variant Convert ${tag} 0 (new Hooks ${inputs})))`
-        const cases = {First: left, Second: right}
-        for (const first of Object.keys(cases)) for (const second of Object.keys(cases)) {
-          const text = `(import/fn read "env" "read" [] i32/T)
-(struct Hooks [(left ${type}) (right ${type})])
-(enum Convert (First i32/T Hooks) (Second i32/T Hooks))
-(fn local [] i32/T 42)
-(fn invoke [(choice Convert)] i32/T
-  (match choice
-    ${arms}${guarded ? '\n    (_ 42)' : ''}))
-(fn root [] i32/T :effects []
-  (+ (* 2 ${use(first)}) ${use(second)}))`
-          const calls = Number(cases[first] === 'read') + Number(cases[second] === 'read')
-          const result = 2 * (cases[first] === 'read' ? 7 : 42) + (cases[second] === 'read' ? 7 : 42)
-          yield {text, expected: calls > 0, path: calls ? ['root', 'invoke', 'read'] : null, calls, result}
-        }
-      }
-    }
-  }
-}
-
-// Visit the same helper first with a complete value and then with a partial one.
-// Even when the known part is identical, the second visit may reach the host.
-function* partial() {
-  yield {text: boundedFixture('partial-collision'), expected: true, unresolved: true, path: ['root', 'choose', 'invoke'],
-    runs: [{input: 0, calls: 1, result: 49}, {input: 1, calls: 0, result: 84}]}
-  for (const native of [false, true]) for (const variant of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const decl = variant ? `(enum Task (Run ${type}) (Skip))` : `(struct Task [(run ${type})])`
-    const invoke = variant ? '(match task ((Run f) (apply f)) ((Skip) 42))' : '(apply (get task run))'
-    const known = variant ? '(variant Task Skip)' : `(new Task ${ref('local')})`
-    for (const reversed of [false, true]) for (const target of ['read', 'local']) {
-      const other = variant ? `(variant Task Run ${ref(target)})` : `(new Task ${ref(target)})`
-      const first = reversed ? 'Second' : 'First'
-      const second = reversed ? 'First' : 'Second'
-      const text = `(import/fn read "env" "read" [] i32/T)
-${decl}
-(struct Box [(mut task Task)])
-(enum Action (First Task) (Second Task))
-(fn local [] i32/T 42)
-(fn invoke [(task Task)] i32/T ${invoke})
-(fn choose [(x Action)] i32/T
-  (match x ((:or (First t) (Second t)) (invoke t))))
-(fn root [(flag bool/T)] i32/T :effects []
-  (let/* [
-    (known ${known})
-    (box (new Box ${other}))]
-    (+ (invoke known)
-      (choose
-        (if flag
-          (variant Action ${first} known)
-          (variant Action ${second} (get box task)))))))`
-      const calls = Number(target === 'read')
-      yield {text, expected: true, unresolved: true, path: ['root', 'choose', 'invoke'],
-        runs: [{input: 0, calls, result: calls ? 49 : 84}, {input: 1, calls: 0, result: 84}]}
-    }
-  }
-}
-
 // Construction always ticks once, even when the consumer drops the returned callback.
 function* producers() {
   yield* producerCases(false)
@@ -1550,9 +1411,10 @@ function wrapResult(head, depth, value) {
 
 // Keep the model selector used by the verifier and the corresponding dX export together.
 class Delivery {
-  constructor(entry, module = 'verify/delivery.dx') {
+  constructor(entry, module = 'verify/delivery.dx', fixture) {
     this.entry = entry
     this.module = module
+    this.fixture = fixture
     this.name = entry.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
   }
 }
@@ -1563,12 +1425,14 @@ function prepareDeliveries(command) {
   if (!selected.length) return
   const open = file => new WebAssembly.Instance(toolModule(command, file, undefined, workerHeap)).exports
   const writer = open('verify/writer.dx')
-  const {readText} = transfer(writer)
+  const {inputText, readText} = transfer(writer)
   for (const [module, models] of Map.groupBy(selected, model => model.module)) {
     const api = open(module)
     for (const model of models) {
-      const cases = api.encode(api[model.entry]())
+      const args = model.fixture ? [writer['seal-text'](inputText(readFileSync(model.fixture, 'utf8')))] : []
+      const cases = api.encode(api[model.entry](...args))
       model.cases = JSON.parse(readText(writer.write(cases)))
+      if (model.fixture) assert.ok(model.cases.length, model.fixture)
       const distinct = new Set(model.cases.map(sample => sample.text))
       assert.equal(distinct.size, model.cases.length, 'Duplicate source in ' + model.name)
     }
@@ -1614,6 +1478,10 @@ const records = new Delivery('records', 'verify/record-call.dx')
 const nested = new Delivery('nested', 'verify/record-call.dx')
 const computedReceivers = new Delivery('computed-receivers', 'verify/record-call.dx')
 const mutable = new Delivery('mutable', 'verify/record-call.dx')
+const payloads = new Delivery('payloads', 'verify/record-call.dx', 'tests/fixtures/case-collision.dx')
+const patterns = new Delivery('patterns', 'verify/record-call.dx')
+const alternatives = new Delivery('alternatives', 'verify/record-call.dx', 'tests/fixtures/alternative-target.dx')
+const partial = new Delivery('partial', 'verify/record-call.dx', 'tests/fixtures/partial-collision.dx')
 const eager = new Delivery('eager')
 const selection = new Delivery('selection')
 const fields = new Delivery('fields', 'verify/projection.dx')

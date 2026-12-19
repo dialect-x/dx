@@ -5,24 +5,29 @@
 (import std/text)
 (import std/vector)
 
-; Predicts a parameterless root and optionally the arguments of every host call.
-(struct Run [(calls i32/T) (result i32/T) (steps (option/T (array/T (array/T i32/T))))])
+; Distinguishes an ordinary root, a flag input and a trace of host arguments.
+(enum Arguments (Direct) (Flag i32/T) (Trace (array/T (array/T i32/T))))
+
+; Predicts the host calls and result of one execution.
+(struct Run [(calls i32/T) (result i32/T) (arguments Arguments)])
 
 (struct/private Plain [(calls i32/T) (result i32/T)] :derive [json/Encode])
+(struct/private Branch [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
 (struct/private Traced [(steps (array/T (array/T i32/T))) (calls i32/T) (result i32/T)] :derive [json/Encode])
 
 ; A trace, including an empty trace, requests the host that returns the sum of its arguments plus one.
 (fn/private encode-run [(run Run)] json/T
-  (match (get run steps)
-    ((None) (json/of (new Plain (get run calls) (get run result))))
-    ((Some steps) (json/of (new Traced steps (get run calls) (get run result))))))
+  (match (get run arguments)
+    ((Direct) (json/of (new Plain (get run calls) (get run result))))
+    ((Flag input) (json/of (new Branch input (get run calls) (get run result))))
+    ((Trace steps) (json/of (new Traced steps (get run calls) (get run result))))))
 
 (impl json/Encode Run (encode encode-run))
 
 ; Describes the callback selected by the helper before its concrete argument is known.
 (struct Reports [(invoke text/T)] :derive [json/Encode])
 
-; Predicts one root check and execution through a record field.
+; Predicts a root check and its executions through record fields or enum payloads.
 ; An unresolved indirect call can violate an empty bound even when the selected callback is local.
 (struct Case [(text text/T) (expected bool/T) (unresolved bool/T) (path (option/T (array/T text/T)))
   (reports (option/T Reports)) (runs (array/T Run))] :derive [json/Encode])
@@ -42,10 +47,13 @@
 (fn/private calls [(host bool/T)] i32/T (if host 1 0))
 (fn/private value [(host bool/T)] i32/T (if host 7 42))
 
-(fn/private predict [(source text/T) (run Run) (path (option/T (array/T text/T)))
+(fn/private weighted [(first bool/T) (second bool/T)] Run
+  (new Run (+ (calls first) (calls second)) (+ (* 2 (value first)) (value second)) (variant _ Direct)))
+
+(fn/private predict [(source text/T) (runs (array/T Run)) (path (option/T (array/T text/T)))
   (reports (option/T Reports) :default (variant _ None)) (indirect bool/T :default false)] Case
-  (let denied (or indirect (> (get run calls) 0))
-    (new Case source denied indirect path reports (array/literal _ run))))
+  (let denied (or indirect (array/any runs (lambda [run] (> (get run calls) 0))))
+    (new Case source denied indirect path reports runs)))
 
 (fn/private record-field [(boxed bool/T) (item text/T)] text/T
   (if boxed (text/format "(new Box " item ")") item))
@@ -85,13 +93,13 @@
       "(fn root [] i32/T :effects [] (rotate (new Hooks " args ") 1))"))
     (before (if right second first))
     (after (if swap (if right first second) before))
-    (run (new Run (+ (calls before) (calls after)) (+ (* 2 (value before)) (value after)) (variant _ None)))
+    (run (weighted before after))
     (path (if before
       (variant (option/T (array/T text/T)) Some (array/literal _ "root" "rotate" "via" "invoke" "read"))
       (if after (variant _ Some (array/literal _ "root" "rotate" "rotate" "via" "invoke" "read")) (variant _ None))))
     (report (text/format "(effects\n  (callback \"h\" \"" key "\"" (if boxed " \"run\"" "")
       " (path \"invoke\")))"))]
-    (predict source run path (variant _ Some (new Reports report)))))
+    (predict source (array/literal _ run) path (variant _ Some (new Reports report)))))
 
 ; Checks both recursive visits when a record contains callbacks directly.
 (fn records [] (array/T Case) (array/init 128 (lambda [i] (rotate i false))))
@@ -137,11 +145,11 @@
       "  (let job (make (new Box " (target native host) ")) " use "))"))
     (steps (trace outside setup host count))
     (result (if (= count 0) 0 (if host 8 7)))
-    (run (new Run (array/length steps) result (variant _ Some steps)))
+    (run (new Run (array/length steps) result (variant _ Trace steps)))
     (path (if (= (array/length steps) 0) (variant (option/T (array/T text/T)) None)
       (variant _ Some (if (and outside (! (and host (> count 0))))
         (array/literal _ "root" "make" "read") (array/literal _ "root" "read")))))]
-    (predict source run path)))
+    (predict source (array/literal _ run) path)))
 
 ; Distinguishes computing a receiver from invoking the selected field zero, one or two times.
 (fn computed-receivers [] (array/T Case)
@@ -180,12 +188,171 @@
       "    (do " update " " use ")))"))
     ; A copied field keeps its old value while a captured receiver follows the write.
     (host (if copy initial replacement))
-    (run (new Run (calls (and invoke host)) (if invoke (value host) 0) (variant _ None)))
+    (run (new Run (calls (and invoke host)) (if invoke (value host) 0) (variant _ Direct)))
     (path (if direct (variant (option/T (array/T text/T)) Some (array/literal _ "root" "invoke"))
       (if invoke (variant _ Some (array/literal _ "root")) (variant _ None))))
     (reports (if direct (variant (option/T Reports) None) (variant _ Some (new Reports "(effects)"))))]
-    (predict source run path reports invoke)))
+    (predict source (array/literal _ run) path reports invoke)))
 
 ; Replaces a callback or its container through an alias before using or discarding the saved value.
 (fn mutable [] (array/T Case)
   (array/init 80 replace-field))
+
+; A fixture must have exactly one root header so the effect query can remove its bound again.
+(fn/private bounded [(fixture text/T)] (option/T text/T)
+  (let header "(fn root [(flag bool/T)] i32/T"
+    (match (text/split fixture header)
+      ((:array head tail) (variant _ Some (text/format head header " :effects []" tail)))
+      (_ (variant _ None)))))
+
+(fn/private flag [(input i32/T) (calls i32/T) (result i32/T)] Run
+  (new Run calls result (variant _ Flag input)))
+
+(fn/private invoked [(source text/T) (runs (array/T Run))] Case
+  (let path (if (array/any runs (lambda [run] (> (get run calls) 0)))
+    (variant (option/T (array/T text/T)) Some (array/literal _ "root" "invoke" "read")) (variant _ None))
+    (predict source runs path)))
+
+; Two visits select their callbacks independently and the first result counts twice.
+(fn/private visits [(head text/T) (a text/T) (b text/T) (left bool/T) (right bool/T) (i i32/T)] Case
+  (let/* [
+    (first (if (bit i 1) right left))
+    (second (if (bit i 0) right left))
+    (source (text/format head "\n(fn root [] i32/T :effects []\n  (+ (* 2 " (if (bit i 1) b a)
+      ") " (if (bit i 0) b a) "))"))
+    (run (weighted first second))]
+    (invoked source (array/literal _ run))))
+
+(fn/private apply-action [(guarded bool/T)] text/T
+  (if guarded ":when (= (apply f) 7) 7" "(apply f)"))
+
+(fn/private invoke-payload [(tag text/T) (fields text/T) (boxed bool/T)] text/T
+  (let value (text/format "(variant Convert " tag " " fields ")")
+    (text/format "(invoke " (if boxed (text/format "(new Spec " value ")") value) ")")))
+
+(fn/private payload [(i i32/T)] Case
+  (let/* [
+    (native (bit i 6))
+    (boxed (bit i 5))
+    (guarded (bit i 4))
+    (left (bit i 3))
+    (right (bit i 2))
+    (kind (arrow native))
+    (subject (if boxed "(get arg convert)" "arg"))
+    (action (apply-action guarded))
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(enum Convert (First " kind " i32/T " kind ") (Second " kind " i32/T " kind "))\n"
+      "(struct Spec [(convert Convert)])\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn invoke [(arg " (if boxed "Spec" "Convert") ")] i32/T\n"
+      "  (match " subject "\n"
+      "    ((First f _ _) " action ")\n"
+      "    ((Second _ _ f) " action ")" (if guarded "\n    (_ 42)" "") "))"))
+    (fields (text/format (target native left) " 0 " (target native right)))]
+    (visits head (invoke-payload "First" fields boxed) (invoke-payload "Second" fields boxed) left right i)))
+
+(fn/private collision [(source text/T)] Case
+  (invoked source (array/literal _ (flag 0 1 49) (flag 1 1 49))))
+
+; Replays the supplied case collision in both orders before varying callback positions.
+; Returns no cases if the fixture lacks one root header or its original invocation order.
+(fn payloads [(fixture text/T)] (array/T Case)
+  (match (bounded fixture)
+    ((None) (array/literal _))
+    ((Some source)
+      (match (text/split-once source "(+ (invoke safe) (invoke host))")
+        ((None) (array/literal _))
+        ((Some [head tail])
+          (let reverse (text/format head "(+ (invoke host) (invoke safe))" tail)
+            (array/init 130 (lambda [i]
+              (match i
+                (0 (collision source))
+                (1 (collision reverse))
+                (_ (payload (- i 2))))))))))))
+
+(fn/private pattern [(i i32/T) (combined bool/T)] Case
+  (let/* [
+    (native (bit i 6))
+    (guarded (bit i 5))
+    (left (! (bit i 4)))
+    (right (bit i 3))
+    (reversed (bit i 2))
+    (kind (arrow native))
+    (action (apply-action guarded))
+    (first "(First _ {right _ left f})")
+    (second "(Second _ {right f left _})")
+    (arms (if combined
+      (text/format "((:or " first " " second ") " action ")")
+      (text/format "(" first " " action ")\n    (" second " " action ")")))
+    (x (target native left))
+    (y (target native right))
+    (args (if reversed (text/format "{right " y " left " x "}") (text/format x " " y)))
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(struct Hooks [(left " kind ") (right " kind ")])\n"
+      "(enum Convert (First i32/T Hooks) (Second i32/T Hooks))\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn invoke [(choice Convert)] i32/T\n"
+      "  (match choice\n    " arms (if guarded "\n    (_ 42)" "") "))"))
+    (fields (text/format "0 (new Hooks " args ")"))]
+    (visits head (invoke-payload "First" fields false) (invoke-payload "Second" fields false) left right i)))
+
+; Selects different callback fields in separate record patterns.
+(fn patterns [] (array/T Case)
+  (array/init 128 (lambda [i] (pattern i false))))
+
+; Repeats the field patterns with a shared binder after the supplied alternative fixture.
+; Returns no cases unless the fixture has exactly one root header.
+(fn alternatives [(fixture text/T)] (array/T Case)
+  (match (bounded fixture)
+    ((None) (array/literal _))
+    ((Some source)
+      (array/init 129 (lambda [i]
+        (if (= i 0)
+          (invoked source (array/literal _ (flag 0 1 7) (flag 1 0 42)))
+          (pattern (- i 1) true)))))))
+
+(fn/private uncertain [(source text/T) (host bool/T)] Case
+  (let runs (array/literal _ (flag 0 (calls host) (+ 42 (value host))) (flag 1 0 84))
+    (predict source runs (variant _ Some (array/literal _ "root" "choose" "invoke")) :indirect true)))
+
+(fn/private partial-value [(i i32/T)] Case
+  (let/* [
+    (native (bit i 3))
+    (tagged (bit i 2))
+    (reversed (bit i 1))
+    (host (! (bit i 0)))
+    (type (arrow native))
+    (decl (if tagged (text/format "(enum Task (Run " type ") (Skip))")
+      (text/format "(struct Task [(run " type ")])")))
+    (invoke (if tagged "(match task ((Run f) (apply f)) ((Skip) 42))" "(apply (get task run))"))
+    (known (if tagged "(variant Task Skip)" (text/format "(new Task " (target native false) ")")))
+    (unknown (text/format (if tagged "(variant Task Run " "(new Task ") (target native host) ")"))
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      decl "\n"
+      "(struct Box [(mut task Task)])\n"
+      "(enum Action (First Task) (Second Task))\n"
+      "(fn local [] i32/T 42)\n"
+      "(fn invoke [(task Task)] i32/T " invoke ")\n"
+      "(fn choose [(x Action)] i32/T\n"
+      "  (match x ((:or (First t) (Second t)) (invoke t))))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (let/* [\n"
+      "    (known " known ")\n"
+      "    (box (new Box " unknown "))]\n"
+      "    (+ (invoke known)\n"
+      "      (choose\n"
+      "        (if flag\n"
+      "          (variant Action " (if reversed "Second" "First") " known)\n"
+      "          (variant Action " (if reversed "First" "Second") " (get box task)))))))"))]
+    (uncertain source host)))
+
+; Visits the same helper with complete and partially known callback values.
+; Returns no cases unless the collision fixture has exactly one root header.
+(fn partial [(fixture text/T)] (array/T Case)
+  (match (bounded fixture)
+    ((None) (array/literal _))
+    ((Some source)
+      (array/init 17 (lambda [i] (if (= i 0) (uncertain source true) (partial-value (- i 1))))))))

@@ -55,17 +55,17 @@
               (_ false)))
           (_ false))))
       (match (array/get cases 6)
-        ({path (None) runs (:array {steps (Some (:array)) result 0})} true)
+        ({path (None) runs (:array {arguments (Trace (:array)) result 0})} true)
         (_ false))
       (match (array/get cases 30)
-        ({path (Some (:array "root" "make" "read")) runs (:array {steps (Some (:array (:array 1 2))) result 0})} true)
+        ({path (Some (:array "root" "make" "read")) runs (:array {arguments (Trace (:array (:array 1 2))) result 0})} true)
         (_ false))
       (array/all (array/literal i32/T 8 20 44 56) (lambda [i]
         (match (get (array/get cases i) runs)
-          ((:array {steps (Some (:array (:array 1 2) (:array 3 4) (:array 1 2) (:array 3 4))) result 8}) true)
+          ((:array {arguments (Trace (:array (:array 1 2) (:array 3 4) (:array 1 2) (:array 3 4))) result 8}) true)
           (_ false))))
       (match (get (array/get cases 68) runs)
-        ((:array {steps (Some (:array (:array 1 2) (:array 3 4) (:array 3 4))) result 8}) true)
+        ((:array {arguments (Trace (:array (:array 1 2) (:array 3 4) (:array 3 4))) result 8}) true)
         (_ false)))))
 
 (test "a copied callback keeps the original field while a captured receiver sees the write"
@@ -82,3 +82,73 @@
       (match (array/get cases 4) ({runs (:array {calls 0 result 42})} true) (_ false))
       (match (array/get cases 77) ({runs (:array {calls 0 result 42})} true) (_ false))
       (match (array/get cases 79) ({runs (:array {calls 1 result 7})} true) (_ false)))))
+
+(fn/private fixture [] text/T
+  "(fn root [(flag bool/T)] i32/T (+ (invoke safe) (invoke host)))")
+
+(test "a collision needs exactly one root and the original pair of visits"
+  (let/* [
+    (source (fixture))
+    (cases (sample/payloads source))
+    (original (array/get cases 0))
+    (reversed (array/get cases 1))]
+    (and
+      (= (array/length (sample/payloads "(fn root [(flag bool/T)] i32/T 0)")) 0)
+      (= (array/length (sample/alternatives "no root")) 0)
+      (= (array/length (sample/partial (text/format source source))) 0)
+      (text/= (get original text) "(fn root [(flag bool/T)] i32/T :effects [] (+ (invoke safe) (invoke host)))")
+      (text/= (get reversed text) "(fn root [(flag bool/T)] i32/T :effects [] (+ (invoke host) (invoke safe)))")
+      (array/all (array/literal _ original reversed) (lambda [c]
+        (match c
+          ({path (Some (:array "root" "invoke" "read")) runs (:array
+            {arguments (Flag 0) calls 1 result 49} {arguments (Flag 1) calls 1 result 49})} true)
+          (_ false))))
+      (match (array/slice cases 2 (array/length cases))
+        ((Some generated) (matrix generated 128 80 0))
+        (_ false)))))
+
+(fn/private order [(cases (array/T sample/Case))] bool/T
+  (and
+    (matrix cases 128 80 0)
+    (match (array/get cases 0)
+      ({runs (:array run)}
+        (and
+          (= (get run calls) 2)
+          (= (get run result) 21)
+          (match (json/field (json/of run) "input") ((None) true) (_ false))))
+      (_ false))
+    (match (array/get cases 1) ({runs (:array {calls 1 result 56})} true) (_ false))
+    (match (array/get cases 2) ({runs (:array {calls 1 result 91})} true) (_ false))
+    (match (array/get cases 3) ({runs (:array {calls 0 result 126})} true) (_ false))))
+
+(test "combining record patterns retains both field positions and the false input"
+  (let cases (sample/alternatives (fixture))
+    (and
+      (order (sample/patterns))
+      (match (array/get cases 0)
+        ({runs (:array disabled {arguments (Flag 1) calls 0 result 42})}
+          (and
+            (= (get disabled calls) 1)
+            (= (get disabled result) 7)
+            (match (json/field (json/of disabled) "input") ((Some (Number n)) (text/= n "0")) (_ false))))
+        (_ false))
+      (match (array/slice cases 1 (array/length cases))
+        ((Some generated)
+          (and
+            (text/contains (get (array/get generated 0) text) "(:or (First")
+            (order generated)))
+        (_ false)))))
+
+(test "a partial callback stays unresolved even when neither branch performs a read"
+  (let cases (sample/partial (fixture))
+    (and
+      (= (array/length cases) 17)
+      (array/all cases (lambda [c]
+        (match c
+          ({expected true unresolved true path (Some (:array "root" "choose" "invoke"))
+            runs (:array {arguments (Flag 0)} {arguments (Flag 1) calls 0 result 84})} true)
+          (_ false))))
+      (= (array/length (array/filter cases (lambda [c]
+        (match (get c runs) ((:array {calls 0 result 84} _) true) (_ false))))) 8)
+      (match (get (array/get cases 0) runs) ((:array {calls 1 result 49} _) true) (_ false))
+      (match (get (array/get cases 16) runs) ((:array {calls 0 result 84} _) true) (_ false)))))

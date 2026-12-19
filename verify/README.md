@@ -421,6 +421,7 @@ Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.d
 The verifier loads only the selected generators and shares the same cases across the original and mutated compilers.
 Each dX generator passes a `json/T` value to a single [writer](writer.dx) through a typed WasmGC reference.
 The writer serializes the cases once before the verifier starts any compiler session.
+For a selected model that uses a fixture, the verifier reads the file once and passes its sealed text through the same writer to the generator.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.
 The predicate of an `if`, a match guard or a selected payload compares two integers.
@@ -1099,6 +1100,7 @@ A callback copied before the write observes the original value.
 Check the return value and host call count for both representations and verify that discarding either callback runs neither host function.
 
 Run `node verify/effect.mjs --model payloads --mutate` for 130 programs that select callbacks from an enum.
+The [dX generators](record-call.dx) add an empty effect bound to the single root in each fixture for `payloads`, `alternatives` and `partial`.
 The [case collision example](../tests/fixtures/case-collision.dx) uses case index pairs 0 and 3 versus 1 and 2.
 The verifier reruns the checks with constant shape keys before it disables case comparison.
 The verifier exercises both invocation orders and both branches so that a broken case comparison can suppress the call to the host.
@@ -1154,7 +1156,8 @@ The [nested task](../tests/fixtures/partial-collision.dx) places the distinguish
 The verifier checks all 17 programs with constant shape keys and exact comparisons intact.
 It then removes the comparison too and must expose a reachable host call.
 All 17 must report the second call as unresolved and reject an empty host bound.
-Running each unbounded module on both inputs checks the conservative rejection even when the particular mutable field holds a local function.
+On the false input nine unbounded modules read from the host and the other eight call only local functions.
+The true input never reads from the host.
 
 Run `node verify/effect.mjs --model contracts --mutate` for 48 programs that pass callbacks to a helper with a host-independent parameter.
 Use a local function or host import directly, through an identity or alias, in a lambda or factory or as an alternative in a conditional.

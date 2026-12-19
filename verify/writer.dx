@@ -2,6 +2,9 @@
 (import std/transfer)
 
 (export "memory" (memory transfer/page)) ; Shares the transfer page.
+(export "text-buffer" transfer/text-buffer) ; Allocates a fixture buffer.
+(export "copy-units" transfer/read-text) ; Loads one page of fixture text.
+(export "seal-text" transfer/seal-text) ; Shares the completed fixture with the selected generator.
 (export "units" transfer/unit-count) ; Counts output code units.
 (export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 

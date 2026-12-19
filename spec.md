@@ -34,6 +34,9 @@ Keep a fresh instance per case, ordered reports, serial host calls and the exist
 
 ## Bootstrap details
 
+The [record generator](verify/record-call.dx) reads the selected collision and alternative fixtures through a shared [text buffer](verify/writer.dx).
+Its [tests](verify/record-call.test.dx) distinguish a partial callback from a known local callback even when neither concrete input reads from the host.
+
 The [pattern emitter](compiler/emit.dx) tests the tag of a flat enum case once before loading its bindings.
 A [compiler test](compiler/pipeline.test.dx) checks the payload casts for ignored fields, bound fields and alternatives.
 
