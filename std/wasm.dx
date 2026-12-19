@@ -7149,7 +7149,7 @@
 (fn/private structural-cast [(group Visibility)] bool/T
   (and (get group castable) (do (set group structural true) true)))
 
-; Confine private record fields to earlier groups so each declaration can stand alone.
+; A list link can refer to its earlier root in the same group without creating a declaration cycle.
 (fn/private raw-data-slot [(types TypeSection) (before i32/T) (value ValueType)] bool/T
   (match value
     ((:or (Numeric _) (Vector)) true)
@@ -7214,7 +7214,7 @@
                 (list/all fields (lambda [field]
                   (and (! (get field mutable))
                     (match (get field storage)
-                      ((Value v) (raw-data-slot types first v))
+                      ((Value v) (raw-data-slot types i v))
                       (_ true))))))
               (_ false)))))))))
 

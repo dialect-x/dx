@@ -2432,6 +2432,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPackedFields(compile, recover, recoverAll)
   checkCompactMarkers(compile, recover, recoverAll)
   checkPrivateCasts(compile, recover, recoverAll)
+  checkListCasts(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
@@ -3626,6 +3627,46 @@ function checkPrivateCasts(compile, recover, recoverAll) {
 }
 
 // The branch names one root and the destination inherits from an equivalent declaration.
+function checkListCasts(compile, recover, recoverAll) {
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // The list roots differ only in their markers because both items use i32 storage.
+  const original = compile(`(import std/list)
+    (fn probe [(n i32/T)] i32/T
+      (let/* [
+        (tail (list/prepend n (list/empty)))
+        (items (list/prepend 4 tail))
+        (rest (list/tail items))]
+        (if (or (ref/test (list/T bool/T) (eq/of-ref items)) (! (ref/same rest tail))) -7
+          (match rest ((Link first _) first) (_ -8)))))`)
+  const source = recover(original, 'probe')
+  assert.match(source, /\(namespace recovered-layout/)
+  const rebuilt = compile(source)
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const api = load(bytes)
+    for (const n of [-1, 0, 1, 42]) assert.equal(api.probe(n), n)
+  }
+
+  // An independent group can reuse the same parent and change just the marker.
+  const group = (name, digit) => `(rec
+    (type $key${name} (struct (field i32)))
+    (type $node${name} (sub final $base (struct (field (ref $key${name})))))
+    (type (func (param f64 ${digit}))))`
+  const raw = assemble(`(module
+    (rec (type $base (sub (struct))) (type (func (param f64 i64))))
+    ${group('A', 'f32')} ${group('B', 'f32')} ${group('C', 'f64')}
+    (func $make (param i32) (result (ref $base))
+      local.get 0 struct.new $keyA struct.new $nodeA)
+    (func (export "read") (param i32) (result i32)
+      local.get 0 call $make ref.cast (ref $nodeB) struct.get $nodeA 0 struct.get $keyB 0)
+    (func (export "other") (result i32)
+      i32.const 1 call $make ref.test (ref $nodeC)))`)
+  for (const bytes of [raw, compile(recoverAll(raw)), compile(recover(raw, 'read'))]) {
+    const api = load(bytes)
+    assert.equal(api.read(42), 42)
+    if (api.other) assert.equal(api.other(), 0)
+  }
+}
+
 function checkCastParents(compile, recover, recoverAll) {
   const original = assemble(`(module
     (type $parent (sub (struct)))

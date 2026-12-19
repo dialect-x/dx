@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover casts on a list or expression tree whose immutable payload refers to an earlier member of its own recursion group.
-Keep the scalar boundary checks and preserve the identities of distinct instantiations with identical storage.
+Check whether saved file contents can speed up repeated evaluation with standard library imports.
+Retain live dependency edits, missing file errors and the final symlink restriction.
 
 ## Bootstrap details
+
+The [Wasm reader](std/wasm.dx) can recover a list link that refers to the earlier list root in its own recursion group.
+[Tests](tests/gc-recovery.mjs) distinguish lists with identical item storage and preserve a shared tail.
 
 The [file watcher](compiler/lookup.dx) compares each file with an [immutable copy](std/cli.dx) of its bytes, reading four 64-bit words at a time where possible.
 The [file tests](tests/scoped-file.mjs) cover short reads across word boundaries, length changes and mutations of the original byte array.
@@ -3784,6 +3787,7 @@ Writable fields and mutable packed arrays remain excluded from the structural la
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
 A closed module can use [private record casts](.claude/skills/dx/references/wasm-reader.md#private-record-casts) when an immutable field references an earlier record or a packed array with writable storage.
+The earlier record can be a sibling in the same group, as in the tail field of a list link.
 The reader checks every import and export even for single-export recovery.
 Only scalar functions and exported linear memory may cross this boundary.
 Fresh nominal records preserve the module's observable casts and traps without promising external linkage for those private types.

@@ -823,6 +823,9 @@ Each record group must end with a single unused function in the compiler's compa
 A retained use of that callback type through an equivalent group also blocks this path.
 Regular functions have singleton types.
 Immutable record fields can hold numbers, vectors and ordinary references to earlier records or standalone packed arrays.
+An earlier record can belong to the same recursion group.
+For example, the tail of a list link points back to the preceding list root.
+A field cannot refer to its own type or to a later type.
 The arrays themselves can be mutable because the original module controls every access.
 
 The reader puts the canonical records in a `recovered-layout` namespace and gives their private aliases the names used by the function bodies.
