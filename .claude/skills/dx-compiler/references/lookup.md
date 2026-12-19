@@ -116,6 +116,10 @@ Discard the isolated pass even after success and run the ordinary checker on any
 Cache only decisions that depend entirely on the independently checked baseline.
 Change the same name from plain to generic to effect-bounded and back, checking that each new baseline recomputes both decisions.
 Compare the first type, call and inferred effect reports after a successful edit with a fresh session.
+Request a type or call report before the explicit check as well.
+Allow a pending revision check only for the identical graph and symbol index.
+If it fails, preserve the request’s own validation rules.
+Test invalid exports in both the entry and a dependency because position queries can succeed even when whole-program checks fail.
 Record a verified entry against the full symbol index only when no other unit or specialization can contribute reports for that source.
 Use the complete pass for cycles through the entry, inline siblings, local specialization or WasmGC recursion groups.
 Never use an entry recording as a whole-program result, an emission input or a later revision baseline.

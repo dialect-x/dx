@@ -651,7 +651,7 @@
   (dependencies (option/T program/Dependencies)) (mut isolated-edits (option/T bool/T)) (mut independent-entry (option/T bool/T))])
 
 ; Keep entry reports outside the complete pass used for builds and subsequent edits.
-(enum/private Inspection (Ordinary) (Verified) (Entry Cache))
+(enum/private Inspection (Ordinary) (Pending (-> bool/T)) (Verified) (Entry Cache))
 
 ; Separates a complete checking pass from an optional recording for the entry alone.
 (struct/opaque Cache [(input source/Program) (index symbol/T)
@@ -659,9 +659,13 @@
 
 ; Starts fresh cursor recording with optional checked bodies from independent files.
 ; A revision plan must establish that all standard dependencies are unchanged.
-(fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))]
-  Cache
-  (new Cache input index previous (variant _ None) (new RowCache (map/create) program/check-definition) (variant _ Ordinary)))
+; @param proof Verifies every changed body and the current exports before allowing a separate entry recording.
+(fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))
+  (proof (option/T (-> bool/T)) :default (variant _ None))] Cache
+  (new Cache input index previous (variant _ None) (new RowCache (map/create) program/check-definition)
+    (match proof
+      ((Some run) :when (match previous ((Some _) true) (_ false)) (variant _ Pending run))
+      (_ (variant _ Ordinary)))))
 
 ; Returns completed bodies without implying that the explicit exports are valid.
 (fn saved [(state Cache)] (option/T Checked) (get state saved))
@@ -707,12 +711,21 @@
     (tests (try/result (test-case/check input index)))]
     (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None)))))
 
-; Allows entry recording after an isolated check proved the complete revision.
-; Requires a plain graph without local effect obligations or generic standard roots.
-(fn verified [(state Cache)] unit/T
-  (match state
-    ({saved (None) inspection (Ordinary)} (set state inspection (variant _ Verified)))
-    (_ ())))
+(fn/private current [(input source/Program) (index symbol/T) (state Cache)] bool/T
+  (and (ref/same input (get state input)) (ref/same index (get state index))))
+
+; A failed proof leaves the caller's ordinary validation and diagnostic rules in force.
+(fn/private prove [(state Cache)] bool/T
+  (match (get state inspection)
+    ((Pending run)
+      (let ok (apply run)
+        (do (set state inspection (if ok (variant _ Verified) (variant _ Ordinary))) ok)))
+    ((Ordinary) false)
+    ((:or (Verified) (Entry _)) true)))
+
+; Shares an isolated check between an explicit check and a first editor query in either order.
+(fn verified [(input source/Program) (index symbol/T) (state Cache)] bool/T
+  (and (current input index state) (prove state)))
 
 ; A cycle or sibling namespace could contribute later cursor reports from the same source.
 ; Descriptor links use the complete graph's recursion groups.
@@ -741,16 +754,17 @@
 ; Resolve current callers against every current declaration.
 ; No local specialization can add further entry reports during the full pass.
 (fn/private inspection [(input source/Program) (index symbol/T) (state Cache)] (option/T Cache)
-  (if (! (and (ref/same input (get state input)) (ref/same index (get state index)))) (variant _ None)
+  (if (! (current input index state)) (variant _ None)
     (match (get state inspection)
       ((Ordinary) (variant _ None))
       ((Entry local) (variant _ Some local))
-      ((Verified)
+      ((:or (Pending _) (Verified))
         (let/* [
-          (_ (set state inspection (variant _ Ordinary)))
           (entry (array/get (get input units) 0))
           (prior (try/option (get state previous)))
-          (_ (if (and (separate input entry) (independent prior)) () (return (variant _ None))))
+          ; Skip speculative work when a query already needs the entire graph.
+          (_ (if (and (independent prior) (separate input entry) (prove state)) () (return (variant _ None))))
+          (_ (set state inspection (variant _ Ordinary)))
           (rows (new RowCache (map/create) (program/inspection-bodies (get prior functions))))
           (local (new Cache (with input {units (array/literal _ entry)}) index (variant _ None)
             (variant _ None) rows (variant _ Ordinary)))

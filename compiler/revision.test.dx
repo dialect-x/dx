@@ -411,6 +411,66 @@
       (run "(fn/private id [(x i32/T)] i32/T :effects [] x)" false false)
       (run plain true true))))
 
+(test "a first callback query verifies edited bodies without hiding invalid exports"
+  (let run (lambda [(exports text/T) (valid bool/T)]
+    (let/* [
+      (history (pipeline/history))
+      (entry (text/format "(fn run [] i32/T (apply (p/select))) " exports))
+      (first (callback-edit history entry "pure"))
+      (initial (pipeline/selector-details first "(atom p/select)"))
+      (next (callback-edit history entry "read" "; Moved 🙂.\r\n"))
+      (fresh (callback-edit (pipeline/history) entry "read" "; Moved 🙂.\r\n"))
+      (actual (pipeline/selector-details next "(atom p/select)"))
+      (expected (pipeline/selector-details fresh "(atom p/select)"))
+      (checked (pipeline/verify next))]
+      (and
+        (result/is-ok initial)
+        (result/is-ok actual)
+        (equal/same actual expected)
+        (equal/same (! (complete next)) valid)
+        (match checked
+          ((Ok _) (and valid (result/is-ok (pipeline/verify fresh))))
+          ((Err problem) (and (! valid) (text/contains problem "unknown function missing")
+            (match (pipeline/verify fresh) ((Err expected) (text/= problem expected)) (_ false)))))
+        (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
+        (equal/same (pipeline/bindings next) (pipeline/bindings fresh))
+        (let broken (callback-edit history entry "absent-value")
+          (match (pipeline/selector-details broken "(atom p/select)")
+            ((Err message)
+              (and (text/contains message "unbound name 'absent-value'")
+                (match (pipeline/verify broken) ((Err problem) (text/= message problem)) (_ false))))
+            (_ false)))
+        (let repaired (callback-edit history entry "(lambda [] 2)")
+          (and
+            (equal/same (pipeline/bindings repaired)
+              (pipeline/bindings (callback-edit (pipeline/history) entry "(lambda [] 2)")))
+            (equal/same (result/is-ok (pipeline/verify repaired)) valid))))))
+    (and
+      (run "(module/exports explicit) (export \"run\" run)" true)
+      (run "(module/exports explicit) (export \"run\" missing)" false))))
+
+(test "a pending revision check belongs to its exact source graph and symbol index"
+  (let/* [
+    (history (pipeline/history))
+    (first (editor history "1"))
+    (initial (pipeline/verify first))
+    (next (editor history "2"))
+    (other (editor (pipeline/history) "2"))
+    (input (get next graph))
+    (index (get next index))
+    (cache (match (get next positions) ((Some state) state) (_ (trap))))]
+    (and
+      (result/is-ok initial)
+      (! (position/verified (get other graph) index cache))
+      (! (position/verified input (get other index) cache))
+      (match (get (saved first) isolated-edits) ((None) true) (_ false))
+      (position/verified input index cache)
+      (match (get (saved first) isolated-edits) ((Some true) true) (_ false))
+      (equal/same (pipeline/selector-details next "(atom bridge/read)")
+        (pipeline/selector-details other "(atom bridge/read)"))
+      (! (complete next))
+      (result/is-ok (pipeline/verify next)))))
+
 (test "a verified body edit leaves cursor reports and inferred effects to the next fresh pass"
   (let/* [
     (history (pipeline/history))
@@ -686,9 +746,13 @@
     (_ (pipeline/query changed 1 36 true))
     (second (saved changed))
     (again (editor history "300"))
-    (_ (pipeline/calls again true))
+    (calls (pipeline/calls again true))
+    (partial (! (complete again)))
+    (_ (pipeline/check again))
     (third (saved again))]
     (and
+      partial
+      (equal/same calls (pipeline/calls again true))
       (ref/same (array/get (get first functions) 4) (array/get (get second functions) 4))
       (ref/same (array/get (get first functions) 4) (array/get (get third functions) 4))
       (! (ref/same (get second index) (get third index)))

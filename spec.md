@@ -27,10 +27,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse an isolated edit check when an editor asks for a position report before asking for diagnostics.
-Preserve position queries on bodies that are valid despite invalid exports.
+Recover direct immutable numeric array slots on imports and indirect calls.
+Preserve packed storage, declared group identity and read-only access.
 
 ## Bootstrap details
+
+The [editor](compiler/position.dx) can verify changed bodies on the first position request and share the result with a later check.
+The [revision tests](compiler/revision.test.dx) cover both request orders and invalid exports.
 
 The [dX selector](tools/select.dx) reads a JSON file or an exact basename in a directory as a read-only S-expression.
 Both the launcher and the [live reader](compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-json-view`](std/selector.dx).
@@ -383,7 +386,8 @@ When a [resident check](compiler/pipeline.dx) only needs a success response, it 
 Changes involving local specialization or dependent effect proofs still require the full check.
 The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 After an isolated success the [editor](compiler/position.dx) can record the entry against all current declarations when no other unit or specialization can add reports for that source.
-Type, definition, reference, binding and call queries share that recording.
+A type, definition, reference, binding or call query can request the same check and share that recording even before an explicit check.
+A failed attempt preserves the query’s ordinary rules, so position queries can still inspect valid bodies with invalid exports.
 Inferred callback rows resolve imported bodies on demand and reuse only matching declaration identities.
 Diagnostics, complete effect reports and builds still use the ordinary pass.
 The [revision tests](compiler/revision.test.dx) change the target of a returned callback through two aliases and compare the resulting effects, errors and module bytes with fresh checks.

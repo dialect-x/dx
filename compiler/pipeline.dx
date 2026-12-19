@@ -43,14 +43,11 @@
 ; Shares a successful build with diagnostic path overrides on the same graph and symbol index.
 (struct/opaque Emission [(input source/Program) (index symbol/T) (mut saved (option/T Built))])
 
-; Retains the independently checked functions and the exact written forms that changed.
-(struct/opaque Changes [(prior position/Checked) (edits (array/T revision/Edit))])
-
 ; Pairs an expanded source graph with its resolved symbols.
 ; The display function maps successful definition answers without changing cached source paths.
 (struct Prepared [(graph source/Program) (index symbol/T) (mut document (option/T selector/Document))
   (positions (option/T position/Cache)) (mut validation (option/T (result/T position/Checked text/T)))
-  (locate (-> text/T text/T)) (emission Emission) (changes (option/T Changes))])
+  (locate (-> text/T text/T)) (emission Emission)])
 
 (fn/private relative [(answer text/T)] text/T answer)
 
@@ -65,7 +62,7 @@
   (let index (try/result (symbol/collect input trait/resolve-item previous) :map-error (lambda [error] (explain label name error)))
     (variant _ Ok (new Prepared input index (variant _ None)
       (if editor (variant _ Some (position/cache input index)) (variant _ None)) (variant _ None)
-      relative (new Emission input index (variant _ None)) (variant _ None)))))
+      relative (new Emission input index (variant _ None))))))
 
 ; Resolves the program after expanding packed traits when present.
 (fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
@@ -563,24 +560,22 @@
 
 ; Written headers and resolution are unchanged after a revision plan.
 ; Exclude every proof that could observe another body and validate exports even after a position-only baseline.
-(fn/private valid-changes [(prepared Prepared) (changes Changes)] bool/T
-  (let/* [
-    (prior (get changes prior))
-    (items (get prior functions))
-    (index (symbol/for-pass (get prepared index)))]
-    (and (permits-isolation prior)
-      (array/all (get changes edits) (lambda [edit] (valid-edit index items edit)))
-      (result/is-ok (explicit-exports (get prepared graph) index false)))))
+(fn/private valid-changes [(input source/Program) (symbols symbol/T) (prior position/Checked)
+  (edits (array/T revision/Edit))] bool/T
+  (and (permits-isolation prior)
+    ; A position-only baseline can have invalid exports.
+    ; Check them in their own silent pass before trying an edited body.
+    (result/is-ok (explicit-exports input (symbol/for-pass symbols) false))
+    (let index (symbol/for-pass symbols)
+      (array/all edits (lambda [edit] (valid-edit index (get prior functions) edit))))))
 
 ; Checks an editor snapshot without returning bodies or retaining speculative state.
 ; Errors and builds use their ordinary pass while a later inspection can record the entry separately.
 (fn verify [(prepared Prepared)] (result/T unit/T text/T)
-  (match (get prepared changes)
-    ((Some changes) :when (and (match (get prepared validation) ((None) true) (_ false))
-      (valid-changes prepared changes))
-      (variant _ Ok (match (get prepared positions)
-        ((Some state) (position/verified state))
-        (_ ()))))
+  (match (get prepared positions)
+    ((Some state) :when (and (match (get prepared validation) ((None) true) (_ false))
+      (position/verified (get prepared graph) (get prepared index) state))
+      (variant _ Ok ()))
     (_ (result/map (whole prepared) (lambda [_] ())))))
 
 ; Keeps one independently prepared snapshot as the baseline for a session.
@@ -601,13 +596,15 @@
       ((None) (get (try/option built) index))))
     (plan (try/option (revision/plan (get old graph) expanded)))
     (input (get plan input))
-    (changes (match (get (get old graph) resolver)
-      ((None) :when plain (option/map pass (lambda [prior] (new Changes prior (get plan edits)))))
-      (_ (variant _ None))))
-    (index (try/option (option/of-result (symbol/collect input trait/resolve-item (variant _ Some previous)))))]
+    (index (try/option (option/of-result (symbol/collect input trait/resolve-item (variant _ Some previous)))))
+    ; Only a check or a query that can use an entry recording needs this proof.
+    (proof (match (get (get old graph) resolver)
+      ((None) :when plain (option/map pass (lambda [prior]
+        (lambda [] (valid-changes input index prior (get plan edits))))))
+      (_ (variant _ None))))]
     (variant _ Some (new Prepared input index (variant _ None)
-      (variant _ Some (position/cache input index pass)) (variant _ None)
-      relative (new Emission input index built) changes))))
+      (variant _ Some (position/cache input index pass proof)) (variant _ None)
+      relative (new Emission input index built)))))
 
 ; Prepares a coherent graph and symbol index before the first editor request of any kind.
 ; Only independent snapshots replace the baseline so edits cannot retain a chain of past passes.
