@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate the [optional event callback cases](verify/README.md#host-access-through-callbacks) in dX.
-Match the inferred types, host calls and results of both observers and transformations.
+Move the [nested option callback cases](verify/README.md#host-access-through-callbacks) to dX.
+Keep the imported helper, inferred signatures and byte comparisons for equivalent effect rows.
 
 ## Bootstrap details
+
+The [optional event generator](verify/callback-helper.dx) checks 360 observer and transformation programs.
+It compares type queries, reported host paths and results for two event payloads per program.
 
 The [source reader](std/reader.dx) reuses closed group frames during a parse.
 The [reader tests](tests/reader.test.dx) cover field labels, mismatched closers and source positions after indentation.

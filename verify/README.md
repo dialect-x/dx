@@ -84,6 +84,7 @@ The [library tests](../compiler/library.test.dx) also compare dependency reports
 ## Host access through callbacks
 
 Run `node verify/effect.mjs` with the self-hosted compiler or select a particular command with `--compiler FILE.wasm`.
+When a run must rebuild several dX generators, the selected command needs [batch support for `module-inputs`](../.claude/skills/dx-compiler/references/lookup.md).
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../README.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
 With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
@@ -848,7 +849,7 @@ It compares all checker replies and emitted modules with substitution disabled.
 Ignoring type arguments in the cache must expose a forbidden call.
 
 Run `node verify/effect.mjs --model eventRows --mutate` for 360 programs passing a record or an enum to an optional callback.
-Compare a scalar observer with concrete and generic transformations that return the same type as the input.
+The [event generator](callback-helper.dx) compares a scalar observer with concrete and generic transformations that return the same type as the input.
 When the transformation is absent, read the original event instead of the observer’s default zero.
 Exercise a scalar payload, a recursive list, an optional field and an enum case containing a specialized record.
 Compare the inferred slot and executed host calls for closures, native references and omitted arguments.

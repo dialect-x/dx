@@ -165,3 +165,30 @@
       (match (array/get cases 90)
         ({path (Some (:array "root" "read")) runs (:array {calls 1 result -11} {calls 1 result 42})} true)
         (_ false)))))
+
+(test "event observations and transformations distinguish absence, setup and callback invocation"
+  (let cases (sample/event-rows)
+    (and
+      (= (array/length cases) 360)
+      (= (array/length (array/filter cases (lambda [c] (get c expected)))) 120)
+      (= (array/length (array/filter cases silent)) 120)
+      (array/all cases (lambda [c]
+        (and
+          (transformed c)
+          (text/= (get c replay) (get c unbounded))
+          (text/= (text/replace (get c text)
+            (if (text/contains (get c text) " :effects [read]") " :effects [read]" " :effects []") "") (get c replay)))))
+      (match (array/get cases 2)
+        ({expected true path (Some (:array "root" "read")) runs (:array {calls 1 result 0} {calls 1 result 0})} true)
+        (_ false))
+      (match (array/get cases 5)
+        ({expected false path (Some (:array "root" "report" "host" "read")) runs (:array {result -4} {result 49})} true)
+        (_ false))
+      (match (array/get cases 6)
+        ({expected true path (Some (:array "root" "read")) runs (:array {calls 2 result 3} {calls 2 result 56})} true)
+        (_ false))
+      (match (array/get cases 12) ({runs (:array {result -11} {result 42})} true) (_ false))
+      (match (array/get cases 359)
+        ({queries (:array (:array "8 36" signature)) runs (:array {result -3} {result 50})}
+          (text/contains signature "(FnRef (Event i32/T) (Event i32/T) :effects [(row 1)])"))
+        (_ false)))))

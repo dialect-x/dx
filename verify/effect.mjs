@@ -24,53 +24,6 @@ if (adapter !== undefined && (!adapter || compiler !== undefined)) {
 }
 const targets = ['local', 'read']
 
-// Exercise the same payloads as observed inputs and as transformed results.
-function* eventRows() {
-  const event = '(Event i32/T)'
-  const shapes = [
-    ['(struct (Event A) [(value A)])', '(get e value)', n => `(new ${event} ${n})`],
-    ['(enum (Event A) (Item A))', '(match e ((Item n) n))', n => `(variant ${event} Item ${n})`],
-    ['(enum (Event A) (Empty) (Link A (Event A)))', '(match e ((Empty) 0) ((Link n _) n))',
-      n => `(variant ${event} Link ${n} (variant _ Empty))`],
-    ['(struct (Event A) [(value (o/T A))])', '(match (get e value) ((Some n) n) ((None) 0))',
-      n => `(new ${event} (variant _ Some ${n}))`],
-    ['(struct (Box A) [(value A)]) (enum (Event A) (Item (Box A)))', '(match e ((Item box) (get box value)))',
-      n => `(variant ${event} Item (new (Box i32/T) ${n}))`],
-  ]
-  for (const [declaration, get, create] of shapes) for (const kind of ['->', 'FnRef']) {
-    const mark = ' :effects [(row 1)]'
-    for (const mode of ['observe', 'transform', 'generic']) {
-      const transform = mode !== 'observe'
-      const result = transform ? event : 'i32/T'
-      const signature = `(-> ${event} (o/T (${kind} ${event} ${result}${mark})) ${result}${mark})`
-      const input = mode === 'generic' ? 'A' : event
-      const output = mode === 'generic' ? 'A' : result
-      const name = mode === 'generic' ? '(report A)' : 'report'
-      const wrap = n => transform ? create(n) : n
-      for (const target of ['', 'host', 'local']) for (const setup of [false, true]) for (const allow of [false, true]) {
-        const value = create(setup ? '(+ n (read))' : 'n')
-        const hook = !target ? '' : kind === '->' ? ` :f ${target}` : ` :f (ref/func ${target})`
-        const call = `(report ${value}${hook})`
-        const replay = `(import std/option :as o)
-(import/fn read "env" "read" [] i32/T)
-${declaration}
-(fn ${name} [(x ${input}) (f (o/T (${kind} ${input} ${output})) :optional)] ${output}
-  (match f ((Some g) (apply g x)) ((None) ${transform ? 'x' : '0'})))
-(fn host [(e ${event})] ${result} ${wrap(`(+ ${get} (read))`)})
-(fn local [(e ${event})] ${result} ${wrap(`(+ ${get} 1)`)})
-(fn root [(n i32/T)] i32/T ${transform ? `(let e ${call} ${get})` : call})`
-        const text = replay.replace('[(n i32/T)] i32/T', `[(n i32/T)] i32/T :effects [${allow ? 'read' : ''}]`)
-        const calls = Number(setup) + Number(target === 'host')
-        const path = setup ? ['root', 'read'] : target === 'host' ? ['root', 'report', 'host', 'read'] : null
-        const runs = [-11, 42].map(input => ({input, calls,
-          result: target || transform ? input + 7 * calls + Number(target === 'local') : 0}))
-        const query = mode === 'generic' ? '8 ' + (replay.split('\n')[7].indexOf('report') + 1) : '4 5'
-        yield {text, replay, unbounded: replay, expected: !allow && calls > 0, path, runs, queries: [[query, signature]]}
-      }
-    }
-  }
-}
-
 function optionLayers(value, count, wrap) {
   for (let i = 0; i < count; i++) value = wrap(value)
   return value
@@ -1265,6 +1218,7 @@ const packedRows = new Delivery('packed-rows', 'verify/callback-helper.dx')
 const numericRows = new Delivery('numeric-rows', 'verify/callback-helper.dx')
 const arrayRows = new Delivery('array-rows', 'verify/callback-helper.dx')
 const aggregateRows = new Delivery('aggregate-rows', 'verify/callback-helper.dx')
+const eventRows = new Delivery('event-rows', 'verify/callback-helper.dx')
 const nestedCases = new Delivery('nested-cases', 'verify/pattern.dx')
 const partialPatterns = new Delivery('partial-patterns', 'verify/pattern.dx')
 const orderedAlternatives = new Delivery('ordered-alternatives', 'verify/pattern.dx')

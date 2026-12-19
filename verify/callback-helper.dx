@@ -278,3 +278,66 @@
       (new Transform {type event initial (wrap "n") inputs (samples) result updated inline true
         change (wrap (text/format "(+ " (unpack "x") " (read))"))
         local (wrap (text/format "(+ " (unpack "x") " 1)")) extract unpack})))))
+
+; Each declaration supplies a projection and both halves of the constructor around its payload.
+(struct/private Event [(declaration text/T) (project text/T) (prefix text/T) (suffix text/T)])
+
+(fn/private events [] (array/T Event)
+  (array/literal Event
+    (new Event "(struct (Event A) [(value A)])" "(get e value)" "(new (Event i32/T) " ")")
+    (new Event "(enum (Event A) (Item A))" "(match e ((Item n) n))" "(variant (Event i32/T) Item " ")")
+    (new Event "(enum (Event A) (Empty) (Link A (Event A)))" "(match e ((Empty) 0) ((Link n _) n))"
+      "(variant (Event i32/T) Link " " (variant _ Empty))")
+    (new Event "(struct (Event A) [(value (o/T A))])" "(match (get e value) ((Some n) n) ((None) 0))"
+      "(new (Event i32/T) (variant _ Some " "))")
+    (new Event "(struct (Box A) [(value A)]) (enum (Event A) (Item (Box A)))" "(match e ((Item box) (get box value)))"
+      "(variant (Event i32/T) Item (new (Box i32/T) " "))")))
+
+; The low two bits choose the caller bound and setup for each target, mode and reference kind.
+(fn/private event-case [(item Event) (i i32/T)] Case
+  (let/* [
+    ({:declaration :project :prefix :suffix} item)
+    (native (>= i 36))
+    (mode (i32/% (i32// i 12) 3))
+    (target (i32/% (i32// i 4) 3))
+    (allow (bit i 0))
+    (setup (bit i 1))
+    (host (= target 1))
+    (local (= target 2))
+    (kind (if native "FnRef" "->"))
+    (event "(Event i32/T)")
+    (transform (!= mode 0))
+    (generic (= mode 2))
+    (result (if transform event "i32/T"))
+    (input (if generic "A" event))
+    (output (if generic "A" result))
+    (name (if generic "(report A)" "report"))
+    (wrap (lambda [(n text/T)] (if transform (text/format prefix n suffix) n)))
+    (arg (if host "host" "local"))
+    (hook (if (= target 0) "" (text/format " :f " (if native (text/format "(ref/func " arg ")") arg))))
+    (call (text/format "(report " prefix (if setup "(+ n (read))" "n") suffix hook ")"))
+    (root (text/format "(fn root [(n i32/T)] i32/T "
+      (if transform (text/format "(let e " call " " project ")") call) ")"))
+    (replay (text/format "(import std/option :as o)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      declaration "\n(fn " name " [(x " input ") (f (o/T (" kind " " input " " output ")) :optional)] " output "\n"
+      "  (match f ((Some g) (apply g x)) ((None) " (if transform "x" "0") ")))\n"
+      "(fn host [(e " event ")] " result " " (wrap (text/format "(+ " project " (read))")) ")\n"
+      "(fn local [(e " event ")] " result " " (wrap (text/format "(+ " project " 1)")) ")\n" root))
+    (header "[(n i32/T)] i32/T")
+    (source (text/replace replay header (text/format header " :effects [" (if allow "read" "") "]")))
+    (calls (+ (if setup 1 0) (if host 1 0)))
+    (path (if setup (variant (option/T (array/T text/T)) Some (array/literal _ "root" "read"))
+      (if host (variant _ Some (array/literal _ "root" "report" "host" "read")) (variant _ None))))
+    (runs (array/map (samples) (lambda [n]
+      (new Run n calls (if (or transform (!= target 0)) (+ n (+ (* 7 calls) (if local 1 0))) 0)))))
+    (position (if generic (match (text/index-of root "report")
+      ((Some at) (text/format "8 " (+ 1 at))) (_ (trap))) "4 5"))
+    (row " :effects [(row 1)]")
+    (signature (text/format "(-> " event " (o/T (" kind " " event " " result row ")) " result row ")"))]
+    (new Case source path (and (! allow) (> calls 0)) replay replay runs 0
+      (array/literal _ (array/literal _ position signature)))))
+
+; Compares observers and transformations on five record and enum shapes with optional callbacks.
+(fn event-rows [] (array/T Case)
+  (let items (events)
+    (array/init 360 (lambda [i] (event-case (array/get items (i32// i 72)) (i32/% i 72))))))
