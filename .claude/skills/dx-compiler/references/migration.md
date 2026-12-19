@@ -48,7 +48,8 @@ Follow the set only when called and compare it independently of branch order in 
 Collect callback targets from the results of `if`, `match`, `select`, `let` and `do` in `effect/targets`.
 Use `effect/completed-condition` for both direct targets and aggregate choices that reach the end of their test.
 An early return bypasses the choice, so keep the separate early-exit check in `effect/constant-boolean` when summarizing a whole predicate.
-For a known `select`, let `demand/inspect-steps` defer the discarded closure body while checking both operand prefixes and the condition.
+For a known `select`, let `demand/unselected` defer discarded closures while checking every initializer and the condition.
+Keep that rule separate from a checked write, which can expose unchecked fields through a retained value.
 Keep the independent contract walk over both bodies even when construction has no effects.
 Exercise both inputs with `node verify/effect.mjs --model conditionalTargets --mutate` to check selected calls and eager evaluation separately.
 Cache arm-local aliases by binder token because the enclosing call is visited before its arguments.

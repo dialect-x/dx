@@ -29,10 +29,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Distinguish construction of a record or enum payload from invoking a callback carried by an unselected value of `select`.
-Preserve effects from eager argument evaluation and verify the result against executed programs.
+Recover private record identities that span multiple marker fields in a Wasm recursion group.
+Reject observable marker references and preserve casts across distinct and equivalent groups.
 
 ## Bootstrap details
+
+The [effect checker](compiler/demand.dx) distinguishes building a record or enum payload from calling its closure when `select` discards the value.
+The [conditional models](verify/pattern.dx) check captured inputs and both setup prefixes across direct calls, bindings, records and enum payloads.
 
 The [Wasm reader](std/wasm.dx) recovers private records with immutable fields that point to numeric arrays.
 [Tests](tests/gc-recovery.mjs) cover writes to the underlying arrays and reject reference imports and exports even when only one function is selected.

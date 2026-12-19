@@ -1866,7 +1866,7 @@ const models = [
     '((Some condition) :when (! (option/value-or (constant-boolean condition) true)) (variant _ Some false))'],
   [setupGuards, 352, '(option/value-or (constant-boolean condition) false)',
     '(option/value-or (constant-boolean condition) true)'],
-  [conditionalTargets, 960, '(collect-targets bindings scope (if flag yes no) pending)',
+  [conditionalTargets, 1280, '(collect-targets bindings scope (if flag yes no) pending)',
     '(collect-targets bindings scope (if flag no yes) pending)'],
   [conditionalCalls, 320, '(need test (variant _ Visit (if flag yes no) ordinary rest))',
     '(need test (variant _ Visit (if flag no yes) ordinary rest))', 'compiler/demand.dx'],

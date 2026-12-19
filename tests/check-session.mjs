@@ -3242,20 +3242,29 @@ async function checkAnnotations() {
     }
 
     // A discarded closure still has to type-check and honor contracts inside its body.
-    for (const [operand, problem] of [
-      ['(lambda [] (read))'],
-      ['(do (read) (lambda [] 0))', /cannot verify :effects \[\]: root -> read -> env\.read$/],
-      ['(lambda [] (use (lambda [] (read))))', /callback argument 'cb' must be host-independent/],
-      ['(lambda [] true)', /lambda result expects i32\/T, got bool\/T/],
-      ['(lambda [] (read))'],
+    for (const invoke of [
+      value => `(apply (select (lambda [] 3) ${value} true))`,
+      value => `(apply (get (select (new Box ${value}) (new Box (lambda [] 3)) false) run))`,
+      value => `(match (select (variant Task Run (lambda [] 3)) (variant Task Run ${value}) true)
+    ((Run call) (apply call)))`,
     ]) {
-      writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+      for (const [operand, problem] of [
+        ['(lambda [] (read))'],
+        ['(do (read) (lambda [] 0))', /cannot verify :effects \[\]: root -> read -> env\.read$/],
+        ['(lambda [] (use (lambda [] (read))))', /callback argument 'cb' must be host-independent/],
+        ['(lambda [] true)', /lambda result expects i32\/T, got bool\/T/],
+        ['(lambda [] (read))'],
+      ]) {
+        writeFileSync(file, `(import/fn read "env" "read" [] i32/T)
+(struct Box [(run (-> i32/T))])
+(enum Task (Run (-> i32/T)))
 (fn use [(cb (-> i32/T :effects []))] i32/T (cb))
-(fn root [] i32/T :effects [] (apply (select (lambda [] 3) ${operand} true)))`)
-      const reply = await request()
-      if (problem) assert.match(reply.diagnostic, problem)
-      else assert.deepEqual(reply, {ok: true})
-      assert.deepEqual(await request(), reply)
+(fn root [] i32/T :effects [] ${invoke(operand)})`)
+        const reply = await request()
+        if (problem) assert.match(reply.diagnostic, problem)
+        else assert.deepEqual(reply, {ok: true})
+        assert.deepEqual(await request(), reply)
+      }
     }
 
     // Changing only an imported row must invalidate the argument proof in the caller.

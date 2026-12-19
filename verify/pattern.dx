@@ -482,16 +482,16 @@
 
 (fn/private conditional-target [(i i32/T)] Case
   (let/* [
-    ; The inline cases use the two invocation modes and vary capture in place of representation.
+    ; Inline closures vary capture in the same four positions as named and native references.
     (inline (>= i 640))
-    (index (if inline (* 2 (- i 640)) i))
+    (index (i32/% i 640))
     (guard (condition (i32// index 64)))
     (left (bit index 5))
     (right (! (bit index 4)))
     (native (and (! inline) (bit index 3)))
     (captured (and inline (bit index 3)))
     (eager (bit index 2))
-    (mode (i32/% i (if inline 2 4)))
+    (mode (i32/% i 4))
     (type (if native "(FnRef i32/T)" "(-> i32/T)"))
     (declaration (match mode
       (2 (text/format "(struct Box [(run " type ")])\n"))
@@ -525,7 +525,7 @@
     (reported source runs)))
 
 ; Compares callback invocations through a direct choice, a binding, a record and an enum payload.
-(fn conditional-targets [] (array/T Case) (array/init 960 conditional-target))
+(fn conditional-targets [] (array/T Case) (array/init 1280 conditional-target))
 
 ; The first arm bypasses the guard and every later return.
 (fn/private wildcard [(i i32/T) (guard Guard)] Case

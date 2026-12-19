@@ -701,6 +701,30 @@
       ({op (Lambda _ _)} :when (and returned (! (get (get item field) mutable))) stack)
       (_ (field-step (get (get item field) checked) (get item value) stack))))))
 
+; The unselected operand still runs every initializer, but no field can supply a callback to the caller.
+; A checked write can expose other fields, so only a discarded operand can use this rule.
+(fn/private unselected [(expr body/Expr) (rest Steps) (visit (-> body/Expr unit/T))] Steps
+  (match (get expr op)
+    ((Do steps) :when (> (array/length steps) 0)
+      (let last (- (array/length steps) 1)
+        (do
+          (apply visit expr)
+          (unselected (array/get steps last)
+            (iter/fold (iter/range 0 last) rest (lambda [stack i] (need (array/get steps i) stack))) visit))))
+    ((Let entries value)
+      (do
+        (apply visit expr)
+        (unselected value (array/fold entries rest (lambda [stack binding] (variant _ Define binding stack))) visit)))
+    ((New items)
+      (do
+        (apply visit expr)
+        (array/fold items rest (lambda [stack item] (variant _ Visit (get item value) false stack)))))
+    ((Variant _ _ args)
+      (do
+        (apply visit expr)
+        (array/fold args rest (lambda [stack arg] (variant _ Visit arg false stack)))))
+    (_ (variant _ Visit expr false rest))))
+
 ; A generated lambda can share a source location with another checked expression.
 (fn/private deferred [(uses T) (expr body/Expr)] bool/T
   (and (get uses forwarders)
@@ -778,8 +802,9 @@
               ((Primitive "select" (:array yes no test)) :when defer-fields
                 (match (body/boolean-tail test)
                   ((:or (Immediate flag) (AfterSetup flag))
-                    (need test (variant _ Visit no (and ordinary (! flag))
-                      (variant _ Visit yes (and ordinary flag) rest))))
+                    (need test (if flag
+                      (unselected no (variant _ Visit yes ordinary rest) visit)
+                      (variant _ Visit no ordinary (unselected yes rest visit)))))
                   ((Dynamic) (value-steps live expr ordinary rest))))
               ((While test _) :when (and defer-fields (fold/never-enters test)) (need test rest))
               ; Only invocation analysis can skip later operands after checking their types and callback contracts.
