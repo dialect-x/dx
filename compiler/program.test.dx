@@ -3723,6 +3723,25 @@
       (nested "(import dep) " "funcref" "(FnRef dep/Shape bool/T)")
       (result/is-ok (check "(import dep) (fn f [(x any/T)] dep/Shape (ref/cast dep/Shape x))" record)))))
 
+(test "structural recursion groups require every member to opt in"
+  (let/* [
+    (group "(struct A [] :wasm/structural) (struct B [] :wasm/structural) (wasm/rec [A B]) ")
+    (probe (lambda [(code text/T)] (result/is-ok (check (text/format group code) ""))))
+    (reject (lambda [(other text/T) (order text/T)]
+      (match (check (text/format "(struct A [] :wasm/structural) " other " (wasm/rec [" order "])") "")
+        ((Err {message "wasm/rec cannot mix structural records with other types"}) true)
+        (_ false))))]
+    (and
+      (probe "(fn cast [(x eq/T)] B (ref/cast B x))")
+      (result/is-ok (check "(import dep) (fn cast [(x eq/T)] dep/B (ref/cast dep/B x))" group))
+      (! (result/is-ok (check "(import dep) (fn f [(x eq/T)] bool/T (ref/test (array/T dep/B) x))" group)))
+      (! (probe "(fn swap [(x A)] B x)"))
+      (! (probe "(fn check [(x eq/T)] bool/T (ref/test (array/T B) x))"))
+      (! (probe "(fn check [(x funcref)] bool/T (ref/test (FnRef A B) x))"))
+      (reject "(struct B [])" "B A")
+      (reject "(array/type B (array/T i32/T))" "A B")
+      (reject "(fn/type B (FnRef i32/T))" "B A"))))
+
 (test "structural layouts exclude unchecked representations and unrelated type groups"
   (let reject (lambda [(code text/T)] (! (result/is-ok (check code ""))))
     (and

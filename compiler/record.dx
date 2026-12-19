@@ -112,15 +112,16 @@
         (match (signature/underlying type)
           ((:as {native-id (Some original)} native) :when (ref/same original item) (variant _ Ok native))
           (_ :when (or (is-record type) (signature/named-array type)) (variant _ Ok type))
-          (_ (raise invalid))))))))]
+          (_ (raise invalid))))))))
+    (structural (signature/structural-layout (array/get members 0)))]
     (iter/try-for-each (iter/range 0 count) (lambda [i]
       (let/* [
         (type (array/get members i))
         (item (heap-declaration type))
         (key (symbol/result-key item))
         (token (array/get items (+ i 1)))
-        (_ (if (signature/structural-layout type)
-          (raise (signature/problem file token "a structural record cannot belong to an explicit recursion group")) ()))
+        (_ (if (bool/= structural (signature/structural-layout type)) ()
+          (raise (signature/problem file token "wasm/rec cannot mix structural records with other types"))))
         (_ (if (map/contains groups key)
           (raise (signature/problem file token "type already belongs to a Wasm recursion group")) ()))
         ; The layout pass can omit this group entirely when no export needs it.

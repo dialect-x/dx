@@ -479,7 +479,9 @@ It leaves dX field visibility, construction and nominal type checking unchanged.
 
 For an external Wasm record with no dX package marker, use `(struct Sample [(n i32/T)] :wasm/structural)` to test its layout explicitly.
 Put `:wasm/structural` after any `:wasm/open` and `:wasm/parent Base` options and before `:derive`.
-The record must have visible fields, no type parameters and no explicit `wasm/rec` group.
+The record must have visible fields and no type parameters.
+In an explicit `wasm/rec` group every member must be a record with `:wasm/structural`.
+The entire group and the position of the record within it determine the runtime type.
 Every field must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
 Packed integers retain their storage widths.
 A structural child needs a structural parent.

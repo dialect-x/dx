@@ -276,10 +276,14 @@ The [constructor checker](compiler/body.dx) and [emitter](compiler/emit.dx) keep
 [Inference](compiler/inference.dx) reuses a single substitution when a recursive field forwards the same type argument.
 The [depth checks](tests/depth.mjs) build 4,096 linked generic records and verify field order and early exits on the default stack.
 
+A group of [structural records](.claude/skills/dx/references/types.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
+Every member and parent group must meet the same immutable numeric field rules.
+The [link tests](tests/gc-recovery.mjs) exchange objects across independently compiled modules and check the effects of changing a sibling or parent.
+
 ## Next small milestone
 
-Support dynamic casts to immutable numeric records in explicit Wasm recursion groups.
-Check every member and parent group and preserve type identity across module boundaries.
+Shorten the edit and run cycle for loose scripts by letting the dX compiler report the inputs and retained host imports for a rebuilt command.
+Keep the ordinary host selection path when an edit introduces a new runtime requirement.
 
 ## Bootstrap details
 
@@ -1464,7 +1468,8 @@ A record can declare `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` on an intermediate record.
 
 Use `:wasm/structural` after any parent options and before `:derive` to match an external Wasm layout without a package marker.
-Only a concrete `struct` or `struct/private` outside an explicit `wasm/rec` group can opt in.
+Only a concrete `struct` or `struct/private` can opt in.
+In an explicit `wasm/rec` group every member must opt in and its position contributes to the runtime identity.
 All fields must be immutable and have type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
 Packed fields retain their storage widths.
 A structural child requires a structural parent.
@@ -2948,7 +2953,8 @@ Positional fallback labels retain the original segment indices.
 [Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types.
 Debug names affect declarations and field accesses only after the reader determines structural identity.
 For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove membership by its parent chain.
-When the check needs a runtime layout, the reader marks the target record and its ancestors with `:wasm/structural` only if each has immutable numeric fields and forms its own recursion group.
+When the check needs a runtime layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
+Every member of those groups must be a record containing only immutable numeric fields.
 [Branch tests](tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
 [Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.

@@ -2400,6 +2400,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkMixedGroups(compile, recover, recoverAll)
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedRecords(compile, recover, recoverAll)
+  checkStructuralGroups(compile, recover, recoverAll)
   for (const type of [
     '(rec (type (struct (field (ref null 1)))) (type (struct)))',
     '(rec (type (struct)) (type (struct (field (ref null 0)))))',
@@ -3386,8 +3387,10 @@ function checkPackedRecords(compile, recover, recoverAll) {
   for (const types of [
     '(type $s (struct (field (mut i8))))',
     '(type $s (struct (field anyref)))',
-    '(rec (type $s (struct (field i8))) (type (struct)))',
-    '(rec (type $base (sub (struct))) (type (struct))) (type $s (sub final $base (struct (field i8))))',
+    '(rec (type $s (struct (field i8))) (type (struct (field (mut i8)))))',
+    '(rec (type $s (struct (field i8))) (type (array i8)))',
+    '(rec (type $s (struct (field i8))) (type (func)))',
+    '(rec (type $base (sub (struct))) (type (struct (field anyref)))) (type $s (sub final $base (struct (field i8))))',
   ]) {
     const raw = assemble(`(module ${types}
       (func (export "test") (param eqref) (result i32) local.get 0 ref.test (ref $s))
@@ -3411,6 +3414,43 @@ function checkPackedRecords(compile, recover, recoverAll) {
       (func (export "bad") (result i32) struct.new_default 0 ${op} 0 0))`)
     assert.equal(WebAssembly.validate(invalid), false)
     assert.equal(recover(invalid, 'bad'), 'invalid')
+  }
+}
+
+function checkStructuralGroups(compile, recover, recoverAll) {
+  const types = (parent = '$left', width = 'i16') => `(rec
+      (type $left (sub (struct (field i8)))) (type $right (sub (struct (field i8)))))
+    (rec (type $child (sub final ${parent} (struct (field i8)))) (type (struct (field ${width}))))`
+  const original = assemble(`(module ${types()}
+    (func (export "make") (param i32) (result (ref $child)) local.get 0 struct.new $child)
+    (func (export "left") (param eqref) (result i32) local.get 0 ref.test (ref $left))
+    (func (export "right") (param eqref) (result i32) local.get 0 ref.test (ref $right))
+    (func (export "cast") (param eqref) (result (ref null $child)) local.get 0 ref.cast (ref null $child))
+    (func (export "read") (param eqref) (result i32)
+      local.get 0 ref.cast (ref $child) struct.get_s $child 0))`)
+  const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
+  const client = group => assemble(`(module ${group}
+    (import "api" "make" (func (param i32) (result (ref $child)))))`)
+  const expected = client(types())
+  const changed = [client(types('$right')), client(types('$left', 'i8'))]
+  const selected = recover(original, 'read')
+  assert.equal(selected.match(/:wasm\/structural/g)?.length, 4)
+  const read = load(compile(selected)).read
+  const rebuilt = compile(recoverAll(original))
+  const copies = [load(original), load(rebuilt), load(compile(recoverAll(rebuilt)))]
+  for (const api of copies) {
+    load(expected, {api})
+    for (const other of changed) assert.throws(() => load(other, {api}), WebAssembly.LinkError)
+    const value = api.make(255)
+    assert.equal(read(value), -1)
+    for (const use of copies) {
+      assert.equal(use.left(value), 1)
+      assert.equal(use.right(value), 0)
+      assert.equal(use.cast(null), null)
+      assert.equal(use.cast(value), value)
+      assert.equal(use.read(value), -1)
+      assert.throws(() => use.read(null), WebAssembly.RuntimeError)
+    }
   }
 }
 

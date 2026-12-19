@@ -14,6 +14,20 @@
           (text/contains source "(ref/cast ")))
       (_ false))))
 
+; The test targets the child in a two-record group with identical field lists.
+(test "a dynamic test requests structural layouts for the whole group"
+  (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
+    1 17 2 78 2 80 0 95 0 79 1 0 95 0 96 1 109 1 127
+    3 2 1 2
+    7 6 1 2 105 115 0 0
+    10 9 1 7 0 32 0 251 20 1 11)
+    (match (wasm/declaration bytes "is")
+      ((Ok source)
+        (and (text/contains source ":wasm/open :wasm/structural")
+          (text/contains source ":wasm/parent R0000000000 :wasm/structural")
+          (text/contains source "(wasm/rec [R0000000000 R0000000001])")))
+      (_ false))))
+
 ; Type zero returns a nullable reference to itself.
 ; Type one returns the same reference from outside that recursion group.
 ; The exported function invokes its type zero parameter through the given type index.

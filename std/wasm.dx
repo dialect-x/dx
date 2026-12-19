@@ -2893,9 +2893,10 @@
   (let digits (text/of-i32 index)
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
-; All records in a recursion group share its visibility, ordering and callback.
-(struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup)) (mut callback (option/T CallSignature))])
-(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (mut structural bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+; Members of a recursion group share visibility, ordering and eligibility for structural casts.
+(struct/private Visibility [(mut exposed bool/T) (mut explicit (option/T RecGroup)) (mut callback (option/T CallSignature))
+  (mut castable bool/T) (mut structural bool/T)])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (declared bool/T) (open bool/T) (parent (option/T AggregateLayout)) (storage text/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -3091,7 +3092,7 @@
     (_ (match graph
       ((Some edges) :when inline (digraph/connect edges end (- end 1)))
       (_ false)))
-    (visibility (new Visibility false (variant _ None) (variant _ None)))
+    (visibility (new Visibility false (variant _ None) (variant _ None) false false))
     (emit (list/prepend (variant AggregateTask Emit group members visibility) rest))
     ; Resolve earlier aggregates mentioned only by callback slots before constructing the record.
     (dependencies (match callback
@@ -3362,6 +3363,19 @@
       (map/put (get groups members) index (pair/make index shape))
       (variant _ Ok shape))))
 
+; Each member contributes to the runtime identity of every sibling.
+; Earlier groups already know whether they can supply all the required structural parents.
+(fn/private structural-record [(layout AggregateLayout)] bool/T
+  (let fields (get layout fields)
+    (and (! (get layout is-array)) (= (set/size (get layout writable)) 0)
+      (iter/all (iter/range 0 (get fields count)) (lambda [i]
+        (match (parameter-type fields i)
+          ((:or (Word) (Wide) (Float _) (Vector)) true)
+          (_ false))))
+      (match (get layout parent)
+        ((Some base) (or (ref/same (get base visibility) (get layout visibility)) (get (get base visibility) castable)))
+        (_ true)))))
+
 (fn/private resolve-group [(bindings DeclarationBindings) (group RecGroup)
   (count i32/T) (visibility Visibility) (fail ExpressionError)] (result/T unit/T ExpressionError)
   (let/* [
@@ -3391,6 +3405,7 @@
           (layout (try/result (resolve-aggregate bindings group visibility index is-array positional fields earlier visitor fail)))]
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
+    (_ (set visibility castable (and (= count (get group count)) (array/all members structural-record))))
     ; The separator is outside the alphabet of generated field types.
     (shapes (text/join (array/map members (lambda [member] (get member shape))) "|"))
     ; The signature and position distinguish groups even when no field names the callback.
@@ -3534,7 +3549,7 @@
               (get (try/result (result/of-option (map/get layouts child) fail)) abi-stable)))
           (_ true)))
         (_ (stable-slot bindings (parameter-type params 0))))))]
-    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent storage shape abi-stable false visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array declared open parent storage shape abi-stable visibility slots writable widths))))
 
 ; A group inherits identity requirements from all siblings and their earlier parents.
 ; Inline callbacks and siblings currently being checked have no separate cached requirements.
@@ -3624,14 +3639,19 @@
     (out (get bindings source))]
     (do
       (iter/for-each (iter/of-list layouts)
-        (lambda [layout] (if (get (get layout visibility) exposed)
-          (do (match (get layout parent)
-            ((Some base) (set (get base visibility) exposed true))
-            (_ ()))
-            (match (get (get layout visibility) callback)
-              ((Some shape) (expose-signature bindings shape))
+        (lambda [layout]
+          (let group (get layout visibility)
+            ; Children precede their parent groups here, even when a sibling requested the cast.
+            (do (match (get layout parent)
+              ((Some base)
+                (do (if (get group exposed) (set (get base visibility) exposed true) ())
+                  (if (get group structural) (set (get base visibility) structural true) ())))
               (_ ()))
-            (expose-fields bindings (get layout fields) 0)) ())))
+              (if (get group exposed)
+                (do (match (get group callback)
+                  ((Some shape) (expose-signature bindings shape))
+                  (_ ()))
+                  (expose-fields bindings (get layout fields) 0)) ())))))
       (iter/for-each (iter/of-list (list/reverse layouts))
         (lambda [layout]
           (let is-array (get layout is-array)
@@ -3651,7 +3671,7 @@
               (match (get layout parent)
                 ((Some base) (text/append out (text/format " :wasm/parent " (get base label))))
                 (_ ()))
-              (if (get layout structural) (text/append out " :wasm/structural") ())
+              (if (get (get layout visibility) structural) (text/append out " :wasm/structural") ())
               (text/append out ")\n")
               (match (get (get layout visibility) explicit)
                 ((Some group) :when (or (= (+ (get layout index) 1) (+ (get group first) (get group count)))
@@ -5049,7 +5069,7 @@
     (_ (if ready ()
       (try/result (resolve-aggregates bindings (try/result (mixed-dependencies types group (list/empty))) (set/create) fail))))
     (path (signature-path group false))
-    (visibility (new Visibility true (variant _ None) (variant _ None)))
+    (visibility (new Visibility true (variant _ None) (variant _ None) false false))
     (layouts ((map/create i32/T AggregateLayout)))
     (prior (lambda [(index i32/T)] (map/get layouts index)))
     (callback (lambda [(index i32/T)] (sibling-shape bindings group index path (+ depth 1) budget)))]
@@ -6528,19 +6548,8 @@
 (fn/private runtime-cast [(target RefType) (annotation Expression) (value Expression)] (result/T CastPlan ExpressionError)
   (variant _ Ok (new CastPlan target annotation (variant Expression Binary (variant Operator Numeric "(ref/cast ") annotation value))))
 
-; Check the entire chain before requesting structural casts on a record and its ancestors.
-(fn/private structural-cast [(types TypeSection) (layout AggregateLayout) (pending (list/T AggregateLayout))] bool/T
-  (let fields (get layout fields)
-    (and (! (get layout is-array)) (singleton-group types (get layout index))
-      (= (set/size (get layout writable)) 0)
-      (iter/all (iter/range 0 (get fields count)) (lambda [i]
-        (match (parameter-type fields i)
-          ((:or (Word) (Wide) (Float _) (Vector)) true)
-          (_ false))))
-      (let path (list/prepend layout pending)
-        (match (get layout parent)
-          ((Some parent) :when (! (get parent structural)) (structural-cast types parent path))
-          (_ (do (list/for-each path (lambda [item] (set item structural true))) true)))))))
+(fn/private structural-cast [(group Visibility)] bool/T
+  (and (get group castable) (do (set group structural true) true)))
 
 (fn/private cast-plan [(ctx Reconstructor) (source RefType) (target RefType) (value Expression) (position i32/T)]
   (result/T CastPlan ExpressionError)
@@ -6565,8 +6574,7 @@
                 (try/result (gc-slot-fits ctx (get source heap) (get dest heap) position)))
                 (let annotation (variant Expression Fragment (gc-type-name (new RefType (get dest nullable) heap)))
                   (variant _ Ok (new CastPlan dest annotation (refined-reference source dest label value))))
-                (if (or (get layout abi-stable) (get layout structural)
-                  (structural-cast (try/result (recovery-types ctx failure)) layout (list/empty)))
+                (if (or (get layout abi-stable) (structural-cast (get layout visibility)))
                   (runtime-cast dest (variant Expression Fragment (gc-annotation dest label)) value)
                   (variant _ Err failure)))))
           (_ :when (internal-slot-type target)

@@ -2118,10 +2118,10 @@ Preserve non-null assertions on the successful path.
 The failed path of either branch has the declared source heap even when the operand is narrower.
 It excludes null if the target accepts null.
 
-When membership is unknown, an immutable numeric record in a single-member recursion group can use `:wasm/structural`.
-Check the entire parent chain before marking the target and its ancestors.
-Preserve packed widths, finality and each parent even when consecutive records have identical fields.
-A reference field, mutable field or multi-member group anywhere in the chain rules out this layout.
+When membership is unknown, a group of immutable numeric records can use `:wasm/structural`.
+The reader checks every member and every group that supplies a parent before marking the complete set of declarations.
+Preserve member order, packed widths, finality and each parent even when consecutive records have identical fields.
+A reference field, mutable field or member other than a record anywhere in these groups rules out this layout.
 A layout check alone does not make a record eligible for an imported function or a multiple result signature.
 [Branch tests](../../../../tests/cli-recovery.mjs) check single evaluation, identity, both null paths and unsupported downcasts.
 [Packed record tests](../../../../tests/gc-recovery.mjs) exchange values between original, rebuilt and twice recovered modules.

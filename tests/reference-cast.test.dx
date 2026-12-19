@@ -42,6 +42,31 @@
         ((:is Result {:kind}) (= kind 7))
         (_ false)))))
 
+(struct/private Left [(value i32/T)] :wasm/open :wasm/structural)
+(struct/private Right [(value i32/T)] :wasm/open :wasm/structural)
+(struct/private Child [(value i32/T)] :wasm/parent Left :wasm/structural)
+(wasm/rec [Left Right Child])
+
+(namespace copy
+  (struct A [(n i32/T)] :wasm/open :wasm/structural)
+  (struct B [(n i32/T)] :wasm/open :wasm/structural)
+  (struct C [(n i32/T)] :wasm/parent A :wasm/structural)
+  (wasm/rec [A B C]))
+
+(test "a structural group keeps equal slots distinct across namespaces"
+  (let/* [
+    (child (eq/of-ref (new Child 42)))
+    (right (eq/of-ref (new Right 7)))]
+    (and
+      (ref/test copy/B right)
+      (! (ref/test copy/A right))
+      (! (ref/test copy/B child))
+      (! (ref/test Child (eq/of-ref (new Left 7))))
+      (ref/same child (eq/of-ref (ref/cast copy/C child)))
+      (match child
+        ((:is copy/A parent) (= (get parent n) 42))
+        (_ false)))))
+
 (test "erasing a nullable reference preserves absence"
   (let value (eq/of-ref (ref/null model/Row))
     (and (ref/is-null value)
