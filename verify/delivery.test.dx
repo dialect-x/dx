@@ -332,3 +332,58 @@
     (and
       (grants cases 96 32 mixed)
       (= (array/length (array/filter cases silent-rejection)) 8))))
+
+(fn/private plain-fields [(source text/T)] text/T
+  (text/replace (text/replace source "(ref/func read)" "read") "(ref/func local)" "local"))
+
+; Find the selected initializer in source order, independently of the generator's enumeration.
+(fn/private selected-field [(item delivery/Case)] bool/T
+  (let/* [
+    (source (plain-fields (get item text)))
+    (left (text/contains source " left)"))
+    (projected (text/contains source "(get x pair)"))
+    (first (text/contains source "(get box first)"))
+    (swapped (text/contains source "(new Box q p)"))
+    (prefix (if projected "(box (new Box " (if (if swapped (! first) first) "(a " "(b ")))
+    (pair (if left "(new Pair read local)" "(new Pair local read)"))
+    (written (or (text/contains source "(set alias pair ") (and left (text/contains source "(set a left "))))
+    (initial (text/contains source (text/format prefix pair)))]
+    (match item
+      ({unresolved true} written)
+      ({expected true} (and (! written) initial))
+      (_ (and (! written) (! initial))))))
+
+(test "projection before or after returning a pair preserves the selected callback"
+  (let cases (delivery/projected-inputs)
+    (and (matrix cases 1 12 12 24) (array/all cases selected-field))))
+
+(test "swapped record and enum arguments retain distinct targets after writing their left fields"
+  (let cases (delivery/aggregate-inputs)
+    (and (matrix cases 1 48 48 32) (array/all cases selected-field))))
+
+(fn/private replacement [(item delivery/Case)] bool/T
+  (match item
+    ({text text input 0 runs (:array {input 0 calls calls result result})}
+      (let/* [
+        (source (plain-fields text))
+        (current (text/contains source "(get pair current)"))
+        (host (text/contains source (if current "(set alias current read)" "(visit read ")))]
+        (and
+          (= calls (if host 1 0))
+          (= result (if host 7 3))
+          (match item
+            ({expected true unresolved true path (Some (:array "root"))} current)
+            ({expected true unresolved false path (Some (:array "root" "read"))} (and (! current) host))
+            ({expected false unresolved false path (None)} (and (! current) (! host)))
+            (_ false)))))
+    (_ false)))
+
+(test "a local replacement executes without a read but its mutable field is still unresolved"
+  (let/* [
+    (cases (delivery/record-updates))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 32)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 24)
+      (= (array/length (array/filter cases silent-rejection)) 8)
+      (array/all cases (lambda [item] (and (set/insert seen (get item text)) (replacement item)))))))

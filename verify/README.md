@@ -327,7 +327,7 @@ Run `node verify/effect.mjs --model caughtCases --model caughtOptionFields --mut
 Check callbacks in a caught enum or an optional field through names, record patterns and returned payloads.
 The mutations skip checking an enum argument or an optional initializer that can replace the entire payload.
 
-The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `mixedRows`.
+The [dX delivery models](delivery.dx) generate source, effect paths and execution results for the models from `caughtCallbacks` through `recordUpdates`.
 When a callback can be allowed or denied, the effect query drops the bound and execution keeps the original bound on accepted programs.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows` and `rowChoices` with separate counts for `read` and `tick`.
 The two forwarding models also predict the outer function’s type and choose an input that executes a denied read on rejection.
@@ -480,6 +480,7 @@ The mutation drops the successful callback during propagation and must expose a 
 Run `node verify/effect.mjs --model aggregateInputs --mutate` for 128 programs passing records and enums through lambdas.
 Two arguments of the same type carry opposite targets, and the mutation resolves both to the first argument.
 The programs reverse field order and write through aliases after wrapping the values.
+An update to the mutable left field leaves the target of the right field intact.
 
 Run `node verify/effect.mjs --model matchedInputs --mutate` for 160 programs matching enum arguments in inline and saved lambdas.
 Each program runs both values of a boolean flag and returns a callback directly or inside a record.
@@ -501,6 +502,7 @@ Reversing the field identities must expose an unpermitted call.
 
 Run `node verify/effect.mjs --model recordUpdates --mutate` for 32 writes through an alias of a returned record.
 The mutable field remains unresolved while the immutable sibling retains its target.
+In eight rejected programs the mutable field holds a local replacement that returns 3 without calling the host.
 Trusting the original value of the mutable field must allow a forbidden replacement to run.
 
 Run `node verify/effect.mjs --model chainedResults --mutate` for 256 programs chaining `result/and-then` or recovering with `result/or-else`.

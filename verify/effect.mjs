@@ -3757,6 +3757,9 @@ const localRows = new Delivery('local-rows')
 const relayChoices = new Delivery('relay-choices')
 const inlineRelays = new Delivery('inline-relays')
 const mixedRows = new Delivery('mixed-rows')
+const projectedInputs = new Delivery('projected-inputs')
+const aggregateInputs = new Delivery('aggregate-inputs')
+const recordUpdates = new Delivery('record-updates')
 const lambdaRows = new Delivery('lambda-rows', 'verify/row.dx')
 const helperRows = new Delivery('helper-rows', 'verify/row.dx')
 const openRows = new Delivery('open-rows', 'verify/row.dx')
@@ -4139,76 +4142,6 @@ function* matchedInputs() {
   }
 }
 
-// Read the same nested field before or after wrapping the selected value.
-function* projectedInputs() {
-  for (const native of [false, true]) for (const mutable of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const pair = (a, b) => `(new Pair ${ref(a)} ${ref(b)})`
-    for (const first of [false, true]) for (const field of ['left', 'right']) {
-      const original = first ? pair('read', 'local') : pair('local', 'read')
-      const path = `(get (get x pair) ${field})`
-      for (const [body, use] of [
-        [path, 'value'],
-        [`(new Hook ${path})`, '(get value run)'],
-        ['(get x pair)', `(get value ${field})`]
-      ]) {
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(struct Pair [(left ${type}) (right ${type})])
-(struct Box [(${mutable ? 'mut ' : ''}pair Pair)])
-(struct Hook [(run ${type})])
-(fn (visit A B) [(x A) (k (-> A B))] B (k x))
-(fn root [] i32/T :effects []
-  (let/* [
-    (box (new Box ${original}))
-    (alias box)
-    (_ ${mutable ? `(set alias pair ${pair('read', 'read')})` : '()'})
-    (value (visit box (lambda [x] ${body})))]
-    (apply ${use})))`
-        const expected = mutable || first === (field === 'left')
-        yield {text, expected, unresolved: mutable, calls: Number(expected), result: expected ? 7 : 3,
-          path: mutable ? ['root'] : expected ? ['root', 'read'] : null}
-      }
-    }
-  }
-}
-
-// Both parameters have the same type and opposite callback targets.
-function* aggregateInputs() {
-  for (const native of [false, true]) for (const mutable of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    for (const tagged of [false, true]) for (const reversed of [false, true]) {
-      const item = tagged ? 'Action' : 'Pair'
-      const wrap = value => tagged ? `(variant Action Some ${value})` : value
-      const pair = readLeft => `(new Pair ${ref(readLeft ? 'read' : 'local')} ${ref(readLeft ? 'local' : 'read')})`
-      for (const first of [false, true]) for (const side of ['second', 'first']) for (const field of ['left', 'right']) {
-        const selected = `(get box ${side})`
-        const use = tagged ? `(match ${selected} ((Some p) (apply (get p ${field}))) ((Skip) 0))`
-          : `(apply (get ${selected} ${field}))`
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(struct Pair [(${mutable ? 'mut ' : ''}left ${type}) (right ${type})])
-(enum Action (Some Pair) (Skip))
-(struct Box [(first ${item}) (second ${item})])
-(fn (visit A B) [(x A) (y A) (k (-> A A B))] B (k x y))
-(fn root [] i32/T :effects []
-  (let/* [
-    (a ${pair(first)})
-    (b ${pair(!first)})
-    (box (visit ${wrap('a')} ${wrap('b')} (lambda [p q] (new Box ${reversed ? 'q p' : 'p q'}))))]
-    (do ${mutable ? `(set a left ${ref('read')}) (set b left ${ref('read')})` : '()'} ${use})))`
-        const fromA = (side === 'first') !== reversed
-        const unresolved = mutable && field === 'left'
-        const expected = unresolved || (field === 'left') === (fromA ? first : !first)
-        const path = unresolved ? ['root'] : expected ? ['root', 'read'] : null
-        yield {text, expected, unresolved, path, calls: Number(expected), result: expected ? 7 : 3}
-      }
-    }
-  }
-}
-
 // The two cases can contain different instances of the same record type.
 function* nestedResults() {
   for (const native of [false, true]) for (const mutable of [false, true]) {
@@ -4266,31 +4199,6 @@ ${bindings.join('\n')}]
     (apply (get ${leaf} run))))`
     const expected = target === 'read'
     yield {text, expected, path: expected ? ['root', 'read'] : null, calls: Number(expected), result: expected ? 7 : 3}
-  }
-}
-
-// A write through an alias invalidates the initializer of the mutable field only.
-function* recordUpdates() {
-  for (const native of [false, true]) for (const fixed of ['local', 'read']) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    for (const initial of ['local', 'read']) for (const replacement of ['read', 'local']) {
-      for (const use of ['current', 'fixed']) {
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(struct Pair [(mut current ${type}) (fixed ${type})])
-(fn (visit A B) [(x A) (k (-> A B))] B (k x))
-(fn root [] i32/T :effects []
-  (let/* [
-    (pair (visit ${ref(fixed)} (lambda [f] (new Pair ${ref(initial)} f))))
-    (alias pair)]
-    (do (set alias current ${ref(replacement)}) (apply (get pair ${use})))))`
-        const unresolved = use === 'current'
-        const host = (unresolved ? replacement : fixed) === 'read'
-        const path = unresolved ? ['root'] : host ? ['root', 'read'] : null
-        yield {text, expected: unresolved || host, unresolved, path, calls: Number(host), result: host ? 7 : 3}
-      }
-    }
   }
 }
 

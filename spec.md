@@ -103,6 +103,8 @@ The callback models vary nullable arguments, captured values and the slots invok
 They count host calls while evaluating an argument separately from calls through the resulting callback.
 The relay models compare eager and lazy choices and check the shortest path to a host call through a captured callback or a receiver.
 The mixed row model distinguishes a receiver's declared effects from the calls its argument makes at runtime.
+The field models follow writes through aliases and check that immutable siblings retain their targets.
+They include a mutable callback that remains unresolved after a local replacement runs without calling the host.
 Their [tests](verify/delivery.test.dx) check program uniqueness, input coverage and host calls for each choice of receiver and callback.
 For a helper that ignores its argument, a receiver’s declared effect can rule out a call even if neither run reads from the host.
 The tests distinguish that conservative path from a forbidden read that executes.

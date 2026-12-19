@@ -28,7 +28,8 @@
 (fn/private forecast [(program text/T) (unresolved bool/T) (input i32/T) (calls (array/T bool/T))
   (reverse bool/T :default false)] Case
   (let/* [
-    (expected (array/any calls (lambda [called] called)))
+    ; A mutable target can remain unresolved even when the selected replacement is local.
+    (expected (or unresolved (array/any calls (lambda [called] called))))
     (path (if unresolved (variant (option/T (array/T text/T)) Some (array/literal _ "root"))
       (if expected (variant _ Some (array/literal _ "root" "read")) (variant _ None))))
     (count (array/length calls))
@@ -1083,3 +1084,102 @@
 
 ; Compares the precise effect of a direct call with the row promised by a checked receiver.
 (fn mixed-rows [] (array/T Case) (array/init 96 mixed-row))
+
+(fn/private field-type [(native bool/T)] text/T
+  (if native "(FnRef i32/T)" "(-> i32/T)"))
+
+(fn/private field-value [(native bool/T) (read bool/T)] text/T
+  (if native (callback false read) (target read)))
+
+(fn/private pair-type [(type text/T) (mutable bool/T)] text/T
+  (text/format "(struct Pair [(" (if mutable "mut " "") "left " type ") (right " type ")])\n"))
+
+(fn/private pair [(native bool/T) (left bool/T) (right bool/T)] text/T
+  (text/format "(new Pair " (field-value native left) " " (field-value native right) ")"))
+
+(fn/private visit [(two bool/T :default false)] text/T
+  (text/format
+    (if two "(fn (visit A B) [(x A) (y A) (k (-> A A B))] B (k x y))\n"
+      "(fn (visit A B) [(x A) (k (-> A B))] B (k x))\n")
+    "(fn root [] i32/T :effects []\n  (let/* [\n"))
+
+(fn/private projected-input [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 3))
+    (native (bit group 3))
+    (mutable (bit group 2))
+    (first (bit group 1))
+    (right (bit group 0))
+    (field (if right "right" "left"))
+    (type (field-type native))
+    (mode (i32/% i 3))
+    (path (text/format "(get (get x pair) " field ")"))
+    (body (match mode (0 path) (1 (text/format "(new Hook " path ")")) (_ "(get x pair)")))
+    (use (match mode (0 "value") (1 "(get value run)") (_ (text/format "(get value " field ")"))))
+    (update (if mutable (text/format "(set alias pair " (pair native true true) ")") "()"))
+    (source (text/format (callback-prelude) (pair-type type false)
+      "(struct Box [(" (if mutable "mut " "") "pair Pair)])\n"
+      "(struct Hook [(run " type ")])\n" (visit)
+      "    (box (new Box " (pair native first (! first)) "))\n"
+      "    (alias box)\n"
+      "    (_ " update ")\n"
+      "    (value (visit box (lambda [x] " body ")))]\n"
+      "    (apply " use ")))"))
+    (calls (or mutable (if right (! first) first)))]
+    (forecast source mutable 0 (array/literal _ calls))))
+
+; Selects a field within a callback or after returning its pair, with optional replacement through an alias.
+(fn projected-inputs [] (array/T Case) (array/init 48 projected-input))
+
+(fn/private aggregate-input [(i i32/T)] Case
+  (let/* [
+    (native (bit i 6))
+    (mutable (bit i 5))
+    (tagged (bit i 4))
+    (reversed (bit i 3))
+    (left (bit i 2))
+    (first (bit i 1))
+    (right (bit i 0))
+    (item (if tagged "Action" "Pair"))
+    (field (if right "right" "left"))
+    (selected (if first "(get box first)" "(get box second)"))
+    (use (if tagged
+      (text/format "(match " selected " ((Some p) (apply (get p " field "))) ((Skip) 0))")
+      (text/format "(apply (get " selected " " field "))")))
+    (host (field-value native true))
+    (update (if mutable (text/format "(set a left " host ") (set b left " host ")") "()"))
+    (source (text/format (callback-prelude) (pair-type (field-type native) mutable)
+      "(enum Action (Some Pair) (Skip))\n"
+      "(struct Box [(first " item ") (second " item ")])\n" (visit true)
+      "    (a " (pair native left (! left)) ")\n"
+      "    (b " (pair native (! left) left) ")\n"
+      "    (box (visit " (if tagged "(variant Action Some a) (variant Action Some b)" "a b")
+      " (lambda [p q] (new Box " (if reversed "q p" "p q") "))))]\n"
+      "    (do " update " " use ")))"))
+    (from-a (if reversed (! first) first))
+    (read-left (if from-a left (! left)))
+    (unresolved (and mutable (! right)))
+    (calls (or unresolved (if right (! read-left) read-left)))]
+    (forecast source unresolved 0 (array/literal _ calls))))
+
+; Tracks opposite callback pairs through swapped parameters and matching enum payloads.
+(fn aggregate-inputs [] (array/T Case) (array/init 128 aggregate-input))
+
+(fn/private record-update [(i i32/T)] Case
+  (let/* [
+    (native (bit i 4))
+    (fixed (bit i 3))
+    (initial (bit i 2))
+    (replacement (! (bit i 1)))
+    (current (! (bit i 0)))
+    (type (field-type native))
+    (source (text/format (callback-prelude)
+      "(struct Pair [(mut current " type ") (fixed " type ")])\n" (visit)
+      "    (pair (visit " (field-value native fixed) " (lambda [f] (new Pair " (field-value native initial) " f))))\n"
+      "    (alias pair)]\n"
+      "    (do (set alias current " (field-value native replacement) ") (apply (get pair "
+      (if current "current" "fixed") ")))))"))]
+    (forecast source current 0 (array/literal _ (if current replacement fixed)))))
+
+; Replaces a mutable callback through an alias and checks both it and its immutable sibling.
+(fn record-updates [] (array/T Case) (array/init 32 record-update))
