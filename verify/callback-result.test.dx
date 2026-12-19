@@ -1,0 +1,93 @@
+(import callback-result :as sample)
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/set)
+(import std/text)
+
+; Every rejection supplies a concrete input that reads the host, including the indirect calls.
+(fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (rejected i32/T) (indirect i32/T)] bool/T
+  (let sources ((set/create text/T))
+    (and
+      (= (array/length cases) count)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
+      (= (array/length (array/filter cases (lambda [item] (get item unresolved)))) indirect)
+      (array/all cases (lambda [item]
+        (and
+          (set/insert sources (get item text))
+          (if (get item expected)
+            (array/any (get item runs) (lambda [run] (and (= (get run input) (get item input)) (= (get run calls) 1))))
+            (array/all (get item runs) (lambda [run] (= (get run calls) 0))))
+          (match (get item path)
+            ((None) (and (! (get item expected)) (! (get item unresolved))))
+            ((Some (:array "root" "read")) (and (get item expected) (! (get item unresolved))))
+            ((Some (:array "root")) (and (get item expected) (get item unresolved)))
+            (_ false))))))))
+
+(fn/private value [(source text/T) (saved bool/T)] i32/T
+  (let code (text/replace source "(ref/func read)" "read")
+    (if (text/contains code (if saved "saved read" "(visit read ")) 7 3)))
+
+(fn/private outcome [(run sample/Run) (input i32/T) (result i32/T)] bool/T
+  (and (= (get run input) input) (= (get run result) result) (= (get run calls) (if (= result 7) 1 0))))
+
+(test "record projections respect named fields even in reversed initializer order"
+  (let cases (sample/record-results)
+    (and (matrix cases 256 128 0)
+      (array/all cases (lambda [item]
+        (let/* [
+          (code (get item text))
+          (right (text/contains code "(get pair right)"))
+          (saved (if (text/contains code "(new Pair {")
+            (text/contains code (if right "right saved" "left saved"))
+            (text/contains code (if right "(new Pair f saved)" "(new Pair saved f)"))))]
+          (match item
+            ({input 0 runs (:array run)} (outcome run 0 (value code saved)))
+            (_ false))))))))
+
+(test "ignored callback payloads return zero while skipping the case returns one"
+  (let cases (sample/case-results)
+    (and (matrix cases 48 16 0)
+      (array/all cases (lambda [item]
+        (let/* [
+          (code (get item text))
+          (first (text/contains code "(Both x y) (x)"))
+          (saved (text/contains code (if first "Both saved f" "Both f saved")))
+          (result (if (text/contains code "(Both x y) 0") 0 (value code saved)))]
+          (match item
+            ({input 1 runs (:array {input 0 calls 0 result 1} run)} (outcome run 1 result))
+            (_ false))))))))
+
+(test "a mutable write replaces the skipped second payload and leaves its siblings alone"
+  (let cases (sample/nested-results)
+    (and (matrix cases 98 57 16)
+      (iter/all (iter/range 0 96) (lambda [i]
+        (let/* [
+          (item (array/get cases i))
+          (code (get item text))
+          (second (text/contains code "(get box second)"))
+          (replaced (and second (text/contains code "(set alias second ")))
+          (saved (or (text/contains code "(get box fallback)") (and second (text/contains code "(if flag (variant"))))
+          (result (if replaced 7 (value code saved)))]
+          (match item
+            ({input 1 runs (:array absent present)}
+              (and (bool/= (get item unresolved) replaced) (outcome present 1 result)
+                (outcome absent 0 (if (and second (! replaced)) 0 result))))
+            (_ false))))))))
+
+(test "each layer shares its child twice along 26 successive projections"
+  (let/* [
+    (cases (sample/nested-results))
+    (leaf (iter/fold (iter/range 0 26) "box" (lambda [value _] (text/format "(get " value " left)"))))]
+    (iter/all (iter/range 96 98) (lambda [i]
+      (let/* [
+        (item (array/get cases i))
+        (code (get item text))]
+        (and
+          (= (array/length (text/split code "(struct Layer")) 28)
+          (iter/all (iter/range 0 26) (lambda [k]
+            (text/contains code (text/format "(x" (+ k 1) " (new Layer" (+ k 1) " x" k " x" k "))"))))
+          (text/contains code (text/format "(apply (get " leaf " run))"))
+          (match item
+            ({input 0 runs (:array run)} (outcome run 0 (value code false)))
+            (_ false))))))))

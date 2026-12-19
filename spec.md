@@ -120,6 +120,9 @@ Passing the same callback twice can contribute a single row variable while makin
 The [receiver models](verify/receiver.dx) distinguish a rejected callback contract from a forbidden host call.
 To check the runtime prediction of an incompatible contract, they widen the affected callback positions and replay the original arguments.
 
+The [callback result models](verify/callback-result.dx) track returned functions through record fields, enum payloads and shared subtrees.
+They check both outcomes of a skipped payload and the effect of replacing it through a mutable alias.
+
 The [match emitter](compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.
 

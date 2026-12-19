@@ -3768,6 +3768,9 @@ const receiverRows = new Delivery('receiver-rows', 'verify/receiver.dx')
 const relayRows = new Delivery('relay-rows', 'verify/receiver.dx')
 const forwardRows = new Delivery('forward-rows', 'verify/receiver.dx')
 const aliasRows = new Delivery('alias-rows', 'verify/receiver.dx')
+const nestedResults = new Delivery('nested-results', 'verify/callback-result.dx')
+const recordResults = new Delivery('record-results', 'verify/callback-result.dx')
+const caseResults = new Delivery('case-results', 'verify/callback-result.dx')
 
 // The same lambda can capture different callbacks at successive calls.
 function* inlineFactories() {
@@ -4137,127 +4140,6 @@ function* matchedInputs() {
         const expected = yes || no
         const runs = [no, yes].map((calls, input) => ({input, calls: Number(calls), result: calls ? 7 : 3}))
         yield {text, expected, path: expected ? ['root', 'read'] : null, input: Number(yes), runs}
-      }
-    }
-  }
-}
-
-// The two cases can contain different instances of the same record type.
-function* nestedResults() {
-  for (const native of [false, true]) for (const mutable of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    for (const source of ['local', 'read']) for (const saved of ['read', 'local']) {
-      for (const shared of [false, true]) for (const use of ['second', 'first', 'fallback']) {
-        const useField = use === 'fallback' ? '(apply (get box fallback))'
-          : `(match (get box ${use}) ((Some pair) (apply (get pair run))) ((Skip) 0))`
-        const second = shared ? 'first' : '(variant Action Some (new Hook saved))'
-        const update = mutable ? `(set alias second (variant Action Some (new Hook ${ref('read')})))` : '()'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(struct Hook [(run ${type})])
-(enum Action (Some Hook) (Skip))
-(struct Box [(first Action) (${mutable ? 'mut ' : ''}second Action) (fallback ${type})])
-(fn (visit A B) [(item A) (k (-> A B))] B (k item))
-(fn root [(flag bool/T)] i32/T :effects []
-  (let/* [
-    (saved ${ref(saved)})
-    (box (visit ${ref(source)} (lambda [f]
-      (let first (variant Action Some (new Hook f))
-        (new Box first (if flag ${second} (variant Action Skip)) saved)))))
-    (alias box)]
-    (do ${update} ${useField})))`
-        const unresolved = mutable && use === 'second'
-        const target = use === 'first' || (shared && use === 'second') ? source : saved
-        const expected = unresolved || target === 'read'
-        const path = unresolved ? ['root'] : expected ? ['root', 'read'] : null
-        const runs = [0, 1].map(input => {
-          const skip = !input && !mutable && use === 'second'
-          return {input, calls: Number(!skip && expected), result: skip ? 0 : expected ? 7 : 3}
-        })
-        yield {text, expected, unresolved, path, runs, input: 1}
-      }
-    }
-  }
-  // Each layer doubles the path count without doubling the number of records.
-  const layers = Array.from({length: 26}, (_, i) => i + 1)
-  const types = layers.map(i => `(struct Layer${i} [(left Layer${i-1}) (right Layer${i-1})])`)
-  const bindings = layers.map(i => `      (x${i} (new Layer${i} x${i-1} x${i-1}))`)
-  const leaf = layers.reduce(value => `(get ${value} left)`, 'box')
-  for (const target of ['read', 'local']) {
-    const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-(struct Layer0 [(run (-> i32/T))])
-${types.join('\n')}
-(fn (visit A B) [(x A) (k (-> A B))] B (k x))
-(fn root [] i32/T :effects []
-  (let box (visit ${target} (lambda [f]
-    (let/* [
-      (x0 (new Layer0 f))
-${bindings.join('\n')}]
-      x${layers.length})))
-    (apply (get ${leaf} run))))`
-    const expected = target === 'read'
-    yield {text, expected, path: expected ? ['root', 'read'] : null, calls: Number(expected), result: expected ? 7 : 3}
-  }
-}
-
-// Field identity survives a generic call, reversed initializer order and local aliases.
-function* recordResults() {
-  for (const native of [false, true]) for (const generic of [false, true]) {
-    const type = native ? '(FnRef i32/T)' : '(-> i32/T)'
-    const ref = name => native ? `(ref/func ${name})` : name
-    const decl = generic ? '(struct (Pair A) [(left A) (right A)])'
-      : `(struct Pair [(left ${type}) (right ${type})])`
-    for (const source of ['read', 'local']) for (const capture of ['local', 'read']) {
-      for (const reversed of [false, true]) for (const swap of [false, true]) {
-        const [left, right] = swap ? ['saved', 'f'] : ['f', 'saved']
-        const fields = reversed ? `{right ${right} left ${left}}` : `${left} ${right}`
-        const lambda = `(lambda [(f ${type})] (new Pair ${fields}))`
-        for (const alias of [false, true]) for (const use of ['left', 'right']) {
-          const make = alias ? `(let build ${lambda} (visit ${ref(source)} build))`
-            : `(visit ${ref(source)} ${lambda})`
-          const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-${decl}
-(fn (visit A B) [(item A) (k (-> A B))] B (k item))
-(fn root [] i32/T :effects []
-  (let/* [
-    (saved ${ref(capture)})
-    (pair ${make})]
-    (apply (get pair ${use}))))`
-          const expected = ((use === 'left') !== swap ? source : capture) === 'read'
-          yield {text, expected, path: expected ? ['root', 'read'] : null,
-            calls: Number(expected), result: expected ? 7 : 3}
-        }
-      }
-    }
-  }
-}
-
-// Reordering the callbacks must also reorder the effects of the two payload positions.
-function* caseResults() {
-  for (const generic of [false, true]) for (const source of ['read', 'local']) {
-    for (const capture of ['local', 'read']) for (const swap of [false, true]) {
-      for (const use of ['x', 'y', null]) {
-        const decl = generic ? '(enum (Choice A) (Both A A) (Skip))'
-          : '(enum Choice (Both (-> i32/T) (-> i32/T)) (Skip))'
-        const pair = swap ? 'saved f' : 'f saved'
-        const text = `(import/fn read "env" "read" [] i32/T)
-(fn local [] i32/T 3)
-${decl}
-(fn (visit A B) [(item A) (k (-> A B))] B (k item))
-(fn root [(flag bool/T)] i32/T :effects []
-  (let saved ${capture}
-    (match (visit ${source} (lambda [f]
-      (if flag (variant Choice Both ${pair}) (variant _ Skip))))
-      ((Both x y) ${use ? `(${use})` : '0'})
-      ((Skip) 1))))`
-        const target = (use === 'x') !== swap ? source : capture
-        const expected = !!use && target === 'read'
-        const runs = [{input: 0, calls: 0, result: 1},
-          {input: 1, calls: Number(expected), result: expected ? 7 : use ? 3 : 0}]
-        yield {text, runs, path: expected ? ['root', 'read'] : null, expected, input: 1}
       }
     }
   }

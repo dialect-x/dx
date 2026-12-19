@@ -336,7 +336,9 @@ The [dX receiver models](receiver.dx) generate `receiverRows`, `relayRows`, `for
 Their 296 programs check the effect path and the callback types at each use.
 In 128 programs the verifier repairs an incompatible contract before execution while keeping the original callback arguments.
 Half of these repaired programs make no host calls.
-Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
+The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
+Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
+Run `./dx test verify/delivery.test.dx verify/row.test.dx verify/receiver.test.dx verify/callback-result.test.dx` to check source uniqueness, input coverage and witnesses without building a mutant.
 The verifier loads only the selected modules and shares the same cases across the original and mutated compilers.
 
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.
@@ -493,6 +495,7 @@ The mutation always reads field zero and admits a reachable import from the othe
 
 Run `node verify/effect.mjs --model nestedResults --mutate` for 98 programs returning nested callbacks through a generic helper.
 The model checks mixed enum and record paths, alias writes to mutable fields and shared children.
+Writing through an alias replaces the second payload even when its original case was `Skip`.
 Two programs use 27 records to represent over 67 million paths to one callback.
 The mutation treats distinct children of the same type as identical and allows a reachable host call.
 
@@ -512,6 +515,7 @@ Dropping the returned targets must expose an unpermitted host call.
 
 Run `node verify/effect.mjs --model caseResults --mutate` for 48 programs returning a fixed or generic enum through a user-defined helper.
 Swap two callback payloads and check both positions independently.
+Skipping the payload returns one while ignoring both callbacks in a present payload returns zero.
 A checker that reverses the positions must accept a program that invokes a forbidden import.
 
 Use `node verify/effect.mjs --model savedMappers --mutate` and `node verify/effect.mjs --model savedPropagation --mutate` for saved mappers.
