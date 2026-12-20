@@ -3,7 +3,9 @@
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
 The [unit checker](../../pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
-The [tests](../../pkg/flow-lint.test.dx) distinguish calls in guards and scrutinees from producers and check nested arm spans, pattern shadowing and the exact traversal budget.
+With `--bindings`, a checked read of an outer `:as` on a `match` pattern leads to the subject.
+The [tests](../../pkg/flow-lint.test.dx) distinguish those reads from calls used only for selection and check nested arm spans, pattern shadowing and the exact traversal budget.
+[Return summaries](../../pkg/analysis/call.test.dx) keep projections and bindings inside alternatives unknown.
 
 The resident checker now serves binding and call snapshots from the same validated graph as cursor queries.
 [Session tests](../../tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.

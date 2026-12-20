@@ -301,7 +301,7 @@
         ((Ok {checked 3 unknown 1 exhausted 2}) true)
         (_ false)))))
 
-(fn/private arms [] call/T
+(fn/private arms [(alias-read bool/T :default true)] call/T
   (let/* [
     (source (text/format
       "; @returns-unit ms\n"
@@ -341,32 +341,39 @@
       " (read 2 248 249)"
       " (read 1 246 247)"
       " (read 1 206 207)"
-      " (read 3 188 189)))"))
+      (if alias-read " (read 3 188 189)" "") "))"))
     (files ((map/create text/T text/T)))
     (_ (map/put files "arms.dx" source))]
     (match (call/try-parse files snapshot) ((Ok facts) facts) (_ (trap)))))
 
-(test "match and if/let results exclude guards and scrutinees and respect pattern shadowing"
-  (match (units (arms) 12)
-    ((Ok {checked 5 unknown 1 exhausted 0 warnings (:array
-      {flow {producer {id 9} steps (Link (Read {span {start 248}}) (Link (Then _) (Link (Arm {start 221}) (Empty))))}}
+(test "match forwards its subject only through a checked alias and excludes guard calls"
+  (match (units (arms) 13)
+    ((Ok {checked 6 unknown 1 exhausted 0 warnings (:array
+      {flow {producer {id 9} steps (Link (Read {id 2 span {start 248}}) (Link (Then _) (Link (Arm {start 221}) (Empty))))}}
+      {flow {producer {id 1} steps (Link (Read {id 3 span {start 188}}) (Link (Arm {start 159 end 190}) (Empty)))}}
       {flow {producer {id 7} steps (Link (Arm {start 197 end 214}) (Empty))}}
       {flow {producer {id 6} steps (Link (Else _) (Link (Arm {start 221}) (Empty)))}}
       {flow {producer {id 4} steps (Link (Arm {start 284}) (Link (Arm {start 264}) (Empty)))}}
       {flow {producer {id 3} steps (Link (Else _) (Link (Arm {start 305}) (Link (Arm {start 264}) (Empty))))}})}) true)
     (_ false)))
 
+(test "match leaves a shadowing alias unknown without its checked read"
+  (match (units (arms :alias-read false) 12)
+    ((Ok {checked 5 unknown 1 exhausted 0 details (:array
+      {reason (Stopped {span {start 188 end 189} steps (Link (Arm {start 159 end 190}) (Empty))})})}) true)
+    (_ false)))
+
 (test "match visits arm bodies in source order and keeps partial results at the budget boundary"
   (let facts (arms)
     (and
       (match (call/origins (call/index facts) 2)
-        ((:array {unknown (Some {steps (Link (Arm _) (Empty))}) exhausted true flows (:array)}) true)
+        ((:array {unknown (None) exhausted true flows (:array)}) true)
         (_ false))
       (match (call/origins (call/index facts) 3)
-        ((:array {unknown (Some {steps (Link (Arm _) (Empty))}) exhausted true flows (:array {producer {id 7}})}) true)
+        ((:array {unknown (None) exhausted true flows (:array {producer {id 7}})}) true)
         (_ false))
-      (match (units facts 11)
-        ((Ok {checked 4 unknown 1 exhausted 1}) true)
+      (match (units facts 12)
+        ((Ok {checked 5 unknown 1 exhausted 1}) true)
         (_ false)))))
 
 ; Captured from dx calls with two invocations of the same helper and one recursive call.

@@ -31,6 +31,8 @@ The flow checker’s `--explain` output points to the written lambda and gives t
 When testing shadowing, include calls before, inside and after the nested scope.
 For `match`, use the `Arm` span to display the selected path and trace only the body.
 Use a fixture with distinct calls in the scrutinee, guard and result to catch accidental edges.
+A checked read of an outer `:as` can forward the whole scrutinee through the arm.
+Pair a positive `(:as (:or ...) name)` case with a disjunction that binds the same name to the whole value in one alternative and a payload in another.
 
 - `(file ID PATH REVISION)` identifies the entry as file zero and lists each additional file that defines a direct target.
   Paths are relative to the compiler input roots and revisions are `sha256:` followed by the digest of the UTF-8 source text.

@@ -210,7 +210,8 @@ For example, use this pipeline while the unit fixture above is still on disk.
 The checker reads leading top-level documentation and skips fenced examples and tail comments.
 Only named parameters on ordinary functions can carry input labels.
 Omitted inputs are skipped.
-Pass `--bindings` to follow simple immutable aliases through `let`, `let/*` and closure captures.
+Pass `--bindings` to follow simple immutable aliases through `let`, `let/*`, closure captures and `:as` around an entire `match` pattern.
+For example, `(match (now) ((:as _ elapsed) (wait :delay elapsed :id 0)))` passes the result of `now` to `wait`.
 With or without bindings, the checker follows the branches of `if`, `if/likely`, `if/unlikely` and `if/let`, each `match` arm body, the last expression of `do` and the body of a local binding.
 A warning shows the range of each enclosing `match` arm from the innermost outward.
 Calls used only to select an arm or evaluate its guard do not supply the result.
@@ -224,7 +225,7 @@ The checker reports a shortest path and prefers the first branch on ties.
 For a function like `(fn pick [(x i32/T) (y i32/T)] i32/T x)`, the checker follows the argument bound to `x` at that particular call.
 In `(pick :y (seconds) :x (now))` the result comes from `now`, even though it appears second.
 An explicit result annotation takes precedence over this inference for its own rule.
-A helper can return the parameter directly or, with `--bindings`, through immutable `let` and `let/*` aliases in the entry file.
+A helper can return the parameter directly or, with `--bindings`, through immutable aliases in the entry file.
 For example, `(let x y x)` returns the parameter `y` even when the function also has a parameter called `x`.
 If `same` returns its argument, `(|> (pick :y 0 :x value) same)` forwards `value` through both calls.
 A result annotation inside the chain stops forwarding for that rule alone.

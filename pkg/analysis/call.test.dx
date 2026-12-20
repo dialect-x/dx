@@ -260,6 +260,50 @@
           (_ false))))
     (_ false)))
 
+; Captured with dx calls --bindings so :or has only the first alternative's token.
+(test "a match can return its parameter through an outer alias but not a payload or mixed alternatives"
+  (let/* [
+    (source (text/format
+      "(enum Tree (Leaf) (Twig) (Branch Tree))\n"
+      "(fn same [(x Tree)] Tree\n"
+      "  (match x\n"
+      "    ((:as (:or (Leaf) (Twig)) x) :when true x)\n"
+      "    ((:as _ y) y)))\n"
+      "(fn project [(x Tree)] Tree\n"
+      "  (match x\n"
+      "    ((Branch (:as _ x)) x)\n"
+      "    (_ x)))\n"
+      "(fn choose [(x Tree)] Tree\n"
+      "  (match x\n"
+      "    ((:or (:as (Leaf) x) (Branch x)) x)\n"
+      "    (_ x)))\n"
+      "(fn demo [(x Tree)] Tree\n"
+      "  (do (same x) (project x) (choose x)))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"branches.dx\" \"sha256:14d0702581a5034bb2bdfcf74e2469cb76d6ce75df2e7ee96ce50f453b1357c6\")"
+      " (decl 0 0 221 310 225 231)"
+      " (decl 1 0 143 220 147 154)"
+      " (decl 2 0 40 142 44 48)"
+      " (call 0 363 373 (direct 0) (arg 0 371 372))"
+      " (call 1 351 362 (direct 1) (arg 0 360 361))"
+      " (call 2 342 350 (direct 2) (arg 0 348 349))"
+      " (bindings 1 (file \"branches.dx\" \"sha256:14d0702581a5034bb2bdfcf74e2469cb76d6ce75df2e7ee96ce50f453b1357c6\")"
+      " (bind 0 \"x\" 51 52) (bind 1 \"x\" 106 107) (bind 2 \"y\" 135 136)"
+      " (read 0 74 75) (read 2 138 139) (read 1 120 121)"
+      " (bind 3 \"x\" 157 158) (bind 4 \"x\" 202 203)"
+      " (read 3 180 181) (read 3 216 217) (read 4 206 207)"
+      " (bind 5 \"x\" 234 235) (bind 6 \"x\" 281 282)"
+      " (read 5 257 258) (read 5 306 307) (read 6 296 297)"
+      " (bind 7 \"x\" 322 323) (read 7 371 372) (read 7 360 361) (read 7 348 349)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "branches.dx" source))]
+    (match (call/try-parse sources report)
+      ((Ok facts)
+        (let slots (call/returned-slots (call/index facts))
+          (and (= (map/size slots) 1)
+            (match (map/get slots 2) ((Some 0) true) (_ false)))))
+      (_ false))))
+
 ; Captured with dx calls --bindings so the slots and read identities come from one checked program.
 (test "propagation and raise stop forwarding only in their own function"
   (let/* [

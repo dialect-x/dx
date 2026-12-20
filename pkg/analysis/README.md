@@ -96,7 +96,8 @@ In `(wait :delay (+ 1 (now)) :id 0)`, the addition supplies the value and there 
 To follow immutable aliases, pass `dx calls --bindings FILE` output to the same reader.
 It checks the nested binding report against the entry path and digest and reuses the entry’s parsed forms.
 Each simple `let` or `let/*` local exposes its initializer through `initial`, including a name with an explicit type.
-Only a checked read of that binding can lead to its initializer.
+In a `match` arm each `:as` wrapper around the whole pattern exposes the subject through the same field.
+Only a checked read of that binding can lead to its initializer or subject.
 The `steps` list records intermediate reads, conditional arms, sequence tails and binding bodies in producer-to-consumer order.
 For a direct nested call the list is empty.
 A captured alias keeps the original binding ID even if a later declaration shadows its name.
@@ -109,7 +110,11 @@ An `Arm` step spans the entire written match arm or exception handler.
 Only the body forwards a result.
 A direct `throw`, `rethrow` or `trap` produces no value on that path.
 Direction and frequency annotations never exclude a possible result or influence the order of the search.
-A read of a pattern variable stays unknown even when it shadows a local with a known initializer.
+In `(match (load) ((:as (Some item) box) box) (_ (other)))`, the read of `box` leads to `(load)` while `item` is a projection.
+The path from `(load)` contains a `Read` step followed by the enclosing `Arm` step.
+An alias around `:or` names the whole subject across alternatives.
+Bindings inside `:or` stay unknown because the checked token comes from the first alternative and another alternative can bind a field instead.
+Other pattern variables, including those in `if/let`, stay unknown even when they shadow a local with a known initializer.
 Breadth-first traversal visits each distinct form once per argument and retains one shortest path per producer.
 On equal-length paths the first arm wins.
 Flow paths share immutable list tails.
@@ -131,7 +136,7 @@ An unresolved call, an omitted selected argument or a cycle in the return depend
 An explicit stack lets each helper suspend while its callee is checked, independent of source order.
 In a named helper a bare parameter needs no binding rows.
 In a lambda even a bare parameter requires a checked read of its exact binding.
-A callback read can follow an immutable `let` or `let/*` binding and earlier aliases to a lambda initializer.
+A callback read can follow immutable local bindings and aliases for an entire `match` subject back to a lambda.
 Ordinary calls, `apply` and pipeline stages share that lookup.
 A function parameter with no initializer stays unresolved even if a local lambda has the same name.
 For example, `(apply (lambda [a b] b) 2 (clock))` forwards slot 1 and `(|> (clock) (lambda [x] x) wait)` forwards slot 0.
@@ -143,7 +148,8 @@ The same rule covers a protected expression and its exception handlers.
 For example, `(try (throw stop) (catch stop [] x))` forwards `x`.
 If every alternative exits without a result, there is no summary.
 Hints and guards never eliminate an arm.
-A pattern variable that shadows the parameter has a different binding and cannot establish this summary.
+In `(match x ((:as _ x) x))` the inner `x` has a distinct binding that leads back to the parameter.
+In `(match 0 ((:as _ x) x))` the same spelling leads to the constant and proves no slot.
 The summary visits a shared initializer once even when several branches read it.
 A missing link, a transformation or a possible early return keeps the summary unknown.
 This includes `return`, `raise`, `try/option` and `try/result`, even in a discarded initializer or pipeline stage.

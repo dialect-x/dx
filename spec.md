@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow whole-value aliases in match arms when tracing [value origins](pkg/analysis/README.md).
-Keep field projections and aliases that differ between alternatives conservative.
+Reduce the cost of planning positional arguments during checking.
+Keep written argument order, label diagnostics and default slots intact for direct calls and explicit application.
 
 ## Bootstrap details
+
+The [flow checker](pkg/analysis/README.md) follows a checked alias for the whole subject of a match arm.
+[Return summaries](pkg/analysis/call.test.dx) leave bindings inside alternatives and payloads unresolved.
 
 [Local lookup](compiler/body.dx) returns a binding directly when the name is in scope.
 [Body tests](compiler/body.test.dx) check shadowing and declaration-only references at the same name.
@@ -46,9 +49,6 @@ The [formatter](docs/spec/formatting.md) can check several small dX files in one
 
 The [evaluator](docs/spec/evaluator.md) displays the signed state of a reproducible [random generator](std/random.dx).
 [Replay tests](tests/random.test.dx) use the displayed state to reproduce the next draw.
-
-The [effect checker](docs/spec/factory-rows.md) combines invocation effects when a captured flag selects between nullable callbacks.
-[Paired tests](verify/optional-callbacks.md#nullable-and-optional-rows) check both choices with closures and native references.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

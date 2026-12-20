@@ -67,6 +67,15 @@
     ((Group 40 (:array (:as {value (Symbol _)} name) _)) (map/put values (get name start) value))
     (_ ())))
 
+; An outer alias names the whole subject even if its child takes it apart.
+; Inside :or the checked name comes from the first choice and another choice can bind a field.
+(fn/private aliases [(values (map/T i32/T reader/Form)) (pattern reader/Form) (subject reader/Form)] unit/T
+  (match (get pattern value)
+    ((Group 40 (:array {value (Keyword "as")} child (:as {value (Symbol _)} name)))
+      (do (map/put values (get name start) subject)
+        (aliases values child subject)))
+    (_ ())))
+
 ; A projection does not preserve the initializer's whole value.
 ; Only a name with its own checked bind row can acquire one of these links.
 (fn/private initializers [(tokens (map/T i32/T reader/Form))] (map/T i32/T reader/Form)
@@ -74,6 +83,13 @@
     (do
       (array/for-each (map/entries-unsorted tokens) (lambda [[_ form]]
         (match (get form value)
+          ((Group 40 (:as (:array {value (Symbol "match")} subject _ :rest) parts))
+            (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
+              (match (get (array/get parts i) value)
+                ((:or (Group 40 (:array pattern _))
+                  (Group 40 (:array pattern {value (Keyword "when")} _ _)))
+                  (aliases values pattern subject))
+                (_ ())))))
           ((Group 40 (:array {value (Symbol "let")} binder init _)) (remember values binder init))
           ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) entries))} _))
             (array/for-each entries (lambda [item]
