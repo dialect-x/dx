@@ -60,12 +60,26 @@ try {
     assert.equal(api.memory.buffer.byteLength, 65536)
     assert.throws(() => api.memory.grow(1), RangeError)
 
+    const {inputText, readText} = transfer(api)
+    // Null reuses the input while empty text replaces the entire file or reports no insertions.
+    const edit = (name, text) => {
+      const result = api[name](inputText(text), inputText('input.dx'))
+      assert.equal(api.units(api['edit-error'](result)), 0)
+      return api['edit-source'](result)
+    }
+    assert.equal(edit('format', '(x)'), null)
+    assert.equal(edit('repair', '(x)'), null)
+    assert.equal(readText(edit('format', ' \t')), '')
+    assert.equal(readText(edit('repair-edits', '(x)')), '')
+    assert.equal(compiler.format('input.dx', ' \t'), '')
+    assert.equal(compiler.repair('input.dx', '(x)', true), '')
+
     // A complete page must be delivered exactly once even at the end of the file.
-    const {inputText} = transfer(api)
     for (const [count, expected] of [[0, []], [8192, [8192]], [8193, [8192, 1]]]) {
       const source = 'λ '.repeat(count)
       const result = api.ranges(inputText(source), inputText('input.dx'))
       assert.equal(api.units(api['edit-error'](result)), 0)
+      assert.equal(readText(api['edit-source'](result)), '')
       assert.deepEqual(batches.splice(0), expected)
       assert.deepEqual(compiler.form_ranges('input.dx', source),
         Array.from({length: count}, (_, i) => [2 * i, 2 * i + 1]))
@@ -98,6 +112,7 @@ try {
   assert.deepEqual(compiler.form_ranges(label, source),
     [[offset + 1, offset + 2], [offset + 3, offset + 4], [offset, offset + 5]])
   assert.equal(compiler.format(label, source), source)
+  assert.equal(compiler.format(label, prefix + '  (λ x)'), source)
   assert.throws(() => compiler.form_ranges(label, prefix + ')'),
     {message: label + ':2:1: unexpected closing delimiter )'})
   const replace = compiler.compileRequest(prefix + '(replace (atom x) "🙂")')

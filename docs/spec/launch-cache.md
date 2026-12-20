@@ -61,6 +61,8 @@ The compiler adapter, source and documentation readers, host import reader, sour
 `transfer/seal-text` shares the packed input as text and prevents further writes through the original handle.
 The compiler and both readers validate the sealed text before accepting it, including pairs that cross page boundaries.
 The [source reader](../../compiler/span.dx) reports invalid labels, source files and selectors separately.
+After a successful format or repair, `edit-source` returns null when the host can reuse its original input.
+An empty text result still replaces the source or reports that no insertions are needed.
 The [range tests](../../tests/source-ranges.mjs) exercise surrogate pairs across page boundaries and isolated units in separate fields.
 
 On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory can share the bootstrap heap with compiler test workers.

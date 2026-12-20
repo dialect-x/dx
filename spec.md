@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid copying unchanged formatted sources back to the host during repository checks.
-Distinguish an unchanged file from a revision that removes all text and compare the full formatting results.
+Expose Markdown headings and code blocks to read-only structural queries.
+Keep embedded text separate from executable forms and check the cost of adding a view to the selector.
 
 ## Bootstrap details
+
+The [source reader](docs/spec/launch-cache.md) signals when formatting or repair can reuse the original input.
+[Transfer tests](tests/source-ranges.mjs) distinguish an unchanged file from a replacement that removes its last character.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
@@ -46,9 +49,6 @@ The [launcher checks](tests/launcher.mjs) cover mixed diagnostics and single-fil
 
 [Markdown](.claude/skills/dx/references/standard-library/markdown.md) exposes headings, paragraphs and the original ranges of fenced code through `std/markdown`.
 The [formatter](std/formatter.dx) and [documentation tools](pkg/documentation/README.md) share the reader.
-
-[Data inspection](.claude/skills/dx-compiler/references/lookup/positions.md) sends direct JSON and CSV queries to the self-hosted compiler.
-[Launcher checks](tests/local-compiler.mjs) verify escaped keys, CSV errors and references without a Node process.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

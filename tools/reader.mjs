@@ -54,7 +54,8 @@ export function standaloneReader(compiler) {
   function edit(operation, label, source) {
     const result = operation(load(source), load(label))
     check(api['edit-error'](result))
-    return decode(api['edit-source'](result))
+    const output = api['edit-source'](result)
+    return output === null ? source : decode(output)
   }
   function rows(read, emit, source, total = Infinity) {
     let first = 0

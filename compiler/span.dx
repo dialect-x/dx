@@ -62,13 +62,13 @@
           (report-ranges forms (+ index 1) count))))))
 
 ; Reports written forms after the entire source parses successfully.
-(fn ranges [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
+(fn ranges [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
     (match (reader/read source)
       ((Ok doc)
         (do
           (report-ranges (get doc written) 0 0)
-          (variant _ Ok "")))
+          (variant _ Ok (ref/nullable ""))))
       ((Err error) (raise (reader/format-error label source error))))))
 
 ; Compiles a listing, source selector or patch for reuse across files.
@@ -374,28 +374,32 @@
 ; Returns the count, preview text and an optional source slice with its insertion offset.
 (export/values "preview-rows" preview-rows)
 
+; Keep a real empty replacement distinct from an unchanged input.
+(fn/private edit [(label text/T) (source text/T) (reply (result/T text/T formatter/Error))]
+  (result/T (Nullable text/T) text/T)
+  (match reply
+    ((Ok updated) (variant _ Ok (if (ref/same source updated) (ref/null text/T) (ref/nullable updated))))
+    ((Err error) (raise (reader/diagnostic label source (get error offset) (get error message))))))
+
 ; Formats the original source and reports errors with its file label.
-(fn format [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
+(fn format [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
-    (result/map-error (formatter/try-format source) (lambda [error]
-      (reader/diagnostic label source (get error offset) (get error message))))))
+    (edit label source (formatter/try-format source))))
 
 ; Repairs an unreadable source and reports errors against its original text.
-(fn repair [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
+(fn repair [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
-    (result/map-error (formatter/try-repair source) (lambda [error]
-      (reader/diagnostic label source (get error offset) (get error message))))))
+    (edit label source (formatter/try-repair source))))
 
 ; Lists missing closing delimiters with positions in the original source.
-(fn repair-edits [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
+(fn repair-edits [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
-    (result/map-error (formatter/try-repair-report label source) (lambda [error]
-      (reader/diagnostic label source (get error offset) (get error message))))))
+    (edit label source (formatter/try-repair-report label source))))
 
 ; Returns the editing diagnostic or an empty string on success.
-(fn edit-error [(value (result/T text/T text/T))] text/T
+(fn edit-error [(value (result/T (Nullable text/T) text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
-; Returns the updated source for a successful edit.
-(fn edit-source [(value (result/T text/T text/T))] text/T
+; Returns the replacement text or null if the original input can be reused.
+(fn edit-source [(value (result/T (Nullable text/T) text/T))] (Nullable text/T)
   (match value ((Ok source) source) (_ (trap))))
