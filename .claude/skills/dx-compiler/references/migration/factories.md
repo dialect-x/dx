@@ -12,6 +12,9 @@ Put a denied import on each arm in turn and compare both the effect report and e
 Run [`genericAbsence`](../../../../../verify/optional-callbacks.md#propagated-absence) for `try/option` in a constructor, a binding and a sequence.
 Pair it with [`propagatedResults`](../../../../../verify/error-handling.md#propagation-and-chained-results) to check that forwarding a local callback still succeeds.
 
+For an explicit `return`, distinguish a tail branch from a constructor payload and test the discarded operand on both sides of an eager `select`.
+Run [`returnPositions`](../../../../../verify/optional-callbacks.md#returns-inside-computed-operands) and compare these with a discarded callback value that never runs.
+
 Run `factoryInputs` to compare creating a callback with invoking it on both branches.
 For eagerly checked inline factories, compare the returned targets in `effect/same-target`.
 Keep captured result summaries finite and use `inlineFactories` to catch reuse across distinct lexical bindings.

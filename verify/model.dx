@@ -197,6 +197,8 @@
       (register "result-failure" "failure-results" 24 rows lose-propagation)
       (register "result-failure" "generic-results" 60 rows lose-propagation :probe (variant _ Cache))
       (register "enum-callback" "enum-results" 256 rows drop-success-targets :rule (variant _ Direct))
+      (register "option-callback" "return-positions" 96 rows
+        (change "((Return value) :when tail (forwarding-result" "((Return value) (forwarding-result"))
       (register "result-mapper" "propagated-results" 256 rows drop-success-targets :rule (variant _ Sequence))
       (register "enum-callback" "enum-parameters" 512 rows merge-callbacks :rule (variant _ Direct))
       (register "enum-callback" "captured-enums" 512 rows trap-forwarding :rule (variant _ Direct))

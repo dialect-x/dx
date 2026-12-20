@@ -36,6 +36,20 @@ Execute both branch inputs and check callback counts against the chosen value.
 Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
 The mutation must accept a program that reaches an undeclared import on the selected branch.
 
+## Returns inside computed operands
+
+Run `node verify/effect.mjs --model returnPositions --mutate` for 96 programs and 192 executions.
+The [generator](option-callback.dx) varies an option or result, a closure or native reference and both operands of `select`.
+The selected value is always local.
+A return in the discarded operand can still leave the helper with a different callback or take the caller’s fallback.
+Place the selection inside a constructor and repeat it outside the constructor.
+Compare a return directly inside a payload with the same return in a tail branch.
+
+Expect 32 accepted controls and 64 rejected cases.
+The checker conservatively reports an unresolved indirect call when the early return prevents it from identifying the returned callback.
+The mutation strips `return` even when another operation still needs its operand.
+It must admit a program that reaches the host read when the flag is set.
+
 ## Propagated absence
 
 Run `node verify/effect.mjs --model genericAbsence --mutate` for 24 programs and 48 executions.

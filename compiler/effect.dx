@@ -3270,9 +3270,9 @@
 
 (enum/private ResultFrame
   (Setup body/Expr body/Expr)
-  (First body/Expr body/Expr)
+  (First body/Expr body/Expr bool/T)
   (Second body/Expr body/Expr)
-  (CaseBody body/Expr i32/T (array/T body/Arm)))
+  (CaseBody body/Expr i32/T (array/T body/Arm) bool/T))
 
 ; Removing a return gives its enclosing sequence or choice a value again.
 ; Preserve declared types on paths that already produced a value.
@@ -3296,8 +3296,8 @@
               (do (array/set copy (- (array/length copy) 1) value)
                 (restored parent value (variant _ Do copy)))))
           (_ (trap)))) rest))
-    ((Link (First parent no) rest)
-      (forwarding-result uses no (list/prepend (variant _ Second parent value) rest)))
+    ((Link (First parent no tail) rest)
+      (forwarding-result uses no (list/prepend (variant _ Second parent value) rest) :tail tail))
     ((Link (Second parent first) rest)
       (restore-result uses (match (get parent op)
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
@@ -3306,7 +3306,7 @@
         ((Primitive "select" (:array _ _ condition))
           (with parent {op (variant _ Primitive "select" (array/literal body/Expr first value condition))}))
         (_ (trap))) rest))
-    ((Link (CaseBody (:as {op (Match subject original)} parent) i arms) rest)
+    ((Link (CaseBody (:as {op (Match subject original)} parent) i arms tail) rest)
       (let/* [
         (arm (array/get arms i))
         (updated (if (ref/same value (get arm body)) arms
@@ -3315,7 +3315,7 @@
         (next (+ i 1))]
         (if (< next (array/length arms))
           (forwarding-result uses (get (array/get arms next) body)
-            (list/prepend (variant _ CaseBody parent next updated) rest))
+            (list/prepend (variant _ CaseBody parent next updated tail) rest) :tail tail)
           (restore-result uses (if (ref/same updated original) parent
             (restored parent value (variant _ Match subject updated))) rest))))
     (_ (trap))))
@@ -3395,13 +3395,13 @@
         (_ (guarded-result parent (- i 1) end tail))))))
 
 (fn/private forwarding-sequence [(uses ResultUses) (expr body/Expr) (last body/Expr)
-  (parents (list/T ResultFrame))] body/Expr
+  (parents (list/T ResultFrame)) (tail bool/T)] body/Expr
   (let/* [
     (end (sequence-end expr))
     (guarded (guarded-result expr (- end 1) end last))]
     (if (ref/same guarded expr)
-      (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents))
-      (forwarding-result uses guarded parents))))
+      (forwarding-result uses last (list/prepend (variant _ Setup expr last) parents) :tail tail)
+      (forwarding-result uses guarded parents :tail tail))))
 
 ; The call planner assigns each slot once, even when labels change evaluation order.
 ; A relay preserves every slot, the final invocation drops the callback and the closure supplies it.
@@ -3809,7 +3809,10 @@
         (with expr {op (variant _ Let (array/of-vector out) body)})))))
 
 ; A lambda forwarding every parameter unchanged has the invocation effects of its target.
-(fn/private forwarding-result [(uses ResultUses) (expr body/Expr) (parents (list/T ResultFrame))] body/Expr
+; A return in a constructor payload or eager selection bypasses the enclosing operation.
+; Only a branch or sequence in tail position can use the returned value as its own.
+(fn/private forwarding-result [(uses ResultUses) (expr body/Expr) (parents (list/T ResultFrame))
+  (tail bool/T :default false)] body/Expr
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)))
       :when (or (optional-callback (get expr type)) (tagged-option (get expr type)))
@@ -3827,16 +3830,18 @@
       (match (get (body/result-tail (get item value)) op) ((Lambda _ _) true) (_ false))))
       (restore-result uses (with expr {op (variant _ New
         (array/map items (lambda [item] (forwarded-field uses item))))}) parents))
-    ((Return value) (forwarding-result uses value parents))
-    ((Let entries body) (forwarding-sequence uses (saved-results uses expr entries body) body parents))
+    ((Return value) :when tail (forwarding-result uses value parents :tail true))
+    ((Let entries body) (forwarding-sequence uses (saved-results uses expr entries body) body parents tail))
     ((Do steps) :when (> (array/length steps) 0)
       (let end (- (array/length steps) 1)
-        (forwarding-sequence uses expr (array/get steps end) parents)))
-    ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-      (forwarding-result uses yes (list/prepend (variant _ First expr no) parents)))
+        (forwarding-sequence uses expr (array/get steps end) parents tail)))
+    ((If _ yes no)
+      (forwarding-result uses yes (list/prepend (variant _ First expr no tail) parents) :tail tail))
+    ((Primitive "select" (:array yes no _))
+      (forwarding-result uses yes (list/prepend (variant _ First expr no false) parents)))
     ((Match _ arms) :when (> (array/length arms) 0)
       (forwarding-result uses (get (array/get arms 0) body)
-        (list/prepend (variant _ CaseBody expr 0 arms) parents)))
+        (list/prepend (variant _ CaseBody expr 0 arms tail) parents) :tail tail))
     ((Lambda params value) (restore-result uses (forwarding-lambda uses expr params value) parents))
     (_ (restore-result uses expr parents))))
 
@@ -3927,7 +3932,8 @@
       (let/* [
         (fallback (and (propagation/error-callback (get (get checked signature) result))
           (single-exit expr :allow-error true)))
-        (value (forwarding-result (new ResultUses (demand/result-uses expr :fallback fallback) forwards) expr (list/empty)))]
+        (value (forwarding-result (new ResultUses (demand/result-uses expr :fallback fallback) forwards) expr (list/empty)
+          :tail true))]
         (if (ref/same expr value) checked
           ; When every arm returns, the original expression has the exit type.
           (let result (if (signature/exits (get value type))

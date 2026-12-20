@@ -66,6 +66,27 @@
           (text/ends-with signature "i32/T :effects [(row 1) (row 2)])"))
         (_ false)))))
 
+(test "return positions cover both discarded operands and forwarding through a tail branch"
+  (let cases (sample/return-positions)
+    (and
+      (coverage cases 96 64 0)
+      (match (array/get cases 1)
+        ({text code diagnostics (:array "cannot verify :effects []: root -> indirect call")
+          runs (:array {calls 0 result 3} {calls 1 result 7})}
+          (text/contains code "(select local (if flag (return (variant Pack Some read)) local) true)"))
+        (_ false))
+      (match (array/get cases 81)
+        ({text code input 1 runs (:array {calls 0 result 3} {calls 1 result 7})}
+          (text/contains code "(select (if flag (return (variant Pack Err 6))"))
+        (_ false))
+      (match (array/get cases 94)
+        ({text code diagnostics (:array "cannot verify :effects []: root -> read -> env.read")}
+          (text/contains code "(if flag (return (variant Pack Ok (ref/func read)))"))
+        (_ false))
+      (match (array/get cases 95)
+        ({expected false report (Some "(effects)") runs (:array {calls 0 result 3} {calls 0 result 3})} true)
+        (_ false)))))
+
 (test "generic option propagation distinguishes the final constructor from the actual return"
   (let cases (sample/generic-absence)
     (and

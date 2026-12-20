@@ -11369,6 +11369,25 @@
         ((Err {message "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read"}) true)
         (_ false)))))
 
+(test "a return in a discarded select operand can choose the callback invoked by the caller"
+  (let/* [
+    (run (lambda [(expr text/T)] (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T)] (-> i32/T) " expr ") "
+      "(fn root [(flag bool/T)] i32/T :effects [] (apply (make flag)))") "")))
+    (denied (lambda [(expr text/T)]
+      (match (run expr)
+        ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+        (_ false))))]
+    (and
+      (denied "(select (if flag (return read) local) local false)")
+      (denied "(select local (if flag (return read) local) true)")
+      (result/is-ok (run "(select read local false)"))
+      (result/is-ok (run "(select local read true)"))
+      (match (run "(if flag (return read) local)")
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "false loop conditions keep their own calls and skip only invocation in the body"
   (let/* [
     (run (lambda [(test text/T) (action text/T)]

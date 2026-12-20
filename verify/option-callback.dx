@@ -141,6 +141,50 @@
 ; Selects one of two optional arguments supplied in reverse order and checks both branches.
 (fn optional [] (array/T Case) (array/init 144 choose))
 
+; Return from either operand before an eager selection can discard its computed value.
+(fn/private return-position [(i i32/T)] Case
+  (let/* [
+    (mode (i32/% i 3))
+    (left (>= (i32/% i 6) 3))
+    (site (i32/% (i32// i 6) 4))
+    (result (>= (i32/% i 48) 24))
+    (native (>= i 48))
+    (kind (if native "FnRef" "->"))
+    (type (if result (text/format "(result/T (" kind " i32/T) i32/T)") (text/format "(option/T (" kind " i32/T))")))
+    (wrap (lambda [(value text/T)] (text/format "(variant Pack " (if result "Ok " "Some ") value ")")))
+    (local (target 1 native))
+    (normal (wrap local))
+    (early (if (= mode 0) (if result "(variant Pack Err 6)" "(variant Pack None)") (wrap (target 2 native))))
+    (choose (lambda [(a text/T) (b text/T)]
+      (if left (text/format "(select " a " " b " false)") (text/format "(select " b " " a " true)"))))
+    (guard (lambda [(x text/T)]
+      (text/format "(if flag " (if (= mode 2) x (text/format "(return " early ")")) " " x ")")))
+    (value (match site
+      (0 (wrap (choose (guard local) local)))
+      (1 (choose (guard normal) normal))
+      (2 (wrap (if left (guard local) (text/format "(let x " (guard local) " x)"))))
+      (_ (if left (guard normal) (text/format "(do () " (guard normal) ")")))))
+    (source (text/format "(import std/option)\n(import std/result)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias Pack " type ")\n(fn make [(flag bool/T)] Pack " value ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (match (make flag)\n"
+      "  ((" (if result "Ok" "Some") " f) " (if native "(apply f)" "(f)") ")\n"
+      "  ((" (if result "Err _" "None") ") " (if (= mode 0) "(read)" "5") ")))"))
+    (replay (text/replace source " :effects []" ""))
+    (expected (!= mode 2))
+    (direct (or (= mode 0) (= site 3)))
+    (report (if expected (text/format "(effects"
+      (if direct "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
+      (if (= site 3) "" "\n  (unresolved \"indirect call\" (path \"root\"))") ")") "(effects)"))
+    (diagnostics (if direct (denied expected " :effects []" "")
+      (if expected (array/literal _ "cannot verify :effects []: root -> indirect call") (array/literal _))))]
+    (new Case {text source :expected input 1 :replay unbounded replay
+      runs (array/literal _ (new Run 0 0 0 3) (if expected (new Run 1 1 0 7) (new Run 1 0 0 3)))
+      report (variant _ Some report) :diagnostics})))
+
+; Compares early returns inside payloads and eager selections with returns in tail position.
+(fn return-positions [] (array/T Case) (array/init 96 return-position))
+
 ; Keep the final constructor constant while the operand can return None from the enclosing helper.
 (fn/private absence [(i i32/T)] Case
   (let/* [

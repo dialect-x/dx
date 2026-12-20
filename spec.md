@@ -35,6 +35,9 @@ Exercise guarded matches, fallback calls and nested results.
 
 ## Bootstrap details
 
+[Host-effect checks](docs/spec/host-effects.md) keep early returns inside constructor payloads and both operands of `select`.
+Even an operand whose value is discarded can return a different callback to the caller.
+
 [Rewrite templates](.claude/skills/dx/references/commands/rewrite.md#keep-a-run-of-arguments) can copy a range of children with `(:use 1 .. -1)`.
 This lets one patch update calls of different lengths while preserving comments between arguments.
 
@@ -46,9 +49,6 @@ It accounts for [early returns](verify/optional-callbacks.md#propagated-absence)
 
 [Bitset previews](docs/spec/evaluator.md) use the exact member count while inspecting at most 64 words.
 The [evaluator](.claude/skills/dx/references/commands/previews.md) shares the same 16 slots across nested collections.
-
-[Bitset iterators](.claude/skills/dx/references/standard-library/maps.md#bit-sets-and-equality) visit members in ascending order without copying them.
-A cursor sees changes ahead of it and stays exhausted after the first miss.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
