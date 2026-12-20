@@ -27,7 +27,8 @@
 
 (struct/private Scope [(mut name (option/T text/T)) (mut explicit bool/T)
   (aliases (map/T text/T text/T)) (imports (vector/T Binding)) (declarations (vector/T reader/Form))])
-; Resolves a written path in its declaring file before checking aliases.
+; Resolves an import in its declaring file before checking aliases.
+; Resolvers must preserve the suffix of a mapped identity when qualifying it.
 (type/alias Resolver (-> text/T text/T bool/T (result/T text/T text/T)))
 
 (struct/private State [(owner text/T) (resolve (option/T Resolver)) (names (set/T text/T)) (namespaces (vector/T T))])
@@ -46,17 +47,27 @@
     (! (text/contains name "\u0000"))
     (! (array/any (text/split name "/") (lambda [part] (match part ((:or "" "." "..") true) (_ false)))))))
 
+; Mapped file identities cannot collide with namespace names since written paths exclude colons.
+(fn mapped [(owner text/T)] bool/T
+  (text/ends-with owner ":file"))
+
+; Returns the file path for a resolved namespace or an explicitly quoted data file.
+(fn source-path [(target text/T)] text/T
+  (if (mapped target) (text/slice-code-units target 0 (- (text/code-unit-length target) 5))
+    (text/format target ".dx")))
+
 (fn/private valid [(name text/T) (inline bool/T)] bool/T
   (and (valid-path name)
     (! (and inline (or (text/= name "std") (text/starts-with name "std/"))))))
 
 (fn/private bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
-  (name text/T) (alias text/T)] (result/T text/T Error)
+  (name text/T) (alias text/T) (file bool/T)] (result/T text/T Error)
   (let/* [
     (at (get item start))
     (aliases (get scope aliases))
-    (_ (if (or (! (valid name inline)) (text/= alias "") (text/contains alias "/"))
+    (_ (if (or (! (valid name (or inline file))) (text/= alias "") (text/contains alias "/"))
       (raise (variant Error Invalid at)) ()))
+    (name (if file (text/format name ":file") name))
     (name (match (get state resolve)
       ((Some resolve) (try/result (apply resolve (get state owner) name inline)
         :map-error (lambda [why] (variant Error Resolution at why))))
@@ -70,16 +81,19 @@
       (vector/push (get scope imports) (new Binding name alias inline item))
       (variant _ Ok name))))
 
-(struct/private Header [(target text/T) (alias text/T) (body i32/T)])
+(struct/private Header [(target text/T) (alias text/T) (body i32/T) (file bool/T)])
 
-(fn/private header [(items (array/T reader/Form)) (at i32/T)] (result/T Header Error)
+(fn/private header [(items (array/T reader/Form)) (at i32/T) (inline bool/T)] (result/T Header Error)
   (match items
+    ((:array _ {value (Text path)} {value (Keyword "as")} {value (Symbol alias)})
+      :when (and (! inline) (text/ends-with path ".json") (! (text/contains path "\r")) (! (text/contains path "\n")))
+      (variant _ Ok (new Header path alias 4 true)))
     ((:array _ {value (Symbol name)} {value (Keyword "as")} {value (Symbol alias)} :rest)
-      (variant _ Ok (new Header name alias 4)))
+      (variant _ Ok (new Header name alias 4 false)))
     ((:array _ _ {value (Keyword _)} :rest) (raise (variant Error Invalid at)))
     ((:array _ {value (Symbol name)} :rest)
       (match (path/file-name name)
-        ((Some base) (variant _ Ok (new Header name base 2)))
+        ((Some base) (variant _ Ok (new Header name base 2 false)))
         ((None) (raise (variant Error Invalid at)))))
     (_ (raise (variant Error Invalid at)))))
 
@@ -87,10 +101,10 @@
   (items (array/T reader/Form)) (inline bool/T)] (result/T unit/T Error)
   (let/* [
     (at (get form start))
-    (h (try/result (header items at)))
+    (h (try/result (header items at inline)))
     (_ (if (and (! inline) (!= (array/length items) (get h body)))
       (raise (variant Error Invalid at)) ()))
-    (target (try/result (bind state scope form inline (get h target) (get h alias))))]
+    (target (try/result (bind state scope form inline (get h target) (get h alias) (get h file))))]
     (do
       (if inline
         (let child (begin-scope)

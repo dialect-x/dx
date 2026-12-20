@@ -108,6 +108,31 @@
           {source {path "std/text.dx"}})}) true)
         (_ false)))))
 
+(test "JSON files are private to each library even when a same-named namespace is exposed"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("dx.lib" (variant _ Ok "(library \"app\" (source \"src\") (depend pkg (path \"provider\")))"))
+        ("provider/dx.lib" (variant _ Ok "(library \"data\" (expose api settings.json))"))
+        ("main.dx" (variant _ Ok "(import pkg/api) (import \"settings.json\" :as cfg)"))
+        ("provider/api.dx" (variant _ Ok "(import \"settings.json\" :as cfg)"))
+        ("provider/settings.json" (variant _ Ok "{\"port\":42}"))
+        ("src/settings.json" (variant _ Ok "{\"port\":41}"))
+        ("private.dx" (variant _ Ok "(import \"pkg/settings.json\" :as cfg)"))
+        (_ (raise file)))))]
+    (match (library/resolve "." load)
+      ((Ok graph)
+        (let sources (lambda [(name text/T)]
+          (source/load-library name load true (variant _ None) (library/resolver graph)))
+          (and
+            (match (sources "main.dx")
+              ((Ok {units (:array _ _ {source {path "provider/settings.json"}} {source {path "src/settings.json"}})}) true)
+              (_ false))
+            (match (sources "private.dx")
+              ((Err e) (text/= (source/format-error e) "private.dx:1:1: data file 'pkg/settings.json' is private to library 'data'"))
+              (_ false)))))
+      (_ false))))
+
 (test "an internal namespace stays hidden after its provider loads it"
   (let/* [
     (reads ((vector/create text/T)))

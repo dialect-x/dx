@@ -525,8 +525,10 @@ function checkPropagation() {
 
 function checkSource(pack, read) {
   const file = 'compiler/source.dx'
-  const modules = {module: readFile('compiler/module.dx')}
-  const fixture = readFile(file) + `
+  const sources = Object.fromEntries(readdirSync('compiler')
+    .filter(isModuleFile)
+    .map(name => ['compiler/' + name, readFile('compiler/' + name)]))
+  const fixture = sources[file] + `
 (import function-name)
 (fn names [(source text/T)] text/T (text/join (function-name/collect source) " "))
 (fn files [] (map/T text/T text/T) (map/create))
@@ -565,9 +567,11 @@ function checkSource(pack, read) {
   {
     const root = mkdtempSync(join(work, 'loader-'))
     cpSync('std', join(root, 'std'), {recursive: true})
-    writeFileSync(join(root, 'module.dx'), modules.module, {flag: 'wx'})
+    for (const [path, text] of Object.entries(sources)) {
+      const name = path.slice('compiler/'.length)
+      writeFileSync(join(root, name), path === file ? fixture : text, {flag: 'wx'})
+    }
     cpSync('tests/fixtures/function-name.dx', join(root, 'function-name.dx'), {errorOnExist: true, force: false})
-    writeFileSync(join(root, 'source.dx'), fixture, {flag: 'wx'})
     const bytes = query('', 0, {root, file: 'source.dx', standard: true, kind: 'emit',
       name: ['files', 'put', 'loader', 'describe', 'failure', 'names']})
     host = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
@@ -583,9 +587,6 @@ function checkSource(pack, read) {
     const result = read(host.describe(load(...args)))
     return result
   }
-  const sources = Object.fromEntries(readdirSync('compiler')
-    .filter(isModuleFile)
-    .map(name => ['compiler/' + name, readFile('compiler/' + name)]))
   checkGeneratedChecker(pack, read, host, sources)
   checkSymbolIndex(pack, read, host, sources)
   const graph = compareGraph('compiler/lookup.dx', sources)
@@ -601,6 +602,8 @@ function checkSource(pack, read) {
     ' | app/dep.dx dep  false import main main false 0 import std/foo bar false 14 39-61'
   assert.equal(compareGraph('app/main.dx', files), local)
   assert.equal(compareGraph('app/main.dx', files, true), local + ' | std/foo.dx std/foo  false 0-21')
+  const settings = {'app/main.dx': '(import "cfg.json" :as cfg)', 'app/cfg.json': '{"port":null}'}
+  assert.equal(compareGraph('app/main.dx', settings), 'app/cfg.json:1:9: expected a string, boolean or signed 32-bit JSON integer')
   for (const [source, message] of [
     ['(import missing)', '1:1: missing.dx: not found'],
     ['(import ../bad)', '1:1: invalid import'],

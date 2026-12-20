@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Map a JSON settings file to typed declarations in memory and keep their original source locations.
-Check that type queries, definitions, diagnostics and emitted code reflect edits to the data.
+Reduce source map transfer costs between dX and the launcher.
+Compare emitted artifacts and mapped traps across repeated paths, Unicode text and imported data.
 
 ## Bootstrap details
+
+A [quoted JSON import](docs/spec/data-imports.md) exposes typed settings and preserves locations in the data file.
+[Compiler tests](compiler/content.test.dx) cover diagnostics, edits, definitions and unused values.
 
 The [JSON reader](docs/spec/json.md) can report the original key and value ranges of each member of an object.
 [Decoder tests](tests/json-decode.test.dx) cover repeated keys, escapes, deep containers and malformed inputs.
@@ -46,9 +49,6 @@ The [test runner](docs/spec/test-discovery.md) shares dependency checks across a
 
 The [effect checker](docs/spec/helper-positions.md) keeps separate fixed callback bounds in either result case beside a variable row.
 [Generated helper tests](verify/helper-rows.md) compare imported permissions, optional wrappers, native references and closures.
-
-After a verified edit the [position checker](docs/spec/positions.md) can record one independent function body on demand.
-[Revision tests](compiler/revision.test.dx) compare subsequent queries across functions and full call reports with a fresh check.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
@@ -181,6 +181,10 @@ Measure repeated use on the standard library.
 Keep previews, exact original source outside edited ranges and regression tests for rejected edits.
 
 ### Data modules
+
+The [JSON settings mapper](docs/spec/data-imports.md) translates a local file to typed declarations with source ranges.
+Keep the mapping read-only and require an explicit import.
+Use a second format to check the design before exposing a general interface for content mappers.
 
 Use lazy child adapters for hierarchical data and explicit identity for graphs.
 Keep application metadata, persistence and policy outside the traversal primitives.

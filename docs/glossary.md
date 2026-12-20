@@ -83,6 +83,11 @@ A named command target in `dx.lib` selects the source file to build or run.
 A [component](../.claude/skills/dx/references/wasm-interop/components.md) exposes a typed interface to a host through the WebAssembly Component Model.
 A [named component target](../.claude/skills/dx/references/commands/targets.md#named-components) ties a dX entry file to that interface.
 
+### Content mapper
+
+A content mapper turns a file into typed declarations while retaining locations in the original text.
+The [JSON mapper](../compiler/content.dx) makes [settings](spec/data-imports.md) available through zero-argument functions.
+
 ### Continuation
 
 A [continuation](../.claude/skills/dx/references/wasm-interop/continuations.md) holds suspended computation.
@@ -167,6 +172,7 @@ A [named host row](../.claude/skills/dx/references/language/helper-bounds.md#nam
 ### Import
 
 An [import](../.claude/skills/dx/references/language/namespaces.md) makes definitions from another dX module available through a local name.
+A quoted [JSON import](spec/data-imports.md) supplies typed settings through a local alias.
 A [host import](../.claude/skills/dx/references/wasm-interop/imports.md) declares a value or operation the Wasm host must provide.
 
 ### Inference

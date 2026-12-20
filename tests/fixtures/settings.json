@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "label": "Caf\u00e9 \ud83c\udf4b",
+  "port": 4242,
+  "min": -2147483648,
+  "max": 2147483647,
+  "message": "(trap)\n\"quoted\"\u0000"
+}

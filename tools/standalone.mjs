@@ -77,7 +77,7 @@ export function sourceDiagnostic(message, layout) {
   if (message.startsWith(layout.file + ':') && /^:\d+:\d+: /.test(message.slice(layout.file.length))) {
     return definitionPath(layout.file, layout) + message.slice(layout.file.length)
   }
-  return message.replace(/^([^\r\n]+?\.dx)(?=:\d+:\d+: )/, file => definitionPath(file, layout))
+  return message.replace(/^([^\r\n]+?\.(?:dx|json))(?=:\d+:\d+: )/, file => definitionPath(file, layout))
 }
 
 /** Selects the Wasm features required by the standalone compiler. */

@@ -13,6 +13,7 @@
 - [Source diagnostics](language/diagnostics.md)
 - [Labels, defaults and optional parameters](language/arguments.md)
 - [Namespaces, libraries and aliases](language/namespaces.md)
+- [Importing JSON settings](../../../../docs/spec/data-imports.md)
 
 ## Host access and callback contracts
 

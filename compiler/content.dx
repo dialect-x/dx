@@ -1,0 +1,38 @@
+(import std/array)
+(import std/json)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Locates a data import diagnostic in the original file in UTF-16 code units.
+(struct Error [(at i32/T) (message text/T)])
+
+; Give the synthetic syntax empty spans and retain the complete key and literal tokens.
+(fn/private accessor [(field json/LocatedMember) (type text/T) (value reader/Value)] reader/Form
+  (let/* [
+    (at (get field start))
+    (end (get field end))
+    (head (new reader/Form at at (variant _ Symbol "fn")))
+    (name (new reader/Form at (get field key-end) (variant _ Symbol (get field key))))
+    (list (new reader/Form (get field key-end) (get field key-end) (variant _ Symbol "list")))
+    (params (with list {value (variant _ Group 91 (array/literal reader/Form list))}))
+    (result (with list {value (variant _ Symbol type)}))
+    (body (new reader/Form (get field value-start) end value))]
+    (new reader/Form at end (variant _ Group 40 (array/literal reader/Form head name params result body)))))
+
+(fn/private literal [(field json/LocatedMember)] (result/T reader/Form Error)
+  (match (get field value)
+    ((String s) (variant _ Ok (accessor field "text/T" (variant _ Text s))))
+    ((Bool b) (variant _ Ok (accessor field "bool/T" (variant _ Boolean b))))
+    ((Number raw)
+      (match (text/parse-i32 raw)
+        ((Some n) (variant _ Ok (accessor field "i32/T" (variant _ Number raw (f64/from-i32 n)))))
+        (_ (raise (new Error (get field value-start) "expected a signed 32-bit JSON integer")))))
+    (_ (raise (new Error (get field value-start) "expected a string, boolean or signed 32-bit JSON integer")))))
+
+; Maps a JSON object to typed accessors without interpreting its text as dX code.
+(fn settings [(input text/T)] (result/T reader/Document Error)
+  (let/* [
+    (fields (try/result (json/read-object input) :map-error (lambda [at] (new Error at "expected a valid JSON object"))))
+    (roots (try/result (array/try-map fields literal)))]
+    (variant _ Ok (new reader/Document roots (array/literal reader/Form)))))

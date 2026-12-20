@@ -4,6 +4,7 @@
 
 An [inline namespace](../../.claude/skills/dx/references/language/namespaces.md) and an imported file share a resolver.
 A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
+A [quoted JSON import](data-imports.md) resolves a private data file under the same source root.
 
 [Local libraries](../../.claude/skills/dx/references/language/namespaces.md#local-libraries) support direct and transitive path dependencies between separate checkouts.
 A shared provider has one nominal identity across callers.

@@ -2209,6 +2209,35 @@ async function checkSessions() {
   checkDependencies()
 }
 
+function checkDataImports() {
+  const root = mkdtempSync(join(work, 'settings '))
+  const entry = join(root, 'client.dx')
+  const file = join(root, 'site 🌱.json')
+  writeFileSync(entry, '(import "site 🌱.json" :as cfg)\n(fn port [] i32/T (cfg/port))', {flag: 'wx'})
+  writeFileSync(file, '{\r\n  "port": null\r\n}', {flag: 'wx'})
+  const diagnostic = file + ':2:11: expected a string, boolean or signed 32-bit JSON integer'
+  assert.equal(invoke(['type', entry, '2', '20'], {status: 1}), diagnostic + '\n')
+  assert.equal(invoke(['check', entry], {status: 1}), diagnostic + '\n')
+  const reply = invoke(['check', '--stdio', entry], {input: 'check\n'})
+  assert.deepEqual(JSON.parse(reply), {ok: false, diagnostic})
+
+  const data = '{"label":"🌱", "p\\u006frt": 4242}'
+  writeFileSync(file, data)
+  assert.equal(invoke(['definition', entry, '2', '20']), file + ':1:15\n')
+  writeFileSync(entry, '\n(fn main [] unit/T (if (= (port) 4242) () (trap)))', {flag: 'a'})
+  const binary = join(root, 'settings.wasm')
+  invoke(['build', '--source-map', entry, '-o', binary])
+  const map = new SourceMap(JSON.parse(readFileSync(binary + '.map')))
+  const columns = new Set()
+  const site = encodeURIComponent(basename(file))
+  const length = readFileSync(binary).length
+  for (let i = 0; i < length; i++) {
+    const {originalSource, originalColumn} = map.findEntry(0, i)
+    if (originalSource === site) columns.add(originalColumn)
+  }
+  assert.deepEqual(columns, new Set([data.indexOf('4242')]))
+}
+
 async function checkCommands(split = false) {
   prepareApplication()
   invoke(['check', 'main.dx'])
@@ -2219,6 +2248,7 @@ async function checkCommands(split = false) {
   checkWarmInputs('check')
   checkWarmBuild()
   await checkTransitiveCache()
+  checkDataImports()
   if (focus === '--cache') {
     console.log('Standalone launcher cache checks passed')
     return

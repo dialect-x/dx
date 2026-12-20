@@ -1,0 +1,9 @@
+(import "fixtures/settings.json" :as cfg)
+(import std/text)
+
+(test "quoted JSON imports expose typed settings"
+  (and (= (if (cfg/enabled) (cfg/port) 0) 4242)
+    (= (cfg/min) -2147483648)
+    (= (cfg/max) 2147483647)
+    (text/= (cfg/label) "Café 🍋")
+    (text/= (cfg/message) "(trap)\n\"quoted\"\u0000")))

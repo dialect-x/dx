@@ -1,0 +1,126 @@
+(import build)
+(import pipeline)
+(import source)
+(import std/array)
+(import std/equal)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn/private files [(client text/T) (settings text/T) (cache (option/T source/Cache) :default (variant _ None))]
+  (result/T source/Program source/Error)
+  (source/load-entry "main.dx" (lambda [path]
+    (match path
+      ("main.dx" (variant _ Ok client))
+      ("settings.json" (variant _ Ok settings))
+      ("settings.json.dx" (variant _ Ok "(fn port [] i32/T 39)"))
+      (_ (raise path)))) false (variant _ None) (variant _ None) :reuse cache))
+
+(fn/private prepare [(client text/T) (data text/T)] (result/T pipeline/Prepared text/T)
+  (let graph (try/result (files client data) :map-error source/format-error)
+    (pipeline/prepare graph "check" "" :editor true)))
+
+(test "quoted JSON imports use the original key and literal ranges"
+  (let/* [
+    (entry "(import \"settings.json\" :as cfg)\n(fn answer [] i32/T (cfg/port))")
+    (json "{\r\n  \"name\": \"🍋\", \"p\\u006frt\": 42\r\n}")
+    (hits (files entry json))]
+    (and
+      (match hits
+        ((Ok {units (:array _ {source {path "settings.json" text input} body {declarations (:array _
+          {start start end end value (Group 40 (:array _ {value (Symbol "port") end key-end} _ _
+            {start value-start value (Number "42" _)}))})}})})
+          (and
+            (text/= input json)
+            (text/= (text/slice-code-units input start key-end) "\"p\\u006frt\"")
+            (text/= (text/slice-code-units input value-start end) "42")))
+        (_ false))
+      (match (prepare entry json)
+        ((Ok pass)
+          (and
+            (match (pipeline/query pass 2 23 true) ((Ok "settings.json:2:16") true) (_ false))
+            (match (pipeline/query pass 2 23 false) ((Ok "(-> i32/T)") true) (_ false))))
+        (_ false)))))
+
+(test "one JSON file can have two aliases beside a dX module named with the same suffix"
+  (let entry (text/format "(import settings.json :as m) (import \"settings.json\" :as data) "
+    "(import \"settings.json\" :as more) (fn answer [] i32/T (+ (m/port) (if (more/ok) (data/port) 0)))")
+    (match (prepare entry "{\"port\":3,\"ok\":true}")
+      ((Ok pass) (and (= (array/length (get (get pass graph) units)) 3) (result/is-ok (build/prepared pass true))))
+      (_ false))))
+
+(test "JSON object errors point at the source file and consumer errors point at the call"
+  (let reject (lambda [(json text/T) (expected text/T)]
+    (match (result/and-then (prepare "(import \"settings.json\" :as cfg)\n(fn answer [] i32/T (cfg/port))" json) pipeline/verify)
+      ((Err message) (text/contains message expected))
+      (_ false)))
+    (and
+      (reject "{\"port\":1,\"p\\u006frt\":2}" "settings.json:1:11: duplicate name port")
+      (reject "{\"bad key\":1}" "settings.json:1:2: invalid declaration name")
+      (reject "{\"port\":-2147483649}" "settings.json:1:9: expected a signed 32-bit")
+      (reject "{\"port\":2147483648}" "settings.json:1:9: expected a signed 32-bit")
+      (reject "{\"port\":1e2}" "settings.json:1:9: expected a signed 32-bit")
+      (reject "{\"port\":3, \"unused\":null}" "settings.json:1:21: expected a string")
+      (reject "{\"port\":[]}" "settings.json:1:9: expected a string")
+      (reject "{\"port\":{}}" "settings.json:1:9: expected a string")
+      (reject "{\r\n\"port\":}" "settings.json:2:8: expected a valid JSON object")
+      (reject " [3]" "settings.json:1:2: expected a valid JSON object")
+      (reject "{\"port\":false}" "main.dx:2:21: function result expects i32/T, got bool/T")
+      (reject "{\"port\":\"42\"}" "main.dx:2:21: function result expects i32/T, got text/T"))))
+
+(test "quoted imports require an explicit alias and a local JSON path"
+  (array/all (array/literal _ "(import \"settings.json\")" "(namespace \"settings.json\" :as cfg)"
+    "(import \"settings.md\" :as cfg)" "(import \"std/data.json\" :as cfg)" "(import \"../data.json\" :as cfg)"
+    "(import \"/data.json\" :as cfg)" "(import \"data.json:file\" :as cfg)" "(import settings.json:file :as cfg)"
+    "(import \"new\\nline.json\" :as cfg)" "(import \"a\\rb.json\" :as cfg)")
+    (lambda [entry]
+      (match (source/load "main.dx" (lambda [file] (if (text/= file "main.dx") (variant _ Ok entry) (trap))))
+        ((Err (Module _ _)) true)
+        (_ false)))))
+
+(test "changing a resolved file between JSON and dX invalidates its syntax"
+  (let/* [
+    (cache (source/cache))
+    (resolver (new source/Resolver
+      (lambda [_ name _] (variant _ Ok name))
+      (lambda [_] "shared")
+      (lambda [_ path load] (apply load path))))
+    (read (lambda [(entry text/T)]
+      (source/load-entry "main.dx" (lambda [path]
+        (variant _ Ok (if (text/= path "main.dx") entry "{}")))
+        false (variant _ None) (variant _ Some resolver) :reuse (variant _ Some cache))))
+    (json "(import \"settings.json\" :as cfg)")]
+    (and
+      (match (read json)
+        ((Ok {units (:array _ {body {declarations (:array)}})}) true)
+        (_ false))
+      (match (read "(import settings.json :as cfg)")
+        ((Ok {units (:array _ {body {declarations (:array _)}})}) true)
+        (_ false))
+      (match (read json)
+        ((Ok {units (:array _ {body {declarations (:array)}})}) true)
+        (_ false)))))
+
+(test "JSON edits refresh positions and values while preserving retained and unused settings"
+  (let/* [
+    (cache (source/cache))
+    (history (pipeline/history))
+    (entry "(import \"settings.json\" :as cfg)\n(fn answer [] i32/T (cfg/port))")
+    (next (lambda [(json text/T)]
+      (match (files entry json (variant _ Some cache))
+        ((Ok graph) (match (pipeline/prepare-edit history graph "check" "") ((Ok pass) pass) (_ (trap))))
+        (_ (trap)))))
+    (first (next "{\"port\":41}"))
+    (bytes (build/prepared first true))
+    (moved (next "{\n \"port\":42}"))
+    (changed (build/prepared moved true))
+    (broken (next "{\n \"port\":false}"))]
+    (and
+      (result/is-ok bytes)
+      (result/is-ok changed)
+      (! (equal/same bytes changed))
+      (match (pipeline/query moved 2 23 true) ((Ok "settings.json:2:2") true) (_ false))
+      (result/is-err (pipeline/verify broken))
+      (equal/same changed (build/prepared (next "{\"note\":\"unused\",\"port\":42}") true))
+      (equal/same bytes (build/prepared first true))
+      (match (pipeline/query first 2 23 true) ((Ok "settings.json:1:2") true) (_ false)))))

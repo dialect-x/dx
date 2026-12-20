@@ -1,5 +1,6 @@
 (import lock)
 (import manifest)
+(import module)
 (import source)
 (import std/array)
 (import std/json)
@@ -132,6 +133,8 @@
               (provider (get (lookup (get graph directories) dir) manifest))
               (name (get provider name))]
               (match (text/split-once path "/")
+                (_ :when (module/mapped path)
+                  (raise (text/format "data file '" (module/source-path path) "' is private to library '" name "'")))
                 ((Some parts) :when (and (! inline)
                   (array/any (get provider exposed) (lambda [item] (text/= item (get parts second)))))
                   (variant _ Ok (text/format name "/" (get parts second))))
@@ -141,7 +144,7 @@
   (match (text/split-once name "/")
     ((Some parts)
       (let lib (lookup (get graph names) (get parts first))
-        (path/resolve (path/resolve (get lib directory) (get (get lib manifest) source)) (text/format (get parts second) ".dx"))))
+        (path/resolve (path/resolve (get lib directory) (get (get lib manifest) source)) (module/source-path (get parts second)))))
     (_ (trap))))
 
 ; Resolves aliases and source paths using the library that owns each import.

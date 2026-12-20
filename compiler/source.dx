@@ -1,6 +1,8 @@
+(import content)
 (import module)
 (import std/reader)
 (import std/array)
+(import std/bool)
 (import std/line-index)
 (import std/list)
 (import std/map)
@@ -29,7 +31,7 @@
 (struct Program [(entry text/T) (units (array/T Unit)) (document reader/Document) (resolver (option/T Resolver))])
 ; Diagnoses source loading.
 ; Distinguishes file access, parsing and namespace failures.
-(enum Error (Read Source reader/Error) (Module Source module/Error)
+(enum Error (Read Source reader/Error) (Module Source module/Error) (Content Source content/Error)
   (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
 
 ; Creates a source snapshot without scanning its text for line boundaries.
@@ -65,6 +67,7 @@
 (fn format-error [(error Error)] text/T
   (match error
     ((Read s e) (reader/format-error (get s path) (get s text) e))
+    ((Content s {at at message message}) (reader/diagnostic (get s path) (get s text) at message))
     ((Module s e) (module/format-error (get s path) (get s text) e))
     ((InvalidEntry file) (text/format "expected a relative .dx entry path: " file))
     ((Unavailable file why) (text/format file ": " why))
@@ -116,11 +119,16 @@
   (let/* [
     (resolver (get state resolver))
     (text (get input text))
-    (error (lambda [(e reader/Error)] (variant Error Read input e)))]
+    (error (lambda [(e reader/Error)] (variant Error Read input e)))
+    (_ (match (get state revision)
+      ((Some {cache cache}) (set cache reads (+ 1 (get cache reads))))
+      (_ ())))]
     (match (get state revision)
-      ((Some {cache cache})
+      (_ :when (module/mapped owner)
+        (let doc (try/result (content/settings text) :map-error (lambda [e] (variant Error Content input e)))
+          (collect resolver owner input doc (variant _ None))))
+      ((Some _)
         (let/* [
-          (_ (set cache reads (+ 1 (get cache reads))))
           (prior (option/and-then saved (lambda [file] (get file snapshot))))
           (fresh (try/result (reader/snapshot text :previous prior :share-symbols true) :map-error error))]
           (collect resolver owner input (reader/document fresh) (variant _ Some fresh))))
@@ -137,7 +145,8 @@
       (_ (variant _ None))))]
     (match saved
       ((Some (:as {unit {source file body {owner previous}} document doc plain plain} old))
-        :when (text/= (get file text) (get input text))
+        :when (and (text/= (get file text) (get input text))
+          (or (text/= owner previous) (bool/= (module/mapped owner) (module/mapped previous))))
         (match resolver
           ((None) :when (and plain (text/= owner previous)) (variant _ Ok old))
           (_ (collect resolver owner file doc (get old snapshot)))))
@@ -194,7 +203,7 @@
           (file (if (text/starts-with target "std/") (text/format target ".dx")
             (match (get state resolver)
               ((Some resolver) (local-path (apply (get resolver file) target)))
-              (_ (path/join root (text/format target ".dx"))))))
+              (_ (path/join root (module/source-path target))))))
           (content (try/result (match (get state resolver)
             ((Some resolver) :when (! (text/starts-with target "std/"))
               (apply (get resolver read) target file load))
