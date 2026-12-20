@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of checking a broken checkout compiler across multiple commands.
-Keep source edits sequential and verify process status, diagnostics and worker limits.
+Let users check JSON settings directly and inspect a key at its original location.
+Support an explicit module build and verify which values survive when another program imports the settings.
 
 ## Bootstrap details
+
+The [checkout tests](tests/local-compiler.mjs) run independent commands against the same broken compiler in parallel.
+Each group finishes before another edit, cache change or cleanup.
 
 The [signature checker](compiler/signature.dx) formats a type argument count error only when the counts differ.
 [Signature tests](compiler/signature.test.dx) check the displayed namespace, offending token and order of diagnostics.
@@ -46,9 +49,6 @@ The [body checker](compiler/body.dx) shares type hints across arguments and keep
 
 A [pinned library](docs/spec/dependencies.md) can import private JSON settings while building offline.
 [Git tests](tests/git-graph.mjs) change only the settings in a provider shared by two direct dependencies.
-
-The [effect checker](docs/spec/helper-positions.md) tracks fixed bounds on nullable callbacks beside a delegated input.
-[Generated helpers](verify/helper-rows.md) exercise null, absence and presence with both named and positional rows.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

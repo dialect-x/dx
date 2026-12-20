@@ -682,6 +682,26 @@ function checkExplicit() {
 }
 
 async function checkCheckout(shim, jobs) {
+  const ordinary = {cwd: app, env, encoding: 'utf8'}
+  // Drain each read-only group before editing a source or changing a launcher proof.
+  async function requests(items) {
+    const replies = []
+    await runPool([...items.keys()], Math.ceil(jobs / 2), i => new Promise((resolve, reject) => {
+      const {args, input, options = ordinary} = items[i]
+      let writeError
+      const child = execFile(dx, args, options, (error, stdout, stderr) => {
+        if (error && !Number.isInteger(error.code)) return reject(error)
+        if (writeError) return reject(writeError)
+        replies[i] = {status: error?.code ?? 0, stdout, stderr}
+        resolve()
+      })
+      // A usage error can close the pipe before reading.
+      child.stdin?.on('error', error => { if (error.code !== 'EPIPE') writeError = error })
+      child.stdin?.end(input)
+    }))
+    return replies
+  }
+
   // Exercise a linked compiler even when the caller supplied a regular file.
   const selected = join(work, 'selected.wasm')
   symlinkSync(resolve(seed), selected)
@@ -882,9 +902,9 @@ async function checkCheckout(shim, jobs) {
   check(1, /^entry\n$/)
   writeFileSync(entry, '(fn main [] unit/T false)')
   check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
-  for (const args of [['test', 'app.dx'], ['deps'], ['fetch'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
-    ['eval', '--stdio'], ['recover', local], ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]) {
-    const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
+  const failing = [['test', 'app.dx'], ['deps'], ['fetch'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
+    ['eval', '--stdio'], ['recover', local], ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]
+  for (const result of await requests(failing.map(args => ({args})))) {
     assert.equal(result.status, 1, result.stderr)
     assert.equal(result.stdout, '')
     assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
@@ -920,16 +940,15 @@ async function checkCheckout(shim, jobs) {
     // Use the real compiler graph so a transitive edit cannot hide behind a saved run or check.
     rmSync(join(root, 'compiler'), {recursive: true})
     copyForEdits(join(repo, 'compiler'), join(root, 'compiler'), ['body.dx'])
-    const run = () => spawnSync(dx, ['run', 'app.dx'], {cwd: app, env, encoding: 'utf8'})
-    const cold = run()
+    const run = ['run', 'app.dx']
+    const cold = spawnSync(dx, run, ordinary)
     assert.equal(cold.status, 0, cold.stderr)
     const input = '(fn app [] unit/T ())'
     const directory = mkdtempSync(join(work, 'selector tree '))
     writeFileSync(join(directory, 'example.dx'), input, {flag: 'wx'})
-    const select = (...flags) => spawnSync(dx, ['select', ...flags, '--forms', '(form fn app)', '-'],
-      {cwd: app, env, input, encoding: 'utf8'})
+    const select = (...flags) => ['select', ...flags, '--forms', '(form fn app)', '-']
     function checkListing(...flags) {
-      const result = select(...flags)
+      const result = spawnSync(dx, select(...flags), {...ordinary, input})
       assert.equal(result.status, 0, result.stderr)
       assert.equal(result.stdout, input + '\n')
     }
@@ -937,7 +956,7 @@ async function checkCheckout(shim, jobs) {
       {cwd: app, env, input, encoding: 'utf8'})
     const match = '-:1:' + input + '\n'
     assert.equal(search(), match)
-    const piped = (source = input) => spawnSync(dx, ['check', '-'], {cwd: app, env, input: source, encoding: 'utf8'})
+    const piped = ['check', '-']
     checkListing()
     check(0, /^$/)
     // The standard entry shares a dependency with the compiler that checks it.
@@ -959,23 +978,7 @@ async function checkCheckout(shim, jobs) {
     const inspect = (input, ...args) => spawnSync(dx, args, {...options, input})
     const command = ([mode, ...args], flags) => [mode, ...flags, ...args]
     const lookup = (query, ...flags) => inspect(source, ...command(query, flags))
-    // Finish each group of read-only inspections before the next proof or workspace change.
-    async function batch(queries, ...flags) {
-      const replies = []
-      await runPool([...queries.keys()], Math.ceil(jobs / 2), i => new Promise((resolve, reject) => {
-        let writeError
-        const child = execFile(dx, command(queries[i], flags), options, (error, stdout, stderr) => {
-          if (error && !Number.isInteger(error.code)) return reject(error)
-          if (writeError) return reject(writeError)
-          replies[i] = {status: error?.code ?? 0, stdout, stderr}
-          resolve()
-        })
-        // A usage error can close the pipe before reading.
-        child.stdin?.on('error', error => { if (error.code !== 'EPIPE') writeError = error })
-        child.stdin?.end(source)
-      }))
-      return replies
-    }
+    const batch = (queries, ...flags) => requests(queries.map(query => ({args: command(query, flags), input: source, options})))
     const compare = (actual, expected) => {
       assert.equal(actual.status, expected.status, actual.stderr)
       assert.equal(actual.stdout, expected.stdout)
@@ -998,11 +1001,11 @@ async function checkCheckout(shim, jobs) {
     warmReplies.forEach((reply, i) => compare(reply, expected[i]))
     const warmRejections = await batch(rejectedQueries)
     warmRejections.forEach((reply, i) => compare(reply, rejectedReplies[i]))
-    const expressionType = () => inspect('', 'eval', '--type', '(i32// 1 0)')
-    const type = expressionType()
+    const expression = ['eval', '--type', '(i32// 1 0)']
+    const type = inspect('', ...expression)
     assert.equal(type.status, 0, type.stderr)
     assert.equal(type.stdout, 'i32/T\n')
-    const warm = run()
+    const warm = spawnSync(dx, run, ordinary)
     assert.equal(search(), match)
     for (const paths of [[], ['.']]) {
       assert.equal(execFileSync(dx, ['search', '-l', 'fn app', ...paths],
@@ -1020,8 +1023,8 @@ async function checkCheckout(shim, jobs) {
     writeFileSync(standard, '(import std/bool) (fn answer [] i32/T 42)')
     check(0, /^$/, {}, [], standard)
     check(0, /^$/, {STOP_COMPILER: '1'}, [], standard)
-    assert.equal(piped().status, 0)
-    const diagnostic = piped('(fn app [] unit/T false)')
+    assert.equal(spawnSync(dx, piped, {...ordinary, input}).status, 0)
+    const diagnostic = spawnSync(dx, piped, {...ordinary, input: '(fn app [] unit/T false)'})
     assert.equal(diagnostic.status, 1)
     assert.match(diagnostic.stderr, /^<stdin>:.*expects unit\/T, got bool\/T/)
     assert.equal(warm.status, 0, warm.stderr)
@@ -1075,21 +1078,16 @@ async function checkCheckout(shim, jobs) {
     assert.match(readFileSync(launches, 'utf8'), /select\.mjs/)
     writeFileSync(listing, original)
     writeFileSync(join(root, 'compiler/body.dx'), '(')
-    const invalid = run()
-    assert.equal(invalid.status, 1)
-    assert.match(invalid.stderr, /body\.dx/)
-    check(1, /body\.dx/)
-    const invalidType = expressionType()
-    assert.equal(invalidType.status, 1)
-    assert.match(invalidType.stderr, /body\.dx/)
-    const broken = lookup(queries[0])
-    assert.equal(broken.status, 1)
-    assert.match(broken.stderr, /body\.dx/)
-    const stale = piped()
-    assert.equal(stale.status, 1)
-    assert.match(stale.stderr, /body\.dx/)
-    const rejected = select()
-    assert.equal(rejected.status, 2)
+    const [invalid, checked, invalidType, broken, stale, rejected] = await requests([
+      {args: run}, {args: ['check', 'app.dx']}, {args: expression, input: '', options},
+      {args: queries[0], input: source, options}, {args: piped, input}, {args: select(), input},
+    ])
+    for (const result of [invalid, checked, invalidType, broken, stale]) {
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, /body\.dx/)
+    }
+    assert.equal(checked.stdout, '')
+    assert.equal(rejected.status, 2, rejected.stderr)
     assert.match(rejected.stderr, /body\.dx/)
     checkListing('--compiler', local)
     assert.equal(search('--compiler', local), match)
