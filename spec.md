@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce allocation during [binding analysis](compiler/demand.dx) before emission.
-Keep generated bindings distinct even when they share a source position.
+Allow an optional callback with a fixed effect bound beside a callback with a variable row in a higher-order helper.
+Check the fixed bound across option layers and keep the two inputs independent.
 
 ## Bootstrap details
+
+[Binding analysis](compiler/demand.dx) looks up generated locals by the identity of their source forms.
+[Body tests](compiler/body.test.dx) check distinct values at the same source offset in both declaration orders.
 
 The [argument planner](compiler/call.dx) shares positional slot assignment across calls and forwarding lambdas.
 [Tests](compiler/call.test.dx) verify that each slot keeps its original source form.
@@ -47,9 +50,6 @@ The [flow checker](pkg/analysis/README.md) follows a checked alias for the whole
 The [formatter](docs/spec/formatting.md) can check several small dX files in one process on Linux.
 The launcher streams their bytes directly and leaves decoding to dX.
 [Launcher tests](tests/launcher.mjs) keep UTF-8 validation and diagnostics separate for each file.
-
-[Name resolution](docs/spec/representation.md) scans for the first namespace separator without allocating an optional offset.
-[Lookup tests](compiler/symbol.test.dx) exercise aliases outside the BMP and operators containing a slash.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

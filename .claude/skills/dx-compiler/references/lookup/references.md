@@ -70,6 +70,7 @@ Use `node tests/command-exports.mjs --compiler FILE.wasm literal` for byte compa
 
 For an unused local, follow the reverse binding traversal in `compiler/demand.dx` and forward evaluation in `emit/local-steps`.
 Compare binder tokens by identity because shadowed names and generated tokens can share a spelling or source offset.
+Run `./dx test --filter 'demand distinguishes generated' compiler/body.test.dx` to check local reads and scalar array slots for both binding orders at the same offset.
 Keep the demand pass and emitter on the same primitive classification so a retained effect always has its inputs.
 Run `node tests/command-exports.mjs --compiler FILE.wasm discard` and `tests/commands.sh command-exports` for byte comparisons and effect traces.
 

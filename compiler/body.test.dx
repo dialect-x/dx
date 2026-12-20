@@ -1368,6 +1368,23 @@
     (! (local-cell "(do (array/set x 0 (array/length x)) (array/get x 0))"))
     (! (local-cell "(let read (lambda [] i32/T (array/get x 0)) (do (array/set x 0 i) (read)))"))))
 
+(test "demand distinguishes generated bindings at the same source offset"
+  (let index (index-of (text/format
+    "(fn f [] i32/T (let/* [(x (array/literal i32/T 7)) (y (lambda [] i32/T 9))] "
+    "(array/get x 0)))"))
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let (:array (:as {token x} first) (:as {token y} second)) value)} expr))
+        (let/* [
+          (other (with y {start (get x start)}))
+          (copy (with second {token other}))
+          (check (lambda [(bindings (array/T body/Binding))]
+            (let live (demand/analyze (with expr {op (variant _ Let bindings value)}) (lambda [_] false))
+              (and (demand/reads live x) (demand/local-cell live x)
+                (! (demand/reads live other)) (! (demand/local-cell live other))))))]
+          (and (check (array/literal body/Binding first copy))
+            (check (array/literal body/Binding copy first)))))
+      (_ false))))
+
 (test "a closure can replace its own singleton while capturing the outer array"
   (let index (index-of (text/format
     "(fn f [] (-> i32/T) (let x (array/literal i32/T 7) "

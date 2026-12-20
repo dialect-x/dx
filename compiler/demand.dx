@@ -22,13 +22,13 @@
 (struct/opaque T [(entries (map/T i32/T (Nullable Entry))) (forwarders bool/T) (command bool/T)])
 
 ; Generated bindings can share a source position while denoting distinct declarations.
-(fn/private find-entry [(items (Nullable Entry)) (token reader/Form)] (option/T Entry)
+(fn/private find-entry [(items (Nullable Entry)) (token reader/Form)] (Nullable Entry)
   (match items
-    (null (variant _ None))
+    (null (ref/null Entry))
     ((non-null item)
-      (if (ref/same (get item token) token) (variant _ Some item) (find-entry (get item prior) token)))))
+      (if (ref/same (get item token) token) items (find-entry (get item prior) token)))))
 
-(fn/private lookup [(live T) (token reader/Form)] (option/T Entry)
+(fn/private lookup [(live T) (token reader/Form)] (Nullable Entry)
   (find-entry (map/get-or (get live entries) (get token start) (ref/null Entry)) token))
 
 (fn/private insert [(live T) (token reader/Form) (target (option/T body/Expr)) (read bool/T) (forward bool/T :default false)
@@ -42,20 +42,20 @@
 ; Tests whether the binding needs a runtime value.
 (fn reads [(live T) (token reader/Form)] bool/T
   (match (lookup live token)
-    ((Some item) (get item read))
+    ((non-null item) (get item read))
     (_ false)))
 
 ; Tests whether a singleton array binding can use a local slot for its element.
 (fn local-cell [(live T) (token reader/Form)] bool/T
   (match (lookup live token)
-    ((Some item) (!= (get item cell) 0))
+    ((non-null item) (!= (get item cell) 0))
     (_ false)))
 
 ; A positive cell depth permits direct reads and writes within the declaring function.
 ; Any reference use or capture permanently clears that permission.
 (fn/private record [(live T) (token reader/Form) (depth i32/T :default 0)] unit/T
   (match (lookup live token)
-    ((Some item) (do (set item read true) (if (= depth (get item cell)) () (set item cell 0))))
+    ((non-null item) (do (set item read true) (if (= depth (get item cell)) () (set item cell 0))))
     (_ (insert live token (variant _ None) true))))
 
 ; Resolves a call through immutable aliases of a named function.
@@ -64,7 +64,7 @@
   (match (get expr op)
     ((Local token)
       (match (lookup live token)
-        ((Some {target (Some (:as {op (Function _ _)} target))}) target)
+        ((non-null {target (Some (:as {op (Function _ _)} target))}) target)
         (_ expr)))
     (_ expr)))
 
@@ -103,14 +103,14 @@
 (fn direct [(live T) (target body/Expr)] (option/T Direct)
   (match (get target op)
     ((Local token)
-      (match (lookup live token) ((Some (:as {read false} item)) (get item direct)) (_ (variant _ None))))
+      (match (lookup live token) ((non-null (:as {read false} item)) (get item direct)) (_ (variant _ None))))
     (_ (variant _ None))))
 
 ; Learn targets in source order before scanning reads in reverse.
 (fn/private define [(live T) (binding body/Binding) (depth i32/T :default 16) (frame i32/T :default 0)] unit/T
   (match (lookup live (get binding token))
-    ((Some _) ())
-    ((None)
+    ((non-null _) ())
+    (null
       (let/* [
         (value (get binding value))
         (target (named live value depth))]
@@ -212,7 +212,7 @@
   (match (get target op)
     ((Local token)
       (match (lookup live token)
-        ((Some {target (Some {op (Lambda _ body)})}) (harmless body total))
+        ((non-null {target (Some {op (Lambda _ body)})}) (harmless body total))
         (_ false)))
     (_ false)))
 
@@ -346,7 +346,7 @@
 ; An unused initializer still gets the usual conservative walk.
 (fn/private local-only [(uses T) (token reader/Form)] bool/T
   (match (lookup uses token)
-    ((Some {read false}) true)
+    ((non-null {read false}) true)
     (_ false)))
 
 (fn/private local-use [(uses T) (value body/Expr) (rest Steps) (forward bool/T :default false)] Steps
@@ -354,8 +354,8 @@
     ((Local token)
       (do
         (match (lookup uses token)
-          ((None) (insert uses token (variant _ None) false forward))
-          ((Some entry) :when forward (set entry forward true))
+          (null (insert uses token (variant _ None) false forward))
+          ((non-null entry) :when forward (set entry forward true))
           (_ ()))
         rest))
     (_ (need value rest))))
@@ -403,7 +403,7 @@
 ; Tests whether replacing a saved closure can preserve all its uses in the effect view.
 (fn returned [(uses T) (token reader/Form)] bool/T
   (match (lookup uses token)
-    ((Some {read false forward true}) true)
+    ((non-null {read false forward true}) true)
     (_ false)))
 
 ; Only the value supplied to a return or checked write inherits its delayed position.
@@ -510,7 +510,7 @@
       (do
         (record indices token)
         (match (lookup (get facts bindings) token)
-          ((Some {target (Some {op (Local source)})}) (record-index facts source))
+          ((non-null {target (Some {op (Local source)})}) (record-index facts source))
           (_ ()))))))
 
 ; Index all immutable bindings and reads once, including reads inside nested closures.
@@ -541,7 +541,7 @@
       (match (get expr op)
         ((Local token)
           (match (lookup facts token)
-            ((Some {target (Some value)})
+            ((non-null {target (Some value)})
               (if (reads seen token) (every-target facts seen accept rest)
                 (do (record seen token) (every-target facts seen accept (list/prepend value rest)))))
             (_ false)))
@@ -578,7 +578,7 @@
     ((Local token)
       (let proofs (get facts proofs)
         (match (lookup proofs token)
-          ((Some proof) (get proof read))
+          ((non-null proof) (get proof read))
           (_ (let answer (indexed-target ctx facts target)
             (do (insert proofs token (variant _ None) answer) answer))))))
     (_ (indexed-target ctx facts target))))
@@ -631,9 +631,9 @@
       (let token (get binding token)
         (helper-uses ctx facts uses (match (lookup uses token)
           ; An unread copy cannot expose its source to a new caller.
-          ((None) :when (match (get (get binding value) op) ((Local _) true) (_ false)) rest)
-          ((Some {read false forward true}) (forward-use uses (get binding value) rest capture))
-          ((Some {read false})
+          (null :when (match (get (get binding value) op) ((Local _) true) (_ false)) rest)
+          ((non-null {read false forward true}) (forward-use uses (get binding value) rest capture))
+          ((non-null {read false})
             (do
               (match (helper-value (get binding value))
                 ((Some expr) (apply capture token expr))
@@ -729,7 +729,7 @@
 (fn/private deferred [(uses T) (expr body/Expr)] bool/T
   (and (get uses forwarders)
     (match (lookup uses (get expr form))
-      ((Some {target (Some saved)}) (ref/same saved expr))
+      ((non-null {target (Some saved)}) (ref/same saved expr))
       (_ false))))
 
 ; Keeps a sequence through the first operand that cannot complete normally.
