@@ -53,10 +53,11 @@ It stages the new source and the match listing separately.
 The launcher verifies both lengths before [replacing the file](formatting.md) and prints the listing only after success.
 A match that leaves the text unchanged still prints its row and preserves the file timestamp.
 No match returns status 1 and an error returns status 2.
-Flags such as `--json` and `--compiler` retain the host writer.
+Use `--json` with `--write` to receive the same structured match rows as a preview.
+An explicit `--compiler` keeps the host writer.
 
 For one regular `.dx` file on Linux, `dx select --check PATCH FILE` checks the complete staged revision before printing the match listing.
-Follow `--check` with `--source` to print the checked source or `--write` to apply it.
+Use `--source --check` to print the checked source or `--json --check --write` to apply it and print structured matches.
 The [launcher](launcher.md) supplies the revision on stdin to `check-source` with the same entry path and import roots as a file inspection.
 It checks even an unchanged match against current dependencies.
 A miss skips the checker and a failed check leaves the file untouched without printing a listing.

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Run checked [structural edits](.claude/skills/dx/references/commands/select.md) through the dX selector with the same diagnostics in either flag order.
-Share the JSON preview renderer with staged writes and measure time to accept or reject an edit.
+Reduce the cost of combining typed [command parsers](.claude/skills/dx/references/commands/cli.md) and measure the size of a standalone command.
+Preserve declaration order through nested groups and empty parsers.
 
 ## Bootstrap details
+
+On Linux, a single-file [structural edit](docs/spec/selector.md) can print JSON match rows after checking or writing the new source.
+A failed check leaves the file unchanged and prints no match rows.
 
 The [flow checker](pkg/analysis/README.md#linking-nested-results-to-parameters) can follow a parameter through an early `return`.
 Every explicit return and the ordinary result must lead to the same binding.
@@ -43,9 +46,6 @@ Choosing the callback still contributes any effects of evaluating the condition.
 
 [Generic calls](.claude/skills/dx-compiler/references/typing/specialization.md) reuse work when a type alias passes an argument into another alias.
 The expanded type still keeps repeated occurrences distinct for recursive growth checks.
-
-For [partial calls](.claude/skills/dx-compiler/references/typing/specialization.md), a type mismatch points to the use of an alias that supplied the conflicting part.
-A forwarded argument keeps its own location even when the alias swaps or drops parameters.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -224,7 +224,8 @@ stage_edit() {
   cat <&3 3<&- 2>/dev/null > "$work/source" || return 0
   if [[ $mode == select ]]; then
     if [[ -n $checked ]]; then request=stage-check; else request=write; fi
-    "${plain_compiler[@]}" "$run_module" "$request" "$2" "$1" 3<&- < "$work/source" > "$work/result" 2> "$work/report" || status=$?
+    "${plain_compiler[@]}" "$run_module" "$request" "$2" "$1" ${detail:+"$detail"} \
+      3<&- < "$work/source" > "$work/result" 2> "$work/report" || status=$?
     if [[ $status == 5 && ! -s $work/report && ! -s $work/result ]]; then exit 1; fi
     if [[ $status == 2 && -s $work/report && ! -s $work/result ]]; then cat "$work/report" >&2; exit 2; fi
     [[ $status == 0 ]] || return 0
@@ -243,7 +244,7 @@ stage_edit() {
   if [[ $status == 0 ]]; then publish_edit "$1" "$bytes"; fi
 }
 edit_file() {
-  local work= run_module template= tool=preview failure=1 checked=${3-}
+  local work= run_module template= tool=preview failure=1 checked=${3-} detail=${4-} workspace=${5-}
   [[ $OSTYPE == linux* && ( $mode != fmt || $1 == *.dx || $1 == *.[mM][dD] ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
   if [[ $mode == select ]]; then tool=select; failure=2; fi
@@ -261,16 +262,31 @@ edit_file() {
   fi
   release_stream_tool
 }
-# Only the leading --check forms share a single saved file and its import roots.
-checked_patch() {
-  local action=preview workspace=
-  shift
-  if [ "${1-}" = --workspace ]; then
-    [[ -n ${2-} && $2 != --* && ! -L $repo/tools/select.mjs ]] && stream_arguments "$2" || return 0
-    workspace=$2
-    shift 2
+# Only edits of one regular file can use the staging protocol.
+select_edit() {
+  local action= workspace= detail= source= write=
+  while (( $# > 2 )); do
+    if [ "$1" = --json ]; then detail=json
+    elif [ "$1" = --source ]; then source=1
+    elif [ "$1" = --write ]; then write=1
+    elif [ "$1" = --check ]; then action=preview
+    elif [ "$1" = --workspace ] && [[ -z $workspace && -n $2 && $2 != --* && ! -L $repo/tools/select.mjs ]]; then
+      workspace=$2
+      shift
+    else return 0
+    fi
+    shift
+  done
+  [[ $# == 2 && $1 != --* && $2 != -* ]] || return 0
+  if [[ -n $action ]]; then
+    [[ $2 == *.dx && -d $repo/std && ! -L $repo/std ]] || return 0
+    if [[ -n $source ]]; then
+      [[ -z $detail$write ]] || return 0
+      action=source
+    elif [[ -n $write ]]; then action=write
+    fi
+    checked_edit=("$2" "$1" "$action" "$detail" "$workspace")
+  elif [[ -n $write && -z $source$workspace ]]; then
+    edit_file "$2" "$1" "" "$detail"
   fi
-  if [ "${1-}" = --write ] || [ "${1-}" = --source ]; then action=${1#--}; shift; fi
-  [[ $# == 2 && $1 != --* && $2 != -* && $2 == *.dx && -d $repo/std && ! -L $repo/std ]] || return 0
-  edit_file "$2" "$1" "$action"
 }

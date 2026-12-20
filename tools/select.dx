@@ -44,9 +44,13 @@
             ((Some value) (text/format ",\"replacement\":" (json/quote value)))
             (_ "")) "}")))))
 
+; The launcher validates both staged streams before publishing any match rows.
+(fn/private staged [(mode text/T)] bool/T
+  (or (text/= mode "write") (text/= mode "write-json")))
+
 (fn/private writer [(mode text/T) (label text/T) (source text/T)] Row
   (match mode
-    ("json" (json-writer label source))
+    ((:or "json" "write-json") (json-writer label source))
     ("forms" (lambda [form _] (written source form)))
     ("spans"
       (let prefix (text/format "(span " (json/quote label) " ")
@@ -111,7 +115,7 @@
             (row (lambda [(edit selector/Edit)] text/T
               (render (get edit form) (variant _ Some (get edit replacement)))))]
             (do
-              (if (text/= mode "write") (stage source batch row)
+              (if (staged mode) (stage source batch row)
                 (print-rows (get batch edits) row))
               true)))))))
 
@@ -231,7 +235,6 @@
       (fail "--spans requires a read-only query over source forms"))
     ((Replace _) :when (text/= mode "forms") (fail "--forms requires a read-only query"))
     ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
-    ((:or (Files) (Select _)) :when (text/= mode "write") (fail "--write requires a patch"))
     (_ :when (and (!= (array/length roots) 0) (bool/! (text/= label "files")))
       (walk mode roots request))
     (_
@@ -242,7 +245,7 @@
           (array/fold (source-batch/read roots) false (lambda [prior file]
             (or (select-file mode (get file label) request groups (variant _ Some file)) prior)))))]
         ; Distinguish a staged miss from a failed stream that the host can retry.
-        (if found () (cli/exit (if (text/= mode "write") 5 1)))))))
+        (if found () (cli/exit (if (staged mode) 5 1)))))))
 
 ; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T
@@ -250,10 +253,13 @@
     ((:array mode expr label :rest roots)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))
-        ; The launcher checks the revision before publishing either stream.
-        ((Ok request) :when (text/= mode "stage-check")
+        ; Keep the operation separate from its report format so patch errors precede source errors.
+        ((Ok request) :when (or (text/= mode "write") (text/= mode "stage-check"))
           (match (get request action)
-            ((Replace _) (run "write" label request roots))
-            (_ (fail "--check requires a patch"))))
+            ((Replace _)
+              (match roots
+                ((:array "json") (run "write-json" label request (array/literal _)))
+                (_ (run "write" label request roots))))
+            (_ (fail (if (text/= mode "write") "--write requires a patch" "--check requires a patch")))))
         ((Ok request) (run mode label request roots))))
     (_ (fail "Expected a mode, query and source label"))))

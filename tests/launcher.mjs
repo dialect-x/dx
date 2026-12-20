@@ -2089,6 +2089,12 @@ function checkPatchWrite(name) {
   assert.equal(apply('(remove (atom longer))', 2), 'Refusing to replace a link or special file\n')
   assert.equal(readFileSync(link, 'utf8'), '(f longer )\r\n')
   rmSync(link)
+
+  const replace = '(replace (form f) (g "🙂"))'
+  const details = flags => invoke(['select', '--json', ...flags, replace, name], {selected: ''})
+  const preview = details([])
+  assert.equal(details(['--write']), preview)
+  assert.equal(readFileSync(path, 'utf8'), '(g "🙂")\r\n')
 }
 
 // Check the complete revision against current imports before publishing any rows.
@@ -2106,6 +2112,8 @@ function checkTypedPatch() {
   write('checked-dep.dx', '(fn n [] i32/T 1)')
   assert.equal(apply([]), rows)
   assert.equal(apply(['--source']), edited)
+  assert.equal(invoke(['select', '--source', '--check', query, name], {selected: ''}), edited)
+  assert.equal(apply(['--json']), invoke(['select', '--json', query, name], {selected: ''}))
   assert.equal(readFileSync(path, 'utf8'), input)
   assert.equal(apply(['--write'], '(atom answer)', 2), '--check requires a patch\n')
   assert.equal(apply(['--write'], '(remove (atom absent))', 1), '')
@@ -2143,7 +2151,13 @@ function checkTypedPatch() {
   assert.equal(invoke(['definition', ...workspace, entry, '2', '22'], {selected: ''}), data + ':1:5\n')
   const edit = ['select', '--check', ...workspace, '--write']
   assert.match(invoke([...edit, invalid, entry], {selected: '', status: 2}), /function result expects bool\/T/)
+  const details = ['select', '--json', '--check', ...workspace, '--write']
+  assert.match(invoke([...details, invalid, entry], {selected: '', status: 2}), /function result expects bool\/T/)
   assert.equal(readFileSync(entry, 'utf8'), original)
+  const preview = invoke(['select', '--json', query, entry], {selected: ''})
+  assert.equal(invoke([...details, query, entry], {selected: ''}), preview)
+  assert.equal(readFileSync(entry, 'utf8'), original.replace('answer', 'changed'))
+  writeFileSync(entry, original)
   assert.equal(invoke([...edit, query, entry], {selected: ''}), entry + ':2:5: answer => changed\n')
   assert.equal(readFileSync(entry, 'utf8'), original.replace('answer', 'changed'))
   rmSync(root, {recursive: true})

@@ -378,10 +378,10 @@ if [[ $mode == select ]]; then
     fi
   }
   after=
-  if [[ $# == 3 && $2 != --* && $3 != -* ]] && [ "$1" = --write ] && load_stream_tools; then
-    edit_file "$3" "$2"
-  fi
   select_stream "$@"
+  checked_edit=()
+  if [[ $1 == --check || $1 == --write || $1 == --json || $1 == --source ]] &&
+     load_stream_tools && declare -F select_edit >/dev/null; then select_edit "$@"; fi
 fi
 if [[ $mode == fmt ]]; then
   # Bash 3.2 treats empty arrays as unset under nounset, so guard optional argument lists.
@@ -591,7 +591,8 @@ simple_diagnostic() {
   return 1
 }
 if [[ $mode == select ]]; then
-  if [ "$1" = --check ] && load_stream_tools && declare -F checked_patch >/dev/null; then checked_patch "$@"; fi
+  # Only checked edits need the inspection helpers above.
+  if (( ${#checked_edit[@]} )); then edit_file "${checked_edit[@]}"; fi
   exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
