@@ -31,7 +31,9 @@ Run `node tests/check-session.mjs --compiler "$candidate" --annotations` to chec
 Pass the rebuilt compiler explicitly when checking new effect assertions.
 Run `node verify/effect.mjs --model branches --mutate` and repeat with `--model arms` to catch lost targets on either control path.
 Guard active expansions by declaration so a recursive call that swaps arguments still stops.
-Reuse completed field summaries only when concrete types and callback slots agree.
+Reuse completed summaries only when concrete types, callback slots and known scalar arguments agree.
+Run `node verify/effect.mjs --model guardedErrors --mutate` to check repeated calls with opposite guard arguments.
+Keep the setup of a guard with a known final value because it can call the host or propagate an earlier error.
 Run `node verify/effect.mjs --model wrappers --mutate` to replay a host call hidden by ignoring the callback slots.
 Keep the ordinary call traversal for captures and initializer effects.
 Run `node verify/effect.mjs --model factories --mutate` to check that an early exit cannot hide a different callback.

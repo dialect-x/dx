@@ -6,6 +6,10 @@ An irrefutable arm with a literal `:when true` ends the reachable part of a matc
 Earlier branches and subject evaluation still count, even when the guarded arm returns a callback and an earlier arm continues.
 The [catchAllGuards model](../../verify/control-flow.md#guard-setup-rejection-and-fallback) checks both boolean inputs across 256 programs with early returns, discarded closures and setup calls.
 
+When a helper matches a known constructor before returning a result, the checker can use a boolean argument to select the error callback.
+The [guarded error checks](../../verify/error-handling.md#raised-and-forwarded-errors) cover immutable aliases, shadowing, negation and short-circuit operators.
+A computed guard still contributes the calls and early exits that run before it produces the boolean.
+
 The host effect checker ignores bodies guarded by a known `false` even when the subject is unknown.
 It still checks the subject and computed guards for calls, including expressions that end in `false`.
 The ordinary type checker still checks unreachable bodies.

@@ -12885,6 +12885,34 @@
             ((Err {message "cannot verify :effects []: root -> convert -> read -> env.read"}) true)
             (_ false))))))))
 
+(test "known guard arguments select the returned error without hiding calls or an earlier exit"
+  (let/* [
+    (checked (lambda [(guard text/T) (value text/T)]
+      (check (text/format
+        "(import std/result) (import std/option) "
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn make [(v (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T)) "
+        "  (let/* [(saved flag) (flag true)] "
+        "    (match v ((Some _) :when " guard " (variant _ Err read)) (_ (variant _ Ok 1))))) "
+        "(fn run [(b bool/T)] i32/T :effects [] "
+        "  (let v (variant (option/T i32/T) Some 1) "
+        "    (do (make v true) (match (make v " value ") ((Ok n) n) ((Err f) (f))))))") "")))
+    (calls (lambda [(guard text/T) (value text/T) (message text/T)]
+      (match (apply checked guard value)
+        ((Err {message actual}) (text/= message actual))
+        (_ false))))
+    (invoke "cannot verify :effects []: run -> read -> env.read")
+    (setup "cannot verify :effects []: run -> make -> read -> env.read")]
+    (and
+      (result/is-ok (apply checked "saved" "false"))
+      (result/is-ok (apply checked "(! (do 1 saved))" "true"))
+      (result/is-ok (apply checked "(and saved true)" "false"))
+      (apply calls "saved" "true" invoke)
+      (apply calls "saved" "b" invoke)
+      (apply calls "flag" "false" invoke)
+      (apply calls "(do (read) saved)" "false" setup)
+      (apply calls "(do (return (variant _ Err read)) saved)" "false" invoke))))
+
 (test "a saved option selects its own arm and still checks earlier bindings"
   (let/* [
     (run (lambda [(step text/T)]

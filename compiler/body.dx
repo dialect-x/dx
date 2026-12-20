@@ -153,34 +153,47 @@
 ; An unknown operand may decide the result early or allow the next operand to run.
 ; A later false in a conjunction or true in a disjunction agrees with that early result.
 (fn/private logical-result [(args (array/T Expr)) (i i32/T) (both bool/T) (depth i32/T)
-  (inverted bool/T) (setup bool/T) (unknown bool/T)] BooleanTail
+  (inverted bool/T) (setup bool/T) (unknown bool/T) (resolve (Nullable (-> Expr (option/T bool/T))))] BooleanTail
   (if (= i (array/length args))
     (if unknown (variant _ Dynamic) (boolean-value both inverted setup))
     (let/* [
-      (part (boolean-result (array/get args i) false false depth))
+      (part (boolean-result (array/get args i) false false depth resolve))
       (prior (or setup (match part ((Immediate _) false) (_ true))))]
       (match part
         ((:or (Immediate flag) (AfterSetup flag)) :when (bool/!= flag both)
           (boolean-value flag inverted prior))
         (_ (logical-result args (+ i 1) both depth inverted prior
-          (or unknown (match part ((Dynamic) true) (_ false)))))))))
+          (or unknown (match part ((Dynamic) true) (_ false))) resolve))))))
 
 ; Only nested short-circuit expressions need a new analysis frame.
-(fn/private boolean-result [(expr Expr) (inverted bool/T) (setup bool/T) (depth i32/T)] BooleanTail
+(fn/private boolean-result [(expr Expr) (inverted bool/T) (setup bool/T) (depth i32/T)
+  (resolve (Nullable (-> Expr (option/T bool/T))))] BooleanTail
   (let/* [
     (tail (result-tail expr))
     (prior (or setup (! (ref/same expr tail))))]
     (match (get tail op)
       ((Bool flag) (boolean-value flag inverted prior))
+      ((Local _)
+        (match resolve
+          ((non-null lookup)
+            (match (apply lookup tail)
+              ((Some flag) (boolean-value flag inverted prior))
+              (_ (variant _ Dynamic))))
+          (_ (variant _ Dynamic))))
       ((Primitive (:or "!" "bool/!") (:array operand))
-        (boolean-result operand (! inverted) prior depth))
+        (boolean-result operand (! inverted) prior depth resolve))
       ((Primitive (:as (:or "and" "or") name) args) :when (> depth 0)
-        (logical-result args 0 (text/= name "and") (- depth 1) inverted prior false))
+        (logical-result args 0 (text/= name "and") (- depth 1) inverted prior false resolve))
       (_ (variant _ Dynamic)))))
 
 ; Follows negation, short-circuit expressions and the final values of bindings and sequences.
 ; An earlier exit can bypass the final value and must still run.
-(fn boolean-tail [(expr Expr)] BooleanTail (boolean-result expr false false 64))
+(fn boolean-tail [(expr Expr)] BooleanTail
+  (boolean-result expr false false 64 (ref/null (-> Expr (option/T bool/T)))))
+
+; Resolves immutable local values while following the boolean tail of a single invocation.
+(fn resolved-boolean-tail [(expr Expr) (resolve (-> Expr (option/T bool/T)))] BooleanTail
+  (boolean-result expr false false 64 (ref/nullable resolve)))
 
 ; Retains the pattern and guard of an arm that cannot supply a result.
 ; A trap needs an exit type so emission marks the branch unreachable even for multiple results.

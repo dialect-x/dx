@@ -79,6 +79,11 @@ A binding initializer or an earlier step can read directly or propagate a differ
 Check both the number of host calls and whether they originate in the helper or the caller.
 Removing the binding during branch selection must allow a forbidden call.
 
+Run `node verify/effect.mjs --model guardedErrors --mutate` for 144 programs and 576 executions.
+Pass the same option with both guard values before consuming the last call’s result.
+The guard can inspect the original argument, an immutable copy or a new binding with the original name.
+The mutation reverses a known boolean and must allow the caller to invoke a forbidden error callback.
+
 Run `node verify/effect.mjs --model raisedErrors --mutate` for 72 programs raising a callback in a match arm.
 Check both a final match and a match in an initializer with a continuing success arm.
 Count setup separately from invocation when discarding the result, matching its error or calling a helper.

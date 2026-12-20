@@ -208,3 +208,40 @@
 
 ; Checks branch selection through aliases without dropping earlier calls or propagations.
 (fn bound-errors [] (array/T Case) (array/init 72 bound))
+
+; Call the same helper with opposite guards before consuming its last error callback.
+(fn/private guarded [(i i32/T)] Case
+  (let/* [
+    (mode (i32/% (i32// i 4) 3))
+    (possible (bit (i32// i 12) 0))
+    (form (i32// i 24))
+    ; Put the guarded read first so an inverted argument exposes an actual forbidden call.
+    (first (bit i 0))
+    (other (bit i 1))
+    (guard (match form
+      (0 "saved")
+      (1 "(! saved)")
+      (2 "flag")
+      (3 "(and saved true)")
+      (4 "(! (do 0 saved))")
+      (_ "(or false saved)")))
+    (flag (match mode (0 "true") (1 "false") (_ "(= (i32/% n 2) 1)")))
+    (some "(variant (option/T i32/T) Some 2)")
+    (choice (if possible (text/format "(if (>= n 2) " some " (variant _ None))") some))
+    (source (text/format (branch-header)
+      "  (let/* [(saved flag) (flag false)]\n"
+      "    (match v ((Some _) :when " guard " " (failure 0 first) ")\n"
+      "      ((Some _) " (failure 1 other) ") ((None) (variant _ Ok 9)))))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (do (make " choice " true) (make " choice " false)\n"
+      "    (match (make " choice " " flag ") ((Ok x) x) ((Err e) (e)))))"))
+    (runs (array/init 4 (lambda [input]
+      (let/* [
+        (value (or (= mode 0) (and (= mode 2) (bit input 0))))
+        (accept (match form ((:or 1 4) (! value)) (2 false) (_ value)))]
+        (if (and possible (< input 2)) (new Run input 0 9)
+          (if (if accept first other) (new Run input 1 7) (new Run input 0 3)))))))]
+    (predict-branch source runs)))
+
+; Checks guard arguments, shadowing and short-circuit expressions on returned errors.
+(fn guarded-errors [] (array/T Case) (array/init 144 guarded))

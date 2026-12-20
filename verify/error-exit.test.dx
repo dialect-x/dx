@@ -5,6 +5,23 @@
 (import std/json)
 (import std/text)
 
+(test "each guarded error keeps the flag of its own invocation across aliases and shadowing"
+  (let cases (model/guarded-errors)
+    (and
+      (= (array/length cases) 144)
+      (= (array/length (array/filter cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false))))) 82)
+      (match (array/get cases 1)
+        ((Matched {input 0 path (Some (:array "root" "read")) runs (:array {calls 1 result 7} :rest)}) true)
+        (_ false))
+      (array/all (array/literal i32/T 5 25 49 97) (lambda [i]
+        (match (array/get cases i)
+          ((Matched {path (None) runs (:array {calls 0 result 3} :rest)}) true)
+          (_ false))))
+      (match (array/get cases 21)
+        ((Matched {input 3 runs (:array {result 9} {result 9} {calls 0 result 3} {calls 1 result 7})}) true)
+        (_ false)))))
+
 (test "bindings and sequences keep setup effects and early error callbacks before a selected match"
   (let cases (model/bound-errors)
     (and

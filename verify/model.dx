@@ -219,6 +219,9 @@
         (change "(get local propagated)" "(list/take (get local propagated) 1)"))
       (register "error-exit" "bound-errors" 72 rows
         (change "(restored parent value (variant _ Let entries value))" "value"))
+      (register "error-exit" "guarded-errors" 144 rows
+        (change "(option/map (known-index local expr) (lambda [i] (!= i 0)))"
+          "(option/map (known-index local expr) (lambda [i] (= i 0)))"))
       (register "error-exit" "saved-fallbacks" 24 rows trap-reason)
       (register "error-exit" "raised-errors" 72 rows
         (change "(array/of-vector early)"
@@ -501,11 +504,11 @@
         (change "(variant _ Choices subset)" "(variant _ Choices (list/take subset 1))"))
       (register "pattern" "catch-all-guards" 256 rows (change "(array/set live resume true)" "()"))
       (register "pattern" "rejected-guards" 320 rows
-        (change "((Some {op (Bool false)}) (variant _ Some false))"
-          "((Some condition) :when (! (option/value-or (constant-boolean condition) true)) (variant _ Some false))"))
+        (change "((Immediate false) (variant _ Some false))"
+          "((:or (Immediate false) (AfterSetup false)) (variant _ Some false))"))
       (register "pattern" "setup-guards" 352 rows
-        (change "(option/value-or (constant-boolean condition) false)"
-          "(option/value-or (constant-boolean condition) true)"))
+        (change "((AfterSetup true) :when (no-early-exit condition) outcome)"
+          "((:or (AfterSetup true) (Dynamic)) outcome)"))
       (register "pattern" "conditional-targets" 1280 rows
         (change "(collect-targets bindings scope (if flag yes no) pending)"
           "(collect-targets bindings scope (if flag no yes) pending)"))
@@ -519,13 +522,13 @@
         (change "(bool/!= flag both)\n          (boolean-value flag inverted prior)"
           "(bool/!= flag both)\n          (boolean-value both inverted prior)" :file "body"))
       (register "pattern" "negated-guards" 256 rows
-        (change "((AfterSetup value) :when (no-early-exit body) (variant _ Some value))"
-          "((AfterSetup value) :when (no-early-exit body) (variant _ Some (! value)))"))
+        (change "(AfterSetup false) (no-early-exit condition)"
+          "(AfterSetup true) (no-early-exit condition)"))
       (register "pattern" "unknown-guards" 96 rows
-        (change "((Some {op (Bool false)}) (variant _ Some false))" "((Some _) (variant _ Some false))"))
+        (change "(match (guard-tail scope condition)\n            ((Immediate false)"
+          "(match (variant body/BooleanTail Immediate false)\n            ((Immediate false)"))
       (register "task-pattern" "literal-guards" 326 rows
-        (change "((Some {op (Bool false)}) (variant _ Some false))"
-          "((Some {op (Bool false)}) (variant _ Some true))"))
+        (change "((Immediate false) (variant _ Some false))" "((Immediate false) outcome)"))
       (register "task-pattern" "record-arms" 320 rows
         (change "(match (nested-case (get field value) part)" "(match (variant (option/T bool/T) Some true)"))
       (register "task-pattern" "aliased-enum-arms" 320 rows
@@ -560,7 +563,8 @@
         (change "(propagation/is-result result) (optional-callback result)" "(propagation/is-result result)"))
       (register "option-callback" "option-values" 36 rows invert-case)
       (register "option-callback" "option-guards" 48 rows
-        (change "((Some {op (Bool false)}) (variant _ Some false))" "((Some _) (variant _ Some false))"))
+        (change "(match (guard-tail scope condition)\n            ((Immediate false)"
+          "(match (variant body/BooleanTail Immediate false)\n            ((Immediate false)"))
       (register "option-callback" "option-exits" 24 rows
         (change "(set view propagated (list/prepend (variant _ Absence operand reason) (get view propagated)))" "()"))
       (register "option-callback" "option-joins" 12 rows (change "(union first items)" "first"))

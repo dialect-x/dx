@@ -89,7 +89,7 @@ Changing the deciding operand to the identity of the boolean operation must expo
 Run `node verify/effect.mjs --model negatedGuards --mutate` for 256 programs and 512 executions.
 Compare direct and nested negation around bindings, sequences and a variable.
 A read in the guard still counts when the arm fails or its callback is discarded.
-The mutation inverts the final boolean after setup and must permit a forbidden callback.
+The mutation discards bodies after a true guard with setup and must permit a forbidden callback.
 
 ## Guard setup, rejection and fallback
 

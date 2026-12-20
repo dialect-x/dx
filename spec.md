@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use a known boolean argument to select the error callback returned by a guarded match.
-Keep earlier calls and exits in the guard and check each invocation independently.
+Track a shared flag when one argument chooses an option constructor and another decides a match guard.
+Keep independent inputs and shadowed names separate.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/match-effects.md) can use a boolean argument to select an error callback through an immutable alias or a negation.
+[Repeated calls](verify/error-handling.md#raised-and-forwarded-errors) keep their decisions separate and a guard still contributes earlier calls and exits.
 
 The [contract checker](docs/spec/contracts.md) stores a callback’s effect bound directly on its type.
 A missing bound leaves the callback unrestricted and an explicit `:effects []` forbids host calls.
@@ -47,10 +50,6 @@ Aliases preserve its identity and anonymous signatures still compare their param
 [`array/map-indexed`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) numbers [source map requests](tools/source-map.dx) before sorting by byte offset.
 [`array/try-map-indexed`](.claude/skills/dx/references/standard-library/results.md#collecting-results) passes the original index and element to a transformation that can fail.
 [JSON decoding](std/json.dx) and [JSON-RPC batches](std/jsonrpc.dx) report the first invalid element at its original index.
-
-The [reader](docs/spec/reader.md) can share repeated symbol values when loading dependencies or opening a document for editing.
-Each occurrence retains its own form and source position.
-The compiler discards the lookup table before saving the snapshot.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
