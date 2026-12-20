@@ -690,6 +690,7 @@
   (UnknownConstructor text/T)
   (Validation text/T)
   (MissingField text/T)
+  (DuplicateField text/T)
   (AtField text/T DecodeError)
   (AtIndex i32/T DecodeError))
 
@@ -874,6 +875,8 @@
       (do (text/append out (text/format "[" index "]")) (append-error out cause)))
     ((MissingField key)
       (do (append-key out key) (text/append out ": missing field")))
+    ((DuplicateField key)
+      (do (append-key out key) (text/append out ": duplicate key")))
     ((UnexpectedKind expected actual)
       (text/append out (text/format ": expected " (kind-name expected) ", got " (kind-name actual))))
     ((InvalidFloat width token)
@@ -921,6 +924,67 @@
 ; Checks the document syntax before invoking the target decoder.
 (fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
   (read-with source decode))
+
+; Associates a typed read error with its half-open UTF-16 range in the original source.
+; Syntax errors and missing values have an empty range.
+(struct LocatedError [(error ReadError) (start i32/T) (end i32/T)])
+
+; Moves past a validated sibling to the next token or the closing delimiter.
+(fn/private after-value [(s text/T) (at i32/T)] i32/T
+  (let next (skip-space s (value-end s at 0))
+    (if (= (text/code-unit-at s next) 44) (skip-space s (+ next 1)) next)))
+
+; A record decoder reads the first value and a map rejects the second key itself.
+(fn/private field-offset [(s text/T) (at i32/T) (name text/T) (duplicate bool/T) (seen bool/T)] i32/T
+  (if (= (text/code-unit-at s at) 125) at
+    (let/* [
+      (key (match (try-read-string-at s at) ((Ok key) key) (_ (trap))))
+      (matches (text/= (get key first) name))
+      (value (skip-space s (+ (skip-space s (get key second)) 1)))]
+      (if (and matches (or (! duplicate) seen)) (if duplicate at value)
+        (field-offset s (after-value s value) name duplicate (or seen matches))))))
+
+(fn/private index-offset [(s text/T) (at i32/T) (index i32/T)] i32/T
+  (if (or (= index 0) (= (text/code-unit-at s at) 93)) at
+    (index-offset s (after-value s at) (- index 1))))
+
+(fn/private error-range [(s text/T) (error ReadError) (at i32/T)] LocatedError
+  (match (text/code-unit-at s at)
+    ((:or 93 125) (new LocatedError error at at))
+    (_ (new LocatedError error at (value-end s at 0)))))
+
+; Follows a single error path after parsing and skips unrelated values only once.
+(fn/private decode-range [(s text/T) (error ReadError) (at i32/T) (cause DecodeError)] LocatedError
+  (let unit (text/code-unit-at s at)
+    (match cause
+      ((AtField key next)
+        (if (= unit 123)
+          (decode-range s error (field-offset s (skip-space s (+ at 1)) key false false) next)
+          (error-range s error at)))
+      ((AtIndex index next)
+        (if (= unit 91)
+          (decode-range s error (index-offset s (skip-space s (+ at 1)) index) next)
+          (error-range s error at)))
+      ((MissingField _)
+        (if (= unit 123) (error-range s error (- (value-end s at 0) 1))
+          (error-range s error at)))
+      ((DuplicateField name)
+        (if (= unit 123)
+          (error-range s error (field-offset s (skip-space s (+ at 1)) name true false))
+          (error-range s error at)))
+      ((UnknownConstructor _)
+        (let tag (if (= unit 91) (skip-space s (+ at 1)) at)
+          (error-range s error (if (at-quote s tag) tag at))))
+      (_ (error-range s error at)))))
+
+; Parses a document, runs the decoder once and locates a failure in the source.
+; A missing child points to the closing delimiter and a duplicate map key to its second spelling.
+; A path through a scalar stops at that value.
+(fn (read-located Item) [(source text/T) (decode (Decoder Item))] (result/T Item LocatedError)
+  (result/map-error (read-with source decode) (lambda [error]
+    (match error
+      ((Syntax at) (new LocatedError error at at))
+      ((Decode cause) (decode-range source error (skip-space source 0) cause))))))
 
 ; Gives a one-based line and Unicode scalar column for a JSON Lines syntax error.
 ; Preserves the original zero-based UTF-16 offset within that line.
@@ -1021,7 +1085,7 @@
         (lambda [member]
           (let key (get member key)
             (if (map/contains table key)
-              (raise (variant DecodeError AtField key (variant DecodeError Validation "duplicate key")))
+              (raise (variant DecodeError DuplicateField key))
               (let item (try/result ((decode V) (get member value))
                 :map-error (lambda [error] (variant DecodeError AtField key error)))
                 (do (map/put table key item) (variant _ Ok ()))))))))

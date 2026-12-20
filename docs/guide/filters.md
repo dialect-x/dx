@@ -104,7 +104,7 @@ printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":t
 ```
 
 The first line prints `125`.
-The second reports `line 2, $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
+The second reports `line 2, column 35: $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
 
 ## Filter logs and convert time zones
 

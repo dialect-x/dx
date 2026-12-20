@@ -202,6 +202,8 @@
 
 (test "JSON decoding issues omit rejected tokens and retain custom reasons"
   (and
+    (text/= (text/of (v/of-json-error (variant json/DecodeError DuplicateField "id")))
+      "$[\"id\"]: duplicate key")
     (text/= (text/of (v/of-json-error (variant json/DecodeError UnknownConstructor "secret")))
       "$: unknown constructor")
     (text/= (text/of (v/of-json-error (variant json/DecodeError Validation "not enabled")))

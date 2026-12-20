@@ -34,6 +34,7 @@
     ((AtField name cause) (decode-issue cause (list/prepend (variant Segment Field name) path)))
     ((AtIndex at cause) (decode-issue cause (list/prepend (variant Segment Index at) path)))
     ((MissingField name) (issue (list/prepend (variant Segment Field name) path) "missing field"))
+    ((DuplicateField name) (issue (list/prepend (variant Segment Field name) path) "duplicate key"))
     ((UnexpectedKind expected actual) (issue path (text/format "expected " expected ", got " actual)))
     ((InvalidInteger target _)
       (issue path (match target

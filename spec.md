@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Locate typed JSON decoding errors in the original input without scanning successful documents twice.
-Show the column and the path of a rejected value in the [payment filter](app/json-total.dx).
+Prove signed and unsigned integer widening in dX with an explicit solver interface and bounded requests.
+Replay a counterexample against both the emitted module and a deliberately changed instruction.
 
 ## Bootstrap details
+
+[Typed JSON errors](docs/spec/json.md) can report the source range of a rejected value or the position of a missing field.
+[Location tests](tests/json-location.test.dx) cover escaped keys, duplicate map entries and nested array elements.
 
 The [argument checker](compiler/body.dx) reuses the successful inference result after checking an operand.
 [Callback tests](compiler/body.test.dx) check mismatches at the written arguments of direct and local calls.
@@ -46,9 +49,6 @@ The [type checker](compiler/body.dx) records local references without allocating
 
 [JSON settings](docs/spec/data-imports.md) expose nonempty arrays of strings, booleans or signed 32-bit integers as shared immutable arrays.
 [Mapper tests](compiler/content.test.dx) check incompatible elements at their original positions, edits and unused arrays.
-
-[`dx calls --bindings`](docs/spec/bindings.md) collects calls and local bindings in one walk of the checked expressions.
-[Observer tests](compiler/program.test.dx) check traversal order and the original token positions when the caller edits the token array.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

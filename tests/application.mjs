@@ -34,7 +34,7 @@ const commands = {
   ],
   'json-total': [
     [[], 0, '17\n', '', '{"payments":[{"paid":true,"cents":17},{"paid":false,"cents":9}]}\n'],
-    [[], 1, '0\n', 'line 2, $["payments"][0]["paid"]: missing field\n', '{"payments":[]}\n{"payments":[{}]}\n'],
+    [[], 1, '0\n', 'line 2, column 15: $["payments"][0]["paid"]: missing field\n', '{"payments":[]}\n{"payments":[{}]}\n'],
     [[], 1, '', 'line 1, column 2: invalid JSON\n', '{\n'],
   ],
 }

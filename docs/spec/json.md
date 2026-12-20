@@ -54,8 +54,8 @@ Structural errors preserve the field names and array indices leading to the prob
 
 `((json/read-as Type) source)` combines parsing and typed decoding.
 Its `json/ReadError` distinguishes `Syntax` with a UTF-16 offset from `Decode` with a nested error.
-The [JSON Lines totals command](../../app/json-total.dx) displays typed decoding errors through `text/Display`.
-It distinguishes syntax positions from paths through parsed values and reports the input line.
+[`json/read-located`](../../.claude/skills/dx/references/standard-library/json-locations.md) adds a source range to either error and follows a typed path only on failure.
+The [JSON Lines totals command](../../app/json-total.dx) reports the line and Unicode scalar column alongside the path to a rejected payment field.
 
 `json/read-with` applies a supplied decoder to a complete document.
 `json/try-lines` applies it to each line of a fallible text stream and stops at the first input, syntax or decoding error.

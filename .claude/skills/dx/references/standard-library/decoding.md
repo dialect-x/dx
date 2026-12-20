@@ -10,7 +10,8 @@ The result is `(result/T Type json/ReadError)`.
   The reader checks the entire document before running the decoder.
 - `(Decode cause)` carries the original `json/DecodeError` including nested fields and indices.
 
-Use `text/of` to display either error or match them separately as in [the payments command](../../../../../app/json-total.dx).
+Use `text/of` to display either error.
+To highlight the rejected input, use [`json/read-located`](json-locations.md).
 
 Use `uuid/T`, `date/T`, `datetime/T` and `timestamp/T` directly in derived records.
 Each decoder requires a JSON string and applies the type’s usual parser after JSON escape processing.
@@ -132,7 +133,7 @@ A map with another key type requires an explicit representation.
 ```
 
 Decoding visits members in source order.
-A repeated decoded key fails at that field with `(Validation "duplicate key")`.
+A repeated decoded key fails with `(DuplicateField name)` at the second occurrence.
 Value errors also carry the field name.
 Use `json/read` to preserve repeated members and the original order.
 See [map codec tests](../../../../../tests/json-map.test.dx).

@@ -210,7 +210,7 @@ check_json_total() {
     "$@" > out 2> err || status=$?
   [[ $status == 1 ]]
   printf '0\n' | cmp - out
-  printf '%s\n' 'line 2, $["payments"][1]["cents"]: expected a signed 32-bit integer, got "1.00"' | cmp - err
+  printf '%s\n' 'line 2, column 59: $["payments"][1]["cents"]: expected a signed 32-bit integer, got "1.00"' | cmp - err
   status=0
   printf '%s\n' '{"🙂":}' | "$@" > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]
@@ -218,7 +218,11 @@ check_json_total() {
   status=0
   printf '%s\n' '{"payments":[{"paid":false}]}' | "$@" > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]
-  printf '%s\n' 'line 1, $["payments"][0]["cents"]: missing field' | cmp - err
+  printf '%s\n' 'line 1, column 27: $["payments"][0]["cents"]: missing field' | cmp - err
+  status=0
+  printf '%s\n' '{"🍋":0,"pay\u006dents":[{"paid":true,"c\u0065nts":"5"}]}' | "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf '%s\n' 'line 1, column 51: $["payments"][0]["cents"]: expected number, got string' | cmp - err
 }
 total_script="$repo/app/json-total.dx"
 check_json_total "$repo/dx" run "$total_script"

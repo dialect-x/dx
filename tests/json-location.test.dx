@@ -1,0 +1,99 @@
+(import std/array)
+(import std/json)
+(import std/map)
+(import std/result)
+(import std/text)
+
+(struct/private Item [(count i32/T)] :derive [json/Decode])
+(struct/private Batch [(items (array/T Item))] :derive [json/Decode])
+(enum/private Choice (Zero) (Value i32/T) :derive [json/Decode])
+
+(fn/private at [(source text/T) (problem json/LocatedError) (before text/T) (token text/T)] bool/T
+  (and (= (get problem start) (text/code-unit-length before))
+    (text/= (text/slice-code-units source (get problem start) (get problem end)) token)))
+
+(test "located decoding follows escaped keys and array elements in original UTF-16 coordinates"
+  (let/* [
+    (prefix (text/format " \r\n{\"note\":\"🍋\", \"it\\u0065ms\":[{\"count\":1},"
+      "{\"other\":[{\"x\":\"},]\"}], \"co\\u0075nt\": "))
+    (token "\"4\\u0032\"")
+    (input (text/format prefix token " , \"count\":1}]}"))]
+    (match ((json/read-located Batch) input json/decode)
+      ((Err (:as {error (Decode (AtField "items" (AtIndex 1 (AtField "count" (UnexpectedKind (Number) (String))))))} e))
+        (at input e prefix token))
+      (_ false))))
+
+(test "absent members and array positions have empty ranges at the closing delimiter"
+  (let/* [
+    (prefix "{\"items\":[{\"n\": 1 \r\n ")
+    (input (text/format prefix "}]}"))
+    (decoder (lambda [(value json/T)] (json/decode-index value 2 json/decode-i32)))]
+    (and
+      (match ((json/read-located Batch) input json/decode)
+        ((Err (:as {error (Decode (AtField "items" (AtIndex 0 (MissingField "count"))))} e))
+          (at input e prefix ""))
+        (_ false))
+      (match (json/read-located " [0,1 ]" decoder)
+        ((Err {start 6 end 6 error (Decode (AtIndex 2 _))}) true)
+        (_ false)))))
+
+(test "an ambiguous map entry points to its repeated key even when escaped"
+  (let/* [
+    (prefix " {\"🍋\":false,\"a\":true, ")
+    (key "\"\\u0061\"")
+    (input (text/format prefix key " : false}"))]
+    (match ((json/read-located (map/T text/T bool/T)) input json/decode)
+      ((Err (:as {error (Decode (DuplicateField "a"))} e))
+        (at input e prefix key))
+      (_ false))))
+
+(test "a tagged enum locates either the constructor or the rejected payload"
+  (and
+    (match ((json/read-located Choice) " [ \"Other\", true]" json/decode)
+      ((Err {start 3 end 10 error (Decode (UnknownConstructor "Other"))}) true)
+      (_ false))
+    (match ((json/read-located Choice) "[\"Value\", false ]" json/decode)
+      ((Err {start 10 end 15 error (Decode (AtIndex 1 _))}) true)
+      (_ false))))
+
+(test "syntax errors keep the parser offset and only parsed documents reach the decoder"
+  (let/* [
+    (calls (array/literal _ 0))
+    (decode (lambda [(value json/T)]
+      (do
+        (array/set calls 0 (+ 1 (array/get calls 0)))
+        (json/decode-i32 value))))]
+    (and
+      (match (json/read-located "[1,]" decode) ((Err {error (Syntax 3) start 3 end 3}) true) (_ false))
+      (= (array/get calls 0) 0)
+      (match (json/read-located "42" decode) ((Ok 42) true) (_ false))
+      (= (array/get calls 0) 1)
+      (match (json/read-located " 1.00 " decode)
+        ((Err {error (Decode (InvalidInteger (I32) "1.00")) start 1 end 5}) true)
+        (_ false))
+      (= (array/get calls 0) 2))))
+
+(fn/private reject [(s text/T) (cause json/DecodeError)] json/LocatedError
+  (match (json/read-located s (lambda [_] (result/T unit/T json/DecodeError) (raise cause)))
+    ((Err error) error)
+    (_ (trap))))
+
+(test "custom decoder paths stop at the deepest available value"
+  (let/* [
+    (issue (variant json/DecodeError Validation "duplicate key"))
+    (path (variant json/DecodeError AtField "a" issue))
+    (source "{\"a\":false,\"a\":true}")]
+    (and
+      (at source (reject source path) "{\"a\":" "false")
+      (match (reject " { }" path) ({start 3 end 3} true) (_ false))
+      (match (reject " true " path) ({start 1 end 5} true) (_ false))
+      (match (reject " [1, 2] " issue) ({start 1 end 7} true) (_ false)))))
+
+(test "located errors follow a deep path without recursively scanning its subtrees"
+  (let/* [
+    (n 4096)
+    (prefix (text/join (array/repeat "[" n) ""))
+    (input (text/format prefix "null" (text/join (array/repeat "]" n) "")))
+    (cause (array/fold (array/repeat 0 n) (variant json/DecodeError Validation "stop")
+      (lambda [rest i] (variant _ AtIndex i rest))))]
+    (at input (reject input cause) prefix "null")))
