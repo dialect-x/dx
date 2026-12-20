@@ -89,6 +89,50 @@
       ((Err {token {value (Symbol "Nullable")} message "type 'Nullable' expects 1 type argument, got 2"}) true)
       (_ false))))
 
+(test "type equality reads argument arrays again and distinguishes independent exits"
+  (match (check "(fn f [(x i32/T) (y i32/T) (flag bool/T)] unit/T ())")
+    ((Ok {parameters (:array {type x} {type y} {type flag})})
+      (let/* [
+        (empty (array/literal signature/Type))
+        (left (array/literal signature/Type x))
+        (right (array/literal signature/Type y))
+        (a (signature/make (get x source) (get x token) "array/T" (variant _ Builtin) left))
+        (b (signature/make (get y source) (get y token) "array/T" (variant _ Builtin) right))
+        (first (signature/make (get x source) (get x token) "exit" (variant _ Exit x) empty))
+        (second (signature/make (get x source) (get x token) "exit" (variant _ Exit x) empty))
+        (outer (array/literal signature/Type first a))
+        (other (array/literal signature/Type first b))]
+        (and
+          (! (ref/same left right)) (signature/same-types left right)
+          (signature/same-types empty (array/literal signature/Type))
+          (! (signature/same-types empty right)) (! (signature/same-types right empty))
+          (! (signature/same-head first first)) (signature/same first first)
+          (! (signature/same first second))
+          (signature/same-types outer other)
+          (do
+            (array/set right 0 flag)
+            (and (signature/same-types right right)
+              (! (signature/same-types left right)) (! (signature/same-types outer other))))
+          (do
+            (array/set right 0 x)
+            (array/set other 0 second)
+            (and (signature/same a b) (! (signature/same-types outer other)))))))
+    (_ false)))
+
+(fn/private nest-result [(arg signature/Type) (output signature/Type) (depth i32/T)] signature/Type
+  (if (= depth 0) output
+    (let next (signature/make (get arg source) (get arg token) "FnRef" (variant _ Builtin)
+      (array/literal signature/Type arg output))
+      (nest-result arg next (- depth 1)))))
+
+(test "type equality follows deeply nested callback results in tail position"
+  (match (check "(fn f [(x i32/T) (flag bool/T)] unit/T ())")
+    ((Ok {parameters (:array {type x} {type flag})})
+      (let left (nest-result x x 20000)
+        (and (signature/same left (nest-result x x 20000))
+          (! (signature/same left (nest-result x flag 20000))))))
+    (_ false)))
+
 (test "native callbacks preserve declaration identity through aliases and compare anonymous slots"
   (match (check (text/format
     "(fn/type First (FnRef i32/T)) (fn/type Second (FnRef i32/T)) (type/alias Alias First) "

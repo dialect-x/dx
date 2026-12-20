@@ -976,14 +976,21 @@
     ((Variable token _) (match (get b head) ((Variable other _) (ref/same token other)) (_ false)))
     (_ false)))
 
+; The argument arrays are nonempty and have equal lengths.
+; Compare the final arguments in tail position so nested applications can reuse the stack.
 (fn/private same-args [(a (array/T Type)) (b (array/T Type)) (i i32/T)] bool/T
-  (or (= i (array/length a))
-    (and (same (array/get a i) (array/get b i)) (same-args a b (+ i 1)))))
+  (let/* [
+    (left (array/get a i))
+    (right (array/get b i))
+    (next (+ i 1))]
+    (if (= next (array/length a)) (same left right)
+      (and (same left right) (same-args a b next)))))
 
 ; Compares specializations.
 ; Checks equal lengths and pairwise type equality in order.
 (fn same-types [(a (array/T Type)) (b (array/T Type))] bool/T
-  (and (= (array/length a) (array/length b)) (same-args a b 0)))
+  (let n (array/length a)
+    (and (= n (array/length b)) (or (= n 0) (same-args a b 0)))))
 
 ; Compares types across namespace aliases.
 ; A named native callback has no type arguments and its declaration fixes all slots.

@@ -35,6 +35,11 @@ For missing evidence, check both the arguments and the expected result.
 Remove the annotation from just one call and verify the other call cannot fill its gap.
 Run `./dx test tests/lambda-inputs.test.dx`.
 
+When changing type argument equality, run `./dx test --filter "type equality" compiler/signature.test.dx`.
+Check unequal lengths first and stop at the first mismatched argument before traversing later types.
+Compare deeply nested callback results as well as callback inputs.
+Only the final slot can use a tail call because earlier slots may leave comparisons pending.
+
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.
 The binding should still show the declared parameter.
 Check edits with `tests/commands.sh callback-edits`.

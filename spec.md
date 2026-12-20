@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Compare the last argument of two type applications in tail position.
-Exercise deep arrays and callback results and preserve left-to-right mismatch detection.
+Preserve invocation effects when a returned lambda calls a captured callback through a local alias.
+Check copies and shadowing alongside uses that store or forward the callback.
 
 ## Bootstrap details
+
+[Type equality](compiler/signature.dx) compares the last type argument in tail position.
+The [regression tests](compiler/signature.test.dx) exercise equal and unequal callback results nested 20,000 levels deep.
 
 `dx run --source-map` uses a [dX trace reader](tools/trace.dx) for the Wasmtime CLI.
 It forwards stderr as bytes and keeps the last 128 KiB to locate a trap in the running command.
@@ -43,9 +46,6 @@ The [callback checks](verify/returned-callbacks.md#sequences-composition-and-cho
 
 A [saved test session](docs/spec/tests.md) can reuse the module it just compiled.
 The next request reads the published record and verifies the test names, source inputs and module bytes.
-
-[Inferred host effects](docs/spec/row-polymorphism.md) count each imported declaration once in a returned callback.
-Two declarations for the same host field still require separate permissions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
