@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated type substitution during code generation.
-Preserve the type identities used to distinguish finite and growing recursive specializations.
+Shorten the first type query after a checked edit to an independent function.
+Keep combined type and definition results consistent with a full check when later queries widen the scope.
 
 ## Bootstrap details
+
+The [emitter](docs/spec/specialization.md) reuses closed types for known layouts and instruction selection.
+[Specialization tests](tests/standalone/specialization.test.dx) keep fresh type identities for recursive methods and new heap layouts.
 
 The [scalar evaluator](compiler/fold.dx) returns a nullable result and looks up captured values by binder identity.
 [Direct tests](compiler/body.test.dx) distinguish zero and negative values from unknown results.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/helper-positions.md) keeps fixed callback bounds 
 
 The [argument planner](compiler/call.dx) shares positional slot assignment across calls and forwarding lambdas.
 [Tests](compiler/call.test.dx) verify that each slot keeps its original source form.
-
-The [flow checker](pkg/analysis/README.md) follows a checked alias for the whole subject of a match arm.
-[Return summaries](pkg/analysis/call.test.dx) leave bindings inside alternatives and payloads unresolved.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -3606,8 +3606,8 @@
                     (text/format "unsupported primitive " name))))))))))
       ((Method decl name receiver instances inputs args)
         (let work (try/result (method-work (get state plan) (get state origin) decl name
-          (concrete state receiver) (array/map inputs (lambda [type] (concrete state type)))
-          (concrete state (get expr type)) (array/map instances (lambda [type] (concrete state type)))))
+          (specialize state receiver) (array/map inputs (lambda [type] (specialize state type)))
+          (specialize state (get expr type)) (array/map instances (lambda [type] (specialize state type)))))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (mark state out (get expr form))
             (call state work tail)
@@ -3690,8 +3690,13 @@
       ((Trap) (variant _ Ok ())))
       (do (try/result emitted) (variant _ Ok false)))))
 
-(fn/private concrete [(state State) (type signature/Type)] signature/Type
+; Method instances must retain fresh identities for recursive growth checks.
+(fn/private specialize [(state State) (type signature/Type)] signature/Type
   (signature/underlying (inference/substitute (get state bindings) type)))
+
+; Layout and instruction selection can read an already resolved type directly.
+(fn/private concrete [(state State) (type signature/Type)] signature/Type
+  (if (specialization/closed type) (signature/underlying type) (specialize state type)))
 
 (fn/private layout [(state State) (type signature/Type)] (result/T binary/Value signature/Error)
   (storage/value (get (get state plan) types) (concrete state type)))

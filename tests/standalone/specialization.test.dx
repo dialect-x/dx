@@ -13,6 +13,34 @@
 (test "a default method specializes a generic function in the declaring namespace"
   (and (= (method api/Copy copy 42) 42) (method api/Copy copy true)))
 
+(trait/private Branch (count-leaves [Self i32/T] i32/T :default split))
+(struct/private (Box T) [(item T)])
+(impl Branch bool/T)
+(impl Branch i32/T)
+(impl Branch Box)
+
+; The only receivers after the first call are i32/T and (Box i32/T).
+(fn/private (split (T Branch)) [(x T) (n i32/T)] i32/T
+  (if (= n 0) 1
+    (let y 0
+      (+ (method Branch count-leaves y (- n 1))
+        (method Branch count-leaves (new Box y) (- n 1))))))
+
+(test "recursive default methods can reset a receiver to a constant and its wrapper"
+  (= (method Branch count-leaves true 5) 32))
+
+(struct/private (Duo A B) [(left A) (right B)])
+
+(test "a nested layout can wrap a value shared with an earlier argument"
+  (let/* [
+    (n 42)
+    (xs (array/literal _ n))
+    (pair (new Duo n (new Box (new Duo xs xs))))
+    (inner (get (get pair right) item))]
+    (and
+      (= (get pair left) (array/get (get inner left) 0))
+      (ref/same xs (get inner right)))))
+
 ; The second slot resets to a constant after the first call.
 (fn/private (reset A B) [(left A) (right B) (steps i32/T)] i32/T
   (if (= steps 0) 42

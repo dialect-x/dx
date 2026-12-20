@@ -59,12 +59,16 @@
         (do (map/put seen id (list/prepend pending items))
           (variant _ Ok (vector/push (get graph queue) pending))))))))
 
+(fn/private closed-arguments [(args (array/T signature/Type)) (i i32/T)] bool/T
+  (or (= i (array/length args))
+    (and (closed (array/get args i)) (closed-arguments args (+ i 1)))))
+
 ; Tests whether a type is independent of all remaining variables and projections.
 (fn closed [(type signature/Type)] bool/T
   (let base (signature/underlying type)
     (match (get base head)
       ((:or (Variable _ _) (Projection _ _ _)) false)
-      (_ (array/all (get base args) closed)))))
+      (_ (closed-arguments (get base args) 0)))))
 
 (fn/private edge [(graph Graph) (origin T) (apply-type (-> signature/Type signature/Type)) (expr body/Expr)]
   (result/T unit/T signature/Error)

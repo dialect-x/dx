@@ -2,6 +2,7 @@
 (import array-type)
 (import binary)
 (import identity)
+(import inference)
 (import name)
 (import record)
 (import signature)
@@ -30,12 +31,12 @@
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
-  (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))])
+  (nodes (map/T i32/T (Nullable Node))) (fresh inference/T) (mut count i32/T) (mut stack (list/T Node))])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
-  (new T groups entry symbols heap (map/create) 0 (list/empty)))
+  (new T groups entry symbols heap (map/create) (inference/of-binders (array/literal _)) 0 (list/empty)))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
@@ -364,7 +365,11 @@
   (match (known state type)
     ((non-null node) (variant _ Ok node))
     (null
-      (let root (try/result (enter state type (list/empty)))
+      ; One expression can reuse a type in a slot and inside a different slot.
+      ; Give each occurrence its own identity before following recursive dependencies.
+      (let/* [
+        (input (if (= 0 (array/length (get type args))) type (inference/substitute (get state fresh) type)))
+        (root (try/result (enter state input (list/empty))))]
         (do (try/result (walk state (list/prepend root (list/empty))))
           (variant _ Ok (get root node)))))))
 

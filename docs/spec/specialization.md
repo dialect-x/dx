@@ -23,5 +23,12 @@ Recursive groups preserve declaration identity, nullability and the ordering of 
 [Type aliases](../../.claude/skills/dx/references/language/namespaces.md#type-aliases) can forward through long chains of bare names without consuming a call frame per link.
 The checker shares successful expansions within one pass and resolves them again after edits.
 
+The [emitter](../../compiler/emit.dx) can use a type directly for layout and instruction selection when it has no remaining variables or associated type projections.
+The [closed type check](../../compiler/instance.dx) follows aliases and inspects every argument.
+Method dispatch and generic calls still substitute arguments before testing for growth.
+This preserves the difference between a receiver forwarded by the caller and a fixed receiver created in the method body.
+For a new heap layout, the [layout resolver](../../compiler/layout.dx) also gives each type argument occurrence a fresh identity before visiting dependencies.
+A nested pair can then contain an array of the first slot’s type without looking like a recursive expansion.
+
 Recursive calls and layouts can reuse one type in several parameter positions and later specialize those positions independently.
 The [specialization tests](../../tests/standalone/specialization.test.dx) exercise finite permutations, forwarded wrappers and resets in emitted Wasm.

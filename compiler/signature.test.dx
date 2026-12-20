@@ -1,6 +1,7 @@
 (import declaration)
 (import function)
 (import inference)
+(import instance)
 (import signature)
 (import source)
 (import symbol)
@@ -195,6 +196,23 @@
           (match (get second head)
             ((Substitution (:as {head (Alias _ _)} bound)) (ref/same bound alias))
             (_ false)))))
+    (_ false)))
+
+(test "closed emission types exclude variables and projections in later alias arguments"
+  (match (check (text/format
+    "(trait Read (type Item)) (impl Read i32/T (type Item bool/T)) "
+    "(type/alias (Handler A) (-> i32/T (array/T A))) "
+    "(fn (f (T Read)) [(n i32/T) (fixed (Handler bool/T)) (open (Handler T))] "
+    "(Handler (type/of Read Item T)) (trap))"))
+    ((Ok {variables binders parameters (:array {type n} {type fixed} {type open}) result projected})
+      (let state (inference/of-arguments binders (array/literal _ n))
+        (and
+          (instance/closed fixed)
+          (! (instance/closed open))
+          (! (instance/closed projected))
+          (instance/closed (inference/substitute state open))
+          (instance/closed (inference/substitute state projected))
+          (signature/same (inference/substitute state projected) fixed))))
     (_ false)))
 
 (test "only the forwarded argument counts as growth after substitution"
