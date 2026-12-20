@@ -101,6 +101,24 @@
       (matrix (array/filter cases flagged) 2 32 96 0)
       (matrix (array/filter cases (lambda [item] (! (flagged item)))) 1 4 4 4))))
 
+(test "callback factories follow handler returns and keep unknown deliveries unresolved"
+  (let cases (delivery/try-factories)
+    (and
+      (matrix cases 2 16 48 16)
+      (match (array/get cases 18)
+        ({text code expected false} (text/contains code "(catch/ref retry [{body f} err] (return f))"))
+        (_ false))
+      (match (array/get cases 57)
+        ({text code input 1 path (Some (:array "root" "read"))}
+          (and (text/contains code "(rethrow err)") (text/contains code "(catch/all (ref/func read))")))
+        (_ false))
+      (match (array/get cases 68)
+        ({text code unresolved true runs (:array {calls 0} {calls 1})} (text/contains code "(rethrow err)"))
+        (_ false))
+      (match (array/get cases 79)
+        ({text code unresolved true} (text/contains code "(set task body (ref/func read))"))
+        (_ false)))))
+
 (test "both callback permutations contribute reads while the second slot supplies the result"
   (let/* [
     (cases (delivery/capture-collisions))

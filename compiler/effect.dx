@@ -4026,6 +4026,8 @@
     ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (body/result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
     ((Primitive (:or "ref/null" "ref/nullable" "ref/require-non-null") _) (tracked (body/result-tail expr)))
+    ; The target walk joins normal completion with every possible handler.
+    ((Try _ _) (signature/callable (get (body/result-tail expr) type)))
     ((TryOption _ _ (None)) (function/option-result (get (body/result-tail expr) type)))
     ; A scalar operation can consume a traversal without exposing its step.
     ((Primitive _ _) :when (signature/row-value (get (body/result-tail expr) type)) true)

@@ -76,3 +76,12 @@ Run `node verify/effect.mjs --model tryResults --mutate` for 140 programs and 26
 Invoke a callback returned by a `try` expression directly and through a local variable.
 Compare normal completion, tagged handlers, catch-all handlers, rethrows and a throw while evaluating a payload.
 Ignoring the handler result must allow an executable call that the declared effects exclude.
+
+Run `node verify/effect.mjs --model tryFactories --mutate` for 80 programs and 160 executions.
+Call a closure or native reference returned from a factory ending in `try`.
+Check the ordinary result and both implicit and explicit returns from `catch`, `catch/ref` and `catch/all`.
+A rethrow can reach a catch-all handler that supplies its own callback.
+A handler that needs a rethrown payload still has an unknown target.
+Keep the same uncertainty for calls that can throw, interrupted payload construction and mutable callback fields.
+Expect 16 accepted controls, 48 paths naming the host import and 16 unresolved calls with an executable witness.
+The mutation drops the handler result and must expose a forbidden read.

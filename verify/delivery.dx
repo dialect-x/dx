@@ -645,6 +645,45 @@
         (completed (variant _ Callable (bit n 4) nullable) saved n)
         (retry-result nullable saved (- n 32)))))))
 
+; Return the protected result or the handler’s callback from a separate factory.
+(fn/private try-factory [(n i32/T)] Case
+  (let/* [
+    (native (bit n 0))
+    (early (bit n 1))
+    (unknown (>= n 64))
+    (normal (and (! unknown) (bit n 2)))
+    (caught (or unknown (bit n 3)))
+    (form (if unknown (+ 4 (i32// (- n 64) 4)) (i32// n 16)))
+    (kind (variant Returned Callable native false))
+    (handler (returned kind caught))
+    (send (text/format "(throw retry (new Job 7 " handler "))"))
+    (raised (match form
+      (4 (text/format "(deliver " handler ")"))
+      (6 (text/format "(throw retry (if flag " send " (new Job 7 " (returned kind false) ")))"))
+      (7 "(throw retry task)")
+      (_ send)))
+    (branch (text/format "(if flag " raised " " (returned kind normal) ")"))
+    (input (if (or (= form 3) (= form 5))
+      (text/format "(try " branch " (catch/ref retry [_ err] (rethrow err)))") branch))
+    (all (or (= form 2) (= form 3)))
+    (clause (if all "catch/all" (if (= form 1) "catch/ref retry [{body f} err]" "catch retry [{body f}]")))
+    (target (if all handler "f"))
+    (attempt (text/format "(try " input " (" clause " " (if early (text/format "(return " target ")") target) "))"))
+    (value (match form
+      (1 (text/format "(let f " (returned kind (! caught)) " " attempt ")"))
+      (7 (text/format "(let task (new Job 7 " (returned kind false) ") (do (set task body " handler ") " attempt "))"))
+      (_ attempt)))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias F (" (if native "FnRef" "->") " i32/T))\n"
+      "(struct Job [(slot i32/T :packed 8) (" (if (= form 7) "mut " "") "body F)])\n(tag retry [Job])\n"
+      (if (= form 4) "(fn deliver [(f F)] F (throw retry (new Job 7 f)))\n" "")
+      "(fn make [(flag bool/T)] F " value ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (let f (make flag) " (if native "(apply f)" "(f)") "))"))]
+    (forecast source unknown (if normal 0 1) (array/literal _ normal caught))))
+
+; Compares callback factories with direct handlers, rethrows and uncertain payloads.
+(fn try-factories [] (array/T Case) (array/init 80 try-factory))
+
 ; All six permutations have the same sum of callback locations.
 (fn/private collision [(first (array/T text/T)) (second (array/T text/T)) (slot i32/T)] Case
   (let/* [

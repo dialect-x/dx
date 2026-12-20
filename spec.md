@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track a callback returned directly by a [`try` expression](verify/exceptions.md) with a known handler.
-Compare the handler and ordinary paths with executed calls and retain conservative diagnostics for unknown payloads.
+Resolve an explicit callback return in the protected expression of a [`try`](verify/exceptions.md#aggregate-and-result-handlers).
+Check the ordinary result, the handler and an earlier return against three separate executions.
 
 ## Bootstrap details
+
+A [callback factory ending in `try`](verify/exceptions.md#aggregate-and-result-handlers) can now return a callback through a typed handler or a catch-all.
+When a handler reads a mutable field or an unknown payload, the checker keeps the call unresolved.
 
 [Callback factories](verify/optional-callbacks.md#returns-inside-computed-operands) combine explicit returns inside computed operands with the ordinary result.
 The checker reports the reachable host calls by name and keeps returns from nested lambdas separate.
@@ -46,9 +49,6 @@ Even an operand whose value is discarded can return a different callback to the 
 
 [Rewrite templates](.claude/skills/dx/references/commands/rewrite.md#keep-a-run-of-arguments) can copy a range of children with `(:use 1 .. -1)`.
 This lets one patch update calls of different lengths while preserving comments between arguments.
-
-Repeated [standard library checks](docs/spec/launch-cache.md) can reuse a validated result for a regular module in the installation.
-Checks after edits retain its `std/` namespace and validate the compiler and its dependencies.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

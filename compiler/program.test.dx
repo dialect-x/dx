@@ -11397,6 +11397,26 @@
         ((Err {message "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read"}) true)
         (_ false)))))
 
+(test "a callback factory can return a protected value or a handler payload"
+  (let/* [
+    (run (lambda [(expr text/T)] (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Job [(body (-> i32/T))]) (tag retry [Job]) "
+      "(fn fail [] (-> i32/T) (throw retry (new Job read))) "
+      "(fn make [(flag bool/T)] (-> i32/T) " expr ") "
+      "(fn root [(flag bool/T)] i32/T :effects [] (apply (make flag)))") "")))
+    (direct (lambda [(name text/T)] (run (text/format
+      "(let f read (try (if flag (throw retry (new Job " name ")) local) "
+      "  (catch/ref retry [{body f} err] (return f))))"))))]
+    (and
+      (result/is-ok (direct "local"))
+      (match (direct "read")
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false))
+      (match (run "(try (if flag (fail) local) (catch retry [{body f}] f))")
+        ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+        (_ false)))))
+
 (test "a return in a discarded select operand can choose the callback invoked by the caller"
   (let/* [
     (run (lambda [(expr text/T)] (check (text/format

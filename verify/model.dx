@@ -81,6 +81,7 @@
         "(collect-targets bindings scope yes pending)"))
     (skip-result-input (change "(invoke search work (result-input-targets shape tag) (list/empty))" "()"))
     (drop-extra-rows (change "(join out extra)" "()"))
+    (drop-handlers (change "(union items (targets bindings scope (get handler body)))" "items"))
     (skip-payloads
       (change "(direct-payloads (array/fold args rest (lambda [work value] (list/prepend value work))))"
         "(direct-payloads rest)"))
@@ -323,8 +324,8 @@
       (register "delivery" "initialized-throws" 48 run skip-payloads)
       (register "delivery" "try-aggregates" 96 run
         (change "(array/init (+ 1 (array/length handlers)) (lambda [i]" "(array/init 1 (lambda [i]"))
-      (register "delivery" "try-results" 140 run
-        (change "(union items (targets bindings scope (get handler body)))" "items"))
+      (register "delivery" "try-results" 140 run drop-handlers)
+      (register "delivery" "try-factories" 80 run drop-handlers)
       (register "delivery" "nullable-calls" 104 run
         (change "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))\n      (return (collect-targets bindings scope value pending))"
           "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value)) (list/empty)"))
