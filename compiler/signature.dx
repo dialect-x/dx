@@ -1116,14 +1116,19 @@
 ; Returns a representative bound for a checked boundary or null when unbounded.
 ; For two fixed result callbacks, check the permissions on each payload separately.
 (fn permissions [(type Type)] (Nullable Effects)
-  (match type
-    ({head (Builtin) name "Nullable" args (:array item)} (get item permissions))
-    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
-      (permissions item))
-    ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
-      (match (payload-permissions ok)
-        (null (payload-permissions err))
-        ((:as _ bound) bound)))
+  (match (get type args)
+    ((:array item)
+      (match (get type head)
+        ((Builtin) :when (text/= (get type name) "Nullable") (get item permissions))
+        ((Named {owner "std/option" token {value (Symbol "T")}}) (permissions item))
+        (_ (get type permissions))))
+    ((:array ok err)
+      (match (get type head)
+        ((Named {owner "std/result" token {value (Symbol "T")}})
+          (match (payload-permissions ok)
+            (null (payload-permissions err))
+            ((:as _ bound) bound)))
+        (_ (get type permissions))))
     (_ (get type permissions))))
 
 ; Recognizes a callback guarantee retained on a checked annotation.

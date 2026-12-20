@@ -5089,6 +5089,28 @@
       (reject ":fallback local" ":fallback read")
       (reject "Err 3" "Ok (ref/func read)"))))
 
+(test "permission lookup keeps the first bounded result payload through nested options"
+  (match (check (text/format
+    "(import std/option :as o) (import std/result :as r) "
+    "(fn f [(plain i32/T) (wrapped (Nullable (-> i32/T :effects []))) "
+    "(both (o/T (o/T (r/T (-> i32/T :effects []) (FnRef i32/T :effects []))))) "
+    "(right (r/T i32/T (-> i32/T :effects [])))] unit/T ())") "")
+    ((Ok (:array {signature {parameters (:array {type plain} {type wrapped} {type both} {type right})}}))
+      (match (get (signature/option-leaf both) args)
+        ((:array first second)
+          (and
+            (! (signature/bounded plain))
+            (signature/bounded wrapped)
+            (signature/bounded both)
+            (signature/bounded right)
+            (signature/bounded second)
+            (! (ref/same (get first permissions) (get second permissions)))
+            (ref/same (signature/permissions both) (get first permissions))
+            (ref/same (signature/permissions wrapped) (get (array/get (get wrapped args) 0) permissions))
+            (ref/same (signature/permissions right) (get (array/get (get right args) 1) permissions))))
+        (_ false)))
+    (_ false)))
+
 (test "an error callback delegates its row independently of evaluating the result"
   (let/* [
     (dep (text/format

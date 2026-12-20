@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce unnecessary name checks when resolving host permissions on callback types.
-Compare direct, nullable, optional and result payloads and verify that both successful and rejected declarations retain their diagnostics.
+Validate the input and output of `dx fix` without retaining two syntax trees.
+Compare diagnostics and suggested repairs with the original reader across real and generated source files.
 
 ## Bootstrap details
+
+The [signature checker](compiler/signature.dx) checks arity before comparing names when looking up a callback’s host permissions.
+[Tests](compiler/program.test.dx) exercise nested options and the priority of the two payloads in a result.
 
 A [callback factory](docs/spec/factory-rows.md) can return a closure matched through a saved option or nullable reference without invoking it.
 [Generated programs](verify/returned-callbacks.md#result-rows-and-identity-functions) check the effects of constructing, discarding and invoking the result separately.
@@ -46,9 +49,6 @@ Use `./dx select --forms '(form row "0012")' tests/fixtures/columns.csv` to find
 
 The compiler [renders diagnostics](compiler/session-request.dx) for common inspection failures directly in dX.
 The [launcher checks](tests/local-compiler.mjs) exercise malformed queries and source errors with Node unavailable.
-
-The [body checker](compiler/body.dx) skips an intermediate `Ok` allocation when it resolves a local value.
-[Callback checks](compiler/default.dx) reuse the type argument under an option while preserving the original aliases.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

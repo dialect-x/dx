@@ -10,6 +10,11 @@ Check both a guarded arm and at least three unguarded cases with dense tags.
 Verify that only the second test emits `br_table`.
 Run `tests/commands.sh --compiler FILE.wasm patterns-emission` to check that a foreign value with the right tag and the wrong payload layout still traps.
 
+When a multi-field pattern is expensive, inspect the emitted Wasm for predicates joined by `i32.and`.
+Both operands run even when the first test fails.
+Try an outer match on a discriminating field before comparing names, as in [callback permissions](../../../../../compiler/signature.dx).
+Compare call counts and elapsed time on the same inputs and check the rejected cases too.
+
 For the [binary writer](../../../../../compiler/binary.dx), check payload lengths separately from their LEB128 length fields.
 Use [the boundary tests](../../../../../compiler/binary.test.dx) for code followed by data and names, multibyte custom names and independent copies of mutable inputs.
 Vary each segment length independently of the enclosing data section length across 127 and 16,383 bytes.
