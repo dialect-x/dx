@@ -478,7 +478,11 @@
     (roots (try/result (array/try-map names (lambda [name]
       (result/map-error (symbol/lookup index owner (variant _ Function) name)
         (lambda [error] (explain "function" name error)))))))
-    (reports (try/result (effect/reports index (get pass functions) owner roots graph/check-definition)
+    ; Reuse validated standard bodies while each report traces its own calls.
+    (resolve (match (get pass dependencies)
+      ((None) graph/check-definition)
+      ((Some cache) (lambda [symbols item] (graph/dependency cache symbols item)))))
+    (reports (try/result (effect/reports index (get pass functions) owner roots resolve)
       :map-error signature/format-error))]
     (match reports
       ((:array) (variant _ Ok "(reports)"))

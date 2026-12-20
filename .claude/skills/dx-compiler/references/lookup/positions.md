@@ -75,6 +75,9 @@ An unrelated project directory named `std` must remain local.
 Compare `./dx definition --compiler dx.wasm app/hello.dx 6 6` with the same command without the compiler flag.
 The standalone `effects NAME [NAME ...]` query resolves every function in the entry namespace through `pipeline/effects` before tracing any of them.
 Share the body cache across roots in `effect/reports` and start a fresh traversal for each root to preserve independent paths.
+Use `program/dependency` for validated standard bodies when the checked pass carries a dependency cache.
+Test the body identity across same-width edits that switch a callback from a pure function to an import.
+Change the helper itself as well and compare the subsequent report with a fresh session.
 For `effects --select QUERY`, intersect matches with the written document roots before looking up names.
 This excludes inline declarations that could otherwise resolve to a same-named entry function.
 Test empty and singleton selections with the same named report format as larger batches.

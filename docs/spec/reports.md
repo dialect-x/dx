@@ -17,6 +17,10 @@ An omitted optional field or a `None` layer contributes no callback calls.
 The checker infers the field path for a direct return or a lambda forwarding its arguments to the field.
 For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)` when `box` is the first parameter.
 
+A resident report can reuse standard function bodies from the [validated revision](revisions.md).
+Each root still traces its own calls with the current callback arguments.
+The [revision tests](../../compiler/revision.test.dx) follow a helper across a same-width caller edit, a changed body, an invalid callback contract and recovery.
+
 Structural effect queries reuse the entry document and the checked graph.
 The [pipeline tests](../../compiler/pipeline.test.dx) cover generic functions, private declarations, nested namespaces and empty selections.
 The [session tests](../../tests/check-session.mjs) compare a selector with an explicit batch and move a matching call between functions.

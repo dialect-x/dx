@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse validated function bodies in [effect reports](.claude/skills/dx/references/commands/grants.md#querying-host-access) after a source edit.
-Check that changed dependencies, invalid contracts and recovery still produce the same results as fresh checks.
+Find a heading from the text of a definition, example or link in the [section reader](pkg/README.md#reading-one-markdown-section).
+Keep nested matches under the nearest heading and allow combined title and text filters.
 
 ## Bootstrap details
+
+[Effect reports](docs/spec/reports.md) reuse validated standard function bodies across editor revisions.
+Each query still traces its own root with the current callback arguments and checks changes to dependencies.
 
 The [data declaration reader](docs/spec/wasm-imports.md) packs adjacent bytes together, writes typed lanes in place and keeps a single UTF-8 run directly.
 A mixed declaration joins the runs once in source order.
@@ -46,9 +49,6 @@ The [option and result laws](verify/laws.md#option-laws) check both cases for ea
 
 The [binary writer](docs/spec/emission.md) copies active and passive bytes directly into their final positions in the module.
 It measures the section before allocation and writes pooled text as UTF-16 code units.
-
-The checker examines consecutive [protected expressions](verify/exceptions.md#enclosing-handlers) once when identifying the callbacks their handlers can return.
-If the innermost handler consumes the only possible throw, more layers add no callback choice.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -1745,7 +1745,8 @@
     (entry (text/format "(import " target " :as " alias ")\n"
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn pure [] i32/T 1)\n"
-      "(fn run [] i32/T :effects " bound " (" alias "/invoke " callback "))\n"
+      "(fn run [] i32/T " (if (text/= bound "") "" (text/format ":effects " bound " "))
+      "(" alias "/invoke " callback "))\n"
       "(module/exports explicit) (export \"helper\" " alias "/" exported ")"))
     (input (match (source/load-entry "app.dx" (lambda [path]
       (match path
@@ -1805,6 +1806,54 @@
           (match (pipeline/query repaired 4 32 true) ((Ok "std/worker.dx:1:5") true) (_ false))))
       (result/is-ok (pipeline/check (library-edit history "read" :bound "[read]")))
       (rejects "read"))))
+
+(test "effect reports share standard bodies while each edited callback gets its own trace"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (prepare (lambda [(callback text/T) (body text/T)] (library-edit history callback :bound "" :documents documents
+      :invoke (text/format "(fn invoke [(f (-> i32/T))] i32/T " body ")"))))
+    (report (lambda [(input pipeline/Prepared)] (pipeline/effects input "app" (array/literal _ "run"))))
+    (first (prepare "pure" "(f)"))
+    (initial (report first))
+    ; A read-only view finds the same body across edits only if the report populated the cache.
+    (load (lambda [(input pipeline/Prepared)]
+      (let/* [
+        (pass (saved input))
+        (index (symbol/without-cursors (get pass index)))
+        (helper (match (symbol/lookup index "std/worker" (variant _ Function) "invoke") ((Ok item) item) (_ (trap))))
+        (cache (program/dependency-cache (get pass dependencies)))]
+        (match (program/dependency cache index helper) ((Ok item) item) (_ (trap))))))
+    (before (load first))
+    (changed (prepare "read" "(f)"))
+    (reads (report changed))]
+    (and
+      (match initial ((Ok "(effects)") true) (_ false))
+      (match reads ((Ok answer) (text/contains answer "\"env\" \"read\"")) (_ false))
+      (ref/same before (load changed))
+      (match (report (prepare "read" "123")) ((Ok "(effects)") true) (_ false))
+      (match (report (prepare "read" "bad")) ((Err message) (text/contains message "bad")) (_ false))
+      (equal/same reads (report (prepare "read" "(f)")))
+      (equal/same initial (report first)))))
+
+(test "effect reports check the current standard callback contract after failures"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (report (lambda [(callback text/T) (bound text/T)]
+      (let input (library-edit history callback :bound "" :documents documents :exported "value"
+        :invoke (text/format "(fn invoke [(f (-> i32/T" bound "))] i32/T (f)) (fn value [] i32/T 0)"))
+        (pipeline/effects input "app" (array/literal _ "run")))))
+    (open (report "read" ""))
+    (rejects (lambda [] (match (report "read" " :effects []")
+      ((Err issue) (text/contains issue "callback argument 'f' must be host-independent"))
+      (_ false))))]
+    (and
+      (match open ((Ok answer) (text/contains answer "\"env\" \"read\"")) (_ false))
+      (rejects)
+      (match (report "pure" " :effects []") ((Ok "(effects)") true) (_ false))
+      (rejects)
+      (equal/same open (report "read" "")))))
 
 (test "plain module edits recheck standard callbacks and emit the current helper"
   (let/* [
