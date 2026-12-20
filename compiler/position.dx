@@ -656,7 +656,7 @@
 
 ; Keep entry reports outside the complete pass used for builds and subsequent edits.
 (enum/private Inspection (Ordinary) (Built (array/T body/Function)) (Pending Revision)
-  (Verified (option/T bool/T)) (Entry Cache))
+  (Verified (option/T bool/T)) (Entry Cache (option/T reader/Form)))
 
 ; Retain a diagnostic only when the shared declaration check fails.
 (enum/private Recording (Unseen) (Rejected text/T) (Recorded Checked))
@@ -692,7 +692,7 @@
       ((Recorded pass) :when (! (symbol/has-predictions (get pass index))) (get pass functions))
       ((:or (Unseen) (Rejected _)) :when baseline
         (match (get state inspection)
-          ((:or (Pending _) (Verified _) (Entry _))
+          ((:or (Pending _) (Verified _) (Entry _ _))
             (match (get state previous) ((Some prior) (get prior functions)) (_ (array/literal _))))
           (_ (array/literal _))))
       (_ (array/literal _)))))
@@ -758,7 +758,7 @@
       (let ok (apply run)
         (do (set state inspection (if ok (variant _ Verified entry) (variant _ Ordinary))) ok)))
     ((:or (Ordinary) (Built _) (Pending (Remember _))) false)
-    ((:or (Verified _) (Entry _)) true)))
+    ((:or (Verified _) (Entry _ _)) true)))
 
 ; Shares an isolated check between an explicit check and a first editor query in either order.
 (fn verified [(input source/Program) (index symbol/T) (state Cache)] bool/T
@@ -788,33 +788,61 @@
           (match (get item body) ((None) true) (_ (instance/independent item)))))))]
       (do (set prior independent-entry (variant _ Some allowed)) allowed)))))
 
+; Other callers can revisit a declared signature, but only this function checks its written body.
+; Keep headers and inferred results on the full entry path.
+(fn/private selected-body [(form reader/Form) (requests (array/T symbol/Cursor))] bool/T
+  (match requests
+    ((:array {at at source file} :rest) :when (and (<= (get form start) at) (< at (get form end)))
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} {value (Symbol _)} _ result body))
+          ; A wider request rechecks this declaration, so skip the shortcut for large parts of the file.
+          (and (<= (- (get form end) (get form start)) (i32// (text/code-unit-length (get file text)) 4))
+            (! (signature/has-hole result))
+            (array/all requests (lambda [cursor]
+              (and (<= (get body start) (get cursor at)) (< (get cursor at) (get body end)))))))
+        (_ false)))
+    (_ false)))
+
 ; Resolve current callers against every current declaration.
-; No local specialization can add further entry reports during the full pass.
-(fn/private inspection [(input source/Program) (index symbol/T) (state Cache)] (option/T Cache)
+; Widen a one-body recording on the first different request and keep the complete entry thereafter.
+(fn/private inspection [(input source/Program) (index symbol/T) (state Cache) (requests (array/T symbol/Cursor))]
+  (option/T Cache)
   (if (! (current input index state)) (variant _ None)
-    (match (get state inspection)
-      ((:or (Ordinary) (Built _) (Pending (Remember _))) (variant _ None))
-      ((Entry local) (variant _ Some local))
-      ((:or (Pending (Verify _ known)) (Verified known))
-        (let/* [
-          (entry (array/get (get input units) 0))
-          (prior (try/option (get state previous)))
-          ; Skip speculative work when a query already needs the entire graph.
-          (allowed (match known ((Some value) value) (_ (independent prior))))
-          (_ (if (and allowed (separate input entry) (prove state)) () (return (variant _ None))))
-          (_ (set state inspection (variant _ Ordinary)))
-          (rows (new RowCache (map/create) (program/inspection-bodies (get prior functions))))
-          (local (new Cache (with input {units (array/literal _ entry)}) index (variant _ None)
-            (variant _ Unseen) rows (variant _ Ordinary)))
-          (_ (try/option (option/of-result (record local))))]
-          (do
-            (set state inspection (variant _ Entry local))
-            (variant _ Some local)))))))
+    (let/* [
+      (prior (try/option (get state previous)))
+      (entry (array/get (get input units) 0))
+      (body (get entry body))
+      (selected (match (get state inspection)
+        ((:or (Ordinary) (Built _) (Pending (Remember _))) (return (variant _ None)))
+        ((Entry local scope)
+          (match scope
+            ((Some form) :when (! (selected-body form requests)) (variant _ None))
+            (_ (return (variant _ Some local)))))
+        ((:or (Pending (Verify _ known)) (Verified known))
+          (let allowed (match known ((Some value) value) (_ (independent prior)))
+            (if (and allowed (separate input entry) (prove state))
+              (if (= (array/length requests) 0) (variant _ None)
+                (array/find (get body declarations) (lambda [form] (selected-body form requests))))
+              (return (variant _ None)))))))
+      (unit (match selected
+        ((Some form) (with entry {body (with body {declarations (array/literal _ form)})}))
+        (_ entry)))
+      ; These cursorless displays still address the same declarations in the same verified snapshot.
+      (rows (match (get state inspection)
+        ((Entry local _) (get local rows))
+        (_ (new RowCache (map/create) (program/inspection-bodies (get prior functions))))))
+      (_ (set state inspection (variant _ Ordinary)))
+      (local (new Cache (with input {units (array/literal _ unit)}) index (variant _ None)
+        (variant _ Unseen) rows (variant _ Ordinary)))
+      (_ (try/option (option/of-result (record local))))]
+      (do
+        (set state inspection (variant _ Entry local selected))
+        (variant _ Some local)))))
 
 ; Returns the current entry functions and tests for local binding and call reports.
 (fn entry-bodies [(input source/Program) (index symbol/T) (state Cache)]
   (option/T (pair/T (array/T body/Function) (array/T body/Function)))
-  (let pass (try/option (saved (try/option (inspection input index state))))
+  (let pass (try/option (saved (try/option (inspection input index state (array/literal _)))))
     (variant _ Some (pair/make (get pass functions) (get pass tests)))))
 
 ; Reuses completed bodies only in their original snapshot.
@@ -841,7 +869,7 @@
   (offsets (array/T i32/T)) (definition bool/T) (cache (option/T Cache))] (result/T (array/T text/T) signature/Error)
   (let/* [
     (requests (cursors file offsets definition))
-    (selected (option/and-then cache (lambda [state] (inspection input index state))))
+    (selected (option/and-then cache (lambda [state] (inspection input index state requests))))
     (active (match selected ((Some _) selected) (_ cache)))
     (graph (match selected ((Some state) (get state input)) (_ input)))
     (pass (try/result (checked graph index requests active)))

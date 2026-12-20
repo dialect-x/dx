@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten the first type query after a checked edit to an independent function.
-Keep combined type and definition results consistent with a full check when later queries widen the scope.
+Allow a helper with a variable callback row to accept a separate fixed callback in either case of a standard result.
+Check both the callback supplied by the caller and the imports the helper may use when it receives that case.
 
 ## Bootstrap details
+
+After a verified edit the [position checker](docs/spec/positions.md) can record one independent function body on demand.
+[Revision tests](compiler/revision.test.dx) compare subsequent queries across functions and full call reports with a fresh check.
 
 The [emitter](docs/spec/specialization.md) reuses closed types for known layouts and instruction selection.
 [Specialization tests](tests/standalone/specialization.test.dx) keep fresh type identities for recursive methods and new heap layouts.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/helper-positions.md) keeps fixed callback bounds 
 
 [Binding analysis](compiler/demand.dx) looks up generated locals by the identity of their source forms.
 [Body tests](compiler/body.test.dx) check distinct values at the same source offset in both declaration orders.
-
-The [argument planner](compiler/call.dx) shares positional slot assignment across calls and forwarding lambdas.
-[Tests](compiler/call.test.dx) verify that each slot keeps its original source form.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

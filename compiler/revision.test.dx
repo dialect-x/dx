@@ -1344,6 +1344,37 @@
       (equal/same (report next) (report fresh))
       (complete next))))
 
+(test "verified body cursors widen to sibling callbacks and test calls in either order"
+  (let/* [
+    (entry (text/format "(import origin :as o)\n"
+      "(fn first [] (-> i32/T) (p/select))\n"
+      "(fn second [] (-> i32/T) (p/select))\n"
+      "(fn run [] i32/T (let saved (first) (saved)))\n"
+      "(fn other [] i32/T (let saved (second) (saved)))\n"
+      "(test \"runs\" (= (run) (other)))\n"
+      "(fn main [] unit/T (do (run) (other) ()))"))
+    (check (lambda [(calls-first bool/T)]
+      (let/* [
+        (history (pipeline/history))
+        (initial (pipeline/verify (callback-edit history entry "pure")))
+        (next (callback-edit history entry "read" "; Moved 🙂.\r\n"))
+        (fresh (callback-edit (pipeline/history) entry "read" "; Moved 🙂.\r\n"))
+        (first (pipeline/query next 2 26 false))
+        (later (callback-edit history entry "(lambda [] 3)"))
+        (calls (lambda [] (equal/same (pipeline/calls next true) (pipeline/calls fresh true))))
+        (siblings (lambda [] (equal/same (pipeline/selector-details next "(atom p/select)")
+          (pipeline/selector-details fresh "(atom p/select)"))))]
+        (and
+          (result/is-ok initial)
+          (match first ((Ok "(-> (-> i32/T :effects [o/read]) :effects [])") true) (_ false))
+          (match (pipeline/query later 2 26 false) ((Ok "(-> (-> i32/T :effects []) :effects [])") true) (_ false))
+          (result/is-ok (pipeline/verify next))
+          (if calls-first (and (calls) (siblings)) (and (siblings) (calls)))
+          (equal/same (pipeline/query next 3 27 false) first)
+          (equal/same (pipeline/bindings next) (pipeline/bindings fresh))
+          (! (complete next))))))]
+    (and (check true) (check false))))
+
 (test "two displayed callback rows see the current target without exposing a partial pass to later edits"
   (let/* [
     (entry (text/format "(import origin :as o)\n"

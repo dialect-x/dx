@@ -30,6 +30,12 @@ After a rename, the [editor checks](../../tests/check-session.mjs) verify both t
 
 The [session tests](../../tests/check-session.mjs) compare resident type queries and diagnostics with a fresh compiler after moving a row, tightening a fixed bound and restoring an imported helper alias.
 
+After a verified edit the [position checker](../../compiler/position.dx) can record one function when all requested offsets lie within its body.
+This requires an independent entry, a plain function with a fixed result and a declaration spanning at most a quarter of the file.
+Header queries, queries that cross bodies and reports of calls or bindings need the complete entry.
+The [revision tests](../../compiler/revision.test.dx) exercise both orders and check retained snapshots after a second edit.
+A later build or revision still requires a complete check.
+
 Successful editor checks and position queries share checked bodies on the same snapshot.
 The [pipeline tests](../../compiler/pipeline.test.dx) cover both request orders, failed checks and invalid exports that still permit symbol lookup.
 Use `node bench/type-query.mjs --large --check --adapter ADAPTER.wasm` to time the check and the first cursor move separately.

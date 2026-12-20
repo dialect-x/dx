@@ -65,6 +65,13 @@ Test invalid exports in both the entry and a dependency because position queries
 Record a verified entry against the full symbol index only when no other unit or specialization can contribute reports for that source.
 Use the complete pass for cycles through the entry, inline siblings, local specialization or WasmGC recursion groups.
 Never use an entry recording as a whole-program result, an emission input or a later revision baseline.
+After a verified edit, cursors inside one written free function body with a fixed result can use a recording of that declaration alone.
+Keep the full entry for inferred results and signature cursors because other callers can revisit them.
+Prefer the full entry for large declarations because widening rechecks the first body.
+When any requested offset falls outside the recorded body or a call or binding report needs all bodies, replace the partial recording with the complete entry.
+Preserve cursorless callback rows only while widening within the same verified graph and index.
+Test mixed batches and complete reports in both orders, including a retained snapshot after another callback edit.
+Time the full sequence as well as the first position.
 When several displays need callback rows, share checked dependency bodies only within that cursorless inspection and require exact declaration identity.
 Change the target behind two different callback factories and inspect both types before requesting a complete pass.
 Validate exports on the first whole-program request even when a cursor query already checked the bodies.
