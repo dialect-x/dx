@@ -405,30 +405,48 @@
 (struct LocatedMember [(key text/T) (value T) (start i32/T) (key-end i32/T) (value-start i32/T) (end i32/T)])
 
 ; Skip nested containers in validated text without counting punctuation inside strings.
-(fn/private member-end [(s text/T) (at i32/T) (depth i32/T)] i32/T
+(fn/private value-end [(s text/T) (at i32/T) (depth i32/T)] i32/T
   (let after (+ at 1)
     (match (text/code-unit-at s at)
-      ((:or 91 123) (member-end s after (+ depth 1)))
-      ((:or 93 125) (if (= depth 1) after (member-end s after (- depth 1))))
+      ((:or 91 123) (value-end s after (+ depth 1)))
+      ((:or 93 125) (if (= depth 1) after (value-end s after (- depth 1))))
       (34
         (let next (quoted-end s after)
-          (if (= depth 0) next (member-end s next depth))))
-      (_ (if (= depth 0) (scalar-end s after) (member-end s after depth))))))
+          (if (= depth 0) next (value-end s next depth))))
+      (_ (if (= depth 0) (scalar-end s after) (value-end s after depth))))))
 
-(struct/private MemberCursor [(mut at i32/T)])
+(struct/private Cursor [(mut at i32/T)])
+
+; Retains one top-level array element and its half-open UTF-16 range without surrounding whitespace.
+(struct LocatedElement [(value T) (start i32/T) (end i32/T)])
+
+; Reads a complete JSON array and locates its elements in source order.
+; Reports the same syntax errors as `read` or the first token's UTF-16 offset for a valid non-array.
+(fn read-array [(s text/T)] (result/T (array/T LocatedElement) i32/T)
+  (match (try/result (read s))
+    ((Array values)
+      (let cursor (new Cursor (skip-space s 0))
+        (variant _ Ok (array/map values (lambda [value]
+          (let/* [
+            (start (skip-space s (+ (get cursor at) 1)))
+            (end (value-end s start 0))]
+            (do
+              (set cursor at (skip-space s end))
+              (new LocatedElement value start end))))))))
+    (_ (raise (skip-space s 0)))))
 
 ; Reads one complete JSON object and locates each top-level member in source order, including duplicate keys.
 ; Reports the same syntax errors as `read` or the first token's UTF-16 offset for a valid non-object.
 (fn read-object [(s text/T)] (result/T (array/T LocatedMember) i32/T)
   (match (try/result (read s))
     ((Object members)
-      (let cursor (new MemberCursor (skip-space s 0))
+      (let cursor (new Cursor (skip-space s 0))
         (variant _ Ok (array/map members (lambda [member]
           (let/* [
             (start (skip-space s (+ (get cursor at) 1)))
             (key-end (quoted-end s (+ start 1)))
             (value-start (skip-space s (+ (skip-space s key-end) 1)))
-            (end (member-end s value-start 0))]
+            (end (value-end s value-start 0))]
             (do
               (set cursor at (skip-space s end))
               (new LocatedMember (get member key) (get member value) start key-end value-start end))))))))

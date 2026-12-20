@@ -329,10 +329,41 @@
       (lambda [s]
         (match (json/read-object (text/format "\t\r\n" s)) ((Err 3) true) (_ false))))))
 
-(test "JSON object locations preserve reader errors even for malformed non-objects"
+(test "JSON array ranges preserve literal spellings and punctuation inside nested values"
+  (let input " \t[ \"🍋\\u0041\" \r\n, -0.010E+3,\t false, {\"x\":[\"],\\\"\\\\\",true]}, [],null ]"
+    (match (json/read-array input)
+      ((Ok (:array
+        {value (String "🍋A") start 4 end 14}
+        {value (Number "-0.010E+3") start 19 end 28}
+        {value (Bool false) start 31 end 36}
+        {value (Object (:array {key "x" value (Array (:array (String "],\"\\") (Bool true)))})) start 38 end 59}
+        {value (Array (:array)) start 61 end 63}
+        {value (Null) start 64 end 68})) true)
+      (_ false))))
+
+(test "array ranges stop at a deep value and distinguish identical neighbors"
+  (let/* [
+    (deep (text/format (text/join (array/repeat "[" 4096) "") "0" (text/join (array/repeat "]" 4096) "")))
+    (source (text/format "[" deep ", 7, 7 ]"))]
+    (match (json/read-array source)
+      ((Ok (:array first {value (Number "7") start 8196 end 8197} {value (Number "7") start 8199 end 8200}))
+        (text/= (text/slice-code-units source (get first start) (get first end)) deep))
+      (_ false))))
+
+(test "an empty JSON array has no ranges and valid non-arrays fail at the first token"
+  (and
+    (match (json/read-array " [ \r\n ]\t") ((Ok (:array)) true) (_ false))
+    (array/all (array/literal _ "null" "false" "42" "\"🙂\"" "{\"x\":[]}")
+      (lambda [s]
+        (match (json/read-array (text/format "\t\r\n" s)) ((Err 3) true) (_ false))))))
+
+(test "JSON array and object locations preserve syntax errors before checking the root type"
   (array/all (array/literal _ "" "  " "{\"x\"}" "{\"🍋\":}" "{\"x\":1,}" "{\"\\uD800\":0}"
     "{\"x\":[0,]}" "{\"x\":1} false" "[3.4e-]" "\"\\uD800\"" "null true")
     (lambda [s]
       (match (json/read s)
-        ((Err at) (match (json/read-object s) ((Err pos) (= pos at)) (_ false)))
+        ((Err at)
+          (and
+            (match (json/read-array s) ((Err pos) (= pos at)) (_ false))
+            (match (json/read-object s) ((Err pos) (= pos at)) (_ false))))
         (_ false)))))

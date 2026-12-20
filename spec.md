@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preserve the source ranges of individual elements when reading a JSON array.
-Use those ranges to support nonempty arrays of a single scalar type in imported JSON settings.
+Map nonempty arrays of strings, booleans or signed 32-bit integers in imported JSON settings to shared immutable arrays.
+Check each element, report the first incompatible value at its original position and omit unused arrays from the output.
 
 ## Bootstrap details
+
+`json/read-array` returns each decoded element with its [original source range](docs/spec/json.md).
+[Reader tests](tests/json-decode.test.dx) cover escaped text, deep nesting, malformed input and repeated values.
 
 On Linux the [launcher](docs/spec/launcher.md) can reuse checks and builds for loose scripts that import nested dX, JSON or CSV files.
 [Cache tests](tests/local-compiler.mjs) cover transitive changes, backdated edits and missing files.
@@ -46,9 +49,6 @@ The [binding report](compiler/binding.dx) indexes written tokens by their exact 
 
 On Linux, [`dx select --check`](docs/spec/selector.md) checks a staged revision against the saved file’s imports before showing or applying a patch.
 A failed check leaves the file untouched and an unchanged match still uses the current dependencies.
-
-[`array/of-vector`](std/array.dx) reads the first element only after checking the length, avoiding an intermediate option on nonempty inputs.
-[Snapshot tests](tests/array-traversal.test.dx) check leading nulls, independent slots, shared references and growth during traversal.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -74,6 +74,25 @@ The value spans `value-start` to `end` and excludes surrounding whitespace.
 Malformed input reports the same offset as `json/read`.
 A valid non-object reports the offset of its first token.
 
+Use `(json/read-array source)` for the corresponding array elements.
+It returns `(result/T (array/T json/LocatedElement) i32/T)` in source order.
+Each element has a decoded `value` and a half-open range from `start` to `end` in UTF-16 code units.
+The range covers the complete value, including the delimiters of any nested container.
+Whitespace between elements belongs to neither range.
+Malformed input keeps the error from `json/read` and a valid non-array fails at its first token.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "recover the original spelling of an array element"
+  (let source "[ \"🍋\", 1.50e2, true ]"
+    (match (json/read-array source)
+      ((Ok (:array _ item _))
+        (text/= (text/slice-code-units source (get item start) (get item end)) "1.50e2"))
+      (_ false))))
+```
+
 `(json/write value)` returns `(result/T text/T json/WriteError)`.
 The output uses compact separators and the same string escaping as `json/quote` for both keys and values.
 Every `Number` payload must be a single number token with no surrounding whitespace.
