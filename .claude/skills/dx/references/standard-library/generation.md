@@ -145,6 +145,9 @@ A `(shrink/T A)` takes an `A` and returns a lazy `(iter/T A)` of candidates.
 Choose candidates that preserve the generator's constraints.
 Use `shrink/integer` for ranges containing zero or `(shrink/toward 10)` for a range starting at 10.
 Use `shrink/array` to remove chunks before shrinking individual elements and `shrink/fixed` to preserve length.
+For five elements the deletion sizes are five, two and one.
+Each size visits whole chunks from left to right, so the two-element cuts leave the last element in place.
+Both shrinkers return fresh arrays with shared elements.
 For custom shrinkers, make each iterator step terminate even if the candidate sequence is infinite.
 
 ### Shrinking operation traces

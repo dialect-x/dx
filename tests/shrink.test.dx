@@ -45,6 +45,46 @@
     (r (shrink/sample g 23 simplify (lambda [_] false)))]
     (equal/same (get r value) (array/literal _ 10 10 10))))
 
+(test "array shrinking deletes aligned chunks in order before editing every slot"
+  (let/* [
+    (items (array/literal _ 1 2 3 4 5))
+    (reduce (shrink/array (lambda [(_ i32/T)] (iter/range 0 1))))]
+    (match (array/of-iter (reduce items))
+      ((:array
+        (:array)
+        (:array 3 4 5) (:array 1 2 5)
+        (:array 2 3 4 5) (:array 1 3 4 5) (:array 1 2 4 5) (:array 1 2 3 5) (:array 1 2 3 4)
+        (:array 0 2 3 4 5) (:array 1 0 3 4 5) (:array 1 2 0 4 5) (:array 1 2 3 0 5) (:array 1 2 3 4 0))
+        true)
+      (_ false))))
+
+(test "deletions and replacements copy slots while retaining element identity"
+  (let/* [
+    (a (array/literal _ 1))
+    (b (array/literal _ 2))
+    (c (array/literal _ 0))
+    (items (array/literal _ a b))
+    (reduce (shrink/array (lambda [(_ (array/T i32/T))] (iter/of-array (array/literal _ c)))))]
+    (match (array/of-iter (reduce items))
+      ((:array (:array) right left first second)
+        (do
+          (array/set first 1 a)
+          (array/set left 0 c)
+          (and
+            (ref/same (array/get items 0) a)
+            (ref/same (array/get items 1) b)
+            (ref/same (array/get right 0) b)
+            (ref/same (array/get first 0) c)
+            (ref/same (array/get second 0) a)
+            (ref/same (array/get second 1) c))))
+      (_ false))))
+
+(test "an empty array has no candidates and a single deletion needs no element edits"
+  (let reduce (shrink/array (lambda [(n i32/T)] (iter/T i32/T) (trap)))
+    (and
+      (match (iter/next (reduce (array/literal i32/T))) ((None) true) (_ false))
+      (match (iter/next (reduce (array/literal _ 42))) ((Some (:array)) true) (_ false)))))
+
 (test "extreme targets use unsigned distances in both directions"
   (let/* [
     (up (shrink/toward 2147483647))

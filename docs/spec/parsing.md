@@ -12,7 +12,8 @@ Run `./dx test tests/parser.test.dx tests/sexp.test.dx` for scanner comparisons,
 ## Property shrinking
 
 [Bounded shrinking](../../.claude/skills/dx/references/standard-library/generation.md#shrinking-failing-inputs) reuses the test runner’s seed and equality diagnostics.
-Run `./dx test tests/shrink.test.dx` for search limits, replay and integer boundaries.
+The [array shrinker](../../std/shrink.dx) copies the retained prefix and suffix of each deletion and clones the input before replacing a single element.
+Run `./dx test tests/shrink.test.dx` for candidate order, shared references, search limits, replay and integer boundaries.
 The [runner checks](../../tests/dx-test.mjs) replay a byte round trip that reduces to a single out-of-range integer.
 
 ## Typed validation

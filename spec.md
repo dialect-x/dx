@@ -35,6 +35,9 @@ Keep an unannotated callback distinct from one explicitly restricted to no host 
 
 ## Bootstrap details
 
+[Array shrinking](docs/spec/parsing.md#property-shrinking) copies the two retained ranges around a deletion.
+The [candidate tests](tests/shrink.test.dx) check the original search order, independent slots and shared elements.
+
 The [signature checker](docs/spec/native-calls.md) stores the declaration of a named native callback or continuation as a nullable reference.
 Aliases preserve its identity and anonymous signatures still compare their parameter and result slots.
 
@@ -48,9 +51,6 @@ The compiler discards the lookup table before saving the snapshot.
 
 A [saved option](docs/spec/result-case-rows.md) keeps its known cases through `let`, `let/*` and `do` before a final match.
 The checker still includes calls and error callbacks from the [earlier steps](verify/error-handling.md#raised-and-forwarded-errors).
-
-For a [match on a known input](docs/spec/result-case-rows.md), only reachable arms and guards can propagate an error callback.
-The [verification programs](verify/error-handling.md#raised-and-forwarded-errors) check separate failure paths, discarded calls and mapper setup against actual host calls.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

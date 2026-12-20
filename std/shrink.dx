@@ -54,12 +54,23 @@
   (apply (toward 0) value))
 
 ; Simplifies one element at a time while preserving length and order.
+; Returns fresh arrays that share the unchanged elements.
 (fn (fixed A) [(item (T A))] (T (array/T A))
   (lambda [items]
     (iter/flat-map (iter/range 0 (array/length items)) (lambda [at]
       (iter/map (item (array/get items at)) (lambda [value]
-        (array/init (array/length items) (lambda [i]
-          (if (= i at) value (array/get items i))))))))))
+        (let next (array/clone items)
+          (do (array/set next at value) next))))))))
+
+; Copies the prefix and suffix of one aligned deletion into independent slots.
+(fn/private (without A) [(items (array/T A)) (start i32/T) (width i32/T)] (array/T A)
+  (let kept (- (array/length items) width)
+    (if (= kept 0) (array/literal A)
+      (let out (array/repeat (array/get items (if (= start 0) width 0)) kept)
+        (do
+          (array/copy out 0 items 0 start)
+          (array/copy out start items (+ start width) (- kept start))
+          out)))))
 
 ; Tries deleting contiguous chunks from large to small before simplifying elements.
 ; Each candidate gets a fresh array and shares the retained elements.
@@ -72,9 +83,7 @@
           (variant _ Some (pair/make width (i32/>>> width 1)))))))
       (cuts (iter/flat-map widths (lambda [width]
         (iter/map (iter/range 0 (i32/div-unsigned n width)) (lambda [part]
-          (let start (* part width)
-            (array/init (- n width) (lambda [i]
-              (array/get items (if (< i start) i (+ i width)))))))))))]
+          (without items (* part width) width))))))]
       (iter/chain cuts (apply (fixed item) items)))))
 
 ; Advances a model, rejects an operation with unmet preconditions or identifies a failure.
