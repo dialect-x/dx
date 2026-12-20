@@ -41,6 +41,23 @@ This command reads the source directly and stops at an unbalanced form.
 It does not resolve imports, infer omitted types, expand inline namespaces or run code.
 Use `./dx check FILE` for language diagnostics and `tools/check-docs.sh` to check the repository's summaries and tags.
 
+## Reading one Markdown section
+
+The [section command](section.dx) reads UTF-8 Markdown from standard input.
+Without arguments it lists the one-based line, heading level, fragment and title on each row, separated by tabs.
+Copy the fragment with or without the leading `#`.
+Quote a leading `#` in the shell so it reaches the command.
+
+```sh
+./dx run pkg/section.dx < docs/index.md
+./dx run pkg/section.dx '#work-on-the-compiler' < docs/index.md
+./dx run pkg/section.dx callback-row < docs/glossary.md
+```
+
+The output includes the heading line and all subsections with their original line endings.
+The reader skips headings inside fenced examples and assigns repeated headings the same [numeric suffixes](documentation/README.md#local-links) as the link checker.
+An unknown fragment or invalid UTF-8 produces a diagnostic on standard error and exits with status 1.
+
 ## Checking Markdown links
 
 Run the [link checker](check-links.dx) from a complete checkout after moving a page or renaming a heading.

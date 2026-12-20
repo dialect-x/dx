@@ -5,6 +5,17 @@ The [specification index](spec/index.md) links to implementation details, verifi
 Every walkthrough, public skill page, specification topic, verification guide and benchmark guide is within two links of this index.
 After moving a page or changing a heading, run the [local link checker](../pkg/README.md#checking-markdown-links) from the repository root.
 
+## Read one section
+
+Use the [section reader](../pkg/README.md#reading-one-markdown-section) from the repository root to list the headings on a page.
+Pass a fragment to print just the matching heading and its subsections.
+
+```sh
+./dx run pkg/section.dx < docs/glossary.md
+./dx run pkg/section.dx callback-row < docs/glossary.md
+./dx run pkg/section.dx next-small-milestone < spec.md
+```
+
 ## Walkthroughs
 
 Run the commands from the repository root unless a guide specifies a different directory.

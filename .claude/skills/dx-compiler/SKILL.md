@@ -12,6 +12,7 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 
 Open the [documentation index](../../../docs/index.md#work-on-the-compiler) for a compiler stage or the [glossary](../../../docs/glossary.md) for a term and its implementation.
 Choose a task from the linked reference and read only the relevant topic.
+To inspect a heading and its subsections, pass its fragment to the [section reader](../../../docs/index.md#read-one-section), as in `./dx run pkg/section.dx next-small-milestone < spec.md`.
 
 ## Choose the implementation
 

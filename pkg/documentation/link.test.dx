@@ -1,4 +1,5 @@
 (import link)
+(import std/array)
 (import std/set)
 (import std/text)
 
@@ -45,6 +46,39 @@
     (match (set/values (get page headings))
       ((:array "dx-x_1" "dx-x_1-1" "dx-x_1-1-1" "dx-x_1-2" "ça--marche") true)
       (_ false))))
+
+(test "outline fragments agree with links across inline code, suffix collisions and punctuation"
+  (let/* [
+    (source "# `Café`!\n## CAFÉ-1\n### Café\n#### !\n#\n## CAFÉ-1\n")
+    (page (link/read "x.md" source))
+    (headings (link/outline source))]
+    (and
+      (match headings
+        ((:array {line 1 start 0 level 1 title "Café!" fragment "café"}
+          {level 2 fragment "café-1"} {level 3 fragment "café-2"} {fragment ""}
+          {title "" fragment "-1"} {fragment "café-1-1"}) true)
+        (_ false))
+      (= (set/size (get page headings)) (array/length headings))
+      (array/all headings (lambda [h] (set/contains (get page headings) (get h fragment)))))))
+
+(test "a section preserves indentation, mixed endings, nested headings and fenced examples"
+  (let/* [
+    (child "#### Child\r\nbody 🪶\r\n\r")
+    (parent (text/format "  ## One ##\r~~~\n# Hidden\n~~~\n" child))
+    (source (text/format "🙂\n# Root\r" parent "## One\r\nlast\n# Next"))]
+    (and
+      (match (link/section source "one") ((Some s) (text/= s parent)) (_ false))
+      (match (link/section source "child") ((Some s) (text/= s child)) (_ false))
+      (match (link/section source "one-1") ((Some "## One\r\nlast\n") true) (_ false))
+      (match (link/section source "next") ((Some "# Next") true) (_ false))
+      (match (link/section source "hidden") ((None) true) (_ false)))))
+
+(test "an unclosed fence cannot start a section or end the surrounding one"
+  (let source "# A\n```dx\r\n## B"
+    (and
+      (match (link/section source "a") ((Some s) (text/= s source)) (_ false))
+      (match (link/section source "b") ((None) true) (_ false))
+      (match (link/section "" "") ((None) true) (_ false)))))
 
 (test "source line fragments count a final unterminated line and exclude a trailing break"
   (and (link/has-line "one\r\ntwo" "L2")

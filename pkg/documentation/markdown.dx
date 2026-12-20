@@ -236,14 +236,28 @@
       (trim-end s hashes) last))]
     (if (>= first end) "" (text/slice-code-units s first end))))
 
-(fn/private heading-level [(s text/T)] i32/T
+(fn/private heading-level [(s text/T) (start i32/T) (end i32/T)] i32/T
   (let/* [
-    (indent (run s 0 32))
-    (after (run s indent 35))
-    (level (- after indent))]
-    (if (and (<= indent 3) (<= level 6)
-      (or (= after (text/code-unit-length s)) (ascii/is-whitespace (text/code-unit-at s after))))
+    (first (run s start 32))
+    (after (run s first 35))
+    (level (- after first))]
+    (if (and (<= (- first start) 3) (<= level 6)
+      (or (= after end) (ascii/is-whitespace (text/code-unit-at s after))))
       level 0)))
+
+(fn/private heading-spans [(line text/T) (level i32/T)] (array/T Inline)
+  (inline (heading-body line (+ level (run line 0 32)))))
+
+; Visits ATX headings outside fences with their one-based line, zero-based UTF-16 start, level and inline content.
+; The start includes any indentation on the heading line.
+(fn for-each-heading [(source text/T) (visit (-> i32/T i32/T i32/T (array/T Inline) unit/T))] unit/T
+  (scan source
+    (lambda [number start end]
+      (let level (heading-level source start end)
+        (if (> level 0)
+          (visit number start level (heading-spans (text/slice-code-units source start end) level))
+          ())))
+    (lambda [open close end] ())))
 
 (fn/private literal [(source text/T) (open Opening) (limit i32/T)] text/T
   (let out (text/builder)
@@ -268,12 +282,11 @@
       (set pending body (text/builder)))))
 
 (fn/private prose [(pending Pending) (out (vector/T Block)) (number i32/T) (line text/T)] unit/T
-  (let level (heading-level line)
+  (let level (heading-level line 0 (text/code-unit-length line))
     (if (> level 0)
-      (let body (heading-body line (+ level (run line 0 32)))
-        (do
-          (flush pending out)
-          (vector/push out (variant _ Heading number level (inline body)))))
+      (do
+        (flush pending out)
+        (vector/push out (variant _ Heading number level (heading-spans line level))))
       (let content (ascii/trim line)
         (if (= (text/code-unit-length content) 0) (flush pending out)
           (do

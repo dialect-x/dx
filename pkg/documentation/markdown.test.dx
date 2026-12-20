@@ -22,6 +22,15 @@
       (Paragraph 5 (:array (Plain "####### x #bad # deep")))) true)
     (_ false)))
 
+(test "heading visits report source offsets across fences, supplementary text and empty headings"
+  (let/* [
+    (source "🙂\r\n   ## A\n#\r```\r# B\n```\n####### C\n    # D\n###### E")
+    (out (text/builder))]
+    (do
+      (markdown/for-each-heading source (lambda [number start level body]
+        (text/append out (text/format number ":" start ":" level ":" (array/length body) "\n"))))
+      (text/= (text/of-builder out) "2:4:2:1\n3:12:1:0\n9:44:6:1\n"))))
+
 (test "unmatched backticks remain plain and equal-width runs can enclose shorter ones"
   (match (markdown/blocks "Unmatched ``` then `` a ` b `` and `🍋`!")
     ((:array (Paragraph 1 (:array (Plain "Unmatched ``` then ") (Code "a ` b")

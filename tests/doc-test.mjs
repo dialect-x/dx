@@ -208,6 +208,27 @@ try {
   assert.equal(invalidInput.stdout, '')
   assert.match(invalidInput.stderr, /cannot read UTF-8/)
 
+  const outline = '🙂\r\n# A\r\n~~~\n# Fake\n~~~\r\n  ## A\nlast'
+  const section = (input, ...args) => spawnSync(join(repo, 'dx'), ['run', join(repo, 'pkg/section.dx'), ...args], {
+    cwd, input, encoding: 'utf8',
+  })
+  const headings = section(outline)
+  assert.equal(headings.status, 0, headings.stderr)
+  assert.equal(headings.stdout, '2\t1\t#a\tA\n6\t2\t#a-1\tA\n')
+  for (const [fragment, expected] of [['a', outline.slice(4)], ['#a-1', '  ## A\nlast']]) {
+    const part = section(outline, fragment)
+    assert.equal(part.status, 0, part.stderr)
+    assert.equal(part.stdout, expected)
+  }
+  const missingHeading = section(outline, 'fake')
+  assert.equal(missingHeading.status, 1)
+  assert.equal(missingHeading.stdout, '')
+  assert.equal(missingHeading.stderr, 'section: unknown heading #fake\n')
+  const invalidSection = section(Buffer.from([0xff]))
+  assert.equal(invalidSection.status, 1)
+  assert.equal(invalidSection.stdout, '')
+  assert.match(invalidSection.stderr, /cannot read UTF-8/)
+
   // Follow the public catalog to the example a plugin user receives.
   const marketplace = JSON.parse(readFileSync(join(repo, '.claude-plugin/marketplace.json'), 'utf8'))
   assert.equal(marketplace.name, 'dialect-x')

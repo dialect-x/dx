@@ -54,6 +54,18 @@ Unmatched runs remain plain text.
 A span with a space at both ends loses one space at each end unless all its contents are spaces.
 Escape both text and code when generating HTML.
 
+## Reading a section
+
+Use [`link/outline`](link.dx) to list headings in source order.
+Each entry carries its one-based line, zero-based UTF-16 start, level, title and unique fragment without the leading `#`.
+The title includes the contents of code spans without their backticks.
+Use `markdown/for-each-heading` to visit the inline spans directly.
+
+Pass a source string and a fragment to `link/section` to read the [original Markdown](../README.md#reading-one-markdown-section).
+The result starts at the beginning of the heading line and stops before the next heading at the same level or closer to the root.
+It includes intervening blank lines and preserves a missing final newline.
+An unknown fragment returns `None`.
+
 ## Local links
 
 Use `link/read` with a page path and its Markdown text to collect heading IDs and outgoing links in source order.

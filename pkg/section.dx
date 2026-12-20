@@ -1,0 +1,33 @@
+; @module
+; Lists Markdown headings or reads one section from standard input.
+
+(import doc/link)
+(import std/argument)
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private list-headings [(source text/T)] unit/T
+  (let out (text/builder)
+    (do
+      (array/for-each (link/outline source) (lambda [heading]
+        (text/append out (text/format (get heading line) "\t" (get heading level)
+          "\t#" (get heading fragment) "\t" (get heading title) "\n"))))
+      (cli/print (text/of-builder out)))))
+
+(fn/private show [(source text/T) (name text/T)] unit/T
+  (let fragment (if (text/starts-with name "#") (text/slice-code-units name 1 (text/code-unit-length name)) name)
+    (match (link/section source fragment)
+      ((Some part) (cli/print part))
+      ((None) (do (cli/eprintln (text/format "section: unknown heading #" fragment)) (cli/exit 1))))))
+
+; Prints a heading outline or the original Markdown under a fragment, including its heading.
+(fn main [] unit/T
+  (let args (cli/parse "section" "List Markdown headings or print a section from stdin."
+    (array/literal _ (argument/optional "fragment" "Heading fragment such as #quick-start.")))
+    (match (cli/read-stdin-text)
+      ((Ok source)
+        (match (argument/value args "fragment")
+          ((None) (list-headings source))
+          ((Some name) (show source name))))
+      ((Err _) (do (cli/eprintln "section: cannot read UTF-8 from stdin") (cli/exit 1))))))
