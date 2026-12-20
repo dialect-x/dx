@@ -15,6 +15,11 @@ Run `tests/commands.sh libraries` to check cross-library edits, including manife
 It reads manifests and verifies pinned inputs without compiling source files.
 A trailing slash on a directory preserves its identity.
 
+On Linux the [launcher](../../dx) can reuse a checkout compiler verified against its seed and all source inputs for `dx deps`.
+Each invocation still reads the requested graph.
+Manifest queries for `deps`, `fetch` and `--target` use the same Wasmtime configuration as ordinary project checks so they can reuse its compiled code.
+The [Git host](../../tools/fetch.mjs) selects the checkout compiler once for the whole fetch.
+
 [`dx fetch`](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
 Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.

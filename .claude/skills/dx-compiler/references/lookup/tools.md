@@ -42,6 +42,11 @@ Keep [manifest parsing](../../../../../compiler/manifest.dx) independent of file
 The [library graph](../../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
 Verify both a shared dependency reached through two branches and an edge back to an active ancestor.
 
+Keep the Wasmtime feature flags and initial heap for manifest operations aligned with ordinary project checks.
+A different heap forces Wasmtime to compile another copy of the same command.
+Measure the first `deps`, `fetch` or `--target` request after a small `dx check` with an empty engine cache.
+The [launcher fixtures](../../../../../tests/local-compiler.mjs) check the selected heap and exercise checkout reuse after a backdated source edit.
+
 For program queries the launcher selects `--library` when `dx.lib` exists beside the entry.
 The graph supplies a resolver to `source/load-library`.
 Resolve each import and inline namespace in `module/bind` before consulting the loaded namespace cache.

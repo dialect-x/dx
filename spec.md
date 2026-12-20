@@ -35,6 +35,9 @@ Keep rethrows, earlier arguments and uncertain tag aliases in the comparison.
 
 ## Bootstrap details
 
+The [manifest commands](docs/spec/dependencies.md) share Wasmtime’s compiled code with ordinary project checks.
+The launcher can also reuse a verified checkout compiler for `dx deps` on Linux and still reads the current graph on every request.
+
 The checker follows a callback through a [private helper](verify/exceptions.md#private-helper-throws) whose entire body throws it.
 A competing throw while evaluating an argument keeps the handler unresolved.
 
@@ -46,9 +49,6 @@ Use `./dx run pkg/section.dx --search row < docs/glossary.md` to find the callba
 
 The [callback checker](verify/exceptions.md#aggregate-and-result-handlers) follows a checked sequence through its first guaranteed exit.
 Later returns can no longer add unreachable host calls to the result, and the checker still enforces their declared contracts.
-
-Appending [custom metadata](docs/spec/emission.md) now keeps the name and payload in packed arrays.
-Both the original module and the payload can change afterward without affecting the result.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

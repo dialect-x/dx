@@ -6,29 +6,28 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, wr
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
-import {sourceLayout} from './standalone.mjs'
+import {compilerFeatures, projectHeap, sourceLayout, takeCommandCompiler} from './standalone.mjs'
 
 const args = process.argv.slice(2)
 const usage = 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
-function takePath() {
-  if (!args[1]) {
-    console.error(usage)
-    process.exit(2)
-  }
-  return resolve(args.splice(0, 2)[1])
+function invalid() {
+  console.error(usage)
+  process.exit(2)
 }
-const standalone = args[0] === '--compiler' ? takePath() : null
-const workspace = standalone && args[0] === '--workspace' ? takePath() : null
+if (args[0] === '--compiler' && !args[1]) invalid()
+const standalone = await takeCommandCompiler(args)
+let workspace
+if (standalone && args[0] === '--workspace') {
+  if (!args[1]) invalid()
+  workspace = resolve(args.splice(0, 2)[1])
+}
 const locked = args[0] === '--locked'
 if (locked) args.shift()
 if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
   console.log(usage + '\nFetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.\nUse --locked to reproduce an existing lock without changing it.')
   process.exit(0)
 }
-if (args.length > 1 || args[0]?.startsWith('-')) {
-  console.error(usage)
-  process.exit(2)
-}
+if (args.length > 1 || args[0]?.startsWith('-')) invalid()
 const project = resolve(args[0] ?? '.')
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cache = join(project, '_build', 'dx-deps')
@@ -42,7 +41,7 @@ function driver(mode, directory, value) {
   const {root, file} = sourceLayout(join(directory, 'dx.lib'), directory === project ? workspace : null)
   if (root.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   const input = mode === '--fetch-plan' ? value : readFileSync(value)
-  return execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+  return execFileSync('wasmtime', ['run', '-W', compilerFeatures, '-O', projectHeap,
     '--dir', root + '::.', standalone, '--entry', dirname(file), mode.slice(2)], {...options, input})
 }
 

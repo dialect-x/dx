@@ -96,11 +96,7 @@ case $mode in
           local_seed=$repo/lib/dx.wasm
           # Keep checkout compiler selection in the tool process whenever possible.
           case $mode in
-            eval|recover|test|type|definition|references|rename|effects|calls|bindings) ;;
             check|build|run|locate) set -- --compiler "$local_seed" "$@" ;;
-            *)
-              compiler=$(node "$repo/tools/local-compiler.mjs")
-              set -- --compiler "$compiler" "$@" ;;
           esac
         else
           set -- --compiler "$repo/lib/dx.wasm" "$@"
@@ -150,15 +146,25 @@ fi
 if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
-if [[ $mode == deps ]]; then
+dependencies() {
+  # A failing command can unwind the function before the EXIT trap cleans up.
+  work=
   if [[ ( $# == 1 && ( $1 == --help || $1 == -h ) ) || ( $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ) ]]; then
     echo 'Usage: dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
     echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
     exit 0
   fi
-  [[ -n ${2-} ]] || { usage; exit 2; }
-  case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
-  shift 2
+  if [[ -n $local_seed ]]; then
+    if [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
+      checkout_for_query
+    else
+      compiler=$(node "$repo/tools/local-compiler.mjs")
+    fi
+  else
+    [[ -n ${2-} ]] || { usage; exit 2; }
+    case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
+    shift 2
+  fi
   workspace=
   if [[ ${1-} == --workspace ]]; then
     [[ -n ${2-} ]] || { usage; exit 2; }
@@ -178,9 +184,10 @@ if [[ $mode == deps ]]; then
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
-  exec wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
-    --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
-fi
+  if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
+  "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
+  exit
+}
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
 # Select the standalone heap for large Linux inspections only when every visible group is unlimited.
 # Keep the smaller heap if any of the memory limits are unknown.
@@ -470,6 +477,7 @@ stream_work() {
   work=$(mktemp -d "${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX" 2>/dev/null) || return 1
   trap 'rm -rf -- "$work"' EXIT
 }
+if [[ $mode == deps ]]; then dependencies "$@"; fi
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
   local mode=run entry=$repo/tools/$1.dx standalone=$repo/lib/dx.wasm local_seed=
@@ -851,7 +859,7 @@ if [[ ${1-} == --target ]]; then
   # Pin the same compiler generation for manifest resolution and compilation.
   if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
   # Compare WIT directories against the physical manifest location without changing the preopen.
-  plan=$(cd -P -- . && wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+  plan=$(cd -P -- . && "${plain_compiler[@]}" \
     --dir .::. "$standalone" target -- --manifest-root "$PWD" "$2" </dev/null)
   # The compiler rejects line breaks in every field, including local WIT paths.
   fields=()

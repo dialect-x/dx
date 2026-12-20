@@ -221,6 +221,17 @@ exec "$ENGINE" "$@"`)
 }
 
 function checkExplicit() {
+  // Manifest queries should share the compiler code prepared for ordinary project checks.
+  const graph = mkdtempSync(join(work, 'library '))
+  writeFileSync(join(graph, 'dx.lib'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
+  writeFileSync(join(graph, 'main.dx'), '(fn main [] unit/T ())', {flag: 'wx'})
+  const manifest = {cwd: graph, encoding: 'utf8', env: {...env, EXPECTED_HEAP: String(128 * 2 ** 20)}}
+  const report = execFileSync(dx, ['deps', '--compiler', resolve(seed), '--json'], manifest)
+  assert.equal(JSON.parse(report).root, 'example')
+  execFileSync(dx, ['check', '--compiler', resolve(seed), '--target', 'app'], manifest)
+  const fetch = spawnSync(dx, ['fetch', '--compiler', resolve(seed)], manifest)
+  assert.equal(fetch.status, 1)
+  assert.match(fetch.stderr, /No direct Git dependencies/)
   // The public builder selects a project heap only when the worker has at least one GiB.
   for (const [available, mib] of [[2 ** 30 - 1, 32], [2 ** 30, 128]]) {
     const budget = 'data:text/javascript,' + encodeURIComponent('process.availableMemory = () => ' + available)
@@ -732,7 +743,7 @@ function checkCheckout(shim) {
     const read = (expected, count, mode = 'check', cache = scratch) => {
       const input = expected ? 'live λ ' + ++serial : 'ok'
       writeFileSync(launches, '')
-      const child = spawnSync(dx, [mode, '-'], {
+      const child = spawnSync(dx, mode === 'deps' ? [mode] : [mode, '-'], {
         cwd: app, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8', input,
       })
       assert.equal(child.status, expected ? 1 : 0, child.stderr)
@@ -746,6 +757,11 @@ function checkCheckout(shim) {
       read('first', 1, 'build', cold)
       read('first', 0, 'build', cold)
     }
+    // Dependency queries can prepare the checkout compiler and share it with other queries.
+    const graph = mkdtempSync(join(work, 'dependency cache '))
+    read('first', 1, 'deps', graph)
+    read('first', 0, 'deps', graph)
+    read('first', 0, 'check', graph)
     read('first', 1)
     read('first', 0)
     read(null, 0)
@@ -758,6 +774,8 @@ function checkCheckout(shim) {
     read('first', 0)
     writeFileSync(standard, '(fn read [] text/T "other")')
     utimesSync(standard, originalTime, originalTime)
+    read('other', 1, 'deps', graph)
+    read('other', 0, 'deps', graph)
     read('other', 1)
     read('other', 0)
     // An empty custom section changes only the seed bytes.
@@ -802,12 +820,12 @@ function checkCheckout(shim) {
   assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
   for (const args of [['build', 'app.dx'], ['build', '--module', 'app.dx'], ['run', 'app.dx'], ['locate', '1'],
     ['test', '--workspace', '.', 'app.dx'], ['type', '--workspace', '.', 'app.dx', '1', '5'],
-    ['search', 'main', 'app.dx', 'app.dx']]) {
+    ['fetch', '--workspace', '.'], ['search', 'main', 'app.dx', 'app.dx']]) {
     writeFileSync(launches, '')
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
-    assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
+    assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   }
   // The fake compiler reports its generation on the first request.
   for (const [args, input] of [
@@ -855,7 +873,7 @@ function checkCheckout(shim) {
   check(1, /^entry\n$/)
   writeFileSync(entry, '(fn main [] unit/T false)')
   check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
-  for (const args of [['test', 'app.dx'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
+  for (const args of [['test', 'app.dx'], ['deps'], ['fetch'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
     ['eval', '--stdio'], ['recover', local], ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, 1, result.stderr)
