@@ -35,6 +35,9 @@ Distinguish missing, incompatible and ambiguous providers from a matching provid
 
 ## Bootstrap details
 
+[Component builds](docs/spec/components.md) preserve the exact version of each host interface.
+[Tests](tests/component.mjs) inspect the resulting component when two compatible versions are available and either or both are used.
+
 The [body checker](compiler/body.dx) locates the first argument that transfers control without allocating an option for each search.
 [Tests](compiler/body.test.dx) preserve evaluation order and later diagnostics for named arguments.
 
@@ -46,9 +49,6 @@ The [emitter](compiler/emit.dx) marks the declarations retained by the core modu
 
 The [viewport hosts](host/README.md#viewport) supply one versioned width interface to the same dX widget in a native component or a browser core module.
 [Shared checks](tests/component-host.mjs) cover grants, signatures and interface versions.
-
-A [component build](docs/spec/components.md) drops unused host functions and can publish the validated core module with `dx build --module --target NAME`.
-[Component tests](tests/component.mjs) check direct calls, typed references and missing interfaces after a dependency edit.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

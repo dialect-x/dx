@@ -40,6 +40,7 @@ While ordering the imports, the [emitter](../../compiler/emit.dx) marks each hos
 Two declarations with the same module and field can have different retention flags.
 The [component checks](../../tests/component.mjs) exercise this distinction across two library edges and an edit.
 Only retained declarations require runtime bindings.
+Component encoding preserves each version exactly, even when the world declares a newer compatible patch release.
 The report does not authorize any host operation.
 
 The [viewport hosts](../../host/README.md#viewport) supply `dx:viewport/metrics@0.1.0` only with an explicit width grant.

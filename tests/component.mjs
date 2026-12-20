@@ -161,6 +161,41 @@ function requirements() {
   assert.equal(invalid.stdout, '')
 }
 
+// A compatible patch release cannot replace an exact version chosen by the core module.
+function exactVersions() {
+  const cwd = join(dir, 'versions')
+  const dx = resolve('dx')
+  mkdirSync(cwd)
+  const owner = version => 'dx:viewport/metrics@' + version
+  const older = '0.1.0'
+  const newer = '0.1.1'
+  for (const version of [older, newer]) {
+    mkdirSync(join(cwd, version))
+    writeFileSync(join(cwd, version, 'viewport.wit'),
+      'package dx:viewport@' + version + '; interface metrics { width: func() -> s32; }', {flag: 'wx'})
+  }
+  writeFileSync(join(cwd, 'dx.lib'), `(library "screen"
+    (target sum (component "screen.dx")
+      (world "dx:screen/reader@1.0.0" (path ".")
+        (depend (path "${older}"))
+        (depend (path "${newer}")))))`, {flag: 'wx'})
+  writeFileSync(join(cwd, 'screen.wit'), `package dx:screen@1.0.0;
+    world reader { import ${owner(older)}; import ${owner(newer)}; export sum: func() -> s32; }`, {flag: 'wx'})
+  const source = `(import/fn left "${owner(older)}" "width" [] i32/T)
+(import/fn right "${owner(newer)}" "width" [] i32/T)`
+  for (const [body, expected] of [['(left)', [older]], ['(+ (left) (right))', [older, newer]], ['(right)', [newer]]]) {
+    writeFileSync(join(cwd, 'screen.dx'), source + '\n(fn sum [] i32/T ' + body + ')')
+    execFileSync(dx, ['build', '--target', 'sum'], {cwd})
+    const graph = JSON.parse(execFileSync('wasm-tools', ['component', 'wit', '--json', 'screen.component.wasm'], {cwd}))
+    const imports = Object.values(graph.worlds[0].imports).map(item => {
+      const iface = graph.interfaces[item.interface.id]
+      assert.equal(iface.name, 'metrics')
+      return graph.packages[iface.package].name
+    })
+    assert.deepEqual(imports.sort(), expected.map(v => 'dx:viewport@' + v))
+  }
+}
+
 function targets() {
   const root = join(dir, 'workspace')
   const app = join(root, 'app')
@@ -341,6 +376,7 @@ try {
   execFileSync('wasm-tools', ['validate', component])
   targets()
   requirements()
+  exactVersions()
   booleans()
   const min = -2147483648
   const max = 2147483647

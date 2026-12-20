@@ -74,7 +74,8 @@ try {
   }
   const {bytes: core, inputs, hosts} = componentSnapshot(compiler, entry, layout)
   const embedded = tool(['component', 'embed', '--world', world, work, '-'], core)
-  const bytes = tool(['component', 'new', '-'], embedded)
+  // A world can list compatible versions while the core uses only the older one.
+  const bytes = tool(['component', 'new', '--merge-imports-based-on-semver=false', '-'], embedded)
   tool(['validate', '-'], bytes)
   if (artifact === 'deps-json' || artifact === 'deps') {
     if (!Array.isArray(hosts)) throw new Error('This compiler does not report component imports.')
