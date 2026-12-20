@@ -795,12 +795,25 @@ async function checkCheckout(shim, jobs) {
   env.NODE = process.execPath
   env.LAUNCHES = launches
   shim('node', 'echo "$1" >> "$LAUNCHES"\nexec "$NODE" "$@"')
-  // A successful loose inspection with an explicit compiler starts no Node process.
+  // Successful loose inspections and ordinary source diagnostics start no Node process.
   writeFileSync(launches, '', {flag: 'wx'})
   const inspect = args => spawnSync(realpathSync(dx), ['type', '--compiler', local, ...args], {cwd: app, env, encoding: 'utf8'})
   const answer = inspect(['app.dx', '1', '5'])
   assert.equal(answer.status, 0, answer.stderr)
   assert.equal(answer.stdout, '(-> unit/T)\n')
+  const invalid = join(app, 'broken λ.dx')
+  writeFileSync(invalid, '(fn bad [] i32/T missing)', {flag: 'wx'})
+  const error = inspect(['broken λ.dx', '1', '5'])
+  assert.equal(error.status, 1)
+  assert.equal(error.stdout, '')
+  assert.equal(error.stderr, invalid + ":1:18: unbound name 'missing'\n")
+  const table = join(app, 'labels λ.csv')
+  writeFileSync(table, 'code,label\n1\n', {flag: 'wx'})
+  writeFileSync(invalid, '(import "labels λ.csv" :as labels)\n(fn read [] unit/T ())')
+  const short = inspect(['broken λ.dx', '2', '5'])
+  assert.equal(short.status, 1)
+  assert.equal(short.stdout, '')
+  assert.equal(short.stderr, table + ':2:2: expected 2 CSV fields, got 1\n')
   assert.equal(readFileSync(launches, 'utf8'), '')
   // Workspace selection and malformed requests must report the same positions and usage.
   for (const [status, args] of [[0, ['1', '5']], [1, ['1', '1']], [2, ['--offset', '-0']]]) {

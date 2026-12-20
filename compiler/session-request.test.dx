@@ -36,6 +36,28 @@
       "references --offsets 1 2" "type --with-definition 1 1")
       (lambda [line] (match (session-request/try-checker line) ((Err _) true) (_ false))))))
 
+(test "inspection diagnostics resolve only a leading source position"
+  (let/* [
+    (show (lambda [file] (text/format "/root/" file)))
+    (inspect (lambda [message] (session-request/inspection-error (variant _ Some "tool") message show)))]
+    (and
+      (match (inspect "tool:1:2: see other.dx:3:4: note")
+        ((Some "/root/tool:1:2: see other.dx:3:4: note") true) (_ false))
+      (match (inspect "a/🪶.dx:12:34: bad result")
+        ((Some "/root/a/🪶.dx:12:34: bad result") true) (_ false))
+      (match (inspect "cfg.json:2:1: bad key")
+        ((Some "/root/cfg.json:2:1: bad key") true) (_ false))
+      (match (inspect "./data/a.csv:2:2: short row")
+        ((Some "/root/data/a.csv:2:2: short row") true) (_ false))
+      (match (session-request/inspection-error (variant _ None) "<stdin>:1:2: bad" show)
+        ((Some "<stdin>:1:2: bad") true) (_ false))
+      (match (inspect "Invalid selector: (broken)")
+        ((Some "Invalid selector: (broken)") true) (_ false))
+      (match (inspect "entry.dx: invalid UTF-8")
+        ((Some "entry.dx: invalid UTF-8") true) (_ false))
+      (array/all (array/literal _ "" "note: data.dx:1:2: bad" "a.dx:1:2: note\uFEFF" "a.dx:1:2: bad\r\n")
+        (lambda [line] (match (inspect line) ((None) true) (_ false)))))))
+
 (test "one-shot inspections share decimal positions but keep each argument intact"
   (let check session-request/valid-inspection
     (and

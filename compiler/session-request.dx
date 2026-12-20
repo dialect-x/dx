@@ -49,6 +49,29 @@
   (and (! (text/starts-with token "-"))
     (match (text/parse-i32 token) ((Some n) (>= n minimum)) (_ false))))
 
+(fn/private inspection-source [(entry (option/T text/T)) (name text/T)] bool/T
+  (or (match entry ((Some file) (text/= file name)) (_ false))
+    (and (option/is-some (path/extension name))
+      (or (module/data-path name)
+        (and (text/ends-with name ".dx") (! (text/contains name "\r")) (! (text/contains name "\n")))))))
+
+; Resolves a leading source position without touching quoted paths in the diagnostic.
+; Leaves ambiguous labels and trailing host whitespace to the existing error renderer.
+(fn inspection-error [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] (option/T text/T)
+  (let/* [
+    (size (text/code-unit-length message))
+    (_ (if (or (= size 0) (separator (text/code-unit-at message (- size 1)))) (return (variant _ None)) ()))
+    (_ (if (and (option/is-none entry) (text/starts-with message "<stdin>:")) (return (variant _ Some message)) ()))
+    (end (match (text/index-of message ": ") ((Some at) at) (_ (return (variant _ Some message)))))
+    (parts (text/split (text/slice-code-units message 0 end) ":"))]
+    (match parts
+      ((:array name row col) :when (and (coordinate row 0) (coordinate col 0) (inspection-source entry name))
+        (let suffix (text/slice-code-units message (text/code-unit-length name) size)
+          (variant _ Some (text/format (path/normalize (locate name)) suffix))))
+      ((:array _) :when (! (text/contains (text/slice-code-units message (+ end 2) size) ": "))
+        (variant _ Some message))
+      (_ (variant _ None)))))
+
 (fn/private offsets [(parts (array/T text/T)) (start i32/T)] bool/T
   (iter/all (iter/range start (array/length parts)) (lambda [i] (coordinate (array/get parts i) 0))))
 

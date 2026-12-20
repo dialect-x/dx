@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep failed editor inspections in dX when the compiler can render the complete diagnostic.
-Compare results and startup costs with the host fallback across ordinary sources and imported data.
+Use `dx select` to inspect CSV rows and fields through a read-only S-expression.
+Verify both the bundled command and live reader across quoted values, blank records and malformed files.
 
 ## Bootstrap details
+
+The compiler [renders diagnostics](compiler/session-request.dx) for common inspection failures directly in dX.
+The [launcher checks](tests/local-compiler.mjs) exercise malformed queries and source errors with Node unavailable.
 
 The [body checker](compiler/body.dx) skips an intermediate `Ok` allocation when it resolves a local value.
 [Callback checks](compiler/default.dx) reuse the type argument under an option while preserving the original aliases.
@@ -46,9 +49,6 @@ An [imported CSV table](docs/spec/csv-imports.md) supplies an immutable text arr
 
 A [private global](docs/spec/globals.md#private-globals) keeps a typed cell inside its declaring namespace.
 The [label component](app/label/label.dx) uses `global/private` to track a pending result across host calls.
-
-[`csv/read`](.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) retains the original row and field ranges in a complete document.
-[Tests](tests/csv.test.dx) compare decoded values and UTF-16 errors with the streaming parser.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

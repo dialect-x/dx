@@ -907,7 +907,7 @@
       (do (cli/eprintln message) (cli/exit 3))))))
 
 ; Preserve argument boundaries as supplied by the launcher.
-; The host prints usage on exit 2 and expands source paths on exit 1.
+; The host prints usage on exit 2 and expands any unresolved source paths on exit 1.
 (fn/private inspection [(entry Input) (args (array/T text/T))] unit/T
   (match args
     ; If the host could not open a directory, validate the syntax without any filesystem grants.
@@ -931,7 +931,10 @@
               ((Ok (Lines (:array answer))) :when (text/= mode "rename") (cli/print answer))
               ((Ok (Lines (:array ""))) (empty-inspection file mode names))
               ((Ok (Lines (:array answer))) (cli/println answer))
-              ((Err message) (do (cli/eprintln message) (cli/exit 1)))
+              ((Err message)
+                (match (session-request/inspection-error (get entry entry) message locate)
+                  ((Some display) (do (cli/eprintln display) (cli/exit 3)))
+                  (_ (do (cli/eprintln message) (cli/exit 1)))))
               (_ (trap)))))
         (_ (trap))))
     (_ (cli/exit 2))))

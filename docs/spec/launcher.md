@@ -48,6 +48,9 @@ On Linux, [`dx check -`](../../dx) reuses a verified checkout compiler before re
 The [launcher](../../dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](../../tools/type.mjs).
 The [request validator](../../compiler/session-request.dx) rejects invalid queries before reading piped source.
 A direct inspection can print its usage without invoking Node.
+The compiler resolves a leading source position in an inspection diagnostic against the same display roots as a definition.
+Paths quoted inside the message stay as written.
+The host still handles engine failures and ambiguous source labels.
 
 A [loose file check](../../.claude/skills/dx/references/commands/check.md) can return directly to the dX compiler after an edit on Linux.
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
