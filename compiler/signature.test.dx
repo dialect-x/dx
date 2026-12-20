@@ -111,6 +111,21 @@
         (! (ref/same (signature/permissions first) (signature/permissions second)))))
     (_ false)))
 
+(test "outer aliases keep ordinary uses distinct while exposing checked parameters"
+  (let decl (text/format
+    "(type/alias Count i32/T) (type/alias Work (-> i32/T :effects [])) "
+    "(type/alias Run (-> Work i32/T)) ")
+    (and
+      (match (check (text/format decl "(fn f [(x Count) (y Count) (job Work) (run Run)] Count x)"))
+        ((Ok {parameters (:array {type {token a head (Alias first _)}}
+          {type {token b head (Alias second _)}} {type job} {type run})})
+          (and (ref/same first second) (! (ref/same a b))
+            (signature/bounded job) (signature/receiver run)))
+        (_ false))
+      (match (check (text/format decl "(fn f [(run Run)] Run run)"))
+        ((Err {token {value (Symbol "Run")} message "a receiver with checked inputs requires a checked parameter"}) true)
+        (_ false)))))
+
 (test "a checked alias chain cannot grant its bound to a nested type argument"
   (let decl "(type/alias Task (-> i32/T :effects [])) (type/alias First Task) (type/alias Run First) "
     (and

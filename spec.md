@@ -35,6 +35,9 @@ Reuse the resolver's validation and check the documented platform, ABI, feature 
 
 ## Bootstrap details
 
+The [function checker](compiler/function.dx) now reuses a successful type result when no checked alias needs expansion.
+[Alias checks](compiler/signature.test.dx) preserve the source token, parameter contracts and receiver diagnostics.
+
 [Component checks](tests/component.mjs) reject a compatible patch version substituted for a retained WIT interface.
 The [launcher](tools/component.mjs) checks the final names with [dX](tools/wit.dx) before replacing either artifact.
 
@@ -46,9 +49,6 @@ The [launcher](tools/component.mjs) checks the final names with [dX](tools/wit.d
 
 [Component builds](docs/spec/components.md) preserve the exact version of each host interface.
 [Tests](tests/component.mjs) inspect the resulting component when two compatible versions are available and either or both are used.
-
-The [body checker](compiler/body.dx) locates the first argument that transfers control without allocating an option for each search.
-[Tests](compiler/body.test.dx) preserve evaluation order and later diagnostics for named arguments.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
