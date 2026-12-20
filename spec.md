@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the storage needed to find paired backtick runs in Markdown paragraphs.
-Compare inline code spans and the sizes of the standalone reader and selector.
+Reduce the cost of repeated filtered runs in `dx test --stdio`.
+Keep file changes visible and start every guest with fresh state.
 
 ## Bootstrap details
+
+[Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
+The [Markdown reader](std/markdown.dx) pairs runs of backticks with one array of source positions.
 
 The [declaration index](docs/spec/representation.md) allocates a name table only when a scope uses that kind of declaration.
 [Lookup tests](compiler/symbol.test.dx) exercise a single spelling shared by all nine kinds.
 
 [`array/prepend`](std/array.dx) adds a first element to a shallow copy of an array.
 [Command options](std/argument.dx) use it for defaults and the [type checker](compiler/body.dx) uses it for receivers and targets.
-
-[Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
-The [Markdown reader](std/markdown.dx) can deliver each block to a callback in source order.
 
 The [source reader](docs/spec/launch-cache.md) signals when formatting or repair can reuse the original input.
 [Transfer tests](tests/source-ranges.mjs) distinguish an unchanged file from a replacement that removes its last character.

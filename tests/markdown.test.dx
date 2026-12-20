@@ -57,6 +57,13 @@
       (Plain " and ") (Code "🍋") (Plain "!")))) true)
     (_ false)))
 
+(test "a later inline code opener can occupy the last possible start of a wider run"
+  (match (markdown/blocks "p```a`b`\n\np```a`\n\np`a`b`c`")
+    ((:array (Paragraph 1 (:array (Plain "p```a") (Code "b")))
+      (Paragraph 3 (:array (Plain "p```a`")))
+      (Paragraph 5 (:array (Plain "p") (Code "a") (Plain "b") (Code "c")))) true)
+    (_ false)))
+
 (test "inline code keeps all-space contents and trims only one paired padding space"
   (match (markdown/blocks "`  ` `  a  ` ` b`\n`x\ry`")
     ((:array (Paragraph 1 (:array (Code "  ") (Plain " ") (Code " a ") (Plain " ")

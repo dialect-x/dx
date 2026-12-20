@@ -6,7 +6,6 @@
 (import std/array)
 (import std/ascii)
 (import std/bool)
-(import std/map)
 (import std/option)
 (import std/text)
 (import std/vector)
@@ -158,19 +157,21 @@
   (Heading i32/T i32/T (array/T Inline))
   (Pre i32/T text/T text/T))
 
-; Link equal-width runs once so unmatched openers cannot repeatedly scan the rest of the paragraph.
-(fn/private link-ticks [(s text/T) (at i32/T) (previous (map/T i32/T i32/T)) (links (array/T i32/T))] unit/T
+; A run of width w starts no later than length minus w.
+; Remember its previous start in that slot, which is still at or ahead of the cursor.
+; Completed pairs write forward links strictly behind the cursor.
+(fn/private link-ticks [(s text/T) (at i32/T) (links (array/T i32/T))] unit/T
   (if (= at (text/code-unit-length s)) ()
-    (if (!= (text/code-unit-at s at) 96) (link-ticks s (+ at 1) previous links)
+    (if (!= (text/code-unit-at s at) 96) (link-ticks s (+ at 1) links)
       (let/* [
         (end (run s at 96))
-        (width (- end at))]
+        (width (- end at))
+        (slot (- (array/length links) width))
+        (earlier (array/get links slot))]
         (do
-          (match (map/get previous width)
-            ((Some earlier) (array/set links earlier at))
-            (_ ()))
-          (map/put previous width at)
-          (link-ticks s end previous links))))))
+          (if (< earlier 0) () (array/set links earlier at))
+          (array/set links slot at)
+          (link-ticks s end links))))))
 
 (fn/private plain [(out (vector/T Inline)) (s text/T) (first i32/T) (end i32/T)] unit/T
   (if (= first end) ()
@@ -186,7 +187,8 @@
   (first i32/T) (at i32/T)] unit/T
   (if (= at (array/length links)) (plain out s first at)
     (let close (array/get links at)
-      (if (= close -1) (spans out s links first (+ at 1))
+      ; Only forward links identify pairs, even when the final run occupies its own slot.
+      (if (<= close at) (spans out s links first (+ at 1))
         (let/* [
           (body (run s at 96))
           (after (+ close (- body at)))]
@@ -202,7 +204,7 @@
         (links (array/repeat -1 (text/code-unit-length s)))
         (out ((vector/create Inline)))]
         (do
-          (link-ticks s 0 (map/create) links)
+          (link-ticks s 0 links)
           (spans out s links 0 0)
           (array/of-vector out))))))
 
