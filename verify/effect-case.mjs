@@ -92,11 +92,12 @@ export async function verify(command, source, {mutation, evidence, worker, execu
   if (checker) return run()
   return withSession(command, file, worker, run)
 
-  async function run(send) {
+  function* inspections(send) {
+    const pending = []
     for (const sample of source.cases) {
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
       if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
-      const {text, expected, report = null, reports, unbounded, helperType, queries, replay, input = 0, denied: forbidden = ['read']} = sample
+      const {text, report = null, reports, unbounded, helperType, queries, replay} = sample
       // Send one revision for adjacent inspections and compare each original reply in order.
       const groups = [], predictions = []
       let current, root, module, check
@@ -137,9 +138,22 @@ export async function verify(command, source, {mutation, evidence, worker, execu
       if (!checker) {
         select(text)
         check = request('check', evidence)
-        // Submit this case's revisions in order before waiting for the first reply.
-        await Promise.all(groups.map(send))
       }
+      // Capture early failures even if another case is being checked or stops the run.
+      const ready = send && Promise.all(groups.map(send)).then(() => null, error => ({error}))
+      pending.push({sample, root, module, check, predictions, ready})
+      // Overlap compilation with host checks while retaining at most four cases.
+      // A mutant must stop at its first witness without preparing the next case.
+      if (!send || pending.length === 4) yield pending.shift()
+    }
+    yield* pending
+  }
+
+  async function run(send) {
+    for (const {sample, root, module, check, predictions, ready} of inspections(send)) {
+      const {text, expected, report, input = 0, denied: forbidden = ['read']} = sample
+      const failed = ready && await ready
+      if (failed) throw failed.error
       if (root) {
         const answer = root.reply
         if (mutation === 'report' && report !== '(effects)') {

@@ -215,7 +215,14 @@ if [[ " $* " != *" session -- --batch "* ]]; then
 fi
 IFS= read -r line || exit 8
 printf '%s\\n' "$line" >> "$STARTS"
-echo 'compiler failed before its first reply' >&2
+if [[ "$STARTS" == */partial ]]; then
+  # Queue a malformed reply and withhold the rest until the driver closes stdin.
+  printf '{\\n'
+  cat >> "$STARTS"
+  echo 'compiler failed during shutdown' >&2
+else
+  echo 'compiler failed before its first reply' >&2
+fi
 exit 7
 `, {mode: 0o700, flag: 'wx'})
   // Failing before the first reply must stop the queue and release waiting workers.
@@ -231,6 +238,20 @@ exit 7
   const first = /^inspect-source (".*")\teffects root\n$/.exec(requests)
   assert.ok(first, requests)
   assert.match(JSON.parse(first[1]), /\(fn root /)
+
+  // A malformed reply must stop and drain the window even if the child fails while closing.
+  const partial = join(cwd, 'partial')
+  const broken = spawnSync(process.execPath, ['--unhandled-rejections=strict', 'verify/effect.mjs',
+    '--compiler', command, '--jobs', '1', '--model', 'methods'], {
+    cwd: new URL('../', import.meta.url), env: {...env, STARTS: partial, ORIGINAL_PATH: process.env.PATH},
+    encoding: 'utf8', timeout: 15000,
+  })
+  assert.ifError(broken.error)
+  assert.equal(broken.status, 1, broken.stderr)
+  assert.match(broken.stderr, /SyntaxError/)
+  assert.doesNotMatch(broken.stderr, /compiler failed during shutdown/)
+  const pending = readFileSync(partial, 'utf8').split('\n').filter(line => line.endsWith('\tcheck'))
+  assert.equal(pending.length, 4)
 
   // A later write can fail after the compiler has already printed its diagnostic.
   const previousPath = process.env.PATH

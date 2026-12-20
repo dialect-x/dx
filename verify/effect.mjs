@@ -89,18 +89,23 @@ async function checkModels(models, run) {
       if (index) await ready.promise
       else active.firstReply = ready.resolve
     }
+    let failure
     try {
       while (queue.length) {
         await run(queue.pop(), active)
       }
     } catch (error) {
       queue.length = 0
-      throw error
-    } finally {
-      // A failure before the first reply must also release the waiting workers.
-      active.firstReply?.()
-      await active.session?.finish()
+      failure = error
     }
+    // Release waiting workers and drain submitted inspections without masking the first failure.
+    active.firstReply?.()
+    try {
+      await active.session?.finish()
+    } catch (error) {
+      failure ??= error
+    }
+    if (failure) throw failure
   }
   const workers = Array.from({length: workerCount}, (_, index) => worker(index))
   // Drain active sessions before the shared compiler and temporary inputs are removed.
