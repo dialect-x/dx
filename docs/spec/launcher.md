@@ -12,6 +12,11 @@ The [launcher](../../dx) runs single-source previews before reading the helper f
 It loads the [stream helpers](../../tools/stream.sh) for directory queries, multiple files and staged edits.
 The [distribution checks](../../tests/launcher.mjs) exercise single-source commands with those helpers blocked.
 
+On Linux, [checked structural edits](selector.md) can reuse the staged selector and the compiler used for file inspections.
+The selector receives no directory grants.
+Only the compiler receives the original source and standard library directories when it checks the proposed source.
+The check does not publish a cache entry for an unsaved revision.
+
 The [launcher](../../dx) can search or select across several directories in one dX process with a separate grant for each path.
 The [directory traversal](../../tools/repository.dx) keeps repeated paths and remembers the last published file for a host retry.
 

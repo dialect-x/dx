@@ -180,12 +180,36 @@ replace_file() {
   mv -fT -- "$work/result" "$1" 2>/dev/null || return 0
   finish_edit
 }
+# Check the staged bytes in the original namespace without caching an unsaved source.
+check_edit() {
+  local label=$1 entry dir compiler=$repo/lib/dx.wasm heap message status
+  local -a source=() args
+  inspection_file || return 1
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+    compiler=$work/dx.wasm
+    cached_checkout "$compiler" 2>/dev/null || return 1
+  fi
+  args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" check-source)
+  if "${args[@]}" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
+  if [[ $status == 1 ]] && ! IFS= read -r -d '' message < "$work/error" &&
+     simple_diagnostic "$dir" "${message%$'\n'}" "${source[1]}"; then exit 2; fi
+  node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]}" "Command failed: ${args[*]}" 3<&- < "$work/error"
+  exit 2
+}
 # Validate the complete revision before replacing a file or formatting its original inode.
 publish_edit() {
-  local bytes=$2 actual
-  if [[ $bytes == unchanged && ! -s $work/result ]]; then finish_edit; fi
-  [[ $bytes == "formatted "* ]] && actual=$(wc -c < "$work/result") &&
-    [[ $bytes == "formatted $actual" ]] || return 0
+  local bytes=$2 actual revision=result
+  if [[ $bytes == unchanged && ! -s $work/result ]]; then
+    revision=source
+  else
+    [[ $bytes == "formatted "* ]] && actual=$(wc -c < "$work/result") &&
+      [[ $bytes == "formatted $actual" ]] || return 0
+  fi
+  if [[ -n $checked ]]; then
+    check_edit "$1" "$revision" || return 0
+    if [[ $checked == source ]]; then cat "$work/$revision" 3<&- 2>/dev/null || exit 1; exit 0; fi
+  fi
+  if [[ $revision == source || $checked == preview ]]; then finish_edit; fi
   if [[ $mode != fmt ]]; then replace_file "$1"; return; fi
   cmp -s "$work/source" /proc/self/fd/3 &&
     [[ -f $1 && ! -L $1 && -w $1 && $1 -ef /proc/self/fd/3 ]] || return 0
@@ -199,7 +223,8 @@ stage_edit() {
   local bytes status=0 request=stage count actual
   cat <&3 3<&- 2>/dev/null > "$work/source" || return 0
   if [[ $mode == select ]]; then
-    "${plain_compiler[@]}" "$run_module" write "$2" "$1" 3<&- < "$work/source" > "$work/result" 2> "$work/report" || status=$?
+    if [[ -n $checked ]]; then request=stage-check; else request=write; fi
+    "${plain_compiler[@]}" "$run_module" "$request" "$2" "$1" 3<&- < "$work/source" > "$work/result" 2> "$work/report" || status=$?
     if [[ $status == 5 && ! -s $work/report && ! -s $work/result ]]; then exit 1; fi
     if [[ $status == 2 && -s $work/report && ! -s $work/result ]]; then cat "$work/report" >&2; exit 2; fi
     [[ $status == 0 ]] || return 0
@@ -218,11 +243,11 @@ stage_edit() {
   if [[ $status == 0 ]]; then publish_edit "$1" "$bytes"; fi
 }
 edit_file() {
-  local work= run_module template= tool=preview failure=1
+  local work= run_module template= tool=preview failure=1 checked=${3-}
   [[ $OSTYPE == linux* && ( $mode != fmt || $1 == *.dx ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
   if [[ $mode == select ]]; then tool=select; failure=2; fi
-  if [[ $mode != fmt ]]; then
+  if [[ $mode != fmt && $checked != preview && $checked != source ]]; then
     type -P stat chmod mv >/dev/null || return 0
     # Match the host's UUID suffix length so long names keep the original path error.
     template=$1.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
@@ -235,4 +260,12 @@ edit_file() {
     fi
   fi
   release_stream_tool
+}
+# Only the leading --check forms share a single saved file and its import roots.
+checked_patch() {
+  local action=preview
+  shift
+  if [ "${1-}" = --write ] || [ "${1-}" = --source ]; then action=${1#--}; shift; fi
+  [[ $# == 2 && $1 != --* && $2 != -* && $2 == *.dx && -d $repo/std && ! -L $repo/std ]] || return 0
+  edit_file "$2" "$1" "$action"
 }

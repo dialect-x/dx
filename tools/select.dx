@@ -247,5 +247,10 @@
     ((:array mode expr label :rest roots)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))
+        ; The launcher checks the revision before publishing either stream.
+        ((Ok request) :when (text/= mode "stage-check")
+          (match (get request action)
+            ((Replace _) (run "write" label request roots))
+            (_ (fail "--check requires a patch"))))
         ((Ok request) (run mode label request roots))))
     (_ (fail "Expected a mode, query and source label"))))

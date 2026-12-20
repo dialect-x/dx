@@ -381,7 +381,6 @@ if [[ $mode == select ]]; then
     edit_file "$3" "$2"
   fi
   select_stream "$@"
-  exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
 fi
 if [[ $mode == fmt ]]; then
   # Bash 3.2 treats empty arrays as unset under nounset, so guard optional argument lists.
@@ -454,6 +453,25 @@ stdin_workspace() {
   fi
   trap 'rm -rf -- "$work"' EXIT
 }
+# Use the same import roots and compiler heap for a file inspection and a checked edit.
+inspection_file() {
+  case $label in /*) entry=$label ;; *) entry=$PWD/${label#./} ;; esac
+  dir=${entry%/*}
+  [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
+     ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
+     $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
+  # Match the namespace selected by sourceLayout before allocating checkout scratch.
+  source=(--entry "${entry##*/}")
+  if [[ -e $dir/dx.lib ]]; then
+    [[ -f $dir/dx.lib ]] || return 1
+    source+=(--library)
+  elif [[ $dir -ef $repo/std ]]; then
+    source=(--entry "std/${entry##*/}")
+  fi
+  if large_inspection "$entry" 2>/dev/null; then
+    plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
+  fi
+}
 inspect_source() {
   local label entry dir compiler message status heap root workspace=
   local -a query=("$mode") source=() forms
@@ -485,25 +503,10 @@ inspect_source() {
   else
     # Keep noncanonical paths and explicit workspaces in the layout helper.
     [[ -z $workspace && $label == *.dx && $label != -* ]] || return 0
-    case $label in /*) entry=$label ;; *) entry=$PWD/${label#./} ;; esac
-    dir=${entry%/*}
-    [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
-       ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
-       $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 0
-    # Match the namespace selected by sourceLayout before allocating checkout scratch.
-    source=(--entry "${entry##*/}")
-    if [[ -e $dir/dx.lib ]]; then
-      [[ -f $dir/dx.lib ]] || return 0
-      source+=(--library)
-    elif [[ $dir -ef $repo/std ]]; then
-      source=(--entry "std/${entry##*/}")
-    fi
+    inspection_file || return 0
     if [[ -n $local_seed ]]; then
       work=$(mktemp -d 2>/dev/null) || return 0
       trap 'rm -rf -- "$work"' EXIT
-    fi
-    if large_inspection "$entry" 2>/dev/null; then
-      plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
     fi
     exec </dev/null
   fi
@@ -545,6 +548,26 @@ checkout_for_query() {
     compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
   fi
 }
+# Let the full diagnostic renderer handle unusual paths and trailing whitespace.
+simple_diagnostic() {
+  local dir=$1 message=$2 name=$3
+  if [[ $message != *[[:space:]] ]]; then
+    if [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json|csv):[0-9]+:[0-9]+:\  ||
+          ( $message == "$name:"* && ${message#"$name"} =~ ^:[0-9]+:[0-9]+:\  ) ]]; then
+      if [[ $message == std/* ]]; then dir=$repo; fi
+      printf '%s/%s\n' "$dir" "$message" >&2
+      return 0
+    elif [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json|csv):\  ]]; then
+      printf '%s\n' "$message" >&2
+      return 0
+    fi
+  fi
+  return 1
+}
+if [[ $mode == select ]]; then
+  if [ "$1" = --check ] && load_stream_tools && declare -F checked_patch >/dev/null; then checked_patch "$@"; fi
+  exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
+fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   if [[ -n $local_seed && $OSTYPE == linux* ]]; then
     inspect_source --compiler "$local_seed" "$@"
@@ -874,16 +897,7 @@ refresh_file() (
   else
     status=$?
   fi
-  if [[ $status == 1 && $message != *[[:space:]] ]]; then
-    if [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json|csv):[0-9]+:[0-9]+:\  ]]; then
-      if [[ $message == std/* ]]; then dir=$repo; fi
-      printf '%s/%s\n' "$dir" "$message" >&2
-      exit 1
-    elif [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json|csv):\  ]]; then
-      printf '%s\n' "$message" >&2
-      exit 1
-    fi
-  fi
+  if [[ $status == 1 ]] && simple_diagnostic "$dir" "$message" "$name"; then exit 1; fi
   if [[ $status == 1 && ( $message == *.dx:* || $message == *.json:* || $message == *.csv:* ) && $message != "lookup: "* ]]; then
     node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" <<< "$message"
     exit 1

@@ -39,7 +39,7 @@ It supports filename filters, JSON output and `--source`.
 The [launcher](../../dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
 The same command can [search directories](../../.claude/skills/dx/references/commands/search.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](../../tools/select.mjs) after the last published file.
-The full command handles explicit compiler selection, mixed inputs, longer file lists and type checks.
+The full command handles explicit compiler selection, mixed inputs, longer file lists and explicit workspaces.
 Both paths use the same [structural queries](../../std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](../../tests/local-compiler.mjs) check invalidation and the [launcher tests](../../tests/launcher.mjs) exercise edits without Node.
 
@@ -49,7 +49,13 @@ It stages the new source and the match listing separately.
 The launcher verifies both lengths before [replacing the file](formatting.md) and prints the listing only after success.
 A match that leaves the text unchanged still prints its row and preserves the file timestamp.
 No match returns status 1 and an error returns status 2.
-Extra flags such as `--check`, `--json` and `--compiler` retain the host writer.
+Flags such as `--json` and `--compiler` retain the host writer.
+
+For one regular `.dx` file on Linux, `dx select --check PATCH FILE` checks the complete staged revision before printing the match listing.
+Follow `--check` with `--source` to print the checked source or `--write` to apply it.
+The [launcher](launcher.md) supplies the revision on stdin to `check-source` with the same entry path and import roots as a file inspection.
+It checks even an unchanged match against current dependencies.
+A miss skips the checker and a failed check leaves the file untouched without printing a listing.
 
 The [search command](../../tools/search.dx) reads one regular file or stdin directly without a directory grant.
 It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.

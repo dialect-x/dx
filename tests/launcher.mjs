@@ -1732,6 +1732,7 @@ async function checkSourcePreviews() {
     // Keep the rename tool out of the separate cache fallback checks.
     for (const tool of ['chmod', 'mv']) linkTool(tool)
     checkPatchWrite(name)
+    checkTypedPatch()
     checkRepairWrite(name, input, fixed)
     for (const tool of ['chmod', 'mv']) rmSync(join(bin, tool))
     // Shorten the original inode, including the last bytes after an embedded NUL.
@@ -2046,6 +2047,41 @@ function checkPatchWrite(name) {
   assert.equal(apply('(remove (atom longer))', 2), 'Refusing to replace a link or special file\n')
   assert.equal(readFileSync(link, 'utf8'), '(f longer )\r\n')
   rmSync(link)
+}
+
+// Check the complete revision against current imports before publishing any rows.
+function checkTypedPatch() {
+  const name = 'checked.dx'
+  const path = join(app, name)
+  const dep = join(app, 'checked-dep.dx')
+  const input = '(import checked-dep)\r\n(fn answer [] i32/T (checked-dep/n))\r\n'
+  const edited = input.replace('answer', 'changed')
+  const query = '(replace (atom answer) changed)'
+  const apply = (flags, patch = query, status = 0) =>
+    invoke(['select', '--check', ...flags, patch, name], {selected: '', status})
+  const rows = name + ':2:5: answer => changed\n'
+  write(name, input)
+  write('checked-dep.dx', '(fn n [] i32/T 1)')
+  assert.equal(apply([]), rows)
+  assert.equal(apply(['--source']), edited)
+  assert.equal(readFileSync(path, 'utf8'), input)
+  assert.equal(apply(['--write'], '(atom answer)', 2), '--check requires a patch\n')
+  assert.equal(apply(['--write'], '(remove (atom absent))', 1), '')
+  const invalid = '(replace (atom i32/T) bool/T)'
+  assert.match(apply(['--write'], invalid, 2), /function result expects bool\/T, got i32\/T/)
+  writeFileSync(dep, '(fn n [] bool/T true)')
+  utimesSync(dep, 1, 1)
+  for (const patch of [query, '(replace (atom answer) answer)']) {
+    const error = apply(['--write'], patch, 2)
+    assert.ok(error.startsWith(path + ':2:'), error)
+    assert.match(error, /function result expects i32\/T, got bool\/T/)
+  }
+  assert.equal(readFileSync(path, 'utf8'), input)
+  writeFileSync(dep, '(fn n [] i32/T 2)')
+  assert.equal(apply(['--write']), rows)
+  assert.equal(readFileSync(path, 'utf8'), edited)
+  rmSync(path)
+  rmSync(dep)
 }
 
 // Repairs replace a single file only after checking the original source again.
