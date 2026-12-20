@@ -1,11 +1,14 @@
 (import build)
 (import pipeline)
 (import rename :as edit)
+(import revision)
 (import source)
 (import std/array)
+(import std/byte-array)
 (import std/iter)
 (import std/line-index)
 (import std/map)
+(import std/option)
 (import std/text)
 (import std/text-change)
 (import std/transfer)
@@ -13,11 +16,16 @@
 (import std/vector)
 (import std/result)
 
+(struct/private Image [(input source/Program) (bytes byte-array/T)])
+
+; Shares an independent checked baseline and the last successful plain module across workspace branches.
+(struct/opaque Modules [(cache build/Cache) (mut output (option/T Image))])
+
 ; Holds one revision of the workspace and bounded caches shared by its branches.
-(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds build/Cache)])
+(struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds Modules)])
 
 ; Pairs the source loader with a syntax cache and separate baselines for editor queries and module builds.
-(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds build/Cache)])
+(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds Modules)])
 
 (fn/private program [(entry text/T) (loader Workspace) (standard bool/T)] (result/T source/Program text/T)
   (result/map-error (source/load-entry entry (get loader read) standard
@@ -131,9 +139,22 @@
     (build/selected input (get prepared index) (get input entry) names)))
 
 ; Compiles a plain module with the exports declared in its source.
+; Each successful call returns an independent mutable byte array.
 (fn compile-module [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
-  (build/module (get loader builds) (try/result (program entry loader standard))))
+  (let/* [
+    ; Read the entire graph first so every hit still validates paths, imports and source bytes.
+    (input (try/result (program entry loader standard)))
+    (builds (get loader builds))
+    (_ (match (get builds output)
+      ((Some old) :when (revision/unchanged (get old input) input)
+        (return (variant _ Ok (byte-array/clone (get old bytes)))))
+      (_ ())))
+    (bytes (try/result (build/module (get builds cache) input)))]
+    ; The caller can mutate any reply, including the first one.
+    (do
+      (set builds output (variant _ Some (new Image input (byte-array/clone bytes))))
+      (variant _ Ok bytes))))
 
 ; Builds a WASI command without executing it or granting it host access.
 (fn build-command [(entry text/T) (loader Workspace) (standard bool/T :default false)]
@@ -143,10 +164,11 @@
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.
-(fn files [] Files (new Files (map/create) (source/cache) (pipeline/history) (build/cache)))
+(fn files [] Files
+  (new Files (map/create) (source/cache) (pipeline/history) (new Modules (build/cache) (variant _ None))))
 
 ; Supplies a file to the loader.
-; Stores the source under its relative path.
+; Retains the relative path and source as immutable text across related snapshots.
 (fn put [(files Files) (path text/T) (source text/T)] unit/T (map/put (get files texts) path source))
 
 ; Collects an ordered batch of document changes.

@@ -35,6 +35,9 @@ Check the ordinary result, the handler and an earlier return against three separ
 
 ## Bootstrap details
 
+A [compiler snapshot](docs/guide/embedding.md) can reuse its last successful plain module after reloading the entry and every dependency.
+Related snapshots share the saved module and each request returns an independent byte array.
+
 The [evaluator](docs/spec/evaluator.md) displays a text builder after the expression finishes.
 For a nested builder it takes a [bounded prefix](.claude/skills/dx/references/standard-library/text.md) without joining the whole result or splitting a surrogate pair.
 
@@ -46,9 +49,6 @@ The checker reports the reachable host calls by name and keeps returns from nest
 
 The checker distinguishes a [known optional callback](verify/optional-callbacks.md#guards-and-exits-for-optional-callbacks) from one that may be absent.
 It checks a guarded `Some` arm only when the callback may be present and keeps the fallback when absence is possible.
-
-[Host-effect checks](docs/spec/host-effects.md) keep early returns inside constructor payloads and both operands of `select`.
-Even an operand whose value is discarded can return a different callback to the caller.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

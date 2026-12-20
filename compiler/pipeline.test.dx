@@ -263,6 +263,43 @@
       (load files true 2)
       (load files true 0))))
 
+(test "repeated adapter modules isolate mutable bytes and reload each dependency"
+  (let/* [
+    (entry "(import dep) (fn answer [] i32/T (dep/value))")
+    (load (lambda [(files adapter/Files) (value text/T)]
+      (do
+        (adapter/put files "app.dx" entry)
+        (adapter/put files "dep.dx" (text/format "(fn value [] i32/T " value ")"))
+        (adapter/loader files (adapter/files)))))
+    (files (adapter/files))
+    (first (load files "1"))
+    (second (load (adapter/copy-files files) "2"))
+    (invalid (load (adapter/copy-files files) "x"))
+    (missing (with first {read (lambda [(path text/T)] (result/T text/T text/T)
+      (if (text/= path "dep.dx") (raise "unavailable") (variant _ Ok entry)))}))
+    (compile (lambda [(workspace adapter/Workspace)] (adapter/compile-module "app.dx" workspace)))
+    (expected (compile (load (adapter/files) "1")))
+    (edited (compile (load (adapter/files) "2")))
+    (error (compile (load (adapter/files) "x")))
+    (mutate (lambda [(reply (result/T byte-array/T text/T))]
+      (match reply
+        ((Ok bytes) (do (byte-array/set bytes 0 255) true))
+        (_ false))))]
+    (and
+      (mutate (compile first))
+      (equal/same (compile first) expected)
+      (mutate (compile first))
+      (equal/same (compile first) expected)
+      (text/contains (adapter/message (compile missing)) "unavailable")
+      (! (equal/same expected edited))
+      (equal/same (compile second) edited)
+      (mutate (compile second))
+      (equal/same (compile second) edited)
+      (! (result/is-ok error))
+      (equal/same (compile invalid) error)
+      (equal/same (compile second) edited)
+      (equal/same (compile first) expected))))
+
 (test "snapshot checks share independent bodies across body and signature edits"
   (let/* [
     (files (adapter/files))
@@ -392,8 +429,9 @@
 
 (test "adapter details reuse the checked snapshot after invalid coordinates"
   (let/* [
-    (loader (new adapter/Workspace (lambda [_] (variant _ Ok "(fn f [(x i32/T)] i32/T x)"))
-      (source/cache) (pipeline/history) (build/cache)))
+    (files (adapter/files))
+    (_ (adapter/put files "sample.dx" "(fn f [(x i32/T)] i32/T x)"))
+    (loader (adapter/loader files (adapter/files)))
     (input (adapter/open "sample.dx" loader false))
     (prepared (match input ((Ok value) value) (_ (trap))))
     (hits (adapter/selector-details input "(atom x)"))

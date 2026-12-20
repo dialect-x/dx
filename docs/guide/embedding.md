@@ -45,7 +45,8 @@ Omitting the range replaces the entire document.
 Each range refers to the result of the preceding change.
 Related snapshots share the parsed documents of the last successfully loaded project.
 When edits change only function bodies, editor queries and plain module builds can reuse checked functions in unaffected namespaces across files.
-A call such as `project.compile('math.dx')` uses its own baseline and emits fresh bytes every time.
+A call such as `project.compile('math.dx')` reloads the entry and its imports before reusing the last successful plain module.
+Related snapshots share this one result and each call returns an independent byte array.
 Compiling selected functions or building a command still starts a fresh checking pass.
 Opening a different entry can evict those documents without affecting the results of earlier snapshots.
 An unknown file or an invalid range throws a `RangeError` and leaves the original snapshot intact.

@@ -12,7 +12,9 @@ An invalid offset leaves the last successful checking pass intact.
 The [in-memory compiler](../../compiler/adapter.dx) exchanges sources, signed offsets and results through one fixed 64 KiB page.
 It reads 32,768 UTF-16 units or 16,384 signed offsets per full page.
 The [transfer tests](../../tests/in-memory.mjs) split a pair across pages and reject writes through a sealed input handle.
-Its [binding](../../tools/in-memory.mjs) preserves raw UTF-16 replies and owns the bytes returned from each build.
+The [binding](../../tools/in-memory.mjs) preserves raw UTF-16 replies and owns the bytes returned from each build.
+The adapter retains paths and source text across related snapshots.
+A dX caller that constructs text from packed units must leave those units unchanged once it supplies the text.
 Rebuild an older adapter with `node tools/bootstrap.mjs --module OUTPUT.wasm COMMAND.wasm` before using it as a seed.
 
 The in-memory adapter accepts sequential document changes via [snapshot.withChanges](../guide/embedding.md).
@@ -50,7 +52,11 @@ It invalidates changed namespaces and their importers before comparing declarati
 The build checks exports, excludes passes with predicted call targets and retains no new baseline above the cache limit.
 Replacing the independent snapshot clears the summary.
 Plain module builds from related adapter snapshots use the same revision planner with a separate baseline.
-The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.
+The adapter retains one independent successful check without call target predictions.
+It separately saves a copy of the last successful plain module and the source graph loaded for that build.
+After reading the entry and its dependencies again, the adapter can return a new copy when the paths, imports and text still match.
+A failed build leaves the previous result available for a matching request.
+Selected exports and commands bypass this result.
 A planned edit can reuse standard library bodies reached by that check and type declarations whose import closure is unchanged.
 The [module checks](../../compiler/revision.test.dx) compare fresh bytes and diagnostics after changing callback arguments and standard helpers.
 The [snapshot benchmark](../../bench/edits.md#in-memory-document-edits) measures a full edit and check with standard imports.

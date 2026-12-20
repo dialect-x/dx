@@ -83,8 +83,12 @@ Expand packed traits before planning reuse and collect the final index against t
 Compare sibling snapshots with fresh checks in `tests/editor.mjs` and assert checked function identity in `compiler/pipeline.test.dx`.
 Keep module emission separate from cursor recording.
 Plain adapter builds can retain one independent successful check through [`build/module`](../../../../../compiler/build.dx).
-Use the same revision plan and declaration identity checks as the editor and rebuild the symbol index, layout checks, exports and Wasm for each module.
-Skip reuse when a baseline recorded `call/targets` predictions because the index stores them separately from the checked bodies.
+Use the same revision plan and declaration identity checks as the editor when rebuilding a module.
+Skip checked body reuse when a baseline recorded `call/targets` predictions because the index stores them separately from the checked bodies.
+Only compare the last plain module with a graph freshly loaded by [the adapter](../../../../../compiler/adapter.dx).
+A transformed program can keep its original paths and text while replacing declarations.
+Test both the initial reply and later copies by mutating their bytes and comparing subsequent builds with independent workspaces.
+Measure distinct edits separately from repeated requests because compiler tiering depends on the number of builds that actually ran.
 Compare metadata on an unchanged dependency with a fresh build after editing its caller.
 Selected exports and one-shot command builds still start with a fresh checking pass.
 Measure the first follow-up request with `node bench/edit-query.mjs COMMAND.wasm [BASELINE.wasm]`.

@@ -62,8 +62,6 @@ The [revision plan](../../compiler/revision.dx) still invalidates all affected i
 When a [resident check](../../compiler/pipeline.dx) only needs a success response, it can verify changes to monomorphic functions with written result types in isolation.
 Changes involving local specialization or dependent effect proofs still require the full check.
 The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
-The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
-The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 After an isolated success the [editor](../../compiler/position.dx) can record the entry against all current declarations when no other unit or specialization can add reports for that source.
 A type, definition, reference, binding or call query can request the same check and share that recording even before an explicit check.
 A failed attempt preserves the query’s ordinary rules, so position queries can still inspect valid bodies with invalid exports.
