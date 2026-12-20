@@ -13,7 +13,7 @@ import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
-import {engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
+import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 
 const [, , flag, seed, focus] = process.argv
 if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews'].includes(focus) || process.argv.length > 5) {
@@ -2045,13 +2045,21 @@ async function checkLauncher() {
   if (focus) return checkDirect()
 
   // Session edits change the installed library while cache checks replace the compiler and engine.
-  // Start evaluation and checking together in separate copies of the distribution.
-  const sessions = mkdtempSync(join(work, 'sessions '))
-  for (const path of [app, bin, checkout, compiler]) {
-    cpSync(path, join(sessions, basename(path)), {recursive: true, errorOnExist: true, force: false})
+  function copy(name) {
+    const directory = mkdtempSync(join(work, name + ' '))
+    for (const path of [app, bin, checkout, compiler]) {
+      cpSync(path, join(directory, basename(path)), {recursive: true, errorOnExist: true, force: false})
+    }
+    return directory
   }
+  // Copy the direct commands before Node becomes available on the private path.
+  const sessions = copy('sessions')
   symlinkSync(process.execPath, join(bin, 'node'))
-  await runWorkerCheck(import.meta.url, {home, work: sessions}, checkCommands)
+  // On a small CPU budget another worker slows concurrent compiler rebuilds.
+  const split = bootstrapJobs() >= 6
+  await runWorkerCheck(import.meta.url, {home, work: sessions, split}, () =>
+    split ? runWorkerCheck(import.meta.url, {home, work: copy('programs'), programs: true}, () => checkCommands(true))
+      : checkCommands())
   console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 
@@ -2108,14 +2116,14 @@ async function checkSessions() {
   checkShebang()
   checkEvaluation()
   checkEvaluationImports()
-  await checkPreviews()
+  if (!workerData?.split) await checkPreviews()
   await checkEvaluationEdits()
   checkExpressionTypes()
   await checkSession()
   checkDependencies()
 }
 
-async function checkCommands() {
+async function checkCommands(split = false) {
   prepareApplication()
   invoke(['check', 'main.dx'])
   invoke(['build', 'main.dx'])
@@ -2129,6 +2137,13 @@ async function checkCommands() {
     console.log('Standalone launcher cache checks passed')
     return
   }
+  if (!split) checkRecovery()
+  assert.equal(invoke(['run', 'main.dx']), '42\n')
+  if (!split) checkHostPrograms()
+  checkInstalledCommands()
+}
+
+function checkRecovery() {
   const originalSource = '(fn answer [] i32/T 42)\n(fn other [] i32/T 7)\n'
   write('original.dx', originalSource)
   invoke(['build', '--module', 'original.dx', '-o', 'answer.wasm'], {selected: ''})
@@ -2262,7 +2277,9 @@ async function checkCommands() {
   const rebuilt = readFileSync(join(app, 'recovered.wasm'))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports.answer(), 42)
   assert.match(invoke(['recover', 'answer.wasm'], {status: 2, selected: 'dx.wasm'}), /absolute path/)
-  assert.equal(invoke(['run', 'main.dx']), '42\n')
+}
+
+function checkHostPrograms() {
   // Wasmtime needs the WASI memory even if no dX instruction accesses it.
   write('exit-only.dx', '(import std/cli) (fn main [] unit/T (cli/exit 42))')
   assert.equal(invoke(['run', 'exit-only.dx'], {status: 42}), '')
@@ -2323,6 +2340,9 @@ async function checkCommands() {
 (fn main [] unit/T (do (now) ()))`)
   invoke(['build', 'page-clock.dx'])
   assert.match(invoke(['run', 'page-clock.dx'], {status: 1}), /requires --allow-clock/)
+}
+
+function checkInstalledCommands() {
   assert.match(invoke(['test']), /1 passed, 0 failed/)
   // A warm run needs no compiler process, but it must check the compiler and every source.
   const engine = join(bin, 'wasmtime')
@@ -2472,7 +2492,12 @@ function checkDependencies() {
 }
 
 try {
-  if (workerData) await checkDirect()
+  if (workerData?.programs) {
+    prepareApplication()
+    checkRecovery()
+    checkHostPrograms()
+    await checkPreviews()
+  } else if (workerData) await checkDirect()
   else await checkLauncher()
 } finally {
   if (!workerData) rmSync(work, {force: true, recursive: true})
