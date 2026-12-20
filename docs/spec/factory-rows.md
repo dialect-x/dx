@@ -5,7 +5,9 @@
 The checker follows locally saved choices of forwarding closures through aliases.
 It keeps setup in the factory and combines invocation rows across branches, including choices between previously saved closures.
 An unused alias no longer counts as an escape.
-The same separation applies when the whole option containing a callback is saved before return.
+The same separation applies when a factory saves the whole option or nullable reference containing the callback.
+A returned `(ref/nullable (lambda [] (f)))` inherits the invocation row of `f` and keeps any setup inside `ref/nullable` in the factory.
+An explicit result contract still applies when the caller discards the value.
 
 A returned closure can [capture a nullable callback](../../.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) through a local or an immutable field.
 A match on the captured value and a direct call through `ref/require-non-null` keep the callback dependency on invocation.
@@ -25,7 +27,7 @@ A saved closure can follow setup in a `do` or a nested binding initializer.
 The checker charges setup to construction and keeps the forwarding closure’s calls on the result.
 An early return in setup can bypass the binding and the remaining steps.
 
-The checker follows a locally saved forwarding closure into a direct or optional result through immutable aliases.
+The checker follows a locally saved forwarding closure through immutable aliases into a direct, optional or nullable result.
 Calling an alias before returning the closure charges construction as well.
 Passing an alias to another consumer or storing it in a mutable field keeps the conservative construction check.
 

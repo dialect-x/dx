@@ -167,8 +167,10 @@ Otherwise the checker can conservatively count calls in those wrappers during co
 (-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])
 ```
 
-A factory can save a forwarding closure before returning it directly or inside an option.
+A factory can save a forwarding closure before returning it directly, inside an option or as a nullable reference.
 For example, `(let h (lambda [] (f)) (variant _ Some h))` delays the call to `f` until the caller invokes the payload.
+The same holds for `(let h (lambda [] (f)) (ref/nullable h))` and `(let h (ref/nullable (lambda [] (f))) h)`.
+A `non-null` match or `ref/require-non-null` can recover the closure for invocation.
 Immutable aliases preserve this behavior.
 In `(let h (if flag (lambda [] (f)) (lambda [] (g))) h)`, the invocation row includes both callbacks.
 Only the selected callback runs when called.

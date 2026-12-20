@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Distinguish returning a nullable forwarding closure from invoking its callback.
-Check aliases, argument setup, early returns and explicit result bounds against host traces.
+Retain the original field ranges when reading a CSV document for source inspection.
+Compare the decoded fields and syntax errors with the streaming reader and measure its standalone size and speed.
 
 ## Bootstrap details
+
+A [factory](docs/spec/factory-rows.md) can return a forwarding closure in a nullable reference without invoking its callback.
+The [generated checks](verify/returned-callbacks.md) distinguish setup and live calls and enforce explicit return bounds.
 
 On Linux [`dx search`](.claude/skills/dx/references/commands/search.md) can process four to sixteen small files with a single matcher.
 It shares the [batch reader](tools/source-batch.dx) with `dx select` and `dx fmt --check` and starts each file at line one.
@@ -46,9 +49,6 @@ The [scalar resolver](compiler/symbol.dx) reuses qualified spellings when the im
 
 The [effect checker](docs/spec/helper-positions.md) can defer a nullable closure passed to a provably unread parameter.
 [Generated programs](verify/optional-callbacks.md#calls-through-nullable-references) check argument setup separately from callback invocation.
-
-The [launcher](docs/spec/installation.md) diagnoses an incompatible compiler response before writing a source map or fetching a Git provider.
-[Command tests](tests/launcher.mjs) preserve existing outputs and exercise both compiler selection mechanisms.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

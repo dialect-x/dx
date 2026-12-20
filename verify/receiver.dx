@@ -248,28 +248,36 @@
     (discard (bit i 1))
     (name (if alias "via" "keep"))
     (first (text/format "(" name " " (argument x) ")"))
-    (second (text/format "(apply ((" name " i32/T) " (argument y) "))"))
+    (nullable (text/contains body "(ref/nullable "))
+    (invoke (lambda [(call text/T)]
+      (text/format "(apply " (if nullable (text/format "(ref/require-non-null " call ")") call) ")")))
+    (second (invoke (text/format "((" name " i32/T) " (argument y) ")")))
     (run (if discard (text/format "(let _ " first " " second ")")
-      (text/format "(+ (apply " first ") " second ")")))
+      (text/format "(+ " (invoke first) " " second ")")))
     (root (if alias (text/format "\n  (let via keep " run ")") (text/format "\n  " run)))
+    (result (lambda [(type text/T)] (if nullable (text/format "(Nullable " type ")") type)))
     (contract (match spelling
-      (0 "[(f (-> A))] (-> A :effects [(call f)]) :effects []")
-      (1 "[(f (-> A :effects [(row E)]))] (-> A :effects [(row E)]) :effects []")
-      (_ "[(f (-> A))] (-> A)")))
+      (0 (text/format "[(f (-> A))] " (result "(-> A :effects [(call f)])") " :effects []"))
+      (1 (text/format "[(f (-> A :effects [(row E)]))] " (result "(-> A :effects [(row E)])") " :effects []"))
+      (_ (text/format "[(f (-> A))] " (result "(-> A)")))))
     (prefix (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn local [] i32/T 3)\n(fn/private (keep A) " contract " " body ")"))
-    (type "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])")]
+    (row "(-> A :effects [(row 0)])")
+    (type (text/format "(-> " row " " (result row) " :effects [])"))]
     (application (variant _ Returned) prefix root (bit i 0) (reads (and (! discard) x) y)
       (if discard 3 6) (array/literal _ (query "3 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks that each result row is instantiated independently, including when an alias is reused.
 (fn result-rows [] (array/T Case)
-  (let bodies (array/literal _ "f" "(let g f g)" "(lambda [] (f))" "(let g f (lambda [] (g)))"
+  (let bodies (array/literal _
+    "(ref/nullable (lambda [] (f)))" "(let h (lambda [] (f)) (ref/nullable h))"
+    "(let h (ref/nullable (lambda [] (f))) h)"
+    "f" "(let g f g)" "(lambda [] (f))" "(let g f (lambda [] (g)))"
     "(let h (lambda [] (f)) h)" "(let/* [(h (lambda [] (f))) (j h) (k j)] k)" "(do (return f) f)")
     ; Each body has 32 combinations and three spellings, except the early return with no inferred spelling.
-    (array/init 640 (lambda [i]
+    (array/init 928 (lambda [i]
       (let/* [
         (body (i32// i 96))
-        (count (if (= body 6) 2 3))
+        (count (if (= body 9) 2 3))
         (slot (i32/% i 96))]
         (result-row (array/get bodies body) (i32// slot count) (i32/% slot count)))))))

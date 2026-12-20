@@ -11115,6 +11115,42 @@
         ((Err {message message}) (text/contains message "use -> read -> env.read"))
         (_ false)))))
 
+(test "a returned nullable closure delays its callback and preserves setup and live aliases"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Task (Nullable (-> i32/T))) "
+      "(fn make [(p bool/T) (f (-> i32/T))] Task "
+      "  (let/* [(g (lambda [] (f))) (h (ref/nullable (do (tick) g)))] "
+      "    (if p h (ref/null (-> i32/T))))) "
+      "(fn discard [] i32/T :effects [tick] (do (make true read) 0)) "
+      "(fn use [(p bool/T)] i32/T :effects [tick read] "
+      "  (match (make p read) ((non-null run) (run)) (null 0)))"))
+    (deny (lambda [(old text/T) (next text/T) (reason text/T)]
+      (match (check (text/replace source old next) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "discard")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"discard\" \"make\" \"tick\")))")
+      (deny "[tick]" "[]" "discard -> make -> tick -> env.tick")
+      (deny "[tick read]" "[tick]" "use -> read -> env.read")
+      (deny "(do (tick) g)" "(do (tick) (g) g)" "discard -> make -> read -> env.read")
+      (deny "(Nullable (-> i32/T))" "(Nullable (-> i32/T :effects []))" "returned callback must be host-independent"))))
+
+(test "a nullable result keeps an unresolved alternative on invocation"
+  (let source (text/format
+    "(fn local [] i32/T 1) "
+    "(fn make [(p bool/T) (xs (array/T (-> i32/T)))] (Nullable (-> i32/T)) "
+    "  (if p (ref/nullable (lambda [] (local))) (ref/nullable (array/get xs 0)))) "
+    "(fn run [(xs (array/T (-> i32/T)))] i32/T "
+    "(apply (ref/require-non-null (make true xs))))")
+    (and
+      (text/contains (report-effects source "run") "(unresolved \"indirect call\"")
+      (! (result/is-ok (check (text/replace source "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+
 (test "a forwarded host function runs only on invocation and unknown callbacks stay unresolved"
   (let input (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) "

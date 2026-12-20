@@ -153,7 +153,8 @@
       (= (get item calls) calls)
       (= (get item result) result)
       (bool/= (get item expected) expected)
-      (bool/= (get item sameAsPrevious) (or (text/contains source "(row E)") (text/contains source ")] (-> A) ")))
+      (bool/= (get item sameAsPrevious)
+        (or (text/contains source "(row E)") (text/contains source ")] (-> A) ") (text/contains source ")] (Nullable (-> A)) ")))
       (text/= (get item unbounded) repaired)
       (text/= (get item replay) (if expected repaired source))
       (match (get item path)
@@ -194,12 +195,14 @@
     (seen ((set/create text/T)))
     (cases (receiver/result-rows))]
     (and
-      (= (array/length cases) 640)
+      (= (array/length cases) 928)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(ref/nullable ")))) 288)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))
           (discard (text/contains source "(let _ "))
-          (x (or (text/contains source "(apply (keep read))") (text/contains source "(apply (via read))")))
+          (nullable (text/contains source "(ref/require-non-null "))
+          (x (and (! discard) (or (text/contains source "(keep read)") (text/contains source "(via read)"))))
           (y (text/contains source "i32/T) read)"))]
           (and
             (set/insert seen source)
@@ -207,5 +210,6 @@
               (+ (if discard 0 (if x 7 3)) (if y 7 3)) "root -> read")
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
-              ((:array (:array "3 14" "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])")) true)
+              ((:array (:array "3 14" "(-> (-> A :effects [(row 0)]) (-> A :effects [(row 0)]) :effects [])")) (! nullable))
+              ((:array (:array "3 14" "(-> (-> A :effects [(row 0)]) (Nullable (-> A :effects [(row 0)])) :effects [])")) nullable)
               (_ false)))))))))
