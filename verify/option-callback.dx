@@ -272,3 +272,108 @@
 
 ; Checks callbacks used only when the constructed option is present or absent.
 (fn option-values [] (array/T Case) (array/init 36 option-value))
+
+; Guard evaluation follows a successful pattern and eager setup precedes either arm.
+(fn/private option-guard [(i i32/T)] Case
+  (let/* [
+    (choice (i32/% i 3))
+    (fallback (>= (i32/% i 6) 3))
+    (setup (>= (i32/% i 12) 6))
+    (generic (>= (i32/% i 24) 12))
+    (native (>= i 24))
+    (kind (if native "FnRef" "->"))
+    (some (text/format (if generic "(wrap " "(variant Hook Some ") (target 1 native) ")"))
+    (none "(variant Hook None)")
+    (value (match choice (0 some) (1 none) (_ (text/format "(if flag " some " " none ")"))))
+    (arg (if setup (text/format "(do (read) " value ")") value))
+    (source (text/format "(import std/option)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias Hook (option/T (" kind " i32/T)))\n(fn local [] i32/T 3)\n"
+      (if generic "(fn (wrap A) [(x A)] (option/T A) (variant _ Some x))\n" "")
+      "(fn root [(flag bool/T)] i32/T :effects [] (match " arg "\n"
+      "  ((Some f) " (if fallback "" ":when (= (read) 7) ") (if native "(apply f)" "(f)") ")\n"
+      "  " (if fallback "((None) (read))" "(_ 0)") "))"))
+    (replay (text/replace source " :effects []" ""))
+    (run (lambda [(input i32/T)]
+      (let/* [
+        (present (or (= choice 0) (and (= choice 2) (= input 1))))
+        (invoke (if fallback (! present) present))
+        (count (+ (if setup 1 0) (if invoke 1 0)))]
+        (new Run input count 0 (if present 3 (if fallback 7 0))))))
+    (first (run 0))
+    (second (run 1))
+    (input (if (> (get first calls) 0) 0 1))
+    (expected (> (+ (get first calls) (get second calls)) 0))
+    (report (if expected "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))" "(effects)"))]
+    (new Case {text source :expected :input :replay unbounded replay
+      runs (array/literal _ first second) report (variant _ Some report)
+      diagnostics (denied expected " :effects []" "")})))
+
+; Checks guards and fallbacks for optional closures and native references.
+(fn option-guards [] (array/T Case) (array/init 48 option-guard))
+
+; An early return or propagation can bypass the constructor on the normal path.
+(fn/private option-exit [(i i32/T)] Case
+  (let/* [
+    (choice (i32/% i 3))
+    (early (>= (i32/% i 6) 3))
+    (nested (>= (i32/% i 12) 6))
+    (native (>= i 12))
+    (kind (if native "FnRef" "->"))
+    (some (lambda [(n i32/T)]
+      (let leaf (text/format "(variant Hook Some " (target n native) ")")
+        (if nested (text/format "(variant Pack Some " leaf ")") leaf))))
+    (left (if (= choice 0) "(variant Pack None)" (some choice)))
+    (right (some 1))
+    (made (if early (text/format "(if flag (return " left ") " right ")")
+      (text/format "(variant Pack Some (try/option (if flag " left " " right ")))")))
+    (apply (if native "(apply f)" "(f)"))
+    (invoke (if nested (text/format "(match inner ((Some f) " apply ") ((None) 0))") apply))
+    (source (text/format "(import std/option)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(type/alias Hook (option/T (" kind " i32/T)))\n(fn local [] i32/T 3)\n"
+      "(type/alias Pack " (if nested "(option/T Hook)" "Hook") ")\n"
+      "(fn make [(flag bool/T)] Pack " made ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (match (make flag)\n"
+      "  ((Some " (if nested "inner" "f") ") " invoke ")\n  ((None) (read))))"))
+    (replay (text/replace source " :effects []" ""))
+    (expected (!= choice 1))
+    (report (if expected "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))" "(effects)"))]
+    (new Case {text source :expected input 1 :replay unbounded replay
+      runs (array/literal _ (new Run 0 0 0 3) (if expected (new Run 1 1 0 7) (new Run 1 0 0 3)))
+      report (variant _ Some report) diagnostics (denied expected " :effects []" "")})))
+
+; Checks early exits from a factory returning one or two options around a callback.
+(fn option-exits [] (array/T Case) (array/init 24 option-exit))
+
+; Mixing a delegated input with a constructor must retain both targets and allow absence.
+(fn/private option-join [(i i32/T)] Case
+  (let/* [
+    (native (>= i 6))
+    (reverse (>= (i32/% i 6) 3))
+    (choice (i32/% i 3))
+    (expected (!= choice 0))
+    (fallback (= choice 2))
+    (kind (if native "FnRef" "->"))
+    (known (text/format "(variant Hook Some " (target (if (= choice 1) 2 1) native) ")"))
+    (supplied (if expected "(variant Hook None)" (if native "(variant Hook Some (ref/func tick))" "(variant Hook Some tick)")))
+    (bound " :effects [(call u)]")
+    (source (text/format "(import std/option)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n(fn local [] i32/T 3)\n(type/alias Hook (option/T (" kind " i32/T)))\n"
+      "(fn make [(flag bool/T) (u Hook)] Hook (if flag " (if reverse known "u") " " (if reverse "u" known) "))\n"
+      "(fn inspect [(flag bool/T) (u Hook)] i32/T" bound " (match (make flag u)\n"
+      "  ((Some f) " (if native "(apply f)" "(f)") ") ((None) " (if fallback "(read)" "1") ")))\n"
+      "(fn root [(flag bool/T)] i32/T (inspect flag " supplied "))"))
+    (replay (text/replace source bound ""))
+    (run (lambda [(input i32/T)]
+      (if (if reverse (= input 1) (= input 0))
+        (if (= choice 1) (result input 1) (new Run input 0 0 3))
+        (if expected (if fallback (result input 1) (new Run input 0 0 1)) (result input 0 1)))))
+    (input (if (> (get (run 0) calls) 0) 0 1))
+    (host (if expected "read" "tick"))
+    (report (text/format "(effects\n  (import/fn \"env\" \"" host "\" (path \"root\" \"inspect\" \"" host "\")))"))]
+    (new Case {text source :expected :input :replay unbounded replay
+      runs (array/literal _ (run 0) (run 1)) report (variant _ Some report)
+      diagnostics (if expected (array/literal _ "cannot verify :effects [(call u)]: inspect -> read -> env.read")
+        (array/literal _))})))
+
+; Checks both orders of a choice between a known callback and an abstract option.
+(fn option-joins [] (array/T Case) (array/init 12 option-join))

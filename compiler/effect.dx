@@ -226,13 +226,14 @@
     ((Some inner) (callable (default/row-leaf inner)))
     (_ false)))
 
+; Keep the constructor separate from the targets that a call can reach.
 ; A present null and an absent option have the same targets but take different match arms.
 (fn/private tagged-option [(type signature/Type)] bool/T
   (match (default/payload type)
     ((Some inner)
       (match (signature/underlying inner)
         ({head (Builtin) name "Nullable"} (optional-callback inner))
-        (_ (or (function/callback-arms inner) (tagged-option inner)))))
+        (_ (or (signature/callable inner) (function/callback-arms inner) (tagged-option inner)))))
     (_ false)))
 
 (fn/private tracked [(expr body/Expr)] bool/T
@@ -975,6 +976,13 @@
         (include-child prior (get slot value))))))))
     (variant _ Some (variant _ Aggregate (new Shape type nested content false (case-depth content) (case-key content))))))
 
+; Project only option callbacks, leaving other aggregates to their own payload rules.
+(fn/private option-targets [(shape Shape)] (option/T Targets)
+  (let type (get shape type)
+    (if (and (tagged-option type) (optional-callback type))
+      (variant _ Some (optional-result-targets shape ""))
+      (variant _ None))))
+
 ; A shared record may occur through many paths in each branch.
 ; Cache every pair, including pairs without a common summary.
 (struct/private Merge [(left Shape) (right Shape) (value (option/T Known))])
@@ -986,9 +994,14 @@
     ((Direct first)
       (match right
         ((Direct second) (variant _ Some (variant _ Direct (union first second))))
+        ; An abstract option carries targets without proving either constructor.
+        ((Aggregate shape)
+          (option/map (option-targets shape) (lambda [items] (variant _ Direct (union first items)))))
         (_ (variant _ None))))
     ((Aggregate a)
       (match right
+        ((Direct second)
+          (option/map (option-targets a) (lambda [items] (variant _ Direct (union items second)))))
         ((Aggregate b) :when (ref/same a b) (variant _ Some left))
         ((Aggregate b) :when (signature/same (get a type) (get b type))
           (match (vector/find seen (lambda [entry]
@@ -1294,9 +1307,6 @@
           (resume-value bindings scope rest (variant _ Some normal)))
         (_ (match reason
           ((Some target) (fallback-result bindings scope type normal target rest))
-          ; A direct callback summary already allows absence and None adds no call target.
-          (_ :when (match normal ((Direct _) (optional-callback type)) (_ false))
-            (resume-value bindings scope rest (variant _ Some normal)))
           (_ (resume-value bindings scope rest
             (option/and-then (case-named scope type "None") (lambda [tag]
               (merge-exit type normal tag (list/empty))))))))))
@@ -1939,6 +1949,15 @@
     ((non-null (Merge left rest))
       (finish-targets bindings scope rest (union left items)))))
 
+; Project a tagged option only where the caller needs targets alone.
+(fn/private callable-targets [(value (option/T Known))] Targets
+  (match value
+    ((Some (Excluded)) (list/empty))
+    ((Some (Direct items)) items)
+    ((Some (Aggregate shape))
+      (option/value-or-else (option-targets shape) (lambda [] (single (variant _ Unknown)))))
+    (_ (single (variant _ Unknown)))))
+
 ; Specialize named targets once in their defining scope before forwarding the set.
 (fn/private targets [(bindings inference/T) (scope Scope) (expr body/Expr)] Targets
   (collect-targets bindings scope expr (ref/null TargetChoice)))
@@ -1963,15 +1982,9 @@
     ((:or (Absent) (Variant _ {name "None"} (:array)))
       :when (optional-callback (get expr type)) (list/empty))
     ((Local token)
-      (match (lookup scope token)
-        ((Some {value (Excluded)}) (list/empty))
-        ((Some {value (Direct items)}) items)
-        (_ (single (variant _ Unknown)))))
+      (callable-targets (option/map (lookup scope token) (lambda [entry] (get entry value)))))
     ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))
-      (match (known-value bindings scope expr)
-        ((Some (Excluded)) (list/empty))
-        ((Some (Direct items)) items)
-        (_ (single (variant _ Unknown)))))
+      (callable-targets (known-value bindings scope expr)))
     ; Eager selection evaluates both values even when only one can supply the target.
     ((:or (If test yes no) (Primitive "select" (:array yes no test)))
       (match (completed-condition test)
@@ -4341,7 +4354,7 @@
     ((Some (Aggregate {partial false content (Choices cases)}))
       (match (list/find cases (lambda [entry] (text/= (get (get entry tag) name) name)))
         ((None) (list/empty))
-        ((Some {slots (Link {slot 0 value (Direct items)} _)}) items)
+        ((Some {slots (Link {slot 0 :value} _)}) (callable-targets (variant _ Some value)))
         (_ (single (variant _ Unknown)))))
     (_ (single (variant _ Unknown)))))
 

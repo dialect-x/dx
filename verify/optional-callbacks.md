@@ -70,6 +70,28 @@ Check each known case separately and run both inputs of a conditional choice.
 Count any read during argument evaluation even when the callback is skipped.
 Reversing the constructor test must admit a forbidden read and execute it in Wasm.
 
+## Guards and exits for optional callbacks
+
+Keep the option constructor separate from the targets of its callback.
+Both `Some local` and a choice between `Some local` and `None` can call only `local`, but only the choice can run a `None` fallback.
+A guard on `Some` runs after the pattern matches, so known absence rules out the guard as well as the arm body.
+An unknown case must keep both paths live.
+
+Run `node verify/effect.mjs --model optionGuards --mutate` for 48 programs and 96 executions.
+The [generator](option-callback.dx) uses explicit and generic constructors with closures and native references.
+Check a host read in a guard or a fallback and count eager setup separately.
+The mutation skips guarded arms and must expose a forbidden read when the callback is present.
+
+Run `node verify/effect.mjs --model optionExits --mutate` for 24 programs and 48 executions.
+A factory can leave through `return` or `try/option` before reaching its final `Some`.
+Vary the earlier value between absence, a local function and a host import beneath one or two option layers.
+Check both inputs and require the mutation that drops propagated absence to admit a call to the forbidden fallback.
+
+Run `node verify/effect.mjs --model optionJoins --mutate` for 12 programs and 24 executions.
+An abstract optional input carries callback permissions without committing to a constructor.
+Join its targets with a known `Some` in both branch orders while keeping the fallback reachable.
+Dropping the known target must expose a forbidden read even when the caller authorizes the other input.
+
 ## Nested options and delayed results
 
 Run `node verify/effect.mjs --model nestedOptions --mutate` for 72 programs with two or three standard options around an imported helper’s callback.

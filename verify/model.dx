@@ -73,8 +73,8 @@
     (trap-reason
       (change "(descend bindings scope reason" "(descend bindings scope (with reason {op (variant _ Trap)})"))
     (drop-option-targets
-      (change "(optional-callback (get expr type)) (return (collect-targets bindings scope value pending))"
-        "(optional-callback (get expr type)) (list/empty)"))
+      (change "(new Callback i child) slots"
+        "(new Callback i (if (optional-callback type) (variant _ Direct (list/empty)) child)) slots"))
     (skip-invocation (change "(invoke search work choices (list/empty))" "()"))
     (skip-alternative
       (change "(collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))"
@@ -461,7 +461,7 @@
       (register "record-call" "mutable" 80 run ignore-mutable)
       (register "record-call" "nested" 128 run (change "(ref/same left right)" "true"))
       (register "record-call" "records" 128 run (change "(same-field (get x field) (get y field))" "true"))
-      (register "callback-helper" "event-rows" 360 rows drop-extra-rows)
+      (register "callback-helper" "event-rows" 360 rows drop-option-targets)
       (register "task-pattern" "alternative-enum-arms" 320 rows
         (change "(vector/push out choice)" "(vector/push out (array/get choices 0))"))
       (register "pattern" "arm-prefixes" 240 rows
@@ -532,6 +532,11 @@
       (register "option-callback" "generic-absence" 24 rows
         (change "(propagation/is-result result) (optional-callback result)" "(propagation/is-result result)"))
       (register "option-callback" "option-values" 36 rows invert-case)
+      (register "option-callback" "option-guards" 48 rows
+        (change "((Some {op (Bool false)}) (variant _ Some false))" "((Some _) (variant _ Some false))"))
+      (register "option-callback" "option-exits" 24 rows
+        (change "(set view propagated (list/prepend (variant _ Absence operand reason) (get view propagated)))" "()"))
+      (register "option-callback" "option-joins" 12 rows (change "(union first items)" "first"))
       (register "recursion" "forwarding" 2048 check
         (change "(and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))"
           "(same-known (get x value) (get y value) seen)"))

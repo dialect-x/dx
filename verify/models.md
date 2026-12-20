@@ -70,6 +70,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Returns inside computed operands](optional-callbacks.md#returns-inside-computed-operands) | `returnPositions` |
 | [Propagated absence](optional-callbacks.md#propagated-absence) | `genericAbsence` |
 | [Data returned by generic helpers](optional-callbacks.md#data-returned-by-generic-helpers) | `optionValues` |
+| [Guards and exits for optional callbacks](optional-callbacks.md#guards-and-exits-for-optional-callbacks) | `optionGuards`, `optionExits`, `optionJoins` |
 | [Nested options and delayed results](optional-callbacks.md#nested-options-and-delayed-results) | `nestedOptions`, `omittedResultRows`, `delayedResultRows` |
 | [Nested fallback rows](optional-callbacks.md#nested-fallback-rows) | `nestedFallbackRows` |
 | [Result and nested bounds](optional-callbacks.md#result-and-nested-bounds) | `resultBounds`, `nestedBounds` |

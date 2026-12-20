@@ -18,6 +18,10 @@ An earlier [`try/option`](../../verify/optional-callbacks.md#propagated-absence)
 The caller needs permission for its fallback unless all those operands are known to be present.
 The [optionValues model](../../verify/optional-callbacks.md#data-returned-by-generic-helpers) checks both presence and absence through standard helpers.
 
+A known `Some` carrying a closure or native reference rules out the `None` fallback.
+A known `None` rules out a guard on `Some`.
+The [guard and exit models](../../verify/optional-callbacks.md#guards-and-exits-for-optional-callbacks) keep both paths possible when an earlier return or propagated absence can change the selected case.
+
 The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.
 The [unusedOptions model](../../verify/callback-inputs.md#unused-options-and-data) checks named functions, inline lambdas and saved closures with both present and absent values.
 Constructing an argument can still require host access even when its callback never runs.

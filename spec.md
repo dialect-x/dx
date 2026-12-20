@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Distinguish a known absent callback from a possibly present callback in [effect checks](docs/spec/helpers.md).
-Exercise guarded matches, fallback calls and nested results.
+Identify callback targets from [early returns inside computed operands](verify/optional-callbacks.md#returns-inside-computed-operands).
+Retain conservative diagnostics for unknown targets and compare both branches with executed calls.
 
 ## Bootstrap details
+
+The checker distinguishes a [known optional callback](verify/optional-callbacks.md#guards-and-exits-for-optional-callbacks) from one that may be absent.
+It checks a guarded `Some` arm only when the callback may be present and keeps the fallback when absence is possible.
 
 [Host-effect checks](docs/spec/host-effects.md) keep early returns inside constructor payloads and both operands of `select`.
 Even an operand whose value is discarded can return a different callback to the caller.
@@ -46,9 +49,6 @@ Checks after edits retain its `std/` namespace and validate the compiler and its
 
 The [effect checker](docs/spec/helpers.md) tracks whether a generic helper returns `Some` or `None` after specialization.
 It accounts for [early returns](verify/optional-callbacks.md#propagated-absence) through `try/option` before ruling out a caller’s fallback.
-
-[Bitset previews](docs/spec/evaluator.md) use the exact member count while inspecting at most 64 words.
-The [evaluator](.claude/skills/dx/references/commands/previews.md) shares the same 16 slots across nested collections.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

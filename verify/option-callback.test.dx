@@ -124,3 +124,54 @@
         ({diagnostics (:array "cannot verify :effects []: root -> read -> env.read")
           runs (:array {calls 2 result 7} {calls 1 result 42})} true)
         (_ false)))))
+
+(test "optional callbacks activate a guard on Some and a fallback on None"
+  (let cases (sample/option-guards)
+    (and
+      (coverage cases 48 40 0)
+      (match (array/get cases 1)
+        ({report (Some "(effects)") runs (:array {calls 0 result 0} {calls 0 result 0})} true)
+        (_ false))
+      (match (array/get cases 2)
+        ({text code input 1 runs (:array {calls 0 result 0} {calls 1 result 3})}
+          (text/contains code ":when (= (read) 7)"))
+        (_ false))
+      (match (array/get cases 15)
+        ({text code report (Some "(effects)") runs (:array {calls 0 result 3} {calls 0 result 3})}
+          (text/contains code "(wrap local)"))
+        (_ false))
+      (match (array/get cases 47)
+        ({text code runs (:array {calls 2 result 7} {calls 1 result 3})}
+          (text/contains code "(wrap (ref/func local))"))
+        (_ false)))))
+
+(test "an option factory can propagate absence or return a host callback before its final constructor"
+  (let cases (sample/option-exits)
+    (and
+      (coverage cases 24 16 0)
+      (match (array/get cases 0)
+        ({text code input 1 runs (:array {calls 0 result 3} {calls 1 result 7})}
+          (text/contains code "(try/option (if flag (variant Pack None)"))
+        (_ false))
+      (match (array/get cases 19)
+        ({report (Some "(effects)") runs (:array {calls 0 result 3} {calls 0 result 3})} true)
+        (_ false))
+      (match (array/get cases 23)
+        ({text code diagnostics (:array "cannot verify :effects []: root -> read -> env.read")}
+          (text/contains code "(return (variant Pack Some (variant Hook Some (ref/func read))))"))
+        (_ false)))))
+
+(test "a delegated option authorizes neither a fresh import nor the fallback"
+  (let cases (sample/option-joins)
+    (and
+      (coverage cases 12 8 0)
+      (match (array/get cases 0)
+        ({runs (:array {result 3} {ticks 1 result 11})} true)
+        (_ false))
+      (match (array/get cases 1)
+        ({input 0 runs (:array {calls 1} {result 1})} true)
+        (_ false))
+      (match (array/get cases 11)
+        ({text code input 0 runs (:array {calls 1} {result 3})}
+          (text/contains code "(if flag (variant Hook Some (ref/func local)) u)"))
+        (_ false)))))
