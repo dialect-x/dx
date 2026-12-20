@@ -23,6 +23,7 @@ In a checkout, formatting uses the cached [dX formatter](../standard-library/sou
 On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a short list of regular `.dx` files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
 The installed command bundles the same dX formatter.
 Short checks pass the requested files on standard input without granting access to their directories.
+With Bash and Wasmtime, the installed launcher can check up to sixteen readable regular `.dx` files without Node.
 On Linux the launcher can send several small files to one formatter.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.
 On Linux, `./dx fmt FILE.dx` can also use this formatter for a single regular file.

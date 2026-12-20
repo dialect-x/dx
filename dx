@@ -577,10 +577,11 @@ stream_files() {
     else return 0
     fi
   done
-  # For larger lists, return to the shared reader if the batch is ineligible.
+  # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
   if [[ $mode == fmt && $# -ge 4 ]]; then
     if read_format_inputs "$@"; then batch=1
-    elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]]; then return 0
+    elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]] && type -P node >/dev/null; then
+      return 0
     fi
   fi
   # A list of directories already shares one matcher and process.

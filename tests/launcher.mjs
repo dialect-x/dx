@@ -1678,7 +1678,7 @@ async function checkSourcePreviews() {
   write('invalid.dx', Buffer.from([0xff]))
   assert.equal(invoke(['fmt', '--check', name, 'invalid.dx', './' + name, 'formatted.dx'], invalid),
     name + '\ninvalid.dx: The encoded data was not valid for encoding utf-8\n./' + name + '\n')
-  if (process.platform === 'linux') {
+  {
     // Adjacent inputs must never complete each other's UTF-8 sequences.
     write('first.dx', Buffer.from([0xf0, 0x9f]))
     write('last.dx', Buffer.from([0x99, 0x82]))
@@ -1692,6 +1692,9 @@ async function checkSourcePreviews() {
     write('nul.dx', '; comment\0continues\n' + unformatted)
     assert.equal(invoke(['fmt', '--check', name, 'empty.dx', 'nul.dx', name], invalid),
       name + '\nnul.dx\n' + name + '\n')
+    // A long retry still works with only the bundled dX formatter and Wasmtime.
+    const retry = [name, 'empty.dx', 'nul.dx', ...Array(5).fill('formatted.dx'), name]
+    assert.equal(invoke(['fmt', '--check', ...retry], invalid), name + '\nnul.dx\n' + name + '\n')
     for (const file of ['first.dx', 'last.dx', '-bom.dx', 'empty.dx', 'nul.dx']) rmSync(join(app, file))
   }
   assert.equal(readFileSync(join(app, name), 'utf8'), unformatted)

@@ -13,6 +13,9 @@ The host reads and writes files while the dX documentation reader selects and fo
 The `std/wasm` declaration functions keep their compact output.
 For writes, `dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
 
+When a list of up to sixteen regular dX files cannot use the batch reader and Node is absent, the installed launcher can run the bundled formatter separately for each file.
+It preserves diagnostic order and the combined status.
+
 [Batch formatting](../../.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
 The [editing checks](../../tests/select.mjs) cover failed batches and the [packaged launcher](../../tests/launcher.mjs) accepts paths containing spaces.
 
