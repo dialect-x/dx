@@ -1743,6 +1743,11 @@
             (do
               (map/push sent (delivery-key item) (new Delivery item args))
               (deliveries bindings scope rest sent))))
+        ; Both eager choices and the condition can deliver a payload.
+        ((Primitive "select" args)
+          (deliveries bindings scope (array/fold args rest (lambda [work arg] (list/prepend arg work))) sent))
+        ; Evaluating the returned value can throw before the function exits.
+        ((Return result) (deliveries bindings scope (list/prepend result rest) sent))
         ((Trap) (deliveries bindings scope rest sent))
         (_ :when (direct-payloads (list/prepend value (list/empty))) (deliveries bindings scope rest sent))
         (_ false)))))
@@ -1775,7 +1780,7 @@
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
   (match (get value op)
-    ((:or (Throw _ _) (If _ _ _) (Match _ _) (Let _ _) (Do _))
+    ((:or (Throw _ _) (Return _) (Primitive "select" _) (If _ _ _) (Match _ _) (Let _ _) (Do _))
       (let sent ((map/create (option/T Key) (vector/T Delivery)))
         (if (deliveries bindings scope (list/prepend value (list/empty)) sent)
           (array/for-each handlers (lambda [arm]

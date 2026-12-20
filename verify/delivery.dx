@@ -684,6 +684,41 @@
 ; Compares callback factories with direct handlers, rethrows and uncertain payloads.
 (fn try-factories [] (array/T Case) (array/init 80 try-factory))
 
+; Give each of the three inputs its own callback and vary which expression delivers it.
+(fn/private protected-choice [(i i32/T) (base i32/T)] Case
+  (let/* [
+    (native (bit i 3))
+    (kind (variant Returned Callable native false))
+    (first (bit i 0))
+    (second (bit i 1))
+    (last (bit i 2))
+    (normal (returned kind last))
+    (early (returned kind second))
+    (send (lambda [(f text/T)] (text/format "(throw retry (new Job " f "))")))
+    (left (text/format "(if (= n 0) " (send (returned kind first)) " " normal ")"))
+    (right (text/format "(if (= n 1) (return " early ") " normal ")"))
+    (branch (lambda [(value text/T)]
+      (text/format "(if (= n 0) " (send (returned kind first)) " (if (= n 1) " value " " normal "))")))
+    (body (match (+ base (i32// i 16))
+      (0 (branch (text/format "(return (if (= n 1) " (send early) " " normal "))")))
+      (1 (branch (text/format "(return " early ")")))
+      (2 (text/format "(return " (branch early) ")"))
+      (3 (text/format "(select " left " " normal " (if (= n 1) " (send early) " true))"))
+      (4 (text/format "(select " left " " right " true)"))
+      (5 (text/format "(select " right " " left " false)"))
+      (_ (text/format "(select " left " " normal " (if (= n 1) (return " early ") true))"))))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias F (" (if native "FnRef" "->") " i32/T))\n(struct Job [(body F)])\n(tag retry [Job])\n"
+      "(fn make [(n i32/T)] F (try " body " (catch retry [{body f}] f)))\n"
+      "(fn root [(n i32/T)] i32/T :effects [] (let f (make n) " (if native "(apply f)" "(f)") "))"))]
+    (forecast source false (if first 0 (if second 1 2)) (array/literal _ first second last))))
+
+; Checks a protected return, including an operand that throws before returning.
+(fn try-returns [] (array/T Case) (array/init 48 (lambda [i] (protected-choice i 0))))
+
+; Checks throws and returns from both operands of select and from its condition.
+(fn try-selections [] (array/T Case) (array/init 64 (lambda [i] (protected-choice i 3))))
+
 ; All six permutations have the same sum of callback locations.
 (fn/private collision [(first (array/T text/T)) (second (array/T text/T)) (slot i32/T)] Case
   (let/* [

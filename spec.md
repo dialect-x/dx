@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Resolve an explicit callback return in the protected expression of a [`try`](verify/exceptions.md#aggregate-and-result-handlers).
-Check the ordinary result, the handler and an earlier return against three separate executions.
+Recognize a protected expression that [always exits](verify/exceptions.md#aggregate-and-result-handlers) through a throw or a return.
+Keep the handler and explicit returns in the callback set without requiring an ordinary result.
 
 ## Bootstrap details
+
+The [effect checker](verify/exceptions.md#aggregate-and-result-handlers) follows exceptions thrown while computing a return value or any operand of an eager `select`.
+The handler can supply a callback even when evaluation never reaches the return or the selection.
 
 A [compiler snapshot](docs/guide/embedding.md) can reuse its last successful plain module after reloading the entry and every dependency.
 Related snapshots share the saved module and each request returns an independent byte array.
@@ -46,9 +49,6 @@ When a handler reads a mutable field or an unknown payload, the checker keeps th
 
 [Callback factories](verify/optional-callbacks.md#returns-inside-computed-operands) combine explicit returns inside computed operands with the ordinary result.
 The checker reports the reachable host calls by name and keeps returns from nested lambdas separate.
-
-The checker distinguishes a [known optional callback](verify/optional-callbacks.md#guards-and-exits-for-optional-callbacks) from one that may be absent.
-It checks a guarded `Some` arm only when the callback may be present and keeps the fallback when absence is possible.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

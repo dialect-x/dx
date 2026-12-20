@@ -17,6 +17,8 @@ When a callback factory can return early, the checker combines the returned call
 This includes a return while evaluating an ignored argument and excludes returns from nested lambdas.
 A [factory ending in `try`](../../verify/exceptions.md#aggregate-and-result-handlers) can supply a closure or native reference through normal completion or a handler.
 The checker combines those targets and keeps a callback unresolved when it cannot determine which payload reached the handler.
+When a protected expression returns from the function, evaluating the returned value can still throw to its handler.
+For an eager `select`, either choice or the condition can deliver a callback before selection completes.
 It checks the operands of each scalar instruction even when a handler ignores the result.
 A Wasm trap bypasses the handler while a call in an operand can deliver a different callback.
 An immutable array read retains the selected slot for a known index and combines the possible callbacks in a known array otherwise.

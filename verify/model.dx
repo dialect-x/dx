@@ -326,6 +326,11 @@
         (change "(array/init (+ 1 (array/length handlers)) (lambda [i]" "(array/init 1 (lambda [i]"))
       (register "delivery" "try-results" 140 run drop-handlers)
       (register "delivery" "try-factories" 80 run drop-handlers)
+      (register "delivery" "try-returns" 48 run
+        (change "(deliveries bindings scope (list/prepend result rest) sent)" "(deliveries bindings scope rest sent)"))
+      (register "delivery" "try-selections" 64 run
+        (change "(array/fold args rest (lambda [work arg] (list/prepend arg work)))"
+          "(list/prepend (array/get args 0) (list/prepend (array/get args 1) rest))"))
       (register "delivery" "nullable-calls" 104 run
         (change "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))\n      (return (collect-targets bindings scope value pending))"
           "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value)) (list/empty)"))

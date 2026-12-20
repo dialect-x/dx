@@ -85,3 +85,13 @@ A handler that needs a rethrown payload still has an unknown target.
 Keep the same uncertainty for calls that can throw, interrupted payload construction and mutable callback fields.
 Expect 16 accepted controls, 48 paths naming the host import and 16 unresolved calls with an executable witness.
 The mutation drops the handler result and must expose a forbidden read.
+
+Run `node verify/effect.mjs --model tryReturns --mutate` for 48 programs and 144 executions.
+Give each input a separate callback through a throw, an explicit return or normal completion.
+The return operand can itself throw the same tag before the function exits.
+The mutation skips that operand and must admit a forbidden read through the handler.
+
+Run `node verify/effect.mjs --model trySelections --mutate` for 64 programs and 192 executions.
+A protected `select` evaluates both choices and its condition.
+Vary which operand throws and which returns a callback before selection completes.
+The mutation ignores a throw from the condition and must admit a forbidden read.

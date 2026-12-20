@@ -119,6 +119,26 @@
         ({text code unresolved true} (text/contains code "(set task body (ref/func read))"))
         (_ false)))))
 
+(test "a protected return can deliver another callback before the return completes"
+  (let cases (delivery/try-returns)
+    (and
+      (matrix cases 3 6 42 0)
+      (match (array/get cases 2)
+        ({text code input 1 runs (:array {result 3} {result 7} {result 3})}
+          (text/contains code "(return (if (= n 1) (throw retry (new Job read))"))
+        (_ false))
+      (text/contains (get (array/get cases 40) text) "(try (return (if (= n 0)"))))
+
+(test "either eager operand or the final condition can supply the handler callback"
+  (let cases (delivery/try-selections)
+    (and
+      (matrix cases 3 8 56 0)
+      (match (array/get cases 10)
+        ({text code input 1 runs (:array {calls 0} {calls 1} {calls 0})}
+          (text/contains code "(if (= n 1) (throw retry (new Job (ref/func read))) true)"))
+        (_ false))
+      (text/contains (get (array/get cases 34) text) "(select (if (= n 1) (return read)"))))
+
 (test "both callback permutations contribute reads while the second slot supplies the result"
   (let/* [
     (cases (delivery/capture-collisions))

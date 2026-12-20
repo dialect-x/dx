@@ -11417,6 +11417,24 @@
         ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
         (_ false)))))
 
+(test "the value of a protected return can throw the same tag as another branch"
+  (let/* [
+    (run (lambda [(value text/T)] (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Job [(body (-> i32/T))]) (tag retry [Job]) "
+      "(fn fail [] (-> i32/T) (throw retry (new Job read))) "
+      "(fn make [(flag bool/T)] (-> i32/T) "
+      "  (try (if flag (throw retry (new Job local)) (return " value ")) (catch retry [{body f}] f))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (apply (make flag)))") "")))]
+    (and
+      (result/is-ok (run "local"))
+      (match (run "(if flag local (throw retry (new Job read)))")
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false))
+      (match (run "(fail)")
+        ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+        (_ false)))))
+
 (test "a return in a discarded select operand can choose the callback invoked by the caller"
   (let/* [
     (run (lambda [(expr text/T)] (check (text/format

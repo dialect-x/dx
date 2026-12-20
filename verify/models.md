@@ -29,7 +29,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Throws in expressions and branches](exceptions.md#throws-in-expressions-and-branches) | `scalarThrows`, `choiceThrows`, `leftThrows`, `rightThrows`, `conditionalThrows`, `interruptedThrows` |
 | [Throws in matches, bindings and sequences](exceptions.md#throws-in-matches-bindings-and-sequences) | `matchedThrows`, `throwingSubjects`, `throwingGuards`, `bindingThrows`, `sequenceThrows` |
 | [Throws in tags, projections and initializers](exceptions.md#throws-in-tags-projections-and-initializers) | `taggedThrows`, `projectedThrows`, `indexedThrows`, `initializedThrows` |
-| [Aggregate and result handlers](exceptions.md#aggregate-and-result-handlers) | `tryAggregates`, `tryResults`, `tryFactories` |
+| [Aggregate and result handlers](exceptions.md#aggregate-and-result-handlers) | `tryAggregates`, `tryResults`, `tryFactories`, `tryReturns`, `trySelections` |
 | [Nested enum arms and dispatch](patterns.md#nested-enum-arms-and-dispatch) | `nestedEnumArms`, `delayedEnumArms`, `dispatchedEnumArms`, `aliasedEnumArms`, `alternativeEnumArms` |
 | [Shared prefixes and split arms](patterns.md#shared-prefixes-and-split-arms) | `armPrefixes`, `splitArms` |
 | [Case coverage and ordered alternatives](patterns.md#case-coverage-and-ordered-alternatives) | `coveredCases`, `remainingCases`, `orderedAlternatives` |
