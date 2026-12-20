@@ -4585,7 +4585,7 @@
       ((Group 40 (:array {value (Symbol kind)} _ {value (Text module)} {value (Text field)} :rest))
         :when (text/starts-with kind "import/")
         (match (get search mode)
-          ((Infer out) (variant _ Ok (vector/push (get out imports) item)))
+          ((Infer out) (variant _ Ok (include-import (get out imports) item)))
           ((Collect report) (variant _ Ok (record-finding report work kind (array/literal _ module field))))
           ((Enforce bound imports)
             (if (permits imports item) (variant _ Ok ())
@@ -4962,11 +4962,14 @@
 
 (struct/private Join [(imports (vector/T symbol/Definition)) (slots (set/T i32/T))])
 
+; Direct calls and independent helper summaries can reach the same import.
+(fn/private include-import [(imports (vector/T symbol/Definition)) (item symbol/Definition)] unit/T
+  (if (vector/any imports (lambda [known] (ref/same known item))) ()
+    (vector/push imports item)))
+
 (fn/private join [(out Join) (row Row)] unit/T
   (do
-    (array/for-each (get row imports) (lambda [item]
-      (if (vector/any (get out imports) (lambda [known] (ref/same known item))) ()
-        (vector/push (get out imports) item))))
+    (array/for-each (get row imports) (lambda [item] (include-import (get out imports) item)))
     (array/for-each (get row slots) (lambda [i] (do (set/insert (get out slots) i) ())))))
 
 (fn/private joined [(out Join)] Row
@@ -5054,7 +5057,7 @@
     (match mode
       ((Infer out)
         (do
-          (array/for-each (get result imports) (lambda [decl] (vector/push (get out imports) decl)))
+          (array/for-each (get result imports) (lambda [decl] (include-import (get out imports) decl)))
           (array/for-each (get result slots) (lambda [i] (do (set/insert (get out slots) i) ())))
           true))
       ((Enforce _ allowed)

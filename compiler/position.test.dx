@@ -2249,6 +2249,21 @@
       (at code 5 5 "(-> (FnRef i32/T :effects [read]) :effects [])" false)
       (at code 6 5 "(-> (-> (-> i32/T) :effects [(row 0)]) (-> i32/T) :effects [(row 0)])" false))))
 
+(test "returned callbacks merge repeated imports by declaration across helper calls"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(import/fn other \"env\" \"read\" [] i32/T)\n"
+    "(fn invoke [(f (-> i32/T))] i32/T (f))\n"
+    "(fn one [] i32/T (read))\n"
+    "(fn two [] i32/T (read))\n"
+    "(fn later [] (-> i32/T) (do (read) (lambda [] (+ (invoke one) (invoke two)))))\n"
+    "(fn both [] (-> i32/T) (do (read) (other) (lambda [] (+ (other) (+ (invoke one) (invoke two))))))\n"
+    "(fn pass [(k (-> i32/T))] (-> i32/T) (do (k) (read) (lambda [] (+ (invoke k) (+ (invoke one) (invoke two))))))")
+    (and
+      (at code 6 5 "(-> (-> i32/T :effects [read]) :effects [read])" false)
+      (at code 7 5 "(-> (-> i32/T :effects [read other]) :effects [other read])" false)
+      (at code 8 5 "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [read (row 0)]) :effects [read (row 0)])" false))))
+
 (test "a computed receiver keeps its invocation effects through shadowed locals"
   (let/* [
     (prefix (text/format

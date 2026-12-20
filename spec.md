@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Count each host import once when inferring what a returned callback can do.
-Keep distinct declarations separate even when they name the same host field.
+Keep setup effects separate from calls inside a returned lambda when it delegates work to a helper.
+Check the type query, the declared bound and what the compiled program actually calls.
 
 ## Bootstrap details
+
+[Inferred host effects](docs/spec/row-polymorphism.md) count each imported declaration once in a returned callback.
+Two declarations for the same host field still require separate permissions.
 
 [Text key hashing](std/hash.dx) processes two UTF-16 code units per step and reads the length once.
 [Map tests](tests/map.test.dx) check every slice of a mixed string, including cuts through surrogate pairs.
@@ -43,9 +46,6 @@ Each request rechecks the inputs and every run starts fresh test instances.
 
 [`array/prepend`](std/array.dx) adds a first element to a shallow copy of an array.
 The [array proof](verify/array-law.md) checks freshness, slot order and preservation of the input in emitted Wasm.
-
-[Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
-The [Markdown reader](std/markdown.dx) pairs runs of backticks with one array of source positions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

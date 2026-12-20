@@ -54,6 +54,7 @@ Type queries do not change emitted code.
 
 When checking a host bound, the compiler can prove a call by combining the helper’s fixed imports with those of each invoked callback.
 It substitutes each call independently and merges imports by declaration identity.
+[Inferred rows](../../compiler/position.test.dx) count a repeated import once per row, even when a returned callback reaches it through separate helpers.
 Two declarations targeting the same host field still require distinct permissions.
 This proof accepts the built-in values listed below as helper results, value parameters, generic arguments and callback inputs or results.
 These values cannot carry a callback across a call.
