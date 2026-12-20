@@ -83,6 +83,10 @@ Line readers preserve every other UTF-16 unit, including surrogate pairs split b
 Input errors discard any partial line and terminate the cursor after yielding the original error once.
 For stdin, `(cli/stdin-lines)` composes this operation with `cli/stdin-chunks`.
 
+Use `(text/line-end source at)` to find the UTF-16 offset of the next CR or LF at or after `at`.
+It returns the code unit length if the rest of the text contains neither.
+For `"🙂\r\nx"` the result is 2 from offset 0 and 3 from offset 3.
+
 Use `(text/lines source)` to split text at LF, CRLF or CR.
 Each terminator ends one line, including an empty one.
 Empty input yields an empty array.

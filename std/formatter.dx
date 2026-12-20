@@ -123,7 +123,7 @@
     (line state end)))
 
 (fn/private first-newline [(s text/T) (at i32/T)] text/T
-  (let end (reader/comment-end s at)
+  (let end (text/line-end s at)
     (if (or (= end (text/code-unit-length s)) (= (text/code-unit-at s end) 10)) "\n"
       (if (and (< (+ end 1) (text/code-unit-length s)) (= (text/code-unit-at s (+ end 1)) 10)) "\r\n" "\r"))))
 
@@ -212,7 +212,7 @@
       (next (+ at 1))
       (end (match c
         ((:or 10 13) (try/result (next-line state at)))
-        (59 (reader/comment-end s next))
+        (59 (text/line-end s next))
         ((:or 9 32 44) next)
         ((:or 41 93 125) (do (try/result (close state at c)) (set state last-code next) next))
         ((:or 40 91 123)
@@ -222,7 +222,7 @@
             (do (set state frames (list/prepend frame (get state frames))) next)))
         (34 (let end (quote-end s next)
           (if (and (< end 0) (get state strict)) (raise (new Error at "unterminated string"))
-            (do (child state at (if (< end 0) next end) c) (if (< end 0) (reader/comment-end s next) end)))))
+            (do (child state at (if (< end 0) next end) c) (if (< end 0) (text/line-end s next) end)))))
         (_ (let end (reader/atom-end s at)
           (if (= end at) next (do (child state at end c) end))))))]
       (scan state s end))))
@@ -230,7 +230,7 @@
 (fn/private run [(source text/T) (strict bool/T) (repair bool/T)
   (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
   (let state (new State source (text/builder) 0 (list/empty) 0 0 (first-newline source 0) strict repair 0 edits)
-    (scan state source (if (text/starts-with source "#!") (reader/comment-end source 2) (try/result (line state 0))))))
+    (scan state source (if (text/starts-with source "#!") (text/line-end source 2) (try/result (line state 0))))))
 
 ; Formats dX source with two-space continuation lines and one binding per line.
 ; Preserves line endings and reports delimiter errors against the original text.

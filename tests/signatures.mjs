@@ -308,13 +308,14 @@ function checkReader(min, max, pack, read) {
 (fn scan-atom [(s text/T) (i i32/T)] i32/T (atom-end s i))
 (fn row [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) line))
 (fn col [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) column))
-(fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`
+(fn scan-line [(s text/T) (i i32/T)] i32/T (text/line-end s i))`
   const host = compileInspector(source + inspectors, ['read', 'maybe-i32', 'format-error', 'location', 'diagnostic',
       ...Array.from(inspectors.matchAll(/^\(fn ([^ ]+) /gm), match => match[1])])
   const names = ['read', 'field-context', 'open-group', 'maybe-i32', 'separator', 'delimiter',
-    'format-error', 'location', 'diagnostic', 'advance', 'atom-end', 'comment-end']
+    'format-error', 'location', 'diagnostic', 'advance', 'atom-end', 'line-end']
   let fixture = source.replace('(struct/private Position', '(struct Position')
   for (const name of names) fixture = fixture.replace('(fn/private ' + name + ' ', '(fn ' + name + ' ')
+  fixture += '\n(fn line-end [(s text/T) (i i32/T)] i32/T (text/line-end s i))\n'
   const reader = compileInspector(fixture, names)
   const emit = name => reader[name]
   const parse = emit('read')
@@ -446,7 +447,7 @@ function checkReader(min, max, pack, read) {
       assert.equal(position.col(result), column)
     }
   }
-  for (const kind of ['atom', 'comment']) {
+  for (const kind of ['atom', 'line']) {
     const actual = emit(kind + '-end')
     const reference = host['scan-' + kind]
     for (const s of texts) {

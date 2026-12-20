@@ -35,6 +35,9 @@ Compare cold and warm launches, source positions and diagnostics with the curren
 
 ## Bootstrap details
 
+[`text/line-end`](std/text.dx) finds the next CR or LF from a UTF-16 offset.
+The [reader](std/reader.dx), [formatter](std/formatter.dx) and [documentation scanner](std/comment.dx) share this operation.
+
 [Local reads](compiler/emit.dx) return their fallthrough result directly when emitting an operand or reading a captured cell.
 [Emitter tests](compiler/pipeline.test.dx) check that a different binding at the same offset still produces a diagnostic.
 
@@ -46,9 +49,6 @@ Compare cold and warm launches, source positions and diagnostics with the curren
 
 [Private element segments](docs/spec/external.md#private-element-segments) keep stored references inside the declaring namespace.
 [Execution checks](tests/passive-elements.mjs) exercise per-instance reads and drops with both public and private segments.
-
-[Structural walks](compiler/demand.dx) inspect checked expressions without allocating a dummy callback for each node.
-[Demand tests](compiler/body.test.dx) distinguish these complete walks from emission, which skips dead operands.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

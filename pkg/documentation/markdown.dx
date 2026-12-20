@@ -9,7 +9,6 @@
 (import std/formatter)
 (import std/map)
 (import std/option)
-(import std/reader)
 (import std/text)
 (import std/vector)
 
@@ -60,7 +59,7 @@
 (fn/private visit-lines [(s text/T) (start i32/T) (limit i32/T) (visit (-> i32/T i32/T i32/T unit/T))] unit/T
   (if (= start limit) ()
     (let/* [
-      (end (reader/comment-end s start))
+      (end (text/line-end s start))
       (next (if (= end limit) end
         (if (and (= (text/code-unit-at s end) 13) (< (+ end 1) limit) (= (text/code-unit-at s (+ end 1)) 10))
           (+ end 2) (+ end 1))))]

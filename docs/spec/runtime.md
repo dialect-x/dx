@@ -57,7 +57,7 @@ Arms run in order and support integer, boolean and text literals, inclusive inte
 Array patterns test exact lengths or prefixes before loading elements.
 Alternative bindings follow the first matching choice, even when later choices bind the same names at different positions.
 The comparison suite emits the private `separator` predicate directly from [the reader](../../std/reader.dx) and checks every UTF-16 code unit and signed boundary cases.
-It also compares `atom-end` and `comment-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.
+It also compares `reader/atom-end` and `text/line-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.
 
 The [dependency report](../../compiler/dependency.dx) validates all starting namespaces and data paths before writing output.
 It prints [JSON](data-imports.md) and [CSV](csv-imports.md) paths in quotes and keeps unquoted namespace names distinct.

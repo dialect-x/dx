@@ -4,6 +4,22 @@
 (import std/text)
 (import std/u16-array :as units)
 
+(test "line ends preserve UTF-16 offsets and stop on either half of CRLF"
+  (let/* [
+    (s "🙂\r\nx\ry\nz")
+    (raw (ref/cast text/T (units/literal 55296 0 56320 10)))]
+    (and
+      (= (text/line-end "" 0) 0)
+      (= (text/line-end s 0) 2)
+      (= (text/line-end s 1) 2)
+      (= (text/line-end s 2) 2)
+      (= (text/line-end s 3) 3)
+      (= (text/line-end s 4) 5)
+      (= (text/line-end s 6) 7)
+      (= (text/line-end s 8) 9)
+      (= (text/line-end s 9) 9)
+      (= (text/line-end raw 0) 3))))
+
 (test "code unit slices keep either half of a pair and copy isolated units intact"
   (let/* [
     (source (ref/cast text/T (units/literal 56320 55357 56898 55296)))

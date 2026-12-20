@@ -126,16 +126,9 @@
 ; Returns the starting offset at a separator, a delimiter, a quote or a comment.
 (fn atom-end [(s text/T) (at i32/T)] i32/T (atom-limit s at false))
 
-; Finds the next CR, LF or end of input from a UTF-16 offset.
-(fn comment-end [(s text/T) (at i32/T)] i32/T
-  (if (= at (text/code-unit-length s)) at
-    (match (text/code-unit-at s at)
-      ((:or 10 13) at)
-      (_ (comment-end s (+ at 1))))))
-
 ; Skip a script header only at offset zero so every span still refers to the original source.
 (fn/private source-start [(s text/T)] i32/T
-  (if (text/starts-with s "#!") (comment-end s 2) 0))
+  (if (text/starts-with s "#!") (text/line-end s 2) 0))
 
 ; Check for a closing quote only after JSON decoding fails.
 ; An unfinished string takes precedence over an invalid escape or control character.
@@ -155,7 +148,7 @@
   (if (>= at (text/code-unit-length s)) false
     (let c (text/code-unit-at s at)
       (match c
-        (59 (test-head s (comment-end s (+ at 1)) depth head))
+        (59 (test-head s (text/line-end s (+ at 1)) depth head))
         (34 (match (json/try-skip-string-at s at)
           ((Ok end) (test-head s end depth false))
           (_ false)))
@@ -342,7 +335,7 @@
       (raise (variant Error Unclosed (get frame start) (get frame close))))
     (let c (text/code-unit-at s at)
       (match c
-        (59 (scan s (comment-end s (+ at 1)) items frame out mode))
+        (59 (scan s (text/line-end s (+ at 1)) items frame out mode))
         (32 (scan s (+ at 1) items frame out mode))
         (_ :when (separator c) (scan s (after-indent s (+ at 1)) items frame out mode))
         (_ :when (and (match mode ((Single) true) (_ false)) (> (get items size) 0) (ref/is-null (get frame parent)))
@@ -543,7 +536,7 @@
           (let end (atom-limit s (+ at 1) true)
             (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end)))
               (validate s end stack depth))))
-        (59 (validate s (comment-end s (+ at 1)) stack depth))
+        (59 (validate s (text/line-end s (+ at 1)) stack depth))
         ((:or 32 10) (validate s (after-indent s (+ at 1)) stack depth))
         (34 (match (json/try-skip-string-at s at)
           ((Ok end) (validate s end stack depth))

@@ -65,7 +65,7 @@ To compile the reader and its diagnostics together, run the following command.
 
 Use `checkReader` in the comparison suite to pass packed UTF-16 input and inspect the result through exported accessors.
 The fixture exposes selected private helpers and their signature types in a test copy.
-Inspect `separator`, `atom-end` and `comment-end` there for text scanning.
+Inspect `separator` and `atom-end` there and `line-end` in `std/text` for text scanning.
 Use `delimiter` to see integer array construction and UTF-16 conversion.
 Use `maybe-i32` to inspect a floating-point input and the nominal marker for the returned option.
 Use `field-context` or `open-group` to inspect the pending forms and reusable group frames.

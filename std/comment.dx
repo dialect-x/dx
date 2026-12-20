@@ -23,13 +23,6 @@
 (fn/private unit-at [(source text/T) (i i32/T)] i32/T
   (if (< i (text/code-unit-length source)) (text/code-unit-at source i) -1))
 
-(fn/private line-end [(source text/T) (i i32/T)] i32/T
-  (match (unit-at source i)
-    (-1 i)
-    (10 i)
-    (13 i)
-    (_ (line-end source (+ i 1)))))
-
 (fn/private next-line [(source text/T) (i i32/T)] i32/T
   (match (unit-at source i)
     (-1 i)
@@ -43,18 +36,18 @@
   (if (= (unit-at source at) 59)
     (let/* [
       (start (content-start source at))
-      (end (line-end source start))]
+      (end (text/line-end source start))]
       (do
         (if first () (text/append out "\n"))
         (text/append out (text/slice source start end))
         (read-lines source (next-line source end) out false)))
-    (if (or first (!= (line-end source at) at)) (variant _ None)
+    (if (or first (!= (text/line-end source at) at)) (variant _ None)
       (variant _ Some (new Header (text/of-builder out) at)))))
 
 ; Reads a first-line `@module` block separated from code by an empty line or followed by EOF.
 ; Strips one semicolon and at most one space per line and joins the content with LF.
 (fn maybe-header [(source text/T)] (option/T Header)
-  (if (and (text/starts-with source "; @module") (= (line-end source 9) 9))
+  (if (and (text/starts-with source "; @module") (= (text/line-end source 9) 9))
     (read-lines source (next-line source 9) (text/builder) true)
     (variant _ None)))
 
@@ -103,7 +96,7 @@
     (-1 -1)
     (34 (let end (quoted-end s (+ i 1))
       (if (< end 0) -1 (form-end s end stack))))
-    (59 (form-end s (line-end s i) stack))
+    (59 (form-end s (text/line-end s i) stack))
     (40 (form-end s (+ i 1) (list/prepend 41 stack)))
     (91 (form-end s (+ i 1) (list/prepend 93 stack)))
     (123 (form-end s (+ i 1) (list/prepend 125 stack)))
@@ -118,7 +111,7 @@
 
 (fn/private leading-block [(s text/T) (first i32/T) (i i32/T) (out text/Builder)] Block
   (let/* [
-    (end (line-end s i))
+    (end (text/line-end s i))
     (next (skip-space s (next-line s end)))]
     (do
       (text/append out (text/slice s (content-start s i) end))
@@ -140,7 +133,7 @@
             (let tail (skip-space s end)
               (if (= (unit-at s tail) 59)
                 (let/* [
-                  (last (line-end s tail))
+                  (last (text/line-end s tail))
                   (note (new Block tail last (text/slice s (content-start s tail) last)))]
                   (do
                     (vector/push out (new Declaration i end leading (variant _ Some note)))
@@ -155,7 +148,7 @@
 (fn declarations [(source text/T)] (array/T Declaration)
   (let/* [
     (out ((vector/create Declaration)))
-    (start (if (text/starts-with source "#!") (next-line source (line-end source 2)) 0))]
+    (start (if (text/starts-with source "#!") (next-line source (text/line-end source 2)) 0))]
     (do (collect source start (variant _ None) out) (array/of-vector out))))
 
 (fn/private line-start [(s text/T) (i i32/T)] i32/T
@@ -175,7 +168,7 @@
 (fn/private write-lines [(out text/Builder) (s text/T) (at i32/T) (end i32/T)
   (lines (array/T text/T)) (i i32/T)] unit/T
   (let/* [
-    (last (line-end s at))
+    (last (text/line-end s at))
     (line (array/get lines i))]
     (do
       (text/append out
@@ -234,7 +227,7 @@
   (let i (skip-space s at)
     (match (unit-at s i)
       ((:or 10 13 44) (read-fields s (+ i 1) close remaining out))
-      (59 (read-fields s (line-end s i) close remaining out))
+      (59 (read-fields s (text/line-end s i) close remaining out))
       (_ :when (= (unit-at s i) close) (array/of-vector out))
       (_ (let end (field-end s i)
         (if (<= end i) (array/literal _)

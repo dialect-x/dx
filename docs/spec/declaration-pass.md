@@ -41,7 +41,7 @@ Exact `i64/literal` bounds use the same decimal parser as expressions.
 Wrapping subtraction and unsigned comparison handle ranges that cross zero, including both signed extremes.
 Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split.
 The dX checker also supports text equality, UTF-16 code unit access, slicing and construction from code units.
-It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-context`, `advance` and `delimiter` against the bootstrap.
+It checks the reader’s `separator`, `atom-end`, `atom`, `field-context`, `advance` and `delimiter` alongside `text/line-end` against the bootstrap.
 
 The [propagation checker](../../compiler/propagation.dx) resolves the standard result declaration through aliases.
 The typed tree records the nearest function or lambda return type for `raise`, `try/result` and `try/option`.
