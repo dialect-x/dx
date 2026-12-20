@@ -415,7 +415,7 @@
                   (variant _ Ok (vector/push (get group segments) (try/result (memory/segment index owner (get unit source) form)))))
                 ((Group 40 (:array {value (Symbol "import/global")} :rest))
                   (variant _ Ok (vector/push imports (variant _ Global (try/result (cell/declaration index owner (get unit source) form))))))
-                ((Group 40 (:array {value (Symbol "global")} :rest))
+                ((Group 40 (:array {value (Symbol (:or "global" "global/private"))} :rest))
                   (let target (try/result (cell/declaration index owner (get unit source) form))
                     (variant _ Ok (if (trapping (try/result (body/global-initializer index target)))
                       (vector/push (get group initializers) (variant _ Global target)) ()))))

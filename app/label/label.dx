@@ -7,8 +7,8 @@
 ; Exposes the page to the canonical ABI adapter.
 (export "memory" (memory input))
 
-; Negative cursors identify the pending result, -1 for initial and -2 for inspect.
-(global (mut cursor) i32/T 0)
+; A negative cursor identifies the pending result of initial (-1) or inspect (-2).
+(global/private (mut cursor) i32/T 0)
 
 (fn/private reserve [(old i32/T) (size i32/T) (alignment i32/T) (length i32/T)] i32/T
   (let offset (global/get cursor)

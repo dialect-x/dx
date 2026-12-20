@@ -3816,6 +3816,25 @@
       (same-output direct (program "(apply (do (mark 1) inc) (mark 41))"))
       (same-output direct (program "(let f (let g inc (do (mark 1) g)) (f (mark 41)))")))))
 
+(test "private globals keep both mutable and constant storage inside their declaring namespace"
+  (let/* [
+    (dep (text/format
+      "(type/alias/private Count i32/T)\n"
+      "(global/private base Count 41)\n"
+      "(global/private (mut count) Count (global/get base))\n"
+      "(fn read [] i32/T (global/get count))\n"
+      "(fn step [] unit/T (global/set count (+ 1 (global/get count))))"))
+    (exposed (text/replace (text/replace dep "global/private" "global") "type/alias/private" "type/alias"))
+    (app "(import dep) (fn total [] i32/T (dep/read)) (fn main [] unit/T (dep/step))")
+    (local (editor dep))
+    (program (client app dep))]
+    (and
+      (match (pipeline/query local 3 24 false) ((Ok "(global (mut i32/T))") true) (_ false))
+      (match (pipeline/query local 4 32 true) ((Ok "sample.dx:3:22") true) (_ false))
+      (same-output (client app exposed) program)
+      (equal/same (output (editor "(fn main [] unit/T ())") true)
+        (output (client "(import dep) (fn main [] unit/T ())" dep) true)))))
+
 (test "a deep global chain emits dependencies first and reuses an earlier slot"
   (let/* [
     (aliases (array/init 4096 (lambda [i] (text/format

@@ -359,7 +359,7 @@
     ("passive-elements" (variant _ Some (variant Kind Elements)))
     ((:or "passive-data" "data") (variant _ Some (variant Kind Data)))
     ((:or "memory" "import/memory") (variant _ Some (variant Kind Memory)))
-    ((:or "global" "import/global") (variant _ Some (variant Kind Global)))
+    ((:or "global" "global/private" "import/global") (variant _ Some (variant Kind Global)))
     (_ (variant _ None))))
 
 (fn/private name-token [(head reader/Form) (kind Kind)] reader/Form

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a namespace hide immutable and mutable globals behind its exported functions.
-Check visibility in reads, writes, exports and initializers and exercise the label component's transfer buffer.
+Try a second content mapper for CSV tables with named columns.
+Preserve text such as leading zeros, reject malformed rows at source positions and discard unused columns from programs.
 
 ## Bootstrap details
+
+A [private global](docs/spec/globals.md#private-globals) keeps a typed cell inside its declaring namespace.
+The [label component](app/label/label.dx) uses `global/private` to track a pending result across host calls.
 
 [`csv/read`](.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) retains the original row and field ranges in a complete document.
 [Tests](tests/csv.test.dx) compare decoded values and UTF-16 errors with the streaming parser.
@@ -46,9 +49,6 @@ It shares the [batch reader](tools/source-batch.dx) with `dx select` and `dx fmt
 
 [JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) support checking, editor queries and direct Wasm module builds.
 The [editor tests](compiler/content.test.dx) match decoded keys with selectors such as `(atom port)` and retain the original quoted spans.
-
-The [scalar resolver](compiler/symbol.dx) reuses qualified spellings when the imported name already matches.
-[Lookup tests](compiler/symbol.test.dx) cover shadowed names, abbreviated aliases and supplementary characters.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

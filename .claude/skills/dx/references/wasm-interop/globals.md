@@ -2,6 +2,9 @@
 
 [Documentation](../../../../../docs/index.md) · [Wasm interfaces](../wasm-interop.md) · [Glossary](../../../../../docs/glossary.md)
 
+Use `(global/private limit i32/T 40)` or `(global/private (mut count) i32/T 0)` for [namespace-local state](../../../../../docs/spec/globals.md#private-globals).
+Only the declaring namespace can read, write or explicitly export the cell.
+
 Global initializers are constant expressions.
 Put required startup effects in a function named by `start`.
 Commands retain global imports, exported globals, globals read or written by live code and globals used by active segment offsets.

@@ -2620,6 +2620,25 @@
     (rejects "(import hidden/source :as lib) (source/inc 1)"
       33 "unbound name 'source/inc'. Did you mean 'lib/inc'?")))
 
+(test "private globals reject outside reads, writes, exports and initializer operands"
+  (let/* [
+    (dep "(namespace cells (global/private base i32/T 1) (global/private (mut total) i32/T 2)) ")
+    (closed (lambda [(source text/T) (name text/T)]
+      (marked dep source (text/format "unknown global cells/" name))))]
+    (and
+      (closed "(fn read [] i32/T (global/get |cells/base))" "base")
+      (closed "(fn write [] unit/T (global/set |cells/total 7))" "total")
+      (closed "(export \"view\" (global |cells/total))" "total")
+      (closed "(global other i32/T (global/get |cells/base))" "base")
+      (closed "(memory heap 1) (data heap (global/get |cells/base) [0])" "base"))))
+
+(test "private globals enforce ordinary initializer, exactness and duplicate name checks"
+  (and
+    (marked "" "(global/private broken i32/T |false)" "global initializer expects i32/T, got bool/T")
+    (marked "" "(global/private item i32/T (let y (as |_ 1) y))" "expected a complete type in a global initializer")
+    (marked "" "(global/private cell |i32/T 4 :wasm/exact)" ":wasm/exact requires an immutable non-null FnRef global")
+    (marked "" "(global/private cell i32/T 2) (global |cell i32/T 3)" "duplicate name cell")))
+
 (test "global dependencies respect scope, mutability and initialization order"
   (and
     (rejects "(namespace dep (fn read [] i32/T (global/get seed))) (global seed i32/T 42)"

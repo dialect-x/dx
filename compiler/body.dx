@@ -762,7 +762,7 @@
 (fn/private binding-annotation [(scope Scope) (annotation reader/Form)] (result/T signature/Constructor signature/Error)
   (let plan (try/result (signature/open-type (get scope context) annotation))
     (match (get scope caller)
-      ({definition {form {value (Group 40 (:array {value (Symbol "global")} :rest))}}} :when (> (array/length (get plan variables)) 0)
+      ({definition {form {value (Group 40 (:array {value (Symbol (:or "global" "global/private"))} :rest))}}} :when (> (array/length (get plan variables)) 0)
         (raise (error scope (array/get (get plan variables) 0) "expected a complete type in a global initializer")))
       (_ (variant _ Ok plan)))))
 

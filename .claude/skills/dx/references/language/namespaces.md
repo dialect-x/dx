@@ -29,6 +29,7 @@ Keep the test and other callers unchanged.
 The compiler uses the same owner, visibility, type identities and qualified exports in either form.
 Source queries and source maps follow the physical file.
 Put client tests outside the wrapper.
+Keep shared state local with [`global/private`](../../../../../docs/spec/globals.md#private-globals) and expose functions that operate on it.
 As with imported files, tests inside the namespace do not become tests of the importing file.
 
 Declare inline namespaces at the top level of a physical file.

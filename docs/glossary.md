@@ -154,6 +154,11 @@ An [S-expression](#s-expression) can contain nested forms.
 
 A [generic function](../.claude/skills/dx/references/types/generic.md) declares type parameters so the same body can operate on several types.
 
+### Global
+
+A [global](spec/globals.md) is a typed cell initialized when a Wasm module is instantiated.
+Use `mut` for a writable cell and [`global/private`](spec/globals.md#private-globals) to restrict its dX name to the declaring namespace.
+
 ### Grant
 
 A [grant](../.claude/skills/dx/references/commands/grants.md) gives a running command permission to use a host resource.

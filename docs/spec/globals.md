@@ -21,6 +21,32 @@ An unannotated passive segment containing such a read defaults to `funcref`.
 The self-hosted compiler supports [boolean globals](../../.claude/skills/dx/references/wasm-interop/globals.md) including aliases, constant copies and shared host cells.
 The [host checks](../../tests/command-exports.mjs) exercise nonzero values supplied at startup or after instantiation and compare command bytes with and without an unused boolean cell.
 
+## Private globals
+
+Use `global/private` to keep a cell inside its declaring namespace.
+The namespace can expose operations on the cell while retaining control over writes.
+It can also give the cell a private type.
+
+```dx
+(namespace sequence
+  (type/alias/private Count i32/T)
+  (global/private (mut count) Count 40)
+
+  ; Returns the next number in this instance.
+  (fn advance [] i32/T
+    (do
+      (global/set count (+ (global/get count) 1))
+      (global/get count))))
+
+(test "a private counter advances through its public function"
+  (and (= (sequence/advance) 41) (= (sequence/advance) 42)))
+```
+
+Other namespaces cannot use `sequence/count` in a read, write, initializer or export.
+The declaring namespace can still explicitly export a global to a Wasm host with `(export "count" (global count))`.
+A private global follows the same initialization, mutability and reachability rules as a public global.
+The [label component](../../app/label/label.dx) uses one to track ownership of its transfer buffer.
+
 ## Reference initializers
 
 [Reference conversions](../../.claude/skills/dx/references/wasm-reader/casts.md) around new records and arrays now survive recovery of globals, table defaults and segment entries.
