@@ -12,9 +12,6 @@
 (import std/utf8)
 (import std/vector)
 
-(fn/private bytes [(out (vector/T i32/T))] byte-array/T
-  (byte-array/of-array (array/of-vector out)))
-
 ; Append canonical LEB128 directly to the instruction or section buffer.
 ; A signed terminal group has six magnitude bits and one sign bit.
 (fn/private leb [(out (vector/T i32/T)) (value i32/T) (signed bool/T)] unit/T
@@ -487,14 +484,14 @@
 ; Appends a named custom section without changing existing indices.
 (fn with-custom [(module byte-array/T) (name text/T) (payload byte-array/T)] byte-array/T
   (let/* [
-    (out ((vector/create i32/T)))
-    (data ((vector/create i32/T)))]
-    (do (label data name)
-      (append data payload)
-      (section out 0 data)
-      (match (byte-array/concat (array/literal _ module (bytes out)))
-        ((Some joined) joined)
-        (_ (trap))))))
+    (label (match (utf8/encode name) ((Ok data) data) ((Err _) (trap))))
+    (encoded-length (leb128/encode-u32 (byte-array/length label)))
+    (size (+ (byte-array/length encoded-length) (+ (byte-array/length label) (byte-array/length payload))))]
+    ; Concatenation checks the combined length of the original chunks before copying any bytes.
+    (match (byte-array/concat (array/literal _ module (byte-array/literal 0)
+      (leb128/encode-u32 size) encoded-length label payload))
+      ((Some joined) joined)
+      (_ (trap)))))
 
 ; Intern the exact wire layout, one byte per key code unit.
 ; The vector keeps first-use order independent of hash table iteration.

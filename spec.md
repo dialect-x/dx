@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep the payload of a [custom section](compiler/binary.dx) packed when appending metadata to a finished module.
-Check the UTF-8 name length and section length independently and keep the result independent of both input arrays.
+Track callback returns through the evaluated part of a [sequence](verify/exceptions.md#aggregate-and-result-handlers).
+Keep the first operand that exits and omit later returns while retaining the full source checks for callback contracts.
 
 ## Bootstrap details
+
+Appending [custom metadata](docs/spec/emission.md) now keeps the name and payload in packed arrays.
+Both the original module and the payload can change afterward without affecting the result.
 
 The [binary writer](docs/spec/emission.md) packs the code section into the final module directly from its own buffer.
 Length-boundary tests check the first body, following data and module name together.
@@ -46,9 +49,6 @@ The checker retains explicit returns and the handlers even when the last operand
 
 The [effect checker](verify/exceptions.md#aggregate-and-result-handlers) follows exceptions thrown while computing a return value or any operand of an eager `select`.
 The handler can supply a callback even when evaluation never reaches the return or the selection.
-
-A [compiler snapshot](docs/guide/embedding.md) can reuse its last successful plain module after reloading the entry and every dependency.
-Related snapshots share the saved module and each request returns an independent byte array.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

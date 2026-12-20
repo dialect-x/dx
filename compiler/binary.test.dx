@@ -798,6 +798,22 @@
           (_ false))
         (match (wasm/module-name bytes) ((Ok (Some "λ🙂")) true) (_ false)))))))
 
+(test "custom sections count the UTF-8 name and its variable-width length before the payload"
+  (let base (byte-array/literal 0 97 115 109 1 0 0 0)
+    (array/all (array/literal i32/T 0 1 122 123 127 128 16377 16378 16383 16384) (lambda [label-bytes]
+      (let/* [
+        (n (i32/>>> label-bytes 1))
+        (name (text/format (text/from-code-units (array/repeat 955 n) 0 n)
+          (if (= (i32/& label-bytes 1) 1) "x" "")))
+        (payload (byte-array/literal 0 127 128 255))
+        (size (+ 4 (+ (leb128/size-u32 label-bytes) label-bytes)))
+        (module (binary/with-custom base name payload))]
+        (and
+          (= (byte-array/length module) (+ 9 (+ size (leb128/size-u32 size))))
+          (match (wasm/custom-sections module name)
+            ((Ok (:array bytes)) (equal/same (octets bytes) (octets payload)))
+            (_ false))))))))
+
 (test "appending a custom section preserves earlier sections and copies the new payload"
   (let/* [
     (base (byte-array/literal 0 97 115 109 1 0 0 0))

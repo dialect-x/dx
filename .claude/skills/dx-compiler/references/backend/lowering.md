@@ -10,6 +10,11 @@ Check both a guarded arm and at least three unguarded cases with dense tags.
 Verify that only the second test emits `br_table`.
 Run `tests/commands.sh --compiler FILE.wasm patterns-emission` to check that a foreign value with the right tag and the wrong payload layout still traps.
 
+For the [binary writer](../../../../../compiler/binary.dx), check payload lengths separately from their LEB128 length fields.
+Use [the boundary tests](../../../../../compiler/binary.test.dx) for code followed by data and names, multibyte custom names and independent copies of mutable inputs.
+Compare plain modules, mapped commands and test metadata byte for byte before timing.
+Measure peak memory at both the checkout and smaller project heap sizes because collection can hide or expose a temporary copy.
+
 Use `binary/local-set` to emit a local store when a subsequent load can reuse its value.
 Only fold a read at the next instruction boundary with the same complete unsigned LEB128 index.
 A source marker between the two instructions keeps the read separate.
