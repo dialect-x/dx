@@ -847,7 +847,8 @@ async function checkCheckout(shim, jobs) {
   shim('node', 'echo "$1" >> "$LAUNCHES"\nexec "$NODE" "$@"')
   // Successful loose inspections and ordinary source diagnostics start no Node process.
   writeFileSync(launches, '', {flag: 'wx'})
-  const inspect = args => spawnSync(realpathSync(dx), ['type', '--compiler', local, ...args], {cwd: app, env, encoding: 'utf8'})
+  const inspect = (args, mode = 'type') => spawnSync(realpathSync(dx), [mode, '--compiler', local, ...args],
+    {cwd: app, env, encoding: 'utf8'})
   const answer = inspect(['app.dx', '1', '5'])
   assert.equal(answer.status, 0, answer.stderr)
   assert.equal(answer.stdout, '(-> unit/T)\n')
@@ -864,6 +865,24 @@ async function checkCheckout(shim, jobs) {
   assert.equal(short.status, 1)
   assert.equal(short.stdout, '')
   assert.equal(short.stderr, table + ':2:2: expected 2 CSV fields, got 1\n')
+  const invalidTable = inspect(['labels λ.csv', '1', '1'])
+  assert.equal(invalidTable.status, 1)
+  assert.equal(invalidTable.stdout, '')
+  assert.equal(invalidTable.stderr, short.stderr)
+  writeFileSync(table, '"code",label\r\n0012,🍋\r\n')
+  const header = inspect(['--with-definition', 'labels λ.csv', '--select', '(atom code)'])
+  assert.equal(header.status, 0, header.stderr)
+  assert.deepEqual(JSON.parse(header.stdout),
+    [{start: 0, end: 6, type: '(-> (immutable-array/T text/T))', definition: table + ':1:1'}])
+  const rows = join(app, 'rows λ.json')
+  writeFileSync(rows, '{"rows":[{"port":80,"tls":false},{"tls":true,"p\\u006frt":443}]}', {flag: 'wx'})
+  const fields = inspect(['--with-definition', 'rows λ.json', '--select', '(atom port)'])
+  assert.equal(fields.status, 0, fields.stderr)
+  const sites = [{start: 10, end: 16}, {start: 45, end: 56}].map(span => ({...span, definition: rows + ':1:11'}))
+  assert.deepEqual(JSON.parse(fields.stdout), sites.map(site => ({...site, type: 'i32/T'})))
+  const uses = inspect(['rows λ.json', '--offset', String(sites[1].start)], 'references')
+  assert.equal(uses.status, 0, uses.stderr)
+  assert.deepEqual(JSON.parse(uses.stdout), sites)
   assert.equal(readFileSync(launches, 'utf8'), '')
   // Workspace selection and malformed requests must report the same positions and usage.
   for (const [status, args] of [[0, ['1', '5']], [1, ['1', '1']], [2, ['--offset', '-0']]]) {

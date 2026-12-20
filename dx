@@ -505,7 +505,13 @@ inspect_source() {
     label='<stdin>'
   else
     # Keep noncanonical paths and explicit workspaces in the layout helper.
-    [[ -z $workspace && $label == *.dx && $label != -* ]] || return 0
+    [[ -z $workspace && $label != -* ]] || return 0
+    case $label in
+      *.dx) ;;
+      # Preserve the host diagnostic if the runtime is unavailable for a data query.
+      *.json|*.csv) type -P wasmtime >/dev/null || return 0 ;;
+      *) return 0 ;;
+    esac
     inspection_file || return 0
     if [[ -n $local_seed ]]; then
       work=$(mktemp -d 2>/dev/null) || return 0

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Run direct JSON and CSV type, definition and reference queries through the self-hosted inspector.
-Compare cold and warm launches, source positions and diagnostics with the current path.
+Make Markdown fences, headings and original source ranges available to dX scripts through the standard library.
+Share the reader between documentation tools and the formatter and measure the cost of checking mixed source and Markdown files.
 
 ## Bootstrap details
+
+[Data inspection](.claude/skills/dx-compiler/references/lookup/positions.md) sends direct JSON and CSV queries to the self-hosted compiler.
+[Launcher checks](tests/local-compiler.mjs) verify escaped keys, CSV errors and references without a Node process.
 
 [`text/line-end`](std/text.dx) finds the next CR or LF from a UTF-16 offset.
 The [reader](std/reader.dx), [formatter](std/formatter.dx) and [documentation scanner](std/comment.dx) share this operation.
@@ -46,9 +49,6 @@ The [reader](std/reader.dx), [formatter](std/formatter.dx) and [documentation sc
 
 [Arrays of JSON objects](docs/spec/data-imports.md#arrays-of-objects) expose a distinct immutable row type for each table.
 [Import tests](tests/settings.test.dx) check reordered fields, shared arrays, escaped names and typed access through multiple aliases.
-
-[Private element segments](docs/spec/external.md#private-element-segments) keep stored references inside the declaring namespace.
-[Execution checks](tests/passive-elements.mjs) exercise per-instance reads and drops with both public and private segments.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
