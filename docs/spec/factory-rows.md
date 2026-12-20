@@ -9,6 +9,10 @@ The same separation applies when a factory saves the whole option or nullable re
 A returned `(ref/nullable (lambda [] (f)))` inherits the invocation row of `f` and keeps any setup inside `ref/nullable` in the factory.
 An explicit result contract still applies when the caller discards the value.
 
+A factory can match a saved nullable closure or a closure inside one or more standard options and return the matched value.
+For example, `(match saved ((non-null task) task) (null local))` can return a forwarding closure or a local fallback without calling either one.
+A call in the initializer, guard or selected arm still runs during construction.
+
 A returned closure can [capture a nullable callback](../../.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) through a local or an immutable field.
 A match on the captured value and a direct call through `ref/require-non-null` keep the callback dependency on invocation.
 A closed dispatcher that matches its own nullable argument uses the value supplied to each call.
@@ -29,7 +33,7 @@ An early return in setup can bypass the binding and the remaining steps.
 
 The checker follows a locally saved forwarding closure through immutable aliases into a direct, optional or nullable result.
 Calling an alias before returning the closure charges construction as well.
-Passing an alias to another consumer or storing it in a mutable field keeps the conservative construction check.
+Passing an alias or matched payload to another consumer or storing it in a mutable field keeps the conservative construction check.
 
 The checker infers invocation rows for a closure or native reference returned inside consecutive standard options.
 The type query puts the row on the payload and preserves the option around it.

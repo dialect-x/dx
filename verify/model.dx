@@ -244,7 +244,7 @@
       (register "callback-combination" "result-choices" 336 rows
         (change "(array/of-vector continuing)"
           "(array/literal body/Arm (array/get (array/of-vector continuing) 0))"))
-      (register "receiver" "result-rows" 928 rows (change "(union items (list/map actual dependency))" "items"))
+      (register "receiver" "result-rows" 1216 rows (change "(union items (list/map actual dependency))" "items"))
       (register "callback-combination" "result-identity" 4 rows
         (change "(list/map actual dependency)" "actual"))
       (register "callback-result" "inline-factories" 72 rows (change "(same-targets items other)" "true"))

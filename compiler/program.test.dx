@@ -11163,6 +11163,37 @@
       (deny "(do (tick) g)" "(do (tick) (g) g)" "discard -> make -> read -> env.read")
       (deny "(Nullable (-> i32/T))" "(Nullable (-> i32/T :effects []))" "returned callback must be host-independent"))))
 
+(test "returning a matched closure defers the call but keeps setup, guards and escapes"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 5) "
+      "(fn relay [(f (-> i32/T))] i32/T (f)) "
+      "(struct Cell [(mut call (-> i32/T))]) "
+      "(fn bind [(online bool/T) (fetch (-> i32/T))] (-> i32/T) "
+      "  (let h (if online (ref/nullable (do (tick) (lambda [] (fetch)))) (ref/null (-> i32/T))) "
+      "    (match h ((non-null k) k) (_ local)))) "
+      "(fn discard [(p bool/T)] i32/T :effects [tick] (do (bind p read) 0)) "
+      "(fn use [(p bool/T)] i32/T :effects [tick read] (apply (bind p read)))"))
+    (deny (lambda [(old text/T) (next text/T) (reason text/T)]
+      (match (check (text/replace source old next) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (eager (lambda [(body text/T)]
+      (deny "(non-null k) k" (text/format "(non-null k) " body) "discard -> bind -> read -> env.read")))]
+    (and
+      (result/is-ok (check source ""))
+      (text/= (report-effects source "discard")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"discard\" \"bind\" \"tick\")))")
+      (deny "[tick]" "[]" "discard -> bind -> tick -> env.tick")
+      (deny "[tick read]" "[tick]" "use -> read -> env.read")
+      (deny "] (-> i32/T) " "] (-> i32/T :effects []) " "returned callback must be host-independent")
+      (eager "(do (k) k)")
+      (eager ":when (= (k) 7) k")
+      (eager "(do (relay k) k)")
+      (eager "(do (new Cell k) k)"))))
+
 (test "a nullable result keeps an unresolved alternative on invocation"
   (let source (text/format
     "(fn local [] i32/T 1) "

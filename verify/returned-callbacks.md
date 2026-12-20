@@ -72,12 +72,14 @@ The mutation keeps only the first continuing match arm and misses a possible hos
 
 ## Result rows and identity functions
 
-Run `node verify/effect.mjs --model resultRows --mutate` for 928 programs with declared and inferred callback dependencies.
-Compare 320 pairs using `(call f)` and a named `(row E)` on the returned callback.
-Check that removing the result and construction annotations produces identical Wasm in 288 pairs.
+Run `node verify/effect.mjs --model resultRows --mutate` for 1,216 programs with declared and inferred callback dependencies.
+Compare 416 pairs using `(call f)` and a named `(row E)` on the returned callback.
+Check that removing the result and construction annotations produces identical Wasm in 384 pairs.
 These pairs cover direct returns, local aliases and lambdas forwarding the original or aliased callback.
 Return the lambda directly, through a local binding and through a chain of aliases.
 For a nullable result, wrap the lambda directly or save it before or after `ref/nullable`.
+In 288 programs, match a saved nullable closure, an optional closure or an optional nullable closure and return the payload.
+Dropping the callback dependency must admit a forbidden read through a matched closure.
 Compare type queries, construction effects and invocation paths at two independent calls through direct and aliased helpers.
 Discard the first result in half the cases and count actual reads in every replay.
 

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Separate the effects of a factory from the effects of a callback it returns after matching a saved optional or nullable closure.
-Check calls in guards, captures, discarded callbacks and subsequent invocations with generated programs.
+Reduce unnecessary name checks when resolving host permissions on callback types.
+Compare direct, nullable, optional and result payloads and verify that both successful and rejected declarations retain their diagnostics.
 
 ## Bootstrap details
+
+A [callback factory](docs/spec/factory-rows.md) can return a closure matched through a saved option or nullable reference without invoking it.
+[Generated programs](verify/returned-callbacks.md#result-rows-and-identity-functions) check the effects of constructing, discarding and invoking the result separately.
 
 [CSV table queries](.claude/skills/dx/references/commands/search.md#filtering-csv-columns-by-name) can filter and project fields by name using `(rows csv)`.
 The [selector checks](tests/selector.test.dx) cover reordered headers, quoted names and malformed rows outside a filter.
@@ -46,9 +49,6 @@ The [launcher checks](tests/local-compiler.mjs) exercise malformed queries and s
 
 The [body checker](compiler/body.dx) skips an intermediate `Ok` allocation when it resolves a local value.
 [Callback checks](compiler/default.dx) reuse the type argument under an option while preserving the original aliases.
-
-The Linux [launcher](docs/spec/launcher.md) can reuse verified checks, runs and builds with simple JSON or CSV imports.
-[Cache tests](tests/local-compiler.mjs) backdate changes to the data and compare the results with cold builds.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

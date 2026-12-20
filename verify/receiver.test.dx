@@ -195,8 +195,9 @@
     (seen ((set/create text/T)))
     (cases (receiver/result-rows))]
     (and
-      (= (array/length cases) 928)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(ref/nullable ")))) 288)
+      (= (array/length cases) 1216)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(ref/nullable ")))) 480)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(match h ")))) 288)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))

@@ -260,7 +260,8 @@
       (0 (text/format "[(f (-> A))] " (result "(-> A :effects [(call f)])") " :effects []"))
       (1 (text/format "[(f (-> A :effects [(row E)]))] " (result "(-> A :effects [(row E)])") " :effects []"))
       (_ (text/format "[(f (-> A))] " (result "(-> A)")))))
-    (prefix (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    (prefix (text/format (if (text/contains body "(option/T ") "(import std/option) " "")
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn local [] i32/T 3)\n(fn/private (keep A) " contract " " body ")"))
     (row "(-> A :effects [(row 0)])")
     (type (text/format "(-> " row " " (result row) " :effects [])"))]
@@ -270,14 +271,18 @@
 ; Checks that each result row is instantiated independently, including when an alias is reused.
 (fn result-rows [] (array/T Case)
   (let bodies (array/literal _
+    "(let h (ref/nullable (lambda [] (f))) (match h ((non-null k) (ref/nullable k)) (null (ref/null (-> A)))))"
+    "(let h (variant (option/T (-> A)) Some (lambda [] (f))) (match h ((Some k) k) ((None) f)))"
+    (text/format "(let h (variant (option/T (Nullable (-> A))) Some (ref/nullable (lambda [] (f)))) "
+      "(match h ((Some (non-null k)) (ref/nullable k)) (_ (ref/null (-> A)))))")
     "(ref/nullable (lambda [] (f)))" "(let h (lambda [] (f)) (ref/nullable h))"
     "(let h (ref/nullable (lambda [] (f))) h)"
     "f" "(let g f g)" "(lambda [] (f))" "(let g f (lambda [] (g)))"
     "(let h (lambda [] (f)) h)" "(let/* [(h (lambda [] (f))) (j h) (k j)] k)" "(do (return f) f)")
     ; Each body has 32 combinations and three spellings, except the early return with no inferred spelling.
-    (array/init 928 (lambda [i]
+    (array/init (- (* (array/length bodies) 96) 32) (lambda [i]
       (let/* [
         (body (i32// i 96))
-        (count (if (= body 9) 2 3))
+        (count (if (= (+ body 1) (array/length bodies)) 2 3))
         (slot (i32/% i 96))]
         (result-row (array/get bodies body) (i32// slot count) (i32/% slot count)))))))

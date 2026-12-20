@@ -429,7 +429,8 @@
 ; Schedule these aliases after the guards and bodies so direct calls stay local and storage escapes.
 (fn/private result-pattern [(part declaration/Pattern) (subject body/Expr) (rest Steps)] Steps
   (match (get part op)
-    ((Wildcard) rest)
+    ((:or (Wildcard) (Null)) rest)
+    ((Present child) (result-pattern child subject rest))
     ((Bind) (variant _ Define (new body/Binding (get part form) subject) rest))
     ((Alias child token)
       (result-pattern child subject (variant _ Define (new body/Binding token subject) rest)))
@@ -477,7 +478,9 @@
                   (if (= i last) (variant _ Visit step ordinary stack)
                     (local-use uses step stack)))))))
           ((Match (:as {op (Local _) type type} subject) arms)
-            :when (and (! nested) (propagation/callback-pair (default/row-leaf type)))
+            :when (and (! nested) (let leaf (default/row-leaf type)
+              (or (propagation/callback-pair leaf)
+                (and (! (ref/same type leaf)) (function/closure-input leaf)))))
             (let aliases (array/fold arms rest (lambda [stack arm]
               (result-pattern (get arm pattern) subject stack)))
               (array/fold arms aliases (lambda [stack arm]

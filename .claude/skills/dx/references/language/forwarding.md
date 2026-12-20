@@ -85,6 +85,9 @@ The assertion can still trap on null.
     (= (run (ref/nullable (ref/func answer))) 42)))
 ```
 
+A [factory](../../../../../docs/spec/factory-rows.md) can match a saved nullable closure or an optional closure and return the payload without invoking it.
+A call in the guard requires permission at construction.
+
 A returned closure can capture a nullable callback or an immutable field that holds one.
 In the example below, creating the closure requires no host access.
 The checker infers the same result as writing `(-> i32/T :effects [(call f)])` on the returned closure.
