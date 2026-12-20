@@ -3,6 +3,7 @@
 (import std/gen)
 (import std/option)
 (import std/random)
+(import std/text)
 
 (test "zero seed has stable words and immutable state"
   (let/* [
@@ -53,6 +54,19 @@
 
 (fn/private same-state [(left random/T) (right random/T)] bool/T
   (i64/= (get (random/next left) first) (get (random/next right) first)))
+
+(test "random states display the full signed decimal range"
+  (and
+    (text/= (text/of (random/seed 0)) "0")
+    (text/= (text/of (random/seed -1)) "-1")
+    (text/= (text/of (random/of-i64 (i64/literal "-9223372036854775808"))) "-9223372036854775808")
+    (text/= (text/of (random/of-i64 (i64/literal "9223372036854775807"))) "9223372036854775807")))
+
+(test "a displayed random state resumes at the next draw" [seed]
+  (let [_ rest] (random/next (random/seed seed))
+    (match (text/parse-i64 (text/of rest))
+      ((Some saved) (same-state rest (random/of-i64 saved)))
+      (_ false))))
 
 (test "shuffled copies and in-place shuffles preserve duplicates and agree on state" [seed]
   (let/* [

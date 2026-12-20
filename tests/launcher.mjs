@@ -109,7 +109,8 @@ async function checkPreviews() {
 async function checkOpaquePreviews() {
   const duration = '(duration/of-milliseconds 1500)'
   assert.equal(invoke(['eval', '--import', 'std/duration', duration]), '"1.5 s" : duration/T\n')
-  const names = ['std/duration', 'std/datetime', 'std/timestamp', 'std/uuid', 'std/semver', 'std/zoned', 'std/tzif', 'std/text']
+  const names = ['std/duration', 'std/datetime', 'std/timestamp', 'std/uuid', 'std/semver', 'std/zoned', 'std/tzif',
+    'std/text', 'std/random', 'std/gen']
   // Use two TZif blocks with one UTC offset and no transitions.
   const block = Array(51).fill(0)
   block.splice(0, 5, 84, 90, 105, 102, 50)
@@ -128,6 +129,8 @@ async function checkOpaquePreviews() {
     '") (text/append b (ref/cast text/T (u16-array/literal 55357))) ' +
     '(text/append b (ref/cast text/T (u16-array/literal 56898))) b))'
   const nullable = '(Nullable duration/T)'
+  const draw = '(random/next (random/seed 0))'
+  const pair = '(Pair -2152535657050944081 "-7046029254386353131")'
   const input = [
     joined(127), '(array/literal _ (ref/null text/Builder) (ref/nullable ' + joined(127) + '))',
     '(array/literal _ ' + joined(128) + ')',
@@ -142,6 +145,9 @@ async function checkOpaquePreviews() {
     '(semver/try-parse "' + version + '")', '(semver/try-parse "01.2.3")', '(ref/null semver/T)',
     long, '(array/literal _ (ref/null zoned/T) (ref/nullable ' + long + '))',
     '(array/literal _ ' + zone(prefix) + ')', '(array/literal _ ' + zone(prefix + 'a🙂') + ')',
+    draw, '(array/repeat ' + draw + ' 7)',
+    '(array/literal _ (ref/null random/T) (ref/nullable (random/seed -1)))',
+    '(gen/integer)', '(gen/try-draw (gen/integer 7 7) (random/seed 0))',
   ].join('\n')
   const lines = invoke(['eval', ...names.flatMap(name => ['--import', name]), '--stdio'], {input})
   const result = (name, value) => ({ok: true, type: '(std/result/T ' + name + '/T ' + name + '/Error)', value, truncated: false})
@@ -166,6 +172,13 @@ async function checkOpaquePreviews() {
     {ok: true, type: '(array/T (Nullable zoned/T))', length: 2, value: '[null "' + start + prefix + '"…]', truncated: true},
     {ok: true, type: '(array/T zoned/T)', length: 1, value: '["' + start + prefix + ']"]', truncated: false},
     {ok: true, type: '(array/T zoned/T)', length: 1, value: '["' + start + prefix + 'a"…]', truncated: true},
+    {ok: true, type: '(std/pair/T i64/T random/T)', value: pair, truncated: false},
+    {ok: true, type: '(array/T (std/pair/T i64/T random/T))', length: 7,
+      value: '[' + (pair + ' ').repeat(5) + '(Pair … …) … 1 more]', truncated: true},
+    {ok: true, type: '(array/T (Nullable random/T))', length: 2, value: '[null "-1"]', truncated: false},
+    {ok: false, diagnostic: 'cannot display evaluation result of type (gen/T i32/T)'},
+    {ok: true, type: '(std/result/T (std/pair/T i32/T random/T) gen/Error)',
+      value: '(Ok (Pair 7 "-7046029254386353131"))', truncated: false},
   ])
   const session = evaluationSession(compiler, ['std/duration'])
   try {

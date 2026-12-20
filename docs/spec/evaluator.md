@@ -21,10 +21,12 @@ Only the first 64 words contribute indices, so the omitted count includes member
 The [evaluator](../../compiler/evaluation.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
 [Session tests](../../tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
 
-[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) shows standard dates, local datetimes, UTC and zoned timestamps, durations, UUIDs and semantic versions as quoted text while preserving the inferred type.
+[`dx eval`](../../.claude/skills/dx/references/commands/previews.md) shows standard dates, local datetimes, UTC and zoned timestamps, durations, UUIDs, semantic versions and random generator states as quoted text while preserving the inferred type.
 The [preview planner](../../compiler/preview.dx) calls the existing dX formatter inside a checked wrapper or an accessor for the selected leaf.
 A nested value uses one display slot and an absent nullable value stays `null`.
 A semantic version reuses its stored spelling.
+A [random generator](../../std/random.dx) displays its signed decimal state without advancing the stream.
+Reading that text with `text/parse-i64` and passing the word to `random/of-i64` reproduces the next draw.
 For a nested zoned timestamp the [prefix formatter](../../std/zoned.dx) copies only a bounded portion of the zone identifier.
 The [runtime](../../tools/eval-runtime.mjs) uses the compiler's text limit and one unit of lookahead to preserve an isolated high surrogate at the boundary.
 [Compiler tests](../../compiler/pipeline.test.dx) check formatter effects and reject unrelated opaque types even when they implement `text/Display`.

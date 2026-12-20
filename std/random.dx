@@ -2,12 +2,19 @@
 (import std/map)
 (import std/option)
 (import std/pair)
+(import std/text)
 
 ; SplitMix64 for reproducible tests and simulations.
 
 ; Reproduces a pseudorandom sequence.
 ; Carries the immutable state of a SplitMix64 generator.
+; `text/Display` writes the signed decimal state for replay without drawing a word.
 (struct/opaque T [(state i64/T)])
+
+(fn/private display [(source T)] text/T
+  (text/of-i64 (get source state)))
+
+(impl text/Display T (display display))
 
 ; Initializes a sequence from a 64-bit state.
 ; Preserves all bits of the supplied state.

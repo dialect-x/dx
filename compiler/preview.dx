@@ -77,7 +77,7 @@
       form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}}) args (:array)}
       (match path
         ("std/text" (text/= name "Builder"))
-        ((:or "std/date" "std/datetime" "std/duration" "std/semver" "std/timestamp" "std/uuid" "std/zoned")
+        ((:or "std/date" "std/datetime" "std/duration" "std/random" "std/semver" "std/timestamp" "std/uuid" "std/zoned")
           (text/= name "T"))
         (_ false)))
     (_ false)))

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Show replayable random generator state in bounded evaluation results.
-Check that the displayed state reproduces the next draw and preserves the inferred type.
+Avoid constructing optional offsets while resolving qualified names.
+Keep import aliases, scalar operators and lookup failures consistent at the first slash.
 
 ## Bootstrap details
+
+The [evaluator](docs/spec/evaluator.md) displays the signed state of a reproducible [random generator](std/random.dx).
+[Replay tests](tests/random.test.dx) use the displayed state to reproduce the next draw.
 
 The [effect checker](docs/spec/factory-rows.md) combines invocation effects when a captured flag selects between nullable callbacks.
 [Paired tests](verify/optional-callbacks.md#nullable-and-optional-rows) check both choices with closures and native references.
@@ -46,9 +49,6 @@ The [coverage checker](compiler/coverage.dx) expands alternatives while selectin
 
 The [reader](std/reader.dx) reuses delimiter storage when [structural queries](docs/spec/selector.md) skip files.
 [Reader tests](tests/reader.test.dx) cover mixed nesting, shorthand fields and the first invalid token.
-
-The launcher loads [command summaries and usage](tools/command-help.sh) only for command help and launcher usage errors.
-The [help checks](tests/help.mjs) exercise these paths with Node disabled and keep library lookups separate.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -22,6 +22,10 @@ The remaining range has exactly the same number of representatives for each resu
 A bounded draw can therefore consume several words.
 Always use the returned state.
 
+Import `std/text` and save `(text/of source)` to record the signed decimal state without drawing a word.
+If `(text/parse-i64 saved)` returns `(Some word)`, resume with `(random/of-i64 word)`.
+The [evaluator](../commands/previews.md#text-and-formatted-values) quotes the same state alongside each draw.
+
 ## Sampling and shuffling
 
 Use `random/maybe-choose` to select one array element or `random/maybe-sample` to draw several positions without replacement.
