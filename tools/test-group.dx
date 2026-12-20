@@ -37,6 +37,7 @@
       (new Row "depth" (variant Area Wasm) "Nested inference, records and field assignments")
       (new Row "calls" (variant Area Wasm) "Deep callback chains and call evaluation order")
       (new Row "arithmetic" (variant Area Wasm) "Deep arithmetic, operand order and early exits")
+      (new Row "wide" (variant Area Wasm) "Portable and native two-word arithmetic against BigInt")
       (new Row "exceptions" (variant Area Wasm) "Ordered exception handlers, payloads and rethrows")
       (new Row "loops" (variant Area Wasm) "Loop labels, nested transfers and early exits")
       (new Row "booleans" (variant Area Wasm) "Boolean operators and short-circuit evaluation")

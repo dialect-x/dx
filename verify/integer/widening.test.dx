@@ -1,0 +1,51 @@
+(import fixture)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/text)
+(import widening)
+
+; Encodes one i32 to i64 conversion exported as check.
+(fn/private binary [(operation i32/T)] byte-array/T
+  (byte-array/of-array (array/literal _
+    0 97 115 109 1 0 0 0
+    1 6 1 96 1 127 1 126
+    3 2 1 0
+    7 9 1 5 99 104 101 99 107 0 0
+    10 7 1 5 0 32 0 operation 11)))
+
+(fn/private query [(source byte-array/T)] (option/T text/T)
+  (widening/predicate (try/option (fixture/read source)) 32 64 true))
+
+(test "changing the extension changes the instruction term and keeps the specification"
+  (let/* [
+    (tail " (= x2 (concat (ite (bvslt ((_ extract 31 0) x0) #x00000000) #xffffffff #x00000000) ((_ extract 31 0) x0))) (not (= x1 x2)))")
+    (signed (text/format "(and (= x1 ((_ sign_extend 32) x0))" tail))
+    (unsigned (text/format "(and (= x1 ((_ zero_extend 32) x0))" tail))]
+    (match (query (binary 172))
+      ((Some actual)
+        (and (text/= actual signed)
+          (match (query (binary 173)) ((Some changed) (text/= changed unsigned)) (_ false))))
+      (_ false))))
+
+(fn/private rejected [(at i32/T) (value i32/T)] bool/T
+  (let source (binary 172)
+    (do
+      (byte-array/set source at value)
+      (option/is-none (query source)))))
+
+(test "unsupported opcodes and ill-typed operations cannot produce proof obligations"
+  (and (rejected 38 1) (rejected 38 167) (rejected 37 1) (rejected 39 1)))
+
+(test "malformed modules, wrong signatures and unknown function exports are rejected"
+  (and
+    (rejected 0 1)
+    (rejected 13 126)
+    (rejected 15 127)
+    (rejected 19 2)
+    (rejected 24 100)
+    (rejected 29 1)
+    (rejected 30 1)
+    (rejected 31 8)
+    (rejected 34 8)
+    (rejected 35 1)))

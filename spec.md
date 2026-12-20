@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Prove signed and unsigned integer widening in dX with an explicit solver interface and bounded requests.
-Replay a counterexample against both the emitted module and a deliberately changed instruction.
+Keep a test command open for repeated runs and listings of a single file after edits.
+Check that requests observe changed imports and that guest input and output stay separate from the session protocol.
 
 ## Bootstrap details
+
+The [integer proofs](verify/arithmetic.md) interpret widening and two-word arithmetic in dX and use an optional [solver interface](wit/README.md#bit-vector-solver).
+The [driver](verify/integer.mjs) replays counterexamples against the original and altered binaries.
 
 [Typed JSON errors](docs/spec/json.md) can report the source range of a rejected value or the position of a missing field.
 [Location tests](tests/json-location.test.dx) cover escaped keys, duplicate map entries and nested array elements.
@@ -46,9 +49,6 @@ The [JSON Lines filter](docs/guide/filters.md#stream-json-lines-and-csv) follows
 
 The [type checker](compiler/body.dx) records local references without allocating a call target for every read.
 [Local binding tests](compiler/body.test.dx) check the identity of each occurrence, delayed types and bounded callbacks.
-
-[JSON settings](docs/spec/data-imports.md) expose nonempty arrays of strings, booleans or signed 32-bit integers as shared immutable arrays.
-[Mapper tests](compiler/content.test.dx) check incompatible elements at their original positions, edits and unused arrays.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

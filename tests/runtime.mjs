@@ -11,7 +11,7 @@ import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBit
 import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
 import {checkUtf8} from './utf8.mjs'
-import {checkWide, checkNativeWide, checkModuleOperators} from './wide.mjs'
+import {checkModuleOperators} from './wide.mjs'
 import {checkElementSegments} from './wasm-elements.mjs'
 
 const [work, ...args] = process.argv.slice(2)
@@ -4453,8 +4453,6 @@ checkWasmSections(compile, work)
 if (!core) checkFunctionInterface(compile, work)
 checkBinaryEmission(compile, command, work, memory?.buildCommand)
 checkElementSegments(compile)
-checkWide(compile)
-checkNativeWide(compile, work)
 checkModuleOperators(compile)
 checkUtf8(source => {
   const module = new WebAssembly.Module(compile(source))

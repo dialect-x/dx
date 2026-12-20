@@ -1,0 +1,99 @@
+(import arithmetic)
+(import fixture)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+(import std/text)
+(import std/utf8)
+(import widening)
+
+; Passes a UTF-8 predicate and variable widths to the host and receives an indirect answer.
+(import/fn check "dx:solver/bit-vector@0.1.0" "check"
+  [i32/T i32/T i32/T i32/T i32/T i32/T] unit/T)
+
+; Shares one page between the validated module, the query and the returned model.
+(memory page 1 1)
+; Exposes canonical ABI storage to the component adapter.
+(export "memory" (memory page))
+
+; The first sixteen bytes hold result<answer> with the answer at byte four.
+(global/private (mut cursor) i32/T 16)
+
+(fn/private reserve [(old i32/T) (size i32/T) (alignment i32/T) (length i32/T)] i32/T
+  (let/* [
+    (pos (global/get cursor))
+    (at (if (= alignment 8) (i32/& (+ pos 7) -8) pos))]
+    (if (and (= old 0) (= size 0) (>= pos 16) (or (= alignment 1) (= alignment 8))
+      (i32/less-equal-unsigned length (- 65536 at)))
+      (do (global/set cursor (+ at length)) at)
+      (trap))))
+
+; Allocates byte buffers and aligned model words during the current call.
+(export "cabi_realloc" reserve)
+
+(fn/private read [(data byte-array/T) (at i32/T)] byte-array/T
+  (if (= at (byte-array/length data)) data
+    (do
+      (byte-array/set data at (memory/load-byte page (+ 16 at)))
+      (read data (+ at 1)))))
+
+(fn/private write [(data byte-array/T) (offset i32/T) (at i32/T)] unit/T
+  (if (= at (byte-array/length data)) ()
+    (do
+      (memory/store-byte page (+ offset at) (byte-array/get data at))
+      (write data offset (+ at 1)))))
+
+(struct/private Query [(predicate text/T) (widths byte-array/T)])
+
+(fn/private conversion [(m fixture/Module) (input i32/T) (output i32/T) (signed bool/T)] (option/T Query)
+  (let term (try/option (widening/predicate m input output signed))
+    (variant _ Some (new Query term (byte-array/of-array (array/literal _ input output output))))))
+
+(fn/private pair-operation [(m fixture/Module) (subtract bool/T)] (option/T Query)
+  (let term (try/option (arithmetic/predicate m subtract))
+    (variant _ Some (new Query term (byte-array/repeat 64 8)))))
+
+; Matches the property discriminants in the integer world.
+(fn/private query [(bytes byte-array/T) (target i32/T)] (option/T Query)
+  (let m (try/option (fixture/read bytes))
+    (match target
+      (0 (conversion m 32 64 true))
+      (1 (conversion m 32 64 false))
+      (2 (conversion m 32 32 false))
+      (3 (conversion m 64 64 true))
+      (4 (conversion m 64 64 false))
+      (5 (pair-operation m false))
+      (6 (pair-operation m true))
+      (_ (variant _ None)))))
+
+(fn/private submit [(q Query) (timeout i32/T)] unit/T
+  (let/* [
+    (term (match (utf8/encode (get q predicate)) ((Ok data) data) (_ (trap))))
+    (widths (get q widths))
+    (n (byte-array/length term))
+    (count (byte-array/length widths))
+    (start (reserve 0 0 1 n))
+    (args (reserve 0 0 1 count))]
+    (do
+      (write term start 0)
+      (write widths args 0)
+      (check start n args count timeout 4)
+      (memory/store-byte page 0 0))))
+
+; Searches for an input where the emitted function differs from the selected specification.
+; Unsupported binaries return an error without asking the solver.
+(fn prove [(target i32/T) (offset i32/T) (length i32/T) (timeout i32/T)] i32/T
+  (do
+    (if (and (= offset 16) (i32/less-equal-unsigned length 4096) (= (global/get cursor) (+ 16 length)))
+      (match (query (read (byte-array/repeat 0 length) 0) target)
+        ((Some q) (submit q timeout))
+        ((None) (memory/store-byte page 0 1)))
+      (memory/store-byte page 0 1))
+    (global/set cursor -1)
+    0))
+
+(fn/private release [(descriptor i32/T)] unit/T
+  (if (and (= descriptor 0) (= (global/get cursor) -1)) (global/set cursor 16) (trap)))
+
+; Reuses the page only after the caller has lifted the model.
+(export/values "cabi_post_prove" release)

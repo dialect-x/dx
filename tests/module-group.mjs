@@ -5,6 +5,7 @@ import {checkFunctionReferences} from './function-reference.mjs'
 import {checkDepth} from './depth.mjs'
 import {checkCalls} from './call.mjs'
 import {checkArithmetic} from './arithmetic.mjs'
+import {checkNativeWide, checkWide} from './wide.mjs'
 import {checkExceptions} from './exception.mjs'
 import {checkLoops} from './loop.mjs'
 import {checkBranchHints} from './branch-hint.mjs'
@@ -42,6 +43,10 @@ export const moduleGroups = {
   depth: (work, compile) => checkDepth(compile),
   calls: (work, compile) => checkCalls(compile),
   arithmetic: (work, compile) => checkArithmetic(compile),
+  wide(work, compile) {
+    checkWide(compile)
+    checkNativeWide(compile, work)
+  },
   exceptions: (work, compile) => checkExceptions(compile),
   loops: (work, compile) => checkLoops(compile),
   'branch-hints': (work, compile) => checkBranchHints(compile),

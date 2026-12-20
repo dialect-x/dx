@@ -1,0 +1,24 @@
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/wasm)
+
+; Collects the declarations and bodies of a validated, import-free proof fixture.
+(struct Module [(source byte-array/T) (types wasm/TypeSection) (functions (array/T wasm/DefinedFunction)) (entry i32/T)])
+
+; Accepts a single function export and only the sections needed to interpret it.
+; The caller validates the Wasm binary before submitting it for verification.
+(fn read [(source byte-array/T)] (option/T Module)
+  (let sections (try/option (option/of-result (wasm/sections source)))
+    (if (list/all sections (lambda [s]
+      (match (get s id) ((:or 0 1 3 7 10) true) (_ false))))
+      (let/* [
+        (exports (try/option (option/of-result (wasm/exports source))))
+        (types (try/option (option/of-result (wasm/type-section source))))
+        (functions (try/option (option/of-result (wasm/defined-functions source))))]
+        (match exports
+          ((Link {name "check" kind (Function) index entry} (Empty))
+            :when (i32/less-unsigned entry (array/length functions))
+            (variant _ Some (new Module source types functions entry)))
+          (_ (variant _ None))))
+      (variant _ None))))

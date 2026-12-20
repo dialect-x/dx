@@ -19,7 +19,7 @@ Run `bash verify/path-law.sh` to replay a counterexample with a mutated copy of 
 The [path model](../../verify/paths.md#executable-checks) checks 15,624 normalization cases, 7,810 resolution cases and 5,625 relative path pairs.
 It distinguishes unresolved relative parents from parents clamped at the absolute root.
 
-The [integer proofs](../../verify/arithmetic.md) check the standalone compiler's Wasm directly.
+The [integer proofs](../../verify/arithmetic.md) interpret the standalone compiler's Wasm in dX and submit counterexample queries through a [versioned solver interface](../../wit/README.md#bit-vector-solver).
 The two-word proof also supports an optional optimized run with `wasm-opt`.
 Both proofs replay signedness counterexamples against the original and altered instructions.
 

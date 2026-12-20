@@ -33,6 +33,7 @@ Direct commands and plain modules remain independent of component tooling.
 
 The [viewport host](../../host/README.md#viewport) supplies a scalar WIT import only with an explicit grant.
 The motion component still runs without any grants.
+The [integer verifier](../../verify/arithmetic.md) sends one bounded expression per fixture through a [solver interface](../../wit/README.md#bit-vector-solver) and lifts model words from its reply.
 
 The [label component](../../wit/README.md#label) accepts one or two UTF-8 strings through the canonical ABI.
 The `measure`, `starts-with` and `initial` exports share a 64 KiB page and reject calls exceeding that combined input limit.

@@ -58,6 +58,24 @@ The point starts at 3 and moves five units to the left each tick.
 It bounces at 0 and 10, visiting positions 2, 7 and 8 at the end of successive ticks.
 The invocation prints `8`.
 
+## Bit-vector solver
+
+The [integer world](solver/0.1.0/integer.wit) imports `dx:solver/bit-vector@0.1.0` and exports a verifier of validated Wasm fixtures.
+The [dX verifier](../verify/integer/verify.dx) submits one Boolean SMT-LIB term over fixed-width bit vectors.
+The host declares the variables, selects QF_BV and issues all solver commands.
+
+- Pass one to eight widths of 32 or 64 bits for `x0`, `x1` and the remaining variables in order.
+- Use at most 2,048 ASCII bytes and 64 levels of parentheses.
+  The [adapter](../host/solver/src/solver.rs) accepts the Boolean connectives, comparisons, arithmetic, extraction, extension and concatenation used by the [integer models](../verify/arithmetic.md).
+- Request between 1 and 5,000 milliseconds.
+- A `sat` reply carries one unsigned bit pattern per variable in declaration order.
+  An `unsat` reply rules out a counterexample.
+  Treat `unknown`, `timeout`, `failure` and a rejected input module as inconclusive.
+
+The verifier uses a single linear memory page.
+The outer result tag occupies byte zero and the indirect solver reply starts at byte four.
+The adapter allocates the model at an eight-byte boundary and the caller lifts it before `cabi_post_prove` frees the page for reuse.
+
 ## Shared worlds
 
 A component can use the [motion interface](motion/0.1.0/simulation.wit) without copying its declarations.

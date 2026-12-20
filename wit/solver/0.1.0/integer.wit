@@ -1,0 +1,49 @@
+package dx:solver@0.1.0;
+
+/// Checks a bounded quantifier-free bit-vector expression.
+interface bit-vector {
+  /// Returns model words in declaration order or the outcome of the check.
+  variant answer {
+    /// Supplies one unsigned bit pattern for each declared variable.
+    sat(list<u64>),
+    /// Indicates that the expression is unsatisfiable.
+    unsat,
+    /// Indicates that the solver could not decide the query.
+    unknown,
+    /// Indicates that the time budget expired.
+    timeout,
+    /// Indicates an invalid request, solver failure or malformed reply.
+    failure,
+  }
+
+  /// Asserts one SMT-LIB Boolean term over x0, x1 and so on.
+  /// The widths of the requested variables are 32 or 64 bits.
+  check: func(predicate: string, widths: list<u8>, timeout-ms: u32) -> answer;
+}
+
+/// Checks the check export of one validated Wasm fixture.
+world integer {
+  import bit-vector;
+  use bit-vector.{answer};
+
+  /// Selects the independent specification and expected function type.
+  enum property {
+    /// Extends the sign bit of an i32.
+    signed,
+    /// Clears the high word of a widened i32.
+    unsigned,
+    /// Preserves the i32 input through widening and wrapping.
+    round-trip,
+    /// Extends the sign of the low word of an i64.
+    signed-low,
+    /// Preserves the low word and clears the high word of an i64.
+    unsigned-low,
+    /// Adds two pairs of words modulo two to the power 128.
+    add,
+    /// Subtracts two pairs of words modulo two to the power 128.
+    subtract,
+  }
+
+  /// Searches for a counterexample or rejects an unsupported module.
+  export prove: func(target: property, module: list<u8>, timeout-ms: u32) -> result<answer>;
+}

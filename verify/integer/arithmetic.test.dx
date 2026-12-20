@@ -1,0 +1,113 @@
+(import arithmetic)
+(import fixture)
+(import std/option)
+(import std/text)
+
+; Keep the three emitted bodies but omit the unused nominal identity type.
+(fn/private wrapped [] byte-array/T
+  (byte-array/literal 0 97 115 109 1 0 0 0
+    1 32 4 96 4 126 126 126 126 2 126 126 95 2 126 0 126 0
+    96 2 126 126 1 100 1 96 2 100 1 100 1 2 126 126
+    3 4 3 0 2 3 7 9 1 5 99 104 101 99 107 0 0
+    10 110 3 16 0 32 0 32 1 16 1 32 2 32 3 16 1 18 2 11
+    9 0 32 0 32 1 251 0 1 11
+    81 5 1 100 1 2 126 1 100 1 3 126 1 127
+    32 0 34 2 251 2 1 0 32 2 251 2 1 1 33 3 33 4
+    32 1 34 5 251 2 1 0 32 5 251 2 1 1 33 6 33 7
+    32 4 32 7 124 34 8 32 4 84 4 127 65 1 5 65 0 11 33 9
+    32 8 32 3 32 6 124 32 9 172 124 11))
+
+; Binaryen inlines both constructors and overwrites the third parameter with local.tee.
+(fn/private addition [(comparison i32/T)] byte-array/T
+  (byte-array/literal 0 97 115 109 1 0 0 0
+    1 15 2 96 4 126 126 126 126 2 126 126 96 0 2 126 126
+    3 2 1 0 7 9 1 5 99 104 101 99 107 0 0
+    10 29 1 27 1 1 127 32 0 32 0 32 2 124 34 2 comparison
+    33 4 32 2 32 4 172 32 1 32 3 124 124 11))
+
+(fn/private subtraction [(comparison i32/T)] byte-array/T
+  (byte-array/literal 0 97 115 109 1 0 0 0
+    1 10 1 96 4 126 126 126 126 2 126 126
+    3 2 1 0 7 9 1 5 99 104 101 99 107 0 0
+    10 21 1 19 0 32 0 32 2 125 32 1 32 3 125 32 0 32 2 comparison 172 125 11))
+
+(fn/private load [(bytes byte-array/T)] fixture/Module
+  (match (fixture/read bytes) ((Some m) m) (_ (trap))))
+
+(fn/private expression [(bytes byte-array/T) (subtract bool/T)] text/T
+  (match (arithmetic/predicate (load bytes) subtract) ((Some s) s) (_ (trap))))
+
+(fn/private change [(at i32/T) (old i32/T) (replacement i32/T)] byte-array/T
+  (let bytes (wrapped)
+    (do
+      (if (!= (byte-array/get bytes at) old) (trap) ())
+      (byte-array/set bytes at replacement)
+      bytes)))
+
+(fn/private rejected [(at i32/T) (old i32/T) (replacement i32/T)] bool/T
+  (option/is-none (arithmetic/predicate (load (change at old replacement)) false)))
+
+(test "the wrapper unpacks low words first and the specification uses independent 128-bit addition"
+  (and
+    (text/= (expression (wrapped) false)
+      (text/format "(and (= x4 (bvadd x0 x2)) (= x5 (bvadd (bvadd x1 x3) "
+        "(ite (bvult (bvadd x0 x2) x0) #x0000000000000001 #x0000000000000000))) "
+        "(= (concat x7 x6) (bvadd (concat x1 x0) (concat x3 x2))) "
+        "(not (= (concat x5 x4) (concat x7 x6))))"))
+    (text/contains (expression (change 148 84 83) false) "(bvslt (bvadd x0 x2) x0)")))
+
+(test "operands follow the emitted instructions independently of the requested operation"
+  (let query (expression (change 143 124 125) false)
+    (and
+      (text/contains query "(= x4 (bvsub x0 x2))")
+      (text/contains query "(= (concat x7 x6) (bvadd (concat x1 x0) (concat x3 x2)))"))))
+
+(test "inlined addition preserves a tee and reverses greater-than operands"
+  (and
+    (text/contains (expression (addition 86) false) "(= x4 (bvadd x0 x2)) (= x5 (bvadd (ite (bvult (bvadd x0 x2) x0)")
+    (text/contains (expression (addition 85) false) "(bvslt (bvadd x0 x2) x0)")))
+
+(test "inlined subtraction compares the two inputs for a borrow"
+  (let query (expression (subtraction 84) true)
+    (and
+      (text/contains query "(= x4 (bvsub x0 x2)) (= x5 (bvsub (bvsub x1 x3) (ite (bvult x0 x2)")
+      (text/contains query "(= (concat x7 x6) (bvsub (concat x1 x0) (concat x3 x2)))")
+      (text/contains (expression (subtraction 83) true) "(bvslt x0 x2)"))))
+
+(test "wrong signatures, mutable pair fields and bad type indices fail before substitution"
+  (and
+    (rejected 13 126 127)
+    (rejected 23 0 1)
+    (rejected 31 100 99)
+    (rejected 35 100 99)
+    (rejected 40 126 127)
+    (rejected 47 3 127)))
+
+(test "the wrapper and constructor must route all four inputs in order"
+  (and
+    (rejected 67 1 0)
+    (rejected 69 1 127)
+    (rejected 77 2 1)
+    (rejected 84 1 0)
+    (rejected 87 1 2)))
+
+(test "bad locals, unassigned reads, stack underflow and invalid field indices reject the proof"
+  (and
+    (rejected 95 126 127)
+    (rejected 99 3 127)
+    (rejected 105 34 33)
+    (rejected 106 2 127)
+    (rejected 109 1 0)
+    (rejected 110 0 2)
+    (rejected 140 4 8)
+    (rejected 140 4 127)
+    (rejected 158 9 3)
+    (rejected 158 9 127)
+    (option/is-none (arithmetic/predicate (with (load (wrapped)) {entry -1}) false))))
+
+(test "an altered conditional, missing end or unsupported operator cannot get a predicate"
+  (and
+    (rejected 152 1 0)
+    (rejected 155 0 1)
+    (rejected 170 11 1)
+    (option/is-none (arithmetic/predicate (load (subtraction 88)) true))))

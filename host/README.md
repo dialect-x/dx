@@ -36,6 +36,20 @@ Each `canvas/fill` clips to that grid and scales both edges down to whole pixels
 `canvas/rectangles` snapshots the visible fills for `batch/encode` in paint order.
 Empty fills use no slots in the 3,276-rectangle output page.
 
+## Integer verification
+
+The optional [solver host](solver/src/main.rs) links the [bit-vector interface](../wit/README.md#bit-vector-solver) only with the explicit `--allow-solver` grant.
+Run the [integer proofs](../verify/arithmetic.md#run-the-proofs) with native builds of Rust, Node, wasm-tools and the Z3 command on Linux or Apple Silicon macOS.
+The adapter invokes `z3` directly from the search path with ordinary pipes.
+Use a trusted component and solver executable.
+The host tests use a local stand-in and require no solver installation.
+
+The host accepts a component up to 1 MiB and a validated input module up to 4 KiB per call.
+It reserves one 64 KiB linear memory page and a separate 16 MiB GC heap.
+Each call receives ten million fuel units and at most one solver request.
+The [adapter](solver/src/solver.rs) supplies a 128 MiB Z3 memory limit, caps standard output at 4 KiB and terminates the solver on timeout.
+These bounds do not cover component compilation, host memory or the time taken to start the process.
+
 ## Rendering a frame
 
 The [GPU renderer](gpu/src/lib.rs) submits the rectangle list as a single instanced draw.

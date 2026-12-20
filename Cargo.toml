@@ -1,5 +1,5 @@
 [workspace]
-members = ["host/frame", "host/gpu"]
+members = ["host/frame", "host/gpu", "host/solver"]
 resolver = "3"
 
 [workspace.package]

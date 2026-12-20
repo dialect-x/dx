@@ -2,58 +2,62 @@
 
 [Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
 
-## Integer widening proof
+Run `tests/run-wasm.sh wide` for the [executable checks](../tests/wide.mjs) of portable and native two-word arithmetic against BigInt.
 
-Run both optional proofs from the repository root with the standalone dX toolchain, Node, wasm-tools and a Python virtual environment.
-Set `DX_COMPILER` to an absolute path to reuse an already verified command across both runs.
+## Run the proofs
+
+Run from the checkout root with the [standalone dX toolchain](../README.md#quick-start), Node, wasm-tools, Cargo and the `z3` executable on the search path.
+Use the native [Rust host](../host/README.md#integer-verification) on Linux or Apple Silicon macOS.
+The ordinary compiler, runtime and dX tests do not need Z3 or its Python bindings.
 
 ```sh
-(
-  set -eu
-  work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
-  python3 -m venv "$work/proof"
-  python="$work/proof/bin/python"
-  "$python" -m pip install z3-solver==4.15.4.0
-  "$python" -B verify/widening.py
-  "$python" -B verify/wide.py
-)
+./dx test --workspace . verify/integer
+cargo test --locked -p dx-solver
+node verify/integer.mjs
 ```
 
-The checker compiles six unary functions with `dx build --module` and decodes each binary directly.
-Each function is exported as `check`.
+Pass `--compiler FILE.wasm` to the [driver](integer.mjs) to use a specific standalone compiler.
+With Binaryen's `wasm-opt` on the search path, append `--optimized` to repeat the two-word proof and its negative controls after `-O3` inlining.
+
+The driver compiles the fixtures and validates each original and altered binary with wasm-tools.
+The [dX component](integer/verify.dx) reads the binary instructions and constructs a quantifier-free bit-vector formula for a counterexample.
+It asks the [solver interface](../wit/README.md#bit-vector-solver) whether the computed result can differ from the specification.
+Only `unsat` discharges an obligation.
+Every deliberate change must produce `sat` and a model whose results agree with execution of both binaries in V8.
+An unsupported module, trap, invalid model, unavailable solver, timeout or `unknown` result fails the run.
+
+## Integer widening proof
+
+The [reader](integer/fixture.dx) requires a single function export named `check` and accepts only type, function, export, code and custom sections.
+The [widening model](integer/widening.dx) accepts one unary function without locals.
+Its body must read local zero, perform at most two `i64.extend_i32_s`, `i64.extend_i32_u` or `i32.wrap_i64` conversions of the appropriate input width and end at the expected width.
 
 | Fixture | Property for every input |
-|---|---|
-| Signed and unsigned widening | The low 32 bits equal the i32 input. Signed widening copies bit 31 into every high bit. Unsigned widening clears the high word. |
+| --- | --- |
+| Signed and unsigned widening | Both preserve the low word and fill the high word with copies of bit 31 for signed widening or zeros for unsigned widening. |
 | Widen then wrap | Both round trips recover the original i32. |
-| Wrap then widen | For every i64 input, the result depends only on its low word, interpreted with the chosen signedness. |
+| Wrap then widen | The result depends only on the low word of the i64 input with the selected signedness. |
 
-The decoder checks the module header, function signature, export and body.
-Its instruction model supports `local.get 0`, `i64.extend_i32_s`, `i64.extend_i32_u`, `i32.wrap_i64` and `end`.
-It accepts one straight-line function with no declared locals or imports and skips custom sections.
-An unsupported module shape or opcode fails the check.
-
-All six queries asking whether the decoded body differed from the property returned `unsat`.
-As a negative control, the checker changes the signed extension opcode to unsigned in a copy of the signed fixture.
-Z3 returned input −1.
-Replaying that input in Node returned −1 from the original module and 4,294,967,295 from the mutated one.
-
-The proof covers the emitted fixture bodies across their entire input domains.
-It assumes the decoder, the bit-vector interpretation of the supported Wasm instructions and Z3 are correct.
-Runtime replay provides a separate check of the concrete counterexample.
+The requested model contains the input, computed result and specified result in that order.
+The driver replaces the signed extension with an unsigned extension in a copy of the first fixture.
+At input −1 the original returns −1 and the changed module returns 4,294,967,295.
+The check accepts any negative witness that reproduces the discrepancy.
 
 ## Two-word addition and subtraction proof
 
-The checker compiles two public Wasm wrappers around the actual [wide library](../std/wide.dx).
-It validates each binary with wasm-tools and checks the argument order, pair constructor and tail call in the disassembly.
-It then symbolically executes the pair field reads, arithmetic and carry or borrow calculation.
-Unsupported instructions or changes to the expected wrapper fail the check.
+The driver builds wrappers around [wide addition and subtraction](../std/wide.dx).
+The [arithmetic model](integer/arithmetic.dx) checks the signatures, pair construction, argument order and tail call of each wrapper or reads the inlined operations directly.
+It interprets the local variables, field reads, arithmetic and carry or borrow computation.
+The specification concatenates the high and low words of each input and performs one addition or subtraction modulo 2¹²⁸.
 
-With Binaryen's `wasm-opt` on the search path, add `--optimized` to the `verify/wide.py` invocation above to repeat the proof after `-O3` inlining.
-The optional run was checked with Binaryen 125 and 132.
+The solver supplies four input words, two computed words and two specified words.
+Each pair is low word first.
+Changing the unsigned comparison to a signed comparison must produce a counterexample.
+The driver also checks the specified result with independent 128-bit modular arithmetic.
 
-Z3 checks whether the two returned words, concatenated high then low, can differ from addition or subtraction modulo 2¹²⁸.
-Both queries return `unsat`.
-Replacing each export’s unsigned comparison with a signed one gives a satisfiable query.
-For each proof the checker replays the witness against that binary and its mutated copy in Node and compares both result words with the model.
+## Scope
+
+Each proof covers the entire input domain of the emitted fixture.
+It assumes correct validation and decoding of the Wasm, correct symbolic semantics for the supported instructions and a sound solver.
+Concrete replay checks witnesses, while unsatisfiability still relies on the solver.
+These checks establish no property of other emitted programs.

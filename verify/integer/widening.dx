@@ -1,0 +1,49 @@
+(import fixture)
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+(fn/private width [(types (list/T wasm/ValueType))] i32/T
+  (match types
+    ((Link (Numeric (I32)) (Empty)) 32)
+    ((Link (Numeric (I64)) (Empty)) 64)
+    (_ 0)))
+
+; The fixture starts with one operand and has at most two conversions.
+(fn/private interpret [(ops (list/T wasm/Instruction)) (bits i32/T) (out i32/T) (term text/T) (left i32/T)] (option/T text/T)
+  (match ops
+    ((Link (End) (Empty)) :when (= bits out) (variant _ Some term))
+    ((Link (I32WrapI64) tail) :when (and (> left 0) (= bits 64))
+      (interpret tail 32 out (text/format "((_ extract 31 0) " term ")") (- left 1)))
+    ((Link (I64ExtendI32S) tail) :when (and (> left 0) (= bits 32))
+      (interpret tail 64 out (text/format "((_ sign_extend 32) " term ")") (- left 1)))
+    ((Link (I64ExtendI32U) tail) :when (and (> left 0) (= bits 32))
+      (interpret tail 64 out (text/format "((_ zero_extend 32) " term ")") (- left 1)))
+    (_ (variant _ None))))
+
+; Specifies the two result words independently of the extension instructions.
+(fn/private expected [(output i32/T) (signed bool/T)] text/T
+  (let low "((_ extract 31 0) x0)"
+    (if (= output 32) low
+      (let high (if signed (text/format "(ite (bvslt " low " #x00000000) #xffffffff #x00000000)") "#x00000000")
+        (text/format "(concat " high " " low ")")))))
+
+; Asks whether the actual result x1 differs from the specified result x2 at input x0.
+(fn predicate [(m fixture/Module) (input i32/T) (output i32/T) (signed bool/T)] (option/T text/T)
+  (let/* [
+    (source (get m source))
+    (functions (get m functions))
+    (f (try/option (array/maybe-get functions 0)))
+    (body (get f body))
+    (sig (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))
+    (locals (try/option (option/of-result (wasm/body-locals source body))))]
+    (if (and (= (array/length functions) 1) (= (get m entry) 0)
+      (= (get locals count) 0) (= (width (get sig parameters)) input) (= (width (get sig results)) output))
+      (match (wasm/body-instructions source body)
+        ((Ok (Link (LocalGet 0) rest))
+          (let actual (try/option (interpret rest input output "x0" 2))
+            (variant _ Some (text/format "(and (= x1 " actual ") (= x2 " (expected output signed) ") (not (= x1 x2)))"))))
+        (_ (variant _ None)))
+      (variant _ None))))

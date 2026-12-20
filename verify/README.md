@@ -22,7 +22,7 @@ Use [generators and predictions](generators.md) to trace a case to its source an
 - Check the [list constructor laws](laws.md#list-constructor-laws), [option laws](laws.md#option-laws) and [result laws](laws.md#result-laws) against the library definitions.
 - Prove that [text prefixes](text-prefix.md) and [builder prefixes](builder-prefix.md) use safe indices and preserve as much text as the UTF-16 budget permits.
 - Compare the [source argument for path normalization](paths.md#source-argument) with the [executable checks](paths.md#executable-checks).
-- Use Z3 to prove [integer widening](arithmetic.md#integer-widening-proof) and [two-word addition and subtraction](arithmetic.md#two-word-addition-and-subtraction-proof) over emitted Wasm.
+- Use the [dX verifier and optional Z3 host](arithmetic.md#run-the-proofs) to prove [integer widening](arithmetic.md#integer-widening-proof) and [two-word addition and subtraction](arithmetic.md#two-word-addition-and-subtraction-proof) over emitted Wasm.
 
 ## Module boundaries and reference data
 

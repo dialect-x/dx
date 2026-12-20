@@ -1,0 +1,156 @@
+(import fixture)
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+; A bit is a comparison whose only i32 values are zero and one.
+(enum/private Value (Word text/T) (Bit text/T) (Pair text/T text/T))
+(type/alias/private Stack (list/T Value))
+(struct/private Slot [(type wasm/ValueType) (mut value (option/T Value))])
+(struct/private Body [(signature wasm/FunctionType) (groups (list/T wasm/LocalGroup)) (code (list/T wasm/Instruction))])
+
+; Bound decoding to the short function bodies produced by these fixtures.
+(fn/private read [(m fixture/Module) (f wasm/DefinedFunction)] (option/T Body)
+  (let/* [
+    (body (get f body))
+    (_ (if (i32/greater-unsigned (get body length) 128) (return (variant _ None)) ()))
+    (signature (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))
+    (locals (try/option (option/of-result (wasm/body-locals (get m source) body))))
+    (code (try/option (option/of-result (wasm/body-instructions (get m source) body))))]
+    (variant _ Some (new Body signature (get locals groups) code))))
+
+(fn/private words [(types (list/T wasm/ValueType)) (n i32/T)] bool/T
+  (and (= (list/length types) n)
+    (list/all types (lambda [t] (match t ((Numeric (I64)) true) (_ false))))))
+
+(fn/private pairs [(types (list/T wasm/ValueType)) (n i32/T)] bool/T
+  (and (= (list/length types) n)
+    (list/all types (lambda [t] (match t ((Reference {nullable false heap (TypeIndex 1)}) true) (_ false))))))
+
+; Substitute symbolic pairs only after checking the wrapper and its entire constructor.
+(fn/private wrapped [(m fixture/Module) (entry Body) (make Body) (op Body)] bool/T
+  (and
+    (match (array/maybe-get (get (get m types) types) 1)
+      ((Some {final true supertype (None) describes (None) descriptor (None) composite (Struct fields)})
+        (and (= (list/length fields) 2) (list/all fields (lambda [f]
+          (match f ({storage (Value (Numeric (I64))) mutable false} true) (_ false))))))
+      (_ false))
+    (words (get (get make signature) parameters) 2)
+    (pairs (get (get make signature) results) 1)
+    (pairs (get (get op signature) parameters) 2)
+    (words (get (get op signature) results) 2)
+    (match (get entry groups) ((Empty) true) (_ false))
+    (match (get make groups) ((Empty) true) (_ false))
+    (match (array/of-list (get entry code))
+      ((:array (LocalGet 0) (LocalGet 1) (Call _ 1) (LocalGet 2) (LocalGet 3) (Call _ 1) (ReturnCall _ 2) (End)) true)
+      (_ false))
+    (match (array/of-list (get make code))
+      ((:array (LocalGet 0) (LocalGet 1) (StructNew 1) (End)) true)
+      (_ false))
+    (match (array/of-list (get op groups))
+      ((:array {count 1 type (Reference {nullable false heap (TypeIndex 1)})} {count 2 type (Numeric (I64))}
+        {count 1 type (Reference {nullable false heap (TypeIndex 1)})} {count (:or 2 3) type (Numeric (I64))}
+        {count 1 type (Numeric (I32))}) true)
+      (_ false))))
+
+(fn/private accepts [(type wasm/ValueType) (v Value)] bool/T
+  (match type
+    ((Numeric (I64)) (match v ((Word _) true) (_ false)))
+    ((Numeric (I32)) (match v ((Bit _) true) (_ false)))
+    ((Reference {nullable false heap (TypeIndex 1)}) (match v ((Pair _ _) true) (_ false)))
+    (_ false)))
+
+(fn/private binary [(op wasm/Instruction) (a text/T) (b text/T)] (option/T Value)
+  (match op
+    ((I64Add) (variant _ Some (variant _ Word (text/format "(bvadd " a " " b ")"))))
+    ((I64Sub) (variant _ Some (variant _ Word (text/format "(bvsub " a " " b ")"))))
+    ((I64LtU) (variant _ Some (variant _ Bit (text/format "(bvult " a " " b ")"))))
+    ((I64LtS) (variant _ Some (variant _ Bit (text/format "(bvslt " a " " b ")"))))
+    ((I64GtU) (variant _ Some (variant _ Bit (text/format "(bvult " b " " a ")"))))
+    ((I64GtS) (variant _ Some (variant _ Bit (text/format "(bvslt " b " " a ")"))))
+    (_ (variant _ None))))
+
+(fn/private step [(op wasm/Instruction) (slots (array/T Slot)) (stack Stack)] (option/T Stack)
+  (match op
+    ((LocalGet i)
+      (let slot (try/option (array/maybe-get slots i))
+        (variant _ Some (list/prepend (try/option (get slot value)) stack))))
+    ((:or (LocalSet i) (LocalTee i))
+      (let slot (try/option (array/maybe-get slots i))
+        (match stack
+          ((Link v rest) :when (accepts (get slot type) v)
+            (do
+              (set slot value (variant _ Some v))
+              (variant _ Some (match op ((LocalSet _) rest) (_ stack)))))
+          (_ (variant _ None)))))
+    ((StructGet 1 field) :when (i32/less-unsigned field 2)
+      (match stack
+        ((Link (Pair low high) rest)
+          (variant _ Some (list/prepend (variant Value Word (if (= field 0) low high)) rest)))
+        (_ (variant _ None))))
+    ((If _ (Value (Numeric (I32))) (Link (I32Const 1) (Empty)) (Some (Link (I32Const 0) (Empty))))
+      (match stack ((Link (Bit _) _) (variant _ Some stack)) (_ (variant _ None))))
+    ((I64ExtendI32S)
+      (match stack
+        ((Link (Bit test) rest)
+          (let word (text/format "(ite " test " #x0000000000000001 #x0000000000000000)")
+            (variant _ Some (list/prepend (variant Value Word word) rest))))
+        (_ (variant _ None))))
+    (_ (match stack
+      ((Link (Word b) (Link (Word a) rest))
+        (variant _ Some (list/prepend (try/option (binary op a b)) rest)))
+      (_ (variant _ None))))))
+
+(fn/private run [(ops (list/T wasm/Instruction)) (slots (array/T Slot)) (stack Stack) (subtract bool/T)]
+  (option/T text/T)
+  (match ops
+    ((Link (End) (Empty))
+      (match stack
+        ((Link (Word high) (Link (Word low) (Empty)))
+          (variant _ Some (text/format "(and (= x4 " low ") (= x5 " high ") (= (concat x7 x6) ("
+            (if subtract "bvsub" "bvadd") " (concat x1 x0) (concat x3 x2))) (not (= (concat x5 x4) (concat x7 x6))))")))
+        (_ (variant _ None))))
+    ((Link op rest) (run rest slots (try/option (step op slots stack)) subtract))
+    (_ (variant _ None))))
+
+; Bound term expansion before interpreting a tee that can reuse a previous expression.
+(fn/private evaluate [(body Body) (params (array/T Value)) (subtract bool/T)] (option/T text/T)
+  (let/* [
+    (code (get body code))
+    (arithmetic (list/filter code (lambda [op] (match op ((:or (I64Add) (I64Sub)) true) (_ false)))))
+    (comparisons (list/filter code (lambda [op]
+      (match op ((:or (I64LtU) (I64LtS) (I64GtU) (I64GtS)) true) (_ false)))))]
+    (if (and (= (list/length arithmetic) 3) (= (list/length comparisons) 1))
+      (let/* [
+        (extra (list/flat-map (get body groups) (lambda [g]
+          (list/of-array (array/repeat (get g type) (get g count))))))
+        (types (list/append (get (get body signature) parameters) extra))
+        (slots (array/map-indexed (array/of-list types) (lambda [i t] (new Slot t (array/maybe-get params i)))))]
+        (run code slots (list/empty) subtract))
+      (variant _ None))))
+
+; Builds a QF_BV predicate for a disagreement between a validated two-word fixture and 128-bit arithmetic.
+; Variables x0 through x7 are the low and high words of each input, actual result and expected result.
+(fn predicate [(m fixture/Module) (subtract bool/T)] (option/T text/T)
+  (let/* [
+    (f (try/option (array/maybe-get (get m functions) (get m entry))))
+    (entry (try/option (read m f)))]
+    (if (and (= (get m entry) 0) (words (get (get entry signature) parameters) 4) (words (get (get entry signature) results) 2))
+      (match (get m functions)
+        ((:array _)
+          (match (get entry groups)
+            ((:or (Empty) (Link {count 1 type (Numeric (I32))} (Empty)))
+              (evaluate entry (array/literal Value (variant _ Word "x0") (variant _ Word "x1")
+                (variant _ Word "x2") (variant _ Word "x3")) subtract))
+            (_ (variant _ None))))
+        ((:array _ constructor operation)
+          (let/* [
+            (make (try/option (read m constructor)))
+            (op (try/option (read m operation)))]
+            (if (wrapped m entry make op)
+              (evaluate op (array/literal Value (variant _ Pair "x0" "x1") (variant _ Pair "x2" "x3")) subtract)
+              (variant _ None))))
+        (_ (variant _ None)))
+      (variant _ None))))

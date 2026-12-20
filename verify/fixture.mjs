@@ -57,5 +57,5 @@ export function fixture(work) {
     if (optimized) pairs.push([other, other])
     return pairs
   }
-  return {build, peer, variants, directions}
+  return {build, peer, variants, directions, compiler: selected}
 }
