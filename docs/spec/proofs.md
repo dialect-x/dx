@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
-The [variant reducer](../../verify/variant-law.dx) checks the option and result conversions and the success predicate with symbolic payloads.
+The [variant reducer](../../verify/variant-law.dx) checks the option and result conversions and all four tag predicates with symbolic payloads.
 The [mutation tests](../../tests/commands/list-law.sh) type-check every edited module before verifying that its law fails.
 
 The [result proof](../../verify/result-law.dx) checks which payload reaches a callback and whether its reply is returned directly or wrapped.
@@ -24,7 +24,7 @@ The two-word proof also supports an optional optimized run with `wasm-opt`.
 Both proofs replay signedness counterexamples against the original and altered instructions.
 
 The [list constructor proof](../../verify/laws.md#list-constructor-laws) now runs in dX against the current source.
-The [option laws](../../verify/laws.md#option-laws) cover seven operations, including result conversion and both outcomes of a filter predicate.
-The [result laws](../../verify/laws.md#result-laws) check both constructors and eight operations with independent success and error types.
+The [option laws](../../verify/laws.md#option-laws) cover nine operations, including result conversion and both outcomes of a filter predicate.
+The [result laws](../../verify/laws.md#result-laws) check both constructors and nine operations with independent success and error types.
 The [reducer](../../verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
 The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.

@@ -27,7 +27,7 @@
     (_ false)))
 
 (fn/private rejected [(query (result/T text/T text/T))] bool/T
-  (! (result/is-ok query)))
+  (result/is-err query))
 
 (test "a text proof cannot substitute for missing builder definitions"
   (let source (module "s")

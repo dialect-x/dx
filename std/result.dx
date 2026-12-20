@@ -12,6 +12,10 @@
 (fn (is-ok Item E) [(value (T Item E))] bool/T
   (match value ((Ok _) true) ((Err _) false)))
 
+; Checks for failure without extracting the error.
+(fn (is-err Item E) [(value (T Item E))] bool/T
+  (match value ((Ok _) false) ((Err _) true)))
+
 ; Attaches an error to a missing value.
 ; Converts Some to Ok and None to Err with the supplied error.
 (fn (of-option Item E) [(value (option/T Item)) (error E)] (T Item E)

@@ -7,6 +7,14 @@
 ; Wraps a present value in Some or signals absence with None.
 (enum (T Item) (None) (Some Item) :derive [equal/Eq hash/Hash order/Ord])
 
+; Checks whether the option contains a value, even if that value is itself absent.
+(fn (is-some Item) [(value (T Item))] bool/T
+  (match value ((Some _) true) ((None) false)))
+
+; Checks whether the option is empty.
+(fn (is-none Item) [(value (T Item))] bool/T
+  (match value ((Some _) false) ((None) true)))
+
 ; Supplies a ready default for an optional value.
 ; @returns the wrapped item or the fallback when absent.
 (fn (value-or Item) [(value (T Item)) (fallback Item)] Item

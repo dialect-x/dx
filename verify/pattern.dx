@@ -21,7 +21,7 @@
 (fn/private predict [(source text/T) (runs (array/T Run)) (via text/T :default "")] Case
   (let/* [
     (witness (array/find runs (lambda [run] (> (get run calls) 0))))
-    (expected (match witness ((Some _) true) (_ false)))]
+    (expected (option/is-some witness))]
     (new Case {text source :runs :expected
       input (match witness ((Some run) (get run input)) (_ 0))
       diagnostics (diagnostic/call expected "tick" "read" via)

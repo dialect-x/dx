@@ -11,6 +11,16 @@
 (fn/private visit [(calls Calls) (expected bool/T)] unit/T
   (if expected (set calls count (+ 1 (get calls count))) (trap)))
 
+(test "result predicates distinguish the same payload in both arms"
+  (let/* [
+    (ok (variant (result/T bool/T bool/T) Ok false))
+    (err (variant (result/T bool/T bool/T) Err false))]
+    (and
+      (result/is-ok ok)
+      (! (result/is-err ok))
+      (result/is-err err)
+      (! (result/is-ok err)))))
+
 (test "result defaults and maps preserve untouched payloads and call exactly once on the selected arm" [seed]
   (let/* [
     (n (gen/sample (gen/integer) seed))
@@ -69,6 +79,7 @@
     "(import std/option)\n"
     "(enum (T Item E) (Ok Item) (Err E))\n"
     "(fn (is-ok Item E) [(x (T Item E))] bool/T (match x ((Err _) false) (_ true)))\n"
+    "(fn (is-err Item E) [(x (T Item E))] bool/T (match x ((Ok _) false) (_ true)))\n"
     "(fn (of-option Item E) [(x (option/T Item)) (error E)] (T Item E)\n"
     "  (match x ((None) (variant T Err error)) ((Some error) (variant T Ok error))))\n"
     "(fn (value-or Item E) [(x (T Item E)) (fallback Item)] Item\n"
@@ -100,6 +111,11 @@
 (test "the result predicate must return false on the error arm"
   (match (result-law/prove (text/replace (source) "((Err _) false)" "((Err _) true)"))
     ((Err "is-ok on Err returned the wrong value") true)
+    (_ false)))
+
+(test "the result proof rejects a predicate that reports success as failure"
+  (match (result-law/prove (text/replace (source) "((Ok _) false)" "((Ok _) true)"))
+    ((Err "is-err on Ok returned the wrong value") true)
     (_ false)))
 
 (test "the conversion law requires a unique unaliased option import"

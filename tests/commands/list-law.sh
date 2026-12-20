@@ -46,6 +46,10 @@ reject_change '(fn (tail Item) [(items (T Item))] (T Item)' \
 check_revisions
 
 check_module option
+reject_change '((Some _) true) ((None) false)' '((Some _) false) ((None) false)' \
+  'is-some on Some returned the wrong value'
+reject_change '((Some _) false) ((None) true)' '((Some _) false) ((None) false)' \
+  'is-none on None returned the wrong value'
 reject_change '((Ok item) (variant T Some item))' '((Ok _) (variant T None))' \
   'of-result on Ok returned the wrong value'
 reject_change '[(value (result/T Item E))] (T Item)' '[(value (result/T Item E)) (ignored E)] (T Item)' \
@@ -74,6 +78,8 @@ check_revisions
 check_module result
 reject_change '((Ok _) true) ((Err _) false)' '((Ok _) true) ((Err _) true)' \
   'is-ok on Err returned the wrong value'
+reject_change '((Ok _) false) ((Err _) true)' '((Ok _) false) ((Err _) false)' \
+  'is-err on Err returned the wrong value'
 reject_change '((Some item) (variant T Ok item))' '((Some _) (variant T Err error))' \
   'of-option on Some returned the wrong value'
 reject_change '((None) (variant T Err error))' '((None) (do (trap) (variant T Err error)))' \

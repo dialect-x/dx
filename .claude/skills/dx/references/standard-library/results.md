@@ -2,6 +2,30 @@
 
 [Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
 
+## Checking a tag
+
+Use `option/is-some` or `option/is-none` to check presence and `result/is-ok` or `result/is-err` to check the outcome of an operation.
+Only the outer tag matters.
+Match the value when you need its payload.
+
+```dx
+(import std/option)
+(import std/result)
+
+(test "a successful lookup can contain a missing value"
+  (let/* [
+    (missing (variant (option/T i32/T) None))
+    (cached (variant option/T Some missing))
+    (reply (variant (result/T (option/T i32/T) text/T) Ok missing))]
+    (and
+      (option/is-some cached)
+      (option/is-none missing)
+      (result/is-ok reply)
+      (! (result/is-err reply)))))
+```
+
+## Choosing a default
+
 Use `option/value-or` and `result/value-or` for a default you already have.
 Both arguments are evaluated on every call.
 Use `value-or-else` when computing the default takes work or has effects.
@@ -54,21 +78,26 @@ Use `option/value-or` at the end to choose a plain default.
       (= (port (variant _ Some 0) settings) 0))))
 ```
 
+## Mapping a payload
+
 Use `option/map` for a callback returning a plain value and `option/and-then` for one returning an option.
 Both propagate `None` without calling the callback.
 
 Use `result/map` to change the success type and preserve the error payload.
 The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.
 
+## Converting between options and results
+
 Import `std/result` for `(result/T T E)`.
 Construct an `Ok T` or an `Err E` with `variant`.
-Use `result/is-ok` to test for success when you do not need the payload.
 `result/value-or` returns the success payload or the supplied fallback.
 `option/of-result` converts success to `Some` and an error to `None`.
 Import `std/option` to call `option/of-result`.
 In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`.
 Both arguments are evaluated on every call.
 For a lazy error and early return, use [`(try/option value :error expression)`](../types/propagation.md#returning-an-error-for-a-missing-option).
+
+## Collecting results
 
 Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index.
 Like `array/init`, it traps on a negative length.
@@ -86,6 +115,8 @@ An empty input succeeds with an empty array.
 The first error in index order is returned.
 For example, `(result/collect (array/map args parse))` collects the results of parsing command-line arguments.
 The map evaluates every argument before collection starts.
+
+## Chaining and recovering
 
 Use `(result/map-error value transform)` to convert a `(result/T T E)` into a `(result/T T F)`.
 The callback has type `(-> E F)` and runs only on `Err`.
@@ -115,6 +146,8 @@ Here the caller receives a text error even though the input carries a numeric co
       ((Err msg) (text/= msg "over limit"))
       (_ false))))
 ```
+
+## Returning an error early
 
 Use `(raise error)` to exit the nearest function or lambda with an `Err`.
 The declared return type supplies the success and error types.

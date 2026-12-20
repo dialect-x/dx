@@ -36,7 +36,7 @@
 (fn/private encode-case [(item Case)] json/T
   (let/* [
     (scenario (get item scenario))
-    (expected (match (get item input) ((Some _) true) (_ false)))
+    (expected (option/is-some (get item input)))
     (fields (vector/single (new json/Member "text" (json/of (get item text)))))
     (add (lambda [(key text/T) (value json/T)] (vector/push fields (new json/Member key value))))
     (location (match scenario ((Intermediate) "4 5") ((Forwarded) "7 5") (_ "5 5")))

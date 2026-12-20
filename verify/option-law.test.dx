@@ -10,6 +10,22 @@
 (fn/private tick [(calls Calls)] unit/T
   (set calls count (+ (get calls count) 1)))
 
+(test "option predicates inspect only the outer tag"
+  (let/* [
+    (empty (variant (option/T bool/T) None))
+    (nested (variant option/T Some empty))
+    (present (variant option/T Some false))
+    (nullable (variant (option/T (Nullable text/T)) Some (ref/null text/T)))]
+    (and
+      (option/is-none empty)
+      (! (option/is-some empty))
+      (option/is-some nested)
+      (! (option/is-none nested))
+      (option/is-some present)
+      (! (option/is-none present))
+      (option/is-some nullable)
+      (! (option/is-none nullable)))))
+
 (test "option defaults preserve identity and evaluate a supplier only for None" [seed]
   (let/* [
     (n (gen/sample (gen/integer) seed))
@@ -68,6 +84,8 @@
   (text/format
     "(import std/result)\n"
     "(enum (T Item) (None) (Some Item))\n"
+    "(fn (is-some Item) [(x (T Item))] bool/T (match x ((None) false) (_ true)))\n"
+    "(fn (is-none Item) [(x (T Item))] bool/T (match x ((Some _) false) (_ true)))\n"
     "(fn (of-result Item E) [(r (result/T Item E))] (T Item)\n"
     "  (match r ((Err _) (variant T None)) ((Ok r) (variant T Some r))))\n"
     "(fn (value-or Item) [(x (T Item)) (fallback Item)] Item\n"
@@ -91,6 +109,16 @@
     (and
       (match (option/of-result ok) ((Some (None)) true) (_ false))
       (match (option/of-result err) ((None) true) (_ false)))))
+
+(test "the option proof rejects a predicate that reports every option as present"
+  (match (option-law/prove (text/replace (source) "((None) false)" "((None) true)"))
+    ((Err "is-some on None returned the wrong value") true)
+    (_ false)))
+
+(test "the option proof rejects a predicate that reports every option as absent"
+  (match (option-law/prove (text/replace (source) "((Some _) false)" "((Some _) true)"))
+    ((Err "is-none on Some returned the wrong value") true)
+    (_ false)))
 
 (test "the conversion law requires the direct result import"
   (match (option-law/prove (text/replace (source) "(import std/result)" "(import other :as result)"))

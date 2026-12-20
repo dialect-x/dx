@@ -11,7 +11,8 @@
       (raise "expected the result representation Ok Item or Err E")))
     (_ (try/result (law/direct-import forms "std/option")))
     (convert (try/result (law/definition forms "(of-option Item E) (option/T Item) (error E) (T Item E)")))
-    (status (try/result (law/definition forms "(is-ok Item E) (T Item E) bool/T")))
+    (is-ok (try/result (law/definition forms "(is-ok Item E) (T Item E) bool/T")))
+    (is-err (try/result (law/definition forms "(is-err Item E) (T Item E) bool/T")))
     (eager (try/result (law/definition forms "(value-or Item E) (T Item E) (fallback Item) Item")))
     (lazy (try/result (law/definition forms "(value-or-else Item E) (T Item E) (fallback (-> E Item)) Item")))
     (map (try/result (law/definition forms "(map Item U E) (T Item E) (transform (-> Item U)) (T U E)")))
@@ -27,8 +28,10 @@
     (skip (variant law/Call Skip))
     (apply (variant law/Call Apply))]
     (do
-      (try/result (law/check status ok skip (variant _ Truth true)))
-      (try/result (law/check status err skip (variant _ Truth false)))
+      (try/result (law/check is-ok ok skip (variant _ Truth true)))
+      (try/result (law/check is-ok err skip (variant _ Truth false)))
+      (try/result (law/check is-err ok skip (variant _ Truth false)))
+      (try/result (law/check is-err err skip (variant _ Truth true)))
       (try/result (law/check convert (variant _ Some) skip success))
       (try/result (law/check convert (variant _ None) skip (variant _ Failure (variant _ Fallback))))
       (try/result (law/check eager ok skip payload))

@@ -10,6 +10,8 @@
     (_ (if (law/representation forms "(T Item) (None) (Some Item)") ()
       (raise "expected the option representation None or Some Item")))
     (_ (try/result (law/direct-import forms "std/result")))
+    (is-some (try/result (law/definition forms "(is-some Item) (T Item) bool/T")))
+    (is-none (try/result (law/definition forms "(is-none Item) (T Item) bool/T")))
     (convert (try/result (law/definition forms "(of-result Item E) (result/T Item E) (T Item)")))
     (eager (try/result (law/definition forms "(value-or Item) (T Item) (fallback Item) Item")))
     (lazy (try/result (law/definition forms "(value-or-else Item) (T Item) (fallback (-> Item)) Item")))
@@ -27,6 +29,10 @@
     (supply (variant law/Call Supply))
     (apply (variant law/Call Apply))]
     (do
+      (try/result (law/check is-some none skip (variant _ Truth false)))
+      (try/result (law/check is-some some skip (variant _ Truth true)))
+      (try/result (law/check is-none none skip (variant _ Truth true)))
+      (try/result (law/check is-none some skip (variant _ Truth false)))
       (try/result (law/check convert (variant _ Ok) skip (variant _ Wrap item)))
       (try/result (law/check convert (variant _ Err) skip absent))
       (try/result (law/check eager none skip (variant law/Term Fallback)))

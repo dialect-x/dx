@@ -239,6 +239,7 @@ Use a `non-null` pattern to obtain the required reference.
 ### Option
 
 [`option/T`](../std/option.dx) represents a value that may be absent using the cases `Some` and `None`.
+[Check the outer tag](../.claude/skills/dx/references/standard-library/results.md#checking-a-tag) with `option/is-some` or `option/is-none`.
 
 ### Packed field
 
@@ -286,6 +287,7 @@ A [recursion group](../.claude/skills/dx/references/types/recursion.md#explicit-
 ### Result
 
 [`result/T`](../std/result.dx) represents success with `Ok` or failure with `Err`, each carrying its own payload type.
+[Check the outcome](../.claude/skills/dx/references/standard-library/results.md#checking-a-tag) with `result/is-ok` or `result/is-err`.
 
 ### Revision
 
