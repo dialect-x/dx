@@ -141,6 +141,41 @@
       (result/is-ok (entry json))
       (= (source/parse-count cache) 0))))
 
+(fn/private inspect [(data text/T)] (result/T pipeline/Prepared text/T)
+  (let graph (try/result (source/load "settings.json" (lambda [_] (variant _ Ok data))) :map-error source/format-error)
+    (pipeline/prepare graph "check" "" :editor true)))
+
+(test "settings selectors report the original quoted key on the first and later queries"
+  (let/* [
+    (json "{\r\n \"n\":\"🍋\", \"p\\u006frt\":1}")
+    (selector "(atom port)")
+    (refs "[{\"start\":14,\"end\":25,\"definition\":\"settings.json:2:11\"}]")]
+    (match (inspect json)
+      ((Ok pass)
+        (and
+          (match (pipeline/selector-details pass selector)
+            ((Ok "[{\"start\":14,\"end\":25,\"type\":\"(-> i32/T)\",\"definition\":\"settings.json:2:11\"}]") true)
+            (_ false))
+          (equal/same (pipeline/query-selector pass selector true) (variant _ Ok refs))
+          (equal/same (pipeline/references pass (variant _ Selector selector)) (variant _ Ok refs))
+          (equal/same (pipeline/references pass (variant _ Offset 18)) (variant _ Ok refs))
+          (equal/same (pipeline/references pass (variant _ Coordinates 2 11)) (variant _ Ok refs))
+          (match (pipeline/references pass (variant _ Offset 25)) ((Err _) true) (_ false))))
+      (_ false))))
+
+(test "settings selectors skip literal values and synthetic syntax and never patch JSON as dX"
+  (match (inspect "{\"1\":1,\"true\":true,\"if\":\"1\"}")
+    ((Ok pass)
+      (and
+        (match (pipeline/query-selector pass "(any (atom fn) (atom list) (atom i32/T) (atom bool/T))" false)
+          ((Ok "[]") true) (_ false))
+        (match (pipeline/query-selector pass "(any (atom true) (atom 1))" false)
+          ((Ok "[{\"start\":1,\"end\":4,\"type\":\"(-> i32/T)\"},{\"start\":7,\"end\":13,\"type\":\"(-> bool/T)\"}]") true)
+          (_ false))
+        (match (pipeline/preview-patch pass "(replace (atom if) \"new\")" "settings.json" (lambda [_] (trap)) false (source/cache))
+          ((Err "structural patches require a dX source file") true) (_ false))))
+    (_ false)))
+
 (test "settings names follow the same member rules in a module and an import"
   (let/* [
     (check (lambda [(json text/T)]

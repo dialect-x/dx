@@ -27,7 +27,16 @@ Use `./dx definition main.dx 4 20` to jump to the key for `port`.
 Run `./dx check settings.json` to validate the object before importing it.
 For the one-line example above, `./dx type settings.json 1 19` reports `(-> i32/T)` for the `port` getter.
 `./dx definition settings.json 1 19` points to the opening quote of its key.
-A checker session can also receive edits to the JSON text with [`check-source`](../../.claude/skills/dx/references/commands/check.md).
+Select the same getter by name with `./dx type --with-definition settings.json --select '(atom port)'`.
+The selector matches the decoded key, so `"p\u006frt"` also matches.
+The reported span includes both quotes and all original escapes.
+Only keys are searchable symbols, even in `{"1": 1}`.
+The [reference search](../../.claude/skills/dx/references/commands/types.md) lists the key itself in this file.
+Run it on `cfg/port` in an importing file to list uses there.
+
+A checker session can receive edits to the JSON text with [`check-source`](../../.claude/skills/dx/references/commands/check.md).
+Structural patches require dX source.
+For general JSON inspection, [`dx select`](../../.claude/skills/dx/references/commands/select.md) presents a separate read-only S-expression view with its own positions.
 
 Run `./dx build --module settings.json -o settings.wasm` to use the settings from a Wasm host.
 This exports **every** key as a function under its decoded name, including unused values.
@@ -38,6 +47,8 @@ A settings file is data and cannot run as a command.
 
 The [content mapper](../../compiler/content.dx) turns each member of a top-level JSON object into a public zero-argument function in memory.
 Each decoded key must be distinct and valid as a public function name in a namespace.
+Use one or more ASCII letters, digits, hyphens or underscores.
+The operators `+`, `-`, `*`, `=` and `!=` are also valid.
 A key like `"if"` works as `(cfg/if)` because the function belongs to the settings namespace.
 Keys containing `/` are invalid.
 A key such as `"server.port"` needs a different spelling such as `"server-port"`.

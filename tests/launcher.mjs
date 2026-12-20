@@ -2266,13 +2266,21 @@ function checkDataImports() {
   assert.equal(invoke(['definition', file, '1', '18']), file + ':1:15\n')
   assert.equal(invoke(['type', file, '1', '18']), '(-> i32/T)\n')
   const input = [
+    'type --with-definition --select (atom port)',
     'check-source ' + JSON.stringify('{"port":true}') + ' type 1 3',
+    'check-source ' + JSON.stringify('{"port":true}') + ' type --select (atom port)',
     'check-source ' + JSON.stringify('{\r\n  "port": null\r\n}'),
+    'references --select (atom port)',
     'type 1 18',
   ].join('\n') + '\n'
   const session = invoke(['check', '--stdio', file], {input})
   assert.deepEqual(session.trimEnd().split('\n').map(line => JSON.parse(line)), [
-    {ok: true, type: '(-> bool/T)'}, {ok: false, diagnostic}, {ok: true, type: '(-> i32/T)'},
+    {ok: true, matches: [{start: 15, end: 26, type: '(-> i32/T)', definition: file + ':1:15'}]},
+    {ok: true, type: '(-> bool/T)'},
+    {ok: true, matches: [{start: 1, end: 7, type: '(-> bool/T)'}]},
+    {ok: false, diagnostic},
+    {ok: true, matches: [{start: 15, end: 26, definition: file + ':1:15'}]},
+    {ok: true, type: '(-> i32/T)'},
   ])
   const direct = join(root, 'data.wasm')
   const build = (...flags) => {

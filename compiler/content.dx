@@ -34,5 +34,10 @@
 (fn settings [(input text/T)] (result/T reader/Document Error)
   (let/* [
     (fields (try/result (json/read-object input) :map-error (lambda [at] (new Error at "expected a valid JSON object"))))
-    (roots (try/result (array/try-map fields literal)))]
-    (variant _ Ok (new reader/Document roots (array/literal reader/Form)))))
+    (roots (try/result (array/try-map fields literal)))
+    ; Only the decoded name is a written symbol in each generated getter.
+    (names (array/map roots (lambda [root]
+      (match (get root value)
+        ((Group 40 (:array _ name :rest)) name)
+        (_ (trap))))))]
+    (variant _ Ok (new reader/Document roots names))))

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Make editor selectors resolve JSON setting keys to the same types and definitions as position queries.
-Keep their original quoted spans and exclude synthetic getter syntax.
+Reduce repeated startup work when searching a short list of small files.
+Compare warmed and cold searches and preserve order, case folding, error handling and the directory path.
 
 ## Bootstrap details
+
+[JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) support checking, editor queries and direct Wasm module builds.
+The [editor tests](compiler/content.test.dx) match decoded keys with selectors such as `(atom port)` and retain the original quoted spans.
 
 The [scalar resolver](compiler/symbol.dx) reuses qualified spellings when the imported name already matches.
 [Lookup tests](compiler/symbol.test.dx) cover shadowed names, abbreviated aliases and supplementary characters.
@@ -46,9 +49,6 @@ The [launcher](docs/spec/installation.md) diagnoses an incompatible compiler res
 
 On Linux [`dx select`](.claude/skills/dx/references/commands/select.md) can process up to sixteen small files in one invocation of the dX selector.
 The [shared reader](tools/source-batch.dx) validates the file boundaries before publishing results and keeps UTF-8 decoding local to each selected file.
-
-[JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) work as direct entries for checking, key lookups and explicit Wasm module builds.
-[Compiler tests](compiler/content.test.dx) ensure a direct entry accepts the same keys as an imported file and retains the original key positions.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

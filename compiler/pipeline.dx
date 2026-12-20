@@ -5,6 +5,7 @@
 (import function)
 (import global :as cell)
 (import instance)
+(import module)
 (import position)
 (import revision)
 (import std/reader)
@@ -536,6 +537,7 @@
   (standard bool/T) (documents source/Cache)]
   (result/T text/T text/T)
   (let/* [
+    (_ (if (module/mapped (get (get prepared graph) entry)) (raise "structural patches require a dX source file") ()))
     (patch (text/join (array/literal text/T "(patch " clauses ")") ""))
     (rules (try/result (selector/try-parse-patch patch)))
     (batch (try/result (selector/try-replace-many rules (entry-document prepared))))
