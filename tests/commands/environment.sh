@@ -21,6 +21,28 @@ check_env() {
 }
 printf 'missing\nmissing\nmissing\nmissing\nmissing\n--env\n' > expected-env
 check_env "$repo/dx" run environment.dx
+
+# With zero entries the WASI pointer table and string buffer can have the same base.
+# The Node host rejects such a call even when both buffers have zero length.
+cat > empty.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T
+  (do
+    (match (cli/env "DX_SAMPLE") ((None) ()) (_ (trap)))
+    (if (= (array/length (cli/args)) 0) () (trap))))
+DX
+"$repo/dx" build empty.dx -o empty.wasm
+node --disable-warning=ExperimentalWarning --input-type=module <<'NODE'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {WASI} from 'node:wasi'
+const module = new WebAssembly.Module(readFileSync('empty.wasm'))
+for (const [args, env] of [[[], {}], [['empty'], {}], [[], {OTHER: 'value'}]]) {
+  const host = new WASI({version: 'preview1', args, env, returnOnExit: true})
+  assert.equal(host.start(new WebAssembly.Instance(module, host.getImportObject())), 0)
+}
+NODE
+
 if [[ ${1-} == --native ]]; then
   "$repo/dx" build environment.dx --format native -o isolated
   check_env ./isolated

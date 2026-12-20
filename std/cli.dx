@@ -735,7 +735,8 @@
           (base (+ 16 (* count 4)))
           (end (+ base size))]
           (if (or (< end base) (! (reserve end))) (trap)
-            (if (!= (if environment (get-env 16 base) (get-args 16 base)) 0) (trap)
+            ; Some WASI hosts reject equal pointer and data addresses even for empty buffers.
+            (if (and (!= count 0) (!= (if environment (get-env 16 base) (get-args 16 base)) 0)) (trap)
               (let skip (if (or environment (= count 0)) 0 1)
                 (array/init (- count skip) (lambda [i]
                   (argument (memory/load-i32 scratch (+ 16 (* (+ i skip) 4))) base end)))))))))))
