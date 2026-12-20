@@ -41,6 +41,10 @@ try {
   assert.equal(run('log-filter', args, second + first), first)
   assert.equal(run('log-filter', ['--since', times[4], '--before', times[0]], '', 2,
     '--since must precede --before\n'), '')
+  assert.equal(run('log-filter', ['--since', '2000-02-30T00:00:00Z', '--before', 'bad'], first, 2,
+    '--since: expected a Gregorian date in YYYY-MM-DD form\n'), '')
+  assert.equal(run('log-filter', ['--before', '2000-02-29T00:00:00'], first, 2,
+    '--before: expected Z or a signed HH:MM offset\n'), '')
   assert.equal(run('log-filter', [], first + '2000-02-2🚀T00:00:00Z', 1,
     'line 2: expected a Gregorian date in YYYY-MM-DD form\n'), first)
 

@@ -24,7 +24,7 @@ The two-word proof also supports an optional optimized run with `wasm-opt`.
 Both proofs replay signedness counterexamples against the original and altered instructions.
 
 The [list constructor proof](../../verify/laws.md#list-constructor-laws) now runs in dX against the current source.
-The [option laws](../../verify/laws.md#option-laws) cover nine operations, including result conversion and both outcomes of a filter predicate.
+The [option laws](../../verify/laws.md#option-laws) cover ten operations, including both replies of a fallible transformation and both outcomes of a filter predicate.
 The [result laws](../../verify/laws.md#result-laws) check both constructors and nine operations with independent success and error types.
 The [reducer](../../verify/variant-law.dx) treats a callback reply as an arbitrary value and assumes the call returns normally.
 The standalone `list-law` command group type-checks each module and tests all three proofs against type-correct mutations.

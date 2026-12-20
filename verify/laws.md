@@ -51,8 +51,9 @@ Run `tests/run-wasm.sh` for the executable checks.
 Run `./dx check std/option.dx` and then `./dx run verify/option-law.dx < std/option.dx`.
 The [checker](option-law.dx) reads the actual [option definitions](../std/option.dx) and requires exactly the cases `None` and `Some Item`.
 It checks each public generic signature before reducing its body.
-The eight operations in the table take `(T Item)` as their first argument.
-The functions `map` and `and-then` quantify an independent result type `U`.
+The nine operations in the table take `(T Item)` as their first argument.
+The functions `map`, `try-map` and `and-then` quantify an independent result type `U`.
+The error type `E` of `try-map` is also independent.
 
 | Function | Second parameter | Result type | On `None` | On `Some x` |
 | --- | --- | --- | --- | --- |
@@ -62,11 +63,16 @@ The functions `map` and `and-then` quantify an independent result type `U`.
 | `value-or-else` | `(fallback (-> Item))` | `Item` | `(fallback)` | `x` |
 | `or-else` | `(fallback (-> (T Item)))` | `(T Item)` | `(fallback)` | Original option |
 | `map` | `(transform (-> Item U))` | `(T U)` | `None` | `Some (transform x)` |
+| `try-map` | `(transform (-> Item (result/T U E)))` | `(result/T (T U) E)` | `Ok None` | `Ok (Some y)` on `Ok y` or `Err e` on `Err e` |
 | `and-then` | `(next (-> Item (T U)))` | `(T U)` | `None` | `(next x)` |
 | `filter` | `(keep (-> Item bool/T))` | `(T Item)` | `None` | Original option if `(keep x)`, otherwise `None` |
 
 Each callback runs exactly where shown, at most once.
-The item, ready fallback and callback results stay opaque except for the two possible predicate results, which the checker explores separately.
+The checker keeps the item, ready fallback and reply payloads opaque.
+It explores both predicate results for `filter` and both reply constructors for `try-map`.
+The [reducer](variant-law.dx) unwraps a known success at `try/result`.
+A known error exits the function immediately, preserving the payload and all calls made so far.
+An unknown result blocks the proof.
 A rejected guard continues with the next arm and retains the call already made.
 The checker distinguishes an original option from a fresh `Some` carrying the same item.
 The two tag predicates leave the payload opaque, so `Some None` counts as present.
@@ -85,7 +91,7 @@ Run `./dx test verify/option-law.test.dx` for [generated examples and checker te
 The compiled examples check object identity and count calls after each operation independently of the source reduction.
 Run `tests/commands.sh --compiler lib/dx.wasm list-law` for the [type-checked mutations](../tests/commands/list-law.sh) of all three modules.
 The option mutations change predicate results, defaults, call counts, object identity, guard behavior and callback results.
-They also drop the payload of an `Ok` value or add an ignored parameter to `of-result`.
+They also discard a transformed value, repeat a fallible callback, drop the payload of an `Ok` value or add an ignored parameter to `of-result`.
 One renames a supplier to `trap` and another restricts `and-then` to callbacks returning the original element type while preserving its body.
 
 ## Result laws

@@ -240,6 +240,7 @@ Use a `non-null` pattern to obtain the required reference.
 
 [`option/T`](../std/option.dx) represents a value that may be absent using the cases `Some` and `None`.
 [Check the outer tag](../.claude/skills/dx/references/standard-library/results.md#checking-a-tag) with `option/is-some` or `option/is-none`.
+Use [`option/try-map`](../.claude/skills/dx/references/standard-library/results.md#mapping-a-payload) to distinguish missing input from a failed transformation.
 
 ### Packed field
 

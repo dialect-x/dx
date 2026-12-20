@@ -65,8 +65,12 @@ reject_change $'(fallback (-> Item))] Item\n  (match value ((Some item) item) ((
   'missing, ambiguous or unsupported signature for value-or-else'
 reject_change '((Some _) value)' '((Some item) (variant T Some item))' \
   'or-else on Some returned the wrong value'
-reject_change '(transform item)' '(do (transform item) (transform item))' \
+reject_change '(variant T Some (transform item))' '(variant T Some (do (transform item) (transform item)))' \
   'map on Some called its callback more than once'
+reject_change '(variant T Some (try/result (transform item)))' '(do (try/result (transform item)) (variant T None))' \
+  'try-map on Some returned the wrong value'
+reject_change '(try/result (transform item))' '(do (transform item) (try/result (transform item)))' \
+  'try-map on Some called its callback more than once'
 reject_change '((Some item) :when (keep item) value)' '((Some item) :when (keep item) value) ((Some _) value)' \
   'filter on Some returned the wrong value'
 reject_change '(next item)' '(do (next item) (variant T None))' \
@@ -93,6 +97,8 @@ reject_change '(transform item)' '(do (transform item) (transform item))' \
   'map on Ok called its callback more than once'
 reject_change '(transform error)' '(do (transform error) (transform error))' \
   'map-error on Err called its callback more than once'
+reject_change '(next item)' '(variant T Ok (try/result (next item)))' \
+  'and-then on Ok propagated an unknown result'
 reject_change '(next item)' '(do (trap) (next item))' \
   'and-then on Ok used an unsupported expression'
 reject_change '(recover error)' '(do (recover error) (recover error))' \

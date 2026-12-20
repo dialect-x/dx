@@ -7,14 +7,6 @@
 
 (struct/private Window [(since (option/T timestamp/T)) (before (option/T timestamp/T)) (utc bool/T)])
 
-(fn/private bound [(name text/T) (input (option/T text/T))] (result/T (option/T timestamp/T) text/T)
-  (match input
-    ((None) (variant _ Ok (variant _ None)))
-    ((Some s)
-      (match (timestamp/try-parse s)
-        ((Ok t) (variant _ Ok (variant _ Some t)))
-        ((Err e) (raise (text/format name ": " e)))))))
-
 (fn/private earlier [(time timestamp/T) (end (option/T timestamp/T)) (fallback bool/T)] bool/T
   (match end
     ((None) fallback)
@@ -22,8 +14,10 @@
 
 (fn/private window [(start (option/T text/T)) (end (option/T text/T)) (utc bool/T)] (result/T Window text/T)
   (let/* [
-    (since (try/result (bound "--since" start)))
-    (before (try/result (bound "--before" end)))]
+    (since (try/result (option/try-map start timestamp/try-parse)
+      :map-error (lambda [e] (text/format "--since: " e))))
+    (before (try/result (option/try-map end timestamp/try-parse)
+      :map-error (lambda [e] (text/format "--before: " e))))]
     (match since
       ((Some t) (if (earlier t before true) (variant _ Ok (new Window since before utc))
         (raise "--since must precede --before")))

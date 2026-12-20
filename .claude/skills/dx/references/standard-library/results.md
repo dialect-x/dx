@@ -83,6 +83,26 @@ Use `option/value-or` at the end to choose a plain default.
 Use `option/map` for a callback returning a plain value and `option/and-then` for one returning an option.
 Both propagate `None` without calling the callback.
 
+Use `option/try-map` when an optional input can be invalid.
+It returns `Ok None` for a missing input and calls the transform once for a present one.
+A successful reply becomes `Ok (Some value)` and an error keeps its payload.
+The [log filter](../../../../../app/log-filter.dx) uses this distinction for its optional timestamp bounds.
+
+```dx
+(import std/option)
+(import std/result)
+(import std/timestamp)
+
+(fn parse [(input (option/T text/T))] (result/T (option/T timestamp/T) timestamp/Error)
+  (option/try-map input timestamp/try-parse))
+
+(test "an optional timestamp can be missing, valid or malformed"
+  (and
+    (match (parse (variant _ None)) ((Ok (None)) true) (_ false))
+    (match (parse (variant _ Some "1970-01-01T00:00:00Z")) ((Ok (Some _)) true) (_ false))
+    (result/is-err (parse (variant _ Some "yesterday")))))
+```
+
 Use `result/map` to change the success type and preserve the error payload.
 The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.
 

@@ -93,26 +93,34 @@
 (fn/private parameter [(target Definition) (name text/T)] bool/T
   (match (get target parameter) ((Some value) (text/= name value)) (_ false)))
 
-(fn/private reduce [(run Run) (binding text/T) (expr reader/Form)] (result/T Term text/T)
+; Separates an early result returned by the source from a gap in the proof.
+(enum/private Stop (Return Term) (Unsupported text/T))
+
+(fn/private reduce [(run Run) (binding text/T) (expr reader/Form)] (result/T Term Stop)
   (let target (get run target)
     (match (get expr value)
       ((Boolean value) (variant _ Ok (variant Term Truth value)))
       ((Symbol name)
         (match name
-          ("_" (raise "read a wildcard"))
+          ("_" (raise (variant _ Unsupported "read a wildcard")))
           (_ :when (text/= name binding) (variant _ Ok (variant Term Payload)))
           (_ :when (text/= name (get target input))
             (variant _ Ok (if (text/= (get run tag) "None") (variant Term Absent) (variant _ Original))))
           (_ :when (parameter target name) (variant _ Ok (variant Term Fallback)))
-          (_ (raise "read an unbound name"))))
+          (_ (raise (variant _ Unsupported "read an unbound name")))))
       ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "None")}))
         (variant _ Ok (variant Term Absent)))
       ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "Some")} item))
         (variant _ Ok (variant Term Wrap (try/result (reduce run binding item)))))
-      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "Ok")} item))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol (:or "T" "result/T"))} {value (Symbol "Ok")} item))
         (variant _ Ok (variant Term Success (try/result (reduce run binding item)))))
-      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "T")} {value (Symbol "Err")} error))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol (:or "T" "result/T"))} {value (Symbol "Err")} error))
         (variant _ Ok (variant Term Failure (try/result (reduce run binding error)))))
+      ((Group 40 (:array {value (Symbol "try/result")} value))
+        (match (try/result (reduce run binding value))
+          ((Success item) (variant _ Ok item))
+          ((:as (Failure _) error) (raise (variant _ Return error)))
+          (_ (raise (variant _ Unsupported "propagated an unknown result")))))
       ((Group 40 (:array {value (Symbol "do")} first second))
         (do (try/result (reduce run binding first)) (reduce run binding second)))
       ((Group 40 (:array {value (Symbol name)} :rest args))
@@ -122,14 +130,14 @@
           ((:array arg)
             (match (try/result (reduce run binding arg))
               ((Payload) (variant Call Apply))
-              (_ (raise "did not pass the original payload"))))
-          (_ (raise "used an unsupported callback arity")))
+              (_ (raise (variant _ Unsupported "did not pass the original payload")))))
+          (_ (raise (variant _ Unsupported "used an unsupported callback arity"))))
           (match (get run call)
             ((Skip) (do (set run call call) (variant _ Ok (get run reply))))
-            (_ (raise "called its callback more than once")))))
-      (_ (raise "used an unsupported expression")))))
+            (_ (raise (variant _ Unsupported "called its callback more than once"))))))
+      (_ (raise (variant _ Unsupported "used an unsupported expression"))))))
 
-(fn/private choose [(run Run) (arms (array/T reader/Form))] (result/T Term text/T)
+(fn/private choose [(run Run) (arms (array/T reader/Form))] (result/T Term Stop)
   (match arms
     ((:array {value (Group 40 (:array pattern :rest tail))} :rest more)
       (let/* [
@@ -140,16 +148,16 @@
           ((Group 40 (:array {value (Symbol name)} {value (Symbol key)}))
             :when (match name ((:or "Some" "Ok" "Err") true) (_ false))
             (if (text/= tag name) key (return (choose run more))))
-          (_ (raise "used an unsupported pattern"))))]
+          (_ (raise (variant _ Unsupported "used an unsupported pattern")))))]
         (match tail
           ((:array body) (reduce run binding body))
           ((:array {value (Keyword "when")} guard body)
             (match (try/result (reduce run binding guard))
               ((Truth true) (reduce run binding body))
               ((Truth false) (choose run more))
-              (_ (raise "used an unsupported guard"))))
-          (_ (raise "used an unsupported match arm")))))
-    (_ (raise "has no supported match arm"))))
+              (_ (raise (variant _ Unsupported "used an unsupported guard")))))
+          (_ (raise (variant _ Unsupported "used an unsupported match arm"))))))
+    (_ (raise (variant _ Unsupported "has no supported match arm")))))
 
 ; Checks the result and the callback trace for one constructor and an arbitrary normal callback reply.
 (fn check [(target Definition) (input Case) (expected Call) (result Term) (reply Term :default (variant _ Reply))]
@@ -158,6 +166,8 @@
     (tag (match input ((None) "None") ((Some) "Some") ((Ok) "Ok") ((Err) "Err")))
     (run (new Run target tag reply (variant _ Skip)))
     (label (text/format (get target name) " on " tag " "))
-    (actual (try/result (choose run (get target arms)) :map-error (lambda [e] (text/format label e))))]
+    (actual (match (choose run (get target arms))
+      ((:or (Ok value) (Err (Return value))) value)
+      ((Err (Unsupported reason)) (raise (text/format label reason)))))]
     (if (! (equal/same (get run call) expected)) (raise (text/format label "used its callback incorrectly"))
       (if (equal/same actual result) (variant _ Ok ()) (raise (text/format label "returned the wrong value"))))))

@@ -128,6 +128,11 @@
     ((Ok _) true)
     (_ false)))
 
+(test "an opaque result cannot be unwrapped without checking both reply constructors"
+  (match (result-law/prove (text/replace (source) "(next y)" "(variant T Ok (try/result (next y)))"))
+    ((Err "and-then on Ok propagated an unknown result") true)
+    (_ false)))
+
 (test "a result error mapper cannot call its callback twice"
   (match (result-law/prove (text/replace (source) "(transform e)" "(do (transform e) (transform e))"))
     ((Err "map-error on Err called its callback more than once") true)

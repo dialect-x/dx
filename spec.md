@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Transform a present option with a fallible callback and use it for the [log filter](app/log-filter.dx) timestamp bounds.
-Check absence, success and failure against the [symbolic option laws](verify/laws.md#option-laws).
+Reduce peak compiler memory by packing completed function bodies before assembling the [Wasm module](compiler/binary.dx).
+Check length boundaries, initializer order and modules whose later instructions share mutable input with earlier bodies.
 
 ## Bootstrap details
+
+[`option/try-map`](.claude/skills/dx/references/standard-library/results.md#mapping-a-payload) distinguishes a missing input from a transformation error.
+The [log filter](app/log-filter.dx) validates optional bounds this way and the [option laws](verify/laws.md#option-laws) check the three outcomes.
 
 The [callback checker](docs/spec/helpers.md) recognizes an unused chain of local copies in a receiving function.
 The original parameter and every alias still count when invoked, returned or captured.
@@ -46,9 +49,6 @@ Use it with `--search` to narrow the matches by title or fragment.
 
 [Effect reports](docs/spec/reports.md) reuse validated standard function bodies across editor revisions.
 Each query still traces its own root with the current callback arguments and checks changes to dependencies.
-
-The [data declaration reader](docs/spec/wasm-imports.md) packs adjacent bytes together, writes typed lanes in place and keeps a single UTF-8 run directly.
-A mixed declaration joins the runs once in source order.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
