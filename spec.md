@@ -35,6 +35,9 @@ Compare the direct Wasm validator with installed previews, including deep groups
 
 ## Bootstrap details
 
+On Linux, [checks of loose files](docs/spec/launcher.md) can reuse verified imports such as `data/labels.csv` and `config/local/settings.json`.
+The [launcher tests](tests/local-compiler.mjs) exercise backdated changes, linked directories and names that require the host cache.
+
 [Type resolution](compiler/signature.dx) skips hashing names in empty parameter scopes and reads bound types without an intermediate option.
 The [signature tests](compiler/signature.test.dx) check colliding parameter names through aliases and duplicate declarations.
 
@@ -46,9 +49,6 @@ On Linux, a [new loose file](docs/spec/launcher.md) can use the verified checkou
 
 [Syntax validation](std/reader.dx) remembers the source offsets of unmatched openers and reports delimiter errors during the first scan.
 The [reader tests](tests/reader.test.dx) compare diagnostics with full parses across nested groups and ambiguous field shorthand.
-
-A factory can [assert that a saved callback is present](docs/spec/factory-rows.md) while keeping its invocation effects on the result.
-The [checker tests](compiler/program.test.dx) retain the assertion and the surrounding setup even when the result is discarded.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

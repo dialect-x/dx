@@ -205,7 +205,20 @@ cached_inputs() {
   for name in "${inputs[@]:1}"; do
     case $name in
       std/*|compiler/*) file=$repo/$name; leaf=${name#*/}; leaf=${leaf%.dx} ;;
-      *.json|*.csv) file=$dir/$name; leaf=${name%.*} ;;
+      *.json|*.csv)
+        file=$dir/$name; leaf=${name%.*}
+        # Check each directory from the loose root before considering a nested data file.
+        if [[ $mode == check && $leaf == */* ]]; then
+          local parent=$dir part
+          while [[ $leaf == */* ]]; do
+            part=${leaf%%/*}
+            case $part in ''|*[!a-zA-Z0-9_-]*) return 2 ;; esac
+            parent+=/$part
+            [[ ! -L $parent && -d $parent ]] || return 2
+            leaf=${leaf#*/}
+          done
+          [[ ! -L $file ]] || return 2
+        fi ;;
       *) file=$dir/$name; leaf=${name%.dx} ;;
     esac
     # A new import can require the host cache even after a successful direct build.

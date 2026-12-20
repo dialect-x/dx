@@ -111,7 +111,9 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   if (layout.library || inputs[0]?.[0] !== layout.file) return
   if (layout.file.includes('/') &&
       (mode !== 'check' || layout.root !== layout.standard || !/^std\/[^/]+\.dx$/.test(layout.file))) return
-  if (inputs.some(([name]) => name.includes('/') && !name.startsWith('std/'))) return
+  const data = /^(?!(?:std|compiler)\/)(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:json|csv)$/
+  if (inputs.some(([name]) => name.includes('/') && !name.startsWith('std/') &&
+      (mode !== 'check' || !data.test(name)))) return
   const entry = locate(layout.file)
   const paths = new Map(inputs)
   if (checkout) {
@@ -129,7 +131,6 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   // The first sha256sum input is either the private command or the standard directory here-string.
   let sums = hash(mode === 'check' ? layout.standard + '\n' : bytes) + '  -\n' + compilerHash + '  ' + resolve(compiler) + '\n'
   const source = /^(?:(?:std|compiler)\/)?[a-zA-Z0-9_-]+(?:\.dx)?$/
-  const data = /^[a-zA-Z0-9_-]+\.(?:json|csv)$/
   for (const [name, digest] of paths) {
     if (!digest || (name !== layout.file && !source.test(name) && !data.test(name))) return
     sums += digest + '  ' + locate(name) + '\n'

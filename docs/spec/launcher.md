@@ -61,7 +61,9 @@ The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during 
 
 The same checks cover [JSON settings](data-imports.md) and [CSV tables](csv-imports.md) imported by a loose file for checking, running or building.
 For direct reuse, save the file beside the entry with a name like `settings.json` or `labels.csv` using ASCII letters, digits, hyphens or underscores before the suffix.
-If an edit introduces a nested path or a more complex name, the host cache can still reuse the result.
+A check can also reuse nested files like `config/local/options.json` when each directory follows the same naming rule.
+The launcher verifies every directory and the file before reading its bytes.
+Links, reserved prefixes such as `std/` and `compiler/` and more complex names stay with the host cache.
 The launcher can also refresh either data file checked directly or built with `--module`.
 
 On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector or four to sixteen files to one search command without a directory grant.

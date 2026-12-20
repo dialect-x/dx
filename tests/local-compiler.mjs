@@ -452,12 +452,28 @@ function checkExplicit() {
         check(1, /settings\.json:1:9: expected a string, boolean or signed 32-bit JSON integer/, direct, [], path)
       }
       writeFileSync(settings, '{"read":44}')
-      // A new path outside the launcher's grammar must still use the host cache.
+      // A backdated nested edit must invalidate the proof even after a successful direct check.
       const nested = join(dir, 'nested')
       mkdirSync(nested)
       writeFileSync(join(nested, 'settings.json'), '{"read":44}', {flag: 'wx'})
       const configured = readFileSync(client, 'utf8')
       writeFileSync(client, configured.replace('settings.json', 'nested/settings.json'))
+      check(0, /^$/, direct, [], client)
+      check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], client)
+      writeFileSync(join(nested, 'settings.json'), '{"read":[]}')
+      utimesSync(join(nested, 'settings.json'), 1, 1)
+      check(1, /nested\/settings\.json:1:9: expected a string/, options, [], client)
+      writeFileSync(join(nested, 'settings.json'), '{"read":45}')
+      check(0, /^$/, direct, [], client)
+      const original = join(dir, 'original')
+      renameSync(nested, original)
+      symlinkSync(original, nested, 'dir')
+      check(91, /unexpected Node check/, direct, [], client)
+      rmSync(nested)
+      renameSync(original, nested)
+      // An unsupported leaf still uses the host cache.
+      writeFileSync(join(nested, 'other.v2.json'), '{"read":46}', {flag: 'wx'})
+      writeFileSync(client, configured.replace('settings.json', 'nested/other.v2.json'))
       check(0, /^$/, direct, [], client)
       check(0, /^$/, options, [], client)
       const loaded = readFileSync(log)
@@ -1111,6 +1127,8 @@ async function checkCheckout(shim, jobs) {
     assert.equal(execFileSync(dx, ['select', '--forms', '(form fn app)', directory],
       {cwd: app, env, encoding: 'utf8'}), input + '\n')
     check(0, /^$/)
+    // The earlier host cache hit also published a reusable check for the nested configuration.
+    check(0, /^$/, {STOP_COMPILER: '1'}, [], configured)
     // A new entry can use the verified checkout command even before its first successful check.
     const draft = join(app, 'draft.dx')
     writeFileSync(draft, '(fn bad [] i32/T missing)', {flag: 'wx'})
