@@ -41,6 +41,24 @@ The mutation ignores invocation arguments when reusing a previous visit and must
 
 ## Sequences, composition and choices
 
+Run `node verify/effect.mjs --model returningComparators --mutate` to check a function that wraps a comparator before recursion and while returning from it.
+All 96 programs use comparisons that always tie.
+The [generator](index.dx) predicts the number of host calls at two depths by counting visits to each comparison.
+An unused result must contribute no invocation effects.
+The mutation discards the inner calls of a wrapper and must hide a reachable import.
+
+Run `node verify/effect.mjs --model recursiveComparators --mutate` to check a factory first reached on the second recursive call.
+The [model](index.dx) installs a comparator through a direct call, a forwarding call, a returned closure or a helper taking the projection as an argument.
+Three visits to the same function separate setup from use.
+Only 32 of the 128 programs invoke a host projection and the other 96 must remain pure.
+The mutation drops a stored argument so a later comparison can read the host without being charged.
+
+Run `node verify/effect.mjs --model comparatorRows --mutate` for 128 programs using `std/order`.
+Compare an inline key projection and custom comparator with a pair of chained projections.
+Invoke the chain once with distinct primary keys and once with a tie, then check both results and the number of host calls.
+Store the comparator in a local or an immutable field and check both directions, discarded results and actual host calls.
+Forgetting an inline callback’s capture must allow a forbidden read during comparison.
+
 The [dX callback models](callback-combination.dx) predict which arguments contribute to a returned function’s type and which host calls each input reaches.
 Their [tests](callback-combination.test.dx) check table indices, guarded calls, repeated invocations, strict selection and changes to a callback’s argument or result.
 

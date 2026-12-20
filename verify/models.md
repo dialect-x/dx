@@ -96,7 +96,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Field bounds and writes](storage.md#field-bounds-and-writes) | `fieldBounds`, `optionalFields`, `fieldWrites` |
 | [Payload bounds and constructor aliases](storage.md#payload-bounds-and-constructor-aliases) | `payloadBounds`, `constructorAliases` |
 | [Indexed inputs and grants](array-callbacks.md#indexed-inputs-and-grants) | `indexedInputs`, `indexedGrants` |
-| [Indices supplied by helpers and aliases](array-callbacks.md#indices-supplied-by-helpers-and-aliases) | `helperIndices`, `lambdaIndices`, `indexAliases`, `indexChoices` |
+| [Indices supplied by helpers and aliases](array-callbacks.md#indices-supplied-by-helpers-and-aliases) | `helperIndices`, `lambdaIndices`, `comparatorIndices`, `indexAliases`, `indexChoices` |
 | [Safe lookup](array-callbacks.md#safe-lookup) | `safeLookup` |
 | [Repeated and immutable callbacks](array-callbacks.md#repeated-and-immutable-callbacks) | `repeatedCallbacks`, `immutableCallbacks` |
 | [Delayed payloads and list tails](traversals.md#delayed-payloads-and-list-tails) | `delayedPayloads`, `listTails` |
@@ -116,7 +116,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Early exits, factories and wrappers](producers.md#early-exits-factories-and-wrappers) | `callbackExits`, `factories`, `recordExits`, `wrappers` |
 | [Deferred helpers](returned-callbacks.md#deferred-helpers) | `deferredHelpers` |
 | [Captured results and enum parameters](returned-callbacks.md#captured-results-and-enum-parameters) | `capturedResults`, `capturedEnums`, `enumParameters` |
-| [Sequences, composition and choices](returned-callbacks.md#sequences-composition-and-choices) | `resultSequences`, `arrayClosures`, `resultComposition`, `resultChoices` |
+| [Sequences, composition and choices](returned-callbacks.md#sequences-composition-and-choices) | `comparatorRows`, `recursiveComparators`, `returningComparators`, `resultSequences`, `arrayClosures`, `resultComposition`, `resultChoices` |
 | [Result rows and identity functions](returned-callbacks.md#result-rows-and-identity-functions) | `resultRows`, `resultIdentity` |
 | [Helper results and inline factories](returned-callbacks.md#helper-results-and-inline-factories) | `helperResults`, `inlineFactories`, `factoryInputs`, `duplicateTargets` |
 | [Splitting results and options](result-propagation.md#splitting-results-and-options) | `splitResults`, `optionalSplit` |

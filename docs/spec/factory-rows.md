@@ -9,6 +9,24 @@ The same separation applies when a factory saves the whole option or nullable re
 A returned `(ref/nullable (lambda [] (f)))` inherits the invocation row of `f` and keeps any setup inside `ref/nullable` in the factory.
 An explicit result contract still applies when the caller discards the value.
 
+A factory can combine callbacks by returning a single lambda that calls them directly and returns data.
+The checker keeps their captured values until invocation.
+For example, [`order/by-with`](../../std/order.dx) passes each projected key to the comparison function.
+If the key contains a callback, the checker follows a call through an immutable field and reports an unresolved call through a mutable field.
+Evaluating the arguments to the factory still contributes to construction.
+
+A wrapper such as `order/reverse` passes the original operands to the captured comparison.
+Repeated wrappers can share a set of calls, including the possible tie breaker in `order/then`.
+This sharing preserves argument positions and literal indices when each call passes the same operands in the same slots.
+A projection that changes the operands must account for the new arguments.
+For example, `order/by` can read two entries from a captured immutable array using the two supplied indices.
+A helper reached for the first time during recursion can still return a deferred comparison.
+The checker can close a recursive cycle through choices and wrappers that preserve operands when the type arguments, callbacks and known indices repeat.
+When each recursive call can extend the captured environment, the checker may inspect a lambda eagerly or leave a call unresolved.
+
+For a single returned lambda with a written effect row, a dependency such as `(call project)` can also carry an inline argument’s captures.
+A dependency on a projected field or a selected result case alone leaves the whole argument subject to eager checking.
+
 A factory can match a saved nullable closure or a closure inside one or more standard options and return the matched value.
 For example, `(match saved ((non-null task) task) (null local))` can return a forwarding closure or a local fallback without calling either one.
 A call in the initializer, guard or selected arm still runs during construction.

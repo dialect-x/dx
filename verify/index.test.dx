@@ -22,6 +22,71 @@
       (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
       (array/all cases (lambda [c] (and (set/insert seen (get c text)) (witness c)))))))
 
+(test "returning comparisons visit every tie breaker added on the way back"
+  (let cases (index/returning-comparators)
+    (and
+      (witnesses cases 96 32)
+      (iter/all (iter/range 0 4) (lambda [route]
+        (let/* [
+          (c (array/get cases (+ (* route 24) 15)))
+          (calls (array/map (get c runs) (lambda [run] (get run calls))))]
+          (and
+            (text/contains (get c text) "(walk (order/then f tap) (- n 1))")
+            (match route
+              (0 (match calls ((:array 3 4) true) (_ false)))
+              (3 (match calls ((:array 4 7) true) (_ false)))
+              (_ (match calls ((:array 6 10) true) (_ false)))))))))))
+
+(test "recursive comparisons charge only projections invoked after installation"
+  (let cases (index/recursive-comparators)
+    (and
+      (witnesses cases 128 32)
+      (iter/all (iter/range 0 32) (lambda [i]
+        (let/* [
+          (start (* i 4))
+          (skip (array/get cases (+ start 2)))
+          (invoke (array/get cases (+ start 3)))
+          (count (if (and (>= i 8) (< i 16)) 1 2))]
+          (and
+            (text/contains (get skip text) "((Call) (variant order/T Equal))")
+            (! (get skip expected))
+            (text/contains (get invoke text) "((Call) (f 3 3))")
+            (= (get invoke input) 1)
+            (= (get (array/get (get invoke runs) 0) calls) 0)
+            (= (get (array/get (get invoke runs) 1) calls) count))))))))
+
+(test "reversing and chaining preserve literal indices and invert the last comparison"
+  (let cases (index/comparator-indices)
+    (and
+      (witnesses cases 288 204)
+      (iter/all (iter/range 0 144) (lambda [i]
+        (let/* [
+          (base (if (< i 72) i (+ i 72)))
+          (reverse (array/get cases base))
+          (chain (array/get cases (+ 72 base)))]
+          (and
+            (text/contains (get reverse text) "(order/reverse cmp)")
+            (text/contains (get chain text) "(order/then ")
+            (iter/all (iter/range 0 2) (lambda [input]
+              (let/* [
+                (a (array/get (get reverse runs) input))
+                (b (array/get (get chain runs) input))]
+                (and (= (get a calls) (get b calls)) (= (+ (get a result) (get b result)) 0)))))))))
+      (match (array/get cases 6)
+        ({path (None) runs (:array {result -1} {result -1})} true)
+        (_ false))
+      (match (array/get cases 151)
+        ({:text input 0 runs (:array {calls 2 result 0} {calls 2 result 0})}
+          (and (text/contains text "(order/by ") (text/contains text "(run 1 1)")))
+        (_ false))
+      (match (array/get cases 226)
+        ({input 1 runs (:array {calls 0 result 0} {calls 1 result 1})} true)
+        (_ false))
+      (match (array/get cases 82)
+        ({input 1 path (Some (:array "root" "read"))
+          runs (:array {calls 0 result 1} {calls 1 result -1})} true)
+        (_ false)))))
+
 (test "a copied dynamic index can reach the second callback only on input one"
   (let cases (index/index-aliases)
     (and

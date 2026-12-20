@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track effects through comparators built from projections and through chained comparisons.
-Check construction separately from invocation, including tie breaking, stored comparators and repeated captures.
+Preserve the source ranges of individual elements when reading a JSON array.
+Use those ranges to support nonempty arrays of a single scalar type in imported JSON settings.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/factory-rows.md) separates constructing a comparator from invoking it.
+[Comparison tests](verify/returned-callbacks.md#sequences-composition-and-choices) cover projected keys, tie breakers and recursive wrappers.
 
 The [binding report](compiler/binding.dx) indexes written tokens by their exact start positions.
 [Editor checks](compiler/pipeline.test.dx) cover duplicate offsets, custom token order and record shorthand in both bindings and call reports.
@@ -46,9 +49,6 @@ A failed check leaves the file untouched and an unchanged match still uses the c
 
 On Linux, [`dx select --write`](docs/spec/selector.md) and [`dx fix --write`](docs/spec/formatting.md) can apply edits with the same dX programs used for previews.
 The [launcher](tools/stream.sh) checks the staged file and any match listing before replacing a source.
-
-[`map/contains-entry`](.claude/skills/dx/references/standard-library/maps.md) checks a key and its expected value in one lookup.
-The [symbol table](compiler/symbol.dx) uses it for call owners and import aliases, including empty names.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

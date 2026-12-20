@@ -5,6 +5,10 @@
 For [host-access bounds](../../../dx/references/language/host-access.md), inspect the checked operation tree before specialization or emission.
 `demand/inspect` visits unused branches and callbacks.
 `effect/inspect-body` seeds parameter tokens and `effect/observe` records immutable aliases by binder identity.
+When changing an effect annotation on a widely imported generic function, time successive `check-source` edits in one `--stdio` session.
+Use both `compiler/layout.dx` and `tools/source-map.dx` to catch unrelated rechecks.
+A generic standard root can disable isolated edits in [`pipeline/permits-isolation`](../../../../../compiler/pipeline.dx) even when the changed function has no direct callers.
+
 Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
 When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
 Follow the set only when called and compare it independently of branch order in each argument slot.
@@ -55,6 +59,11 @@ Represent a callback read from mutable storage as an explicit `Unknown` target s
 Check the mixed success and error cases in `compiler/program.test.dx` whenever you extend callback projections.
 Run `node verify/effect.mjs --model immutableCallbacks --mutate` to catch missed targets at computed indices.
 
-Keep `effect/capture-key` independent of argument order and use the full equality checks for collisions.
+Keep `effect/callback-key` independent of argument order and repeated targets and use the full equality checks for collisions.
+Substitution can turn two distinct inputs into copies of the same callback.
+Deduplicate again after wrapping calls as dependencies because a new call and a prior dependency can then coincide.
+Check that a recursive getter combining a projection and a relay reaches a fixed point.
+Run `node verify/effect.mjs --model enumParameters --mutate` to exercise exact comparison within a shared bucket.
+Run `node verify/effect.mjs --model duplicateTargets --mutate` to check membership in both directions.
 For a collision test, pass the host import directly so an eager check of a lambda body cannot mask an incorrect cache hit.
 Run `node verify/effect.mjs --model captureCollisions --mutate` and `node bench/effect.mjs --ignored` after changing this lookup.

@@ -190,6 +190,28 @@
                         (text/= flag (text/replace generic " A" " bool/T"))))
                     (_ false))))))))))))
 
+(test "a stored comparator keeps both projections and reverses only their ordering"
+  (let/* [
+    (cases (receiver/comparator-rows))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 128)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 24)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (used (text/contains source "(match (apply "))
+          (first (text/contains source "(read) (get f offset)"))
+          (second (text/contains source "(read) (get f id)"))
+          (custom (text/contains source "(read) (order/compare "))
+          (twice (text/contains source "(+ (* 10 "))
+          (calls (+ (if first (if twice 4 2) 0) (if second 2 (if custom 1 0))))
+          (reverse (text/contains source "(order/reverse "))
+          (result (if twice (if reverse 13 31) (if reverse 3 1)))]
+          (and
+            (set/insert seen source)
+            (application item (if used calls 0) (if used result 0) "root -> read"))))))))
+
 (test "discarding a generic result skips its read even when a second use shares the alias"
   (let/* [
     (seen ((set/create text/T)))

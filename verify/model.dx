@@ -65,6 +65,7 @@
     (ignore-arguments (change "(_ (need (get arg value) stack))" "(_ stack)" :file "demand"))
     (invert-case (change "(same-case tag item)" "(! (same-case tag item))"))
     (ignore-mutable (change "(if (get (get item field) mutable)" "(if false"))
+    (drop-stored (change "(stored-value scope bindings (get arg value) value)" "value"))
     (forget-captures (change "(variant _ Captured value bindings scope)" "(variant _ Closure)"))
     (drop-success-targets
       (change "(variant _ Direct (success-targets value))" "(variant _ Direct (list/empty))"))
@@ -116,8 +117,7 @@
       (register "iterator-pull" "nested-pulls" 240 rows
         (change "(stores-input factory view types slot (list/empty))"
           "(match (input-use view slot) ((CapturedBy _ _) false) (_ (stores-input factory view types slot (list/empty))))"))
-      (register "iterator-pull" "saved-pulls" 160 rows
-        (change "(stored-value scope bindings (get arg value) value)" "value"))
+      (register "iterator-pull" "saved-pulls" 160 rows drop-stored)
       (register "list-callback" "delayed-payloads" 176 rows
         (change "(resume-value bindings scope next (stored-target scope bindings value))"
           "(resume-value bindings scope next (variant _ Some (variant _ Direct (single (variant _ Closure)))))"))
@@ -244,6 +244,7 @@
       (register "callback-combination" "result-choices" 336 rows
         (change "(array/of-vector continuing)"
           "(array/literal body/Arm (array/get (array/of-vector continuing) 0))"))
+      (register "receiver" "comparator-rows" 128 rows drop-stored)
       (register "receiver" "result-rows" 1504 rows (change "(union items (list/map actual dependency))" "items"))
       (register "callback-combination" "result-identity" 4 rows
         (change "(list/map actual dependency)" "actual"))
@@ -482,6 +483,10 @@
           "(array/lower-bound-by items (+ i 1)"))
       (register "index" "index-aliases" 144 run
         (change "(bind-index scope token i)" "(bind-index scope token 0)"))
+      (register "index" "comparator-indices" 288 run (change "(same-indices indices (get entry indices))" "true"))
+      (register "index" "recursive-comparators" 128 run drop-stored)
+      (register "index" "returning-comparators" 96 run
+        (change "((CheckedHelper targets _) (union targets prior))" "((CheckedHelper _ _) prior)"))
       (register "index" "helper-indices" 144 run (change "(same-indices (get known indices) indices)" "true"))
       (register "index" "index-choices" 192 run skip-alternative)
       (register "index" "lambda-indices" 144 run (change "(same-indices indices (get entry indices))" "true"))

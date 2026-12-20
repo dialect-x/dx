@@ -148,6 +148,133 @@
 ; Checks closures that capture the array or receive it alongside the selected index.
 (fn lambda-indices [] (array/T Case) (selections (variant _ Captured) (variant _ Parameter)))
 
+; A projection runs once per operand, even when both select the same entry.
+(fn/private compared [(items (array/T bool/T)) (left Key) (right Key) (input i32/T)] Run
+  (let/* [
+    (a (evaluate items left input 0))
+    (b (evaluate items right input (get a calls)))
+    (x (get a result))
+    (y (get b result))]
+    (with b {result (if (< x y) -1 (if (> x y) 1 0))})))
+
+(fn/private comparison [(i i32/T) (reverse bool/T) (project bool/T)] Case
+  (let/* [
+    (kind (representation (i32// i 24)))
+    (items (slots (i32// i 6)))
+    (keys (indices (i32/% i 6)))
+    (left (array/get keys 0))
+    (right (array/get keys (- (array/length keys) 1)))
+    (invoke (if project
+      (text/format "(run " (expression left) " " (expression right) ")")
+      (sequence (array/map keys (lambda [key] (text/format "(run " (expression key) " 20)"))))))
+    (read (apply-at "items" "key"))
+    (cmp (if project
+      (text/format "(order/by (lambda [(key i32/T)] " read "))")
+      (text/format "(lambda [(key i32/T) (other i32/T)] (order/compare " read " other))")))
+    (wrapper (if reverse "(order/reverse cmp)"
+      "(order/then (lambda [(a i32/T) (b i32/T)] (variant order/T Equal)) cmp)"))
+    (source (text/format "(import std/order)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 42)\n(fn root [(i i32/T)] i32/T :effects []\n"
+      "  (let/* [\n    (items (immutable-array/literal " (arrow kind) " " (callbacks items kind) "))\n"
+      "    (cmp " cmp ")\n"
+      "    (run " wrapper ")]\n    (match " invoke " ((Less) -1) ((Equal) 0) ((Greater) 1))))"))
+    (runs (array/init 2 (lambda [input]
+      (let actual (if project (compared items left right input)
+        (let last (execute items keys input)
+          (with last {result (if (< (get last result) 20) -1 1)})))
+        (if reverse (with actual {result (- 0 (get actual result))}) actual)))))]
+    (predict source runs (array/literal _ "root" "read"))))
+
+; Checks literal and computed slots forwarded to reversed and chained comparators.
+(fn comparator-indices [] (array/T Case)
+  (array/init 288 (lambda [i] (comparison (i32/% i 72) (< (i32/% i 144) 72) (>= i 144)))))
+
+(fn/private projection [(stage i32/T) (key text/T)] text/T
+  (text/replace (match stage
+    (0 "(order/by (lambda [(v i32/T)] (key v)))")
+    (1 "(order/by (lambda [(v i32/T)] (+ v (key 0))))")
+    (2 "(order/reverse (lambda [(a i32/T) (b i32/T)] (order/compare (key a) b)))")
+    (3 "(order/then local (lambda [(a i32/T) (b i32/T)] (order/compare (key a) b)))")
+    (4 "(order/by-with (lambda [(v i32/T)] (key v)) local)")
+    (5 "(let g (lambda [(v i32/T)] (key v)) (order/by g))")
+    (6 "(order/by key)")
+    (_ "(let g (order/by (lambda [(v i32/T)] (key v))) (order/reverse g))"))
+    "key" key))
+
+; The second recursive call installs a comparator that the last arm may discard.
+(fn/private recursive-comparison [(i i32/T)] Case
+  (let/* [
+    (stage (i32// i 16))
+    (route (i32/% (i32// i 4) 4))
+    (host (!= (i32/& i 2) 0))
+    (invoke (!= (i32/& i 1) 0))
+    (key (if host "project" "quiet"))
+    (cmp "(-> i32/T i32/T order/T)")
+    (install (match route
+      (0 "(mk)")
+      (1 "(forward)")
+      (2 "(apply (make))")
+      (_ (text/format "(defer " key ")"))))
+    (source (text/format "(import std/order)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(enum Phase (Initial) (Install) (Call))\n"
+      "(fn local [(x i32/T) (y i32/T)] order/T (order/compare x y))\n"
+      "(fn project [(x i32/T)] i32/T (+ x (read)))\n(fn quiet [(x i32/T)] i32/T x)\n"
+      "(fn mk [] " cmp " " (projection stage key) ")\n"
+      "(fn forward [] " cmp " (mk))\n(fn make [] (-> " cmp ") (lambda [] (mk)))\n"
+      "(fn defer [(p (-> i32/T i32/T))] " cmp " " (projection stage "p") ")\n"
+      "(fn repeat [(phase Phase) (f " cmp ")] order/T\n"
+      "  (match phase\n"
+      "    ((Initial) (repeat (variant Phase Install) f))\n"
+      "    ((Install) (repeat (variant Phase Call) " install "))\n"
+      "    ((Call) " (if invoke "(f 3 3)" "(variant order/T Equal)") ")))\n"
+      "(fn root [(i i32/T)] i32/T :effects [] (if (= i 0) 0 (do (repeat (variant Phase Initial) local) 0)))"))
+    (calls (if (and host invoke) (if (or (= stage 2) (= stage 3)) 1 2) 0))
+    (runs (array/init 2 (lambda [input] (new Run input (if (= input 0) 0 calls) 0))))]
+    (predict source runs (array/literal _ "root" "repeat" "repeat" "repeat" "project" "read"))))
+
+; Checks a first use of a comparator factory after recursion has started.
+(fn recursive-comparators [] (array/T Case) (array/init 128 recursive-comparison))
+
+; Every comparison ties, so a chained call always executes both operands.
+(fn/private visits [(remaining i32/T) (current i32/T) (increment i32/T) (route i32/T)] i32/T
+  (if (= remaining 0) current
+    (let calls (visits (- remaining 1) (+ current increment) increment route)
+      (if (or (= route 0) (and (= route 3) (= remaining 1))) calls (+ calls current)))))
+
+(fn/private returning-comparison [(i i32/T)] Case
+  (let/* [
+    (route (i32// i 24))
+    (step (i32/% (i32// i 4) 6))
+    (host (!= (i32/& i 2) 0))
+    (invoke (!= (i32/& i 1) 0))
+    (extra (or (= step 3) (= step 5)))
+    (next (match step
+      (0 "f")
+      (1 "(order/reverse f)")
+      (_ (text/format "(order/then " (if (< step 4) "f" "(order/reverse f)") " "
+        (if extra "tap" "local") ")"))))
+    (call (text/format "(walk " next " (- n 1))"))
+    (wrapper (match route
+      (0 "(order/reverse step)")
+      (1 "(order/then step f)")
+      (2 "(order/then f step)")
+      (_ "(if (= n 1) (order/reverse step) (order/then step f))")))
+    (cmp "(-> i32/T i32/T order/T)")
+    (source (text/format "(import std/order)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [(a i32/T) (b i32/T)] order/T (variant order/T Equal))\n"
+      "(fn tap [(a i32/T) (b i32/T)] order/T (do (read) (variant order/T Equal)))\n"
+      "(fn walk [(f " cmp ") (n i32/T)] " cmp "\n"
+      "  (if (= n 0) f " (text/replace wrapper "step" call) "))\n"
+      "(fn root [(i i32/T)] i32/T :effects []\n"
+      "  (let g (walk " (if host "tap" "local") " (+ 2 i)) "
+      (if invoke "(do (g 1 1) 0)" "0") "))"))
+    (runs (array/init 2 (lambda [input]
+      (new Run input (if invoke (visits (+ input 2) (if host 1 0) (if extra 1 0) route) 0) 0))))]
+    (predict source runs (array/literal _ "root" "tap" "read"))))
+
+; Checks the effects of a returned comparison wrapped on both sides of a recursive call.
+(fn returning-comparators [] (array/T Case) (array/init 96 returning-comparison))
+
 (fn/private choice [(i i32/T)] Case
   (let/* [
     (left (slots (i32// i 48)))

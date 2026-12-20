@@ -39,6 +39,7 @@ Half of these repaired programs make no host calls.
 The same module generates 60 `genericHelperRows` and 1,504 `resultRows` programs.
 Each group compares equivalent contracts and checks how often the application reads from the host.
 The result cases also check that constructing a callback has an empty effect report, even when invoking it reads from the host.
+The [comparator cases](returned-callbacks.md#sequences-composition-and-choices) check delayed calls through `std/order`.
 
 The [dX result delegation models](result-delegation.dx) generate `independentResults`, `optionalDelegation` and `delegatedResults`.
 All 560 programs check both producer types and the root’s effect report before replaying the unbounded root on each input.

@@ -20,6 +20,13 @@ The mutation extends a grant into the preceding gap and must admit a forbidden c
 
 ## Indices supplied by helpers and aliases
 
+Run `node verify/effect.mjs --model comparatorIndices --mutate` to check literal and computed indices through comparator chains.
+The first 144 programs select a callback from an immutable array and compare its result with 20.
+The other 144 programs use `order/by` to project both indices through the captured array.
+Equal indices must still execute the corresponding callback twice.
+A reversed comparator and a comparator that breaks a tie must visit the same indices and give opposite results.
+Ignoring indices in the capture cache must hide a reachable read on a later comparison.
+
 Run `node verify/effect.mjs --model helperIndices --model lambdaIndices --mutate` for 288 programs that pass a literal or computed index to a helper.
 The [dX index models](index.dx) cover named helpers, forwarding with reordered arguments and local lambdas that receive or capture the array.
 Two executions per program count all host calls and check the result of the last callback.

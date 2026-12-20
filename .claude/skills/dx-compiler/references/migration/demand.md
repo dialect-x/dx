@@ -17,6 +17,11 @@ Run the `localRows` model to compare inline and extracted helpers.
 Treating a deferred lambda as an already checked empty target loses its invocation effects.
 Bind parameters in a fresh scope and key closure visits by expression, captured environment and actual callbacks.
 
+Check the first call to a helper inside a recursive branch as well as the first call before recursion.
+A recursive caller can inspect its own lambda eagerly while a factory reached from that caller can still store a lambda for later.
+Pair a run that discards the result with one that invokes it and compare both declared bounds to actual host calls.
+Run `node verify/effect.mjs --model recursiveComparators --mutate` for a first call on the second recursive step.
+
 When proving a callback input unused, follow every target and check the exact parameter token in the complete body.
 Use `function/helper-candidate` only to schedule analysis.
 Check the specialized helper shape in `demand/helper-uses` once per call before testing individual slots.

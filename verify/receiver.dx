@@ -240,6 +240,41 @@
 ; Compares positional, named and aliased row contracts for inline and named helpers.
 (fn generic-helper-rows [] (array/T Case) (array/init 60 generic-row))
 
+; Project a pair of frames with an explicit comparison or with two ordered keys.
+; The first comparison skips the second key and the tie uses both projections.
+(fn/private comparator [(i i32/T)] Case
+  (let/* [
+    (use (bit i 1))
+    (primary (bit i 2))
+    (secondary (bit i 3))
+    (tie (bit i 4))
+    (reverse (bit i 5))
+    (stored (bit i 6))
+    (key (lambda [(host bool/T) (field text/T)]
+      (text/format "(lambda [(f Frame)] (do (" (argument host) ") (get f " field ")))")))
+    (offset (key primary "offset"))
+    (order (if tie
+      (text/format "(order/then (order/by " offset ") (order/by " (key secondary "id") "))")
+      (text/format "(order/by-with " offset " (lambda [a b] (do (" (argument secondary) ") (order/compare a b))))")))
+    (cmp (if reverse (text/format "(order/reverse " order ")") order))
+    (value (if stored (text/format "(new Plan " cmp ")") cmp))
+    (compare (lambda [(right i32/T)]
+      (text/format "(match (apply " (if stored "(get plan cmp)" "plan")
+        " (new Frame 0 1) (new Frame " right " 2)) ((Less) 1) ((Equal) 2) ((Greater) 3))")))
+    (call (if use (if tie (text/format "(+ (* 10 " (compare -1) ") " (compare 0) ")") (compare 4)) "0"))
+    (render (lambda [(limit text/T)]
+      (text/format "(import std/order)\n(import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(struct Frame [(offset i32/T) (id i32/T)])\n(struct Plan [(cmp (-> Frame Frame order/T))])\n"
+        "(fn local [] i32/T 3)\n(fn root [] i32/T" limit " (let plan " value " " call "))")))
+    (calls (if use (+ (if primary (if tie 4 2) 0) (if secondary (if tie 2 1) 0)) 0))
+    (outcome (if tie (if reverse 13 31) (if reverse 3 1)))
+    (allow (bit i 0))]
+    (predict (variant _ Returned) (render (bound allow)) (render "") calls
+      (if use outcome 0) allow (array/literal _))))
+
+; Checks delayed projection and comparison calls through direct and stored orderings.
+(fn comparator-rows [] (array/T Case) (array/init 128 comparator))
+
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])
 

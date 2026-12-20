@@ -11236,6 +11236,173 @@
       (eager "(do (relay k) k)")
       (eager "(do (new Cell k) k)"))))
 
+(test "a factory choice keeps a known import alongside a mutable callback in either order"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Cell [(mut task (-> i32/T))]) "
+      "(fn choose [(flag bool/T) (cell Cell)] (-> i32/T) (if flag (get cell task) read)) "
+      "(fn root [(flag bool/T)] i32/T (apply (choose flag (new Cell read))))"))
+    (other (text/replace input "(get cell task) read" "read (get cell task)"))]
+    (array/all (array/literal _ input other) (lambda [source]
+      (and
+        (text/= (report-effects source "root")
+          "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))\n  (unresolved \"indirect call\" (path \"root\")))")
+        (match (check (text/replace source "i32/T (apply" "i32/T :effects [read] (apply") "")
+          ((Err {message message}) (text/contains message "root -> indirect call"))
+          (_ false)))))))
+
+(test "a recursive getter can change a scalar argument without losing the returned comparison"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(enum Rank (Even) (Odd)) "
+    "(fn local [(a i32/T) (b i32/T)] Rank (if (= a b) (variant _ Even) (variant _ Odd))) "
+    "(fn chain [(f (-> i32/T i32/T Rank)) (g (-> i32/T i32/T Rank))] (-> i32/T i32/T Rank) "
+    "  (lambda [x y] (do (f x y) (g x y)))) "
+    "(fn visit [(get-task (-> i32/T (-> i32/T i32/T Rank))) (n i32/T)] i32/T "
+    "  (if (= n 0) (do (apply (get-task 1) 2 2) 0) "
+    "    (visit (lambda [(q i32/T)] (chain (get-task (+ 1 q)) local)) (- n 1)))) "
+    "(fn root [(i i32/T)] i32/T :effects [] (visit (lambda [(v i32/T)] local) (+ i 2)))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "(+ 1 q)" "(+ (read) q)") "")
+        ((Err {message message}) (text/contains message "root -> visit -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace input "(= a b)" "(= a (read))") "")
+        ((Err {message message}) (text/contains message "root -> visit -> local -> read -> env.read"))
+        (_ false)))))
+
+(test "a recursive getter converges when a projection repeats a dependency"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn key [(x i32/T)] i32/T x) "
+    "(fn local [(x i32/T) (y i32/T)] i32/T (- x y)) "
+    "(fn by [(k (-> i32/T i32/T)) (f (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) "
+    "  (lambda [x y] (f (k x) (k y)))) "
+    "(fn relay [(f (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) (lambda [x y] (f x y))) "
+    "(fn cycle [(g (-> (-> i32/T i32/T i32/T))) (n i32/T)] i32/T "
+    "  (if (= n 0) (apply (g) 2 2) (cycle (lambda [] (by key (relay (g)))) (- n 1)))) "
+    "(fn root [] i32/T :effects [] (cycle (lambda [] local) 3))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "i32/T x)" "i32/T (read))") "")
+        ((Err {message message}) (text/contains message "key -> read -> env.read"))
+        (_ false))
+      (match (check (text/replace input "(- x y)" "(read)") "")
+        ((Err {message message}) (text/contains message "local -> read -> env.read"))
+        (_ false)))))
+
+(test "an inline projection returns a deferred callback as the comparison key"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(fn compare [(x (-> i32/T)) (y (-> i32/T))] i32/T (- (x) (y))) "
+    "(fn (by A K) [(key (-> A K)) (cmp (-> K K i32/T))] (-> A A i32/T) "
+    "  (lambda [a b] (cmp (key a) (key b)))) "
+    "(fn root [] i32/T :effects [] "
+    "  (let plan (by (lambda [(v i32/T)] (lambda [] (read))) compare) (plan 2 3)))")
+    (and
+      (result/is-ok (check (text/replace input "(plan 2 3)" "0") ""))
+      (result/is-ok (check (text/replace input "(lambda [] (read))" "(lambda [] v)") ""))
+      (result/is-ok (check (text/replace input ":effects []" ":effects [read]") ""))
+      (match (check input "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))
+
+(test "a getter with unused arguments preserves a factory result until invocation"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn plus [(n i32/T)] i32/T (+ n (read))) "
+      "(fn twice [(f (-> i32/T i32/T))] (-> i32/T i32/T) (lambda [n] (f (f n)))) "
+      "(fn root [] i32/T :effects [] "
+      "  (let get-task (lambda [(unused i32/T)] (twice plus)) (let task (get-task 4) (task 1))))"))
+    (nullary (text/replace (text/replace input "[(unused i32/T)]" "[]") "(get-task 4)" "(get-task)"))]
+    (array/all (array/literal _ input nullary) (lambda [source]
+      (and
+        (result/is-ok (check (text/replace source "(task 1)" "0") ""))
+        (result/is-ok (check (text/replace source ":effects []" ":effects [read]") ""))
+        (match (check source "")
+          ((Err {message message}) (text/contains message "root -> plus -> read -> env.read"))
+          (_ false)))))))
+
+(test "recursive comparison wrappers preserve invocation slots without growing their captures"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Key [(run (-> i32/T))]) (enum Rank (Low) (High)) "
+      "(fn key [(n i32/T)] Key (new Key (lambda [] n))) "
+      "(fn cmp [(x Key) (y Key)] Rank "
+      "  (if (< (apply (get x run)) (apply (get y run))) (variant _ Low) (variant _ High))) "
+      "(fn by [(f (-> i32/T Key)) (g (-> Key Key Rank))] (-> i32/T i32/T Rank) "
+      "  (lambda [x y] (g (f x) (f y)))) "
+      "(fn reverse [(f (-> i32/T i32/T Rank))] (-> i32/T i32/T Rank) "
+      "  (lambda [x y] (match (f x y) ((Low) (variant _ High)) ((High) (variant _ Low))))) "
+      "(fn repeat [(f (-> i32/T i32/T Rank)) (n i32/T)] Rank "
+      "  (if (= n 0) (f 3 7) (repeat (reverse f) (- n 1)))) "
+      "(fn root [] Rank :effects [] (repeat (by key cmp) 2))"))
+    (host (text/replace input "(lambda [] n)" "(lambda [] (read))"))]
+    (and
+      (result/is-ok (check input ""))
+      (result/is-ok (check (text/replace input "(repeat (reverse f)" "(repeat (by key cmp)") ""))
+      (result/is-ok (check (text/replace input "(reverse f)" "(reverse (lambda [a b] (f a (+ b 1))))") ""))
+      (result/is-ok (check (text/replace host ":effects []" ":effects [read]") ""))
+      (match (check host "")
+        ((Err {message message}) (text/contains message "root -> repeat -> cmp -> read -> env.read"))
+        (_ false)))))
+
+(test "an inferred comparison passes projected callbacks to the comparator only when called"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Key [(load (-> i32/T))]) (enum Rank (Low) (High)) "
+      "(fn key [(n i32/T)] Key (new Key read)) "
+      "(fn cmp [(x Key) (y Key)] Rank "
+      "  (if (< (apply (get x load)) (apply (get y load))) (variant _ Low) (variant _ High))) "
+      "(fn (by A K) [(project (-> A K)) (compare (-> K K Rank))] (-> A A Rank) "
+      "  (lambda [a b] (compare (project a) (project b)))) "
+      "(fn skip [] i32/T :effects [] (let plan (by key cmp) 0)) "
+      "(fn run [] Rank :effects [read] (let plan (by key cmp) (plan 1 2)))"))
+    (reject (lambda [(from text/T) (to text/T) (path text/T)]
+      (match (check (text/replace input from to) "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "skip") "(effects)")
+      (text/= (report-effects input "run")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"cmp\" \"read\")))")
+      (reject "[read]" "[]" "run -> cmp -> read -> env.read")
+      (reject "(load (->" "(mut load (->" "run -> cmp -> indirect call")
+      (reject "(by key cmp) 0" "(by (do (read) key) cmp) 0" "skip -> read -> env.read"))))
+
+(test "a returned comparator keeps the inline key and its named comparison on invocation"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
+      "(import/fn rank \"env\" \"rank\" [i32/T] i32/T) "
+      "(import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(fn/private (by-with A) [(key (-> A i32/T)) (cmp (-> i32/T i32/T i32/T))] "
+      "  (-> A A i32/T :effects [(call key) (call cmp)]) :effects [] "
+      "  (lambda [x y] (cmp (key x) (key y)))) "
+      "(fn/private by [(project (-> i32/T i32/T))] (-> i32/T i32/T i32/T) (by-with project compare)) "
+      "(fn/private compare [(x i32/T) (y i32/T)] i32/T (- (rank x) y)) "
+      "(fn skip [] i32/T :effects [setup] "
+      "  (let/* [(start (setup)) (plan (by (lambda [n] (read (+ n start)))))] 0)) "
+      "(fn run [] i32/T :effects [read rank] (let cmp (by (lambda [n] (read n))) (cmp 1 2)))"))
+    (deny (lambda [(old text/T) (next text/T) (reason text/T)]
+      (match (check (text/replace source old next) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (deny "[setup]" "[]" "skip -> setup -> env.setup")
+      (deny "[read rank]" "[rank]" "run -> read -> env.read")
+      (deny "[read rank]" "[read]" "run -> compare -> rank -> env.rank")
+      (deny "] 0))" "] (plan 1 2)))" "skip -> read -> env.read")
+      (deny "(by-with project compare)" "(do (project 12) (by-with project compare))" "skip -> by -> read -> env.read")
+      (deny "(call cmp)" "" "returned callback exceeds its permitted effects")
+      (deny "(call key)" "" "returned callback exceeds its permitted effects"))))
+
 (test "requiring a saved closure keeps setup in the factory and the host read on invocation"
   (let/* [
     (source (text/format

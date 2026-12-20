@@ -37,8 +37,10 @@
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
+(enum/private Passing (Same) (Data) (Indexed) (Full))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
-  (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
+  (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
+  (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
   (mut eager (option/T demand/Eager)) (mut explicit-returns bool/T) (thrown (Nullable body/Expr))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
@@ -84,12 +86,13 @@
 (type/alias/private SummaryKey (pair/T Key i32/T))
 (struct/private Summary [(expr body/Expr) (types (array/T signature/Type)) (args Callbacks)
   (indices Indices) (value (option/T Known))])
+(type/alias/private Summaries (map/T SummaryKey (list/T Summary)))
 (struct/private Factories [(bodies Bodies) (lookup (-> symbol/Definition (array/T signature/Type) (option/T View)))
-  (active (map/T Key (list/T (option/T Shape)))) (results (map/T SummaryKey (list/T Summary))) (capture bool/T) (recursive bool/T)])
+  (active (map/T Key (list/T (option/T Shape)))) (results Summaries) (closures Summaries) (capture bool/T) (recursive bool/T) (eager bool/T)])
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (indices (map/T i32/T (list/T BoundIndex))) (outer (option/T Scope))
-  (project (option/T (-> body/Expr body/Expr)))])
+  (project (option/T (-> body/Expr body/Expr))) (key i32/T)])
 (struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
   (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T Derivation))
@@ -290,7 +293,7 @@
     (_ (match-choices source choices 0 false (variant _ Some kept)))
     (choices (if (= (vector/length kept) 0) choices (array/of-vector kept)))
     (scopes (array/map choices (lambda [choice]
-      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (get scope indices) (variant _ None) (get scope project))
+      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (get scope indices) (variant _ None) (get scope project) (get scope key))
         (do (project local (get choice pattern) source) local)))))
     (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
@@ -458,8 +461,8 @@
 
 (fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T declaration/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))
-  (indices Indices :default (variant _ Empty))] Scope
-  (let scope (new Scope ctx (map/create) factory (map/create) (map/create) (variant _ None) project)
+  (indices Indices :default (variant _ Empty)) (key i32/T :default 0)] Scope
+  (let scope (new Scope ctx (map/create) factory (map/create) (map/create) (variant _ None) project key)
     (do
       (list/for-each indices (lambda [item]
         (bind-index scope (get (array/get parameters (get item slot)) token) (get item value))))
@@ -682,6 +685,9 @@
 (fn/private factory-results [(bindings inference/T) (scope Scope) (choices Targets)
   (args (array/T body/Argument)) (prior (option/T Known)) (stack (Nullable Parent))] (option/T Known)
   (match choices
+    ((Link (:as (Captured _ _ _) item) rest)
+      (factory-results bindings scope (single (returned-target item)) args
+        (variant _ None) (producer-stack rest args prior stack)))
     ((Link (CheckedHelper _ results) rest)
       (factory-results bindings scope results args (variant _ None) (producer-stack rest args prior stack)))
     ((Link (Matched choice) rest)
@@ -822,11 +828,18 @@
         (_ (variant _ None))))
     (_ (known-index scope value))))
 
+; A forwarding helper passes the same literal arguments on to its captured callbacks.
+(fn/private invokes-capture [(target Target)] bool/T
+  (match target
+    ((Captured _ _ _) true)
+    ((CheckedHelper calls _) (list/any calls invokes-capture))
+    (_ false)))
+
 ; A captured lambda can read a callback array even when every argument is scalar.
 ; The work queue only forwards existing literals so recursion cannot manufacture new index values.
 (fn/private index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)
   (items Targets :default (variant _ Empty)) (countdown bool/T :default false)] Indices
-  (if (or countdown (list/any items (lambda [item] (match item ((Captured _ _ _) true) (_ false))))
+  (if (or countdown (list/any items invokes-capture)
     (list/any known (lambda [arg]
       (match (get arg value)
         ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
@@ -915,6 +928,71 @@
               (if (collect-exits local selected) (get local propagated) all)))))
       (_ all))))
 
+; Wrapping a getter in another one of the same type can retain the previous environment.
+; Check arguments eagerly when the getter escapes directly or supplies a saved intermediate result.
+(fn/private wraps-getter [(checked body/Function)] bool/T
+  (let/* [
+    (sig (get checked signature))
+    (result (get sig result))]
+    (and (signature/callable result) (! (signature/bounded result))
+      (array/any (get sig parameters) (lambda [param] (signature/same (get param type) result)))
+      (match (get checked body)
+        ((Some {op (Lambda _ {type type})}) (signature/callable type))
+        ((Some expr)
+          (let found (array/literal bool/T false)
+            (do
+              (demand/inspect expr (lambda [node]
+                (match (get node op)
+                  ((Lambda _ {type type}) :when (signature/same type result) (array/set found 0 true))
+                  (_ ()))) :nested false)
+              (array/get found 0))))
+        (_ false)))))
+
+(fn/private finite-callbacks [(arg Callback)] bool/T
+  (match (get arg value)
+    ((Direct items) (list/all items (lambda [item]
+      (match item ((:or (Named _ _) (Closure) (Predicate _)) true) (_ false)))))
+    (_ false)))
+
+; An immutable bundle of lambdas without callback inputs cannot capture a prior comparison.
+(fn/private fixed-fields [(expr body/Expr) (args Callbacks)] bool/T
+  (match (get expr op)
+    ((New fields) :when (and (> (array/length fields) 0) (match args ((Empty) true) (_ false)))
+      (array/all fields (lambda [item]
+        (match item
+          ({field {mutable false checked false} value {op (Lambda _ _)}} true)
+          (_ false)))))
+    (_ false)))
+
+; A relay takes the union of possible calls without changing their arguments.
+; Only a choice of results and exact relays can lie between the producer and its recursive call.
+(fn/private relay-parent [(stack (Nullable Parent)) (forward bool/T :default false)
+  (choice bool/T :default false)] (option/T Summary)
+  (match stack
+    ((non-null (Remember _ rest)) (relay-parent rest forward choice))
+    ((non-null (Argument {view {relay (Same)}} _ _ rest)) (relay-parent rest true choice))
+    ((non-null (Branches _ _ _ rest)) (relay-parent rest forward true))
+    ((non-null (Restore _ _ _ prior _ _)) :when (and forward choice) (variant _ Some prior))
+    (_ (variant _ None))))
+
+(fn/private same-summary [(entry Summary) (expr body/Expr) (types (array/T signature/Type))
+  (args Callbacks) (indices Indices)] bool/T
+  (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
+    (same-indices (get entry indices) indices) (same-callbacks (get entry args) args)))
+
+; The first recursive step can replace a callback with the set of functions that it calls.
+; Allow one such step and require an exact fixed point on the next visit.
+(fn/private enter-relay [(factory Factories) (key Key) (expr body/Expr) (args Callbacks)
+  (types (array/T signature/Type)) (indices Indices) (stack (Nullable Parent))] bool/T
+  (match (map/get (get factory active) key)
+    ((Some (:as (Link (None) (Empty)) visits))
+      (match (relay-parent stack)
+        ((Some prior) :when (and (ref/same expr (get prior expr)) (signature/same-types (get prior types) types)
+          (! (same-summary prior expr types args indices)))
+          (do (map/put (get factory active) key (list/prepend (variant _ None) visits)) true))
+        (_ false)))
+    (_ false)))
+
 ; Stop cycles by declaration unless the matched type or the known value decreases.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (Nullable Parent))] (option/T Known)
@@ -923,6 +1001,15 @@
       (ref/nullable (variant Parent Argument call i args stack)))
     (let/* [
       (sig (get call sig))
+      (view (get call view))
+      (_ (match (get view relay)
+        ((Full) ())
+        ; Preserve the actual integer operands for captured tables outside a recursive chain.
+        ((Indexed) :when (and (! (get (get scope factory) recursive)) (list/any args (lambda [arg]
+          (match (get arg value)
+            ((Direct items) (list/any items invokes-capture))
+            (_ false))))) ())
+        ((:as _ kind) (return (resume-value bindings scope stack (variant _ Some (relay-value sig args kind)))))))
       (_ (match (signature/permissions (get sig result))
         ((non-null bound)
           (let value (permitted-value (get sig body-context) (get sig result) bound args)
@@ -936,26 +1023,43 @@
         (match (get arg value) ((Aggregate {content (Choices _)}) true) (_ false)))))
       (indices (index-arguments scope (get call args) args :countdown countdown))
       (bucket (pair/make key (callback-key args)))
-      (prior (option/value-or (map/get (get factory results) bucket) (list/empty)))]
+      ; A named factory with only finite inputs can start a fresh capture on a recursive path.
+      ; Share that result across visits so the same call cannot manufacture fresh environments.
+      (fixed (and (get factory recursive)
+        (or (fixed-fields expr args) (and (signature/callable (get sig result)) (list/all args finite-callbacks)))))
+      (results (if (or fixed (get view composed)) (get factory closures) (get factory results)))
+      (prior (option/value-or (map/get results bucket) (list/empty)))]
       (match (list/find prior (lambda [entry]
-        (and (ref/same (get entry expr) expr) (signature/same-types (get entry types) types)
-          (same-indices (get entry indices) indices) (same-callbacks (get entry args) args))))
+        (same-summary entry expr types args indices)))
         ((Some entry) (resume-value bindings scope stack (get entry value)))
-        (_ :when (enter-summary factory key sig expr args)
+        ; Reuse compositions across recursive visits when their arguments identify a finite set.
+        ; A captured argument can enclose the previous environment again on each recursive edge.
+        (_ :when (and (get factory recursive) (get view composed) (! (list/all args finite-callbacks)))
+          (resume-value bindings scope stack (variant _ None)))
+        (_ :when (or (enter-summary factory key sig expr args)
+          (enter-relay factory key expr args types indices stack))
           (let/* [
             (inner (substitutions sig types))
-            (active (if (get (get call view) dispatch) (with factory {capture true}) factory))
+            (local-factory (if (or (get view dispatch) (get view composed))
+              (with factory {capture true})
+              (if fixed (with factory {recursive false results (get factory closures)}) factory)))
+            (active (let eager (get view getter)
+              (if (bool/= eager (get local-factory eager)) local-factory (with local-factory {eager eager}))))
             (inputs (new Summary expr types args indices (variant _ None)))
-            (next (ref/nullable (variant Parent Restore bindings scope bucket inputs stack)))
+            (next (ref/nullable (variant Parent Restore bindings scope bucket inputs results stack)))
             (local (environment (get sig body-context) active (get sig parameters) args
-              :project (fallback-view (get call view)) :indices indices))
+              :project (fallback-view view) :indices indices :key (get bucket second)))
             (continuation (match (reachable-exits inner local call)
               ((Empty) next)
               ((:as _ failures) (ref/nullable (variant Parent Exits (specialize inner (get sig result)) failures next)))))]
             ; A return in a computed operand bypasses the operation that would consume it.
-            (if (get (get call view) explicit-returns)
+            (if (get view explicit-returns)
               (branches inner local (exits inner local expr :reachable true) continuation)
               (descend inner local expr continuation))))
+        (_ :when (match (relay-parent stack)
+          ((Some parent) (same-summary parent expr types args indices))
+          (_ false))
+          (resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty)))))
         (_ (resume-value bindings scope stack (variant _ None)))))))
 
 (fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
@@ -1015,12 +1119,25 @@
   (let mixed (* -1640531527 (i32/^ (* 31 index) code))
     (i32/^ mixed (i32/>>> mixed 16))))
 
+; Mix the lambda site with the already computed key of its factory arguments.
+; The maximum ignores both alternative order and repeated targets.
+(fn/private capture-code [(items Targets) (latest i32/T)] i32/T
+  (match items
+    ((Empty) latest)
+    ((Link item rest)
+      (let at (match item
+        ((CheckedHelper calls _) (capture-code calls latest))
+        ((:or (Captured expr _ scope) (Dependency (Captured expr _ scope)))
+          (i32/>>> (part-key (get (get expr form) start) (get scope key)) 1))
+        (_ latest))
+        (capture-code rest (if (> at latest) at latest))))))
+
 ; Read cached child keys once, including when several fields share a subtree.
 ; Exact comparisons still distinguish targets and resolve collisions.
 (fn/private slot-key [(index i32/T) (value Known)] i32/T
   (part-key index (match value
     ((Aggregate shape) (+ (* 31 (get shape case-key)) (if (get shape partial) 2 1)))
-    ((Direct _) 3)
+    ((Direct items) (capture-code items 3))
     ((Excluded) 4))))
 
 (fn/private callback-key [(args Callbacks)] i32/T
@@ -1187,7 +1304,7 @@
   (Missing signature/Type Known (option/T body/Expr) (Nullable Parent))
   (Failure signature/Type (option/T body/Expr) Known (Nullable Parent))
   (Mapped Scope signature/Type declaration/Case Known (Nullable Parent))
-  (Restore inference/T Scope SummaryKey Summary (Nullable Parent))
+  (Restore inference/T Scope SummaryKey Summary Summaries (Nullable Parent))
   (Read reader/Form declaration/Field (Nullable Parent))
   (Element body/Expr (Nullable Parent))
   (Branches (array/T body/Expr) i32/T (option/T Known) (Nullable Parent))
@@ -1410,10 +1527,9 @@
             (list/prepend (new Callback 0 (variant _ Direct (single (variant _ Unknown)))) (list/empty)))
           (_ (list/empty)))))
         (resume-value bindings caller rest (merge-exit type normal tag slots))))
-    ((non-null (Restore outer caller key inputs rest))
+    ((non-null (Restore outer caller key inputs results rest))
       (let/* [
         (factory (get caller factory))
-        (results (get factory results))
         (prior (option/value-or (map/get results key) (list/empty)))]
         (do
           (leave-summary factory (get key first))
@@ -1449,7 +1565,11 @@
         (_ (variant _ None)))
         (resume-value bindings scope rest selected)))
     ((non-null (Branches choices next prior rest))
-      (let combined (merge-result prior value)
+      ; An unknown callback in one arm must not erase a known import in another.
+      (let combined (merge-result prior (match value
+        ((None) :when (signature/callable (get (array/get choices (- next 1)) type))
+          (variant _ Some (variant _ Direct (single (variant _ Unknown)))))
+        (_ value)))
         (match combined
           ((Some _) :when (< next (array/length choices))
             (descend bindings scope (array/get choices next)
@@ -1477,7 +1597,7 @@
       (value (array/get args i))
       (next (ref/nullable (variant Parent CaseSlot type item args i slots stack)))]
       (match stack
-        ((non-null (Restore _ _ _ {expr expr} _))
+        ((non-null (Restore _ _ _ {expr expr} _ _))
           :when (and (stored-payload (body/result-tail expr) item i value)
             (match (get (body/result-tail expr) op) ((Variant _ _ saved) (ref/same saved args)) (_ false)))
           (resume-value bindings scope next (stored-target scope bindings value)))
@@ -1504,6 +1624,10 @@
 (fn/private stored-value [(scope Scope) (bindings inference/T) (value body/Expr) (fallback (option/T Known))]
   (option/T Known)
   (match (get value op)
+    ((Lambda params {op (Call (:as {op (Function _ _)} target) args)})
+      :when (and (forwards-inputs params args 0)
+        (array/all args (lambda [arg] (ref/is-null (get arg contract)))))
+      (variant _ Some (variant _ Direct (targets bindings scope target))))
     ((Lambda _ _) (stored-target scope bindings value))
     ((Local token)
       (match (lookup scope token)
@@ -1525,7 +1649,7 @@
         (fields bindings scope type items (+ i 1) entries stack)
         (let next (ref/nullable (variant Parent RecordField type items i entries stack))
           (match stack
-            ((non-null (Restore _ _ _ {expr expr} _))
+            ((non-null (Restore _ _ _ {expr expr} _ _))
               :when (and (! (get (get item field) checked))
                 (match (get (get item value) op) ((Lambda _ _) true) (_ false))
                 (match (get (body/result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
@@ -1695,6 +1819,11 @@
       (descend bindings scope receiver (ref/nullable (variant Parent Read label field stack))))
     ; A successfully constructed record carries precisely the descriptor passed to it.
     ((Descriptor _ {op (NewDescribed _ descriptor)}) (descend bindings scope descriptor stack))
+    ((If test yes no) :when (and (signature/callable (get value type))
+      (match stack ((non-null (:or (Restore _ _ _ _ _ _) (Branches _ _ _ _))) true) (_ false)))
+      (match (completed-condition test)
+        ((Some take) (descend bindings scope (if take yes no) stack))
+        (_ (branches bindings scope (array/literal body/Expr yes no) stack))))
     ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (aggregate-result bindings value)
       (let choice (match (get value op)
         ((If {op (Primitive (:or "<" "i32/<") (:array count {op (Int limit)}))} _ _)
@@ -1927,12 +2056,23 @@
 (fn/private same-field [(a declaration/Field) (b declaration/Field)] bool/T
   (and (ref/same (get a record) (get b record)) (= (get a index) (get b index))))
 
+; A getter can supply another getter when the innermost result contains no environments.
+(fn/private closed-call [(item Target)] bool/T
+  (match item
+    ((:or (Named _ _) (Closure) (Predicate _)) true)
+    ((Dependency target) (closed-call target))
+    ((CheckedHelper calls (Empty)) (list/all calls closed-call))
+    (_ false)))
+
 ; Keep symbolic inputs local to the lambda that binds them.
 ; Nested summaries could grow without bound on a recursive edge.
 (fn/private stable-targets [(params (array/T reader/Form)) (items Targets)] bool/T
   (list/all items (lambda [item]
     (match item
       ((:or (Named _ _) (Delegated _) (CaseInput _) (Projected _ _ _) (Closure) (Predicate _) (Unknown)) true)
+      ; A getter with no symbolic callback parameters needs no substitution at the call site.
+      ((:or (Captured _ _ _) (CheckedHelper _ (Empty))) (= (array/length params) 0))
+      ((Produced calls) (and (= (array/length params) 0) (list/all calls closed-call)))
       ((:or (FromFactory token slot) (FromInput {token token slot slot})) (match (array/maybe-get params slot)
         ((Some param) (ref/same token param))
         (_ false)))
@@ -1972,7 +2112,7 @@
 (fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
   (arm body/Arm)] ArmResult
   (let/* [
-    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (map/create) (variant _ Some outer) (get outer project)))
+    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (map/create) (variant _ Some outer) (get outer project) (get outer key)))
     (pattern (get arm pattern))
     (base (array/length tokens))
     (extended (match (get pattern op)
@@ -2045,7 +2185,7 @@
     ((Lambda params body)
       :when (and (callback-output (specialize bindings (get body type))) (single-exit body))
       (let/* [
-        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None)))
+        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None) (get scope key)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
           (let/* [
             (param (array/get params slot))
@@ -2059,7 +2199,13 @@
               (_ (match (symbolic-input input type)
                 ((Some value) (bind inner token value))
                 (_ ()))))))))]
-        (lambda-result bindings inner (array/map params (lambda [param] (get param token))) body)))
+        ; Built-in data has no symbolic callback slot and unused arguments cannot contribute a target.
+        (let tokens (if (and (signature/callable (get body type)) (array/all params (lambda [param]
+          (or (signature/row-value (specialize bindings (get param type)))
+            (match (parameter-uses body (get param token)) ((Unread) true) (_ false))))))
+          (array/literal reader/Form)
+          (array/map params (lambda [param] (get param token))))
+          (lambda-result bindings inner tokens body))))
     ((Lambda _ body)
       (match (constant-boolean body)
         ((Some value) (variant _ Predicate value))
@@ -2366,20 +2512,16 @@
     (with factory {recursive true results (map/create)})
     factory))
 
-; Distinct inline callbacks would otherwise scan all earlier invocations of the helper.
-; Sum singleton capture sites independently of argument order and compare full identities on collision.
-(fn/private capture-key [(expr body/Expr) (actual Callbacks)] i32/T
-  (list/fold actual (get (get expr form) start) (lambda [key arg]
-    (match (get arg value)
-      ((Direct (Link (Captured callback _ _) (Empty))) (+ key (get (get callback form) start)))
-      (_ key)))))
-
 ; A chain of closures may call the same inner lambda from many different sites.
 ; Distinguish invocations by both the defining environment and the supplied callbacks.
 (fn/private capture [(search Search) (work Work) (target Target) (expr body/Expr) (bindings inference/T)
   (scope Scope) (actual Callbacks) (producer bool/T :default false) (indices Indices :default (variant _ Empty))] unit/T
   (let/* [
-    (at (capture-key expr actual))
+    ; Group by closure site and captured arguments, then compare full identities on collision.
+    (at (list/fold actual (part-key (get (get expr form) start) (get scope key)) (lambda [key arg]
+      (match (get arg value)
+        ((Direct items) (+ key (capture-code items 0)))
+        (_ key)))))
     (seen (get search captures))
     (prior (option/value-or (map/get seen at) (list/empty)))]
     (if (list/any prior (lambda [entry]
@@ -2575,12 +2717,90 @@
           (nested-use (body/result-tail expr) (- reads count) ours))
         (_ (variant _ OtherUse))))))
 
+; A relay preserves the operands or computes new data from them.
+; Passing callbacks inside projected keys requires a full invocation environment.
+(fn/private relay-kind [(checked body/Function) (types (array/T signature/Type))] Passing
+  (match (get checked body)
+    ((Some {op (Lambda params body)})
+      (let/* [
+        (sig (get checked signature))
+        (inputs (get sig parameters))
+        (kind (array/literal Passing (variant _ Same)))]
+        (do
+          (demand/inspect body (lambda [node]
+            (match (get node op)
+              ((:or (Local _) (Match _ _) (Let _ _) (Do _) (Variant _ _ (:array))) ())
+              ((Call {op (Local token)} args)
+                :when (array/any inputs (lambda [input] (ref/same token (get input token))))
+                (match (array/get kind 0)
+                  ((Same) :when (! (forwards-inputs params args 0)) (array/set kind 0 (variant _ Data)))
+                  (_ ())))
+              (_ (array/set kind 0 (variant _ Full))))))
+          (match (array/get kind 0)
+            ((Data)
+              (let bindings (substitutions sig types)
+                (if (array/all inputs (lambda [input]
+                  (function/callback-data (get (signature/ordinary-reference (specialize bindings (get input type))) args)
+                    (lambda [arg] (function/row-data (get sig body-context) arg)))))
+                  (if (array/any params (lambda [param]
+                    (match (specialize bindings (get param type))
+                      ({head (Builtin) name (:or "i32/T" "bool/T")} true)
+                      (_ false))))
+                    (variant _ Indexed) (variant _ Data))
+                  (variant _ Full))))
+            ((:as _ other) other)))))
+    (_ (variant _ Full))))
+
+; Flatten repeated forwarding before the call reaches a recursive consumer.
+(fn/private relay-value [(sig declaration/Function) (args Callbacks) (kind Passing)] Known
+  (let/* [
+    (start (if (= (array/length (get sig parameters)) (list/length args)) ((list/empty Target)) (single (variant _ Unknown))))
+    (calls (list/fold args start (lambda [all arg]
+      (match (get arg value)
+        ((Direct items)
+          (list/fold items all (lambda [prior item]
+            (match item
+              ((CheckedHelper targets _) (union targets prior))
+              (_ (union prior (single item)))))))
+        (_ (union all (single (variant _ Unknown))))))))]
+    ; A new callback and a prior dependency on the same callback become one target.
+    ; Deduplicate after wrapping so a recursive chain reaches a finite set.
+    (let kept (match kind ((Same) calls) (_ (union (list/empty) (list/map calls dependency))))
+      (variant _ Direct (single (variant _ CheckedHelper kept (list/empty)))))))
+
+; Only direct calls consume the captures of a composition that returns data.
+; Reuse the proof across invocations of the same checked function.
+(fn/private composes [(checked body/Function)] bool/T
+  (match (get checked body)
+    ((Some {op (Lambda _ body)})
+      (match (signature/underlying (get (get checked signature) result))
+        ({head (Builtin) name "->" permissions null}
+          (let inputs (get (get checked signature) parameters)
+            (and (> (array/length inputs) 0)
+              (array/all inputs (lambda [input]
+                (and (signature/callable (get input type))
+                  (match (parameter-uses body (get input token)) ((DirectCalls) true) (_ false)))))
+              (function/row-data (get (get checked signature) body-context) (get body type)))))
+        (_ false)))
+    (_ false)))
+
 (fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse
   (let sig (get checked signature)
     (match (get checked body)
       ((Some expr) :when (! (signature/bounded (get sig result)))
         (match (array/maybe-get (get sig parameters) slot)
           ((Some {token token projection (None)}) (parameter-uses expr token))
+          (_ (variant _ OtherUse))))
+      ; A bare lambda cannot call an input during setup.
+      ; Keep its capture only when the checked return row carries the whole callback slot.
+      ((Some {op (Lambda _ _)})
+        (match (signature/underlying (get sig result))
+          ({head (Builtin) name "->" permissions (non-null {calls calls})}
+            :when (array/any calls (lambda [dep]
+              (match dep
+                ({binding {slot index tag ""} steps (Empty)} (= slot index))
+                (_ false))))
+            (variant _ Stored))
           (_ (variant _ OtherUse))))
       (_ (variant _ OtherUse)))))
 
@@ -2589,7 +2809,7 @@
     (match (map/get cache slot)
       ((Some answer) answer)
       (_
-        (let answer (classify-input (get view checked) slot)
+        (let answer (if (get view composed) (variant InputUse Stored) (classify-input (get view checked) slot))
           (do (map/put cache slot answer) answer))))))
 
 ; Follow a single forwarded slot only when its call supplies the enclosing result.
@@ -2615,6 +2835,9 @@
 
 (fn/private stored-argument [(factory Factories) (view View) (types (array/T signature/Type)) (arg body/Argument)] bool/T
   (match arg
+    ; A recursive caller walks its own arguments eagerly.
+    ; A nested factory can still defer a lambda that it passes to the same helper.
+    (_ :when (or (get factory eager) (and (get factory recursive) (= (map/size (get factory active)) 0))) false)
     ({contract null :slot value {op (:or (Lambda _ _) (Local _)) type type}} :when (callable type)
       (stores-input factory view types slot (list/empty)))
     (_ false)))
@@ -3013,7 +3236,7 @@
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
   (let/* [
-    (fresh (and nested (! (get (get scope factory) recursive)) (! (reentered (get work origin) (get (get work origin) target)))))
+    (fresh (and nested (! (get (get scope factory) eager)) (! (get (get scope factory) recursive)) (! (reentered (get work origin) (get (get work origin) target)))))
     (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
     (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
       :refine-match (variant _ Some (lambda [node] (reachable-match bindings scope node)))
@@ -3033,7 +3256,7 @@
         (variant _ None)))))
 
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
-  (expr body/Expr) (parameters (array/T declaration/Parameter)) (producer bool/T :default false)
+  (expr body/Expr) (parameters (array/T declaration/Parameter)) (producer bool/T :default false) (eager bool/T :default false)
   (helpers (option/T View) :default (variant _ None))
   (returned (option/T body/Expr) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
@@ -3042,7 +3265,7 @@
     ; Keep delayed captures separate from the ordinary eager factory cache.
     (active (if producer (with factory {capture true results (map/create)})
       (invocation-factory factory work false)))
-    (scope (environment ctx active parameters (get work callbacks) :project fallback :indices (get work indices)))]
+    (scope (environment ctx (if eager (with active {eager true}) active) parameters (get work callbacks) :project fallback :indices (get work indices)))]
     (inspect-local index search work bindings scope expr (match helpers ((Some _) true) (_ false)) (! producer)
       :view helpers :returned returned :fallback fallback)))
 
@@ -4164,7 +4387,7 @@
         (_ false)))
     (_ false)))
 
-; The opposite payload of a result carrying a callback can depend on specialization.
+; The opposite payload and the data passed between two callbacks can depend on specialization.
 ; Keep the original body available when a later call needs conservative traversal.
 (fn/private body-view [(entry Body) (actual (array/T signature/Type)) (index symbol/T) (cache Bodies) (resolve Resolver)] View
   (let/* [
@@ -4173,6 +4396,7 @@
     (types (if (= (array/length actual) 0) actual
       (match (propagation/parts (get sig result))
         ((Some {success success}) :when (or (callable success) (propagation/error-callback (get sig result))) actual)
+        (_ :when (match (get original body) ((Some {op (Lambda _ _)}) true) (_ false)) actual)
         (_ (array/literal signature/Type)))))]
     (match (list/find (get entry views) (lambda [view] (signature/same-types (get view types) types)))
       ((Some view) view)
@@ -4184,8 +4408,10 @@
             (exact-forwarder index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
-            (new View forwards types checked output split (dispatcher checked output)
-              (variant _ None) (list/empty) (map/create) (variant _ None) false (direct-throw original))))
+            (let composed (composes checked)
+              (new View forwards types checked output split (dispatcher checked output) composed
+                (if composed (relay-kind checked types) (variant _ Full)) (wraps-getter checked)
+                (variant _ None) (list/empty) (map/create) (variant _ None) false (direct-throw original)))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
@@ -4330,13 +4556,16 @@
         (_ reason))))
     (variant _ None)))
 
+; The first table also interns composed closures across recursive visits.
+; Widened results use a separate table on the recursive edge.
 (fn/private factories [(index symbol/T) (cache Bodies) (resolve Resolver)] Factories
-  (new Factories cache (lambda [item types]
-    (match (checked-body index cache item resolve types)
-      ((Ok view) (variant _ Some view))
-      ; The normal call walk propagates any error.
-      (_ (variant _ None))))
-    (map/create) (map/create) false false))
+  (let results ((map/create SummaryKey (list/T Summary)))
+    (new Factories cache (lambda [item types]
+      (match (checked-body index cache item resolve types)
+        ((Ok view) (variant _ Some view))
+        ; The normal call walk propagates any error.
+        (_ (variant _ None))))
+      (map/create) results results false false false)))
 
 ; Re-entering a producer can wrap its previous callback in a fresh closure forever.
 ; Use the conservative eager walk on the recursive edge to bound the captured environments.
@@ -4367,10 +4596,11 @@
           (sig (get checked signature))
           (bindings (substitutions sig types))]
           (match (get checked body)
-            (_ :when (get view dispatch) (variant _ Ok ()))
+            (_ :when (or (get view dispatch) (get view composed)) (variant _ Ok ()))
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
+                :eager (get view getter)
                 :returned (match (body/result-tail expr)
                   ((:as {op (Variant _ _ _)} tail)
                     :when (and (ordinary-case tail) (! (reentered (get work origin) item))

@@ -29,6 +29,8 @@ Items need no `order/Ord` implementation, so a [bound method](../../../../../tes
 Use `order/by` to compare a projected key or `order/by-with` to supply a custom key comparator.
 `order/reverse` reverses the result while preserving operand order, even when the two arguments have different types.
 `order/then` calls its second comparator only on ties.
+Building a comparator leaves calls to the projection and comparison functions until invocation.
+When you invoke a chained comparator, allow the host calls of both comparators even if the second runs only on ties.
 Reuse the same comparison for sorting, binary search and [sorted stream comparison](ordered.md#sorted-stream-comparison).
 
 ```dx
