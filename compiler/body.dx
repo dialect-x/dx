@@ -1620,10 +1620,11 @@
       (lambda [(i i32/T)] (result/T Expr signature/Error)
         (let/* [
           (type (apply expected i))
-          (arg (try/result (infer-operand scope (array/get items (+ start i)) type receiver)))]
+          (inferred (infer-operand scope (array/get items (+ start i)) type receiver))
+          (arg (try/result inferred))]
           (do (try/result (check-argument scope name (+ offset i) type arg))
             (if receiver (try/result (check-forwarder scope type arg)) ())
-            (variant _ Ok arg)))) receiver)))
+            inferred))) receiver)))
 
 (fn/private validate [(scope Scope) (name text/T) (types (array/T signature/Type)) (args (array/T Expr)) (i i32/T)
   (offset i32/T :default 0)]
@@ -2120,9 +2121,10 @@
       (let/* [
         (input (array/get inputs i))
         (type (type-at i))
-        (value (try/result (infer-operand scope (get input value) type)))]
+        (inferred (infer-operand scope (get input value) type))
+        (value (try/result inferred))]
         (do (try/result (check-input scope name input type value))
-          (variant _ Ok value))))))
+          inferred)))))
 
 ; A nested specialization has already resolved its written type and checked its operand.
 (struct/private CheckedInput [(application inference/Application) (value Expr)])

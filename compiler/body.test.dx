@@ -397,6 +397,24 @@
       (reports (text/replace code "helper (-> (-> i32/T :effects [])" "helper (-> (-> i32/T)")
         "a function requiring a bounded callback must be called directly or passed to a matching helper parameter"))))
 
+(test "checked arguments locate nested callback mismatches on direct and local calls"
+  (let/* [
+    (plain "(-> (-> (-> i32/T) i32/T) i32/T)")
+    (bounded "(-> (-> (-> i32/T) i32/T :effects [(row 0)]) i32/T)")
+    (forwarder (text/format "(-> " bounded " i32/T)"))
+    (code (lambda [(call text/T)] (text/format
+      "(fn bad [(r " plain ")] i32/T 0)\n"
+      "(fn pass [(r " bounded ")] i32/T 0)\n"
+      "(fn relay [(f " forwarder ")] i32/T 0)\n"
+      "(fn f [(invoke (-> " forwarder " i32/T))] i32/T\n  (" call "))")))
+    (index (index-of (code "do (relay :f pass) (invoke pass)")))
+    (problem (text/format ": callback input 0 must accept " bounded " but declares " plain))]
+    (and
+      (result/is-ok (body/check index (signature index "f")))
+      (reports (code "relay :f (if true pass bad)") (text/format "input.dx:5:27" problem) true)
+      (reports (code "invoke (if true pass bad)") (text/format "input.dx:5:25" problem) true)
+      (reports (code "apply invoke bad") (text/format "input.dx:5:17" problem) true))))
+
 (test "a recursive call retains the function definition and typed argument"
   (let/* [
     (index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))

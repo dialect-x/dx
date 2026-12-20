@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse the checked operand after argument validation.
-Preserve diagnostics, retries for delayed arguments and callback constraints.
+Locate typed JSON decoding errors in the original input without scanning successful documents twice.
+Show the column and the path of a rejected value in the [payment filter](app/json-total.dx).
 
 ## Bootstrap details
+
+The [argument checker](compiler/body.dx) reuses the successful inference result after checking an operand.
+[Callback tests](compiler/body.test.dx) check mismatches at the written arguments of direct and local calls.
 
 The [JSON Lines filter](docs/guide/filters.md#stream-json-lines-and-csv) follows nested keys and indices with `--pointer`.
 [JSON Pointer tests](tests/json-pointer.test.dx) exercise exact key matching, escaped separators and large indices.
@@ -46,9 +49,6 @@ The [type checker](compiler/body.dx) records local references without allocating
 
 [`dx calls --bindings`](docs/spec/bindings.md) collects calls and local bindings in one walk of the checked expressions.
 [Observer tests](compiler/program.test.dx) check traversal order and the original token positions when the caller edits the token array.
-
-`json/read-array` returns each decoded element with its [original source range](docs/spec/json.md).
-[Reader tests](tests/json-decode.test.dx) cover escaped text, deep nesting, malformed input and repeated values.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
