@@ -99,6 +99,25 @@ Malformed input keeps the error from `json/read` and a valid non-array fails at 
       (_ false))))
 ```
 
+Use `:locate-rows true` on either reader to locate the fields of object elements.
+On `json/read-object` this also enables array element locations.
+The `members` array of a `json/LocatedElement` holds each `json/LocatedMember` in source order, including duplicate keys.
+It is empty for other elements or when the option is off.
+A row field keeps its complete decoded value and range.
+Arrays inside a field have no further locations.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "find the written key of the second row"
+  (let source "{\"servers\":[{\"port\":80},{\"p\\u006frt\":443}]}"
+    (match (json/read-object source :locate-rows true)
+      ((Ok (:array {elements (:array _ {members (:array {key "port" start i key-end j})})}))
+        (text/= (text/slice-code-units source i j) "\"p\\u006frt\""))
+      (_ false))))
+```
+
 `(json/write value)` returns `(result/T text/T json/WriteError)`.
 The output uses compact separators and the same string escaping as `json/quote` for both keys and values.
 Every `Number` payload must be a single number token with no surrounding whitespace.

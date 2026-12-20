@@ -330,6 +330,39 @@
           {key "b" value-start 57 end 59 elements (:array)})) true)
         (_ false)))))
 
+(test "JSON rows keep duplicate spellings and absolute field ranges without descending into field values"
+  (let input "{\"a\":[{\"\\u0078\":\"🍋\", \"x\": [1]  }, { }, true, {\"y\":0, \"x\":-1} ], \"z\":0}"
+    (and
+      (match (json/read-object input :locate-arrays true)
+        ((Ok (:array {elements (:array {members (:array)} :rest)} _)) true)
+        (_ false))
+      (match (json/read-object input :locate-rows true)
+        ((Ok (:array
+          {key "a" value-start 5 end 63 elements (:array
+            {start 6 end 33 members (:array
+              {key "x" start 7 key-end 15 value (String "🍋") value-start 16 end 20}
+              {key "x" start 22 key-end 25 value (Array (:array (Number "1"))) value-start 27 end 30 elements (:array)})}
+            {start 35 end 38 value (Object (:array)) members (:array)}
+            {value (Bool true) members (:array)}
+            {start 46 end 61 members (:array
+              {key "y" start 47 key-end 50 value-start 51 end 52}
+              {key "x" start 54 key-end 57 value-start 58 end 60})})}
+          {key "z" start 65 value-start 69 end 70})) true)
+        (_ false)))))
+
+(test "JSON row locations are optional for a root array"
+  (let input " [ {\"x\":1}, [{\"x\":2}], {\"x\":3} ] "
+    (and
+      (match (json/read-array input)
+        ((Ok (:array {members (:array)} _ {members (:array)})) true)
+        (_ false))
+      (match (json/read-array input :locate-rows true)
+        ((Ok (:array
+          {members (:array {key "x" start 4 value (Number "1") end 9})}
+          {value (Array _) members (:array)}
+          {members (:array {key "x" value (Number "3")})})) true)
+        (_ false)))))
+
 (test "JSON object member ranges stop after a deeply nested value"
   (let/* [
     (value (text/format (text/join (array/repeat "[{\"\":" 4096) "") "0" (text/join (array/repeat "}]" 4096) "")))
@@ -383,5 +416,7 @@
           (and
             (match (json/read-array s) ((Err pos) (= pos at)) (_ false))
             (match (json/read-object s) ((Err pos) (= pos at)) (_ false))
-            (match (json/read-object s :locate-arrays true) ((Err pos) (= pos at)) (_ false))))
+            (match (json/read-object s :locate-arrays true) ((Err pos) (= pos at)) (_ false))
+            (match (json/read-object s :locate-rows true) ((Err pos) (= pos at)) (_ false))
+            (match (json/read-array s :locate-rows true) ((Err pos) (= pos at)) (_ false))))
         (_ false)))))

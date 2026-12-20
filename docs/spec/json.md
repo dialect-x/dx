@@ -20,6 +20,9 @@ The [decoder tests](../../tests/json-decode.test.dx) cover a surrogate pair acro
 `json/read-array` gives each top-level element its decoded value and original range, even for nested arrays and objects.
 Use `(json/read-object source :locate-arrays true)` to locate the immediate items of array members without parsing the values twice.
 The [settings mapper](data-imports.md) uses these ranges to diagnose incompatible elements.
+Pass `:locate-rows true` to either reader to retain the immediate fields of object elements, including their original key and value ranges.
+Object roots also retain the containing array locations.
+Locations stop at the row fields even when a field itself contains an array of objects.
 Both functions locate tokens only after `json/read` validates the whole document.
 A valid root of the wrong kind fails at its first token and syntax errors retain their original offsets.
 

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Locate the fields of JSON object rows for typed data imports.
-Keep the original key and value ranges across escapes, reordered fields and duplicate keys without parsing each row twice.
+Reject records wider than 10,000 fields during type checking.
+Report the first excess field before constructing a WasmGC struct or importing a matching JSON row.
 
 ## Bootstrap details
+
+[JSON readers](std/json.dx) can locate the fields of object rows with `:locate-rows true`.
+[Range checks](tests/json-decode.test.dx) cover both root kinds, duplicate keys, escaped spellings and nested field values.
 
 [Command emission](compiler/emit.dx) discards the result of a folded branch without scheduling the original conditional again.
 [Execution checks](tests/known-branch.mjs) cover setup effects, the selected arm and an early return.
@@ -46,9 +49,6 @@ The [function checker](compiler/function.dx) now reuses a successful type result
 
 [Component checks](tests/component.mjs) reject a compatible patch version substituted for a retained WIT interface.
 The [launcher](tools/component.mjs) checks the final names with [dX](tools/wit.dx) before replacing either artifact.
-
-[Local provider plans](docs/spec/providers.md) check versioned component imports against a platform, ABI, features and proposed grants.
-[Resolver tests](tools/provider.test.dx) distinguish missing, incompatible, ambiguous, ungranted and unsupported bindings.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
