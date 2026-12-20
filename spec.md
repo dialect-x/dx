@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Represent a missing native callback declaration without allocating a wrapper for every compiler type.
-Keep named callbacks distinct through aliases and compare anonymous parameter and result slots structurally.
+Reduce the allocation cost of a missing callback effect bound.
+Keep an unannotated callback distinct from one explicitly restricted to no host calls.
 
 ## Bootstrap details
+
+The [signature checker](docs/spec/native-calls.md) stores the declaration of a named native callback or continuation as a nullable reference.
+Aliases preserve its identity and anonymous signatures still compare their parameter and result slots.
 
 [`array/map-indexed`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) numbers [source map requests](tools/source-map.dx) before sorting by byte offset.
 [`array/try-map-indexed`](.claude/skills/dx/references/standard-library/results.md#collecting-results) passes the original index and element to a transformation that can fail.
@@ -48,9 +51,6 @@ The checker still includes calls and error callbacks from the [earlier steps](ve
 
 For a [match on a known input](docs/spec/result-case-rows.md), only reachable arms and guards can propagate an error callback.
 The [verification programs](verify/error-handling.md#raised-and-forwarded-errors) check separate failure paths, discarded calls and mapper setup against actual host calls.
-
-The [fallible mapping model](verify/error-handling.md#callbacks-mapped-by-case) checks missing, successful and failed transformations against actual host calls.
-The mapper tests also check the arguments used during setup and invocation.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

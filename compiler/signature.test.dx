@@ -37,6 +37,16 @@
       (ref/same first last))
     (_ false)))
 
+(test "native callbacks preserve declaration identity through aliases and compare anonymous slots"
+  (match (check (text/format
+    "(fn/type First (FnRef i32/T)) (fn/type Second (FnRef i32/T)) (type/alias Alias First) "
+    "(fn f [(a First) (b Second) (x (FnRef i32/T)) (y (FnRef i32/T)) (z (FnRef i64/T))] Alias a)"))
+    ((Ok {parameters (:array {type a} {type b} {type x} {type y} {type z}) result alias})
+      (and (signature/same a alias) (= (signature/type-key a) (signature/type-key alias))
+        (! (signature/same a b)) (! (signature/same a x)) (! (signature/same x a))
+        (signature/same x y) (! (signature/same x z))))
+    (_ false)))
+
 (test "aliases substitute in their definition scope without capturing a caller type parameter"
   (match (check "(namespace p/q :as m (struct T []) (type/alias (F A) (-> T A))) (fn (f T) [(x (m/F T))] (m/F T) x)")
     ((Ok sig) (text/= (function/render sig) "(-> (-> m/T T) (-> m/T T))"))

@@ -2663,14 +2663,14 @@
   (let parts (get type args)
     (if (! bind) (signature/packed (get scope index) (array/get parts count))
       ; A shorter continuation no longer has its original callback's declared signature.
-      (let suffix (if (= count 0) type (with type {native-id (variant _ None) args
+      (let suffix (if (= count 0) type (with type {native-id (ref/null symbol/Definition) args
         (array/init (- (array/length parts) count) (lambda [i] (array/get parts (+ i count))))}))
         ; The bind instruction names its own destination independently of the source.
         (variant _ Ok (match expected
           ((Some hint) (match (try/result (native-heap scope hint))
             ((:as {head (Builtin) name "cont/T"} target)
               :when (and (! (signature/same suffix target))
-                (or (signature/named-continuation target) (match (get target native-id) ((None) true) (_ false)))
+                (or (signature/named-continuation target) (ref/is-null (get target native-id)))
                 (result/is-ok (record/check-native-slots (get scope context) suffix target))) target)
             (_ suffix)))
           (_ suffix)))))))
@@ -2685,7 +2685,7 @@
 (fn/private bind-hint [(scope Scope) (type signature/Type) (values bool/T)] (result/T signature/Type signature/Error)
   (let target (match (reference/heap type)
     ((:as {head (Builtin) name "cont/T"} base)
-      (with (try/result (signature/native-shape (get scope index) base)) {native-id (variant _ None)}))
+      (with (try/result (signature/native-shape (get scope index) base)) {native-id (ref/null symbol/Definition)}))
     (_ type))
     (if values (packed-hint scope target) (variant _ Ok target))))
 
@@ -3268,7 +3268,7 @@
   (match (get token value)
     ((Group 40 (:array {value (Symbol "FnRef")} :rest))
       (match (try/result (signature/annotation ctx token))
-        ((:as {head (Builtin) name "FnRef" native-id (None) args (:array _ :rest)} type) (variant _ Ok type))
+        ((:as {head (Builtin) name "FnRef" native-id null args (:array _ :rest)} type) (variant _ Ok type))
         (_ (raise (signature/error ctx token "expected an anonymous FnRef for table dispatch")))))
     (_ (signature/named-function ctx token))))
 
@@ -3285,7 +3285,7 @@
       ((Some token) (variant (option/T signature/Type) Some
         (try/result (table-annotation (get scope context) token))))
       (_ (variant _ None))))
-    (bare (match explicit ((Some {native-id (None)}) true) (_ false)))
+    (bare (match explicit ((Some {native-id null}) true) (_ false)))
     (native (if multiple (try/result (signature/native-parts parts "table/call-values" :pair-only true)) parts))
     (slots (get (array/get native last) args))
     (_ (if (and multiple (! (array/all slots (lambda [slot] (function/abi-value entry slot false)))))

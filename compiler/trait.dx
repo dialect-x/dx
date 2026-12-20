@@ -929,7 +929,7 @@
 (fn/private private-receiver [(receiver signature/Type)] bool/T
   (let type (signature/underlying receiver)
     (match type
-      ((:or {head (Named {private true})} {native-id (Some {private true})}) true)
+      ((:or {head (Named {private true})} {native-id (non-null {private true})}) true)
       (_ (array/any (get type args) private-receiver)))))
 
 (fn/private public-implementation [(impl symbol/Implementation) (receiver signature/Type)] bool/T

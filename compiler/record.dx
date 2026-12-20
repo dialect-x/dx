@@ -84,7 +84,7 @@
   (match type
     ; A continuation inferred from a named callback does not inherit the callback's parent.
     ({name "cont/T"} :when (! (signature/named-continuation type)) (variant _ Ok (variant _ None)))
-    ((:or {head (Named item)} {native-id (Some item)})
+    ((:or {head (Named item)} {native-id (non-null item)})
       (match (get (get item form) value)
         ((Group 40 (:or
           (:array {value (Symbol tag)} head _ {value (Keyword "wasm/parent")} token :rest)
@@ -93,7 +93,7 @@
             (declaration (try/result (signature/declaration-context ctx item head (or (text/= tag "struct") (text/= tag "array/type") (text/= tag "fn/type") (text/= tag "cont/type")))))
             (base (signature/underlying (try/result (signature/annotation declaration token))))]
             (match type
-              ({native-id (Some _)}
+              ({native-id (non-null _)}
                 (if (and (signature/open-layout base)
                   (if (signature/named-continuation type) (signature/named-continuation base) (named-callback base)))
                   (variant _ Ok (variant _ Some (with base {source (get item source) token token})))
@@ -122,7 +122,7 @@
 
 (fn/private heap-declaration [(type signature/Type)] symbol/Definition
   (match type
-    ((:or {head (Named item)} {native-id (Some item)}) item)
+    ((:or {head (Named item)} {native-id (non-null item)}) item)
     (_ (trap))))
 
 (fn/private resolve-descriptor [(index symbol/T) (item symbol/Definition) (token reader/Form)]
@@ -153,7 +153,7 @@
     (ctx (signature/context index (heap-declaration (array/get members 0)) owner))
     (type (try/result (signature/annotation ctx token)))
     (_ (match type
-      ({head (Builtin) name "FnRef" native-id (None)} ())
+      ({head (Builtin) name "FnRef" native-id null} ())
       (_ (raise invalid))))
     (params (callback-slots type))
     (n (array/length params))]
@@ -189,7 +189,7 @@
         (ctx (signature/context index item owner))
         (type (try/result (signature/annotation ctx token)))]
         (match (signature/underlying type)
-          ((:as {native-id (Some original)} native) :when (ref/same original item) (variant _ Ok native))
+          ((:as {native-id (non-null original)} native) :when (ref/same original item) (variant _ Ok native))
           (_ :when (or (is-record type) (signature/named-array type)) (variant _ Ok type))
           (_ (raise invalid))))))))
     (structural (signature/structural-layout (array/get members 0)))
@@ -396,7 +396,7 @@
   (match (signature/underlying type) ({head (Builtin) name (:or "Nullable" "funcref")} true) (_ false)))
 
 (fn/private named-callback [(type signature/Type)] bool/T
-  (match type ({name "FnRef" native-id (Some _)} true) (_ false)))
+  (match type ({name "FnRef" native-id (non-null _)} true) (_ false)))
 
 ; Checks whether an explicit view can widen a record, array, named function or named continuation.
 (fn widens [(ctx signature/Context) (expected signature/Type) (actual signature/Type)]

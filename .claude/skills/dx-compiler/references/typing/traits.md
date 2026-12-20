@@ -75,6 +75,7 @@ Compare emitted WAT with and without that declaration in command and library mod
 
 When changing native receiver lookup, compare a direct implementation with one written through a type alias.
 A named callback and an anonymous continuation created from it can carry the same declaration in `native-id`.
+When both declarations are null, compare the parameter and result slots structurally as in the [signature tests](../../../../../compiler/signature.test.dx).
 Check their kinds as well as declaration identity with the [receiver tests](../../../../../compiler/program.test.dx) and run `tests/commands.sh continuations-emission`.
 
 For negative trait tests, define a local type that implements only the prerequisites.

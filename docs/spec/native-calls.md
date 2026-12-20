@@ -2,6 +2,11 @@
 
 [Specification](../../spec.md) · [Wasm types and recovery](index.md#wasm-types-and-recovery) · [Glossary](../glossary.md)
 
+The [signature checker](../../compiler/signature.dx) stores a nullable reference to the declaring definition of a named callback or continuation.
+Aliases preserve that identity.
+Two anonymous callbacks compare their parameter and result slots structurally.
+The [signature tests](../../compiler/signature.test.dx) distinguish two named declarations with the same slots and check both directions of a named and anonymous comparison.
+
 [Closure casts](../../.claude/skills/dx/references/types/casts.md) recover a callable value from `eq/T` with `ref/test`, `ref/cast` and `:is`.
 The original environment survives narrowing.
 A general struct pattern covers all closures.

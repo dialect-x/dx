@@ -46,7 +46,7 @@
   (match (signature/underlying type)
     ({head (Named item)} (symbol/result-key item))
     ; A continuation built from a named callback depends on the group without joining it.
-    ((:as {native-id (Some item)} base)
+    ((:as {native-id (non-null item)} base)
       :when (or (text/= (get base name) "FnRef") (signature/named-continuation base)) (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
@@ -98,7 +98,7 @@
   (match type
     ({head (Builtin) name (:or "cont/T" "FnRef")}
       (let parent (match (get type native-id)
-        ((Some item) (try/result (record/parent (signature/context (get state symbols) item (get item owner)) type)))
+        ((non-null item) (try/result (record/parent (signature/context (get state symbols) item (get item owner)) type)))
         (_ (variant option/T None)))
         (variant _ Ok (if (text/= (get type name) "cont/T")
           (variant _ Continuation (try/result (signature/continuation-callback (get state symbols) type)) parent)
@@ -125,7 +125,7 @@
   (let/* [
     (type (signature/underlying input))
     (base (match type
-      ((:or {head (Named item)} {native-id (Some item)})
+      ((:or {head (Named item)} {native-id (non-null item)})
         (let/* [
           (owner (get item owner))
           (label (symbol/spelling (get state symbols) owner item))]
@@ -134,7 +134,7 @@
             (if (text/= owner (get state entry)) label (text/format owner "/" label)))))
       (_ (get type name))))
     (args (get type args))]
-    (if (or (= (array/length args) 0) (match (get type native-id) ((Some _) true) (_ false))) base
+    (if (or (= (array/length args) 0) (! (ref/is-null (get type native-id)))) base
       (text/format "(" base " " (text/join (array/map args (lambda [arg] (name state arg))) " ") ")"))))
 
 (fn/private has-payload [(cases (array/T declaration/Case))] bool/T

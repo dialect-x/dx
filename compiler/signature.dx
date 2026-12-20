@@ -35,13 +35,14 @@
 
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
+; A native callback or continuation can carry its declaring definition in native-id.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
-  (permissions (option/T Effects)) (native-id (option/T symbol/Definition))])
+  (permissions (option/T Effects)) (native-id (Nullable symbol/Definition))])
 
 ; Constructs a type without a callback requirement.
 ; A checked callback can add a bound without changing its Wasm representation.
 (fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
-  (new Type file token name head args (variant _ None) (variant _ None)))
+  (new Type file token name head args (variant _ None) (ref/null symbol/Definition)))
 
 ; Binds a trait member to a type in the surrounding declaration.
 ; Keeps its name and resolved type together.
@@ -278,7 +279,7 @@
 ; Distinguishes an explicit continuation declaration from a continuation made from a named callback.
 (fn named-continuation [(type Type)] bool/T
   (match type
-    ({name "cont/T" native-id (Some {form {value (Group 40 (:array
+    ({name "cont/T" native-id (non-null {form {value (Group 40 (:array
       {value (Symbol (:or "cont/type" "cont/type/private"))} :rest))}})} true)
     (_ false)))
 
@@ -295,7 +296,7 @@
 ; Returns the function reference used by a concrete continuation's Wasm heap type.
 (fn continuation-callback [(index symbol/T) (type Type)] (result/T Type Error)
   (match (get type native-id)
-    ((Some item) :when (named-continuation type) (declared-callback index item))
+    ((non-null item) :when (named-continuation type) (declared-callback index item))
     (_ (variant _ Ok (with type {name "FnRef"})))))
 
 ; Both native declarations accept an optional open flag followed by an optional parent.
@@ -339,7 +340,7 @@
                             (match (try/result (expand nested token item params args body contract))
                               ((Alias _ value) value)
                               (_ (trap)))))
-                          (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)}))))))
+                          (variant _ Ok (variant Head Alias item (with value {native-id (ref/nullable item)}))))))
                     (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
                 ((:or "cont/type" "cont/type/private")
                   (match forms
@@ -349,7 +350,7 @@
                         (slots (if (list/any (get ctx aliases) native-alias) (array/literal Type)
                           (get (try/result (declared-callback (get ctx index) item)) args)))
                         (value (make (get item source) (get item token) "cont/T" (variant _ Builtin) slots))]
-                        (variant _ Ok (variant Head Alias item (with value {native-id (variant _ Some item)})))))
+                        (variant _ Ok (variant Head Alias item (with value {native-id (ref/nullable item)})))))
                     (_ (raise (error ctx token "cont/type expects a name and a callback type")))))
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
@@ -360,7 +361,7 @@
 ; Reports whether a declared WasmGC type allows subtypes.
 (fn open-layout [(type Type)] bool/T
   (match (underlying type)
-    ((:as (:or {head (Named item)} {native-id (Some item)}) base)
+    ((:as (:or {head (Named item)} {native-id (non-null item)}) base)
       (match (get (get item form) value)
         ((Group 40 (:array _ _ _ {value (Keyword "wasm/open")} :rest))
           (or (! (text/= (get base name) "cont/T")) (named-continuation base)))
@@ -842,14 +843,14 @@
 ; Resolves the named function type supplied by `:wasm/type`.
 (fn named-function [(ctx Context) (token reader/Form)] (result/T Type Error)
   (match (underlying (try/result (annotation ctx token)))
-    ((:as {name "FnRef" native-id (Some _)} type) (variant _ Ok type))
+    ((:as {name "FnRef" native-id (non-null _)} type) (variant _ Ok type))
     (_ (raise (error ctx token ":wasm/type expects a named fn/type")))))
 
 ; Restores one layer of a named native signature before inspecting its slots.
 ; A reference carries its declaration alone and a complete FnRef always has a result slot.
 (fn native-shape [(index symbol/T) (type Type)] (result/T Type Error)
   (match type
-    ({native-id (Some item) args (:array)}
+    ({native-id (non-null item) args (:array)}
       (let ctx (context index item (get item owner))
         (variant _ Ok (underlying (try/result (annotation ctx (get item token)))))))
     (_ (variant _ Ok type))))
@@ -937,7 +938,7 @@
 (fn type-key [(type Type)] i32/T
   (let base (underlying type)
     (match (get base native-id)
-      ((Some item) (get (get item token) start))
+      ((non-null item) (get (get item token) start))
       (_ (hash-heads (get base args) 0 (head-code base))))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
@@ -948,9 +949,7 @@
   (match (get a head)
     ((Builtin) (match (get b head)
       ((Builtin) (and (text/= (get a name) (get b name))
-        (match (get a native-id)
-          ((None) (match (get b native-id) ((None) true) (_ false)))
-          ((Some item) (match (get b native-id) ((Some other) (ref/same item other)) (_ false))))))
+        (ref/same (get a native-id) (get b native-id))))
       (_ false)))
     ((Projection _ item name) (match (get b head)
       ((Projection _ other label) (and (ref/same item other) (text/= name label)))
@@ -976,7 +975,7 @@
     (b (underlying right))]
     (or (ref/same a b)
       (and (same-head a b)
-        (match (get a native-id) ((Some _) true) (_ (same-types (get a args) (get b args))))))))
+        (or (! (ref/is-null (get a native-id))) (same-types (get a args) (get b args)))))))
 
 ; Stop at a forwarded argument even if it contains another slot's type.
 ; Moving an existing wrapper between slots does not create a new wrapper.
@@ -1227,7 +1226,7 @@
 ; Formats its expanded name and ordered arguments.
 (fn render-type [(type Type)] text/T
   (match type
-    ({native-id (Some {token {value (Symbol name)}})} (native-name type name))
+    ({native-id (non-null {token {value (Symbol name)}})} (native-name type name))
     ({head (Builtin) name "[values]"}
       (text/format "[" (text/join (array/map (get type args) render-type) " ") "]"))
     ({head (:or (Alias _ value) (Substitution value))} (render-type value))
@@ -1237,7 +1236,7 @@
 ; Formats a type with the import names visible in the querying namespace.
 (fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
   (match type
-    ({native-id (Some item)} (native-name type (symbol/display-name index owner item)))
+    ({native-id (non-null item)} (native-name type (symbol/display-name index owner item)))
     ({head (:or (Substitution value) (Alias _ value))} (render-in index owner value))
     (_
       (let/* [
