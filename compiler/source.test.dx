@@ -192,9 +192,10 @@
   (let/* [
     (cache (source/cache))
     (code "(import dep) (test \"ok\" true)")
+    (dependency (text/format "(fn get [(x i32/T)] i32/T x)" (text/from-code-units (array/repeat 32 1024) 0 1024)))
     (load (lambda [(entry text/T) (block (option/T text/T))]
       (match (source/load-entry entry (lambda [file]
-        (variant _ Ok (if (text/= file "main.dx") code "(fn get [] i32/T 0)")))
+        (variant _ Ok (if (text/= file "main.dx") code dependency)))
         false block (variant _ None) :reuse (variant _ Some cache))
         ((Ok value) value)
         (_ (trap)))))
@@ -207,7 +208,10 @@
       (ref/same (array/get (get app units) 1) (array/get (get dep units) 0))
       (= (source/parse-count cache) 0)
       (match (get (get dep document) written)
-        ((:array _ {start 4 end 7 value (Symbol "get")} :rest) true)
+        ((:array _ {start 4 end 7 value (Symbol "get")} (:as {start 10 value (Symbol "x")} binder)
+          _ _ _ _ (:as {start 26 value (Symbol "x")} use) _)
+          (and (! (ref/same binder use))
+            (ref/same (get binder value) (get use value))))
         (_ false))
       (match (collect dep (variant _ Some index))
         ((Err (ReservedName {path "dep.dx"} 4 "get" _)) true)

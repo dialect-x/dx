@@ -40,6 +40,7 @@ The [lookup benchmark](../../../../../bench/workloads.md#stored-prefix-lookup) c
 
 Use [`reader/read`](../../../../../std/reader.dx) for a single parse.
 Use `reader/snapshot` when editing the same source repeatedly.
+Pass `:share-symbols true` on the first snapshot to allow repeated symbols to share values without merging written occurrences.
 Pass the last successful snapshot to the next call and inspect the result with `reader/document`.
 The document contains the root forms and the written occurrences in closing order, with offsets in UTF-16 code units.
 Treat the arrays and all nested forms as read-only because multiple snapshots can share them.

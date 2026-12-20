@@ -18,6 +18,9 @@ The [source loader](../../compiler/source.dx) skips the occurrence index for dep
 For a large dependency it keeps a bounded table of short symbol values for the duration of the read.
 A match requires the same spelling in every UTF-16 unit.
 Each occurrence keeps its own form and source span.
+The compiler also enables symbol sharing on a first snapshot, which indexes written occurrences for editor queries.
+The table expires after that parse.
+Subsequent edits can still reuse complete forms from the previous snapshot.
 The [reader](../../std/reader.dx) scans past an already checked initial character while retaining full validation for UTF-16 surrogate pairs.
 [Source tests](../../compiler/source.test.dx) check entry positions and promotion of a cached dependency to the entry file.
 

@@ -32,7 +32,8 @@
 (type/alias/private Names (array/T (Nullable Value)))
 
 ; Open groups share a stack of completed children.
-(struct/private Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame)) (limit i32/T)])
+(struct/private Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame))
+  (limit i32/T) (names (Nullable Names))])
 
 ; The root of the active stack has no parent and starts at base zero.
 ; An open group owns the pending children from its base until it closes.
@@ -314,7 +315,7 @@
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
 ; A filtered read can drop completed roots that contain no selected forms.
-(enum/private Mode (All) (Single) (Filter (-> Form bool/T)) (Roots (Nullable Names)))
+(enum/private Mode (All) (Single) (Filter (-> Form bool/T)) (Roots))
 
 (fn/private finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
   (match mode
@@ -359,7 +360,7 @@
                   (set frame parent (get items spare))
                   (set items spare (ref/nullable frame))
                   (push items item)
-                  (match mode ((Roots _) ()) (_ (finish mode items parent out item)))
+                  (match mode ((Roots) ()) (_ (finish mode items parent out item)))
                   (scan s (+ at 1) items parent out mode))))
             (_ (raise (variant Error UnexpectedClose at c)))))
         (_
@@ -375,8 +376,8 @@
                 (keyword (= c 58))
                 (start (if keyword (+ at 1) at))
                 (_ (if (= start end) (raise (variant Error InvalidKeyword at)) ()))
-                (value (match mode
-                  ((Roots (non-null names)) :when (and (> c 58) (<= (- end start) 32))
+                (value (match (get items names)
+                  ((non-null names) :when (and (> c 58) (<= (- end start) 32))
                     (shared-atom names s start end c))
                   (_ (let token (text/slice-code-units s start end)
                     (if keyword (variant Value Keyword token) (atom token))))))]
@@ -386,12 +387,17 @@
                 ((Keyword name) :when (field-label items frame)
                   (if (symbol-name name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
                 (_ (push items item)))
-              (match mode ((Roots _) ()) (_ (finish mode items frame out item)))
+              (match mode ((Roots) ()) (_ (finish mode items frame out item)))
               (scan s (get item end) items frame out mode))))))))
 
-(fn/private parse [(source text/T) (mode Mode)] (result/T Document Error)
-  (scan source (source-start source) (new Pending (array/literal Form) 0 (ref/null Frame) (text/code-unit-length source))
-    (new Frame (ref/null Frame) 0 0 0 false) ((vector/create Form)) mode))
+(fn/private parse [(source text/T) (mode Mode) (share-symbols bool/T :default false)] (result/T Document Error)
+  (let/* [
+    (limit (text/code-unit-length source))
+    (names (if (and share-symbols (>= limit 1024))
+      (ref/nullable (array/repeat (ref/null Value) 512))
+      (ref/null Names)))
+    (items (new Pending (array/literal Form) 0 (ref/null Frame) limit names))]
+    (scan source (source-start source) items (new Frame (ref/null Frame) 0 0 0 false) ((vector/create Form)) mode)))
 
 ; Parses dX source.
 ; Rejects unpaired UTF-16 units in atoms and uses JSON decoding for quoted strings.
@@ -414,7 +420,7 @@
 
 (fn/private resume [(source text/T) (at i32/T) (limit i32/T) (roots (array/T Form)) (count i32/T)
   (out (vector/T Form))] (result/T Document Error)
-  (scan source at (new Pending (array/clone roots) count (ref/null Frame) limit)
+  (scan source at (new Pending (array/clone roots) count (ref/null Frame) limit (ref/null Names))
     (new Frame (ref/null Frame) 0 0 0 false) out (variant _ All)))
 
 ; Reuse the suffix only when exactly one complete group still closes at the old boundary.
@@ -477,10 +483,12 @@
 
 ; Reads a new source revision and shares unchanged forms with the previous snapshot when available.
 ; A failed read leaves the previous snapshot intact.
-(fn snapshot [(source text/T) (previous (option/T Snapshot) :default (variant _ None))] (result/T Snapshot Error)
+; @param share-symbols Allows equal symbols to share values on the first read without merging occurrences.
+(fn snapshot [(source text/T) (previous (option/T Snapshot) :default (variant _ None))
+  (share-symbols bool/T :default false)] (result/T Snapshot Error)
   (let doc (try/result (match previous
     ((Some old) (reread source (get old source) (get old document)))
-    (_ (read source))))
+    (_ (parse source (variant _ All) share-symbols))))
     (variant _ Ok (new Snapshot source doc))))
 
 ; Returns the complete document of a snapshot.
@@ -491,10 +499,7 @@
 ; Preserves the nested forms, spans and first error of `read`.
 ; @param share-symbols Allows equal symbols in this read to share values without merging forms or spans.
 (fn read-roots [(source text/T) (share-symbols bool/T :default false)] (result/T (array/T Form) Error)
-  (let names (if (and share-symbols (>= (text/code-unit-length source) 1024))
-    (ref/nullable (array/repeat (ref/null Value) 512))
-    (ref/null Names))
-    (variant _ Ok (get (try/result (parse source (variant _ Roots names))) roots))))
+  (variant _ Ok (get (try/result (parse source (variant _ Roots) share-symbols)) roots)))
 
 ; Keeps selected written forms in closing order without retaining every root.
 ; The predicate sees each completed form, including those before a later reader error.

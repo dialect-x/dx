@@ -122,7 +122,7 @@
         (let/* [
           (_ (set cache reads (+ 1 (get cache reads))))
           (prior (option/and-then saved (lambda [file] (get file snapshot))))
-          (fresh (try/result (reader/snapshot text :previous prior) :map-error error))]
+          (fresh (try/result (reader/snapshot text :previous prior :share-symbols true) :map-error error))]
           (collect resolver owner input (reader/document fresh) (variant _ Some fresh))))
       (_ (let doc (if (> (vector/length (get state units)) 0)
         (new reader/Document (try/result (reader/read-roots text :share-symbols true) :map-error error) (array/literal reader/Form))

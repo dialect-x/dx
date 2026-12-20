@@ -355,6 +355,36 @@
     ((Ok next) (reader/document next))
     (_ (trap))))
 
+(test "snapshot symbol sharing preserves written identities and distinct occurrences on edits"
+  (let/* [
+    (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (input (text/format "(x🙂x)(x🙂x)(x🙂x)" spaces))
+    (bad (text/format "(x🙂x)(x🙂x](x🙂x)" spaces))
+    (edit (text/format "(x🙂x)(x🥐x)(x🙂x)" spaces))]
+    (match (reader/snapshot input :share-symbols true)
+      ((Ok old)
+        (match (reader/document old)
+          ({written (:array a _ b _ c _)}
+            (and
+              (! (ref/same a b))
+              (! (ref/same b c))
+              (ref/same (get a value) (get b value))
+              (match (reader/snapshot bad :previous (variant _ Some old) :share-symbols true)
+                ((Err (UnexpectedClose 11 93)) true)
+                (_ false))
+              (match (reader/snapshot edit :previous (variant _ Some old) :share-symbols true)
+                ((Ok next)
+                  (match (reader/document next)
+                    ({roots (:array _ {value (Group 40 (:array child))} _)
+                      written (:array left _ (:as {start 7 end 11 value (Symbol "x🥐x")} middle) _ right _)}
+                      (and (ref/same a left) (ref/same c right)
+                        (ref/same child middle) (! (ref/same b middle))
+                        (match (get b value) ((Symbol "x🙂x") true) (_ false))))
+                    (_ false)))
+                (_ false))))
+          (_ false)))
+      (_ false))))
+
 (test "a replacement group shares complete neighbors and preserves written identities"
   (match (reader/snapshot "(a)(x)(b)")
     ((Ok old)

@@ -35,8 +35,9 @@ Use it to report the first bad JSON array element and JSON-RPC response without 
 
 ## Bootstrap details
 
-The [reader](docs/spec/reader.md) can share the values of repeated symbols when loading dependencies.
+The [reader](docs/spec/reader.md) can share repeated symbol values when loading dependencies or opening a document for editing.
 Each occurrence retains its own form and source position.
+The compiler discards the lookup table before saving the snapshot.
 
 A [saved option](docs/spec/result-case-rows.md) keeps its known cases through `let`, `let/*` and `do` before a final match.
 The checker still includes calls and error callbacks from the [earlier steps](verify/error-handling.md#raised-and-forwarded-errors).
