@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recognize an unused callback copied into one or more local aliases inside the receiving function.
-Keep the host call visible if any copy is invoked, returned or passed to a helper that may use it.
+Transform a present option with a fallible callback and use it for the [log filter](app/log-filter.dx) timestamp bounds.
+Check absence, success and failure against the [symbolic option laws](verify/laws.md#option-laws).
 
 ## Bootstrap details
+
+The [callback checker](docs/spec/helpers.md) recognizes an unused chain of local copies in a receiving function.
+The original parameter and every alias still count when invoked, returned or captured.
 
 The [effect checker](docs/spec/helpers.md) follows a forwarded callback through named helpers that never invoke it.
 The [forwardedInputs model](verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) checks that constructing an argument can still call the host.
@@ -46,9 +49,6 @@ Each query still traces its own root with the current callback arguments and che
 
 The [data declaration reader](docs/spec/wasm-imports.md) packs adjacent bytes together, writes typed lanes in place and keeps a single UTF-8 run directly.
 A mixed declaration joins the runs once in source order.
-
-The [effect verifier](verify/effects.md#select-models) builds root reports and expected diagnostics from the same path in dX.
-An explicit callback contract failure can still differ from the path reported by the unbounded program.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

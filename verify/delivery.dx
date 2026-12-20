@@ -1048,15 +1048,19 @@
 
 ; Forwards a closure through a named helper after evaluating any setup at the call site.
 (fn forwarded-inputs [] (array/T Case)
-  (array/init 16 (lambda [i]
+  (array/init 48 (lambda [i]
     (let/* [
       (mode (input i))
       (invoke (get mode invoke))
+      (body (match (i32/>>> i 4)
+        (0 (if invoke "(f)" "123"))
+        (1 (text/format "(let copy f " (if invoke "(copy)" "123") ")"))
+        (_ (text/format "(let/* [(first f) (copy first)] " (if invoke "(copy)" "123") ")"))))
       (literal "(lambda [] (read))")
       (call (text/format "(forward " (pass mode literal) ")"))
       (source (text/format
         "(import/fn read \"env\" \"read\" [] i32/T)\n"
-        "(fn/private use [(f (-> i32/T))] i32/T " (if invoke "(f)" "123") ")\n"
+        "(fn/private use [(f (-> i32/T))] i32/T " body ")\n"
         "(fn/private forward [(f (-> i32/T))] i32/T (use f))\n"
         "(fn root [] i32/T" (permission (get mode allow)) " " (save mode literal call) ")"))
       (calls (reads (get mode setup) invoke))]

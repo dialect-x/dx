@@ -31,8 +31,8 @@ The second helper always uses the pure callback.
 Both branches must still evaluate any setup call when the callback is inline or locally bound.
 Skipping every inline callback body must admit an executable forbidden read.
 
-Run `node verify/effect.mjs --model forwardedInputs --mutate` for 16 programs passing a closure through a named forwarder.
-The receiving function either invokes the closure or returns a constant.
+Run `node verify/effect.mjs --model forwardedInputs --mutate` for 48 programs passing a closure through a named forwarder.
+The receiving function makes zero, one or two local copies before invoking the closure or returning a constant.
 Vary inline and saved closures, a read during argument setup and the root’s permission to read.
 The model checks the exact effect path, bound, result and number of reads.
 Skipping an invoked closure body must admit an executable forbidden read.

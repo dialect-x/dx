@@ -2489,6 +2489,9 @@
           (_ ()))))
       (match uses
         ({reads 0} (variant _ Unread))
+        ; Copying a callback to a local alias cannot invoke it.
+        ; Keep captures separate because a returned closure can outlive this call.
+        ({nested false :reads :copies} :when (= reads copies) (variant _ Unread))
         ({nested false :reads :calls} :when (= reads calls) (variant _ DirectCalls))
         ({nested false :reads :calls copies count relays (:as (Link _ _) edges)}
           :when (= reads (+ calls (+ count (list/length edges))))

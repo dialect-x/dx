@@ -29,6 +29,8 @@ Constructing an argument can still require host access even when its callback ne
 A named helper can forward a callback through local aliases to other named functions that never use it.
 The checker follows each supplied parameter slot, including reordered and repeated arguments.
 If a target invokes the callback or lets it escape, the caller still accounts for the body.
+Local aliases alone leave the callback unused.
+Calling the original or a copy, returning it or capturing it in a nested closure still counts as a use.
 The [forwardedInputs model](../../verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) distinguishes eager argument setup from the deferred invocation.
 
 Direct calls to helpers over immutable records and enums no longer charge the caller for the body of a provably unused lambda.

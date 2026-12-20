@@ -28,6 +28,8 @@ Run the `namedInputs` model and the standalone annotation session to check that 
 Use `effect/relay-paths` to follow copies that reach named arguments, tracking the declaration, slot and specialized types.
 An unread input can end at a helper returning a constant even when that result cannot describe a callback factory.
 Keep local proofs within one body and key them by target identity and parameter slot.
+When an alias appears unused, check the original parameter and every earlier alias for calls, returns and captures.
+Use `apply` to exercise a callback returned directly from a helper and check the rejection message for the expected host path.
 Run `node verify/effect.mjs --model forwardedInputs --mutate` for saved and inline closures with and without eager setup.
 Run `node verify/effect.mjs --model ignoredInputs --mutate` to check swapped slots, setup effects and an executable counterexample.
 Use the `ignored` case in `node bench/effect.mjs` to catch repeated walks of a shared alias chain across calls.

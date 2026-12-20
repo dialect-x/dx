@@ -283,12 +283,12 @@
     (grants (delivery/ignored-inputs) 96 36 permitted)))
 
 (test "forwarding charges setup immediately and a closure body only on invocation"
-  (grants (delivery/forwarded-inputs) 16 6 (lambda [item]
+  (grants (delivery/forwarded-inputs) 48 18 (lambda [item]
     (match item
       ({text code input 0 runs (:array {input 0 calls n result value})}
         (let/* [
           (setup (text/contains code "(do (read) "))
-          (invoke (text/contains code "i32/T (f))"))]
+          (invoke (or (text/contains code "i32/T (f))") (text/contains code "(copy)")))]
           (and
             (= value (if invoke 7 123))
             (= n (+ (if setup 1 0) (if invoke 1 0)))

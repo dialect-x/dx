@@ -10462,6 +10462,31 @@
       (reject "(dep/forward (do (read) CB))")
       (reject "(let saved CB (do (dep/forward saved) (saved)))"))))
 
+(test "host effects distinguish unused copies from invoked, returned and captured callbacks"
+  (let/* [
+    (code (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn take [(f (-> i32/T))] i32/T (let/* [(saved f) (copy saved)] BODY)) "
+      "(fn root [] i32/T :effects [] (take (lambda [] (read))))"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" body) "")))
+    (reject (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "123"))
+      (result/is-ok (run "(return 123)"))
+      (result/is-ok (run "(let copy 3 copy)"))
+      (reject "(f)")
+      (reject "(saved)")
+      (reject "(copy)")
+      (reject "(let invoke (lambda [] (copy)) (invoke))")
+      (match (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn keep [(f (-> i32/T))] (-> i32/T) (let saved f saved)) "
+        "(fn root [] i32/T :effects [] (apply (keep (lambda [] (read)))))") "")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false)))))
+
 (test "host effects keep every invoked slot across repeated calls and recursive argument swaps"
   (let/* [
     (code (text/format
