@@ -5,7 +5,7 @@ command_forms() {
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
     'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
-    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--target NAME] [DIR]'
+    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE]... [--grant NAME]...]] [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
@@ -113,7 +113,10 @@ describe test 'Discover and run tests and documentation examples.' \
 Use --stdin-file FILE.dx to resolve imports as if the suite were saved at that path.
 Use --stdio FILE.dx to send test or list on separate lines and read one JSON reply per request."
 describe deps 'List dependencies.' \
-'Use --target NAME to check a component and report declared and retained host functions.'
+'Use --target NAME to check a component and report declared and retained host functions.
+Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.
+The ABI is component or core.
+Each --provider FILE, --feature NAME and --grant NAME adds one item to this comparison.'
 describe fetch 'Fetch dependencies and check the lockfile.'
 describe fmt 'Format or check dX files and Markdown examples.' \
 'Use - to format dX from stdin and write to stdout or --check - to check without printing the source.'

@@ -1,0 +1,101 @@
+(import provider)
+(import wit)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private target [(grants (array/T text/T) :default (array/literal _))] provider/Target
+  (new provider/Target "browser" "core" (array/literal _ "function-references") grants))
+
+(fn/private offer [(name text/T) (grant text/T) (signature text/T :default "() -> s32")] text/T
+  (text/format "{\"name\":" (json/quote name) ",\"signature\":" (json/quote signature) ",\"grant\":" (json/quote grant) "}"))
+
+(fn/private file [(id text/T) (functions text/T)
+  (module text/T :default "dx:viewport/metrics@0.1.0") (features text/T :default "[]")] provider/File
+  (new provider/File (text/format id ".json")
+    (text/format "{\"id\":" (json/quote id) ",\"module\":" (json/quote module)
+      ",\"abi\":\"core\",\"platform\":\"browser\",\"features\":" features ",\"functions\":[" functions "]}")))
+
+(fn/private required [(name text/T)] wit/Function
+  (new wit/Function "dx:viewport/metrics@0.1.0" name "() -> s32"))
+
+(test "a pure component needs no providers or grants"
+  (match (provider/resolve (target) (array/literal _) (array/literal _))
+    ((Ok {ready true bindings (:array)}) true)
+    (_ false)))
+
+(test "providers must cover one entire interface before permissions matter"
+  (let/* [
+    (width (file "one" (offer "width" "read")))
+    (height (file "two" (offer "height" "read")))
+    (both (array/literal _ (required "width") (required "height")))]
+    (match (provider/resolve (target (array/literal _ "read")) (array/literal _ height width) both)
+      ((Ok {ready false bindings (:array {status (Incompatible) selected (None) candidates (:array
+        {id "one" reasons (:array "missing function height")}
+        {id "two" reasons (:array "missing function width")})})}) true)
+      (_ false))))
+
+(test "only a used function needs a grant even if the provider offers more"
+  (let/* [
+    (files (array/literal _ (file "view" (text/format (offer "width" "read") "," (offer "height" "other")))))
+    (items (array/literal _ (required "width")))]
+    (and
+      (match (provider/resolve (target) files items)
+        ((Ok {ready false bindings (:array {status (Ungranted) selected (Some "view")
+          candidates (:array {ungranted (:array "read")})})}) true)
+        (_ false))
+      (match (provider/resolve (target (array/literal _ "read")) files items)
+        ((Ok {ready true bindings (:array {status (Ready) selected (Some "view")
+          candidates (:array {grants (:array "read") ungranted (:array)})})}) true)
+        (_ false)))))
+
+(test "ambiguous providers stay ambiguous with only one granted"
+  (let/* [
+    (a (file "a" (offer "width" "one")))
+    (b (file "b" (offer "width" "two")))
+    (env (target (array/literal _ "two")))
+    (items (array/literal _ (required "width")))
+    (report (lambda [(files (array/T provider/File))]
+      (match (provider/resolve env files items)
+        ((Ok (:as {ready false bindings (:array {status (Ambiguous) selected (None)})} plan))
+          (match (json/write plan) ((Ok data) data) (_ (trap))))
+        (_ (trap)))))]
+    (text/= (report (array/literal _ a b)) (report (array/literal _ b a)))))
+
+(test "an unversioned import cannot be resolved by adding a versioned provider"
+  (match (provider/resolve (target) (array/literal _) (array/literal _ (new wit/Function "$root" "read" "()")))
+    ((Ok {ready false bindings (:array {status (Unsupported) candidates (:array)})}) true)
+    (_ false)))
+
+(test "an unrelated contract cannot satisfy a missing capability"
+  (let files (array/literal _ (file "other" (offer "width" "read") :module "other:viewport/metrics@0.1.0"))
+    (match (provider/resolve (target) files (array/literal _ (required "width")))
+      ((Ok {ready false bindings (:array {status (Missing) candidates (:array)})}) true)
+      (_ false))))
+
+(test "exact signatures distinguish signedness and exact versions distinguish build labels"
+  (let/* [
+    (old (file "a" (offer "width" "read") :module "dx:viewport/metrics@0.1.0+test"))
+    (wrong (file "b" (offer "width" "read" "() -> u32")))
+    (missing (file "c" (offer "width" "read") :features "[\"other\"]"))]
+    (match (provider/resolve (target) (array/literal _ missing wrong old) (array/literal _ (required "width")))
+      ((Ok {bindings (:array {status (Incompatible) candidates (:array
+        {reasons (:array version)} {reasons (:array signature)} {reasons (:array "missing feature other")})})})
+        (and (text/contains version "0.1.0+test") (text/contains signature "u32")))
+      (_ false))))
+
+(test "duplicate identities, duplicate keys and malformed declarations reject the complete selection"
+  (let/* [
+    (width (offer "width" "read"))
+    (ok (file "first" width))
+    (bad (lambda [(item provider/File)]
+      (match (provider/resolve (target) (array/literal _ ok item) (array/literal _ (required "width")))
+        ((Err why) (text/contains why (get item path)))
+        (_ false))))]
+    (and
+      (bad ok)
+      (bad (file "other" (text/format width "," width)))
+      (bad (file "other" width :module "dx:viewport/metrics"))
+      (bad (file "other" width :features "[],\"features\":[]"))
+      (bad (file "other" (offer "width" "")))
+      (bad (new provider/File "broken.json" "{")))))

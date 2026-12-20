@@ -1,5 +1,12 @@
 # Component hosts
 
+## Checking host requirements
+
+Use [`dx deps --target NAME --resolve PLATFORM ABI`](../docs/spec/providers.md) to check a component against selected providers.
+The [native viewport](viewport-native.json), [browser viewport](viewport-browser.json) and [solver](solver/provider.json) manifests describe the interfaces implemented here.
+The [provider checks](../tests/provider.mjs) exercise missing capabilities, version and signature differences, ambiguous implementations and denied access.
+Run `tests/commands.sh provider` for the selection checks and `tests/commands.sh --native component-host` to exercise the viewport hosts.
+
 ## Rust workspace
 
 Use the optional Cargo workspace at the repository root for native hosts.

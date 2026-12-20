@@ -42,6 +42,7 @@ The [component checks](../../tests/component.mjs) exercise this distinction acro
 Only retained declarations require runtime bindings.
 Component encoding preserves each version exactly, even when the world declares a newer compatible patch release.
 The report does not authorize any host operation.
+Use [local host providers](providers.md) to compare the retained functions with a platform, ABI, runtime features and explicit grants.
 
 The [viewport hosts](../../host/README.md#viewport) supply `dx:viewport/metrics@0.1.0` only with an explicit width grant.
 The Linux host links the component while the browser adapter instantiates its core Wasm module directly.

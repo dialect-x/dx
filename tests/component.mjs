@@ -73,6 +73,7 @@ world probe {
   assert.deepEqual(JSON.parse(run('deps', '--json', '--target', 'flag')).imports, [
     {module: 'dx:viewport/metrics@0.1.0', name: 'width', path: 'logic.dx', line: 1, column: 12, retained: false},
   ])
+  assert.deepEqual(JSON.parse(run('deps', '--json', '--target', 'flag', '--resolve', 'browser', 'core')).resolution.bindings, [])
   const trimmed = readFileSync(core)
   const module = new WebAssembly.Module(trimmed)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
@@ -150,6 +151,10 @@ function requirements() {
   (import "${module}" "width" (source "metrics/screen.dx" 2 12) (retained true)))
 `)
   writeFileSync(join(metrics, 'screen.dx'), source.replace('(right)', '(left)'))
+  const provider = JSON.parse(execFileSync(dx, [...args, '--json', '--target', 'widget', '--resolve', 'browser', 'core',
+    '--feature', 'function-references', '--provider', 'host/viewport-browser.json', '--grant', 'width', app]))
+  assert.equal(provider.resolution.ready, true)
+  assert.deepEqual(provider.resolution.bindings.map(item => item.selected), ['viewport-browser'])
   const retained = report().imports.filter(x => x.retained)
   assert.deepEqual(retained, [{...row, line: 1, retained: true}])
   execFileSync(dx, ['build', '--workspace', root, '--module', '--target', 'widget'], {cwd: app})
@@ -313,7 +318,7 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
   writeFileSync(contract, 'invalid')
   const error = hit(1, 'check', ...flags)
   assert.ok(error.includes(contract), error)
-  assert.doesNotMatch(error, /dx-wit-/)
+  assert.ok(!error.includes(join(tmpdir(), 'dx-wit-')), error)
   assert.ok(!error.includes(join(view, 'deps')), error)
   // A missing package header can yield only a directory diagnostic.
   writeFileSync(contract, 'world simulation {}')

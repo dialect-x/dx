@@ -98,6 +98,11 @@ A pure component can have an empty list.
 This report covers function imports, including `$root` functions and imports in dependencies.
 It does not enumerate type declarations or grant permissions.
 
+Add [`--resolve PLATFORM ABI`](../../../../../docs/spec/providers.md) after `--target NAME` to check an explicit selection of local providers.
+Pass each `--feature NAME`, `--provider FILE` and `--grant NAME` before the library directory.
+The check still writes a report if a requirement cannot be met.
+Only the host can grant access at runtime.
+
 ## Fetching pinned Git libraries
 
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `dx.lib` and its Git dependencies.

@@ -276,6 +276,11 @@ The [compiler pipeline](../compiler/pipeline.dx) coordinates the stages that che
 [Propagation](../.claude/skills/dx/references/types/propagation.md) unwraps a successful value or returns early from the enclosing function on absence or failure.
 Use `try/option` or `try/result` according to the result type.
 
+### Provider
+
+A [host provider](spec/providers.md) implements a versioned interface for a particular platform and ABI.
+The [resolver](../tools/provider.dx) checks compatibility and required permissions before execution.
+
 ## Q to S
 
 ### Reachability

@@ -106,6 +106,10 @@ Register focused standalone emission checks in [the emission group list](tests/e
 The [focused checks](.claude/skills/dx-compiler/references/migration/signatures.md) exercise the freshly built command.
 Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter.
 
+For component import or provider changes, run `tests/commands.sh component provider` and `./dx test tools/wit.test.dx tools/provider.test.dx`.
+Compare retained core names with the final component's WIT because encoding can remap a compatible version.
+Include `tests/commands.sh --native component-host` for the viewport hosts.
+
 For standalone module changes, reuse the shared host assertions with `tests/run-wasm.sh --compiler FILE.wasm GROUP`.
 List supported groups with `tests/run-wasm.sh --compiler FILE.wasm --list`.
 For repeated recovery checks, build a [module adapter](.claude/skills/dx-compiler/references/backend/aggregates.md) and use `tests/run-wasm.sh --adapter FILE.wasm --list` to see the supported groups.

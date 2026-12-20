@@ -1,10 +1,14 @@
 import {execFileSync} from 'node:child_process'
-import {copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
-import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout} from './standalone.mjs'
+import {fileURLToPath} from 'node:url'
+import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout, toolModule} from './standalone.mjs'
+import {transfer} from './transfer.mjs'
 
-const [compiler, workspace, entry, output, artifact, target, world, directory, ...dependencies] = process.argv.slice(2)
+const [compiler, workspace, entry, output, artifact, target, ...args] = process.argv.slice(2)
+const boundary = args.indexOf('--')
+const [world, directory, ...dependencies] = args.slice(boundary + 1)
 
 function tool(args, input) {
   return execFileSync('wasm-tools', args, {input, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
@@ -39,6 +43,32 @@ function checkRoot(work) {
   if (header.replaceAll('%', '') !== 'package ' + expected + ';') {
     throw new Error('Expected WIT package ' + expected + ' in ' + resolve(directory))
   }
+}
+
+// Pass only explicit files and the validated component's public WIT to a pure dX module.
+function resolveProviders(bytes, imports) {
+  const [platform, abi] = args
+  const features = []
+  const grants = []
+  const files = []
+  for (let i = 2; i < boundary; i += 2) {
+    const value = args[i + 1]
+    if (args[i] === '--feature') features.push(value)
+    else if (args[i] === '--grant') grants.push(value)
+    else if (args[i] === '--provider') {
+      if (!lstatSync(value).isFile()) throw new Error('Expected a regular provider file: ' + value)
+      files.push({path: value, source: new TextDecoder('utf-8', {fatal: true}).decode(readFileSync(value))})
+    } else throw new Error('Unknown provider option: ' + args[i])
+  }
+  const graph = JSON.parse(tool(['component', 'wit', '--json'], bytes))
+  const source = fileURLToPath(new URL('./provider-report.dx', import.meta.url))
+  const api = new WebAssembly.Instance(toolModule(compiler, source)).exports
+  const {inputText, readText} = transfer(api)
+  const request = {target: {platform, abi, features, grants}, files, imports, graph}
+  const plan = JSON.parse(readText(api.resolve(inputText(JSON.stringify(request)), artifact === 'deps-json')))
+  if (plan.error) throw new Error(plan.error)
+  if (!plan.ready) process.exitCode = 1
+  return plan
 }
 
 function publish(bytes, files) {
@@ -79,13 +109,15 @@ try {
   tool(['validate', '-'], bytes)
   if (artifact === 'deps-json' || artifact === 'deps') {
     if (!Array.isArray(hosts)) throw new Error('This compiler does not report component imports.')
+    const resolution = boundary > 0 ? resolveProviders(bytes, hosts) : undefined
     if (artifact === 'deps-json') {
-      console.log(JSON.stringify({target, world, entry: layout.file, imports: hosts}))
+      console.log(JSON.stringify({target, world, entry: layout.file, imports: hosts, resolution}))
     } else {
       const quote = JSON.stringify
       const rows = hosts.map(({module, name, path, line, column, retained}) =>
         '\n  (import ' + quote(module) + ' ' + quote(name) + ' (source ' + quote(path) + ' ' + line + ' ' + column +
         ') (retained ' + retained + '))')
+      if (resolution) rows.push(resolution.description)
       console.log('(component ' + quote(target) + ' (world ' + quote(world) + ') (entry ' + quote(layout.file) + ')' + rows.join('') + ')')
     }
   } else if (output) {

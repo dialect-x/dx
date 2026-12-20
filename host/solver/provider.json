@@ -1,0 +1,21 @@
+{
+  "id": "solver-z3",
+  "platform": "linux-x86-64",
+  "abi": "component",
+  "features": [
+    "wasmtime-48",
+    "component-model",
+    "gc",
+    "function-references",
+    "tail-call",
+    "z3"
+  ],
+  "module": "dx:solver/bit-vector@0.1.0",
+  "functions": [
+    {
+      "name": "check",
+      "signature": "(predicate: string, widths: list<u8>, timeout-ms: u32) -> variant answer { sat(list<u64>), unsat, unknown, timeout, failure }",
+      "grant": "solver"
+    }
+  ]
+}

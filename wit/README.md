@@ -2,6 +2,7 @@
 
 Keep each WIT package under `wit/<name>/<version>/`.
 The package declaration carries the same name and version.
+[Local providers](../docs/spec/providers.md) identify each implemented interface by its fully qualified name and exact version.
 Use a fully qualified world such as `dx:motion/simulation@0.1.0` when selecting the component interface.
 
 ## Frame

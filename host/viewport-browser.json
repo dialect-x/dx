@@ -1,0 +1,16 @@
+{
+  "id": "viewport-browser",
+  "platform": "browser",
+  "abi": "core",
+  "features": [
+    "function-references"
+  ],
+  "module": "dx:viewport/metrics@0.1.0",
+  "functions": [
+    {
+      "name": "width",
+      "signature": "() -> s32",
+      "grant": "width"
+    }
+  ]
+}

@@ -13,6 +13,7 @@
 - [Formatting, checking and build sessions](commands/check.md)
 - [Running commands and components](commands/targets.md)
 - [Inspecting dependencies and fetching pinned libraries](commands/dependencies.md)
+- [Checking local host providers](../../../../docs/spec/providers.md)
 - [Restricting resources and querying host access](commands/grants.md)
 
 ## Inspect and edit

@@ -69,11 +69,11 @@ async function verify() {
     const options = {
       recursive: true, errorOnExist: true, force: false,
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
-        (['pkg', 'app', 'bench'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
+        (['pkg', 'app', 'bench', 'verify'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
         file.endsWith('.md') || hostChecks.has(file) ||
         (path === 'tools' && /\.(mjs|sh)$/.test(file)) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
-        (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
+        (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs|json)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||

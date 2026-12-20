@@ -1,0 +1,166 @@
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+(import std/wit-id)
+(import wit)
+
+; Describes the target and the permissions proposed by the operator.
+(struct Target [(platform text/T) (abi text/T) (features (array/T text/T)) (grants (array/T text/T))]
+  :derive [json/Decode json/Encode])
+
+; Keeps each selected manifest's origin for diagnostics.
+(struct File [(path text/T) (source text/T)] :derive [json/Decode])
+
+(struct/private Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode])
+(struct/private Manifest [(id text/T) (platform text/T) (abi text/T) (features (array/T text/T))
+  (module text/T) (functions (array/T Offer))] :derive [json/Decode])
+
+; Identifies a function required from one interface in the validated component.
+(struct Function [(name text/T) (signature text/T)] :derive [json/Encode])
+
+; Records incompatibilities and missing permissions independently for a local provider.
+(struct Candidate [(id text/T) (reasons (array/T text/T)) (grants (array/T text/T)) (ungranted (array/T text/T))]
+  :derive [json/Encode])
+
+; Distinguishes support and unique selection from authorization.
+(enum Status (Unsupported) (Missing) (Incompatible) (Ambiguous) (Ungranted) (Ready))
+
+(fn/private status-name [(state Status)] text/T
+  (match state
+    ((Unsupported) "unsupported")
+    ((Missing) "missing")
+    ((Incompatible) "incompatible")
+    ((Ambiguous) "ambiguous")
+    ((Ungranted) "ungranted")
+    ((Ready) "ready")))
+
+(impl text/Display Status (display status-name))
+(fn/private encode-status [(state Status)] json/T (json/of (status-name state)))
+(impl json/Encode Status (encode encode-status))
+
+; Selects at most one provider for all the required functions of a single interface.
+(struct Binding [(module text/T) (functions (array/T Function)) (status Status)
+  (selected (option/T text/T)) (candidates (array/T Candidate))] :derive [json/Encode])
+
+; Describes a proposed deployment without loading a provider or granting any authority.
+(struct Plan [(target Target) (ready bool/T) (bindings (array/T Binding))] :derive [json/Encode])
+
+(fn/private includes [(items (array/T text/T)) (name text/T)] bool/T
+  (array/any items (lambda [item] (text/= item name))))
+
+(fn/private unique [(items (array/T text/T))] (array/T text/T)
+  (set/values (set/of-iter (iter/of-array items))))
+
+(fn/private check-target [(platform text/T) (abi text/T)] (result/T unit/T text/T)
+  (if (or (text/= (text/trim platform) "") (! (text/= (text/trim platform) platform)))
+    (raise "expected a platform name")
+    (match abi
+      ((:or "component" "core") (variant _ Ok ()))
+      (_ (raise "expected ABI component or core")))))
+
+; A derived decoder checks every required key.
+; The exact field counts also reject duplicates and misspelled extensions.
+(fn/private read [(source text/T)] (result/T Manifest text/T)
+  (let/* [
+    (value (try/result (json/read source) :map-error (lambda [at] (text/format "invalid JSON at offset " at))))
+    (data (try/result ((json/decode Manifest) value) :map-error text/of))
+    (_ (match value
+      ((Object (:array _ _ _ _ _ _)) ())
+      (_ (raise "expected exactly six provider fields"))))
+    (_ (match (json/field value "functions")
+      ((Some (Array items)) :when (array/all items (lambda [item]
+        (match item ((Object (:array _ _ _)) true) (_ false)))) ())
+      (_ (raise "expected only name, signature and grant for each function"))))
+    (_ (try/result (check-target (get data platform) (get data abi))))
+    (_ (if (wit-id/is-identifier (get data id)) () (raise "invalid provider id")))
+    (_ (if (option/is-some (wit-id/parse (get data module))) () (raise "expected namespace:package/interface@version")))
+    (_ (if (> (array/length (get data functions)) 0) () (raise "expected one or more functions")))
+    (names ((set/create text/T)))
+    (_ (try/result (array/try-for-each (get data functions) (lambda [(item Offer)] (result/T unit/T text/T)
+      (do
+        (if (and (wit-id/is-identifier (get item name)) (set/insert names (get item name)))
+          () (raise "expected unique function names"))
+        (if (text/= (text/trim (get item signature)) "") (raise "expected a function signature") ())
+        (if (wit-id/is-identifier (get item grant)) (variant _ Ok ()) (raise "invalid grant name")))))))]
+    (variant _ Ok data)))
+
+(fn/private load [(files (array/T File))] (result/T (array/T Manifest) text/T)
+  (let/* [
+    (ids ((set/create text/T)))
+    (items (try/result (array/try-map files (lambda [(file File)] (result/T Manifest text/T)
+      (let data (try/result (read (get file source)) :map-error (lambda [why] (text/format (get file path) ": " why)))
+        (if (set/insert ids (get data id)) (variant _ Ok data)
+          (raise (text/format (get file path) ": duplicate provider " (get data id)))))))))]
+    (variant _ Ok (array/sorted-by items (lambda [item] (get item id))))))
+
+(fn/private compare [(target Target) (module text/T) (functions (array/T Function)) (data Manifest)] Candidate
+  (let/* [
+    (reasons ((vector/create text/T)))
+    (grants ((set/create text/T)))
+    (different (lambda [(label text/T) (actual text/T) (wanted text/T)]
+      (if (text/= actual wanted) ()
+        (vector/push reasons (text/format label " " actual " does not match " wanted)))))
+    (_ (different "interface" (get data module) module))
+    (_ (different "platform" (get data platform) (get target platform)))
+    (_ (different "ABI" (get data abi) (get target abi)))
+    (_ (array/for-each (unique (get data features)) (lambda [feature]
+      (if (includes (get target features) feature) ()
+        (vector/push reasons (text/format "missing feature " feature))))))
+    (_ (array/for-each functions (lambda [func]
+      (match (array/find (get data functions) (lambda [item] (text/= (get func name) (get item name))))
+        ((None) (vector/push reasons (text/format "missing function " (get func name))))
+        ((Some item)
+          (do
+            (different (text/format "signature of " (get func name)) (get item signature) (get func signature))
+            (set/insert grants (get item grant)) ()))))))
+    (all (set/values grants))
+    (missing (array/filter all (lambda [name] (! (includes (get target grants) name)))))]
+    (new Candidate (get data id) (array/of-vector reasons) all missing)))
+
+(fn/private path [(module text/T)] text/T
+  (match (text/split-once module "@")
+    ((Some [prefix _]) prefix)
+    (_ module)))
+
+; Decide compatibility before consulting grants so granting access can never select a provider.
+(fn/private bind [(target Target) (module text/T) (items (array/T wit/Function))
+  (providers (array/T Manifest))] Binding
+  (let/* [
+    (functions (array/filter-map items (lambda [item]
+      (if (text/= (get item module) module)
+        (variant option/T Some (new Function (get item name) (get item signature))) (variant _ None)))))
+    (prefix (match (wit-id/parse module)
+      ((Some id) (get id path))
+      ((None) (return (new Binding module functions (variant _ Unsupported) (variant _ None) (array/literal _))))))
+    (candidates (array/filter-map providers (lambda [data]
+      (if (text/= (path (get data module)) prefix)
+        (variant option/T Some (compare target module functions data)) (variant _ None)))))
+    (matches (array/filter candidates (lambda [item] (= (array/length (get item reasons)) 0))))]
+    (match matches
+      ((:array)
+        (new Binding module functions
+          (if (= (array/length candidates) 0) (variant _ Missing) (variant _ Incompatible))
+          (variant _ None) candidates))
+      ((:array only)
+        (new Binding module functions
+          (if (= (array/length (get only ungranted)) 0) (variant _ Ready) (variant _ Ungranted))
+          (variant _ Some (get only id)) candidates))
+      (_ (new Binding module functions (variant _ Ambiguous) (variant _ None) candidates)))))
+
+; Resolves each imported interface against exactly the supplied provider files.
+; A provider must cover every imported function on its interface with an exact signature.
+(fn resolve [(requested Target) (files (array/T File)) (items (array/T wit/Function))] (result/T Plan text/T)
+  (let/* [
+    (target (with requested {features (unique (get requested features)) grants (unique (get requested grants))}))
+    (_ (try/result (check-target (get target platform) (get target abi))))
+    (providers (try/result (load files)))
+    (modules ((set/create text/T)))
+    (_ (array/for-each items (lambda [item] (do (set/insert modules (get item module)) ()))))
+    (bindings (array/map (set/values modules) (lambda [module] (bind target module items providers))))
+    (ready (array/all bindings (lambda [item] (match (get item status) ((Ready) true) (_ false)))))]
+    (variant _ Ok (new Plan target ready bindings))))

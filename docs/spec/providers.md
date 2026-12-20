@@ -1,0 +1,101 @@
+# Local host providers
+
+[Specification](../../spec.md) · [Named components](components.md) · [Hosts](../../host/README.md) · [Glossary](../glossary.md)
+
+Use `dx deps --target NAME --resolve PLATFORM ABI` to compare required host functions with an explicit set of local providers.
+The [resolver](../../tools/provider.dx) runs in dX without access to the filesystem or the proposed providers.
+It checks the operator's description of the target and produces a plan.
+It never runs the component, probes devices, installs a runtime or grants access.
+
+## Checking an application
+
+Run from the checkout root with wasm-tools on `PATH`.
+
+```sh
+./dx deps --workspace . --target widget --resolve browser core \
+  --feature function-references --provider host/viewport-browser.json \
+  --grant width app/viewport
+```
+
+Omit `--grant width` to see an available provider with a missing permission.
+Change the ABI to `component` to see why the same browser adapter is incompatible.
+Supply each feature, provider file and grant separately.
+Provider files are explicit inputs relative to the caller's directory.
+The launcher accepts regular files and rejects symbolic links at the leaf.
+
+Use `--json` before `--target` for a machine-readable report.
+
+```sh
+./dx deps --workspace . --json --target widget --resolve linux-x86-64 component \
+  --feature wasmtime-48 --feature component-model \
+  --provider host/viewport-native.json --provider host/viewport-browser.json \
+  --grant width app/viewport
+```
+
+The [component report](../../.claude/skills/dx/references/commands/dependencies.md#component-host-functions) still lists each declared import with its location and retention flag.
+The additional `resolution` object contains the requested `target`, a `ready` flag and a list of `bindings`.
+Match a binding's `module` and function `name` to the retained imports to find the originating files.
+
+| Status | Meaning |
+| --- | --- |
+| `unsupported` | The function does not belong to a versioned interface that a manifest can describe. |
+| `missing` | No listed provider offers the requested interface path. |
+| `incompatible` | Every candidate fails a version, signature, platform, ABI or feature check. |
+| `ambiguous` | More than one candidate matches before grants are considered. |
+| `ungranted` | The selected provider needs a permission absent from the request. |
+| `ready` | The selected provider matches and all required permissions appear in the request. |
+
+Each binding includes the required signatures, the selected provider ID or null and all candidates in ID order.
+Each candidate lists incompatibilities, required grants and missing grants.
+A complete plan exits with status 0 if all bindings are ready, including when there are no imports.
+A plan with unresolved bindings goes to stdout with status 1.
+Invalid input produces a diagnostic on stderr and no partial report.
+
+## Provider files
+
+A provider file describes one implementation of a versioned interface.
+The [browser manifest](../../host/viewport-browser.json) advertises the core Wasm adapter.
+The [native manifest](../../host/viewport-native.json) advertises the Wasmtime component host.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | A unique lowercase identifier for this provider. |
+| `platform` | The exact deployment platform such as `browser` or `linux-x86-64`. |
+| `abi` | Either `component` for canonical component linking or `core` for a core Wasm adapter. |
+| `features` | Runtime features and services required on that platform. |
+| `module` | A fully qualified [WIT identifier](../../std/wit-id.dx) with an exact version. |
+| `functions` | A nonempty list of functions with unique names. |
+
+Each function declares a `name`, an exact `signature` and a required `grant`.
+Provider IDs, function names and grants use lowercase hyphenated identifiers.
+The [signature reader](../../tools/wit.dx) uses the public WIT of the validated component.
+It follows type references through aliases, lists and variants, retaining parameter names, signedness and case order.
+It skips type-only imports.
+Unsupported required types cause a diagnostic.
+Unversioned functions such as `$root` imports report `unsupported`.
+The resolver requires a direct correspondence between each retained core import and a public WIT function.
+A remapped name, a version substitution or an implicit resource operation produces a diagnostic.
+
+One provider must cover every required function of an interface.
+Only retained functions require grants.
+A declaration that was removed during compilation imposes no runtime requirement.
+A retained import is mandatory even if a particular run might avoid calling it.
+For optional functionality, provide a separate target that omits the import or explicitly select an alternative implementation and rerun the check.
+There is no implicit fallback, registry search or preference by file order.
+
+## Runtime checks
+
+The [viewport hosts](../../host/README.md#viewport) require an actual width grant at instantiation.
+The [solver provider](../../host/solver/provider.json) needs the listed Wasmtime features and an external Z3 executable.
+
+```sh
+./dx deps --workspace . --target verify --resolve linux-x86-64 component \
+  --provider host/solver/provider.json --feature wasmtime-48 --feature component-model \
+  --feature gc --feature function-references --feature tail-call --feature z3 \
+  --grant solver verify/integer
+```
+
+A ready plan covers the imported functions and the stated target facts.
+It does not establish that a provider binary is installed or that a host can invoke the application's exports.
+The runtime must still validate the artifact, enforce permissions and check its entry points and resource limits.
+Use the [host tests](../../tests/component-host.mjs) and [integer verification](../../verify/arithmetic.md) to exercise real implementations.

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Resolve a component's retained host functions against an explicit local selection of providers in dX.
-Distinguish missing, incompatible and ambiguous providers from a matching provider without a grant.
+Reject a retained versioned core import if component encoding substitutes a different patch version from the world.
+Cover check, build and dependency reports while keeping plain modules independent of WIT.
 
 ## Bootstrap details
+
+[Local provider plans](docs/spec/providers.md) check versioned component imports against a platform, ABI, features and proposed grants.
+[Resolver tests](tools/provider.test.dx) distinguish missing, incompatible, ambiguous, ungranted and unsupported bindings.
 
 [`std/wit-id`](std/wit-id.dx) parses the exact versioned names used by [component targets](compiler/manifest.dx).
 [Tests](tests/wit-id.test.dx) cover lowercase identifiers, semantic versions and round trips with build labels.
@@ -46,9 +49,6 @@ The [body checker](compiler/body.dx) locates the first argument that transfers c
 
 [`dx deps --target NAME`](.claude/skills/dx/references/commands/dependencies.md#component-host-functions) checks the component and lists its host functions with source locations.
 The [emitter](compiler/emit.dx) marks the declarations retained by the core module, including imports from other libraries.
-
-[Effect reports](compiler/effect.dx) can skip repeated recursive calls on data after a separate walk with unknown arguments finds no host operations.
-[Pipeline checks](compiler/pipeline.test.dx) preserve the original paths through mutual recursion and effects from argument evaluation.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

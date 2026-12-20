@@ -25,6 +25,7 @@ Use the [language guides](../index.md#write-a-program) for examples and [verific
 - [Import JSON settings](data-imports.md)
 - [Import CSV columns](csv-imports.md)
 - [Component worlds and named targets](components.md)
+- [Local host providers](providers.md)
 
 ## Reader and developer tools
 

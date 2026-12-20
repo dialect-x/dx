@@ -1,0 +1,157 @@
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Identifies a required WIT function by its core module, field and resolved signature.
+(struct Function [(module text/T) (name text/T) (signature text/T)])
+
+(struct/private Graph [(worlds (array/T json/T)) (interfaces (array/T json/T))
+  (packages (array/T json/T)) (types (array/T json/T))] :derive [json/Decode])
+(struct/private Scope [(graph Graph) (module text/T) (out text/Builder)])
+
+(fn/private field [(item json/T) (key text/T)] json/T
+  (option/value-or (json/field item key) (variant _ Null)))
+
+(fn/private lookup [(items (array/T json/T)) (id json/T)] (result/T json/T text/T)
+  (let index (try/result (json/decode-i32 id) :map-error (lambda [_] "invalid WIT index"))
+    (result/of-option (array/maybe-get items index) "WIT index out of range")))
+
+(fn/private name [(item json/T)] (result/T text/T text/T)
+  (match (field item "name")
+    ((String value) (variant _ Ok value))
+    (_ (raise "missing WIT name"))))
+
+; Anonymous inline interfaces take the key written in the world.
+(fn/private module-name [(graph Graph) (interface json/T) (key text/T)] (result/T text/T text/T)
+  (match (field interface "name")
+    ((Null) (variant _ Ok key))
+    ((String label)
+      (let/* [
+        (package (try/result (lookup (get graph packages) (field interface "package"))))
+        (id (try/result (name package)))]
+        (variant _ Ok (match (text/split-once id "@")
+          ((Some [prefix version]) (text/format prefix "/" label "@" version))
+          (_ (text/format id "/" label))))))
+    (_ (raise "invalid WIT interface name"))))
+
+; Type indices only have meaning in the current document.
+(fn/private type-name [(scope Scope) (item json/T)] (result/T text/T text/T)
+  (let/* [
+    (label (try/result (name item)))
+    (graph (get scope graph))
+    (owner (match (json/field (field item "owner") "interface")
+      ((Some id)
+        (let interface (try/result (lookup (get graph interfaces) id))
+          (try/result (module-name graph interface (get scope module)))))
+      (_ "$root")))]
+    (variant _ Ok (if (text/= owner (get scope module)) label (text/format owner "#" label)))))
+
+; Bound repeated expansions of a shared type as well as deep chains.
+(fn/private emit [(scope Scope) (part text/T)] (result/T unit/T text/T)
+  (let out (get scope out)
+    (if (> (text/code-unit-length part) (- 65536 (text/builder-length out)))
+      (raise "WIT signature too large")
+      (variant _ Ok (text/append out part)))))
+
+(fn/private member [(scope Scope) (row json/T) (depth i32/T) (cases bool/T)] (result/T unit/T text/T)
+  (let payload (try/option (json/field row "type") :error "missing WIT type")
+    (do
+      (try/result (emit scope (try/result (name row))))
+      (match payload
+        ((Null) :when cases (variant _ Ok ()))
+        (_
+          (do
+            (try/result (emit scope (if cases "(" ": ")))
+            (try/result (render scope payload depth))
+            (if cases (emit scope ")") (variant _ Ok ()))))))))
+
+(fn/private members [(scope Scope) (items json/T) (depth i32/T) (cases bool/T)] (result/T unit/T text/T)
+  (match items
+    ((Array rows)
+      (let start (text/builder-length (get scope out))
+        (array/try-for-each rows (lambda [(row json/T)] (result/T unit/T text/T)
+          (do
+            (if (> (text/builder-length (get scope out)) start) (try/result (emit scope ", ")) ())
+            (member scope row depth cases))))))
+    (_ (raise "expected WIT parameters or variant cases"))))
+
+(fn/private render [(scope Scope) (value json/T) (depth i32/T)] (result/T unit/T text/T)
+  (match value
+    ((String (:as (:or "bool" "char" "string" "s8" "s16" "s32" "s64" "u8" "u16" "u32" "u64" "f32" "f64") label))
+      (emit scope label))
+    ((Number _)
+      (let/* [
+        (_ (if (>= depth 64) (raise "WIT type nesting too deep") ()))
+        (item (try/result (lookup (get (get scope graph) types) value)))
+        (next (+ depth 1))]
+        (match (field item "kind")
+          ((Object (:array {key "variant" value body}))
+            (do
+              (try/result (emit scope (text/format "variant " (try/result (type-name scope item)) " { ")))
+              (try/result (members scope (field body "cases") next true))
+              (emit scope " }")))
+          ((Object (:array {key (:as (:or "list" "type") tag) value inner}))
+            (do
+              (match (field item "name")
+                ((Null) ())
+                (_ (try/result (emit scope (text/format "type " (try/result (type-name scope item)) " = ")))))
+              (if (text/= tag "type") (render scope inner next)
+                (do
+                  (try/result (emit scope "list<"))
+                  (try/result (render scope inner next))
+                  (emit scope ">")))))
+          ((:or (String tag) (Object (:array {key tag}))) (raise (text/format "unsupported WIT type " tag)))
+          (_ (raise "invalid WIT type")))))
+    ((String tag) (raise (text/format "unsupported WIT type " tag)))
+    (_ (raise "invalid WIT type"))))
+
+(fn/private signature [(scope Scope) (item json/T)] (result/T text/T text/T)
+  (do
+    (match (field item "kind") ((String "freestanding") ()) (_ (raise "unsupported WIT function kind")))
+    (try/result (emit scope "("))
+    (try/result (members scope (field item "params") 0 false))
+    (try/result (emit scope ")"))
+    (match (json/field item "result")
+      ((Some value) (do (try/result (emit scope " -> ")) (try/result (render scope value 0))))
+      (_ ()))
+    (variant _ Ok (text/of-builder (get scope out)))))
+
+(fn/private add [(graph Graph) (out (vector/T Function)) (module text/T) (item json/T)] (result/T unit/T text/T)
+  (let/* [
+    (label (try/result (name item)))
+    (value (try/result (signature (new Scope graph module (text/builder)) item)
+      :map-error (lambda [why] (text/format module "#" label ": " why))))]
+    (variant _ Ok (vector/push out (new Function module label value)))))
+
+(fn/private visit [(graph Graph) (out (vector/T Function)) (entry json/Member)] (result/T unit/T text/T)
+  (match (get entry value)
+    ((Object (:array {key "function" value item})) (add graph out "$root" item))
+    ((Object (:array {key "type"})) (variant _ Ok ()))
+    ((Object (:array {key "interface" value ref}))
+      (let/* [
+        (item (try/result (lookup (get graph interfaces) (field ref "id"))))
+        (module (try/result (module-name graph item (get entry key))))]
+        (match (field item "functions")
+          ((Object fields) (array/try-for-each fields (lambda [row] (add graph out module (get row value)))))
+          (_ (raise "expected WIT interface functions")))))
+    (_ (raise "unsupported WIT import"))))
+
+; Reads function imports from the wasm-tools WIT JSON of one validated component.
+; Follows named types through lists, variants and aliases and skips type-only imports.
+; Rejects other required shapes or signatures exceeding 64 type levels or 65,536 UTF-16 code units.
+(fn imports [(graph json/T)] (result/T (array/T Function) text/T)
+  (let/* [
+    (doc (try/result ((json/decode Graph) graph) :map-error (lambda [error] (text/of error))))
+    (out ((vector/create Function)))]
+    (match (get doc worlds)
+      ((:array world)
+        (match (field world "imports")
+          ((Object fields)
+            (do
+              (try/result (array/try-for-each fields (lambda [row] (visit doc out row))))
+              (variant _ Ok (array/of-vector out))))
+          (_ (raise "expected WIT imports"))))
+      (_ (raise "expected one component world")))))

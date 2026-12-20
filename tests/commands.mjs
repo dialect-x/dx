@@ -27,6 +27,7 @@ if (shared !== undefined && (!values.compiler || !statSync(shared, {throwIfNoEnt
 // Resolve the checkout compiler only after listing and argument validation.
 const command = Symbol('selected compiler')
 groups.set('component', [process.execPath, 'tests/component.mjs'])
+groups.set('provider', [process.execPath, 'tests/provider.mjs'])
 groups.set('frame-page', [process.execPath, '--test', 'host/gpu/web/frame.test.mjs'])
 groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
 groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command])

@@ -1,0 +1,79 @@
+(import wit)
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn/private read [(imports text/T) (interfaces text/T :default "") (packages text/T :default "")
+  (types text/T :default "")] (result/T (array/T wit/Function) text/T)
+  (let source (text/format "{\"worlds\":[{\"imports\":{" imports "}}],\"interfaces\":[" interfaces
+    "],\"packages\":[" packages "],\"types\":[" types "]}")
+    (match (json/read source) ((Ok graph) (wit/imports graph)) (_ (trap)))))
+
+(test "WIT module names keep the full package version and skip type-only imports"
+  (match (read "\"interface-1\":{\"interface\":{\"id\":1}},\"pixel\":{\"type\":0}"
+    :interfaces (text/format "{\"name\":\"extra\",\"package\":0,\"functions\":{\"unused\":{}}},"
+      "{\"name\":\"metrics\",\"package\":1,\"functions\":{\"width\":"
+      "{\"kind\":\"freestanding\",\"name\":\"width\",\"params\":[],\"result\":\"s32\"}}}")
+    :packages "{\"name\":\"dx:viewport@0.1.1\"},{\"name\":\"dx:viewport@0.1.0\"}"
+    :types "{\"name\":\"pixel\",\"kind\":{\"record\":{\"fields\":[]}}}")
+    ((Ok (:array {module "dx:viewport/metrics@0.1.0" name "width" signature "() -> s32"})) true)
+    (_ false)))
+
+(test "WIT variants preserve parameter and case order across unrelated type and documentation changes"
+  (match (read "\"interface-0\":{\"interface\":{\"id\":0}}"
+    :interfaces (text/format "{\"name\":\"bit-vector\",\"package\":0,\"functions\":{\"check\":"
+      "{\"kind\":\"freestanding\",\"name\":\"check\",\"params\":[{\"name\":\"predicate\",\"type\":\"string\"},"
+      "{\"name\":\"widths\",\"type\":3},{\"name\":\"timeout-ms\",\"type\":\"u32\"}],\"result\":2}}}")
+    :packages "{\"name\":\"dx:solver@0.1.0\"}"
+    :types (text/format "{\"kind\":{\"list\":\"s64\"}},{\"kind\":{\"list\":\"u64\"}},"
+      "{\"name\":\"answer\",\"owner\":{\"interface\":0},\"kind\":{\"variant\":{\"cases\":["
+      "{\"name\":\"sat\",\"type\":1},{\"name\":\"unsat\",\"type\":null,\"docs\":{\"contents\":\"extra\"}},"
+      "{\"name\":\"unknown\",\"type\":null},{\"name\":\"timeout\",\"type\":null},"
+      "{\"name\":\"failure\",\"type\":null}]}}},{\"kind\":{\"list\":\"u8\"}}"))
+    ((Ok (:array {module "dx:solver/bit-vector@0.1.0" name "check" :signature}))
+      (text/= signature (text/format "(predicate: string, widths: list<u8>, timeout-ms: u32) -> "
+        "variant answer { sat(list<u64>), unsat, unknown, timeout, failure }")))
+    (_ false)))
+
+(test "WIT root and inline functions keep their own import names"
+  (match (read (text/format "\"flag\":{\"function\":{\"name\":\"flag\",\"kind\":\"freestanding\","
+    "\"params\":[{\"name\":\"enabled\",\"type\":\"bool\"}],\"result\":\"bool\"}},"
+    "\"logger\":{\"interface\":{\"id\":0}}")
+    :interfaces "{\"name\":null,\"functions\":{\"flush\":{\"name\":\"flush\",\"kind\":\"freestanding\",\"params\":[]}}}")
+    ((Ok (:array {module "$root" name "flag" signature "(enabled: bool) -> bool"}
+      {module "logger" name "flush" signature "()"})) true)
+    (_ false)))
+
+(test "a transitive WIT type keeps its owner without adding a host function"
+  (match (read "\"interface-0\":{\"interface\":{\"id\":0}},\"interface-1\":{\"interface\":{\"id\":1}}"
+    :interfaces (text/format "{\"name\":\"numbers\",\"package\":0,\"functions\":{}},"
+      "{\"name\":\"metrics\",\"package\":1,\"functions\":{\"width\":"
+      "{\"kind\":\"freestanding\",\"name\":\"width\",\"params\":[],\"result\":1}}}")
+    :packages "{\"name\":\"lab:base@0.2.0\"},{\"name\":\"dx:viewport@0.1.0\"}"
+    :types (text/format "{\"name\":\"pixel\",\"owner\":{\"interface\":0},\"kind\":{\"type\":\"s32\"}},"
+      "{\"name\":\"pixel\",\"owner\":{\"interface\":1},\"kind\":{\"type\":0}}"))
+    ((Ok (:array {module "dx:viewport/metrics@0.1.0" signature "() -> type pixel = type lab:base/numbers@0.2.0#pixel = s32"})) true)
+    (_ false)))
+
+(fn/private root [(types text/T)] (result/T (array/T wit/Function) text/T)
+  (read "\"load\":{\"function\":{\"name\":\"load\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}"
+    :types types))
+
+(test "unsupported required types and invalid references fail before producing a report"
+  (and
+    (match (read "\"open\":{\"function\":{\"name\":\"open\",\"kind\":{\"method\":0},\"params\":[]}}")
+      ((Err "$root#open: unsupported WIT function kind") true) (_ false))
+    (match (root "{\"kind\":{\"record\":{\"fields\":[]}}}")
+      ((Err "$root#load: unsupported WIT type record") true) (_ false))
+    (match (root "") ((Err "$root#load: WIT index out of range") true) (_ false))
+    (match (root "{\"kind\":{\"list\":0}}") ((Err "$root#load: WIT type nesting too deep") true) (_ false))))
+
+(test "shared WIT types have a bounded expansion even at modest nesting depth"
+  (let rows (array/init 14 (lambda [i]
+    (let child (if (= i 13) "\"bool\"" (text/of (+ i 1)))
+      (text/format "{\"name\":\"branch\",\"owner\":{\"world\":0},\"kind\":{\"variant\":{\"cases\":["
+        "{\"name\":\"left\",\"type\":" child "},{\"name\":\"right\",\"type\":" child "}]}}}"))))
+    (match (root (text/join rows ","))
+      ((Err "$root#load: WIT signature too large") true)
+      (_ false))))
