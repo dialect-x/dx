@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Prove that a [builder prefix](.claude/skills/dx/references/standard-library/text.md) is as long as the UTF-16 budget permits.
-Check the copy bounds and progress through fragments, including a high surrogate in one fragment and a low surrogate in the next.
+Reduce temporary memory while assembling a module in the [binary writer](compiler/binary.dx).
+Keep the code section in its own buffer until the final copy and check exact section lengths, data and names.
 
 ## Bootstrap details
+
+The [builder prefix proof](verify/builder-prefix.md) checks the fragment copies and the final UTF-16 cut against the complete input.
+Its Wasm controls split a surrogate pair across appends and detect both missed units and reads past the final fragment.
 
 A protected expression with a [guaranteed exit](verify/exceptions.md#aggregate-and-result-handlers) has no ordinary callback result.
 The checker retains explicit returns and the handlers even when the last operand has a different type.
@@ -46,9 +49,6 @@ Related snapshots share the saved module and each request returns an independent
 
 The [evaluator](docs/spec/evaluator.md) displays a text builder after the expression finishes.
 For a nested builder it takes a [bounded prefix](.claude/skills/dx/references/standard-library/text.md) without joining the whole result or splitting a surrogate pair.
-
-A [callback factory ending in `try`](verify/exceptions.md#aggregate-and-result-handlers) can now return a callback through a typed handler or a catch-all.
-When a handler reads a mutable field or an unknown payload, the checker keeps the call unresolved.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

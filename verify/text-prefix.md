@@ -4,6 +4,7 @@
 
 Run `verify/text-prefix.sh` from the repository root with Wasmtime and Z3 on the search path.
 The [driver](text-prefix.sh) checks [the text module](../std/text.dx), runs the proof and replays the original and five temporary edits in Wasm.
+It also runs the [builder proof](builder-prefix.md) and its six temporary edits.
 To inspect just the original query, run these commands.
 
 ```sh

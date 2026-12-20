@@ -29,6 +29,13 @@
 (fn/private rejected [(query (result/T text/T text/T))] bool/T
   (! (result/is-ok query)))
 
+(test "a text proof cannot substitute for missing builder definitions"
+  (let source (module "s")
+    (and (result/is-ok (text-prefix/counterexample source))
+      (match (text-prefix/counterexample source :fragments true)
+        ((Err "unsupported builder prefix or fragment copy") true)
+        (_ false)))))
+
 (test "a nonzero slice offset or an unsupported text operation cannot become a prefix"
   (and (rejected (text-prefix/counterexample (module "(slice-code-units s 1 i)")))
     (rejected (text-prefix/counterexample (module "(trim s)")))))

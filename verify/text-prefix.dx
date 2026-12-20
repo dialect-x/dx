@@ -1,3 +1,4 @@
+(import builder-shape :as builder)
 (import std/array)
 (import std/cli)
 (import std/equal)
@@ -23,7 +24,7 @@
     ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))}
       {value (:or (Symbol name) (Group 40 (:array {value (Symbol name)} :rest)))} :rest))
       (match name
-        ((:or "+" "-" "<" ">" "<=" ">=" "if" "match" "let" "code-unit-at" "code-unit-length") false)
+        ((:or "+" "-" "<" ">" "<=" ">=" "if" "match" "let" "let/*" "do" "get" "code-unit-at" "code-unit-length") false)
         (_ (! (text/contains name "/")))))
     ((Group 40 (:array {value (Symbol (:or "impl" "trait" "struct" "struct/private" "struct/opaque"
       "type/alias/private"))} :rest)) true)
@@ -148,15 +149,66 @@
       (binary op (try/result (lower x scope helper)) (try/result (lower y scope helper)) helper))
     (_ (raise "unsupported text prefix expression"))))
 
+(fn/private index [(value text/T)] Term
+  (new Term (variant Sort Index) value "true"))
+
+(fn/private integer [(form reader/Form) (scope (list/T Binding))] (result/T Term text/T)
+  (let term (try/result (lower form scope (variant _ None)))
+    (if (equal/same (get term sort) (variant Sort Index))
+      (variant _ Ok term) (raise "expected a builder offset"))))
+
+; The first i fragments account for a units in a buffer of length p.
+; The next nonempty fragment contributes m of the remaining n - a units.
+(fn/private induction [(step builder/Step)] (result/T text/T text/T)
+  (let/* [
+    (at (bind "at" (index "a") (list/empty)))
+    (scope (bind "index" (index "i") (bind "left" (index "left") at)))
+    (again (try/result (binary (get step again) (index "m") (index "left") (variant _ None))))
+    (_ (if (! (equal/same (get again sort) (variant Sort Flag))) (raise "expected a signed comparison") ()))
+    (next (try/result (integer (get step index) scope)))
+    (offset (try/result (integer (get step offset) (bind "length" (index "m") at))))
+    (count (try/result (integer (get step count) scope)))]
+    (variant _ Ok (text/format
+      "(declare-const i I)\n(declare-const a I)\n(declare-const p I)\n(declare-const m I)\n"
+      "(define-fun left () I (bvsub p a))\n"
+      "(define-fun more () Bool " (get again value) ")\n"
+      "(define-fun next () I " (get next value) ")\n"
+      "(define-fun offset () I " (get offset value) ")\n"
+      "(define-fun count () I " (get count value) ")\n"
+      "(define-fun step () Bool (=>\n"
+      "  (and (bvsle zero i) (bvsle i a) (bvslt a p) (bvsle p n) (bvslt zero m) (bvsle m (bvsub n a)))\n"
+      "  (ite more\n"
+      "    (and " (get next safe) " " (get offset safe) " (bvslt m left)\n"
+      "      (= next (bvadd i #x00000001)) (bvslt i next) (bvsle next offset)\n"
+      "      (= offset (bvadd a m)) (bvslt a offset) (bvslt offset p))\n"
+      "    (and " (get count safe) " (= count left) (bvslt zero count) (bvsle count m)))))\n"))))
+
+; The induction establishes that the temporary array is a prefix of the same input.
+; Its capacity determines which units the final slice can see.
+(fn/private bounded [(step builder/Step) (prefix Body) (helper Body)] (result/T Term text/T)
+  (let/* [
+    (k (index "k"))
+    (capacity (try/result (integer (get step capacity) (bind "limit" k (list/empty)))))
+    (p (get capacity value))
+    (room (text/format "(and " (get capacity safe) " (bvslt zero " p ") (bvsle " p " n) (bvsle " p " (bvadd k #x00000001)))"))
+    (buffer (new Term (variant Sort Prefix) p room))
+    (cut (try/result (invoke prefix buffer k (variant _ Some helper))))
+    (full (new Term (variant Sort Prefix) "n" "true"))
+    (empty (new Term (variant Sort Prefix) "zero" "true"))
+    (fits (try/result (binary ">=" k (index "n") (variant _ None))))
+    (stop (try/result (binary "<=" k (index "zero") (variant _ None))))]
+    (branch stop empty (try/result (branch fits full cut)))))
+
 ; The independent boundary predicate uses tag bits instead of the source's decimal ranges.
 ; A free index j witnesses a longer valid prefix if one exists.
-(fn/private query [(term Term)] text/T
+(fn/private query [(term Term) (extra text/T :default "")] text/T
   (text/format
     "(set-logic QF_AUFBV)\n"
     "(define-sort I () (_ BitVec 32))\n"
     "(declare-const units (Array I (_ BitVec 16)))\n"
     "(declare-const n I)\n(declare-const k I)\n(declare-const j I)\n"
     "(define-fun zero () I #x00000000)\n(assert (bvsge n zero))\n"
+    extra
     "(define-fun cap () I (ite (bvsle k zero) zero (ite (bvslt n k) n k)))\n"
     "(define-fun boundary ((i I)) Bool (not (and (bvslt zero i) (bvslt i n)\n"
     "  (= (bvand (select units (bvsub i #x00000001)) #xfc00) #xd800)\n"
@@ -167,14 +219,21 @@
     "  (not (and (bvslt size j) (bvsle j cap) (boundary j))))))\n"
     "(check-sat)"))
 
-; Emits a counterexample query for the prefix and symbol helper in a checked text module.
-(fn counterexample [(source text/T)] (result/T text/T text/T)
+; Emits a counterexample query for a prefix of contiguous text or builder fragments.
+(fn counterexample [(source text/T) (fragments bool/T :default false)] (result/T text/T text/T)
   (let/* [
     (doc (try/result (reader/read source) :map-error (lambda [e] (reader/format-error "text.dx" source e))))
     (forms (get doc roots))
     (_ (if (! (standard-scope forms)) (raise "unsupported bindings in the text module") ()))
     (helper (try/result (definition forms "fn/private" "next-symbol" "i32/T")))
     (prefix (try/result (definition forms "fn" "prefix-code-units" "text/T")))
+    (_ (if fragments
+      (let/* [
+        (step (try/result (builder/extract forms)))
+        (extra (try/result (induction step)))
+        (cut (try/result (bounded step prefix helper)))]
+        (return (variant _ Ok (query (after "step" cut) :extra extra))))
+      ()))
     (value (try/result (invoke prefix (new Term (variant Sort Prefix) "n" "true")
       (new Term (variant Sort Index) "k" "true") (variant _ Some helper))))]
     (if (equal/same (get value sort) (variant Sort Prefix))
@@ -183,7 +242,12 @@
 ; Writes SMT-LIB for the text module supplied on standard input.
 (fn main [] unit/T
   (match (cli/read-stdin-text)
-    ((Ok source) (match (counterexample source)
-      ((Ok script) (cli/println script))
-      ((Err reason) (do (cli/eprintln reason) (cli/exit 1)))))
+    ((Ok source)
+      (let fragments (match (cli/args)
+        ((:array) false)
+        ((:array "--builder") true)
+        (_ (do (cli/eprintln "usage: text-prefix.dx [--builder]") (cli/exit 1) false)))
+        (match (counterexample source :fragments fragments)
+          ((Ok script) (cli/println script))
+          ((Err reason) (do (cli/eprintln reason) (cli/exit 1))))))
     (_ (do (cli/eprintln "cannot read text module") (cli/exit 1)))))

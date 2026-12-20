@@ -1,0 +1,76 @@
+(import std/array)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/reader)
+(import std/result)
+(import std/text)
+(import variant-law :as law)
+
+; Holds the source expressions that determine one step of a bounded builder copy.
+(struct Step [(capacity reader/Form) (again text/T) (index reader/Form) (offset reader/Form) (count reader/Form)])
+
+(type/alias/private Holes (map/T text/T reader/Form))
+
+; Match the copy operations and their argument order exactly.
+; Each keyword captures one expression for the bit-vector checker.
+(fn/private captures [(holes Holes) (pattern reader/Form) (form reader/Form)] bool/T
+  (match (pair/make (get pattern value) (get form value))
+    ({first (Keyword name)}
+      (and (! (map/contains holes name)) (do (map/put holes name form) true)))
+    ({first (Symbol x) second (Symbol y)} (text/= x y))
+    ({first (Number x _) second (Number y _)} (text/= x y))
+    ({first (Text "") second (Text "")} true)
+    ({first (Group d xs) second (Group e ys)}
+      (and (= d e) (= (array/length xs) (array/length ys))
+        (iter/all (iter/range 0 (array/length xs))
+          (lambda [i] (captures holes (array/get xs i) (array/get ys i))))))
+    (_ false)))
+
+(fn/private accepts [(forms (array/T reader/Form)) (holes Holes) (source text/T)] bool/T
+  (match (reader/read-one source)
+    ((Ok (Some (:as {value (Group 40 (:array {value (Symbol kind)} {value (Symbol name)} :rest))} pattern)))
+      (let other (if (text/= kind "fn") "fn/private" "fn")
+        (match (law/declarations forms kind name)
+          ((:array form) (and (= (array/length (law/declarations forms other name)) 0)
+            (captures holes pattern form)))
+          (_ false))))
+    (_ false)))
+
+(fn/private expression [(holes Holes) (name text/T)] (result/T reader/Form text/T)
+  (match (map/get holes name)
+    ((Some form) (variant _ Ok form))
+    (_ (raise (text/format "missing builder expression " name)))))
+
+; Checks the fragment storage, starting offsets, copies and forwarding of the resulting prefix.
+(fn extract [(forms (array/T reader/Form))] (result/T Step text/T)
+  (let/* [
+    (holes ((map/create text/T reader/Form)))
+    (check (lambda [(source text/T)] (accepts forms holes source)))
+    (_ (if (and (= (array/length (law/declarations forms "import" "std/vector")) 1)
+      (check "(struct/opaque Builder [(fragments (vector/T text/T)) (mut units i32/T)])")
+      (check "(fn builder-length [(out Builder)] i32/T (get out units))")
+      (check (text/format
+        "(fn builder-prefix [(out Builder) (limit i32/T)] text/T "
+        "(if (<= limit 0) \"\" (if (>= limit (builder-length out)) (of-builder out) "
+        "(let prefix (builder-units (get out fragments) 0 (u16-array/repeat 0 :capacity) 0) "
+        "(prefix-code-units prefix limit)))))"))
+      (check (text/format
+        "(fn/private builder-units [(fragments (vector/T text/T)) (index i32/T) "
+        "(units u16-array/T) (at i32/T)] text/T "
+        "(let/* [(part (vector/get fragments index)) (left (- (u16-array/length units) at))] "
+        "(if (:again (text/code-unit-length part) left) "
+        "(builder-units fragments :index units (copy-units part units at)) "
+        "(do (u16-array/copy units at (ref/cast u16-array/T part) 0 :count) (ref/cast text/T units)))))"))
+      (check (text/format
+        "(fn/private copy-units [(source text/T) (out u16-array/T) (at i32/T)] i32/T "
+        "(let length (text/code-unit-length source) "
+        "(do (u16-array/copy out at (ref/cast u16-array/T source) 0 length) :offset)))")))
+      () (raise "unsupported builder prefix or fragment copy")))
+    (again (match (get (try/result (expression holes "again")) value)
+      ((Symbol op) op)
+      (_ (raise "expected a fragment comparison"))))]
+    (variant _ Ok (new Step (try/result (expression holes "capacity")) again
+      (try/result (expression holes "index")) (try/result (expression holes "offset"))
+      (try/result (expression holes "count"))))))

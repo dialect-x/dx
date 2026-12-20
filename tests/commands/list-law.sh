@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 verify() {
-  ./dx run "verify/$module-law.dx"
+  if [[ $module == text ]]; then
+    ./dx run verify/text-prefix.dx --builder
+  else
+    ./dx run "verify/$module-law.dx"
+  fi
 }
 # Keep the standard module identity required by try/result inside std/result.
 check_revisions() {
@@ -92,5 +96,12 @@ reject_change '(recover (-> E (T Item F)))] (T Item F)' '(recover (-> E (T Item 
 check_revisions
 
 # Exercise the actual text definitions even on hosts without a solver.
-./dx check std/text.dx
 ./dx run verify/text-prefix.dx < std/text.dx | grep -Fx '(check-sat)' >/dev/null
+check_module text >/dev/null
+reject_change '(vector/get fragments index)' '(vector/get fragments 0)' \
+  'unsupported builder prefix or fragment copy'
+reject_change '(ref/cast u16-array/T part) 0 left)' '(ref/cast u16-array/T part) 1 left)' \
+  'unsupported builder prefix or fragment copy'
+reject_change '(+ limit 1)' '(builder-length out)' 'unsupported text prefix expression'
+reject_change '(+ at length)' '(i32/* at length)' 'unsupported integer operation'
+check_revisions
