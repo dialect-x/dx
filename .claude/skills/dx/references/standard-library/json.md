@@ -17,6 +17,7 @@ A truncated escape points to the end of the input and an unmatched high surrogat
 
 Use `json/try-read-string-at` to scan one token starting at its opening quote.
 It returns the decoded text and the UTF-16 offset immediately after the closing quote.
+Use `json/try-skip-string-at` to validate the same token and get just its end offset.
 An error offset is relative to the original input.
 
 ```dx
@@ -27,6 +28,12 @@ An error offset is relative to the original input.
   (let input "  \"λ\\n🙂\",next"
     (match (json/try-read-string-at input 2)
       ((Ok [value end]) (and (text/= value "λ\n🙂") (= end 9) (= (text/code-unit-at input end) 44)))
+      (_ false))))
+
+(test "keep the original spelling of an escaped string"
+  (let input " \"a\\u0062\",next"
+    (match (json/try-skip-string-at input 1)
+      ((Ok end) (text/= (text/slice-code-units input 1 end) "\"a\\u0062\""))
       (_ false))))
 ```
 

@@ -156,8 +156,8 @@
     (let c (text/code-unit-at s at)
       (match c
         (59 (test-head s (comment-end s (+ at 1)) depth head))
-        (34 (match (json/try-read-string-at s at)
-          ((Ok [_ end]) (test-head s end depth false))
+        (34 (match (json/try-skip-string-at s at)
+          ((Ok end) (test-head s end depth false))
           (_ false)))
         ((:or 40 91 123) (test-head s (+ at 1) (+ depth 1) (and (= c 40) (= depth 0))))
         ((:or 41 93 125) (test-head s (+ at 1) (if (> depth 0) (- depth 1) 0) false))
@@ -514,8 +514,8 @@
       (match c
         (59 (balanced s (comment-end s (+ at 1)) stack depth))
         ((:or 32 10) (balanced s (after-indent s (+ at 1)) stack depth))
-        (34 (match (json/try-read-string-at s at)
-          ((Ok [_ end]) (balanced s end stack depth))
+        (34 (match (json/try-skip-string-at s at)
+          ((Ok end) (balanced s end stack depth))
           (_ false)))
         ((:or 40 91 123)
           ; All three closers fit in one byte and every opener takes a source unit.

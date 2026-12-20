@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Provide a JSON string cursor for readers that need the token boundary and syntax errors.
-Use it for test discovery and validation without copying plain strings.
+Separate setup from invocation when a returned closure uses a captured condition to choose a nullable callback.
+Compare inferred rows with written contracts and check both branches.
 
 ## Bootstrap details
+
+The [JSON string cursor](std/json.dx) validates one quoted string and returns its end offset.
+[Test discovery and source validation](std/reader.dx) use it to skip plain strings without copying them.
 
 The [coverage checker](compiler/coverage.dx) expands alternatives while selecting matching rows.
 [Coverage tests](compiler/coverage.test.dx) distinguish empty choices from missing constructors.
@@ -46,9 +49,6 @@ The [help checks](tests/help.mjs) exercise these paths with Node disabled and ke
 
 The [effect checker](docs/spec/factory-rows.md) preserves callback dependencies through immutable records built from captures.
 [Generated pairs](verify/optional-callbacks.md#nullable-and-optional-rows) compare the inferred and written invocation bounds.
-
-[Structural queries](.claude/skills/dx/references/commands/selectors.md) can skip a file when none of the alternatives has its required tokens.
-The [selector](docs/spec/selector.md) still checks syntax, replacement validity and explicit match counts.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

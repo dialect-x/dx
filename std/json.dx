@@ -181,11 +181,23 @@
         (read-body s at (copy-units (ref/cast u16-array/T s) start size (next-capacity s size)) size -1))
       (_ (raise at)))))
 
+(fn/private at-quote [(s text/T) (at i32/T)] bool/T
+  (and (i32/less-unsigned at (text/code-unit-length s)) (= (text/code-unit-at s at) 34)))
+
 ; Reads a JSON string starting at the opening quote and returns its value and next UTF-16 offset.
 ; Reports the failing offset without skipping whitespace or consuming following tokens.
 (fn try-read-string-at [(s text/T) (at i32/T)] (result/T (pair/T text/T i32/T) i32/T)
-  (if (or (< at 0) (>= at (text/code-unit-length s)) (!= (text/code-unit-at s at) 34)) (raise at)
-    (string-prefix s (+ at 1))))
+  (if (at-quote s at) (string-prefix s (+ at 1)) (raise at)))
+
+; Validates one JSON string at its opening quote and returns the offset after its closing quote.
+; Reports the same UTF-16 error offset as `try-read-string-at` without consuming following text.
+(fn try-skip-string-at [(s text/T) (at i32/T)] (result/T i32/T i32/T)
+  (if (! (at-quote s at)) (raise at)
+    (let end (plain-end s (+ at 1))
+      (if (= (peek-unit s end) 34) (variant _ Ok (+ end 1))
+        ; Only an escape or unmatched surrogate needs decoding after a valid plain prefix.
+        (let [_ next] (try/result (read-body s end (u16-array/repeat 0 (next-capacity s 0)) 0 -1))
+          (variant _ Ok next))))))
 
 ; Parses a complete JSON string literal.
 ; Decodes escapes and reports the UTF-16 offset of a syntax error.

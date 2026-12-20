@@ -362,6 +362,19 @@
         ((Err error) (text/= (reader/format-error "f" s error) "f:1:11: unexpected closing delimiter )"))
         (_ false)))))
 
+(test "validation and test discovery skip quoted test heads and mixed surrogate pairs"
+  (let/* [
+    (raw-high (foreign-unit "\"(test " 55357 "\\uDE42\""))
+    (raw-low (foreign-unit "\"\\uD83D" 56898 "\" (test \"after\" true)"))
+    (broken (foreign-unit "\"abc" 55357 "\\q\" (test \"later\" true)"))]
+    (and
+      (match (reader/try-validate raw-high) ((Ok _) true) (_ false))
+      (! (reader/has-test raw-high))
+      (match (reader/try-validate raw-low) ((Ok _) true) (_ false))
+      (reader/has-test raw-low)
+      (match (reader/try-validate broken) ((Err (InvalidString 4)) true) (_ false))
+      (! (reader/has-test broken)))))
+
 (test "earlier diagnostics, comments and test discovery do not demand valid trailing text"
   (and
     (match (reader/read-one (foreign-unit "x " 55296 "")) ((Err (ExtraForm 2)) true) (_ false))

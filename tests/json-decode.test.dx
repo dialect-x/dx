@@ -269,6 +269,30 @@
         ((Err n) (= n (+ 3 (text/code-unit-length run))))
         (_ false)))))
 
+(test "skipping a JSON string stops at the delimiter or reports the original UTF-16 offset"
+  (and
+    (match (json/try-skip-string-at "🙂\"\"x" 2) ((Ok 4) true) (_ false))
+    (match (json/try-skip-string-at " \"λ🙂\",x" 1) ((Ok 6) true) (_ false))
+    (match (json/try-skip-string-at " \"\\n🙂\\\"x\"," 1) ((Ok 10) true) (_ false))
+    (match (json/try-skip-string-at " \"x\"" 0) ((Err 0) true) (_ false))
+    (match (json/try-skip-string-at "\"\"" -1) ((Err -1) true) (_ false))
+    (match (json/try-skip-string-at "\"\"" 2) ((Err 2) true) (_ false))
+    (match (json/try-skip-string-at " \"ab\n\"" 1) ((Err 4) true) (_ false))
+    (match (json/try-skip-string-at " \"ab\\u12" 1) ((Err 8) true) (_ false))
+    (match (json/try-skip-string-at " \"ab\\uD800\\q\"" 1) ((Err 4) true) (_ false))))
+
+(test "skipping JSON strings pairs raw and escaped surrogates in either order"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (low (ref/cast text/T (u16-array/literal 56898)))
+    (raw-high (text/join (array/literal text/T " \"" "\\uDE42\",") high))
+    (raw-low (text/join (array/literal text/T " \"\\uD83D" "\",") low))
+    (broken (text/join (array/literal text/T " \"" "\\q\"") high))]
+    (and
+      (match (json/try-skip-string-at raw-high 1) ((Ok 10) true) (_ false))
+      (match (json/try-skip-string-at raw-low 1) ((Ok 10) true) (_ false))
+      (match (json/try-skip-string-at broken 1) ((Err 2) true) (_ false)))))
+
 (test "a pending high surrogate takes priority over later escape failures"
   (and
     (match (json/read "{\"0123456789abcdef🙂\\uD800\\q\":0}") ((Err 20) true) (_ false))

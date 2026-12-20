@@ -6,6 +6,7 @@ The [compact JSON writer](../../std/json.dx) batches adjacent punctuation, strin
 [Encoding tests](../../tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.
 
 [JSON string operations](../../std/json.dx) scan ordinary UTF-16 runs together and size quoted strings before allocating the output.
+The [reader](../../std/reader.dx) uses `json/try-skip-string-at` to validate strings during delimiter checks and test discovery without copying plain text.
 [Decoder tests](../../tests/json-decode.test.dx) check offsets across escapes and [encoder tests](../../tests/json-encode.test.dx) cover pairs next to unpaired surrogates.
 
 The [JSON Lines examples](../../.claude/skills/dx/references/standard-library/decoding.md) report syntax errors in Unicode scalar columns.
