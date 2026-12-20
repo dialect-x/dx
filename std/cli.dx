@@ -554,15 +554,14 @@
 (fn/private widen-ascii [(units u16-array/T) (i i32/T)] text/T
   (if (< (- (u16-array/length units) i) 4)
     (if (= i (u16-array/length units)) (ref/cast text/T units)
-      (do (u16-array/set units i (memory/load-byte scratch (+ 16 i)))
+      (do (u16-array/set units i (memory/load-byte scratch :offset 16 i))
         (widen-ascii units (+ i 1))))
-    (let word (memory/load-i32 scratch (+ 16 i))
-      (do
-        (u16-array/set units i (i32/& word 127))
-        (u16-array/set units (+ i 1) (i32/& (i32/>>> word 8) 127))
-        (u16-array/set units (+ i 2) (i32/& (i32/>>> word 16) 127))
-        (u16-array/set units (+ i 3) (i32/>>> word 24))
-        (widen-ascii units (+ i 4))))))
+    (do
+      (u16-array/set units i (memory/load-byte scratch :offset 16 i))
+      (u16-array/set units (+ i 1) (memory/load-byte scratch :offset 17 i))
+      (u16-array/set units (+ i 2) (memory/load-byte scratch :offset 18 i))
+      (u16-array/set units (+ i 3) (memory/load-byte scratch :offset 19 i))
+      (widen-ascii units (+ i 4)))))
 
 ; Only skip the decoder after a known boundary, including an ASCII byte at the end of a mixed block.
 ; Add skipped blocks back to the decoder's byte offsets for both errors and truncated input.
