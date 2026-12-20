@@ -10,8 +10,11 @@
     (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) calls)))) reads)
     (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) ticks)))) ticks)
     (array/all cases (lambda [item]
-      (let annotation (text/format " :effects [" (text/join (get item bound) " ") "]")
-        (text/= (text/replace (get item text) annotation "") (get item replay)))))))
+      (let source (get item text)
+        (and
+          (= (array/length (get item diagnostics)) (if (get item expected) 1 0))
+          (array/any (array/literal text/T " :effects [read]" " :effects []") (lambda [clause]
+            (and (text/contains source clause) (text/= (text/replace source clause "") (get item replay)))))))))))
 
 (test "the callback can run immediately or through a returned closure or dispatcher"
   (let/* [
@@ -23,13 +26,16 @@
       (matrix later 160 104 32 96)
       (matrix dispatch 80 64 32 56)
       (match (array/get direct 16)
-        ({via "helper -> " denied (:array "read") runs (:array {calls 1 ticks 0 result 7})} true)
+        ({diagnostics (:array "cannot verify :effects []: root -> helper -> read -> env.read")
+          denied (:array "read") runs (:array {calls 1 ticks 0 result 7})} true)
         (_ false))
       (match (array/get later 97)
-        ({bound (:array "read") denied (:array "tick") runs (:array {calls 0 ticks 1 result 0})} true)
+        ({diagnostics (:array "cannot verify :effects [read]: root -> tick -> env.tick")
+          denied (:array "tick") runs (:array {calls 0 ticks 1 result 0})} true)
         (_ false))
       (match (array/get dispatch 56)
-        ({via "" runs (:array {calls 1 ticks 0 result 7})} true)
+        ({diagnostics (:array "cannot verify :effects []: root -> read -> env.read")
+          runs (:array {calls 1 ticks 0 result 7})} true)
         (_ false)))))
 
 (test "pattern order resolves overlapping callbacks through aliases, alternatives and record fields"
@@ -55,5 +61,6 @@
         ({expected true denied (:array "tick") runs (:array {calls 1 ticks 1 result 7})} true)
         (_ false))
       (match (array/get cases 325)
-        ({expected false bound (:array "read") runs (:array {calls 1 ticks 0 result 7})} true)
+        ({expected false diagnostics (:array) text source runs (:array {calls 1 ticks 0 result 7})}
+          (text/contains source ":effects [read]"))
         (_ false)))))

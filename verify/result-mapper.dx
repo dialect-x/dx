@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/option)
@@ -11,7 +12,7 @@
 
 ; Predicts the relay type and distinguishes a direct read from a read inside the relay.
 (struct Relay [(text text/T) (replay text/T) (expected bool/T) (runs (array/T Trace))
-  (queries (array/T (array/T text/T))) (input i32/T) (slot text/T)] :derive [json/Encode])
+  (queries (array/T (array/T text/T))) (input i32/T) (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Checks both outcomes of a chaining callback and a third input that skips it.
 (struct Chain [(text text/T) (replay text/T) (runs (array/T Run)) (path (option/T (array/T text/T)))
@@ -82,7 +83,8 @@
     (missing (new Trace 0 0 (+ (count setup) (count mapped)) (if invoke (if mapped 16 5) 0)))
     (present (new Trace 1 calls (* 2 (count setup)) (if invoke (if host 7 3) 0)))]
     (variant _ Propagated (new Relay source (text/replace source " :effects [tick]" "") (> calls 0)
-      (array/literal _ missing present) (array/literal _ (array/literal _ "6 5" query)) 1 (if invoke "direct" "relay")))))
+      (array/literal _ missing present) (array/literal _ (array/literal _ "6 5" query)) 1
+      (diagnostic/call (> calls 0) "tick" "read" (if invoke "" "relay"))))))
 
 ; Checks option and result propagation through closures and native references.
 (fn propagated-results [] (array/T Case) (array/init 256 propagate))

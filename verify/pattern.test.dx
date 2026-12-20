@@ -13,11 +13,16 @@
     (drop (discarded item))
     (first (array/find-index runs (lambda [run] (> (get run calls) 0))))]
     (and
-      (match item
-        ({bound (:array "tick")} true)
-        (_ false))
+      (text/contains (get item text) " :effects [tick]")
       (text/= (text/replace (get item text) " :effects [tick]" "") (get item replay))
-      (text/= (get item via) (if (text/ends-with (get item text) " (pick n))") "pick -> " ""))
+      (match (get item diagnostics)
+        ((:array) (! (get item expected)))
+        ((:array message)
+          (and (get item expected)
+            (text/= message (if (text/ends-with (get item text) " (pick n))")
+              "cannot verify :effects [tick]: root -> pick -> read -> env.read"
+              "cannot verify :effects [tick]: root -> read -> env.read"))))
+        (_ false))
       (match (array/length runs)
         ((:or 2 3 4) (! (text/contains (get item text) "(fn pick ")))
         ((:or 5 8 16) (text/contains (get item text) "(fn pick "))
@@ -379,12 +384,13 @@
       (= (array/length cases) 210)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) 180)
       (match (array/get cases 0)
-        ({expected true bound (:array) report (Some report)
+        ({expected true diagnostics (:array "cannot verify :effects []: root -> read -> env.read") report (Some report)
           runs (:array {calls 1 ticks 0 result 0} {calls 1 ticks 0 result 0})}
           (text/= report "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))"))
         (_ false))
       (match (array/get cases 75)
-        ({expected true bound (:array "tick") replay source unbounded (Some plain)
+        ({expected true diagnostics (:array "cannot verify :effects [tick]: root -> read -> env.read")
+          replay source unbounded (Some plain)
           runs (:array {calls 1 ticks 0 result 5} {calls 1 ticks 1 result 11})}
           (and (text/= source plain)
             (text/contains source "(set b run")

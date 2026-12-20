@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/text)
@@ -21,11 +22,11 @@
     (runs (new json/Member "runs" (json/of (get item runs))))
     (queries (new json/Member "queries" (json/of (get item queries))))
     (input (new json/Member "input" (json/of (get item input))))
-    (slot (new json/Member "slot" (json/of (match (get item use)
-      ((Discard) "discard") ((Match) "match") ((Invoke) "invoke")))))]
+    (via (match (get item use) ((Invoke) "invoke") (_ "")))
+    (messages (new json/Member "diagnostics" (json/of (diagnostic/call (get item expected) "tick" "read" via))))]
     (variant _ Object (if (get item declared)
-      (array/literal _ source replay expected runs queries input slot (new json/Member "sameAsPrevious" (json/of true)))
-      (array/literal _ source replay expected runs queries input slot)))))
+      (array/literal _ source replay expected runs queries input messages (new json/Member "sameAsPrevious" (json/of true)))
+      (array/literal _ source replay expected runs queries input messages)))))
 
 ; Encodes all cases before the verifier builds a mutant.
 (fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))

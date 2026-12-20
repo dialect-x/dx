@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/option)
@@ -35,6 +36,7 @@
 (fn/private encode-case [(item Case)] json/T
   (let/* [
     (scenario (get item scenario))
+    (expected (match (get item input) ((Some _) true) (_ false)))
     (fields (vector/single (new json/Member "text" (json/of (get item text)))))
     (add (lambda [(key text/T) (value json/T)] (vector/push fields (new json/Member key value))))
     (location (match scenario ((Intermediate) "4 5") ((Forwarded) "7 5") (_ "5 5")))
@@ -43,14 +45,14 @@
     (replay (json/of (text/replace (get item text) bound "")))]
     (do
       (add "runs" (encode-runs item))
+      (add "expected" (json/of expected))
       (match (get item input)
-        ((None) (add "expected" (json/of false)))
-        ((Some n) (do (add "expected" (json/of true)) (add "input" (json/of n)))))
+        ((Some n) (add "input" (json/of n)))
+        (_ ()))
       (match scenario
         ((Intermediate) (add "path" (json/of (path item))))
-        ((Saved) (do (add "bound" (json/of (array/literal _ "tick"))) (add "via" (json/of (if (direct item) "" "make -> ")))))
-        ((Forwarded) (do (add "bound" (json/of (array/literal _ "tick"))) (add "via" (json/of ""))))
-        (_ ()))
+        (_ (let via (match scenario ((Saved) :when (! (direct item)) "make") (_ ""))
+          (add "diagnostics" (json/of (diagnostic/call expected "tick" "read" via))))))
       (match scenario
         ((Nested) (do (add "replay" replay) (add "queries" queries)))
         (_ (do (add "queries" queries) (add "replay" replay))))

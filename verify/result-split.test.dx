@@ -99,8 +99,12 @@
   (let cases (model/saved-split)
     (and
       (matrix cases 384 216)
-      (match (json/field (encoded (array/get cases 144)) "via") ((Some (String "make -> ")) true) (_ false))
-      (match (json/field (encoded (array/get cases 145)) "via") ((Some (String "")) true) (_ false))
+      (match (json/field (encoded (array/get cases 144)) "diagnostics")
+        ((Some (Array (:array (String "cannot verify :effects [tick]: root -> make -> read -> env.read")))) true)
+        (_ false))
+      (match (json/field (encoded (array/get cases 145)) "diagnostics")
+        ((Some (Array (:array (String "cannot verify :effects [tick]: root -> read -> env.read")))) true)
+        (_ false))
       (match (array/get cases 145)
         ({input (Some 1) runs (:array {ticks 2} {calls 2 ticks 1 result 7}) signature query}
           (text/contains query " :effects [tick (row 1)]"))

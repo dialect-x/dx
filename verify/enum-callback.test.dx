@@ -9,6 +9,10 @@
     (array/all cases (lambda [item]
       (and
         (text/= (text/replace (get item text) " :effects [tick]" "") (get item replay))
+        (match (get item diagnostics)
+          ((:array) (! (get item expected)))
+          ((:array "cannot verify :effects [tick]: root -> read -> env.read") (get item expected))
+          (_ false))
         (match (get item runs)
           ((:array {input 0} {input 1})
             (if (get item expected)

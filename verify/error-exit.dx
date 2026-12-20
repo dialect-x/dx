@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/option)
@@ -15,7 +16,7 @@
 
 ; Records where the caller consumes an error callback and which input reaches it.
 (struct Exit [(text text/T) (replay text/T) (runs (array/T Trace)) (queries (array/T (array/T text/T)))
-  (slot text/T) (input i32/T) (expected bool/T)] :derive [json/Encode])
+  (diagnostics (array/T text/T)) (input i32/T) (expected bool/T)] :derive [json/Encode])
 
 ; Distinguishes a saved fallback from an error constructed only on absence.
 (enum Case (Saved Binding) (Missing Exit))
@@ -97,7 +98,8 @@
     (absent (new Trace 0 (if denied 1 0) result (if setup 2 0)))
     (present (new Trace 1 0 (if discard 0 5) 0))]
     (variant _ Missing (new Exit source (text/replace source " :effects [tick]" "") (array/literal _ absent present)
-      (queries "5 5" (if setup "tick" "")) slot 0 denied))))
+      (queries "5 5" (if setup "tick" ""))
+      (diagnostic/call denied "tick" "read" (if (text/= slot "invoke") "invoke" "")) 0 denied))))
 
 ; Constructs an error through the fallback of a missing option.
 (fn option-fallbacks [] (array/T Case)

@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/text)
@@ -6,8 +7,8 @@
 (struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Pairs a bounded root with the same program ready to run without the bound.
-(struct Case [(text text/T) (replay text/T) (expected bool/T) (bound (array/T text/T))
-  (via text/T) (denied (array/T text/T)) (runs (array/T Run))] :derive [json/Encode])
+(struct Case [(text text/T) (replay text/T) (expected bool/T) (diagnostics (array/T text/T))
+  (denied (array/T text/T)) (runs (array/T Run))] :derive [json/Encode])
 
 ; Encodes a set of predictions once before compiling a mutant.
 (fn encode [(cases (array/T Case))] json/T (json/of cases))
@@ -23,11 +24,11 @@
 
 (fn/private sample [(source text/T) (permit bool/T) (via text/T) (run Run)] Case
   (let/* [
-    (bound (if permit (array/literal text/T "read") (array/literal text/T)))
-    (text (text/replace source "root [] i32/T" (text/format "root [] i32/T :effects [" (text/join bound " ") "]")))
+    (bound (if permit "read" ""))
+    (text (text/replace source "root [] i32/T" (text/format "root [] i32/T :effects [" bound "]")))
     (denied (if (or permit (> (get run ticks) 0)) "tick" "read"))
     (expected (or (> (get run ticks) 0) (and (! permit) (> (get run calls) 0))))]
-    (new Case text source expected bound via (array/literal _ denied) (array/literal _ run))))
+    (new Case text source expected (diagnostic/call expected bound denied via) (array/literal _ denied) (array/literal _ run))))
 
 ; The first task wins unless it stops or the first arm has a false guard.
 (fn/private predict [(style Pattern) (action Action) (setup bool/T) (first Task) (second Task)] Run
@@ -108,7 +109,7 @@
       "(enum Task (Run (" (if native "FnRef" "->") " i32/T)) (Stop))\n"
       (if record "(struct Inbox [(left Task) (id i32/T) (right Task)])" "(enum Inbox (Mail Task i32/T Task) (Empty))")
       "\n(fn local [] i32/T 3)\n" helper "\n(fn root [] i32/T " body ")"))
-    (via (match action ((Direct) :when (! setup) "helper -> ") (_ "")))
+    (via (match action ((Direct) :when (! setup) "helper") (_ "")))
     (run (if reverse (predict style action setup right left) (predict style action setup left right)))]
     (sample source setup via run)))
 
@@ -149,7 +150,7 @@
       "    ((Stop _) local) ((Left f) f) ((Right f) f))\n"
       "    (lambda [] (h))))\n"
       "(fn root [] i32/T (apply (helper (variant Pick " tag " " (if read "read" "local") "))))"))]
-    (sample source true "helper -> " (new Run (count read) (count (< i 2)) (if read 7 3)))))
+    (sample source true "helper" (new Run (count read) (count (< i 2)) (if read 7 3)))))
 
 ; Rejects the first arm with a literal guard and contrasts it with a computed guard.
 (fn literal-guards [] (array/T Case)

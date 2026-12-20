@@ -86,6 +86,8 @@
         (and
           (match (json/field inferred "sameAsPrevious") ((None) true) (_ false))
           (match (json/field declared "sameAsPrevious") ((Some (Bool true)) true) (_ false))
-          (match (json/field declared "slot") ((Some (String "match")) true) (_ false))
+          (match (json/field declared "diagnostics")
+            ((Some (Array (:array (String "cannot verify :effects [tick]: root -> read -> env.read")))) true)
+            (_ false))
           (match (json/field inferred "input") ((Some (Number "0")) true) (_ false))))
       (_ false))))

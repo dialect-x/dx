@@ -44,13 +44,15 @@
     (and
       (matrix cases 36 12)
       (match (array/get cases 9)
-        ((Missing {slot "discard" expected false runs (:array {calls 0 ticks 2 result 0} {result 0})}) true)
+        ((Missing {diagnostics (:array) expected false runs (:array {calls 0 ticks 2 result 0} {result 0})}) true)
         (_ false))
       (match (array/get cases 10)
-        ((Missing {slot "match" expected true runs (:array {calls 1 ticks 2 result 7} {result 5})}) true)
+        ((Missing {diagnostics (:array "cannot verify :effects [tick]: root -> read -> env.read")
+          expected true runs (:array {calls 1 ticks 2 result 7} {result 5})}) true)
         (_ false))
       (match (array/get cases 35)
-        ((Missing {slot "invoke" expected true runs (:array {calls 1 ticks 2 result 8} {result 5})}) true)
+        ((Missing {diagnostics (:array "cannot verify :effects [tick]: root -> invoke -> read -> env.read")
+          expected true runs (:array {calls 1 ticks 2 result 8} {result 5})}) true)
         (_ false)))))
 
 (test "an early raise and a tail raise preserve the same setup, call and arithmetic result"
@@ -74,13 +76,15 @@
       (match (array/get cases 25) ((Missing {runs (:array {calls 0 result 4} _)}) true) (_ false))
       (match (array/get cases 71) ((Missing {runs (:array {calls 1 ticks 2 result 8} _)}) true) (_ false)))))
 
-(test "only saved bindings carry a path and a constructed error carries the consumer slot"
+(test "a saved binding predicts a report and a constructed error names the consuming helper"
   (let samples (array/literal _ (array/get (model/saved-fallbacks) 0) (array/get (model/raised-errors) 35))
     (match (model/encode samples)
       ((Array (:array saved raised))
         (and
           (match (json/field saved "path") ((Some (Null)) true) (_ false))
-          (match (json/field saved "slot") ((None) true) (_ false))
+          (match (json/field saved "diagnostics") ((None) true) (_ false))
           (match (json/field raised "path") ((None) true) (_ false))
-          (match (json/field raised "slot") ((Some (String "invoke")) true) (_ false))))
+          (match (json/field raised "diagnostics")
+            ((Some (Array (:array (String "cannot verify :effects [tick]: root -> invoke -> read -> env.read")))) true)
+            (_ false))))
       (_ false))))

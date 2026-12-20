@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/option)
@@ -18,14 +19,14 @@
 
 ; Distinguishes direct invocation from a call through an intermediate helper.
 (struct Sequence [(text text/T) (expected bool/T) (replay text/T) (queries (array/T (array/T text/T)))
-  (runs (array/T Invocation)) (slot text/T)] :derive [json/Encode])
+  (runs (array/T Invocation)) (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Records a condition, the selected callback and the cost of constructing the alternatives.
 (struct Branch [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Predicts a choice of callbacks on both inputs and selects a witness for mutation.
 (struct Choice [(text text/T) (expected bool/T) (runs (array/T Branch)) (input i32/T)
-  (queries (array/T (array/T text/T))) (replay text/T)] :derive [json/Encode])
+  (queries (array/T (array/T text/T))) (replay text/T) (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Describes an unresolved indirect call through a wrapper that changes an argument or result.
 (struct Identity [(text text/T) (expected bool/T) (unresolved bool/T) (path (array/T text/T))
@@ -236,7 +237,8 @@
     (calls (* times (+ (if left (if repeat 2 1) 0) (if right 1 0))))
     (run (new Invocation calls (if setup 2 0) (* times (if right 7 3))))]
     (variant _ Repeated (new Sequence source (> calls 0) (text/replace source " :effects [tick]" "")
-      (query (variant _ Sequence) setup) (array/literal _ run) (if (= mode 3) "invoke" "direct")))))
+      (query (variant _ Sequence) setup) (array/literal _ run)
+      (diagnostic/call (> calls 0) "tick" "read" (if (= mode 3) "invoke" ""))))))
 
 ; Counts repeated calls in each invocation while charging setup to both factories.
 (fn result-sequences [] (array/T Case) (array/init 128 sequence))
@@ -296,7 +298,7 @@
         (new Branch input calls ticks (if invoke (+ 3 (* 4 calls)) 0))))))
     (expected (and invoke (or left right)))]
     (variant _ Selected (new Choice source expected runs (if left 1 0) (query (variant _ Choice) setup)
-      (if expected (text/replace source " :effects [tick]" "") source)))))
+      (if expected (text/replace source " :effects [tick]" "") source) (diagnostic/call expected "tick" "read")))))
 
 ; Exercises guarded returns, aliasing and strict choices on both inputs.
 (fn result-choices [] (array/T Case)

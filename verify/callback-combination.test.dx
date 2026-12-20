@@ -65,9 +65,11 @@
         ((Repeated {expected false runs (:array {calls 0 ticks 2 result 0})}) true) (_ false))
       (array/all (array/literal i32/T 122 126) (lambda [i]
         (match (array/get cases i)
-          ((Repeated {slot "direct" runs (:array {calls 6 ticks 2 result 14})}) true) (_ false))))
+          ((Repeated {diagnostics (:array "cannot verify :effects [tick]: root -> read -> env.read")
+            runs (:array {calls 6 ticks 2 result 14})}) true) (_ false))))
       (match (array/get cases 127)
-        ((Repeated {slot "invoke" runs (:array {calls 3 ticks 2 result 7})}) true) (_ false)))))
+        ((Repeated {diagnostics (:array "cannot verify :effects [tick]: root -> invoke -> read -> env.read")
+          runs (:array {calls 3 ticks 2 result 7})}) true) (_ false)))))
 
 (test "strict selection evaluates both initializers even if the returned callback is discarded"
   (let cases (model/result-choices)
@@ -81,7 +83,8 @@
             (text/= source replay))
           (_ false))))
       (match (array/get cases 238)
-        ((Selected {input 1 expected true replay replay runs (:array {ticks 3 calls 0 result 3} {ticks 3 calls 1 result 7})})
+        ((Selected {input 1 expected true replay replay diagnostics (:array "cannot verify :effects [tick]: root -> read -> env.read")
+          runs (:array {ticks 3 calls 0 result 3} {ticks 3 calls 1 result 7})})
           (! (text/contains replay " :effects [tick]")))
         (_ false)))))
 

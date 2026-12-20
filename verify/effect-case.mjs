@@ -96,7 +96,7 @@ export async function verify(command, source, {mutation, evidence, worker, execu
     for (const sample of source.cases) {
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
       if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
-      const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, slot, input = 0, denied: forbidden = ['read'], bound, via: route} = sample
+      const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, input = 0, denied: forbidden = ['read']} = sample
       // Send one revision for adjacent inspections and compare each original reply in order.
       const groups = [], predictions = []
       let current, root, module, check
@@ -185,16 +185,6 @@ export async function verify(command, source, {mutation, evidence, worker, execu
         } else if (path) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
-            text + '\n' + diagnostic)
-        } else if (source.rule === 'Sequence') {
-          const via = slot === 'invoke' || slot === 'relay' ? `${slot} -> ` : ''
-          assert.ok(diagnostic.endsWith(`cannot verify :effects [tick]: root -> ${via}read -> env.read`), text + '\n' + diagnostic)
-        } else if (source.rule === 'Direct') {
-          assert.ok(diagnostic.endsWith("cannot verify :effects [tick]: root -> read -> env.read"), text + "\n" + diagnostic)
-        } else if (bound) {
-          const via = route ?? 'helper -> '
-          const prefix = `cannot verify :effects [${bound.join(' ')}]: root -> ${via}`
-          assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)),
             text + '\n' + diagnostic)
         } else {
           assert.match(diagnostic, /cannot verify :effects \[\]: root -> .* -> read -> env\.read/, text + '\n' + diagnostic)

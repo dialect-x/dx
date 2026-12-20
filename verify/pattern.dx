@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/option)
@@ -10,7 +11,7 @@
 ; An accepted program has no such input and uses the verifier's default of zero.
 ; A report requests an independent effect query on the unbounded source.
 (struct Case [(text text/T) (runs (array/T Run)) (expected bool/T) (input i32/T)
-  (bound (array/T text/T)) (via text/T) (replay text/T)
+  (diagnostics (array/T text/T)) (replay text/T)
   (report (option/T text/T) :default (variant _ None))
   (unbounded (option/T text/T) :default (variant _ None))] :derive [json/Encode])
 
@@ -18,11 +19,13 @@
 (fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (fn/private predict [(source text/T) (runs (array/T Run)) (via text/T :default "")] Case
-  (let witness (array/find runs (lambda [run] (> (get run calls) 0)))
-    (new Case {text source :runs
-      expected (match witness ((Some _) true) (_ false))
+  (let/* [
+    (witness (array/find runs (lambda [run] (> (get run calls) 0))))
+    (expected (match witness ((Some _) true) (_ false)))]
+    (new Case {text source :runs :expected
       input (match witness ((Some run) (get run input)) (_ 0))
-      bound (array/literal _ "tick") :via replay (text/replace source " :effects [tick]" "")})))
+      diagnostics (diagnostic/call expected "tick" "read" via)
+      replay (text/replace source " :effects [tick]" "")})))
 
 (fn/private prelude [] text/T
   (text/format
@@ -242,7 +245,7 @@
     (source (text/format (prelude) "(enum State (On) (Off))\n" type "\n"
       "(fn pick [(n i32/T)] " (if direct "i32/T" "(-> i32/T)") "\n  " body ")\n"
       "(fn root [(n i32/T)] i32/T :effects [tick] " call ")"))]
-    (predict source runs (if direct "pick -> " ""))))
+    (predict source runs (if direct "pick" ""))))
 
 (fn/private tick [(enabled bool/T)] i32/T
   (if enabled 1 0))
@@ -683,7 +686,7 @@
     (runs (array/init 2 (lambda [input]
       (new Run input (tick expected) (if use input 0) (if use (if (= input 1) 11 5) 0)))))]
     (new Case {text source :runs :expected input 0
-      bound (if use (array/literal text/T "tick") (array/literal text/T)) via ""
+      diagnostics (diagnostic/call expected (if use "tick" "") "read")
       replay (if expected unbounded source) report (variant _ Some (report expected runs))
       unbounded (variant _ Some unbounded)})))
 

@@ -16,3 +16,10 @@
       (reason (if (text/= bound "") "must be host-independent" "exceeds its permitted effects"))]
       (text/format "callback " label " " reason ": cannot verify :effects [" bound "]: root -> "
         prefix name " -> env." name)))))
+
+; Predicts the rejection of a host call reached directly or through one named helper.
+(fn call [(rejected bool/T) (bound text/T) (name text/T) (via text/T :default "")] (array/T text/T)
+  (if rejected
+    (let route (if (text/= via "") "" (text/format via " -> "))
+      (array/literal _ (text/format "cannot verify :effects [" bound "]: root -> " route name " -> env." name)))
+    (array/literal _)))

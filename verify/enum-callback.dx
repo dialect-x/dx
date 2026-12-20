@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/text)
@@ -8,7 +9,8 @@
 ; Predicts the type queries and executions of a root that permits only ticks.
 ; A copied task must emit the same Wasm as the preceding direct match.
 (struct Case [(text text/T) (replay text/T) (queries (array/T (array/T text/T)))
-  (runs (array/T Run)) (expected bool/T) (input i32/T) (sameAsPrevious bool/T)] :derive [json/Encode])
+  (runs (array/T Run)) (expected bool/T) (input i32/T) (sameAsPrevious bool/T)
+  (diagnostics (array/T text/T))] :derive [json/Encode])
 
 ; Encodes the selected cases once before compiling any mutant.
 (fn encode [(cases (array/T Case))] json/T (json/of cases))
@@ -26,9 +28,11 @@
 (fn/private predict [(source text/T) (queries (array/T (array/T text/T))) (runs (array/T Run))
   (input i32/T) (copied bool/T :default false)] Case
   ; A deferred helper can carry its own tick bound, which must survive replay.
-  (let root "(fn root [(flag bool/T)] i32/T"
+  (let/* [
+    (root "(fn root [(flag bool/T)] i32/T")
+    (expected (array/any runs (lambda [run] (> (get run calls) 0))))]
     (new Case source (text/replace source (text/format root " :effects [tick]") root) queries runs
-      (array/any runs (lambda [run] (> (get run calls) 0))) input copied)))
+      expected input copied (diagnostic/call expected "tick" "read"))))
 
 (struct/private Failure [(mapped bool/T) (declaration text/T) (extract text/T) (convert text/T)])
 
