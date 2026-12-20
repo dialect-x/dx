@@ -47,7 +47,15 @@
     ((Ok bytes) (iter/for-each (iter/of-byte-array bytes) (lambda [b] (vector/push out b))))
     (_ (trap))))
 
-; Neither 255 nor 254 can appear in UTF-8 names.
+; A 253 separator restores the standard owner prefix and 255 keeps the complete owner.
+; Neither separator nor the 254 terminator can occur in a UTF-8 component.
+(fn/private qualified [(out (vector/T i32/T)) (owner text/T) (name text/T)] unit/T
+  (let standard (text/starts-with owner "std/")
+    (do
+      (component out (if standard (text/slice-code-units owner 4 (text/code-unit-length owner)) owner))
+      (vector/push out (if standard 253 255))
+      (component out name))))
+
 ; A nested application always has an argument separator and an explicit terminator.
 (fn/private encode [(out (vector/T i32/T)) (entry text/T) (type signature/Type) (nested bool/T)] bool/T
   (let args (get type args)
@@ -55,9 +63,7 @@
       ({head (Named {owner owner token {value (Symbol name)}})}
         (if (or (text/= owner entry) (text/= owner "")) false
           (do (if nested (vector/push out (if (variant/is-enum type) 35 34)) ())
-            (component out owner)
-            (vector/push out 255)
-            (component out name)
+            (qualified out owner name)
             (if (or nested (> (array/length args) 0)) (vector/push out 255) ())
             (let valid (array/all args (lambda [arg] (encode out entry (signature/underlying arg) true)))
               (do (if nested (vector/push out 254) ()) valid)))))
@@ -65,9 +71,7 @@
       ({native-id (non-null {owner owner token {value (Symbol name)}})}
         (if (or (text/= owner entry) (text/= owner "")) false
           (do (vector/push out (if (text/= (get type name) "FnRef") 41 42))
-            (component out owner)
-            (vector/push out 255)
-            (component out name)
+            (qualified out owner name)
             (vector/push out 254)
             true)))
       ({head (Builtin) name "Nullable" args (:array item)}

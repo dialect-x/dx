@@ -16,11 +16,24 @@ Tests use Wasm imports to reject incompatible providers at link time and erased 
 
 Two entry-local records with one i32 field provide the structural baseline.
 
-The [identity encoder](../compiler/identity.dx) joins the UTF-8 package path and type name with byte 0xff, which cannot occur in either encoded component.
+The [identity encoder](../compiler/identity.dx) writes the UTF-8 owner, a separator and the UTF-8 type name.
+It replaces a leading `std/` in the resolved owner by using separator `0xfd` after the remaining path.
+Every other owner keeps its complete path and separator `0xff`.
+For example, `std/line-index` and `line-index` both contribute the bytes of `line-index` but have distinct separators.
+Neither separator nor the nested argument terminator `0xfe` can occur in UTF-8.
+The same encoding applies to owners inside type arguments, including named functions and continuations.
+The [identity tests](../compiler/identity.test.dx) check the exact bytes of nested declarations with non-ASCII owners.
+
 For separately linkable types each byte maps to four parameter types using two bits per parameter.
 Consecutive chunks of up to 32 bytes form sibling function types in the record’s recursion group.
 This preserves every input byte and bounds each marker signature at 128 parameters.
 It adds no instance field.
+
+The v0.2.0 compiler used `0xff` and the complete path for every owner.
+When upgrading one side of a Wasm boundary, recompile any v0.2.0 peer that shares a type containing a standard nominal marker.
+This includes nested generic arguments, sibling types in a shared recursion group and values passed through erased references for a later cast.
+A typed import will reject the old identity and an erased reference will fail the corresponding type test.
+Standalone commands and links with no such shared identities need no migration.
 
 A command with a private type space can give each distinct chunk a local number in order of first use.
 The [binary writer](../compiler/binary.dx) keeps the same group boundaries and emits an `f64` prefix followed by the positive number in base four, least significant digit first.

@@ -44,6 +44,8 @@ The [revision planner](../../compiler/revision.dx) separately invalidates checke
 The [source](../../compiler/source.test.dx) and [revision tests](../../compiler/revision.test.dx) check changes to owners, resolvers, standard helpers and host permissions.
 
 The self-hosted compiler uses direct loops for lexical lookup, heap layout lookup and hashing the immediate arguments of a type.
+The [identity encoder](../../compiler/identity.dx) distinguishes standard owners by their separator and omits the leading `std/` from each such path.
+See [nominal record identity](../../verify/abi.md#nominal-record-identity) for the byte format and compatibility with older modules.
 The [binary writer](../../compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
 Modules and commands can number distinct marker chunks locally when their only exports are scalar functions and linear memories.
 They must also import no globals, tags or tables and pass no references across function imports.

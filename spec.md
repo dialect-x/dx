@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the size of standard library type identities in Wasm modules.
-Verify that standard types remain distinct from local types and check mixed-version links and casts.
+Avoid copying unchanged formatted sources back to the host during repository checks.
+Distinguish an unchanged file from a revision that removes all text and compare the full formatting results.
 
 ## Bootstrap details
+
+[Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
+When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
 
 [Symbol collection](compiler/symbol.dx) inserts declarations once and rejects a repeated name before publishing its scope.
 The [index tests](compiler/symbol.test.dx) check the second declaration’s location and reuse of earlier definitions after a rejected edit.
@@ -46,9 +49,6 @@ The [formatter](std/formatter.dx) and [documentation tools](pkg/documentation/RE
 
 [Data inspection](.claude/skills/dx-compiler/references/lookup/positions.md) sends direct JSON and CSV queries to the self-hosted compiler.
 [Launcher checks](tests/local-compiler.mjs) verify escaped keys, CSV errors and references without a Node process.
-
-[`text/line-end`](std/text.dx) finds the next CR or LF from a UTF-16 offset.
-The [reader](std/reader.dx), [formatter](std/formatter.dx) and [documentation scanner](std/comment.dx) share this operation.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

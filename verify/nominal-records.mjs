@@ -21,13 +21,15 @@ function observer(type) {
       (ref.test (ref $record) (local.get 0))))`)).exports.matches
 }
 
-// 0xff cannot occur in UTF-8.
+// Neither owner separator can occur in UTF-8.
 // Each byte maps to four base-4 digits.
 // Splitting every 32 bytes bounds each marker at 128 parameters.
-function nominalLayout(packagePath, typeName) {
+function nominalLayout(packagePath, typeName, {record = layout, legacy = false} = {}) {
   assert.ok(packagePath.isWellFormed() && typeName.isWellFormed())
   const utf8 = new TextEncoder()
-  const identity = [...utf8.encode(packagePath), 255, ...utf8.encode(typeName)]
+  const standard = !legacy && packagePath.startsWith('std/')
+  const owner = standard ? packagePath.slice(4) : packagePath
+  const identity = [...utf8.encode(owner), standard ? 253 : 255, ...utf8.encode(typeName)]
   const digits = ['i32', 'i64', 'f32', 'f64']
   const markers = []
   for (let start = 0; start < identity.length; start += 32) {
@@ -37,7 +39,7 @@ function nominalLayout(packagePath, typeName) {
     }
     markers.push(`(type (func (param ${params.join(' ')})))`)
   }
-  return `(rec ${layout} ${markers.join(' ')})`
+  return `(rec ${record} ${markers.join(' ')})`
 }
 
 const work = mkdtempSync(join(tmpdir(), 'dx-record-identity-'))
@@ -129,6 +131,25 @@ try {
     const value = new WebAssembly.Instance(assemble(producerWat(nominalLayout(...left)))).exports.make()
     assert.equal(observer(nominalLayout(...left))(value), 1)
     assert.equal(observer(nominalLayout(...right))(value), 0)
+  }
+  // The same spelling outside std and the legacy full path each describe a different Wasm type.
+  const record = '(type $record (struct (field i32 i32)))'
+  const standard = nominalLayout('std/line-index', 'Position', {record})
+  const local = nominalLayout('line-index', 'Position', {record})
+  const legacy = nominalLayout('std/line-index', 'Position', {record, legacy: true})
+  const coordinates = new Map([['line-index', '(struct Position [(line i32/T) (column i32/T)])']])
+  for (const [path, expected] of [['std/line-index', standard], ['line-index', local]]) {
+    const bytes = build(`(import ${path} :as p) (fn make [] p/Position (new p/Position 42 1))`, coordinates)
+    for (const version of variants(bytes)) {
+      const {make} = new WebAssembly.Instance(new WebAssembly.Module(version)).exports
+      const producer = {make, noop() {}}
+      for (const shape of [standard, local, legacy]) {
+        assert.equal(observer(shape)(make()), Number(shape === expected))
+        const link = () => new WebAssembly.Instance(consumer(shape, false), {producer}).exports.read()
+        if (shape === expected) assert.equal(link(), 42)
+        else assert.throws(link, WebAssembly.LinkError)
+      }
+    }
   }
   const declaration = '(struct Point [(x i32/T)])'
   const library = new Map([['app/a', declaration], ['app/b', declaration]])
