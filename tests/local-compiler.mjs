@@ -464,6 +464,21 @@ function checkExplicit() {
       check(0, /^$/, options, [], client)
       assert.deepEqual(readFileSync(log), loaded)
       writeFileSync(client, configured)
+      const table = join(dir, 'labels.csv')
+      const column = join(dir, 'labels.dx')
+      const count = '(immutable-array/length (data/code))'
+      writeFileSync(table, 'code\n0012\n', {flag: 'wx'})
+      writeFileSync(column, '(import "labels.csv" :as data) (fn read [] i32/T ' + count + ')', {flag: 'wx'})
+      for (const path of [table, column]) {
+        check(0, /^$/, options, [], path)
+        check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], path)
+      }
+      writeFileSync(table, 'code,code\n')
+      utimesSync(table, 1, 1)
+      for (const path of [table, column]) {
+        check(1, /labels\.csv:1:6: duplicate name code/, direct, [], path)
+      }
+      writeFileSync(table, 'code\n0012\n')
       if (spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0) {
         const entry = join(dir, 'run.dx')
         const code = '(import unused) (import std/cli) (import std/clock)\n' +
@@ -529,6 +544,15 @@ function checkExplicit() {
           build(direct, 45, path)
           build({...options, DX_CACHE_DIR: cold}, 45, path)
         }
+        writeFileSync(entry, code.replace('(import unused)', '(import "labels.csv" :as data)')
+          .replace('(unused/unused)', '(immutable-array/get (data/code) 0)'))
+        run(options, '0012')
+        build(options, 1, column)
+        writeFileSync(table, 'code\n0021\n0030\n')
+        utimesSync(table, 1, 1)
+        run(direct, '0021')
+        build(direct, 2, column)
+        build({...options, DX_CACHE_DIR: cold}, 2, column)
         build(options, 44)
         writeFileSync(source, value.replace(' 0)', ' 1)'))
         utimesSync(source, 1, 1)

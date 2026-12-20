@@ -2357,6 +2357,10 @@ function checkDataImports() {
   const kept = readFileSync(direct)
   invoke(['build', '--source-map', entry, '-o', binary])
   assert.deepEqual(mappedColumns(csv), new Set([table.indexOf('"code"')]))
+  writeFileSync(csv, 'code,label\r\n🍋\r\n')
+  const malformed = csv + ':2:2: expected 2 CSV fields, got 1'
+  assert.equal(invoke(['check', entry], {status: 1}), malformed + '\n')
+  assert.deepEqual(JSON.parse(invoke(['check', '--stdio', entry], {input: 'check\n'})), {ok: false, diagnostic: malformed})
   writeFileSync(csv, 'code\n0012\n')
   build(entry)
   assert.deepEqual(readFileSync(direct), kept)

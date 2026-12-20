@@ -13,6 +13,8 @@ Use the pinned seed without `--candidate` for bootstrap checks if compiler depen
 For a [mapped file](../../../../../compiler/content.dx), query a quoted name by selector, UTF-16 offset and line and character coordinates.
 Include a supplementary character before an error to distinguish UTF-16 offsets from character columns.
 Check the [source map](../../../../../tests/launcher.mjs) independently because a generated operation can point past its header even when the definition is correct.
+After a successful check, break an imported file and compare the full diagnostic path with a cold check and a `check --stdio` session.
+When adding an extension, check grouped suffixes such as `dx|json|csv` in both the host and launcher.
 
 Check explicit labels and shorthand together when changing constructor queries.
 Report the stored field type before the payload so the payload wins when the two spans coincide.

@@ -30,16 +30,16 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse successful checks and builds of small CSV imports on Linux.
-Check cold and warm launches, backdated cell edits and header diagnostics alongside JSON settings.
+Reduce allocations when the checker resolves local references and follows optional callback types.
+Measure full commands and repeated editor queries while keeping diagnostics and definitions stable.
 
 ## Bootstrap details
 
+The Linux [launcher](docs/spec/launcher.md) can reuse verified checks, runs and builds with simple JSON or CSV imports.
+[Cache tests](tests/local-compiler.mjs) backdate changes to the data and compare the results with cold builds.
+
 An [imported CSV table](docs/spec/csv-imports.md) supplies an immutable text array per column.
 [Editor and build checks](tests/launcher.mjs) follow the original headers and verify that unused columns disappear from the compiled program.
-
-The [launcher](docs/spec/launcher.md) reuses successful checks and builds that read simple [JSON settings](docs/spec/data-imports.md) files.
-[Cache tests](tests/local-compiler.mjs) change the contents while backdating the file and compare the results with a cold build.
 
 A [private global](docs/spec/globals.md#private-globals) keeps a typed cell inside its declaring namespace.
 The [label component](app/label/label.dx) uses `global/private` to track a pending result across host calls.
