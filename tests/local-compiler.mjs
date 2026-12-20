@@ -449,8 +449,14 @@ function checkExplicit() {
       writeFileSync(settings, '{"read":[]}')
       utimesSync(settings, 1, 1)
       for (const path of [settings, client]) {
-        check(1, /settings\.json:1:9: expected a string, boolean or signed 32-bit JSON integer/, direct, [], path)
+        check(1, /settings\.json:1:9: expected a nonempty JSON array to infer its element type/, direct, [], path)
       }
+      writeFileSync(settings, '{"read":[1,2]}')
+      check(0, /^$/, direct, [], settings)
+      check(1, /function result expects i32\/T, got \(immutable-array\/T i32\/T\)/, direct, [], client)
+      writeFileSync(settings, '{"read":[1.0]}')
+      utimesSync(settings, 1, 1)
+      check(1, /settings\.json:1:10: expected a signed 32-bit JSON integer/, direct, [], settings)
       writeFileSync(settings, '{"read":44}')
       // A backdated nested edit must invalidate the proof even after a successful direct check.
       const nested = join(dir, 'nested')
@@ -462,7 +468,7 @@ function checkExplicit() {
       check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], client)
       writeFileSync(join(nested, 'settings.json'), '{"read":[]}')
       utimesSync(join(nested, 'settings.json'), 1, 1)
-      check(1, /nested\/settings\.json:1:9: expected a string/, options, [], client)
+      check(1, /nested\/settings\.json:1:9: expected a nonempty JSON array/, options, [], client)
       writeFileSync(join(nested, 'settings.json'), '{"read":45}')
       check(0, /^$/, direct, [], client)
       const original = join(dir, 'original')

@@ -1,4 +1,5 @@
 (import "fixtures/settings.json" :as cfg)
+(import "fixtures/settings.json" :as other)
 (import std/text)
 
 (test "quoted JSON imports expose typed settings"
@@ -7,3 +8,20 @@
     (= (cfg/max) 2147483647)
     (text/= (cfg/label) "Café 🍋")
     (text/= (cfg/message) "(trap)\n\"quoted\"\u0000")))
+
+(test "typed JSON arrays retain order, escaped text and integer limits"
+  (and (= (immutable-array/length (cfg/numbers)) 3)
+    (= (immutable-array/get (cfg/numbers) 0) -2147483648)
+    (= (immutable-array/get (cfg/numbers) 1) 0)
+    (= (immutable-array/get (cfg/numbers) 2) 2147483647)
+    (! (immutable-array/get (cfg/flags) 0))
+    (immutable-array/get (cfg/flags) 1)
+    (text/= (immutable-array/get (cfg/labels) 0) "0012")
+    (text/= (immutable-array/get (cfg/labels) 1) "🍋\n(trap)")
+    (text/= (immutable-array/get (cfg/labels) 2) "")))
+
+(test "JSON arrays keep a separate shared value per key across aliases"
+  (and (ref/same (cfg/numbers) (other/numbers))
+    (ref/same (cfg/flags) (other/flags))
+    (ref/same (cfg/labels) (other/labels))
+    (! (ref/same (cfg/flags) (cfg/copy)))))

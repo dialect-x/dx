@@ -75,7 +75,7 @@
       (reject "{\"port\":2147483648}" "settings.json:1:9: expected a signed 32-bit")
       (reject "{\"port\":1e2}" "settings.json:1:9: expected a signed 32-bit")
       (reject "{\"port\":3, \"unused\":null}" "settings.json:1:21: expected a string")
-      (reject "{\"port\":[]}" "settings.json:1:9: expected a string")
+      (reject "{\"port\":[]}" "settings.json:1:9: expected a nonempty JSON array")
       (reject "{\"port\":{}}" "settings.json:1:9: expected a string")
       (reject "{\r\n\"port\":}" "settings.json:2:8: expected a valid JSON object")
       (reject " [3]" "settings.json:1:2: expected a valid JSON object")
@@ -148,6 +148,80 @@
 (fn/private inspect [(data text/T) (file text/T :default "settings.json")] (result/T pipeline/Prepared text/T)
   (let graph (try/result (source/load file (lambda [_] (variant _ Ok data))) :map-error source/format-error)
     (pipeline/prepare graph "check" "" :editor true)))
+
+(test "JSON array diagnostics locate the first incompatible element in the original file"
+  (let reject (lambda [(input text/T) (expected text/T)]
+    (match (files "(import \"settings.json\" :as cfg)" input)
+      ((Err error) (text/contains (source/format-error error) (text/format "settings.json:" expected)))
+      (_ false)))
+    (and
+      (reject "{\"n\":[1,true,2]}" "1:9: expected i32/T to match the first JSON array element")
+      (reject "{\"n\":[true,1]}" "1:12: expected bool/T")
+      (reject "{\r\n \"n\":[\"🍋\", \"\\u0061\", 2]}" "2:22: expected text/T")
+      (reject "{\"n\":[0, 2147483648]}" "1:10: expected a signed 32-bit JSON integer")
+      (reject "{\"n\":[1e2]}" "1:7: expected a signed 32-bit JSON integer")
+      (reject "{\"n\":[{}]}" "1:7: expected a string")
+      (reject "{\"n\":[null]}" "1:7: expected a string")
+      (reject "{\"n\":[false, [false]]}" "1:14: expected a string")
+      (reject "{\"n\":[1,]}" "1:9: expected a valid JSON object"))))
+
+(test "a JSON array checks earlier items before reporting the first excess item"
+  (let/* [
+    (zeros (text/join (array/repeat "0," 10000) ""))
+    (read (lambda [(tail text/T)] (files "(import \"settings.json\" :as cfg)" (text/format "{\"n\":[" tail "]}"))))]
+    (and
+      (match (read (text/format zeros "1"))
+        ((Err (Content _ {at 20006 message "JSON array exceeds 10000 elements"})) true)
+        (_ false))
+      (match (read (text/format "1,false," zeros "1"))
+        ((Err (Content _ {at 8 message "expected i32/T to match the first JSON array element"})) true)
+        (_ false)))))
+
+(test "JSON array keys hide private storage and item values from symbol queries"
+  (let data "{\"array-0\":[\"🍋\", \"\\u0061\"],\"p\\u006frt\":[1]}"
+    (match (inspect data)
+      ((Ok pass)
+        (and
+          (match (pipeline/query-selector pass "(atom array-0)" false)
+            ((Ok "[{\"start\":1,\"end\":10,\"type\":\"(-> (immutable-array/T text/T))\"}]") true) (_ false))
+          (match (pipeline/selector-details pass "(atom port)")
+            ((Ok "[{\"start\":28,\"end\":39,\"type\":\"(-> (immutable-array/T i32/T))\",\"definition\":\"settings.json:1:28\"}]") true)
+            (_ false))
+          (match (pipeline/query-selector pass "(any (atom array-2) (atom global/private) (atom 1) (atom a))" false)
+            ((Ok "[]") true) (_ false))
+          (result/is-err (pipeline/references pass (variant _ Offset 12)))
+          (result/is-ok (build/prepared pass true))
+          (result/is-err (result/and-then
+            (prepare "(import \"settings.json\" :as cfg) (fn f [] (immutable-array/T text/T) (global/get cfg/array-0))" data)
+            pipeline/verify))))
+      (_ false))))
+
+(test "JSON array edits check the item type and retain old builds and definitions"
+  (let/* [
+    (cache (source/cache))
+    (history (pipeline/history))
+    (entry "(import \"settings.json\" :as cfg)\n(fn read [] (immutable-array/T i32/T) (cfg/port))")
+    (edit (lambda [(json text/T)]
+      (let graph (try/result (files entry json (variant _ Some cache)) :map-error source/format-error)
+        (pipeline/prepare-edit history graph "check" ""))))
+    (next (lambda [(json text/T)] (match (edit json) ((Ok pass) pass) (_ (trap)))))
+    (first (next "{\"port\":[1,2]}"))
+    (bytes (build/prepared first true))
+    (broken (edit "{\"port\":[1,true]}"))
+    (changed (next "{\"port\":[false]}"))
+    (fixed (next "{\n \"port\":[1,3]}"))
+    (updated (build/prepared fixed true))
+    (unused (next "{\"other\":[\"unused\"], \"port\":[1,3]}"))]
+    (and
+      (result/is-ok bytes)
+      (result/is-err broken)
+      (result/is-err (pipeline/verify changed))
+      (result/is-ok updated)
+      (! (equal/same bytes updated))
+      (equal/same updated (build/prepared unused true))
+      (match (pipeline/query fixed 2 42 true) ((Ok "settings.json:2:2") true) (_ false))
+      (equal/same bytes (build/prepared first true))
+      (match (pipeline/query first 2 42 true) ((Ok "settings.json:1:2") true) (_ false)))))
 
 (test "settings selectors report the original quoted key on the first and later queries"
   (let/* [

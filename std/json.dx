@@ -400,10 +400,6 @@
     ((:or -1 9 10 13 32 44 93 125) at)
     (_ (scalar-end s (+ at 1)))))
 
-; Retains one top-level object member and its half-open UTF-16 ranges in the source.
-; The key spans `[start, key-end)` including its quotes and the value spans `[value-start, end)` without surrounding whitespace.
-(struct LocatedMember [(key text/T) (value T) (start i32/T) (key-end i32/T) (value-start i32/T) (end i32/T)])
-
 ; Skip nested containers in validated text without counting punctuation inside strings.
 (fn/private value-end [(s text/T) (at i32/T) (depth i32/T)] i32/T
   (let after (+ at 1)
@@ -420,36 +416,56 @@
 ; Retains one top-level array element and its half-open UTF-16 range without surrounding whitespace.
 (struct LocatedElement [(value T) (start i32/T) (end i32/T)])
 
+; Returns element locations for a validated array at its opening bracket.
+(fn/private locate-elements [(s text/T) (at i32/T) (values (array/T T))] (array/T LocatedElement)
+  (let cursor (new Cursor at)
+    (array/map values (lambda [value]
+      (let/* [
+        (start (skip-space s (+ (get cursor at) 1)))
+        (end (value-end s start 0))]
+        (do
+          (set cursor at (skip-space s end))
+          (new LocatedElement value start end)))))))
+
 ; Reads a complete JSON array and locates its elements in source order.
 ; Reports the same syntax errors as `read` or the first token's UTF-16 offset for a valid non-array.
 (fn read-array [(s text/T)] (result/T (array/T LocatedElement) i32/T)
   (match (try/result (read s))
-    ((Array values)
-      (let cursor (new Cursor (skip-space s 0))
-        (variant _ Ok (array/map values (lambda [value]
-          (let/* [
-            (start (skip-space s (+ (get cursor at) 1)))
-            (end (value-end s start 0))]
-            (do
-              (set cursor at (skip-space s end))
-              (new LocatedElement value start end))))))))
+    ((Array values) (variant _ Ok (locate-elements s (skip-space s 0) values)))
     (_ (raise (skip-space s 0)))))
+
+; Retains one top-level object member and its half-open UTF-16 ranges in the source.
+; The key spans `[start, key-end)` including its quotes and the value spans `[value-start, end)` without surrounding whitespace.
+; When requested, `elements` locates the immediate items of an array value in the original object.
+; Other values and unrequested arrays have an empty `elements` array.
+(struct LocatedMember [(key text/T) (value T) (start i32/T) (key-end i32/T)
+  (value-start i32/T) (end i32/T) (elements (array/T LocatedElement))])
 
 ; Reads one complete JSON object and locates each top-level member in source order, including duplicate keys.
 ; Reports the same syntax errors as `read` or the first token's UTF-16 offset for a valid non-object.
-(fn read-object [(s text/T)] (result/T (array/T LocatedMember) i32/T)
+; Set `:locate-arrays true` to retain locations for the immediate elements of array values.
+(fn read-object [(s text/T) (locate-arrays bool/T :default false)] (result/T (array/T LocatedMember) i32/T)
   (match (try/result (read s))
     ((Object members)
-      (let cursor (new Cursor (skip-space s 0))
+      (let/* [
+        (cursor (new Cursor (skip-space s 0)))
+        (none (array/literal LocatedElement))]
         (variant _ Ok (array/map members (lambda [member]
           (let/* [
             (start (skip-space s (+ (get cursor at) 1)))
             (key-end (quoted-end s (+ start 1)))
             (value-start (skip-space s (+ (skip-space s key-end) 1)))
-            (end (value-end s value-start 0))]
+            (elements (if locate-arrays
+              (match (get member value)
+                ((Array values) (locate-elements s value-start values))
+                (_ none)) none))
+            ; The last located element ends just before whitespace and the closing bracket.
+            (count (array/length elements))
+            (end (if (= count 0) (value-end s value-start 0)
+              (+ 1 (skip-space s (get (array/get elements (- count 1)) end)))))]
             (do
               (set cursor at (skip-space s end))
-              (new LocatedMember (get member key) (get member value) start key-end value-start end))))))))
+              (new LocatedMember (get member key) (get member value) start key-end value-start end elements))))))))
     (_ (raise (skip-space s 0)))))
 
 (fn/private pad [(out text/Builder) (levels i32/T)] unit/T

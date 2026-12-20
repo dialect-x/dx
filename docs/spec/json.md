@@ -18,6 +18,8 @@ The [decoder tests](../../tests/json-decode.test.dx) cover a surrogate pair acro
 
 [`json/read-object`](../../.claude/skills/dx/references/standard-library/json.md) preserves duplicate members in source order and reports the half-open UTF-16 ranges of top-level keys and values.
 `json/read-array` gives each top-level element its decoded value and original range, even for nested arrays and objects.
+Use `(json/read-object source :locate-arrays true)` to locate the immediate items of array members without parsing the values twice.
+The [settings mapper](data-imports.md) uses these ranges to diagnose incompatible elements.
 Both functions locate tokens only after `json/read` validates the whole document.
 A valid root of the wrong kind fails at its first token and syntax errors retain their original offsets.
 

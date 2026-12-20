@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Map nonempty arrays of strings, booleans or signed 32-bit integers in imported JSON settings to shared immutable arrays.
-Check each element, report the first incompatible value at its original position and omit unused arrays from the output.
+Avoid temporary wrappers for direct reads of local values during type checking.
+Keep reference locations, callback constraints and the types of delayed bindings intact.
 
 ## Bootstrap details
+
+[JSON settings](docs/spec/data-imports.md) expose nonempty arrays of strings, booleans or signed 32-bit integers as shared immutable arrays.
+[Mapper tests](compiler/content.test.dx) check incompatible elements at their original positions, edits and unused arrays.
 
 [`dx calls --bindings`](docs/spec/bindings.md) collects calls and local bindings in one walk of the checked expressions.
 [Observer tests](compiler/program.test.dx) check traversal order and the original token positions when the caller edits the token array.
@@ -46,9 +49,6 @@ On Linux the [launcher](docs/spec/launcher.md) can reuse checks and builds for l
 
 The [effect checker](docs/spec/factory-rows.md) separates constructing a comparator from invoking it.
 [Comparison tests](verify/returned-callbacks.md#sequences-composition-and-choices) cover projected keys, tie breakers and recursive wrappers.
-
-The [binding report](compiler/binding.dx) indexes written tokens by their exact start positions.
-[Editor checks](compiler/pipeline.test.dx) cover duplicate offsets, custom token order and record shorthand in both bindings and call reports.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

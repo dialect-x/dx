@@ -60,7 +60,35 @@ The compiler checks every member even when callers use only some of them.
 | Integer from `-2147483648` through `2147483647` | `(cfg/port)` | `i32/T` |
 | String | `(cfg/label)` | `text/T` |
 
-Fractions, exponents, arrays, nested objects and `null` are unsupported.
+A nonempty array of any one of these types maps to an immutable array.
+For example, save this as `settings.json`.
+
+```json
+{"ports": [80, 443], "flags": [true, false], "labels": ["0012", "🍋"]}
+```
+
+```dx
+(import "settings.json" :as cfg)
+
+(fn secure-port [] i32/T
+  (immutable-array/get (cfg/ports) 1))
+```
+
+The example returns `443`.
+The first item determines the type of every element.
+
+| Expression | Type |
+| --- | --- |
+| `(cfg/ports)` | `(immutable-array/T i32/T)` |
+| `(cfg/flags)` | `(immutable-array/T bool/T)` |
+| `(cfg/labels)` | `(immutable-array/T text/T)` |
+
+Each array has one backing value shared by all calls and aliases for that key.
+Two distinct keys have separate arrays even when their values compare equal.
+The compiler reports an empty array at the opening bracket and a mismatched element at its original token.
+An array can contain up to 10,000 items, the same limit as a WasmGC fixed array initializer.
+
+Fractions, exponents, nested arrays, nested objects and `null` are unsupported.
 Use [`std/json`](json.md) when the shape is dynamic or the program should read the data at runtime.
 
 The compiler treats string contents as literal text.

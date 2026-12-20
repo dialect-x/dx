@@ -23,31 +23,99 @@
     (new reader/Form at (get body end) (variant _ Group 40
       (array/literal reader/Form (token at "fn") name params result body)))))
 
-(fn/private accessor [(field json/LocatedMember) (type text/T) (value reader/Value)] reader/Form
-  (let name (new reader/Form (get field start) (get field key-end) (variant _ Symbol (get field key)))
-    (getter name (token (get name end) type) (new reader/Form (get field value-start) (get field end) value))))
+; Stores a single immutable array and map its getter back to the entire written key.
+(fn/private store-array [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
+  (slot reader/Form) (item reader/Form) (values reader/Form)] unit/T
+  (let/* [
+    (at (get name end))
+    (type (group at (array/literal _ (token at "immutable-array/T") item)))
+    (read (with (group at (array/literal _ (token at "global/get") slot)) {start (get name start)}))
+    (storage (group at (array/literal _ (token at "global/private") slot type values)))]
+    (do
+      (array/set roots out (getter name type read))
+      (array/set roots (+ 1 out) storage))))
 
-(fn/private literal [(field json/LocatedMember)] (result/T reader/Form Error)
-  (match (get field value)
-    ((String s) (variant _ Ok (accessor field "text/T" (variant _ Text s))))
-    ((Bool b) (variant _ Ok (accessor field "bool/T" (variant _ Boolean b))))
+(fn/private scalar [(value json/T) (at i32/T) (end i32/T) (element bool/T :default false)]
+  (result/T reader/Form Error)
+  (let literal (match value
+    ((String s) (variant reader/Value Text s))
+    ((Bool b) (variant _ Boolean b))
     ((Number raw)
       (match (text/parse-i32 raw)
-        ((Some n) (variant _ Ok (accessor field "i32/T" (variant _ Number raw (f64/from-i32 n)))))
-        (_ (raise (new Error (get field value-start) "expected a signed 32-bit JSON integer")))))
-    (_ (raise (new Error (get field value-start) "expected a string, boolean or signed 32-bit JSON integer")))))
+        ((Some n) (variant _ Number raw (f64/from-i32 n)))
+        (_ (raise (new Error at "expected a signed 32-bit JSON integer")))))
+    (_ (raise (new Error at (if element
+      "expected a string, boolean or signed 32-bit JSON integer"
+      "expected a string, boolean, signed 32-bit integer or nonempty array of one of these types")))))
+    (variant _ Ok (new reader/Form at end literal))))
+
+(fn/private scalar-type [(value reader/Form)] text/T
+  (match (get value value)
+    ((Text _) "text/T")
+    ((Boolean _) "bool/T")
+    ((Number _ _) "i32/T")
+    (_ (trap))))
+
+(fn/private element [(item json/LocatedElement)] (result/T reader/Form Error)
+  (scalar (get item value) (get item start) (get item end) :element true))
+
+(fn/private setting-array [(field json/LocatedMember) (name reader/Form)
+  (roots (array/T reader/Form)) (out i32/T)] (result/T unit/T Error)
+  (let/* [
+    (base (get field value-start))
+    (items (get field elements))
+    (first (match items
+      ((:array head :rest) (try/result (element head)))
+      (_ (raise (new Error base "expected a nonempty JSON array to infer its element type")))))
+    (type (scalar-type first))
+    (at (get name end))
+    (item (token at type))
+    (slot (token at (text/format "array-" out)))
+    (count (array/length items))
+    (size (if (> count 10000) 10000 count))
+    (parts (try/result (array/try-init (+ 2 size) (lambda [i] (result/T reader/Form Error)
+      (match i
+        (0 (variant _ Ok (token base "immutable-array/literal")))
+        (1 (variant _ Ok item))
+        (2 (variant _ Ok first))
+        (_
+          (let value (try/result (element (array/get items (- i 2))))
+            (if (text/= type (scalar-type value)) (variant _ Ok value)
+              (raise (new Error (get value start) (text/format "expected " type " to match the first JSON array element")))))))))))
+    (_ (if (< size count)
+      (raise (new Error (get (array/get items size) start) "JSON array exceeds 10000 elements")) ()))
+    (values (new reader/Form base (get field end) (variant _ Group 40 parts)))]
+    (do
+      (store-array roots out name slot item values)
+      (variant _ Ok ()))))
+
+(fn/private settings-at [(fields (array/T json/LocatedMember)) (names (array/T reader/Form))
+  (roots (array/T reader/Form)) (i i32/T) (out i32/T)] (result/T reader/Document Error)
+  (if (= i (array/length fields)) (variant _ Ok (new reader/Document roots names))
+    (let/* [
+      (field (array/get fields i))
+      (name (array/get names i))
+      (count (match (get field value)
+        ((Array _)
+          (do (try/result (setting-array field name roots out)) 2))
+        ((:as _ data)
+          (let value (try/result (scalar data (get field value-start) (get field end)))
+            (do
+              (array/set roots out (getter name (token (get name end) (scalar-type value)) value))
+              1)))))]
+      (settings-at fields names roots (+ i 1) (+ out count)))))
 
 ; Maps a JSON object to typed accessors without interpreting its text as dX code.
 (fn settings [(input text/T)] (result/T reader/Document Error)
   (let/* [
-    (fields (try/result (json/read-object input) :map-error (lambda [at] (new Error at "expected a valid JSON object"))))
-    (roots (try/result (array/try-map fields literal)))
-    ; Only the decoded name is a written symbol in each generated getter.
-    (names (array/map roots (lambda [root]
-      (match (get root value)
-        ((Group 40 (:array _ name :rest)) name)
-        (_ (trap))))))]
-    (variant _ Ok (new reader/Document roots names))))
+    (fields (try/result (json/read-object input :locate-arrays true) :map-error (lambda [at] (new Error at "expected a valid JSON object"))))
+    (names (array/map fields (lambda [field]
+      (new reader/Form (get field start) (get field key-end) (variant _ Symbol (get field key))))))
+    (count (array/fold fields (array/length fields) (lambda [n field]
+      (match (get field value) ((Array _) (+ n 1)) (_ n)))))]
+    (match names
+      ((:array head :rest) (settings-at fields names (array/repeat head count) 0 0))
+      (_ (variant _ Ok (new reader/Document (array/literal reader/Form) names))))))
 
 ; A short row points at its terminator and a long row at the first unexpected field.
 (fn/private verify [(rows (array/T csv/LocatedRow)) (width i32/T) (i i32/T)] (result/T unit/T Error)
@@ -78,14 +146,9 @@
       (name (array/get names i))
       (at (get name end))
       (slot (token at (text/format "column-" i)))
-      (item (token at "text/T"))
-      (type (group at (array/literal _ (token at "immutable-array/T") item)))
-      ; Map a column read back to its header, including the opening quote.
-      (read (with (group at (array/literal _ (token at "global/get") slot)) {start (get name start)}))
-      (storage (group at (array/literal _ (token at "global/private") slot type (column rows i at item))))]
+      (item (token at "text/T"))]
       (do
-        (array/set roots (* 2 i) (getter name type read))
-        (array/set roots (+ 1 (* 2 i)) storage)
+        (store-array roots (* 2 i) name slot item (column rows i at item))
         (declarations rows names roots (+ i 1))))))
 
 ; Maps a rectangular CSV table to one shared immutable text array per named column.

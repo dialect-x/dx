@@ -8,6 +8,8 @@ A Wasm module is the artifact emitted by the compiler.
 
 Use `(import "settings.json" :as cfg)` to read [typed JSON settings](../../../../../docs/spec/data-imports.md) at compile time.
 If the file contains `{"port": 4242}`, call `(cfg/port)` for an `i32/T`.
+With `{"ports": [80, 443]}`, `(cfg/ports)` returns a shared `(immutable-array/T i32/T)`.
+The items must have the same scalar type and the array must be nonempty.
 
 Use `(import "labels.csv" :as fruit)` to load [CSV columns](../../../../../docs/spec/csv-imports.md).
 If the first row is `code,label`, `(fruit/code)` returns an `(immutable-array/T text/T)` with one value per data row.

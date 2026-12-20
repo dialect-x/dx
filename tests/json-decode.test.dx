@@ -313,6 +313,23 @@
         (_ false)))
     (_ false)))
 
+(test "object readers can retain array item ranges in the complete source"
+  (let input "{\"a\": [ \"🍋\", \"\\u0061\", {\"x\":\"]\"} , [ 1 ]  ],\"a\": [],\"b\":-0}"
+    (and
+      (match (json/read-object input)
+        ((Ok (:array {value (Array (:array _ _ _ _)) elements (:array)} _ _)) true)
+        (_ false))
+      (match (json/read-object input :locate-arrays true)
+        ((Ok (:array
+          {key "a" value-start 6 end 44 elements (:array
+            {value (String "🍋") start 8 end 12}
+            {value (String "a") start 14 end 22}
+            {value (Object _) start 24 end 33}
+            {value (Array (:array (Number "1"))) start 36 end 41})}
+          {key "a" value-start 50 end 52 elements (:array)}
+          {key "b" value-start 57 end 59 elements (:array)})) true)
+        (_ false)))))
+
 (test "JSON object member ranges stop after a deeply nested value"
   (let/* [
     (value (text/format (text/join (array/repeat "[{\"\":" 4096) "") "0" (text/join (array/repeat "}]" 4096) "")))
@@ -365,5 +382,6 @@
         ((Err at)
           (and
             (match (json/read-array s) ((Err pos) (= pos at)) (_ false))
-            (match (json/read-object s) ((Err pos) (= pos at)) (_ false))))
+            (match (json/read-object s) ((Err pos) (= pos at)) (_ false))
+            (match (json/read-object s :locate-arrays true) ((Err pos) (= pos at)) (_ false))))
         (_ false)))))

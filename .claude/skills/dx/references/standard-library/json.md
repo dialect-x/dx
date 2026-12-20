@@ -74,6 +74,11 @@ The value spans `value-start` to `end` and excludes surrounding whitespace.
 Malformed input reports the same offset as `json/read`.
 A valid non-object reports the offset of its first token.
 
+Use `(json/read-object source :locate-arrays true)` to retain the immediate elements of every array member.
+Read `(get entry elements)` for the `json/LocatedElement` values in source order.
+Offsets are relative to the full object source.
+The array is empty for other values or when the option is off.
+
 Use `(json/read-array source)` for the corresponding array elements.
 It returns `(result/T (array/T json/LocatedElement) i32/T)` in source order.
 Each element has a decoded `value` and a half-open range from `start` to `end` in UTF-16 code units.

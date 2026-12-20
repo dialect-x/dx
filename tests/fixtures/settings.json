@@ -4,5 +4,9 @@
   "port": 4242,
   "min": -2147483648,
   "max": 2147483647,
-  "message": "(trap)\n\"quoted\"\u0000"
+  "message": "(trap)\n\"quoted\"\u0000",
+  "numbers": [-2147483648, -0, 2147483647],
+  "flags": [false, true],
+  "copy": [false, true],
+  "labels": ["0012", "\ud83c\udf4b\n(trap)", ""]
 }
