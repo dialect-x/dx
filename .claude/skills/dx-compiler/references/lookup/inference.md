@@ -11,6 +11,10 @@ When an annotated alias needs a stored closure, use the slot returned by `specia
 Test the actual Wasm result and reference identity after an earlier direct call.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
 
+When changing `body/target`, stop at the innermost local even if its value cannot be called.
+A declaration-only reference such as `ref/func` skips locals entirely.
+Run `./dx test --filter 'ordinary names see' compiler/body.test.dx` to compare the selected tokens and the invalid-call diagnostic.
+
 Use `callback/template` and `pending-branch` for a lambda that can supply some of its own signature.
 Follow `next-arm` for an earlier known callback and `resolve-branch` for a later one.
 In `body/conditional`, the two arms inherit the same context and the test gets a fresh boolean context.

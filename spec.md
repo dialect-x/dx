@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce allocations when checking local names in function bodies.
-Preserve shadowing, delayed callback checks and the locations reported for local uses.
+Follow whole-value aliases in match arms when tracing [value origins](pkg/analysis/README.md).
+Keep field projections and aliases that differ between alternatives conservative.
 
 ## Bootstrap details
+
+[Local lookup](compiler/body.dx) returns a binding directly when the name is in scope.
+[Body tests](compiler/body.test.dx) check shadowing and declaration-only references at the same name.
 
 The [formatter](docs/spec/formatting.md) can check several small dX files in one process on Linux.
 [Launcher tests](tests/launcher.mjs) keep UTF-8 validation and diagnostics separate for each file.
@@ -46,9 +49,6 @@ The [evaluator](docs/spec/evaluator.md) displays the signed state of a reproduci
 
 The [effect checker](docs/spec/factory-rows.md) combines invocation effects when a captured flag selects between nullable callbacks.
 [Paired tests](verify/optional-callbacks.md#nullable-and-optional-rows) check both choices with closures and native references.
-
-The [JSON string cursor](std/json.dx) validates one quoted string and returns its end offset.
-[Test discovery and source validation](std/reader.dx) use it to skip plain strings without copying them.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

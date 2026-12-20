@@ -774,7 +774,7 @@
       (_ (return (variant _ Ok ())))))
     (name (match (get init value) ((Symbol name) name) (_ (return (variant _ Ok ())))))
     (pending (match (local scope name)
-      ((Some {type (Await (:as {value (None) input (Lambda input)} item))})
+      ((non-null {type (Await (:as {value (None) input (Lambda input)} item))})
         (let/* [
           (expected (- (array/length parts) 1))
           (actual (- (array/length (get input tokens)) 1))]
@@ -904,8 +904,8 @@
           (array/literal (option/T signature/Type)) (variant _ None) (variant _ None) :binding true)))))
       ((Symbol name)
         (match (local scope name)
-          ((Some {type (Await {family (Some _) problem problem})}) (raise problem))
-          ((Some {type (Known type)}) :when (and (signature/receiver type) (match (get binder value) ((Symbol _) true) (_ false)))
+          ((non-null {type (Await {family (Some _) problem problem})}) (raise problem))
+          ((non-null {type (Known type)}) :when (and (signature/receiver type) (match (get binder value) ((Symbol _) true) (_ false)))
             (variant _ Ok (new Binding binder (try/result (infer scope init :recipient (variant _ Some type))))))
           (_ (variant _ Ok (new Binding binder (try/result (infer scope init)))))))
       (_ (variant _ Ok (new Binding binder (try/result (infer scope init))))))))
@@ -1323,9 +1323,9 @@
       (_ (variant _ None))))
     (alias (match (get init value)
       ((Symbol original) (local scope original))
-      (_ (variant option/T None))))
+      (_ (ref/null Local))))
     (pending (match alias
-      ((Some {type (Await earlier)})
+      ((non-null {type (Await earlier)})
         (match annotation
           ((None) earlier)
           ; A written alias needs one checked signature before the original binding can supply its closure.
@@ -1363,12 +1363,12 @@
             (_ ()))
           (if (symbol/wants-type (get scope index)) (report-callback (get pending scope) token init input group) ())
           (match alias
-            ((Some _) (variant _ Ok body))
+            ((non-null _) (variant _ Ok body))
             (_ (specialized-body form body group problem)))))
       (_ (match (get pending value)
         ((Some value)
           (let binding (match alias
-            ((Some original)
+            ((non-null original)
               (let/* [
                 (source-token (get original token))
                 (slot (match (get original type)
@@ -1436,7 +1436,7 @@
   (let/* [
     (name (match (get arg value) ((Symbol label) label) (_ (return false))))
     (pending (match (local scope name)
-      ((Some {type (Await (:as {value (None) family (None) annotation (None)} pending))}) pending)
+      ((non-null {type (Await (:as {value (None) family (None) annotation (None)} pending))}) pending)
       (_ (return false))))
     (hidden ((set/create text/T)))
     (names ((set/create text/T)))
@@ -1480,13 +1480,13 @@
           (initializer scope binder init))
         (_ (raise problem))))))
 
-(fn/private find-local [(items (list/T Local)) (name text/T)] (option/T Local)
+(fn/private find-local [(items (list/T Local)) (name text/T)] (Nullable Local)
   (match items
-    ((Empty) (variant _ None))
+    ((Empty) (ref/null Local))
     ((Link item rest)
-      (if (text/= (get item name) name) (variant _ Some item) (find-local rest name)))))
+      (if (text/= (get item name) name) (ref/nullable item) (find-local rest name)))))
 
-(fn/private local [(scope Scope) (name text/T)] (option/T Local)
+(fn/private local [(scope Scope) (name text/T)] (Nullable Local)
   (find-local (get scope locals) name))
 
 ; Calls depend on the callee's signature, never on recursively checking its body.
@@ -1566,8 +1566,8 @@
 
 (fn/private target [(scope Scope) (token reader/Form) (name text/T)
   (declared-only bool/T :default false)] (result/T Target signature/Error)
-  (match (if declared-only (variant (option/T Local) None) (local scope name))
-    ((Some entry)
+  (match (if declared-only (ref/null Local) (local scope name))
+    ((non-null entry)
       (do (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token) :local true)
         (let type (match (get entry type)
           ((Alias sig) (return (variant _ Ok (variant _ Declared sig))))
@@ -1577,7 +1577,7 @@
               ((Some value) (get value type))
               (_ (return (variant _ Ok (variant _ DelayedLocal (get entry token) pending)))))))
           (variant _ Ok (variant _ Bound (new Expr token type (variant Op Local (get entry token))))))))
-    ((None) (declared-target scope token name))))
+    (null (declared-target scope token name))))
 
 (fn/private arity [(scope Scope) (token reader/Form) (name text/T) (count i32/T) (given i32/T)]
   (result/T unit/T signature/Error)
@@ -1845,7 +1845,7 @@
   (result/T Expr signature/Error)
   (let callback-input (match (get form value)
     ((Group 40 (:array {value (Symbol (:or "lambda" "variant/fn"))} :rest)) true)
-    ((Symbol name) (match (local scope name) ((Some {type (Await {value (None)})}) true) (_ false)))
+    ((Symbol name) (match (local scope name) ((non-null {type (Await {value (None)})}) true) (_ false)))
     (_ false))
     (match (signature/underlying pattern)
       ({head (Builtin) name "->" args types} :when callback-input
@@ -1869,7 +1869,7 @@
   (let params (match (get form value)
     ((Symbol name)
       (match (local scope name)
-        ((Some {type (Await {value (None) input (Lambda input)})}) (get input tokens))
+        ((non-null {type (Await {value (None) input (Lambda input)})}) (get input tokens))
         (_ (return false))))
     ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
       (return (match (inference/hint state pattern) ((None) true) (_ false))))
@@ -4144,7 +4144,7 @@
             ((Symbol name) name)
             (_ (return (variant _ None)))))
           (pending (match (local scope name)
-            ((Some {type (Await (:as {input (Lambda _) problem cause} pending))}) :when (ref/same cause problem) pending)
+            ((non-null {type (Await (:as {input (Lambda _) problem cause} pending))}) :when (ref/same cause problem) pending)
             (_ (return (variant _ None)))))
           (pattern (input-type (get (get input field) type) (wraps input copy)))
           (expected (match (inference/hint state pattern)

@@ -287,6 +287,22 @@
             (_ false))))
       (_ false))))
 
+(test "ordinary names see a shadowing local while ref/func names the declaration"
+  (let/* [
+    (prefix "(fn take [] i32/T 41)\n(fn f [(take bool/T)] ")
+    (index (index-of (text/format prefix "(FnRef i32/T) (if take (ref/func take) (trap)))")))
+    (sig (signature index "f"))
+    (decl (get (signature index "take") definition))]
+    (and
+      (match (body/check index sig)
+        ((Ok {op (If {op (Local local)} {op (Native item (:array))} _)})
+          (match (get sig parameters)
+            ((:array {token input}) (and (ref/same input local) (ref/same decl item)))
+            (_ false)))
+        (_ false))
+      (reports (text/format prefix "i32/T (take))")
+        "input.dx:2:30: expected a function, got bool/T" true))))
+
 (test "a recursive call retains the function definition and typed argument"
   (let/* [
     (index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))
