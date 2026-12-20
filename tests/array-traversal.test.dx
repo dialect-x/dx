@@ -68,6 +68,31 @@
       (match items ((:array 1 2 4) true) (_ false))
       (match out ((:array 11 12 14) true) (_ false)))))
 
+(test "indexed maps read slots in order and preserve the transformed references"
+  (let/* [
+    (items (array/literal _ 4 4 4))
+    (seen (array/literal _ 0))
+    (first (array/literal _ 7))
+    (out (array/map-indexed items (lambda [i value]
+      (do
+        (if (= i (array/get seen 0)) (array/set seen 0 (+ i 1)) (trap))
+        (if (= i 1) (array/set items 2 9) ())
+        (if (= i 0) first (array/literal _ (+ value i)))))))]
+    (and (= (array/get seen 0) 3)
+      (ref/same first (array/get out 0))
+      (= (array/get (array/get out 1) 0) 5)
+      (= (array/get (array/get out 2) 0) 11))))
+
+(test "indexed maps return fresh slots for empty and singleton arrays"
+  (let/* [
+    (empty (array/literal i32/T))
+    (input (array/literal _ 42))
+    (copy (array/map-indexed input (lambda [i value] (+ i value))))]
+    (and
+      (! (ref/same empty (array/map-indexed empty (lambda [_ _] i32/T (trap)))))
+      (= (array/get copy 0) 42)
+      (do (array/set copy 0 0) (= (array/get input 0) 42)))))
+
 (test "fallible maps handle empty input and stop at the first error"
   (let/* [
     (seen (array/literal _ 0))

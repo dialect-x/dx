@@ -125,8 +125,8 @@
 (fn locations [(data byte-array/T) (rows (array/T Marker)) (frames text/T) (path (-> i32/T text/T))] (result/T text/T text/T)
   (let/* [
     (entries (text/lines frames))
-    (requests (array/init (array/length entries) (lambda [i]
-      (new Frame i (option/value-or (text/parse-i32 (array/get entries i)) -1) -1))))
+    (requests (array/map-indexed entries (lambda [i entry]
+      (new Frame i (option/value-or (text/parse-i32 entry) -1) -1))))
     ; Both arrays share the same frames so the sorted pass leaves the original order intact.
     (sorted (array/sorted-with requests (order/by (lambda [frame] (get frame offset)))))
     (cursor (new Cursor sorted 0 -1))

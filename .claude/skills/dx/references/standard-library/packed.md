@@ -94,6 +94,12 @@ See the [cast and copy tests](../../../../../tests/standalone/immutable-packed-a
 
 ## Array traversal
 
+Use `(array/map items transform)` for a fresh array of transformed values.
+Use `(array/map-indexed items transform)` when each call also needs the element’s original position.
+The callback receives the zero-based index before the element.
+Both operations read each slot just before the call, so later reads see writes to those slots.
+The [source map reader](../../../../../tools/source-map.dx) uses `map-indexed` to keep frame numbers when several requests have the same offset.
+
 `(array/filter items keep)` returns a fresh array of the elements for which `keep` returns true.
 It preserves order, duplicate elements and reference identity.
 The predicate runs once per slot from left to right.

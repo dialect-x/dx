@@ -30,13 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Map array elements with their original indices when the transformation cannot fail.
-Use that operation to number [source map requests](tools/source-map.dx) and preserve the original order of duplicate and invalid offsets.
+Represent a missing native callback declaration without allocating a wrapper for every compiler type.
+Keep named callbacks distinct through aliases and compare anonymous parameter and result slots structurally.
 
 ## Bootstrap details
 
-[`array/try-map-indexed`](.claude/skills/dx/references/standard-library/results.md#collecting-results) passes the original index and element to a fallible transformation.
-[JSON arrays](std/json.dx) and [JSON-RPC response batches](std/jsonrpc.dx) stop at the first error and retain its index.
+[`array/map-indexed`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) numbers [source map requests](tools/source-map.dx) before sorting by byte offset.
+[`array/try-map-indexed`](.claude/skills/dx/references/standard-library/results.md#collecting-results) passes the original index and element to a transformation that can fail.
+[JSON decoding](std/json.dx) and [JSON-RPC batches](std/jsonrpc.dx) report the first invalid element at its original index.
 
 The [reader](docs/spec/reader.md) can share repeated symbol values when loading dependencies or opening a document for editing.
 Each occurrence retains its own form and source position.
