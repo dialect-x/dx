@@ -1316,6 +1316,60 @@
       (! (complete next))
       (result/is-ok (pipeline/verify next)))))
 
+(test "entry reports retain verified sites and refresh moved targets after a rejected dependency edit"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (prepare (lambda [(session pipeline/History) (value text/T) (gap text/T) (extra text/T)]
+      (let input (graph (text/format "(fn/private helper [] i32/T " value ")") extra
+        :doc gap :documents documents)
+        (match (pipeline/prepare-edit session input "check" "") ((Ok ready) ready) (_ (trap))))))
+    (before (prepare history "1" "" ""))
+    (initial (pipeline/verify before))
+    (moved "; Shift 🙂.\r\n")
+    (broken (prepare history "bad" moved ""))
+    (problem (pipeline/calls broken true))
+    (next (prepare history "20" moved ""))
+    (fresh (prepare (pipeline/history) "20" moved ""))
+    (changed (pipeline/calls next true))
+    (other (prepare history "21" "" ""))
+    (sites (lambda [(prepared pipeline/Prepared)]
+      (let cache (match (get prepared positions) ((Some state) state) (_ (trap)))
+        (position/entry-bodies (get prepared graph) (get prepared index) cache))))
+    (added "(fn extra [] i32/T 10)")
+    (header (prepare history "30" moved added))
+    (checked (pipeline/verify header))
+    (later (prepare history "40" moved added))]
+    (and
+      (result/is-ok initial)
+      (match problem
+        ((Err message) (and (text/contains message "unbound name 'bad'")
+          (equal/same problem (pipeline/bindings broken))
+          (equal/same problem (pipeline/calls (prepare (pipeline/history) "bad" moved "") true))))
+        (_ false))
+      (result/is-ok changed)
+      (! (equal/same changed (pipeline/calls before true)))
+      (equal/same changed (pipeline/calls fresh true))
+      (equal/same (pipeline/calls next false) (pipeline/calls fresh false))
+      (equal/same (pipeline/bindings next) (pipeline/bindings fresh))
+      (match (sites next)
+        ((Some {functions items refresh (Some index)})
+          (and (= (array/length items) 1)
+            (array/any (get (saved before) functions) (lambda [item] (ref/same item (array/get items 0))))
+            (ref/same index (get next index))
+            (match (sites other)
+              ((Some {functions same refresh (Some current)})
+                (and (ref/same items same) (ref/same current (get other index)) (! (ref/same index current))))
+              (_ false))))
+        (_ false))
+      (match (pipeline/query other 1 36 true) ((Ok "bridge.dx:1:21") true) (_ false))
+      (! (complete next))
+      (match (pipeline/query next 1 36 true) ((Ok "bridge.dx:2:5") true) (_ false))
+      (equal/same (build/prepared next true) (build/prepared fresh true))
+      (result/is-ok checked)
+      (match (sites later) ((Some {refresh (None)}) true) (_ false))
+      (equal/same (pipeline/calls later true) (pipeline/calls (prepare (pipeline/history) "40" moved added) true)))))
+
 (test "a verified body edit leaves cursor reports and inferred effects to the next fresh pass"
   (let/* [
     (history (pipeline/history))

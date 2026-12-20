@@ -647,9 +647,10 @@
         (variant _ Ok (if (< (get cursor binder) 0) (get hit binder) (get cursor binder))))))))
 
 ; Retains the original inference results alongside the bodies checked with them.
-; The two lazy decisions describe this pass alone and retain no state from later edits.
+; The lazy decisions and entry references belong to this pass and retain no state from later edits.
 (struct Checked [(index symbol/T) (functions (array/T body/Function)) (tests (array/T body/Function))
-  (dependencies (option/T program/Dependencies)) (mut isolated-edits (option/T bool/T)) (mut independent-entry (option/T bool/T))])
+  (dependencies (option/T program/Dependencies)) (mut isolated-edits (option/T bool/T)) (mut independent-entry (option/T bool/T))
+  (mut local-functions (Nullable (array/T body/Function)))])
 
 ; Verifies body edits against known headers or summarizes a complete check after a header change.
 ; The optional entry decision belongs to the same headers as the verification.
@@ -664,15 +665,17 @@
 
 ; Associates a recording and its optional revision proof with one exact graph and symbol index.
 (struct/opaque Cache [(input source/Program) (index symbol/T)
-  (previous (option/T Checked)) (mut recording Recording) (rows RowCache) (mut inspection Inspection)])
+  (previous (option/T Checked)) (unchanged-entry bool/T) (mut recording Recording) (rows RowCache) (mut inspection Inspection)])
 
 ; Starts fresh cursor recording with optional checked bodies from independent files.
 ; A revision plan must establish that all standard dependencies are unchanged.
 ; @param revision Checks changed bodies and current exports or observes the first complete recording.
+; @param unchanged-entry Requires an unchanged entry and a revision checking only bodies against the same baseline.
 ; @param built Supplies candidates from a successful build after invalidating changed units and their importers.
 (fn cache [(input source/Program) (index symbol/T) (previous (option/T Checked) :default (variant _ None))
-  (revision (option/T Revision) :optional) (built (option/T (array/T body/Function)) :optional)] Cache
-  (new Cache input index previous (variant _ Unseen) (new RowCache (map/create) program/check-definition)
+  (revision (option/T Revision) :optional) (built (option/T (array/T body/Function)) :optional)
+  (unchanged-entry bool/T :default false)] Cache
+  (new Cache input index previous unchanged-entry (variant _ Unseen) (new RowCache (map/create) program/check-definition)
     (match revision
       ((Some plan) :when (match previous ((Some _) true) (_ false)) (variant _ Pending plan))
       (_ (match built ((Some functions) (variant _ Built functions)) (_ (variant _ Ordinary)))))))
@@ -732,7 +735,7 @@
             (do (set state recording (variant _ Rejected message)) message)))))
       (_ (try/result (validate state index exports)))
       (tests (try/result (test-case/check input index) :map-error signature/format-error))
-      (pass (new Checked index (get checked functions) tests deps (variant _ None) (variant _ None)))]
+      (pass (new Checked index (get checked functions) tests deps (variant _ None) (variant _ None) (ref/null (array/T body/Function))))]
       (do
         (symbol/finish-recording index)
         (set state recording (variant _ Recorded pass))
@@ -746,7 +749,7 @@
   (let/* [
     (items (get (try/result (program/check input index :previous previous :dependencies dependencies)) functions))
     (tests (try/result (test-case/check input index)))]
-    (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None)))))
+    (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
 ; Tests whether an editor recording belongs to this exact graph and symbol index.
 (fn current [(input source/Program) (index symbol/T) (state Cache)] bool/T
@@ -804,6 +807,11 @@
         (_ false)))
     (_ false)))
 
+(fn/private allow-entry [(input source/Program) (state Cache) (prior Checked) (known (option/T bool/T))] bool/T
+  (and (match known ((Some value) value) (_ (independent prior)))
+    (separate input (array/get (get input units) 0))
+    (prove state)))
+
 ; Resolve current callers against every current declaration.
 ; Widen a one-body recording on the first different request and keep the complete entry thereafter.
 (fn/private inspection [(input source/Program) (index symbol/T) (state Cache) (requests (array/T symbol/Cursor))]
@@ -820,11 +828,10 @@
             ((Some form) :when (! (selected-body form requests)) (variant _ None))
             (_ (return (variant _ Some local)))))
         ((:or (Pending (Verify _ known)) (Verified known))
-          (let allowed (match known ((Some value) value) (_ (independent prior)))
-            (if (and allowed (separate input entry) (prove state))
-              (if (= (array/length requests) 0) (variant _ None)
-                (array/find (get body declarations) (lambda [form] (selected-body form requests))))
-              (return (variant _ None)))))))
+          (if (allow-entry input state prior known)
+            (if (= (array/length requests) 0) (variant _ None)
+              (array/find (get body declarations) (lambda [form] (selected-body form requests))))
+            (return (variant _ None))))))
       (unit (match selected
         ((Some form) (with entry {body (with body {declarations (array/literal _ form)})}))
         (_ entry)))
@@ -834,17 +841,39 @@
         (_ (new RowCache (map/create) (program/inspection-bodies (get prior functions))))))
       (_ (set state inspection (variant _ Ordinary)))
       (local (new Cache (with input {units (array/literal _ unit)}) index (variant _ None)
-        (variant _ Unseen) rows (variant _ Ordinary)))
+        false (variant _ Unseen) rows (variant _ Ordinary)))
       (_ (try/option (option/of-result (record local))))]
       (do
         (set state inspection (variant _ Entry local selected))
         (variant _ Some local)))))
 
-; Returns the current entry functions and tests for local binding and call reports.
-(fn entry-bodies [(input source/Program) (index symbol/T) (state Cache)]
-  (option/T (pair/T (array/T body/Function) (array/T body/Function)))
-  (let pass (try/option (saved (try/option (inspection input index state (array/literal _)))))
-    (variant _ Some (pair/make (get pass functions) (get pass tests)))))
+; Keeps the unchanged entry's declarations in their original order without retaining later revisions.
+(fn/private local-functions [(prior Checked)] (array/T body/Function)
+  (match (get prior local-functions)
+    ((non-null items) items)
+    (null (let/* [
+      (owner (symbol/entry (get prior index)))
+      (items (array/filter (get prior functions) (lambda [item]
+        (text/= owner (get (get (get item signature) definition) owner)))))]
+      (do (set prior local-functions (ref/nullable items)) items)))))
+
+; Supplies entry expressions for local binding and call reports only.
+; A dependency edit can move call targets, so resolve their declarations against the supplied index.
+(struct Reports [(functions (array/T body/Function)) (tests (array/T body/Function)) (refresh (option/T symbol/T))])
+
+; Keeps binding and call sites in an unchanged entry after successful isolated verification.
+; Position and effect queries still require their own current recording.
+(fn entry-bodies [(input source/Program) (index symbol/T) (state Cache)] (option/T Reports)
+  (let/* [
+    (prior (try/option (get state previous)))
+    (reuse (and (get state unchanged-entry) (current input index state)
+      (match (get state inspection)
+        ((:or (Pending (Verify _ known)) (Verified known)) (allow-entry input state prior known))
+        ((Entry _ (Some _)) true)
+        (_ false))))
+    (pass (if reuse prior (try/option (saved (try/option (inspection input index state (array/literal _)))))))]
+    (variant _ Some (new Reports (if reuse (local-functions pass) (get pass functions))
+      (get pass tests) (if reuse (variant _ Some index) (variant _ None))))))
 
 ; Reuses completed bodies only in their original snapshot.
 ; After a failed recording, retry the requested positions with a fresh symbol pass.

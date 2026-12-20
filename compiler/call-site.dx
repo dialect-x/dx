@@ -19,7 +19,7 @@
 (struct/private Target [(token reader/Form) (id i32/T)])
 (struct/private Alias [(token reader/Form) (item symbol/Definition)])
 (struct/private State [(aliases (map/T i32/T (list/T Alias))) (files (vector/T source/Source)) (paths (map/T text/T i32/T))
-  (targets (map/T i32/T (list/T Target))) (declarations (vector/T text/T)) (calls (vector/T text/T))])
+  (targets (map/T i32/T (list/T Target))) (declarations (vector/T symbol/Definition)) (calls (vector/T text/T))])
 
 (fn/private file-id [(state State) (file source/Source)] i32/T
   (match (map/get (get state paths) (get file path))
@@ -41,14 +41,25 @@
     (match (list/find bucket (lambda [target] (ref/same token (get target token))))
       ((Some target) (get target id))
       (_
-        (let/* [
-          (id (vector/length (get state declarations)))
-          (file (file-id state (get item source)))]
+        (let id (vector/length (get state declarations))
           (do
             (map/put table (get token start) (list/prepend (new Target token id) bucket))
-            (vector/push (get state declarations)
-              (text/format " (decl " id " " file " " (span (get item form)) " " (span token) ")"))
+            (vector/push (get state declarations) item)
             id))))))
+
+; A verified edit preserves each target's owner and name, but can move it or change its file digest.
+(fn/private row [(state State) (id i32/T) (refresh (option/T symbol/T))] (result/T text/T text/T)
+  (let/* [
+    (item (vector/get (get state declarations) id))
+    (target (match refresh
+      ((None) item)
+      ((Some index)
+        (let [owner name] (symbol/result-key item)
+          (match (symbol/lookup index owner (variant _ Function) name)
+            ((Ok current) :when (text/= owner (get current owner)) current)
+            (_ (raise "call target no longer available")))))))
+    (file (file-id state (get target source)))]
+    (variant _ Ok (text/format " (decl " id " " file " " (span (get target form)) " " (span (get target token)) ")"))))
 
 (fn/private argument [(arg body/Argument)] text/T
   (if (get arg omitted) (text/format " (omitted " (get arg slot) ")")
@@ -92,8 +103,9 @@
 
 ; Reports one result span per checked invocation and one declaration per resolved target.
 ; File zero is the entry and every referenced file has its own UTF-8 source digest.
+; @param refresh Supplies the current index after verified body edits outside an unchanged entry.
 (fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
-  (locals bool/T)] (result/T text/T text/T)
+  (locals bool/T) (refresh (option/T symbol/T) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (entry (get (array/get (get input units) 0) source))
     (state (new State (map/create) (vector/create) (map/create) (map/create) (vector/create) (vector/create)))
@@ -110,6 +122,7 @@
           (array/for-each items visit)
           (array/for-each tests visit)
           ""))))
+    (declarations (try/result (array/try-init (vector/length (get state declarations)) (lambda [i] (row state i refresh)))))
     (files (array/of-vector (get state files)))
     (headers (try/result (array/try-init (array/length files) (lambda [(id i32/T)] (result/T text/T text/T)
       (let/* [
@@ -117,5 +130,5 @@
         (digest (try/result (source/digest file)))]
         (variant _ Ok (text/format " (file " id " " (json/quote (get file path)) " \"sha256:" digest "\")")))))))]
     (variant _ Ok (text/format "(calls 1" (text/join headers "")
-      (text/join (array/of-vector (get state declarations)) "")
+      (text/join declarations "")
       (text/join (array/of-vector (get state calls)) "") extra ")"))))

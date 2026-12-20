@@ -19,7 +19,6 @@
 (import std/array)
 (import std/json)
 (import std/option)
-(import std/pair)
 (import std/result)
 (import std/selector)
 (import std/set)
@@ -262,7 +261,7 @@
     (checked (try/result (graph/check input index) :map-error signature/format-error))
     (_ (try/result (check-exports input index)))
     (tests (try/result (test-case/check input index) :map-error signature/format-error))]
-    (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None)))))
+    (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.
 (fn/private whole [(prepared Prepared) (requests (array/T symbol/Cursor) :default (array/literal _))] (result/T position/Checked text/T)
@@ -412,7 +411,10 @@
     (positions (match pass
       ((Some prior) :when (and plain (match (get (get old graph) resolver) ((None) true) (_ false)))
         (position/cache input index pass
-          :revision (editor-revision (get history headers) input index prior (get plan edits) snapshot)))
+          :revision (editor-revision (get history headers) input index prior (get plan edits) snapshot)
+          :unchanged-entry (and (match (get plan edits) ((Some _) true) (_ false))
+            (ref/same (get (get old graph) document) (get expanded document))
+            (ref/same (array/get (get (get old graph) units) 0) (array/get (get expanded units) 0)))))
       ((None) (position/cache input index :built (get (try/option built) functions)))
       (_ (position/cache input index pass))))]
     (variant _ Some (new Prepared input index (variant _ Some positions) relative snapshot))))
@@ -433,22 +435,22 @@
             (set history headers (new HeaderCache (variant _ None)))
             (variant _ Ok prepared)))))))
 
-(fn/private entry-bodies [(prepared Prepared)] (result/T (pair/T (array/T body/Function) (array/T body/Function)) text/T)
+(fn/private entry-bodies [(prepared Prepared)] (result/T position/Reports text/T)
   (match (option/and-then (get prepared positions) (lambda [state]
     (position/entry-bodies (get prepared graph) (get prepared index) state)))
     ((Some items) (variant _ Ok items))
     (_ (let pass (try/result (whole prepared))
-      (variant _ Ok (pair/make (get pass functions) (get pass tests)))))))
+      (variant _ Ok (new position/Reports (get pass functions) (get pass tests) (variant _ None)))))))
 
 ; Collects source bindings on demand after validating the entire graph.
 (fn bindings [(prepared Prepared)] (result/T text/T text/T)
-  (let [functions tests] (try/result (entry-bodies prepared))
-    (binding/snapshot (get prepared graph) functions tests)))
+  (let pass (try/result (entry-bodies prepared))
+    (binding/snapshot (get prepared graph) (get pass functions) (get pass tests))))
 
 ; Collects call sites in checked entry bodies without running or lowering them.
 (fn calls [(prepared Prepared) (locals bool/T)] (result/T text/T text/T)
-  (let [functions tests] (try/result (entry-bodies prepared))
-    (call-site/snapshot (get prepared graph) functions tests locals)))
+  (let pass (try/result (entry-bodies prepared))
+    (call-site/snapshot (get prepared graph) (get pass functions) (get pass tests) locals :refresh (get pass refresh))))
 
 ; Reports matching top-level functions in the entry file’s source order.
 ; An inline namespace may declare a different function with the same spelling.

@@ -68,7 +68,12 @@ Never use an entry recording as a whole-program result, an emission input or a l
 After a verified edit, cursors inside one written free function body with a fixed result can use a recording of that declaration alone.
 Keep the full entry for inferred results and signature cursors because other callers can revisit them.
 Prefer the full entry for large declarations because widening rechecks the first body.
-When any requested offset falls outside the recorded body or a call or binding report needs all bodies, replace the partial recording with the complete entry.
+When a requested offset falls outside the recorded body, replace the partial recording with the complete entry.
+For call and binding reports after isolated body edits, check the entry unit and document against the independently checked baseline before invalidating importers.
+A matching header summary alone does not establish that the baseline's bodies belong to the current entry.
+Reuse only local sites and resolve direct targets against the current index to refresh declaration spans and file digests.
+Test a moved target after a rejected edit, then request a definition and build from the same snapshot.
+Measure reports before and after a broad selector because a later wide query can still require a complete entry recording.
 Preserve cursorless callback rows only while widening within the same verified graph and index.
 Test mixed batches and complete reports in both orders, including a retained snapshot after another callback edit.
 Time the full sequence as well as the first position.

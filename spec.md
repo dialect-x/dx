@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up [call and binding reports](.claude/skills/dx/references/commands/analysis.md) after a dependency edit that leaves the entry file unchanged.
-Check that every declaration span and file digest in the report still refers to the current source.
+Reduce the time spent reading ordinary dX source during a check or build.
+Keep [reader](std/reader.dx) token ranges, comments and malformed input diagnostics identical across the UTF-16 range.
 
 ## Bootstrap details
+
+[Call and binding reports](.claude/skills/dx/references/commands/analysis.md) can reuse checked sites in an unchanged entry after verifying a dependency body edit.
+Call targets use the current declarations and file digests even when the edit moves a declaration.
 
 The [effect checker](docs/spec/helper-positions.md) checks each input once when identifying a callback helper.
 An input that matches the complete result type can reuse its proof that the type holds only data.
@@ -43,9 +46,6 @@ Typed field constructors and combinations moved there from `std/cli`, which stil
 
 [Array concatenation](.claude/skills/dx/references/standard-library/ordering.md) checks the element limit before copying groups into fresh slots.
 Typed [command parsers](.claude/skills/dx/references/commands/cli.md) use it to combine declarations in order.
-
-On Linux, a single-file [structural edit](docs/spec/selector.md) can print JSON match rows after checking or writing the new source.
-A failed check leaves the file unchanged and prints no match rows.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
