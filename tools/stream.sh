@@ -157,16 +157,36 @@ stream_directories() {
   fi
   release_stream_tool
 }
-# Recheck the snapshot and the revision length before truncating the original inode.
-stage_format() {
-  local bytes actual status=0
-  cat <&3 3<&- > "$work/source" 2>/dev/null || return 0
-  bytes=$("${plain_compiler[@]}" "$run_module" stage "$1" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
+# Publish the complete repair by renaming it from a private directory beside the source.
+replace_repair() {
+  local attributes permissions
+  attributes=$(stat -Lc '%h:%a' /proc/self/fd/3 2>/dev/null) &&
+    [[ $attributes =~ ^([0-9]+):([0-7]{1,4})$ ]] || return 0
+  if [[ ${BASH_REMATCH[1]} -gt 1 || -L $1 ]]; then
+    echo 'Refusing to replace a link or special file' >&2
+    exit 1
+  fi
+  printf -v permissions '%o' "$((8#${BASH_REMATCH[2]} & 0777))"
+  chmod "$permissions" "$work/result" 2>/dev/null || return 0
+  if ! cmp -s "$work/source" /proc/self/fd/3 || [[ ! $1 -ef /proc/self/fd/3 || -L $1 ]]; then
+    echo 'File changed during edit' >&2
+    exit 1
+  fi
+  mv -fT -- "$work/result" "$1" 2>/dev/null || return 0
+  exit 0
+}
+# Validate the complete revision before replacing a file or formatting its original inode.
+stage_edit() {
+  local bytes actual status=0 request=stage
+  if [[ $mode == fix ]]; then request=stage-fix; fi
+  cat <&3 3<&- 2>/dev/null > "$work/source" || return 0
+  bytes=$("${plain_compiler[@]}" "$run_module" "$request" "$1" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
   if [[ $status == 3 && -n $bytes ]]; then printf '%s\n' "$bytes" >&2; exit 1; fi
   if [[ $status != 0 ]]; then return 0; fi
   if [[ $bytes == unchanged && ! -s $work/result ]]; then exit 0; fi
   [[ $bytes == "formatted "* ]] && actual=$(wc -c < "$work/result") &&
     [[ $bytes == "formatted $actual" ]] || return 0
+  if [[ $mode == fix ]]; then replace_repair "$1"; return; fi
   cmp -s "$work/source" /proc/self/fd/3 &&
     [[ -f $1 && ! -L $1 && -w $1 && $1 -ef /proc/self/fd/3 ]] || return 0
   # A short write needs the complete revision again, never a read of the partial source.
@@ -175,14 +195,19 @@ stage_format() {
   fi
   exit 0
 }
-format_file() {
-  local work= run_module
-  [[ $OSTYPE == linux* && $1 == *.dx && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
+edit_file() {
+  local work= run_module template=
+  [[ $OSTYPE == linux* && ( $mode == fix || $1 == *.dx ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$1" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
+  if [[ $mode == fix ]]; then
+    type -P stat chmod mv >/dev/null || return 0
+    # Match the host's UUID suffix length so long names keep the original path error.
+    template=$1.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+  fi
+  stream_work "$template" || return 0
   if prepare_stream_tool preview; then
-    if [[ -z $work ]]; then stream_work || return 0; fi
     if { exec 3< "$1"; } 2>/dev/null; then
-      stage_format "$1"
+      stage_edit "$1"
       exec 3<&-
     fi
   fi

@@ -5,7 +5,7 @@ import {PassThrough, Readable} from 'node:stream'
 import {compileStandalone} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {promisify} from 'node:util'
 import {SourceMap} from 'node:module'
@@ -1729,6 +1729,10 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['fmt', '--check', name, 'formatted.dx'], auto), '')
   if (process.platform === 'linux' && existsSync('/proc/self/fd')) {
     const path = join(app, name)
+    // Keep the rename tool out of the separate cache fallback checks.
+    for (const tool of ['chmod', 'mv']) linkTool(tool)
+    checkRepairWrite(name, input, fixed)
+    for (const tool of ['chmod', 'mv']) rmSync(join(bin, tool))
     // Shorten the original inode, including the last bytes after an embedded NUL.
     const source = '\ufeff(fn f [] text/T\r\n        "🙂\0")\r\n'
     writeFileSync(path, source)
@@ -2016,6 +2020,56 @@ function checkDirectorySearch() {
   }
 }
 
+// Repairs replace a single file only after checking the original source again.
+function checkRepairWrite(name, input, fixed) {
+  const path = join(app, name)
+  const args = ['fix', '--write', name]
+  const auto = {selected: ''}
+  const invalid = {...auto, status: 1}
+  const siblings = readdirSync(app).sort()
+  writeFileSync(path, input)
+  chmodSync(path, 0o751)
+  const {ino} = lstatSync(path)
+  const wrong = spawnSync(dx, ['fix', '--WRITE', name], {cwd: app, encoding: 'utf8',
+    env: {...env, DX_COMPILER: '', PATH: process.env.PATH, BASHOPTS: 'nocasematch'}})
+  assert.equal(wrong.status, 1)
+  assert.match(wrong.stderr, /^Usage: dx fix/)
+  assert.equal(readFileSync(path, 'utf8'), input)
+  assert.equal(invoke(args, auto), '')
+  assert.equal(readFileSync(path, 'utf8'), fixed)
+  assert.notEqual(lstatSync(path).ino, ino)
+  assert.equal(lstatSync(path).mode & 0o777, 0o751)
+  utimesSync(path, 1, 1)
+  assert.equal(invoke(args, auto), '')
+  assert.equal(lstatSync(path).mtimeMs, 1000)
+  assert.equal(invoke(['fix', '--write', 'invalid.dx'], invalid), 'The encoded data was not valid for encoding utf-8\n')
+
+  writeFileSync(path, input)
+  const link = join(app, 'linked.dx')
+  linkSync(path, link)
+  assert.equal(invoke(args, invalid), 'Refusing to replace a link or special file\n')
+  assert.equal(readFileSync(link, 'utf8'), input)
+  rmSync(link)
+
+  const compare = join(bin, 'cmp')
+  env.COMPARE = realpathSync(compare)
+  env.SOURCE_FILE = name
+  rmSync(compare)
+  try {
+    writeFileSync(compare, `#!/bin/bash
+printf '(newer' > "$SOURCE_FILE"
+exec "$COMPARE" "$@"`, {flag: 'wx', mode: 0o755})
+    assert.equal(invoke(args, invalid), 'File changed during edit\n')
+    assert.equal(readFileSync(path, 'utf8'), '(newer')
+    assert.deepEqual(readdirSync(app).sort(), siblings)
+  } finally {
+    rmSync(compare, {force: true})
+    symlinkSync(env.COMPARE, compare)
+    delete env.COMPARE
+    delete env.SOURCE_FILE
+  }
+}
+
 // Simulate a short final write after the formatter has published a complete revision.
 function checkFormatRetry() {
   if (process.platform !== 'linux' || !existsSync('/proc/self/fd')) return
@@ -2139,6 +2193,11 @@ function checkDirectoryResume() {
   }
 }
 
+function linkTool(tool) {
+  const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
+  symlinkSync(resolve(path), join(bin, tool))
+}
+
 async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
@@ -2175,10 +2234,7 @@ async function checkLauncher() {
   // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
-  for (const tool of ['bash', 'cat', 'cmp', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) {
-    const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
-    symlinkSync(resolve(path), join(bin, tool))
-  }
+  for (const tool of ['bash', 'cat', 'cmp', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
   if (focus) return checkDirect()
 
   // Session edits change the installed library while cache checks replace the compiler and engine.

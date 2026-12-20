@@ -247,7 +247,7 @@ cached_inputs() {
   fi
 }
 stream_work() {
-  work=$(mktemp -d "${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX" 2>/dev/null) || return 1
+  work=$(mktemp -d "${1:-${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX}" 2>/dev/null) || return 1
   trap 'rm -rf -- "$work"' EXIT
 }
 # Resolve a bundled tool or verify a private build against all its inputs.
@@ -259,7 +259,7 @@ prepare_stream_tool() {
     return
   fi
   [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 1
-  stream_work || return 1
+  [[ -n $work ]] || stream_work || return 1
   run_module=$work/$1.wasm
   # Repairs use the seed even when the checkout compiler is broken.
   local -a runner=("$repo/tools/standalone.mjs" "$standalone")
@@ -311,12 +311,15 @@ if [[ $mode == fix || $mode == fmt ]]; then
     stream_tool preview "$input" "$preview" "$label"
   fi
 fi
-if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
 # Only directory queries, multiple files and staged writes need the remaining stream helpers.
 # Keep the host fallback if the installation lacks them.
 load_stream_tools() {
   [[ -f $repo/tools/stream.sh && -r $repo/tools/stream.sh ]] && source "$repo/tools/stream.sh"
 }
+if [[ $mode == fix ]]; then
+  if [[ $# == 2 && $2 != -* ]] && [ "$1" = --write ] && load_stream_tools; then edit_file "$2"; fi
+  exec node "$repo/tools/fix.mjs" "$@"
+fi
 # A file that changes under a running query may need the original host flags.
 if [[ $mode == search || $mode == select ]]; then request=("$@"); fi
 if [[ $mode == search ]]; then
@@ -392,7 +395,7 @@ if [[ $mode == fmt ]]; then
     [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
   done
   if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then stream_files "$@"; fi
-  if [[ -z ${flags[0]-} && $# == 1 ]] && load_stream_tools; then format_file "$1"; fi
+  if [[ -z ${flags[0]-} && $# == 1 ]] && load_stream_tools; then edit_file "$1"; fi
   exec node "$repo/tools/indent-dx.mjs" ${flags[@]+"${flags[@]}"} "$@"
 fi
 # Select the standalone heap for large Linux inspections only when every visible group is unlimited.

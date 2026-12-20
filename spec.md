@@ -35,6 +35,9 @@ Check construction separately from invocation, including tie breaking, stored co
 
 ## Bootstrap details
 
+On Linux, [`dx fix --write`](docs/spec/formatting.md) can use the dX preview command to repair a source file.
+The [launcher checks](tests/launcher.mjs) exercise interrupted edits, unchanged files and link handling.
+
 The [source editing commands](docs/spec/formatting.md) preserve read, write and execute permissions across an atomic replacement.
 [Tests](tests/select.mjs) cover a restrictive umask and cleanup after a permission change fails.
 
@@ -46,9 +49,6 @@ The [launcher tests](tests/local-compiler.mjs) exercise backdated changes, linke
 
 [Type resolution](compiler/signature.dx) skips hashing names in empty parameter scopes and reads bound types without an intermediate option.
 The [signature tests](compiler/signature.test.dx) check colliding parameter names through aliases and duplicate declarations.
-
-The [effect checker](docs/spec/factory-rows.md) keeps distinct callback choices reachable even when another call passes the same function twice.
-[Generated examples](verify/returned-callbacks.md#helper-results-and-inline-factories) exercise both invocation orders with records, options and results.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

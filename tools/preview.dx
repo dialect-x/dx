@@ -7,8 +7,11 @@
 (import std/text)
 (import std/utf8)
 
+(fn/private staged [(mode text/T)] bool/T
+  (or (text/= mode "stage") (text/= mode "stage-fix")))
+
 (fn/private fail [(mode text/T) (message text/T)] unit/T
-  (do (cli/eprintln message) (cli/exit (if (text/= mode "stage") 3 1))))
+  (do (cli/eprintln message) (cli/exit (if (staged mode) 3 1))))
 
 ; Reports the byte count separately so the host can reject a partial revision.
 (fn/private stage [(source text/T) (result text/T)] unit/T
@@ -20,15 +23,17 @@
 
 (fn/private invalid [(mode text/T) (label text/T)] text/T
   (let message "The encoded data was not valid for encoding utf-8"
-    (if (or (text/= mode "fix") (text/= mode "edits")) message (text/format label ": " message))))
+    (match mode
+      ((:or "fix" "edits" "stage-fix") message)
+      (_ (text/format label ": " message)))))
 
 (fn/private preview [(mode text/T) (label text/T) (source text/T)] text/T
   (match (match mode
-    ("fix" (formatter/try-repair source))
+    ((:or "fix" "stage-fix") (formatter/try-repair source))
     ("edits" (formatter/try-repair-report label source))
     (_ (formatter/try-format source)))
     ((Ok result) :when (text/= mode "check") (if (text/= result source) "" label))
-    ((Ok result) :when (text/= mode "stage") (do (stage source result) ""))
+    ((Ok result) :when (staged mode) (do (stage source result) ""))
     ((Ok result) (do (cli/print result) ""))
     ((Err error) (reader/diagnostic label source (get error offset) (get error message)))))
 
@@ -50,11 +55,11 @@
   (match (cli/args)
     ((:array "checks" :rest args) :when (>= (array/length args) 2)
       (checks args))
-    ((:array (:as (:or "fix" "edits" "fmt" "check" "stage") mode) label)
+    ((:array (:as (:or "fix" "edits" "fmt" "check" "stage" "stage-fix") mode) label)
       (match (cli/read-stdin-text)
         ((Err (InvalidUtf8 _)) (fail mode (invalid mode label)))
         ((Err _) (fail mode "cannot read source"))
         ((Ok source)
           (let message (preview mode label source)
             (if (text/= message "") () (fail mode message))))))
-    (_ (fail "" "Expected fix, edits, fmt, check or stage and a source label"))))
+    (_ (fail "" "Expected fix, edits, fmt, check, stage or stage-fix and a source label"))))

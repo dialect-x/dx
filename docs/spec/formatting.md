@@ -31,6 +31,13 @@ A readable source produces an empty list.
 `dx fix --write` and `dx select --write` stage edits beside a regular file with one link.
 They preserve its read, write and execute permissions even under a restrictive umask.
 They recheck the original contents before replacing the file by rename.
+
+On Linux, an ordinary `dx fix --write FILE` can use the same dX preview command as `dx fix FILE`.
+The launcher uses a private directory beside the source for the original snapshot and proposed revision.
+The dX command reads only the snapshot on stdin and reports the byte count separately.
+The launcher verifies the revision length, the original file identity and its contents before renaming the new file.
+An unchanged file retains its timestamp.
+Explicit compilers and paths without a writable parent use the host reader.
 The [launcher regression](../../tests/local-compiler.mjs) repairs the compiler entry itself using the installed seed.
 
 [Source formatting](../../.claude/skills/dx/references/commands/check.md) now uses dX for source files and documentation fragments.
