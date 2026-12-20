@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check fixed permissions on nullable callbacks alongside a delegated helper row.
-Verify direct references and optional inputs across presence, absence and null.
+Let a pinned Git library depend on its imported JSON settings.
+Verify offline builds, changed data and omission of unrelated files from the lock.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/helper-positions.md) tracks fixed bounds on nullable callbacks beside a delegated input.
+[Generated helpers](verify/helper-rows.md) exercise null, absence and presence with both named and positional rows.
 
 The [dependency report](docs/guide/inspection.md#exploring-dependencies-and-data) accepts quoted data paths in either direction.
 [Tool tests](tests/tree-tools.mjs) distinguish data files from namespaces with the same spelling in reports, signatures and debug names.
@@ -46,9 +49,6 @@ A [quoted JSON import](docs/spec/data-imports.md) exposes typed settings and pre
 
 The [JSON reader](docs/spec/json.md) can report the original key and value ranges of each member of an object.
 [Decoder tests](tests/json-decode.test.dx) cover repeated keys, escapes, deep containers and malformed inputs.
-
-The [signature checker](compiler/signature.dx) passes its alias resolver as a nullable native function reference.
-[Signature tests](compiler/signature.test.dx) distinguish a checked callback parameter from an ordinary type argument along the same alias chain.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

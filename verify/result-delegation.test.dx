@@ -271,7 +271,8 @@
     (use (array/get lines 5))
     (tick (text/contains use " tick"))
     (swap (text/contains both "[(b "))
-    (result (text/contains both "(result/T "))
+    (nullable (text/contains both "(Nullable "))
+    (conditional (or nullable (text/contains both "(result/T ")))
     (deny-tick (and tick (! (text/contains root "[tick"))))
     (denied (or deny-tick (! (text/contains root "read]"))))
     (host (if deny-tick "tick" "read"))]
@@ -280,10 +281,11 @@
       (bool/= (get item expected) denied)
       (match (get item reports) ((RootOnly) true) (_ false))
       (match (get item runs)
-        ((:array {input 0 calls 0 ticks 1 result 53} {input 1 calls 1 ticks 2 result 71}) (and tick (! result)))
-        ((:array {input 0 calls 0 ticks 0 result 84} {input 1 calls 1 ticks 0 result 133}) (and (! tick) (! result)))
+        ((:array {input 0 calls 0 ticks 1 result 53} {input 1 calls 1 ticks 2 result 71}) (and tick (! conditional)))
+        ((:array {input 0 calls 0 ticks 0 result 84} {input 1 calls 1 ticks 0 result 133}) (and (! tick) (! conditional)))
         ((:array {input 0 calls 0 ticks 0 result 42} {input 1 calls 1 ticks 1 result 60})
-          (and result tick
+          (and conditional tick
+            (bool/= nullable (and (text/contains both "(non-null g)") (text/contains use "(ref/null _)")))
             (bool/= (text/contains both "(Ok g)") (text/contains use "(variant _ Err 4)"))
             (bool/= (text/contains both "(Err g)") (text/contains use "(variant _ Ok 4)"))))
         (_ false))
@@ -305,10 +307,11 @@
     (count (lambda [(pattern text/T)] (array/length (array/filter cases (lambda [item]
       (text/contains (get item text) pattern))))))]
     (and
-      (distinct cases 960 672)
+      (distinct cases 1152 816)
       (= (count "(Ok g)") 192)
       (= (count "(Err g)") 192)
-      (= (count "(type/alias Task ") 192)
+      (= (count "(non-null g)") 192)
+      (= (count "(type/alias Task ") 288)
       (array/all cases fixed)
       (iter/all (iter/range 0 (i32// (array/length cases) 2)) (lambda [i]
         (let/* [

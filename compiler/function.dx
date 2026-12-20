@@ -213,7 +213,7 @@
 
 ; A fixed callback carries its own bound even when another input supplies a row.
 (fn/private fixed-callback [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
-  (match (signature/option-leaf type)
+  (match (default/row-leaf type)
     ({head (Builtin) name (:or "->" "FnRef") permissions (non-null {slots (:array) calls (:array)}) :args}
       (callback-data args accept))
     (_ false)))

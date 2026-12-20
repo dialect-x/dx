@@ -10203,6 +10203,41 @@
       (reject (text/replace source "[read]" "[]") dep "root -> p/use -> both -> read -> env.read")
       (reject (text/replace source "(_ 0)" "(_ (read))") absent "root -> both -> read -> env.read"))))
 
+(test "a fixed nullable callback keeps its import separate from the fallback row"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Fixed (Nullable (FnRef i32/T :effects [tick]))) "
+      "(type/alias H (-> (o/T (o/T Fixed)) (-> i32/T :effects [(row E)]) i32/T :effects [tick (row E)])) "
+      "(fn use [(k H) (f (-> i32/T))] i32/T :effects [tick (call f)] "
+      "(k (variant _ Some (variant _ Some (ref/func tick))) f))"))
+    (code (text/format
+      "(import dep :as p) (import std/option :as o) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn choose [(x (o/T (o/T (Nullable (FnRef i32/T))))) (y (-> i32/T))] i32/T "
+      "(match x ((Some (Some (non-null g))) (apply g)) ((Some (Some null)) (y)) (_ 0))) "
+      "(fn root [] i32/T :effects [p/tick read] (p/use choose read))"))
+    (empty (text/replace code "[p/tick read]" "[]"))
+    (skip (text/replace (text/replace code "(apply g)" "0") "[p/tick read]" "[read]"))
+    (miss (text/replace dep "(ref/func tick)" "(ref/null _)"))
+    (absent (text/replace dep "(variant _ Some (ref/func tick))" "(variant _ None)"))
+    (reject (lambda [(input text/T) (library text/T) (reason text/T)] bool/T
+      (match (check input library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check (text/replace code "[p/tick read]" "[read]") miss))
+      (result/is-ok (check skip (text/replace dep "tick (row E)" "(row E)")))
+      (result/is-ok (check empty absent))
+      (reject empty miss "root -> p/use -> choose -> read -> env.read")
+      (reject (text/replace code "[p/tick read]" "[read]") dep "root -> p/use -> choose -> p/tick -> env.tick")
+      (reject empty (text/replace absent "tick (row E)" "(row E)") "root -> choose -> p/tick -> env.tick")
+      (reject code (text/replace dep "tick (row E)" "tick (row 0)") "a fixed callback cannot supply a callback row")
+      (reject code (text/replace dep "FnRef i32/T" "FnRef any/T i32/T") "a callback row requires")
+      (reject (text/replace code "FnRef i32/T" "FnRef i32/T :effects []") dep "a function requiring a bounded callback")
+      (reject skip (text/format "(import/fn other \"env\" \"tick\" [] i32/T) "
+        (text/replace dep "ref/func tick" "ref/func other")) "use -> other -> env.tick"))))
+
 (test "an imported result keeps both fixed callback bounds beside a named row"
   (let/* [
     (dep (text/format
