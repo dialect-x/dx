@@ -161,7 +161,7 @@
 (fn/private rows [(source text/T) (expr reader/Form) (filters (vector/T Filter)) (column (option/T text/T))]
   (result/T T text/T)
   (match (get expr value)
-    ((Group 40 (:array {value (Symbol "where")} inner {value (Symbol field)} value))
+    ((Group 40 (:array {value (Symbol "where")} inner {value (:or (Symbol field) (Text field))} value))
       (do
         (vector/push filters (new Filter field value))
         (rows source inner filters column)))
@@ -174,7 +174,7 @@
 (fn/private compile-inner [(source text/T) (expr reader/Form)] (result/T T text/T)
   (let steps ((vector/create Step))
     (match (get expr value)
-      ((Group 40 (:array {value (Symbol "column")} inner {value (Symbol field)}))
+      ((Group 40 (:array {value (Symbol "column")} inner {value (:or (Symbol field) (Text field))}))
         (rows source inner (vector/create) (variant _ Some field)))
       ((Group 40 (:array {value (Symbol "column")} :rest)) (raise "Expected (column ROWS FIELD)"))
       ((Group 40 (:array {value (Symbol (:or "where" "rows"))} :rest))
@@ -718,6 +718,54 @@
           (index-fields items (+ i 1) name names)))
       (_ (raise (text/format "Expected distinct immutable fields in " name))))))
 
+; CSV column names are decoded strings and cell zero is the row head.
+(fn/private csv-fields [(header (array/T reader/Form)) (i i32/T) (names (map/T text/T i32/T))]
+  (result/T (map/T text/T i32/T) text/T)
+  (if (= i (array/length header)) (variant _ Ok names)
+    (match (get (array/get header i) value)
+      ((Text field) :when (and (! (text/= field "")) (! (map/contains names field)))
+        (do
+          (map/put names field i)
+          (csv-fields header (+ i 1) names)))
+      (_ (raise "Expected distinct nonempty CSV column names")))))
+
+; Only a complete CSV view supplies an implicit header.
+; A dX struct named csv still uses its declared fields.
+(struct/private Rows [(names (map/T text/T i32/T)) (forms (array/T reader/Form)) (csv bool/T)])
+
+(fn/private table-rows [(doc Document) (name text/T)] (result/T Rows text/T)
+  (match (get doc roots)
+    ((:array {value (Group 40 (:as (:array {value (Symbol "csv")} :rest) rows))}) :when (text/= name "csv")
+      (match rows
+        ((:array _ {value (Group 40 (:as (:array {value (Symbol "row")} _ :rest) header))} :rest)
+          (variant _ Ok (new Rows (try/result (csv-fields header 1 (map/create))) rows true)))
+        (_ (raise "Expected a CSV header"))))
+    (_ (variant _ Ok (new Rows (try/result (fields doc name)) (get doc forms) false)))))
+
+(fn/private csv-values [(cells (array/T reader/Form)) (i i32/T)] bool/T
+  (or (= i (array/length cells))
+    (match (get (array/get cells i) value)
+      ((Text _) (csv-values cells (+ i 1)))
+      (_ false))))
+
+; Item zero is the csv tag, so the header is record one and the first data row is record two.
+(fn/private visit-csv [(rows (array/T reader/Form)) (width i32/T) (i i32/T)
+  (keep (-> reader/Form (array/T reader/Form) unit/T))] (result/T unit/T text/T)
+  (if (= i (array/length rows)) (variant _ Ok ())
+    (let row (array/get rows i)
+      (match (get row value)
+        ((Group 40 (:as (:array {value (Symbol "row")} :rest) cells))
+          (let count (- (array/length cells) 1)
+            (do
+              (if (!= count width)
+                (raise (text/format "Expected " width (if (= width 1) " CSV field" " CSV fields")
+                  " in record " i ", got " count)) ())
+              (if (! (csv-values cells 1))
+                (raise (text/format "Expected text fields in CSV record " i)) ())
+              (keep row cells)
+              (visit-csv rows width (+ i 1) keep))))
+        (_ (raise (text/format "Expected a row for CSV record " i)))))))
+
 (fn/private column-index [(names (map/T text/T i32/T)) (name text/T) (field text/T)] (result/T i32/T text/T)
   (match (map/get names field)
     ((Some i) (variant _ Ok i))
@@ -726,24 +774,28 @@
 (fn/private select-rows [(table Table) (doc Document)] (result/T (array/T reader/Form) text/T)
   (let/* [
     (name (get table name))
-    (names (try/result (fields doc name)))
+    ({:names :forms :csv} (try/result (table-rows doc name)))
     (filters (get table filters))
     (indices (try/result (array/try-map filters (lambda [filter] (column-index names name (get filter field))))))
     (column (match (get table column)
       ((None) 0)
       ((Some field) (try/result (column-index names name field)))))
     (out ((vector/create reader/Form)))
-    (_ (try/result (array/try-for-each (get doc forms) (lambda [row]
-      (match (get row value)
-        ((Group 40 (:as (:array {value (Symbol "new")} {value (Symbol id)} :rest) cells)) :when (text/= name id)
-          (if (or (!= (array/length cells) (+ 2 (map/size names)))
-            (match cells ((:array _ _ {value (Group 123 _)} :rest) true) (_ false)))
-            (raise (text/format "Expected " (map/size names) " positional fields for " name))
-            (variant _ Ok (if (matches-row doc table cells indices 0)
-              (vector/push out (if (= column 0) row (array/get cells column))) ()))))
-        (_ (variant _ Ok ())))))))
-    (hits (source-order (array/of-vector out)))]
-    (variant _ Ok hits)))
+    (keep (lambda [(row reader/Form) (cells (array/T reader/Form))]
+      (if (matches-row doc table cells indices 0)
+        (vector/push out (if (= column 0) row (array/get cells column))) ())))
+    (width (map/size names))
+    (_ (try/result (if csv (visit-csv forms width 2 keep)
+      (array/try-for-each forms (lambda [row]
+        (match (get row value)
+          ((Group 40 (:as (:array {value (Symbol "new")} {value (Symbol id)} :rest) cells)) :when (text/= name id)
+            (if (or (!= (array/length cells) (+ 2 width))
+              (match cells ((:array _ _ {value (Group 123 _)} :rest) true) (_ false)))
+              (raise (text/format "Expected " width " positional fields for " name))
+              (variant _ Ok (keep row cells))))
+          (_ (variant _ Ok ()))))))))
+    (hits (array/of-vector out))]
+    (variant _ Ok (if csv hits (source-order hits)))))
 
 (fn/private matches-row [(doc Document) (table Table) (cells (array/T reader/Form))
   (indices (array/T i32/T)) (i i32/T)] bool/T

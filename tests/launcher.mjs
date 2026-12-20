@@ -1853,6 +1853,12 @@ function checkDataViews() {
     assert.equal(invoke(['select', '(remove ' + target + ')', 'data'], error), 'CSV views are read-only\n')
     assert.equal(invoke(['select', '(remove (form))', csv], error), 'CSV views are read-only\n')
     assert.equal(readFileSync(join(app, csv), 'utf8'), rows)
+    assert.equal(invoke(['select', '(where (rows csv) code "absent")', csv], error),
+      'Expected 2 CSV fields in record 3, got 0\n')
+    const column = '(column (where (rows csv) code "0012") label)'
+    writeFileSync(join(app, csv), 'code,label\n0012,🍋\n0021,apple')
+    assert.equal(invoke(['select', '--forms', column, csv], auto), '"🍋"\n')
+    assert.equal(invoke(['select', '--forms', '(inside (file "labels.csv") ' + column + ')', 'data'], auto), '"🍋"\n')
     writeFileSync(join(app, csv), '🍋,"a"!')
     assert.equal(invoke(['select', '(atom missing)', csv], error), csv + ': invalid CSV at UTF-16 offset 6\n')
     assert.equal(invoke(['select', '(inside (file "other.json") (form))', 'data'], error),

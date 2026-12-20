@@ -92,6 +92,25 @@ For named getters and checks on the header and row widths, [import the table](..
 The second command prints `"🍋"` because index zero selects the `row` head.
 Syntax errors report the UTF-16 offset in the original file even when the requested text is absent.
 
+## Filtering CSV columns by name
+
+Use `(rows csv)` to read the first record as a header and select all remaining records.
+The header must contain distinct nonempty names.
+Every record must have the same number of fields, including records excluded by a filter.
+A diagnostic counts the header as record one.
+Quote a column name containing spaces or punctuation, as in `(column (rows csv) "item name")`.
+
+```sh
+./dx select --forms '(column (where (rows csv) code "0012") label)' tests/fixtures/columns.csv
+./dx select --forms '(inside (file "columns.csv") (column (rows csv) note))' tests/fixtures
+```
+
+The first command prints `"🍋"`.
+Use a quoted string for the filter value because all CSV fields become string literals.
+As with other table queries, the filter compares the written spelling in the view.
+The same queries work on a single `(csv (row ...) ...)` form supplied on stdin.
+An ordinary dX struct named `csv` keeps its own schema.
+
 The JSON lines from `--json` include the written head and, when available, the name of a form.
 
 ## Inspecting imports

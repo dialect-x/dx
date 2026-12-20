@@ -266,6 +266,7 @@
     (and
       (reject "" "1:1: expected a CSV header")
       (reject "\r\n" "1:1: expected a CSV header")
+      (reject "id\n1,2" "2:3: expected 1 CSV field, got 2")
       (reject "a,b\r\n🍋\r\n" "2:2: expected 2 CSV fields, got 1")
       (reject "a,b\n\n" "2:1: expected 2 CSV fields, got 0")
       (reject "a,b\n\"a\nb\",2,x" "3:6: expected 2 CSV fields, got 3")

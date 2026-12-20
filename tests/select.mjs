@@ -772,6 +772,12 @@ try {
     assert.throws(() => session.dataDocument(file, source, limit - 1), /values\.csv: CSV view exceeds output limit/)
     writeFileSync(file, source, {flag: 'wx'})
     const select = selectionSession(session, [file])
+    const query = '(column (where (rows csv) id "0012") name)'
+    const [cell] = select(query)
+    assert.equal(cell.text, '"a,b"')
+    assert.equal(cell.path, file + '#sexp')
+    assert.equal(cell.start, view.indexOf('"a,b"'))
+    assert.equal(cell.end, cell.start + 5)
     const [hit] = select('(form row "0012")')
     assert.equal(hit.path, file + '#sexp')
     assert.equal(hit.start, view.indexOf('(row "0012"'))
@@ -784,6 +790,9 @@ try {
     assert.throws(() => select('(atom missing)'), /values\.csv: invalid CSV at UTF-16 offset 2/)
     writeFileSync(file, 'id\n0021')
     assert.equal(select('(form row "0021")')[0].text, '(row "0021")')
+    assert.throws(() => select(query), /Unknown column csv\.name/)
+    writeFileSync(file, 'name,id\nchanged,0012')
+    assert.deepEqual(select(query).map(hit => hit.text), ['"changed"'])
     rmSync(file)
   }
   const large = ';' + '🙂'.repeat(20000) + '\n(fn name [] unit/T ())'

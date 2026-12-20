@@ -6,6 +6,9 @@ The [dX selector](../../tools/select.dx) reads [JSON and CSV files](../../.claud
 Name the file directly or give its exact basename in a directory query.
 Both the launcher and the [live reader](../../compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-data-view`](../../std/selector.dx).
 
+For a CSV view, [table queries](../../.claude/skills/dx/references/commands/search.md#filtering-csv-columns-by-name) treat the first record as a header and select from the remaining rows.
+A structural query such as `(form row)` also includes the header and accepts uneven records.
+
 The [dX selector](../../tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
 An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) on `replace`, `rewrite` or `remove` checks the original match count for that clause in each selected document.
 Any mismatch rejects the whole patch for that document before it can be written.

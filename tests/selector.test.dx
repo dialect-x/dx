@@ -1123,6 +1123,51 @@
       (array/all (array/literal _ "(patch (remove))" "(patch (remove (atom x) z))" "(patch (remove (file)))")
         (lambda [invalid] (match (selector/try-parse-patch invalid) ((Err _) true) (_ false)))))))
 
+(fn/private read-csv [(source text/T)] selector/Document
+  (match (selector/try-data-view "data.csv" source)
+    ((Ok text) (read text))
+    (_ (trap))))
+
+(test "CSV columns resolve each header and never select it as a data row"
+  (let/* [
+    (query (parse "(column (where (where (rows csv) id \"0012\") \"item name\" \"🍋\") \"in, stock\")"))
+    (first (read-csv "id,item name,\"in, stock\"\r\n0012,🍋,yes\r\n0012,apple,no\r\n0012,🍋,"))
+    (second (read-csv "\"in, stock\",item name,id\none,🍋,0012"))
+    (named (read "(struct csv [(label text/T)]) (new csv \"ok\")"))]
+    (and
+      (match (forms-of query first)
+        ((:array {value (Text "yes")} {value (Text "")}) true) (_ false))
+      (match (forms-of query second) ((:array {value (Text "one")}) true) (_ false))
+      (= 3 (count first "(rows csv)"))
+      (= 4 (count first "(form row)"))
+      (= 2 (count first "(where (rows csv) \"item name\" \"🍋\")"))
+      (= 0 (count first "(where (rows csv) id 12)"))
+      (= 0 (count (read-csv "id\n") "(column (rows csv) id)"))
+      (= 1 (count named "(column (rows csv) label)"))
+      (= 1 (count named "(column (rows csv) \"label\")")))))
+
+(test "CSV row filters reject invalid headers and every malformed row"
+  (let/* [
+    (query (parse "(where (rows csv) id \"no match\")"))
+    (error (lambda [(source text/T) (why text/T)]
+      (match (selector/try-select query (read-csv source))
+        ((Err message) (text/= message why))
+        (_ false))))]
+    (and
+      (error "" "Expected a CSV header")
+      (error "\r\na" "Expected a CSV header")
+      (error "id,\"id\"" "Expected distinct nonempty CSV column names")
+      (error "id," "Expected distinct nonempty CSV column names")
+      (error "other" "Unknown column csv.id")
+      (error "id\n1,2" "Expected 1 CSV field in record 2, got 2")
+      (error "id,label\n1,\"a\nb\"\n2" "Expected 2 CSV fields in record 3, got 1")
+      (error "id,label\n\n" "Expected 2 CSV fields in record 2, got 0")
+      (error "id,label\n1,two,3" "Expected 2 CSV fields in record 2, got 3")
+      (match (selector/try-select query (read "(csv (row \"id\") (row 1))"))
+        ((Err "Expected text fields in CSV record 2") true) (_ false))
+      (match (selector/try-select query (read "(csv (row \"id\") (data \"x\"))"))
+        ((Err "Expected a row for CSV record 2") true) (_ false)))))
+
 (test "table projections preserve cell spelling and sort nested rows by the projected offset"
   (let/* [
     (source "(struct R [(a T) (b T)]) (new R (new R x 1) 2)")

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use the existing row filters and column projections on a CSV view with a header.
-Compare a query over the test group report with its original dX table and diagnose ambiguous fields and uneven rows.
+Separate the effects of a factory from the effects of a callback it returns after matching a saved optional or nullable closure.
+Check calls in guards, captures, discarded callbacks and subsequent invocations with generated programs.
 
 ## Bootstrap details
+
+[CSV table queries](.claude/skills/dx/references/commands/search.md#filtering-csv-columns-by-name) can filter and project fields by name using `(rows csv)`.
+The [selector checks](tests/selector.test.dx) cover reordered headers, quoted names and malformed rows outside a filter.
 
 The [selector](.claude/skills/dx/references/commands/search.md#inspecting-data-files) reads CSV records as `(row ...)` forms with quoted fields.
 Use `./dx select --forms '(form row "0012")' tests/fixtures/columns.csv` to find a record by its first field.
@@ -46,9 +49,6 @@ The [body checker](compiler/body.dx) skips an intermediate `Ok` allocation when 
 
 The Linux [launcher](docs/spec/launcher.md) can reuse verified checks, runs and builds with simple JSON or CSV imports.
 [Cache tests](tests/local-compiler.mjs) backdate changes to the data and compare the results with cold builds.
-
-An [imported CSV table](docs/spec/csv-imports.md) supplies an immutable text array per column.
-[Editor and build checks](tests/launcher.mjs) follow the original headers and verify that unused columns disappear from the compiled program.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

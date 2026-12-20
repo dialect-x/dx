@@ -58,7 +58,7 @@
       (count (array/length fields))]
       (if (!= count width)
         (let at (if (< count width) (get row end) (get (array/get fields width) start))
-          (raise (new Error at (text/format "expected " width " CSV fields, got " count))))
+          (raise (new Error at (text/format "expected " width (if (= width 1) " CSV field" " CSV fields") ", got " count))))
         (verify rows width (+ i 1))))))
 
 ; Retain the original field ranges and never parse a cell as source code.
