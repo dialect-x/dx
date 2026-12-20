@@ -73,6 +73,12 @@ Discard a previous result before invoking the callback of the selected error.
 Check every combination of a guard and a tag arriving at runtime.
 Keeping only one of two reachable errors must let a forbidden host call execute.
 
+Run `node verify/effect.mjs --model boundErrors --mutate` for 72 programs and 288 executions.
+Save the input in one or more bindings before matching it.
+A binding initializer or an earlier step can read directly or propagate a different error callback.
+Check both the number of host calls and whether they originate in the helper or the caller.
+Removing the binding during branch selection must allow a forbidden call.
+
 Run `node verify/effect.mjs --model raisedErrors --mutate` for 72 programs raising a callback in a match arm.
 Check both a final match and a match in an initializer with a continuing success arm.
 Count setup separately from invocation when discarding the result, matching its error or calling a helper.

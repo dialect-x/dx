@@ -15,6 +15,8 @@ For a final match on a local value, a known input can exclude early exits in unr
 [Different failing branches](../../verify/error-handling.md#raised-and-forwarded-errors) supply only their own callbacks, even after an earlier call to the same helper.
 For example, [mapping a missing option](../../verify/error-handling.md#callbacks-mapped-by-case) cannot return a callback from a mapper error.
 The mapper argument still runs before the call.
+An immutable local copy of the input keeps the known cases through `let`, `let/*` and `do`.
+[Earlier expressions](../../verify/error-handling.md#raised-and-forwarded-errors) can still call the host or propagate their own error callbacks before the match.
 A guard can itself exit early and an unknown guard can leave several branches open.
 Project one `Some` or `Ok` payload for each successful unwrap and preserve known nested cases when an error passes through unchanged.
 If a condition is unknown, the checker can charge both outcomes to the caller.

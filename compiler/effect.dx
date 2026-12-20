@@ -845,6 +845,18 @@
       ((Some (Link _ (:as (Link _ _) rest))) (map/put active key rest))
       (_ (do (map/remove active key) ())))))
 
+; Learn each prefix in lexical order and retain it when replacing the final match.
+; Any initializer or discarded expression can propagate its own error.
+(fn/private reachable-return [(bindings inference/T) (scope Scope) (expr body/Expr)
+  (parents (list/T body/Expr))] body/Expr
+  (match (get expr op)
+    ((Let entries tail)
+      (do (learn bindings scope entries)
+        (reachable-return bindings scope tail (list/prepend expr parents))))
+    ((Do steps) :when (> (array/length steps) 0)
+      (reachable-return bindings scope (array/get steps (- (array/length steps) 1)) (list/prepend expr parents)))
+    (_ (list/fold parents (reachable-match bindings scope expr) restore-tail))))
+
 ; The cached view describes every branch.
 ; Recompute only the exits of a narrower match without changing later calls to the same factory.
 (fn/private reachable-exits [(bindings inference/T) (scope Scope) (call Invocation)] (list/T Exit)
@@ -853,8 +865,8 @@
     (all (get view propagated))
     (expr (get call expr))]
     (match all
-      ((Link _ _) :when (match (get expr op) ((Match {op (Local _)} _) true) (_ false))
-        (let selected (reachable-match bindings scope expr)
+      ((Link _ _) :when (match (get (body/result-tail expr) op) ((Match {op (Local _)} _) true) (_ false))
+        (let selected (reachable-return bindings scope expr (list/empty))
           (if (ref/same expr selected) all
             (let local (with view {propagated (list/empty)})
               (if (collect-exits local selected) (get local propagated) all)))))
@@ -3382,6 +3394,19 @@
 (fn/private restored [(parent body/Expr) (value body/Expr) (op body/Op)] body/Expr
   (with parent {op op type (if (signature/exits (get parent type)) (get value type) (get parent type))}))
 
+; Reuse binding tokens and earlier steps when only the last expression changes.
+(fn/private restore-tail [(value body/Expr) (parent body/Expr)] body/Expr
+  (match (get parent op)
+    ((Let entries old) (if (ref/same old value) parent
+      (restored parent value (variant _ Let entries value))))
+    ((Do steps)
+      (let last (- (array/length steps) 1)
+        (if (ref/same (array/get steps last) value) parent
+          (let copy (array/clone steps)
+            (do (array/set copy last value)
+              (restored parent value (variant _ Do copy)))))))
+    (_ (trap))))
+
 ; Only rebuild changed result paths, keeping conditions, guards and setup intact.
 (fn/private restore-result [(uses ResultUses) (value body/Expr) (parents (list/T ResultFrame))] body/Expr
   (match parents
@@ -3393,11 +3418,7 @@
           ((TryResult target _ mapper) (with parent {op (variant _ TryResult target value mapper)}))
           ((Present _) (with parent {op (variant _ Present value)}))
           ((Variant token item _) (with parent {op (variant _ Variant token item (array/literal body/Expr value))}))
-          ((Let entries _) (restored parent value (variant _ Let entries value)))
-          ((Do steps)
-            (let copy (array/clone steps)
-              (do (array/set copy (- (array/length copy) 1) value)
-                (restored parent value (variant _ Do copy)))))
+          ((:or (Let _ _) (Do _)) (restore-tail value parent))
           (_ (trap)))) rest))
     ((Link (First parent no tail) rest)
       (forwarding-result uses no (list/prepend (variant _ Second parent value) rest) :tail tail))

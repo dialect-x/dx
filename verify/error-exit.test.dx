@@ -5,6 +5,30 @@
 (import std/json)
 (import std/text)
 
+(test "bindings and sequences keep setup effects and early error callbacks before a selected match"
+  (let cases (model/bound-errors)
+    (and
+      (= (array/length cases) 72)
+      (= (array/length (array/filter cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false))))) 62)
+      (array/all (array/literal i32/T 1 54) (lambda [i]
+        (match (array/get cases i)
+          ((Matched {path (None) runs (:array {calls 0 result 3} :rest)}) true)
+          (_ false))))
+      (array/all (array/literal i32/T 12 24) (lambda [i]
+        (match (array/get cases i)
+          ((Matched {path (Some (:array "root" "read")) runs (:array {calls 1 result 7} :rest)}) true)
+          (_ false))))
+      (match (array/get cases 36)
+        ((Matched {path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 3} :rest)}) true)
+        (_ false))
+      (match (array/get cases 38)
+        ((Matched {path (Some (:array "root" "read")) runs (:array {calls 2 result 7} :rest)}) true)
+        (_ false))
+      (match (array/get cases 60)
+        ((Matched {input 2 runs (:array {calls 0} {calls 0} {calls 1 result 7} {calls 1 result 7})}) true)
+        (_ false)))))
+
 (test "an early error belongs to the selected arm and unknown guards expose both callbacks"
   (let cases (model/matched-errors)
     (and

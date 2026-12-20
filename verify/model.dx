@@ -210,6 +210,8 @@
       (register "enum-callback" "captured-results" 288 rows trap-forwarding)
       (register "error-exit" "matched-errors" 432 rows
         (change "(get local propagated)" "(list/take (get local propagated) 1)"))
+      (register "error-exit" "bound-errors" 72 rows
+        (change "(restored parent value (variant _ Let entries value))" "value"))
       (register "error-exit" "saved-fallbacks" 24 rows trap-reason)
       (register "error-exit" "raised-errors" 72 rows
         (change "(array/of-vector early)"

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a known option through a local binding before the final match in a fallible helper.
-Keep errors from binding initializers and calls that run before the match.
+Pass the zero-based index and element to a fallible array transformation.
+Use it to report the first bad JSON array element and JSON-RPC response without losing the original index.
 
 ## Bootstrap details
+
+A [saved option](docs/spec/result-case-rows.md) keeps its known cases through `let`, `let/*` and `do` before a final match.
+The checker still includes calls and error callbacks from the [earlier steps](verify/error-handling.md#raised-and-forwarded-errors).
 
 For a [match on a known input](docs/spec/result-case-rows.md), only reachable arms and guards can propagate an error callback.
 The [verification programs](verify/error-handling.md#raised-and-forwarded-errors) check separate failure paths, discarded calls and mapper setup against actual host calls.
@@ -46,9 +49,6 @@ The [Wasm writer](docs/spec/emission.md) stores each completed function body in 
 
 The [selector](docs/spec/selector.md) validates a source stream without building matches when required words are missing.
 It still checks explicit edit counts and examines the generated forms of JSON inputs.
-
-The [launcher](docs/spec/launcher.md) can stream up to five explicit files through the dX search and selection commands.
-It preserves argument order and repeated inputs without granting access to a file’s parent directory.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

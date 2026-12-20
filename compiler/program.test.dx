@@ -12885,6 +12885,27 @@
             ((Err {message "cannot verify :effects []: root -> convert -> read -> env.read"}) true)
             (_ false))))))))
 
+(test "a saved option selects its own arm and still checks earlier bindings"
+  (let/* [
+    (run (lambda [(step text/T)]
+      (check (text/format
+        "(import std/result) (import std/option) "
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn fail [] (result/T i32/T (-> i32/T)) (variant _ Err read)) "
+        "(fn choose [(v (option/T i32/T))] (result/T i32/T (-> i32/T)) "
+        "  (let/* [(saved v) (v (variant (option/T i32/T) Some 1)) (_ " step ")] "
+        "    (do v (match saved ((Some _) (variant _ Ok (try/result (fail)))) ((None) (variant _ Ok 4)))))) "
+        "(fn run [] i32/T :effects [] "
+        "  (match (choose (variant _ None)) ((Ok x) x) ((Err f) (f))))") "")))]
+    (and
+      (result/is-ok (run "0"))
+      (match (run "(try/result (fail))")
+        ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
+        (_ false))
+      (match (run "(read)")
+        ((Err {message "cannot verify :effects []: run -> choose -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "a skipped match arm cannot return its propagated error callback"
   (let/* [
     (source (lambda [(argument text/T)] (text/format

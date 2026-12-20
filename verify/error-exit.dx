@@ -126,6 +126,20 @@
         (_ (text/format "(try/result (variant (result/T i32/T i32/T) Err 2) :map-error (lambda [(x i32/T)] " callback "))")))
       ")")))
 
+(fn/private branch-header [] text/T
+  (text/format "(import std/result) (import std/option)\n"
+    "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+    "(fn step [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (variant _ Err f))\n"
+    "(fn make [(v (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T))\n"))
+
+(fn/private predict-branch [(source text/T) (runs (array/T Run)) (setup bool/T :default false)] Case
+  (match (array/find runs (lambda [run] (> (get run calls) (if setup 1 0))))
+    ((Some run)
+      (variant _ Matched (new Branch source runs (variant _ Some (array/literal _ "root" "read")) (get run input) true)))
+    (_ :when setup
+      (variant _ Matched (new Branch source runs (variant _ Some (array/literal _ "root" "make" "read")) 0 true)))
+    (_ (variant _ Matched (new Branch source runs (variant _ None) 0 false)))))
+
 ; Discard the first result so a cached summary for the other input cannot control the invocation.
 (fn/private matched [(i i32/T)] Case
   (let/* [
@@ -139,10 +153,7 @@
     (none "(variant (option/T i32/T) None)")
     (choice (match mode (0 some) (1 none) (_ (text/format "(if (< n 2) " some " " none ")"))))
     (test (match guard (0 "") (1 " :when true") (2 " :when false") (_ " :when flag")))
-    (source (text/format "(import std/result) (import std/option)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
-      "(fn step [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (variant _ Err f))\n"
-      "(fn make [(v (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T))\n"
+    (source (text/format (branch-header)
       "  (match v ((Some _)" test " " left ") "
       (if (= guard 0) "" (text/format "((Some _) " right ") "))
       "((None) " right ")))\n"
@@ -155,10 +166,45 @@
         (accept (or (< guard 2) (and (= guard 3) (bit input 0))))
         (host (if (and present accept) first other))]
         (if host (new Run input 1 7) (new Run input 0 3))))))]
-    (match (array/find runs (lambda [run] (> (get run calls) 0)))
-      ((Some run)
-        (variant _ Matched (new Branch source runs (variant _ Some (array/literal _ "root" "read")) (get run input) true)))
-      (_ (variant _ Matched (new Branch source runs (variant _ None) 0 false))))))
+    (predict-branch source runs)))
 
 ; Checks the error targets of independent branches with fixed or runtime inputs and guards.
 (fn matched-errors [] (array/T Case) (array/init 432 matched))
+
+; Each prefix either saves the option, calls the host or propagates a callback of its own.
+(fn/private prefix [(style i32/T) (tail text/T)] text/T
+  (let/* [
+    (missing "(variant (option/T i32/T) None)")
+    (error "(variant (result/T i32/T (-> i32/T)) Err read)")]
+    (match style
+      (0 (text/format "(let saved v " tail ")"))
+      (1 (text/format "(let/* [\n    (saved v)\n    (_ (try/result " error "))]\n    " tail ")"))
+      (2 (text/format "(let saved v (do (try/option " missing " :error read) " tail "))"))
+      (3 (text/format "(do (read) (let saved v " tail "))"))
+      (4 (text/format "(let copy v (do 0 (let saved copy " tail ")))"))
+      (_ (text/format "(let saved v (do (try/result (if flag " error " (variant _ Ok 2))) " tail "))")))))
+
+(fn/private bound [(i i32/T)] Case
+  (let/* [
+    (style (i32// i 12))
+    (mode (i32/% (i32// i 4) 3))
+    (first (bit i 1))
+    (other (bit i 0))
+    (setup (= style 3))
+    (some "(variant (option/T i32/T) Some 2)")
+    (none "(variant (option/T i32/T) None)")
+    (choice (match mode (0 some) (1 none) (_ (text/format "(if (= (i32/% n 2) 0) " some " " none ")"))))
+    (tail (text/format "(match saved ((Some _) " (failure 0 first) ") ((None) " (failure 1 other) "))"))
+    (source (text/format (branch-header) "  " (prefix style tail) ")\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (match (make " choice " (>= n 2)) ((Ok x) x) ((Err e) (e))))"))
+    (runs (array/init 4 (lambda [input]
+      (let/* [
+        (present (or (= mode 0) (and (= mode 2) (! (bit input 0)))))
+        (stop (or (= style 1) (= style 2) (and (= style 5) (>= input 2))))
+        (host (or stop (if present first other)))]
+        (new Run input (+ (if setup 1 0) (if host 1 0)) (if host 7 3))))))]
+    (predict-branch source runs :setup setup)))
+
+; Checks branch selection through aliases without dropping earlier calls or propagations.
+(fn bound-errors [] (array/T Case) (array/init 72 bound))
