@@ -82,10 +82,12 @@ For bound mutations, the verifier groups identical edits of the same file and bu
 The [revision workers](effect-mutant.mjs) use the same job limit and recheck available memory before starting when no limit was supplied.
 A single job or a single revision needs no worker threads.
 Each worker can reuse checked functions outside the edited file and its importers after validating the revision plan.
-Every revision still emits a fresh adapter.
+Each worker builds a fresh adapter for its revision and [checks its assigned models](effect-case.mjs) locally.
 The seed transfers and validates the standard library once, then each trusted adapter gets a fresh source table containing those sealed texts.
 Each model has an independent compiler instance and supplies only the current entry, the fixed support modules and the standard library.
-A second instance emits the first incorrectly accepted program and the verifier executes the resulting Wasm to confirm the forbidden call.
+A second instance emits the first incorrectly accepted program and the worker executes the resulting Wasm to confirm the forbidden call.
+The worker sends back the source of each executed witness or the failure.
+The parent checks the witness count for the revision before printing the programs.
 
 ## Load generators and fixtures
 
