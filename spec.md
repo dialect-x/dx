@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Fix command emission for discarded conditionals that fold to a sequence.
-Preserve side effects and early exits and verify both ordinary execution and optimized builds.
+Locate the fields of JSON object rows for typed data imports.
+Keep the original key and value ranges across escapes, reordered fields and duplicate keys without parsing each row twice.
 
 ## Bootstrap details
+
+[Command emission](compiler/emit.dx) discards the result of a folded branch without scheduling the original conditional again.
+[Execution checks](tests/known-branch.mjs) cover setup effects, the selected arm and an early return.
 
 The [provider support matrix](host/README.md#provider-support-matrix) is generated in dX from the same manifests used for resolution.
 [Command checks](tests/provider.mjs) compare the documented table with fresh output.
@@ -46,9 +49,6 @@ The [launcher](tools/component.mjs) checks the final names with [dX](tools/wit.d
 
 [Local provider plans](docs/spec/providers.md) check versioned component imports against a platform, ABI, features and proposed grants.
 [Resolver tests](tools/provider.test.dx) distinguish missing, incompatible, ambiguous, ungranted and unsupported bindings.
-
-[`std/wit-id`](std/wit-id.dx) parses the exact versioned names used by [component targets](compiler/manifest.dx).
-[Tests](tests/wit-id.test.dx) cover lowercase identifiers, semantic versions and round trips with build labels.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

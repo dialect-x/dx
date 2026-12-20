@@ -1817,6 +1817,17 @@
       (equal/same short (compile "(if (! (do (tick) false)) (do (tick) ()) (missing))"))
       (equal/same short (compile "(let run missing (if (let n (tick) true) (do (tick) ()) (run)))")))))
 
+(test "discarded conditionals keep the test setup and only the selected arm"
+  (let/* [
+    (compile (lambda [code] (output (editor (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(import/fn missing \"absent\" \"missing\" [] i32/T) "
+      "(fn main [] unit/T (do " code " ()))")) true)))
+    (short (compile "(do (tick) (tick))"))]
+    (and
+      (equal/same short (compile "(if (do (tick) true) (tick) (missing))"))
+      (equal/same short (compile "(if (do (tick) false) (missing) (tick))")))))
+
 (test "commands omit a discarded callback without removing eager selection effects"
   (let/* [
     (source (lambda [code] (editor (text/format

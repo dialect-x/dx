@@ -67,6 +67,11 @@ export async function checkKnownBranches(build) {
     (_ :when (or (= n 1) (do (mark 63) true)) (mark 64))
     (_ (missing))))
 (export "logic" logic)
+(fn discarded [(abort bool/T)] i32/T
+  (do
+    (if (do (mark 71) (if abort (return (mark 72)) ()) false) (missing) (mark 73))
+    (mark 74)))
+(export "discarded" discarded)
 (fn risky [(n i32/T)] i32/T
   (match n (_ :when (and (= (i32// 7 n) 1) false) (missing)) (_ 42)))
 (export "risky" risky)
@@ -88,6 +93,9 @@ export async function checkKnownBranches(build) {
   observedGuards.length = 0
   assert.deepEqual([1, 61].map(n => guardedMatch.exports.logic(n)), [64, 64])
   assert.deepEqual(observedGuards, [1, 61, 64, 61, 61, 62, 63, 64])
+  observedGuards.length = 0
+  assert.deepEqual([0, 1].map(flag => guardedMatch.exports.discarded(flag)), [74, 72])
+  assert.deepEqual(observedGuards, [71, 73, 74, 71, 72])
   assert.equal(guardedMatch.exports.risky(7), 42)
   assert.throws(() => guardedMatch.exports.risky(0), WebAssembly.RuntimeError)
 

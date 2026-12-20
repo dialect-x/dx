@@ -3191,8 +3191,10 @@
               (_ (if (try/result (strict state input false))
                 (match rest ((Empty) (variant _ Ok true)) (_ (branch-steps out tail results discard rest)))
                 (open-branch state expr yes no tail results discard rest))))))
-        (_ :when discard
-          (let stopped (try/result (discard-value state results expr))
+        ; A constant condition with setup folds to a sequence.
+        ; Discarding the original conditional would schedule the same branch again.
+        ((:as _ op) :when discard
+          (let stopped (try/result (discard-value state results (with-op expr op)))
             (match rest
               ((Empty) (variant _ Ok stopped))
               (_ (branch-steps out tail results discard rest)))))
