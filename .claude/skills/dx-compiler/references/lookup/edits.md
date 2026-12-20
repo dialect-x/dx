@@ -41,7 +41,10 @@ If one changed, revisit all bounded functions in declaration order because proof
 Recheck the entry and keep every namespace from one file on the same source object so recorded positions and call reports agree.
 Use [pipeline/verify](../../../../../compiler/pipeline.dx) only for requests that need success or a diagnostic.
 A plain editor revision can validate the changed functions alone if their written results are fixed and neither their old nor new bodies participate in local specialization.
-Keep the full pass for effect and callback proofs outside the unchanged standard closure and for generic roots inside it.
+Keep the full pass for effect and callback proofs outside the unchanged standard closure.
+A generic standard root can admit new callers only when its checked body has no outgoing specialization edges.
+Use the same [reference walk](../../../../../compiler/demand.dx) as the specialization checker, including method dispatch and unused closures.
+After adding a standard effect bound, verify that a real compiler dependency edit still avoids a complete check.
 Match both written declaration forms by identity because unrelated files can use the same offsets.
 Discard the isolated pass even after success and run the ordinary checker on any failure.
 Keep the independent baseline as the only source of reused bodies.

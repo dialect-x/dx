@@ -305,7 +305,7 @@
       (_ false))))
 
 ; The prior functions and tests keep the same proof obligations across every planned edit.
-; A generic standard root could observe specializations from a new caller.
+; A generic standard root with outgoing edges can add obligations for a new caller.
 (fn/private permits-isolation [(prior position/Checked)] bool/T
   (match (get prior isolated-edits)
     ((Some allowed) allowed)
@@ -313,7 +313,7 @@
       (safe (array/all (get prior functions) (lambda [item]
         (let sig (get item signature)
           (if (text/starts-with (get (get sig definition) owner) "std/")
-            (= (array/length (get sig variables)) 0)
+            (instance/accepts-callers item)
             (! (effect/requires-proof item)))))))
       (allowed (and safe (! (array/any (get prior tests) effect/requires-proof))))]
       (do (set prior isolated-edits (variant _ Some allowed)) allowed)))))

@@ -1844,6 +1844,39 @@
       ((Ok prepared) prepared)
       (_ (trap)))))
 
+(test "a generic standard effect root permits isolation only without further specialization"
+  (let check (lambda [(body text/T) (isolated bool/T)]
+    (let/* [
+      (history (pipeline/history))
+      (documents (source/cache))
+      (prepare (lambda [(session pipeline/History) (call text/T)]
+        (let input (match (source/load-entry "app.dx" (lambda [path]
+          (match path
+            ("app.dx" (variant _ Ok "(import worker) (fn run [] i32/T (worker/read))"))
+            ("worker.dx" (variant _ Ok (text/format
+              "(import std/decoder) (fn value [] i32/T 7) (fn read [] i32/T " call ")")))
+            ("std/decoder.dx" (variant _ Ok (text/format
+              "(fn (id A) [(x A)] A :effects [] x) "
+              "(fn (invoke A) [(f (-> A))] A :effects [(call f)] " body ")")))
+            (_ (variant _ Err path)))) true (variant _ None) (variant _ None) :reuse (variant _ Some documents))
+          ((Ok graph) graph)
+          (_ (trap)))
+          (match (pipeline/prepare-edit session input "check" "") ((Ok ready) ready) (_ (trap))))))
+      (first (pipeline/verify (prepare history "0")))
+      (call "(decoder/invoke value)")
+      (next (prepare history call))
+      (fresh (prepare (pipeline/history) call))]
+      (and
+        (result/is-ok first)
+        (result/is-ok (pipeline/verify next))
+        (equal/same (! (complete next)) isolated)
+        (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
+        (equal/same (build/prepared next true) (build/prepared fresh true)))))
+    (and
+      (check "(f)" true)
+      (check "(id (f))" false)
+      (check "(let unused (lambda [] (id 0)) (f))" false))))
+
 (test "fresh passes share unchanged declarations while rechecking callers of a changed standard helper"
   (let/* [
     (history (pipeline/history))

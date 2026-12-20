@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the time spent reading ordinary dX source during a check or build.
-Keep [reader](std/reader.dx) token ranges, comments and malformed input diagnostics identical across the UTF-16 range.
+Speed up the [source reader](std/reader.dx) on ordinary dX files.
+Check token ranges, comments and malformed input diagnostics across the UTF-16 range.
 
 ## Bootstrap details
+
+[Editor checks](.claude/skills/dx-compiler/references/lookup/edits.md) can verify a body edit in isolation when a checked generic standard function has no outgoing specialization edges.
+This lets a command keep a callback effect bound without making every change to its caller recheck the complete graph.
 
 [Call and binding reports](.claude/skills/dx/references/commands/analysis.md) can reuse checked sites in an unchanged entry after verifying a dependency body edit.
 Call targets use the current declarations and file digests even when the edit moves a declaration.
@@ -43,9 +46,6 @@ An input that matches the complete result type can reuse its proof that the type
 
 Use [std/command](.claude/skills/dx/references/commands/supplied-arguments.md) to parse supplied words without process imports.
 Typed field constructors and combinations moved there from `std/cli`, which still reads process arguments and handles output.
-
-[Array concatenation](.claude/skills/dx/references/standard-library/ordering.md) checks the element limit before copying groups into fresh slots.
-Typed [command parsers](.claude/skills/dx/references/commands/cli.md) use it to combine declarations in order.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

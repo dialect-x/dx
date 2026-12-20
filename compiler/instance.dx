@@ -130,8 +130,16 @@
     (_ (let target (get (get item signature) definition)
       (new Pending item (demand/references expr) (new T target (array/literal signature/Type) (variant _ None)))))))
 
+; Tests whether a standard function can accept new callers without extending a specialization path.
+; A checked generic with no outgoing edges can only end a path.
+(fn accepts-callers [(item body/Function)] bool/T
+  (or (= (array/length (get (get item signature) variables)) 0)
+    (match (get item body)
+      ((Some expr) (match (demand/references expr) ((Empty) true) (_ false)))
+      (_ false))))
+
 ; Recognizes a monomorphic body that contributes no local specialization edges.
-; Requires a local graph without generic functions from the standard library.
+; Requires every checked generic standard function to have no outgoing specialization edges.
 (fn independent [(item body/Function)] bool/T
   (match item
     ({signature {variables (:array) generic-targets targets} body (Some expr)}
