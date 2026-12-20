@@ -1,7 +1,7 @@
 # Documentation source reader
 
 Expose this directory as a local library with `(depend doc (path "../documentation"))` in a sibling project's `dx.lib`.
-Import `doc/markdown` to separate top-level backtick and tilde fences from prose.
+For Markdown blocks and fenced source ranges, use [`std/markdown`](../../.claude/skills/dx/references/standard-library/markdown.md).
 Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract public signatures.
 
 - `check/inspect-source` returns the optional header issue and an entry for every checked public form.
@@ -11,14 +11,7 @@ Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract pub
   Each entry retains zero-based UTF-16 offsets for the opening delimiter and name token, one-based declaration and comment lines, leading Markdown and tail text.
   Function signatures omit the body and opaque types show only their kind and name.
   The reader uses source syntax and does not perform a visibility or type check.
-- `markdown/parts` returns prose lines and fenced regions in order.
-  A fence records its first info word and the lines of its delimiters.
-  An unfinished fence has no closing line.
-- `markdown/code-blocks` returns only closed fences with a one-based opening line and a half-open UTF-16 body range.
-  Slice the original text from `start` to `end` to keep indentation and line endings.
-- `markdown/for-each-example` visits closed `dx` bodies containing a literal substring.
-  Its callback receives the original one-based dX fence number and the matching code block.
-- `markdown/format-examples` formats only closed `dx` and `lisp` bodies.
+- `formatter/format-examples` in [`std/formatter`](../../std/formatter.dx) formats only closed `dx` and `lisp` bodies.
   It accepts incomplete code fragments and preserves prose, fence markers and other languages.
 - `tag/collect` reads a Markdown body such as the `markdown` field of a `comment/Block`.
   It reports tags at the start of prose lines, including unknown names.
@@ -28,31 +21,6 @@ Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract pub
   Slice the original lines to retain indentation and source coordinates.
 - `tag/example-source` exposes these examples in the original module by replacing each leading semicolon with a space and normalizing line endings to LF.
   It returns `None` when the module has no marked examples.
-
-Line numbers start at one.
-CR, LF and CRLF each count as one line ending.
-The reader handles top-level fences with up to three leading spaces.
-Unicode separators in the info string delimit words without starting a new source line.
-It leaves nested containers, emphasis, links, backslash escapes and HTML uninterpreted.
-
-## Markdown blocks
-
-Use `markdown/blocks` to read a guide or the Markdown body of a comment.
-Each block carries its one-based opening line relative to that input.
-
-- `Paragraph` holds inline content from consecutive prose lines.
-  Blank lines separate paragraphs and soft line breaks become spaces.
-  Pass `:keep-breaks true` to preserve each soft break as LF for source line diagnostics.
-- `Heading` carries an ATX level from one to six and inline content.
-  Use up to three spaces before the opening hashes and whitespace before an optional closing run.
-- `Pre` carries the language and literal code without the fence markers.
-  It removes up to the opening fence's indentation from each body line, normalizes line endings to LF and preserves a missing final newline in unfinished fences.
-
-Inline content is an array of `Plain` and `Code` spans.
-Backtick runs of the same length delimit a code span, so a longer run can quote a shorter one.
-Unmatched runs remain plain text.
-A span with a space at both ends loses one space at each end unless all its contents are spaces.
-Escape both text and code when generating HTML.
 
 ## Reading a section
 

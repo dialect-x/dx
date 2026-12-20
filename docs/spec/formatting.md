@@ -8,7 +8,8 @@ An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regul
 When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.
 The command verifies the last boundary against the complete stream before reporting any errors.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
-The host reads and writes files while the dX documentation reader selects and formats Markdown fences.
+[`std/markdown`](../../std/markdown.dx) locates the closed fences that [`formatter/format-examples`](../../std/formatter.dx) can edit.
+The host reads and writes the surrounding document.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
 For writes, `dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.

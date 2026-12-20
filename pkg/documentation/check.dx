@@ -2,10 +2,10 @@
 ; Checks documentation summaries and tags without loading imports or evaluating source.
 
 (import location)
-(import markdown)
 (import std/array)
 (import std/ascii)
 (import std/comment)
+(import std/markdown)
 (import std/option)
 (import std/set)
 (import std/text)

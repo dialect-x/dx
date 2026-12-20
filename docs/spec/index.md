@@ -145,6 +145,7 @@ Use the [language guides](../index.md#write-a-program) for examples and [verific
 - [Unicode tables, normalization and segmentation](unicode.md)
 - [Decimal conversion and numeric instruction coverage](decimal.md)
 - [JSON and typed encoders](json.md)
+- [Markdown blocks and source ranges](../../.claude/skills/dx/references/standard-library/markdown.md)
 - [Parsers, validation and shrinking](parsing.md)
 - [Checksums and compression](compression.md)
 - [Paths, argument parsing and command examples](paths.md)

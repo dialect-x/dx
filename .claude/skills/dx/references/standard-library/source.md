@@ -72,6 +72,9 @@ It aligns continuations with the opening line, puts sequential bindings and thei
 It keeps shebangs, comments, strings and existing line endings.
 Inserted lines use the first line ending in the source or LF when the source has none.
 
+Use `formatter/format-examples` on [Markdown](markdown.md) to format the bodies of closed `dx` and `lisp` fences.
+It accepts incomplete fragments and returns the original string when the formatting is unchanged.
+
 Use `formatter/try-repair` to insert missing closing delimiters without reformatting.
 Use `formatter/try-repair-edits` to get a source-ordered array of `formatter/Insertion` values.
 Each value groups the `closers` proposed at one original UTF-16 `offset`.

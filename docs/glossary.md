@@ -225,6 +225,11 @@ A [library](../.claude/skills/dx/references/language/namespaces.md#local-librari
 
 A [manifest](../compiler/manifest.dx) is a `dx.lib` file that describes a library, its dependencies and any named targets.
 
+### Markdown fence
+
+A Markdown fence delimits a code block with a run of backticks or tildes.
+[`std/markdown`](../.claude/skills/dx/references/standard-library/markdown.md#fenced-code) reports the original body range for each closed fence.
+
 ### Model
 
 A [verification model](../verify/effects.md#select-models) generates programs and predicts their behavior independently of the compiler under test.

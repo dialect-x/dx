@@ -1,4 +1,5 @@
-(import markdown)
+(import std/formatter)
+(import std/markdown)
 (import std/text)
 
 (test "paragraphs and headings keep their opening line across mixed line endings"
@@ -82,8 +83,8 @@
     (source (text/format head "(f\rx)" gap "(let\nx" tail))
     (want (text/format head "(f\r  x)" gap "(let\n  x" tail))]
     (and
-      (text/= (markdown/format-examples source) want)
-      (text/= (markdown/format-examples want) want))))
+      (text/= (formatter/format-examples source) want)
+      (text/= (formatter/format-examples want) want))))
 
 (test "formatting a fence preserves isolated UTF-16 units on both sides"
   (let/* [
@@ -96,17 +97,27 @@
         ((:array (Prose 1 first) (Fence 2 (Some 5) "dx") (Prose 6 last))
           (and (text/= first high) (text/= last low)))
         (_ false))
-      (text/= (markdown/format-examples source) want))))
+      (text/= (formatter/format-examples source) want))))
 
 (test "example filtering keeps the original dX fence numbers and body ranges"
   (let/* [
     (source "🙂\r~~~dx\rfirst\r~~~\n~~~lisp\ntest\n~~~\n```dx\r\ntest\r\n```\r~~~dx\nempty\n~~~\n~~~dx\ntest\n~~~\n~~~dx\ntest")
     (out (text/builder))]
     (do
-      (markdown/for-each-example source "test" (lambda [index block]
+      (markdown/for-each-code-block source "dx" (lambda [index block]
         (text/append out (text/format index ":" (get block line) ":"
-          (text/slice source (get block start) (get block end))))))
+          (text/slice source (get block start) (get block end))))) :containing "test")
       (text/= (text/of-builder out) "2:8:test\r\n4:14:test\n"))))
+
+(test "code block visits select the exact language and keep empty bodies"
+  (let/* [
+    (source "~~~json\n~~~\n~~~JSON\nskip\n~~~\n~~~json data\n42\n~~~\n~~~json\nunfinished")
+    (out (text/builder))]
+    (do
+      (markdown/for-each-code-block source "json" (lambda [index block]
+        (text/append out (text/format index "/" (get block line) ":"
+          (text/slice-code-units source (get block start) (get block end))))))
+      (text/= (text/of-builder out) "1/1:2/6:42\n"))))
 
 (test "fences ignore shorter closers and hide examples inside unclosed blocks"
   (match (markdown/code-blocks "````md\n```dx\n(x)\n```\n````\r~~~\r```dx\r(y)\r```")

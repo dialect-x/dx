@@ -3,11 +3,11 @@
 ;
 ; The reader preserves tag values for the caller to interpret.
 
-(import markdown)
 (import location)
 (import std/array)
 (import std/ascii)
 (import std/comment)
+(import std/markdown)
 (import std/option)
 (import std/text)
 (import std/vector)

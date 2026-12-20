@@ -1,6 +1,7 @@
 (import std/array)
 (import std/line-index)
 (import std/list)
+(import std/markdown)
 (import std/reader)
 (import std/result)
 (import std/text)
@@ -272,3 +273,25 @@
           (let {:line :column} (line-index/position index (get edit offset))
             (text/append out (text/format label ":" line ":" column ": insert '" (get edit closers) "'\n"))))))]
         (variant _ Ok (text/of-builder out))))))
+
+; Formats only closed dX and Lisp fragments, keeping fence markers and surrounding prose unchanged.
+; Accepts incomplete forms in documentation snippets and returns the original string when unchanged.
+(fn format-examples [(source text/T)] text/T
+  (let/* [
+    (out (text/builder))
+    (from (array/fold (markdown/code-blocks source) 0 (lambda [from block]
+      (match (get block language)
+        ((:or "dx" "lisp")
+          (let/* [
+            (body (text/slice-code-units source (get block start) (get block end)))
+            (edited (match (try-format body false) ((Ok s) s) (_ (trap))))]
+            (if (ref/same body edited) from
+              (do
+                (text/append out (text/slice-code-units source from (get block start)))
+                (text/append out edited)
+                (get block end)))))
+        (_ from)))))]
+    (if (= from 0) source
+      (do
+        (text/append out (text/slice-code-units source from (text/code-unit-length source)))
+        (text/of-builder out)))))

@@ -4,11 +4,12 @@
 ; The host exchanges UTF-16 text one page at a time.
 
 (import doc/declaration)
-(import doc/markdown)
 (import doc/tag)
 (import std/array)
 (import std/comment)
+(import std/formatter)
 (import std/json)
+(import std/markdown)
 (import std/pair)
 (import std/text)
 (import std/transfer)
@@ -34,15 +35,15 @@
 
 ; Formats the documentation fragments and returns empty text if the source was unchanged.
 (fn format-examples [(source text/T)] text/T
-  (let edited (markdown/format-examples source)
+  (let edited (formatter/format-examples source)
     (if (ref/same edited source) "" edited)))
 
 ; Reports the fence number, opening line and UTF-16 body range for each matching dX example.
 (fn examples [(source text/T) (term text/T)] text/T
   (let out ((vector/create text/T))
     (do
-      (markdown/for-each-example source term (lambda [index block]
-        (vector/push out (text/format "[" index "," (get block line) "," (get block start) "," (get block end) "]"))))
+      (markdown/for-each-code-block source "dx" (lambda [index block]
+        (vector/push out (text/format "[" index "," (get block line) "," (get block start) "," (get block end) "]"))) :containing term)
       (text/format "[" (text/join (array/of-vector out) ",") "]"))))
 
 ; Returns the test module with its examples exposed or empty text if there are none.

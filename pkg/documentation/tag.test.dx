@@ -1,5 +1,5 @@
-(import markdown)
 (import tag)
+(import std/markdown)
 (import std/text)
 
 (test "longer outer fences shield examples and documentation tags"

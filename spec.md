@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Make Markdown fences, headings and original source ranges available to dX scripts through the standard library.
-Share the reader between documentation tools and the formatter and measure the cost of checking mixed source and Markdown files.
+Check Markdown alongside dX files and format a single Markdown file through the standalone preview command.
+Measure mixed checks and keep source diagnostics, fence boundaries and write behavior stable.
 
 ## Bootstrap details
+
+[Markdown](.claude/skills/dx/references/standard-library/markdown.md) exposes headings, paragraphs and the original ranges of fenced code through `std/markdown`.
+The [formatter](std/formatter.dx) and [documentation tools](pkg/documentation/README.md) share the reader.
 
 [Data inspection](.claude/skills/dx-compiler/references/lookup/positions.md) sends direct JSON and CSV queries to the self-hosted compiler.
 [Launcher checks](tests/local-compiler.mjs) verify escaped keys, CSV errors and references without a Node process.
@@ -46,9 +49,6 @@ The [reader](std/reader.dx), [formatter](std/formatter.dx) and [documentation sc
 
 [JSON field queries](docs/spec/data-imports.md#arrays-of-objects) resolve every row key to the field declared in the first row of its table.
 [Editor tests](compiler/content.test.dx) check original spellings, shared declarations and repeated lookups when an imported file becomes the entry.
-
-[Arrays of JSON objects](docs/spec/data-imports.md#arrays-of-objects) expose a distinct immutable row type for each table.
-[Import tests](tests/settings.test.dx) check reordered fields, shared arrays, escaped names and typed access through multiple aliases.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

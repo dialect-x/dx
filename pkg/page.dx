@@ -4,11 +4,11 @@
 ; All inputs are plain text and links point to sections of the same page.
 
 (import doc/declaration)
-(import doc/markdown)
 (import doc/tag)
 (import html/view)
 (import std/array)
 (import std/comment)
+(import std/markdown)
 (import std/text)
 (import std/vector)
 

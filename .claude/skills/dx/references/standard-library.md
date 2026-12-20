@@ -26,6 +26,7 @@
 - [Base64, source maps, LEB128 and UTF-8](standard-library/encoding.md)
 - [POSIX paths and patterns](standard-library/paths.md)
 - [CSV and XML](standard-library/markup.md)
+- [Markdown, headings and code blocks](standard-library/markdown.md)
 - [JSON and typed encoding](standard-library/json.md)
 - [JSON Pointer lookups](standard-library/json-pointer.md)
 - [Typed JSON decoding, maps and enums](standard-library/decoding.md)
