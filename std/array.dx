@@ -32,6 +32,32 @@
   (let result (array/repeat item (+ 1 (array/length items)))
     (do (array/copy result 1 items 0 (array/length items)) result)))
 
+(fn/private (copy-groups T) [(groups (array/T (array/T T))) (at i32/T) (out (array/T T)) (offset i32/T)] (array/T T)
+  (if (= at (array/length groups)) out
+    (let/* [
+      (group (array/get groups at))
+      (size (array/length group))]
+      (do
+        (array/copy out offset group 0 size)
+        (copy-groups groups (+ at 1) out (+ offset size))))))
+
+(fn/private (concat-from T) [(groups (array/T (array/T T))) (at i32/T) (first i32/T) (size i32/T) (limit i32/T)]
+  (option/T (array/T T))
+  (if (= at (array/length groups))
+    (if (= size 0) (variant _ Some (array/literal T))
+      (let seed (array/get (array/get groups first) 0)
+        (variant _ Some (copy-groups groups first (array/repeat seed size) 0))))
+    (let n (array/length (array/get groups at))
+      (if (> n (- limit size)) (variant _ None)
+        ; Keep the index of the first group with an element to seed the result.
+        (concat-from groups (+ at 1) (if (= size 0) at first) (+ size n) limit)))))
+
+; Joins arrays in order into fresh slots and shares any referenced elements.
+; @returns None before allocating the output if the element limit is negative or too small.
+(fn (concat T) [(groups (array/T (array/T T))) (limit i32/T :default 2147483647)] (option/T (array/T T))
+  (if (< limit 0) (variant _ None)
+    (concat-from groups 0 0 0 limit)))
+
 ; Copies the half-open range from `start` up to `end` into independent slots.
 ; @returns `None` for reversed or out-of-bounds indices.
 (fn (slice T) [(items (array/T T)) (start i32/T) (end i32/T)] (option/T (array/T T))

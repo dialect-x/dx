@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of combining typed [command parsers](.claude/skills/dx/references/commands/cli.md) and measure the size of a standalone command.
-Preserve declaration order through nested groups and empty parsers.
+Let typed command parsers accept a supplied array of words for tests and embedding.
+Return help, version requests and structured errors to the caller and run the decoder only for a valid invocation.
 
 ## Bootstrap details
+
+[Array concatenation](.claude/skills/dx/references/standard-library/ordering.md) checks the element limit before copying groups into fresh slots.
+Typed [command parsers](.claude/skills/dx/references/commands/cli.md) use it to combine declarations in order.
 
 On Linux, a single-file [structural edit](docs/spec/selector.md) can print JSON match rows after checking or writing the new source.
 A failed check leaves the file unchanged and prints no match rows.
@@ -43,9 +46,6 @@ Every explicit return and the ordinary result must lead to the same binding.
 
 A [callback factory](docs/spec/row-polymorphism.md) leaves an unused lambda’s body out of its inferred effects.
 Choosing the callback still contributes any effects of evaluating the condition.
-
-[Generic calls](.claude/skills/dx-compiler/references/typing/specialization.md) reuse work when a type alias passes an argument into another alias.
-The expanded type still keeps repeated occurrences distinct for recursive growth checks.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

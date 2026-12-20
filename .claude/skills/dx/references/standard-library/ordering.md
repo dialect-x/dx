@@ -153,6 +153,10 @@ Out-of-bounds reads, writes and bulk ranges trap at runtime.
 Import `std/array` for `array/maybe-get`, `array/clone`, `array/prepend`, `array/slice`, `array/init` and `array/map`.
 Use `(array/prepend item xs)` to put one item before a shallow copy of `xs` in linear time.
 For example, [argument parsing](../../../../../std/argument.dx) puts a typed default before its alternatives.
+Use `(array/concat groups :limit n)` to copy the elements of several arrays into one fresh array in order.
+A negative limit or a total above the limit returns `None` before allocating the result.
+The limit counts elements and defaults to 2147483647.
+[Command parsers](../../../../../std/cli.dx) use this to combine argument declarations, including empty groups.
 Use `(array/slice xs start end)` to copy the half-open range from `start` up to `end`.
 An empty range at the end returns `Some` with an empty array.
 Reversed or out-of-bounds indices return `None`.

@@ -1039,8 +1039,10 @@
   (help text/T :default "")] (Parser i32/T)
   (field (argument/integer name short label min max fallback help) (lambda [opts] (argument/expect-number opts name))))
 
-(fn/private (fields A) [(parser (Parser A))] (iter/T argument/Spec)
-  (iter/of-array (get parser specs)))
+(fn/private merge-specs [(groups (array/T (array/T argument/Spec)))] (array/T argument/Spec)
+  (match (array/concat groups)
+    ((Some specs) specs)
+    ((None) (trap))))
 
 ; Builds a value from two argument parsers.
 ; Merges their declarations and passes both decoded results to the constructor in order.
@@ -1048,7 +1050,7 @@
   (let/* [
     (first (get left decode))
     (second (get right decode))
-    (specs (array/of-iter (iter/chain (fields left) (fields right))))]
+    (specs (merge-specs (array/literal _ (get left specs) (get right specs))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts))))))
 
 ; Constructs a value from three argument groups.
@@ -1059,7 +1061,7 @@
     (first (get left decode))
     (second (get middle decode))
     (third (get right decode))
-    (specs (array/of-iter (iter/chain (fields left) (iter/chain (fields middle) (fields right)))))]
+    (specs (merge-specs (array/literal _ (get left specs) (get middle specs) (get right specs))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts))))))
 
 ; Groups four command-line inputs into one result.
@@ -1071,9 +1073,7 @@
     (second (get b decode))
     (third (get c decode))
     (fourth (get d decode))
-    (specs (array/of-iter (iter/chain
-      (iter/chain (fields a) (fields b))
-      (iter/chain (fields c) (fields d)))))]
+    (specs (merge-specs (array/literal _ (get a specs) (get b specs) (get c specs) (get d specs))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts) (fourth opts))))))
 
 ; Defines a command without local arguments.

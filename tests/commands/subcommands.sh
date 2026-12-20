@@ -22,11 +22,15 @@ cat > routes.dx <<'DX'
     (array/literal _
       (cli/command "skip" "Unselected."
         (cli/combine (cli/flag "left") (cli/flag "right") fail) ready)
-      (cli/command "words" "Count words." (cli/rest "word" :required true) count)
+      (cli/command "words" "Count words."
+        (cli/combine3 (cli/empty) (cli/rest "word" :required true) (cli/empty)
+          (lambda [before words after] words))
+        count)
       (cli/command "colors" "Count colors."
         (cli/rest-choices "color" (array/literal _ "red" "blue") (lambda [x] x) :required true)
         count)
-      (cli/command "go" "Selected." (cli/empty) ready))))
+      (cli/command "go" "Selected."
+        (cli/combine (cli/empty) (cli/empty) (lambda [left right] ())) ready))))
 DX
 [[ $("$repo/dx" run routes.dx go) == ready ]]
 "$repo/dx" run routes.dx skip -h > out

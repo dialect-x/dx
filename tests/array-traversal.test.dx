@@ -73,6 +73,48 @@
         (ref/same row (ref/require-non-null (array/get out 1)))
         (ref/is-null (array/get items 1))))))
 
+(test "concat preserves order across empty and repeated groups"
+  (let/* [
+    (empty (array/literal i32/T))
+    (pair (array/literal _ 1 2))
+    (groups (array/literal _ empty pair empty (array/literal _ 3) pair empty))]
+    (and
+      (match (array/concat groups :limit 5) ((Some (:array 1 2 3 1 2)) true) (_ false))
+      (option/is-none (array/concat groups :limit 4)))))
+
+(test "concat returns fresh empty arrays up to a zero limit"
+  (let/* [
+    (empty (array/literal text/T))
+    (groups (array/literal _ empty empty))]
+    (and
+      (option/is-none (array/concat groups :limit -1))
+      (match (array/concat (array/literal (array/T text/T)) :limit 0)
+        ((Some (:as (:array) a))
+          (match (array/concat groups :limit 0)
+            ((Some (:as (:array) b)) (and (! (ref/same b empty)) (! (ref/same a b))))
+            (_ false)))
+        (_ false)))))
+
+(test "concat preserves a leading null and shares elements without sharing slots"
+  (let/* [
+    (none (ref/null (array/T i32/T)))
+    (row (array/literal _ 42))
+    (part (array/literal _ none (ref/nullable row)))]
+    (match (array/concat (array/literal _ part part))
+      ((Some out)
+        (do
+          (array/set part 1 none)
+          (array/set out 2 (ref/nullable row))
+          (and
+            (ref/is-null (array/get out 0))
+            (ref/same row (ref/require-non-null (array/get out 1)))
+            (ref/is-null (array/get part 0))
+            (ref/same row (ref/require-non-null (array/get out 3))))))
+      (_ false))))
+
+(test "concat rejects a total beyond the i32 range before allocating the result"
+  (option/is-none (array/concat (array/repeat (array/repeat 0 65536) 65536))))
+
 (test "slices copy a half-open range and allow an empty suffix"
   (let items (array/literal _ 7 42 9)
     (and
