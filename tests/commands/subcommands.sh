@@ -54,10 +54,22 @@ report --format names list protocols > out
 printf 'jsonrpc\nwebsocket\n' | cmp - out
 report list protocols -fnames | cmp - out
 [[ $(report show csv) == 'CSV records, fields and streams' ]]
+[[ $(report -fcsv show csv --format=names) == csv ]]
 [[ $(report show -V) == 'test-report 0.1.0' ]]
+report --help > out
+grep -Fq 'List test groups. Defaults to --format=csv.' out
+grep -Fq 'Describe one test group. Defaults to --format=description.' out
+grep -Fq '(choices: csv, names, description)' out
+report show --help > out
+grep -Fxq 'Describe one test group. Defaults to --format=description.' out
 report list -h > out
 report list --help | cmp - out
+grep -Fxq 'List test groups. Defaults to --format=csv.' out
 grep -Fq -- '-f, --format <FORMAT>' out
+report --dx-complete --format= > out
+printf '%s\0' --format=csv --format=names --format=description | cmp - out
+report --dx-complete list --format= | cmp - out
+report --dx-complete show --format= | cmp - out
 report --dx-complete show jsonr > out
 printf 'jsonrpc\0' | cmp - out
 status=0

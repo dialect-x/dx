@@ -37,6 +37,7 @@ Allow null defaults on parameters and record fields while preserving callback ch
 
 [Directory listing](app/list-directory.dx) declares its path and default once with [`cli/optional-or`](.claude/skills/dx/references/commands/cli.md).
 The generated help shows the same default and an explicit empty argument still reaches the directory API.
+[Test reports](tools/test-report.dx) share the format choices and derive each command’s help and fallback from one typed value.
 
 [`map/clone`](.claude/skills/dx/references/standard-library/maps.md) copies a table without comparing or hashing keys.
 [Editor snapshots](docs/spec/collections.md) share the file texts and keep independent mappings in the same iteration order.

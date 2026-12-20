@@ -130,6 +130,10 @@ Help, version, completion and usage errors skip decoding.
 The optional `:version-short` also works with `cli/parse-as` when `:version` is set.
 
 In [test-report](../../../../../tools/test-report.dx), `cli/choice` supplies an optional format enum to both commands.
+Derived `enum/Values` gives help, validation and completion the same order.
+The private `report` helper uses each command’s typed default in its help and passes it to the handler when the option is absent.
+`list` defaults to `csv` and `show` defaults to `description`.
+The last explicit `--format` wins on either side of the command.
 The `list` parser combines a defaulted filter with `cli/rest-choices` to produce an iterator.
 The `show` parser uses `cli/required-choice` to return one catalog row.
 Each choice parser takes a name, an array and a spelling function.

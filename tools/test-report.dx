@@ -3,6 +3,7 @@
 (import std/array)
 (import std/cli)
 (import std/csv)
+(import std/enum)
 (import std/iter)
 (import std/text)
 
@@ -20,7 +21,7 @@
 
 ; Chooses how to display a test catalog.
 ; Selects CSV output, names or descriptions.
-(enum Format (Csv) (Names) (Description))
+(enum Format (Csv) (Names) (Description) :derive [enum/Values])
 
 (fn/private format-name [(format Format)] text/T
   (match format ((Csv) "csv") ((Names) "names") ((Description) "description")))
@@ -34,21 +35,22 @@
 (fn/private select-rows [(needle text/T) (areas (array/T test-group/Area))] (iter/T test-group/Row)
   (iter/filter (test-group/in-areas areas) (lambda [row] (text/contains (get row name) needle))))
 
-(fn/private list-groups [(format (option/T Format)) (rows (iter/T test-group/Row))] unit/T
-  (output (option/value-or format (variant Format Csv)) rows))
+(fn/private show [(format Format) (row test-group/Row)] unit/T
+  (output format (iter/of-array (array/literal _ row))))
 
-(fn/private show [(format (option/T Format)) (row test-group/Row)] unit/T
-  (output (option/value-or format (variant Format Description)) (iter/of-array (array/literal _ row))))
+(fn/private (report A) [(name text/T) (summary text/T) (fallback Format)
+  (local (cli/Parser A)) (handle (-> Format A unit/T))] (cli/Route (option/T Format))
+  (let description (text/join (array/literal _ summary " Defaults to --format=" (format-name fallback) ".") "")
+    (cli/command name description local
+      (lambda [selected input] (handle (option/value-or selected fallback) input)))))
 
 ; Discovers focused test groups.
 ; Lists groups with optional filters or shows the coverage of a single group.
 (fn main [] unit/T
   (cli/run-with "test-report" "Explore focused WasmGC tests."
-    (cli/choice "format"
-      (array/literal Format (variant Format Csv) (variant Format Names) (variant Format Description))
-      format-name "f" "FORMAT" "Choose the output format.")
+    (cli/choice "format" ((enum/values Format)) format-name "f" "FORMAT" "Choose the output format.")
     (array/literal _
-      (cli/command "list" "List test groups (default CSV)."
+      (report "list" "List test groups." (variant Format Csv)
         (cli/combine
           (cli/option-or "filter" "" "s" :help "Only show names containing TEXT.")
           (cli/rest-choices "area"
@@ -57,8 +59,8 @@
               (variant test-group/Area Streams) (variant test-group/Area Protocols) (variant test-group/Area Wasm))
             area-name "Include groups from any listed area.")
           select-rows)
-        list-groups)
-      (cli/command "show" "Describe one test group."
+        output)
+      (report "show" "Describe one test group." (variant Format Description)
         (cli/required-choice "group" (array/of-iter (test-group/rows)) (lambda [row] (get row name)) "Test group name.")
         show))
     :version "0.1.0" :version-short "V"))
