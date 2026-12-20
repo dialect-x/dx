@@ -50,6 +50,8 @@ It distinguishes syntax positions from paths through parsed values and reports t
 `json/try-lines` applies it to each line of a fallible text stream and stops at the first input, syntax or decoding error.
 `Syntax` carries a one-based line and Unicode scalar column alongside the original zero-based UTF-16 offset within that line.
 `Input` and `Decode` retain the line number and the original cause.
+`json/LineError` implements `text/Display` when its upstream error does.
+`json/format-line-error` takes a formatter for the upstream cause, such as [`cli/format-stdin-error`](../../std/cli.dx) for standard input.
 Use `json/line-position` for the same coordinates when reading a single line.
 The [JSON Lines to CSV filter](../../app/json-csv.dx) uses `json/decode-fields` to select required keys in order.
 It writes null as an empty cell and reports missing or non-scalar fields by line and path.

@@ -35,6 +35,9 @@ Preserve recorded editor queries, direct lookups and focused passes.
 
 ## Bootstrap details
 
+[JSON Lines failures](docs/spec/json.md) support `text/Display` when their input error does.
+[Streaming commands](.claude/skills/dx/references/commands/streams.md) use `cli/format-stdin-error` to keep stdin diagnostics separate from file errors.
+
 The [effect checker](docs/spec/factory-rows.md) separates setup from invoking a captured nullable callback.
 [Factory comparisons](verify/optional-callbacks.md#nullable-and-optional-rows) check closures, native references, immutable fields and discarded results.
 
@@ -47,9 +50,6 @@ The generated help shows the same default and an explicit empty argument still r
 
 [`map/clone`](.claude/skills/dx/references/standard-library/maps.md) copies a table without comparing or hashing keys.
 [Editor snapshots](docs/spec/collections.md) share the file texts and keep independent mappings in the same iteration order.
-
-[Graph previews](.claude/skills/dx/references/commands/previews.md#arrays-and-collections) in `./dx eval` show distinct node keys, including isolated nodes.
-They share the enclosing preview budget and never traverse edges.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

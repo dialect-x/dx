@@ -525,6 +525,13 @@
 ; Distinguishes a host I/O error from the byte offset of invalid UTF-8.
 (type/alias TextReadError (utf8/ReadError i32/T))
 
+; Describes a failed text read from standard input.
+; Reports the host error code or the zero-based byte offset of the invalid UTF-8 sequence.
+(fn format-stdin-error [(error TextReadError)] text/T :effects []
+  (match error
+    ((Io code) (text/format "stdin error " code))
+    ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
+
 (type/alias/private Chunk (result/T text/T TextReadError))
 
 (fn/private text-chunks [(fd i32/T)] (iter/T Chunk)

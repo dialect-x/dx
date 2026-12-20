@@ -14,6 +14,21 @@ A failed read yields `Err (Io errno)`.
 The cursor stops after either error and leaves stdin open.
 Use one cursor throughout a stream because it can hold pending bytes.
 
+Use `cli/format-stdin-error` for errors from `cli/stdin-chunks`, `cli/stdin-lines` or `cli/read-stdin-text`.
+File readers share the error type and need their own source label.
+The [JSON Lines reader](../standard-library/decoding.md) can apply this formatter to just the input cause.
+
+```dx
+(import std/cli)
+(import std/text)
+
+(test "stdin diagnostics distinguish host errors from absolute byte offsets"
+  (and
+    (text/= (cli/format-stdin-error (variant _ Io 5)) "stdin error 5")
+    (text/= (cli/format-stdin-error (variant _ InvalidUtf8 (i64/literal "4294967297")))
+      "invalid UTF-8 at byte 4294967297")))
+```
+
 Read a whole UTF-8 file with `(cli/read-file-text path)` or stdin with `(cli/read-stdin-text)`.
 When the host provides multiple WASI directories, use `(cli/read-file-text-at directory path)` with the corresponding descriptor.
 Both file readers follow a final symlink by default.

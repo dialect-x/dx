@@ -71,6 +71,11 @@ check('latest-event', [], '', 'line 6, $["id"]: validation failed: "expected a h
 check('latest-event', [], '', 'line 2, $["at"]: expected string, got number\n',
   JSON.stringify(first) + '\n' + JSON.stringify({...event, at: 0}))
 
+// An unfinished scalar starts at the last byte of a 4096-byte read.
+const prefix = Buffer.alloc(4095, 0x20)
+prefix.write(JSON.stringify(latest) + '\r\n')
+check('latest-event', [], '', 'line 2: invalid UTF-8 at byte 4095\n', Buffer.concat([prefix, Buffer.from([0xf0, 0x9f])]))
+
 const work = mkdtempSync(join(tmpdir(), 'dx config '))
 try {
   const wasm = join(work, 'check.wasm')

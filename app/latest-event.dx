@@ -4,7 +4,6 @@
 (import std/json)
 (import std/map)
 (import std/order)
-(import std/text)
 (import std/timestamp)
 (import std/uuid)
 
@@ -31,10 +30,7 @@
     (cli/parse-as "latest-event" "Select the latest id, at and data per UUID from JSON Lines on stdin." (cli/empty))
     (let rows (json/try-lines (cli/stdin-chunks) (as (json/Decoder Event) json/decode))
       (match (iter/fold-results rows ((map/create uuid/T Event)) latest)
-        ((Err (Syntax at)) (fail (text/format at ": invalid JSON")))
-        ((Err (Decode n cause)) (fail (text/format "line " n ", " cause)))
-        ((Err (Input n (InvalidUtf8 at))) (fail (text/format "line " n ": invalid UTF-8 at byte " at)))
-        ((Err (Input n (Io code))) (fail (text/format "line " n ": stdin error " code)))
+        ((Err error) (fail (json/format-line-error error cli/format-stdin-error)))
         ((Ok events)
           (array/for-each (map/entries events) (lambda [[_ event]]
             (match (json/write event)

@@ -3,7 +3,6 @@
 (import std/iter)
 (import std/json)
 (import std/result)
-(import std/text)
 
 (fn/private cell [(value json/T)] (result/T text/T json/DecodeError)
   (match value
@@ -25,9 +24,5 @@
             ((Ok fields) (cli/println (csv/write-row fields)))
             ((Err error)
               (do
-                (cli/eprintln (match error
-                  ((Syntax at) (text/format at ": invalid JSON"))
-                  ((Decode n cause) (text/format "line " n ", " cause))
-                  ((Input n (InvalidUtf8 at)) (text/format "line " n ": invalid UTF-8 at byte " at))
-                  ((Input n (Io code)) (text/format "line " n ": stdin error " code))))
+                (cli/eprintln (json/format-line-error error cli/format-stdin-error))
                 (cli/exit 1)))))))))

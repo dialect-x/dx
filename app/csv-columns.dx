@@ -22,8 +22,7 @@
   (iter/for-each (csv/try-rows (cli/stdin-chunks))
     (lambda [row]
       (match row
-        ((Err (Input at (Io code))) (fail at (text/format "stdin error " code)))
-        ((Err (Input at (InvalidUtf8 byte))) (fail at (text/format "invalid UTF-8 at byte " byte)))
+        ((Err (Input at cause)) (fail at (cli/format-stdin-error cause)))
         ((Err (Syntax at offset)) (fail at (text/format "invalid CSV at UTF-16 offset " offset)))
         ((Ok fields) (cli/println (select-columns fields columns)))))))
 

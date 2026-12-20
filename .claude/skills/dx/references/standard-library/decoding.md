@@ -52,6 +52,11 @@ Its `line` and Unicode scalar `column` start at one and its `offset` counts UTF-
 For example, the closing brace in `{"🙂🍋":}` is at column 7 and offset 8.
 To display an offset from `json/read` or `json/read-with` on a single line, use `(json/line-position number source offset)`.
 
+Use `(text/of error)` on a `(json/LineError E)` when `E` implements `text/Display`.
+To describe an input source explicitly, pass a formatter to `json/format-line-error`.
+For [standard input](../commands/streams.md), use `(json/format-line-error error cli/format-stdin-error)`.
+The formatter runs only for `Input`, so syntax errors keep their scalar columns and decoder errors keep their JSON paths.
+
 `(json/decode-fields keys decoder)` requires an object and applies the decoder to each requested field in order.
 It preserves repeated selections, uses the first occurrence of each key and passes explicit nulls to the decoder.
 Missing keys fail even with a nullable decoder.

@@ -47,6 +47,31 @@
             (text/= (text/of pos) "line 4294967297, column 18"))))
       (_ false))))
 
+(test "JSON Lines diagnostics keep scalar columns and decoder paths without formatting input"
+  (let/* [
+    (line (i64/literal "4294967297"))
+    (at (json/line-position line "{\"🙂🍋\":}" 8))
+    (syntax (variant (json/LineError text/T) Syntax at))
+    (cause (variant json/DecodeError AtIndex 2 (variant _ MissingField "a\"🍋")))
+    (decode (variant (json/LineError text/T) Decode line cause))
+    (unused (lambda [(_ text/T)] text/T (trap)))]
+    (and
+      (text/= (text/of syntax) "line 4294967297, column 7: invalid JSON")
+      (text/= (text/of decode) "line 4294967297, $[2][\"a\\\"🍋\"]: missing field")
+      (text/= (json/format-line-error syntax unused) (text/of syntax))
+      (text/= (json/format-line-error decode unused) (text/of decode)))))
+
+(test "JSON Lines formats an upstream failure exactly once"
+  (let/* [
+    (calls (array/literal _ 0))
+    (error (variant (json/LineError i32/T) Input (i64/literal "2") 7))
+    (message (json/format-line-error error (lambda [code]
+      (do (array/set calls 0 (+ 1 (array/get calls 0))) (text/format "read error " code)))))]
+    (and
+      (= (array/get calls 0) 1)
+      (text/= message "line 2: read error 7")
+      (text/= (text/of error) "line 2: 7"))))
+
 (test "invalid UTF-8 keeps its absolute byte offset across every input split"
   (let bytes (byte-array/literal 49 13 10 34 240 159 120)
     (iter/all (iter/range 0 (+ (byte-array/length bytes) 1)) (lambda [i]

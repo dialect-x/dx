@@ -855,7 +855,21 @@
 
 ; Identifies the first failed JSON line and preserves upstream and decoder errors.
 ; `Input` and `Decode` carry a one-based line number and `Syntax` carries the full position.
+; Supports `text/Display` when the input error implements it.
 (enum (LineError E) (Input i64/T E) (Syntax LinePosition) (Decode i64/T DecodeError))
+
+; Formats a JSON Lines failure with a caller-supplied description for upstream errors.
+; Calls `describe` once for `Input` and never for syntax or decoding failures.
+(fn (format-line-error E) [(error (LineError E)) (describe (-> E text/T))] text/T
+  (match error
+    ((Input line cause) (text/format "line " line ": " (describe cause)))
+    ((Syntax at) (text/format at ": invalid JSON"))
+    ((Decode line cause) (text/format "line " line ", " cause))))
+
+(fn/private (display-line-error (E text/Display)) [(error (LineError E))] text/T
+  (format-line-error error text/of))
+
+(impl text/Display LineError (display display-line-error))
 
 ; Decodes one JSON document per line from a fallible stream of text chunks.
 ; Stops after the first failure and accepts a final line without a terminator.
