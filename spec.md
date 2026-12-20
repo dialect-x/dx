@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Compare deeply nested callback inputs without exhausting the compiler stack.
-Use short source files with expanding aliases to check both matching and mismatched inputs.
+Allow a returned lambda to call a captured callback through a helper that invokes it directly.
+Keep setup effects separate from invocation effects and check the result against hidden calls and escaping callbacks.
 
 ## Bootstrap details
+
+[Type equality](compiler/signature.dx) compares deeply nested callback inputs and results in order.
+The [program tests](compiler/program.test.dx) expand short alias declarations into 16,384 nested inputs.
 
 The [type printer](compiler/signature.dx) keeps unfinished arguments on the heap.
 Deep callback types retain their full text in diagnostics and position queries.
 
 A returned lambda can call a captured callback through [local copies](docs/spec/row-polymorphism.md).
 Shadowing the old name leaves the earlier copies tied to the original callback.
-
-[Type equality](compiler/signature.dx) compares the last type argument in tail position.
-The [regression tests](compiler/signature.test.dx) exercise equal and unequal callback results nested 20,000 levels deep.
 
 `dx run --source-map` uses a [dX trace reader](tools/trace.dx) for the Wasmtime CLI.
 It forwards stderr as bytes and keeps the last 128 KiB to locate a trap in the running command.

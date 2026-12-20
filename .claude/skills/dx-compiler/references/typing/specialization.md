@@ -38,7 +38,8 @@ Run `./dx test tests/lambda-inputs.test.dx`.
 When changing type argument equality, run `./dx test --filter "type equality" compiler/signature.test.dx`.
 Check unequal lengths first and stop at the first mismatched argument before traversing later types.
 Compare deeply nested callback results as well as callback inputs.
-Only the final slot can use a tail call because earlier slots may leave comparisons pending.
+A descent through a nonfinal argument may leave siblings pending.
+Test differences in the deepest input, an inner result and the outer result.
 
 For deep type tests, double the nesting at each alias as in `nested-callback` in [program.test.dx](../../../../../compiler/program.test.dx).
 This keeps the input shallow enough to isolate the checker from the reader.

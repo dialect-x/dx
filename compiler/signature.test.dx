@@ -133,6 +133,23 @@
           (! (signature/same left (nest-result x flag 20000))))))
     (_ false)))
 
+(fn/private nest-input [(input signature/Type) (output signature/Type) (depth i32/T)] signature/Type
+  (if (= depth 0) input
+    (let next (signature/make (get input source) (get input token) "FnRef" (variant _ Builtin)
+      (array/literal signature/Type input output))
+      (nest-input next output (- depth 1)))))
+
+(test "type equality resumes pending results after deeply nested callback inputs"
+  (match (check "(type/alias Count i32/T) (fn f [(x i32/T) (y Count) (flag bool/T)] unit/T ())")
+    ((Ok {parameters (:array {type x} {type y} {type flag})})
+      (let left (nest-input x x 20000)
+        (and
+          (signature/same left (nest-input y y 20000))
+          (! (signature/same left (nest-input flag x 20000)))
+          (! (signature/same left (nest-input (nest-input x flag 1) x 19999)))
+          (! (signature/same left (nest-input (nest-input x x 19999) flag 1))))))
+    (_ false)))
+
 (test "type rendering preserves each argument and closing delimiter in a deep callback"
   (match (check "(fn f [(x i32/T)] unit/T ())")
     ((Ok {parameters (:array {type x})})

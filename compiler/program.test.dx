@@ -51,6 +51,18 @@
     (text/format "(type/alias (L0 A) (FnRef A i32/T))\n" (text/join aliases "\n") "\n"
       "(fn echo [(x (L14 i32/T))] " result " x)")))
 
+(test "type equality follows deep callback inputs through expanding aliases"
+  (and
+    (result/is-ok (check (nested-callback "(L14 i32/T)") ""))
+    (match (check (nested-callback "(L14 bool/T)") "")
+      ((Err problem)
+        (let/* [
+          (open (text/join (array/repeat "(FnRef " 16384) ""))
+          (close (text/join (array/repeat " i32/T)" 16384) ""))]
+          (text/= (signature/format-error problem) (text/format
+            "app.dx:16:41: function result expects " open "bool/T" close ", got " open "i32/T" close))))
+      (_ false))))
+
 (test "type rendering diagnoses a deeply nested callback input at its use"
   (match (check (nested-callback "bool/T") "")
     ((Err problem)

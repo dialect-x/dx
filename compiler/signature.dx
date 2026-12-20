@@ -976,31 +976,51 @@
     ((Variable token _) (match (get b head) ((Variable other _) (ref/same token other)) (_ false)))
     (_ false)))
 
-; The argument arrays are nonempty and have equal lengths.
-; Compare the final arguments in tail position so nested applications can reuse the stack.
-(fn/private same-args [(a (array/T Type)) (b (array/T Type)) (i i32/T)] bool/T
+; A branch has pending siblings only when a nonfinal argument needs further comparisons.
+(struct/private Siblings [(a (array/T Type)) (b (array/T Type)) (next i32/T) (rest (Nullable Siblings))])
+
+; Returns the number of argument pairs to compare or -1 for incompatible heads or arities.
+; A named native callback's declaration fixes every slot.
+(fn/private shared-arity [(a Type) (b Type)] i32/T
+  (if (ref/same a b) 0
+    (if (! (same-head a b)) -1
+      (if (ref/is-null (get a native-id))
+        (let n (array/length (get a args))
+          (if (= n (array/length (get b args))) n -1))
+        0))))
+
+; Walks equal-length argument arrays left to right and resumes siblings in depth-first order.
+(fn/private same-args [(a (array/T Type)) (b (array/T Type)) (i i32/T) (rest (Nullable Siblings))] bool/T
   (let/* [
-    (left (array/get a i))
-    (right (array/get b i))
-    (next (+ i 1))]
-    (if (= next (array/length a)) (same left right)
-      (and (same left right) (same-args a b next)))))
+    (left (underlying (array/get a i)))
+    (right (underlying (array/get b i)))
+    (next (+ i 1))
+    (last (= next (array/length a)))]
+    (match (shared-arity left right)
+      (-1 false)
+      (0 (if last
+        (match rest
+          ((non-null frame) (same-args (get frame a) (get frame b) (get frame next) (get frame rest)))
+          (_ true))
+        (same-args a b next rest)))
+      (_ (same-args (get left args) (get right args) 0
+        (if last rest (ref/nullable (new Siblings a b next rest))))))))
 
 ; Compares specializations.
 ; Checks equal lengths and pairwise type equality in order.
 (fn same-types [(a (array/T Type)) (b (array/T Type))] bool/T
   (let n (array/length a)
-    (and (= n (array/length b)) (or (= n 0) (same-args a b 0)))))
+    (and (= n (array/length b)) (or (= n 0) (same-args a b 0 (ref/null Siblings))))))
 
 ; Compares types across namespace aliases.
-; A named native callback has no type arguments and its declaration fixes all slots.
 (fn same [(left Type) (right Type)] bool/T
   (let/* [
     (a (underlying left))
     (b (underlying right))]
-    (or (ref/same a b)
-      (and (same-head a b)
-        (or (! (ref/is-null (get a native-id))) (same-types (get a args) (get b args)))))))
+    (match (shared-arity a b)
+      (-1 false)
+      (0 true)
+      (_ (same-args (get a args) (get b args) 0 (ref/null Siblings))))))
 
 ; Stop at a forwarded argument even if it contains another slot's type.
 ; Moving an existing wrapper between slots does not create a new wrapper.
