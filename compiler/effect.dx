@@ -882,7 +882,7 @@
               (_ (ref/nullable (variant Parent Exits (specialize inner (get sig result)) (get (get call view) propagated) next)))))]
             ; A return in a computed operand bypasses the operation that would consume it.
             (if (get (get call view) explicit-returns)
-              (branches inner local (exits inner local expr) continuation)
+              (branches inner local (exits inner local expr :reachable true) continuation)
               (descend inner local expr continuation))))
         (_ (resume-value bindings scope stack (variant _ None)))))))
 
@@ -1704,15 +1704,6 @@
     ((Group 40 (:array {value (Symbol "tag")} :rest)) (variant _ Some (symbol/result-key item)))
     (_ (variant _ None))))
 
-; A sequence retains its checked suffix even when an earlier step cannot complete.
-(fn/private delivery-steps [(steps (array/T body/Expr)) (i i32/T) (pending (list/T body/Expr))]
-  (list/T body/Expr)
-  (if (= i (array/length steps)) pending
-    (let/* [
-      (step (array/get steps i))
-      (work (list/prepend step pending))]
-      (if (signature/exits (get step type)) work (delivery-steps steps (+ i 1) work)))))
-
 ; A scrutinee, guard or completing branch can throw before any visible delivery.
 (fn/private deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent Deliveries)] bool/T
   (match pending
@@ -1737,7 +1728,7 @@
             (deliveries bindings scope
               (array/fold entries (list/prepend result rest) (lambda [work entry] (list/prepend (get entry value) work))) sent)))
         ((Do steps)
-          (deliveries bindings scope (delivery-steps steps 0 rest) sent))
+          (deliveries bindings scope (array/fold (demand/sequence-prefix steps) rest (lambda [work step] (list/prepend step work))) sent))
         ((Throw tag args) :when (direct-payloads (list/of-array args))
           (let item (get tag item)
             (do
@@ -4295,7 +4286,7 @@
 
 ; Collect explicit exits and the final value without crossing a lambda boundary.
 (fn/private exits [(bindings inference/T) (scope Scope) (expr body/Expr)
-  (errors (option/T (vector/T Exit)) :default (variant _ None))] (array/T body/Expr)
+  (errors (option/T (vector/T Exit)) :default (variant _ None)) (reachable bool/T :default false)] (array/T body/Expr)
   (let values ((vector/create body/Expr))
     (do
       (demand/inspect expr (lambda [node]
@@ -4312,7 +4303,7 @@
             (match errors
               ((Some out) (vector/push out (variant _ Propagate operand operand mapper)))
               (_ ())))
-          (_ ()))) :nested false)
+          (_ ()))) :nested false :until-exit reachable)
       (vector/push values expr)
       (array/of-vector values))))
 
@@ -4395,7 +4386,7 @@
         (deferred (projects-errors view))
         (errors (if (and (! deferred) (propagation/error-callback result))
           (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))
-        (values (exits bindings scope expr :errors errors))
+        (values (exits bindings scope expr :errors errors :reachable true))
         ; Share the normalized error targets used by the construction walk.
         (failures (match errors
           ((Some out) (list/of-array (array/of-vector out)))

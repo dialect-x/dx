@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track callback returns through the evaluated part of a [sequence](verify/exceptions.md#aggregate-and-result-handlers).
-Keep the first operand that exits and omit later returns while retaining the full source checks for callback contracts.
+Find a [documentation heading](pkg/README.md#reading-one-markdown-section) by a case-insensitive part of its title or fragment.
+Keep the original line numbers and fragment suffixes when searching inside one section.
 
 ## Bootstrap details
+
+The [callback checker](verify/exceptions.md#aggregate-and-result-handlers) follows a checked sequence through its first guaranteed exit.
+Later returns can no longer add unreachable host calls to the result, and the checker still enforces their declared contracts.
 
 Appending [custom metadata](docs/spec/emission.md) now keeps the name and payload in packed arrays.
 Both the original module and the payload can change afterward without affecting the result.
@@ -46,9 +49,6 @@ Its Wasm controls split a surrogate pair across appends and detect both missed u
 
 A protected expression with a [guaranteed exit](verify/exceptions.md#aggregate-and-result-handlers) has no ordinary callback result.
 The checker retains explicit returns and the handlers even when the last operand has a different type.
-
-The [effect checker](verify/exceptions.md#aggregate-and-result-handlers) follows exceptions thrown while computing a return value or any operand of an eager `select`.
-The handler can supply a callback even when evaluation never reaches the return or the selection.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

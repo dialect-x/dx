@@ -724,6 +724,43 @@
 ; Checks throws and returns from both operands of select and from its condition.
 (fn try-selections [] (array/T Case) (array/init 128 (lambda [i] (protected-choice i 3))))
 
+; Vary the callback reached by the first exit independently of a later checked sibling.
+(fn/private sibling [(i i32/T)] Case
+  (let/* [
+    (native (bit i 2))
+    (kind (variant Returned Callable native false))
+    (mode (i32// i 8))
+    (first (bit i 0))
+    (last (bit i 1))
+    (a (returned kind first))
+    (b (returned kind last))
+    (send (lambda [(f text/T)] (text/format "(throw retry (new Job " f "))")))
+    (early (text/format "(if flag (return " a ") " b ")"))
+    (local (returned kind false))
+    (body (match mode
+      (2 (text/format "(do " (send a) " (return " b "))"))
+      (3 (text/format "(select (return " a ") (return " b ") true)"))
+      (4 (text/format "(keep (return " a ") (return " b "))"))
+      (5 (text/format "(select " early " (return " b ") (return " local "))"))
+      (6 (text/format "(select " (send b) " (return " b ") true)"))
+      (7 (text/format "(select " (send early) " (return " b ") true)"))
+      (_ (text/format "(select " (send a) " (return " b ") true)"))))
+    (handler (match mode
+      (1 "(catch/ref retry [{body f} ex] f)")
+      ((:or 3 4 5) (text/format "(catch/all " local ")"))
+      (6 (text/format "(catch retry [{body f}] (if flag (return " a ") f))"))
+      (7 (text/format "(catch/all " b ")"))
+      (_ "(catch retry [{body f}] f)")))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias F (" (if native "FnRef" "->") " i32/T))\n(struct Job [(body F)])\n(tag retry [Job])\n"
+      "(fn keep [(a F) (b F)] F a)\n"
+      "(fn make [(flag bool/T)] F (try " body " " handler "))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (let f (make flag) " (if native "(apply f)" "(f)") "))"))]
+    (forecast source false (if first 1 0) (array/literal _ (if (< mode 5) first last) first))))
+
+; Compares a dead sibling with live returns in earlier operands, payloads and handlers.
+(fn try-siblings [] (array/T Case) (array/init 64 sibling))
+
 ; All six permutations have the same sum of callback locations.
 (fn/private collision [(first (array/T text/T)) (second (array/T text/T)) (slot i32/T)] Case
   (let/* [

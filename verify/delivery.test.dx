@@ -141,6 +141,21 @@
       (text/contains (get (array/get cases 66) text) "(return (if (= n 1) read local)) true)")
       (text/contains (get (array/get cases 113) text) "(select (throw retry (new Job (if (= n 0) read"))))
 
+(test "a sibling after a direct throw is dead while a return in its payload can still run"
+  (let cases (delivery/try-siblings)
+    (and
+      (matrix cases 2 26 38 0)
+      (match (array/get cases 2)
+        ({text code runs (:array {result 3} {result 3})}
+          (text/contains code "(throw retry (new Job local)) (return read) true)"))
+        (_ false))
+      (text/contains (get (array/get cases 34) text) "(keep (return local) (return read))")
+      (match (array/get cases 57)
+        ({text code runs (:array {result 3} {result 7})}
+          (text/contains code "(throw retry (new Job (if flag (return read) local)))"))
+        (_ false))
+      (text/contains (get (array/get cases 49) text) "(catch retry [{body f}] (if flag (return read) f))"))))
+
 (test "both callback permutations contribute reads while the second slot supplies the result"
   (let/* [
     (cases (delivery/capture-collisions))

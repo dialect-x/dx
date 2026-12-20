@@ -97,3 +97,9 @@ Vary which operand throws and which returns a callback before selection complete
 A guaranteed exit leaves the remaining operands in the checked sequence.
 The condition at the end of that sequence cannot supply a normal callback.
 The mutation ignores a throw from the condition and must admit a forbidden read.
+
+Run `node verify/effect.mjs --model trySiblings --mutate` for 64 programs and 128 executions.
+A sequence or interrupted call evaluates operands through the first one guaranteed to exit.
+Vary a callback in a later return independently of the callback that actually reaches the caller.
+Keep returns from earlier operands, throw payloads and handlers.
+The mutation skips the exiting operand itself and must admit a forbidden read.

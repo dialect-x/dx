@@ -732,14 +732,22 @@
       ((Some {target (Some saved)}) (ref/same saved expr))
       (_ false))))
 
+; Keeps a sequence through the first operand that cannot complete normally.
+(fn sequence-prefix [(steps (array/T body/Expr))] (array/T body/Expr)
+  (match (array/find-index steps (lambda [step] (signature/exits (get step type))))
+    ((Some i) :when (< (+ i 1) (array/length steps))
+      (array/init (+ i 1) (lambda [j] (array/get steps j))))
+    (_ steps)))
+
 (fn/private inspect-steps [(returned (option/T body/Expr)) (live T) (steps Steps) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
-  (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))] unit/T
+  (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))
+  (until-exit bool/T)] unit/T
   (match steps
     ((Done) ())
     ((Define binding rest)
       (inspect-steps returned live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
-        visit nested defer-fields delay fallback refine-match))
+        visit nested defer-fields delay fallback refine-match until-exit))
     ((Visit original ordinary rest)
       ; The mapper and the operand walk must agree on the callback carried by Err.
       (let expr (match (get original op)
@@ -759,6 +767,8 @@
           (apply visit expr)
           (inspect-steps returned live
             (match (get expr op)
+              ((:or (Do steps) (Interrupted _ steps)) :when until-exit
+                (array/fold (sequence-prefix steps) rest (lambda [stack step] (need step stack))))
               ((Lambda _ _) :when (or (! nested) (and defer-fields (! ordinary)) (deferred live expr)) rest)
               ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
                 :when (and defer-fields (! ordinary)
@@ -822,7 +832,7 @@
                   (_ false))))
               ((With base items) :when defer-fields (need base (field-steps items rest)))
               (_ (value-steps live expr ordinary rest)))
-            visit nested defer-fields delay fallback refine-match))))))
+            visit nested defer-fields delay fallback refine-match until-exit))))))
 
 (fn/private helper-facts [(expr body/Expr)] Facts
   (new Facts expr (new T (map/create) false false)
@@ -849,6 +859,7 @@
 
 ; Visits all checked expressions before optimization, including unused bindings and both branches.
 ; Pass false for nested to stay within the current return destination.
+; Set until-exit only when collecting reachable returns through a checked sequence.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
 ; Supply helpers to inspect nonescaping helpers separately and identify unread parameters.
 ; Only invocation analysis may skip unreachable match arms, loop bodies or short-circuit operands.
@@ -858,7 +869,8 @@
   (returned (option/T body/Expr) :default (variant _ None))
   (helpers (option/T Helpers) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))
-  (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
+  (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))
+  (until-exit bool/T :default false)] unit/T
   (let/* [
     (steps (need expr (variant _ Done)))
     (defer (option/value-or delay (lambda [_ _] false)))
@@ -876,7 +888,7 @@
             (helper-uses (get info context) facts local steps (get info capture) defer (ignored-inputs facts (get info unread)))
             local)))
       (_ (new T (map/create) forwarders false))))]
-    (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match)))
+    (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match until-exit)))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

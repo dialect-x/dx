@@ -11450,6 +11450,40 @@
         (_ false))))]
     (and (result/is-ok (run "local" "local")) (denied "read" "local") (denied "local" "read"))))
 
+(test "callback invocation stops at the first guaranteed exit while result contracts still check every return"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 3) (struct Job [(body (-> i32/T))]) (tag go [Job]) "))
+    (branch "(try (select (throw go (new Job local)) (return read) true) (catch go [{body f}] f))")
+    (source (lambda [(expr text/T)] (text/format prefix "(fn make [] (-> i32/T) " expr ") "
+      "(fn root [] i32/T (apply (make)))")))
+    (setup (source "(try (select (do (tick) local) (return local) (return read)) (catch/all local))"))
+    (bounded (lambda [(code text/T)] (check (text/replace code "i32/T (apply" "i32/T :effects [] (apply") "")))]
+    (and
+      (result/is-ok (bounded (source branch)))
+      (text/= (report-effects (source branch) "root") "(effects)")
+      (match (bounded setup)
+        ((Err {message "cannot verify :effects []: root -> make -> tick -> env.tick"}) true)
+        (_ false))
+      (text/= (report-effects setup "root") "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"make\" \"tick\")))")
+      (match (check (text/format prefix "(fn make [] (-> i32/T :effects []) " branch ")") "")
+        ((Err {message message}) (text/contains message "returned callback must be host-independent"))
+        (_ false)))))
+
+(test "an opaque delivery stays unresolved when a later dead operand happens to name the same import"
+  (let source (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+    "(struct Job [(body (-> i32/T))]) (tag go [Job]) (fn fail [] (-> i32/T) (throw go (new Job read))) "
+    "(fn make [(flag bool/T)] (-> i32/T) "
+    "  (try (select (if flag (fail) local) (return local) (return read)) (catch go [{body f}] f))) "
+    "(fn root [(flag bool/T)] i32/T (apply (make flag)))")
+    (and
+      (text/= (report-effects source "root") "(effects\n  (unresolved \"indirect call\" (path \"root\")))")
+      (match (check (text/replace source "i32/T (apply" "i32/T :effects [] (apply") "")
+        ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+        (_ false)))))
+
 (test "a return in a discarded select operand can choose the callback invoked by the caller"
   (let/* [
     (run (lambda [(expr text/T)] (check (text/format
