@@ -102,7 +102,7 @@ case $mode in
 esac
 # Leave arguments outside the host's UTF-8 character classes to the original reader.
 stream_arguments() {
-  if [[ $OSTYPE == darwin* ]]; then local LC_ALL= LC_CTYPE=UTF-8 2>/dev/null
+  if [[ $OSTYPE == darwin* ]]; then local LC_ALL=en_US.UTF-8 2>/dev/null
   else local LC_ALL=C.UTF-8 2>/dev/null
   fi
   [[ "$*" =~ ^[[:print:][:cntrl:]]*$ ]]

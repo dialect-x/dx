@@ -2443,7 +2443,7 @@ function checkInstalledCommands() {
   assert.equal(invoke(['definition', 'main.dx', '3', '34'], auto), join(app, 'answer.dx') + ':1:5\n')
   assert.equal(invoke(['search', '-l', 'answer/get', 'main.dx'], auto), 'main.dx\n')
   // Preserve the host's replacement of a malformed argument before Wasmtime sees it.
-  if (process.platform === 'linux') {
+  if (process.platform === 'linux' || process.platform === 'darwin') {
     const raw = spawnSync('bash', ['-c', String.raw`exec "$1" search -i $'\377' -`, 'bash', dx],
       {cwd: app, env: {...env, DX_COMPILER: '', LC_ALL: 'C'}, input: '�', encoding: 'utf8'})
     assert.equal(raw.status, 0, raw.stderr)
