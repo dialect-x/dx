@@ -114,6 +114,24 @@ Use `iter/filter-map` for a lazy stream.
 
 Use [`array/try-map-indexed`](results.md#collecting-results) to transform each element with its original index and stop at the first error.
 
+Use `array/fold` to visit elements from left to right with `(step accumulator item)`.
+Use `array/fold-right` to visit them from right to left with `(step item accumulator)`.
+Both read each slot just before the call and return the initial value for an empty array.
+
+To put an array in front of a work list, fold from the right with `list/prepend`.
+The first element becomes the next item to process and the original list is shared.
+
+```dx
+(import std/array)
+(import std/list)
+
+(test "visit imports before the remaining work"
+  (let rest (list/prepend "main" (list/empty))
+    (match (array/fold-right (array/literal _ "config" "server") rest list/prepend)
+      ((Link "config" (Link "server" tail)) (ref/same tail rest))
+      (_ false))))
+```
+
 Use `array/for-each` for a unit-returning callback and `array/try-for-each` for a callback returning `(result/T unit/T E)`.
 Both read slots in ascending order, so a change to a later slot is visible when the traversal reaches it.
 `array/try-fold` takes the accumulator first in its callback.

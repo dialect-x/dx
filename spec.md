@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Add a right fold for arrays and use it to put imports on a work list in source order.
-Check evaluation order, tail sharing and the cost of keeping unused operations out of a standalone build.
+Cut allocation on successful type argument count checks.
+Keep errors precise for explicit type arguments, inferred holes and incomplete type constructors.
 
 ## Bootstrap details
+
+[`array/fold-right`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) reads slots in descending order and passes each element before the accumulator.
+The [import walker](compiler/library.dx) and [effect checker](compiler/effect.dx) use it to preserve source order and share the remaining work list.
 
 The [body checker](compiler/body.dx) shares type hints across arguments and keeps a callback contract only where needed.
 [Inference tests](compiler/body.test.dx) check lambda types and preservation of callback bounds after argument reordering or omission.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/helper-positions.md) tracks fixed bounds on nulla
 
 The [dependency report](docs/guide/inspection.md#exploring-dependencies-and-data) accepts quoted data paths in either direction.
 [Tool tests](tests/tree-tools.mjs) distinguish data files from namespaces with the same spelling in reports, signatures and debug names.
-
-The [source mapper](docs/spec/mapping.md) transfers a command, its path table and its instruction markers in three frames.
-[Mapping tests](tools/source-map.test.dx) cover repeated paths, coincident instructions and positions that span several bytes.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

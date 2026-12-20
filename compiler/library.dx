@@ -151,12 +151,6 @@
       (array/for-each (get unit namespaces) (lambda [body] (map/put inline (get body owner) body)))
       (variant _ Some (get unit entry)))))
 
-; Push in reverse so the first written import is visited next.
-(fn/private enqueue [(items (array/T module/Binding)) (end i32/T) (rest (list/T text/T))] (list/T text/T)
-  (if (= end 0) rest
-    (let i (- end 1)
-      (enqueue items i (list/prepend (get (array/get items i) target) rest)))))
-
 (fn/private discover [(scan Scan) (pending (list/T text/T))
   (seen (set/T text/T)) (inline (map/T text/T module/T))] unit/T
   (match pending
@@ -164,7 +158,8 @@
     ((Link name rest)
       (let next (if (set/insert seen name)
         (match (staged scan name inline)
-          ((Some {imports items}) (enqueue items (array/length items) rest))
+          ((Some {imports items})
+            (array/fold-right items rest (lambda [binding todo] (list/prepend (get binding target) todo))))
           (_ rest))
         rest)
         (discover scan next seen inline)))))

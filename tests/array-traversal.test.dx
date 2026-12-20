@@ -48,6 +48,29 @@
           (= (array/get (array/get items 0) 0) 42)))
       (_ false))))
 
+(test "right folds put the element before the accumulator"
+  (= (array/fold-right (array/literal _ 8 6 3) 1 (lambda [item acc] (- item acc))) 4))
+
+(test "right folds preserve the initial value without calling the step on empty input"
+  (let initial (array/literal _ 42)
+    (ref/same initial (array/fold-right (array/literal i32/T) initial (lambda [_ _] (array/T i32/T) (trap))))))
+
+(test "right folds read live slots from the end exactly once"
+  (let items (array/literal _ 1 2 3)
+    (= (array/fold-right items 0 (lambda [n acc]
+      (do
+        (if (= n 3) (array/set items 0 4) ())
+        (+ (* 10 acc) n)))) 324)))
+
+(test "right folds preserve array order and share the pending list"
+  (let pending (list/prepend 7 (list/empty))
+    (match (array/fold-right (array/literal _ 2 9) pending list/prepend)
+      ((Link 2 (Link 9 tail)) (ref/same tail pending))
+      (_ false))))
+
+(test "right folds traverse long arrays in constant stack space"
+  (= (array/fold-right (array/repeat 1 100000) 0 (lambda [n acc] (+ n acc))) 100000))
+
 (test "mapping an empty array allocates a fresh result without invoking the callback"
   (let items (array/literal i32/T)
     (and (! (ref/same items (array/map items (lambda [_] i32/T (trap)))))

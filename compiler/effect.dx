@@ -3745,7 +3745,7 @@
             ((Int i) (match (array/maybe-get items i)
               ((Some item) (list/prepend item pending))
               (_ pending)))
-            (_ (list/append (list/of-array items) pending)))
+            (_ (array/fold-right items pending list/prepend)))
             (row-elements aliases read index rest next out)))
         ((Primitive "array/repeat" (:array item count))
           (let possible (match (get count op)

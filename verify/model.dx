@@ -234,7 +234,7 @@
           "(project scope child (variant _ Direct (list/empty)))"))
       (register "factory-payload" "optional-results" 480 rows drop-option-targets)
       (register "callback-combination" "array-closures" 180 rows
-        (change "(list/append (list/of-array items) pending)" "(list/prepend (array/get items 0) pending)"))
+        (change "(array/fold-right items pending list/prepend)" "(list/prepend (array/get items 0) pending)"))
       (register "callback-combination" "result-composition" 120 rows
         (change "(row-targets aliases (list/prepend yes (list/prepend no rest)) out)"
           "(row-targets aliases (list/prepend yes rest) out)"))

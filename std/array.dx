@@ -169,6 +169,17 @@
 (fn (fold A B) [(items (array/T A)) (initial B) (step (-> B A B))] B
   (fold-from items 0 initial step))
 
+(fn/private (fold-prefix A B) [(items (array/T A)) (end i32/T) (acc B) (step (-> A B B))] B
+  (if (= end 0) acc
+    (let i (- end 1)
+      (fold-prefix items i (step (array/get items i) acc) step))))
+
+; Folds an array from the last element to the first.
+; Reads each slot just before calling `step` with the element followed by the accumulator.
+; Returns `initial` unchanged for an empty array.
+(fn (fold-right A B) [(items (array/T A)) (initial B) (step (-> A B B))] B
+  (fold-prefix items (array/length items) initial step))
+
 (fn/private (try-fold-from A B E) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A (result/T B E)))] (result/T B E)
   (if (= index (array/length items)) (variant result/T Ok acc)
     (let next (try/result (step acc (array/get items index)))

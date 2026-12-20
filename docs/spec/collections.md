@@ -107,6 +107,9 @@ The fallible traversal stops at the first error and preserves its identity.
 Both skip the callback on empty input.
 Use `fold/for-each` for code that works across collection types.
 
+[`array/fold-right`](../../.claude/skills/dx/references/standard-library/packed.md#array-traversal) visits slots in descending order and calls the step with the element first.
+The [import walker](../../compiler/library.dx) uses it to prepend targets in source order without copying the rest of the work list.
+
 `list/append` shares the right tail and reuses the nonempty input if either side is empty.
 `list/concat` and `list/flat-map` join groups in linear time and share the last nonempty group.
 `list/flat-map` evaluates each callback once in input order.
