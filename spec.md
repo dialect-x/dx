@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated lookups while collecting declarations.
-Preserve diagnostics for duplicate names and verify that rejected edits leave earlier symbol tables intact.
+Reduce the size of standard library type identities in Wasm modules.
+Verify that standard types remain distinct from local types and check mixed-version links and casts.
 
 ## Bootstrap details
+
+[Symbol collection](compiler/symbol.dx) inserts declarations once and rejects a repeated name before publishing its scope.
+The [index tests](compiler/symbol.test.dx) check the second declaration’s location and reuse of earlier definitions after a rejected edit.
 
 [Formatting](docs/spec/formatting.md) checks short lists of dX and Markdown files with the bundled dX reader.
 The [launcher checks](tests/launcher.mjs) cover mixed diagnostics and single-file Markdown writes without Node on Linux.
@@ -46,9 +49,6 @@ The [formatter](std/formatter.dx) and [documentation tools](pkg/documentation/RE
 
 [`text/line-end`](std/text.dx) finds the next CR or LF from a UTF-16 offset.
 The [reader](std/reader.dx), [formatter](std/formatter.dx) and [documentation scanner](std/comment.dx) share this operation.
-
-[Local reads](compiler/emit.dx) return their fallthrough result directly when emitting an operand or reading a captured cell.
-[Emitter tests](compiler/pipeline.test.dx) check that a different binding at the same offset still produces a diagnostic.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

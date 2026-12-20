@@ -345,20 +345,20 @@
   (Unknown text/T)
   (Private text/T))
 
-(fn/private category [(tag text/T)] (option/T Kind)
+(fn/private category [(tag text/T)] (Nullable Kind)
   (match tag
-    ((:or "fn" "fn/private" "import/fn" "import/values") (variant _ Some (variant Kind Function)))
+    ((:or "fn" "fn/private" "import/fn" "import/values") (ref/nullable (variant Kind Function)))
     ((:or "struct" "struct/private" "struct/opaque" "enum" "enum/private" "enum/opaque"
       "array/type" "array/type/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private" "trait/view" "trait/private&view")
-      (variant _ Some (variant Kind Type)))
-    ((:or "trait" "trait/private") (variant _ Some (variant Kind Trait)))
-    ((:or "tag" "import/tag") (variant _ Some (variant Kind Tag)))
-    ((:or "table" "import/table") (variant _ Some (variant Kind Table)))
-    ((:or "passive-elements" "passive-elements/private") (variant _ Some (variant Kind Elements)))
-    ((:or "passive-data" "data") (variant _ Some (variant Kind Data)))
-    ((:or "memory" "import/memory") (variant _ Some (variant Kind Memory)))
-    ((:or "global" "global/private" "import/global") (variant _ Some (variant Kind Global)))
-    (_ (variant _ None))))
+      (ref/nullable (variant Kind Type)))
+    ((:or "trait" "trait/private") (ref/nullable (variant Kind Trait)))
+    ((:or "tag" "import/tag") (ref/nullable (variant Kind Tag)))
+    ((:or "table" "import/table") (ref/nullable (variant Kind Table)))
+    ((:or "passive-elements" "passive-elements/private") (ref/nullable (variant Kind Elements)))
+    ((:or "passive-data" "data") (ref/nullable (variant Kind Data)))
+    ((:or "memory" "import/memory") (ref/nullable (variant Kind Memory)))
+    ((:or "global" "global/private" "import/global") (ref/nullable (variant Kind Global)))
+    (_ (ref/null Kind))))
 
 (fn/private name-token [(head reader/Form) (kind Kind)] reader/Form
   (match (get head value)
@@ -381,8 +381,8 @@
     ((Group _ (:array {value (Symbol "data")} _ _ _)) (variant _ Ok ()))
     ((Group _ (:array {value (Symbol tag)} head :rest))
       (match (category tag)
-        ((None) (variant _ Ok ()))
-        ((Some kind)
+        (null (variant _ Ok ()))
+        ((non-null kind)
           (let token (name-token head kind)
             (match (get token value)
               ((Symbol name)
@@ -395,10 +395,13 @@
                     ((Valid) ())
                     ((Invalid) (raise (variant Error InvalidName (get unit source) (get token start) name)))
                     ((Reserved spelling purpose)
-                      (raise (variant Error ReservedName (get unit source) (get token start) spelling purpose)))))]
-                  (if (map/contains table key)
+                      (raise (variant Error ReservedName (get unit source) (get token start) spelling purpose)))))
+                  ; A duplicate discards the entire scope before it can be published.
+                  (before (map/size table))
+                  (_ (map/put table key (ref/nullable (new Definition (get unit source) owner token form private))))]
+                  (if (= before (map/size table))
                     (raise (variant Error Duplicate (get unit source) (get token start) name))
-                    (variant _ Ok (map/put table key (ref/nullable (new Definition (get unit source) owner token form private)))))))
+                    (variant _ Ok ()))))
               (_ (variant _ Ok ())))))))
     (_ (variant _ Ok ()))))
 

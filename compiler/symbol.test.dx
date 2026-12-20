@@ -29,6 +29,28 @@
       ((Ok input) (match (collect input previous) ((Ok table) table) (_ (trap))))
       (_ (trap)))))
 
+(test "duplicate names reject the later declaration without replacing an earlier index"
+  (let/* [
+    (before "(fn read-Aa [] i32/T 1)\n(fn read-BB [] i32/T 2)\n")
+    (old (index before))
+    (changed (text/format before "(fn read-Aa [] i32/T 3)"))
+    (graph (match (source/single (source/create "<test>" changed))
+      ((Ok input) input)
+      (_ (trap))))
+    (read (lambda [name]
+      (match (symbol/lookup old "" (variant _ Function) name)
+        ((Ok item) item)
+        (_ (trap)))))
+    (first (read "read-Aa"))
+    (second (read "read-BB"))]
+    (and
+      (! (ref/same first second))
+      (match (collect graph (variant _ Some old))
+        ((Err (Duplicate _ at "read-Aa")) (= at (+ (text/code-unit-length before) 4)))
+        (_ false))
+      (ref/same first (read "read-Aa"))
+      (ref/same second (read "read-BB")))))
+
 (test "shared scopes resolve implementations against the current trait in declaration order"
   (let/* [
     (cache (source/cache))
