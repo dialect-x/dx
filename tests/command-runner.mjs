@@ -1,6 +1,7 @@
 // Exercise the suite driver against small stand-ins, including a silent failure and a second job that completes before the first one.
 import assert from 'node:assert/strict'
 import {localCompiler} from '../tools/local-compiler.mjs'
+import {compilerSession} from '../tools/standalone-session.mjs'
 import {emissionGroups} from './emission-group.mjs'
 import {standaloneEditGroups} from './session-edits.mjs'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
@@ -230,6 +231,22 @@ exit 7
   const first = /^inspect-source (".*")\teffects root\n$/.exec(requests)
   assert.ok(first, requests)
   assert.match(JSON.parse(first[1]), /\(fn root /)
+
+  // A later write can fail after the compiler has already printed its diagnostic.
+  const previousPath = process.env.PATH
+  const previousStarts = process.env.STARTS
+  process.env.PATH = env.PATH
+  process.env.STARTS = starts
+  try {
+    const session = compilerSession(['session', '--', '--batch'])
+    const diagnostic = /compiler failed before its first reply/
+    await assert.rejects(Promise.all([session.exchange('first'), session.exchange('x'.repeat(2 ** 20))]), diagnostic)
+    await assert.rejects(session.finish(), diagnostic)
+  } finally {
+    process.env.PATH = previousPath
+    if (previousStarts === undefined) delete process.env.STARTS
+    else process.env.STARTS = previousStarts
+  }
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

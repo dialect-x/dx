@@ -36,13 +36,18 @@ export function compilerSession(args) {
   child.stdin.on('error', record)
   const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({code, signal})))
   const close = () => child.stdin.end()
+  // A pipelined write can hit a closed pipe after the compiler has explained its failure.
+  function exitError(fallback) {
+    const message = diagnostic.trimEnd()
+    return message ? new Error(message) : failure ?? new Error(fallback)
+  }
   async function exchange(line) {
     if (/[\r\n]/.test(line)) throw new Error('Expected a single request line')
     child.stdin.write(line + '\n')
     const {value, done} = await lines.next()
     if (done) {
       await closed
-      throw new Error(diagnostic.trimEnd() || failure?.message || 'Standalone compiler exited before replying')
+      throw exitError('Standalone compiler exited before replying')
     }
     return value
   }
@@ -52,8 +57,8 @@ export function compilerSession(args) {
     async finish() {
       close()
       const {code, signal} = await closed
+      if (code !== 0) throw exitError('Standalone compiler exited with ' + (signal ?? code))
       if (failure) throw failure
-      if (code !== 0) throw new Error(diagnostic.trimEnd() || 'Standalone compiler exited with ' + (signal ?? code))
     },
     async request(line, observe) {
       const value = await exchange(line)

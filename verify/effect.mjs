@@ -208,7 +208,8 @@ async function verify(command, source, {mutation, evidence, worker, execute} = {
       if (!checker) {
         select(text)
         check = request('check', evidence)
-        for (const group of groups) await send(group)
+        // Submit this case's revisions in order before waiting for the first reply.
+        await Promise.all(groups.map(send))
       }
       if (root) {
         const answer = root.reply

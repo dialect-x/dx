@@ -48,6 +48,7 @@ Compare complete witnesses by model or use `--jobs 1` to compare the combined lo
 The first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private entry path and runs its cases in order.
 Each request supplies one complete entry source in memory.
+A worker submits one case’s revisions together and reads their replies in order before starting the next case.
 Adjacent inspections of that source within a case use the same validated imports.
 The compiler rechecks imported files before reusing an answer in a later request.
 Each worker keeps one Wasmtime process and starts a fresh compiler session for each model.

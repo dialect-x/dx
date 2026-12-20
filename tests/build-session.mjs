@@ -71,6 +71,13 @@ async function batchBuilds() {
       assert.equal((await session.request(inspect('check', query))).ok, false)
     }
     assert.equal((await session.request('check-source ' + JSON.stringify(text) + ' module')).ok, false)
+    // Consecutive revisions can be in flight together while each reply stays with its request.
+    const broken = 'inspect-source ' + JSON.stringify('(fn answer [] i32/T missing)') + '\tcheck'
+    const wave = [inspect('check', 'module'), broken, inspect('effects answer', 'module', 'check')]
+    const ordered = []
+    for (const request of wave) ordered.push(await session.exchange(request))
+    assert.match(JSON.parse(ordered[1]).diagnostic, /missing/)
+    assert.deepEqual(await Promise.all(wave.map(request => session.exchange(request))), ordered)
     const first = await session.request(overlay)
     assert.equal(first.ok, true)
     assert.deepEqual(first.sources, ['main.dx', 'leaf.dx'])
