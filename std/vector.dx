@@ -96,6 +96,18 @@
 (fn (copy-into Item) [(xs (T Item)) (out (array/T Item)) (start i32/T)] unit/T
   (array/copy out start (get xs items) 0 (get xs size)))
 
+(fn/private pack-items [(data (array/T i32/T)) (size i32/T) (out byte-array/T) (start i32/T) (i i32/T)] unit/T
+  (if (= i size) ()
+    (do (byte-array/set out (+ start i) (array/get data i))
+      (pack-items data size out start (+ i 1)))))
+
+; Copies the low eight bits of each integer into a byte array at the given offset.
+; Traps before writing if the entire vector does not fit.
+(fn pack-into [(xs (T i32/T)) (out byte-array/T) (start i32/T)] unit/T
+  (let size (get xs size)
+    (if (or (< start 0) (> start (- (byte-array/length out) size))) (trap)
+      (pack-items (get xs items) size out start 0))))
+
 (fn/private (first-index Item)
   [(items (array/T Item)) (i i32/T) (end i32/T) (stop bool/T) (test (-> Item bool/T))] i32/T
   (if (= i end) end

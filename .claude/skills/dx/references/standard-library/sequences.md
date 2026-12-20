@@ -27,6 +27,13 @@ Import `std/array` to collect a snapshot.
 `array/of-vector` copies the occupied slots into a fresh fixed-length array.
 The snapshot shares its elements with the vector and can be edited independently.
 
+Use `(vector/copy-into xs out start)` to copy the appended items into an existing array.
+Use `(vector/pack-into xs bytes start)` to write the low eight bits of each `i32/T` into a byte array.
+For example, packing `-1` and `256` writes bytes `255` and `0`.
+Both operations trap before writing if the full range does not fit.
+An empty vector can start at the end of the destination.
+The [Wasm writer](../../../../../compiler/binary.dx) packs each finished function this way.
+
 `(vector/fold xs initial step)` visits the elements present at entry in insertion order.
 A callback can append to the vector.
 Those additions are visible to the next fold.

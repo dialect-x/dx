@@ -12,10 +12,12 @@ Calls in conditions, arguments and arithmetic use `call`.
 Functions with the same signature share one Wasm type.
 Boolean and unit results use distinct named recursive groups before the inline integer signatures.
 
-The [binary writer](../../compiler/binary.dx) keeps function bodies separate until it knows the final module length.
-It writes the code section header after the earlier sections and packs the bodies directly into the result, followed by any data and names.
+The [binary writer](../../compiler/binary.dx) packs each finished function body into a byte array before starting the next one.
+A later hint can change shared instruction input without changing an earlier body.
+Snapshot readers follow ordinary functions, with the optional initializer and command wrapper last.
+The writer measures the code section from the function count, the body lengths and their variable-length prefixes.
 It measures the data section from the segment headers, offsets and payload lengths before allocating the module.
-It then copies active and passive bytes into their final positions and writes pooled text as little-endian UTF-16 code units.
+It copies bodies and data into their final positions, writes pooled text as little-endian UTF-16 code units and appends any debug names.
 Appending a custom section keeps the payload packed and copies the original module, encoded name and payload into a fresh array.
 The [boundary tests](../../compiler/binary.test.dx) check code, data segments, UTF-8 names and custom sections on both sides of the 128-byte and 16,384-byte length changes.
 

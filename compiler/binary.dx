@@ -767,7 +767,15 @@
             (element-values data hosts (get segment type) (get segment entries)))))
         (section out 9 data)))))
 
-(fn/private function-body [(out (vector/T i32/T)) (item Function) (hosts (array/T i32/T))
+; Keep only the finished bytes while encoding later bodies.
+(fn/private finish-body [(code (vector/T byte-array/T)) (body (vector/T i32/T))] unit/T
+  (let/* [
+    (_ (vector/push body 11))
+    (bytes (byte-array/create (vector/length body)))]
+    (do (vector/pack-into body bytes 0)
+      (vector/push code bytes))))
+
+(fn/private function-body [(out (vector/T byte-array/T)) (item Function) (hosts (array/T i32/T))
   (mapping (option/T line-map/T)) (ordinal i32/T) (hints Hints)] unit/T
   (let/* [
     (body ((vector/create i32/T)))
@@ -776,8 +784,7 @@
       (unsigned body (local-groups groups (get item locals) 0 1 0))
       (vector/append body groups)
       (instructions body (get item instructions) hosts mapping ordinal (variant _ Some hints))
-      (vector/push body 11)
-      (sized out body))))
+      (finish-body out body))))
 
 ; Scalar declarations and shared literals use one Wasm index space.
 
@@ -857,7 +864,7 @@
     ((Operands type _) (function-type (array/literal Value) (array/literal Value (variant _ I32) type type)))
     ((Helper body) (function-type (get body parameters) (get body results)))))
 
-(fn/private snapshot-reader [(out (vector/T i32/T)) (item Snapshot) (hosts (array/T i32/T)) (hints Hints)] unit/T
+(fn/private snapshot-reader [(out (vector/T byte-array/T)) (item Snapshot) (hosts (array/T i32/T)) (hints Hints)] unit/T
   (match (get item reader)
     ((Helper body) (function-body out body hosts (variant _ None) 0 hints))
     ((Operands _ index)
@@ -866,8 +873,7 @@
           (unsigned body 0)
           (iter/for-each (iter/range 0 3) (lambda [i]
             (do (vector/push body 35) (unsigned body (+ index i)))))
-          (vector/push body 11)
-          (sized out body))))))
+          (finish-body out body))))))
 
 ; Only text literals need a data segment and a startup assignment.
 (struct/private Segment [(slot i32/T) (text text/T)])
@@ -908,7 +914,7 @@
           (vector/push fields 11))))
       (section out 6 fields))))
 
-(fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment))
+(fn/private initializer [(code (vector/T byte-array/T)) (literals (array/T Segment))
   (text-index i32/T) (startup Startup) (hosts (array/T i32/T)) (first i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
@@ -935,8 +941,7 @@
         ((Absent) ())
         ((Unit index) (do (vector/push body 16) (unsigned body (+ (array/length hosts) index)) (vector/push body 26)))
         ((Native slot) (do (vector/push body 16) (unsigned body (absolute-slot hosts slot)))))
-      (vector/push body 11)
-      (sized code body))))
+      (finish-body code body))))
 
 ; Encodes a user data segment before the compiler’s pooled text segments.
 (enum Data (Active i32/T (array/T i32/T) byte-array/T) (Passive byte-array/T))
@@ -945,17 +950,17 @@
 (fn/private advance [(at i32/T) (count i32/T)] i32/T
   (let end (+ at count) (if (< end at) (trap) end)))
 
-(fn/private data-field [(target (Nullable byte-array/T)) (at i32/T) (value i32/T)] i32/T
+(fn/private payload-field [(target (Nullable byte-array/T)) (at i32/T) (value i32/T)] i32/T
   (match target
     ((non-null out) (match (leb128/write-u32 out at (byte-array/length out) value)
       ((Ok next) next)
       (_ (trap))))
     (_ (advance at (leb128/size-u32 value)))))
 
-(fn/private data-bytes [(target (Nullable byte-array/T)) (at i32/T) (bytes byte-array/T)] i32/T
+(fn/private payload-bytes [(target (Nullable byte-array/T)) (at i32/T) (bytes byte-array/T)] i32/T
   (let/* [
     (n (byte-array/length bytes))
-    (start (data-field target at n))]
+    (start (payload-field target at n))]
     (do (match target
       ((non-null out) (byte-array/copy out start bytes 0 n))
       (_ ()))
@@ -973,24 +978,24 @@
 (fn/private data-payload [(target (Nullable byte-array/T)) (start i32/T) (count i32/T)
   (items (array/T Data)) (literals (array/T Segment))] i32/T
   (let/* [
-    (first (data-field target start count))
+    (first (payload-field target start count))
     (pool (array/fold items first (lambda [at item]
       (match item
-        ((Passive bytes) (data-bytes target (data-field target at 1) bytes))
+        ((Passive bytes) (payload-bytes target (payload-field target at 1) bytes))
         ((Active memory offset bytes)
           (let/* [
-            (begin (if (= memory 0) (data-field target at 0)
-              (data-field target (data-field target at 2) memory)))
+            (begin (if (= memory 0) (payload-field target at 0)
+              (payload-field target (payload-field target at 2) memory)))
             (end (match target
               ((non-null out) (array/fold offset begin (lambda [pos b]
                 (do (byte-array/set out pos b) (+ pos 1)))))
               (_ (advance begin (array/length offset)))))]
-            (data-bytes target (data-field target end 11) bytes)))))))]
+            (payload-bytes target (payload-field target end 11) bytes)))))))]
     (array/fold literals pool (lambda [at literal]
       (let/* [
         (s (get literal text))
         (n (* 2 (text/code-unit-length s)))
-        (pos (data-field target (data-field target at 1) n))]
+        (pos (payload-field target (payload-field target at 1) n))]
         (do (match target
           ((non-null out) (append-text out pos s))
           (_ ()))
@@ -1186,29 +1191,32 @@
           (marker-bytes out entry 1 (array/length entry)))))
       (unsigned out 0))))
 
-(fn/private pack [(items (vector/T i32/T)) (out byte-array/T) (start i32/T)] i32/T
-  (vector/fold items start (lambda [at b]
-    (do (byte-array/set out at b) (+ at 1)))))
+(fn/private code-payload [(target (Nullable byte-array/T)) (start i32/T) (bodies (vector/T byte-array/T))] i32/T
+  (vector/fold bodies (payload-field target start (vector/length bodies))
+    (lambda [at body] (payload-bytes target at body))))
 
-; Write data directly between the code payload and any debug names.
-(fn/private assemble [(prefix (vector/T i32/T)) (code (vector/T i32/T)) (suffix (vector/T i32/T))
+; Measure both payloads before writing code, data and any debug names in order.
+(fn/private assemble [(prefix (vector/T i32/T)) (code (vector/T byte-array/T)) (suffix (vector/T i32/T))
   (count i32/T) (items (array/T Data)) (literals (array/T Segment))] byte-array/T
   (let/* [
+    (code-size (code-payload (ref/null byte-array/T) 0 code))
+    (_ (vector/push prefix 10))
+    (_ (unsigned prefix code-size))
     (code-start (vector/length prefix))
-    (code-end (advance code-start (vector/length code)))
+    (code-end (advance code-start code-size))
     (data-size (if (= count 0) 0 (data-payload (ref/null byte-array/T) 0 count items literals)))
     (suffix-start (if (= count 0) code-end
       (advance (advance code-end (+ 1 (leb128/size-u32 data-size))) data-size)))
     (out (byte-array/create (advance suffix-start (vector/length suffix))))]
     (do
-      (pack prefix out 0)
-      (pack code out code-start)
+      (vector/pack-into prefix out 0)
+      (if (= code-end (code-payload (ref/nullable out) code-start code)) () (trap))
       (if (= count 0) ()
         (let/* [
           (_ (byte-array/set out code-end 11))
-          (data-start (data-field (ref/nullable out) (+ code-end 1) data-size))]
+          (data-start (payload-field (ref/nullable out) (+ code-end 1) data-size))]
           (if (= suffix-start (data-payload (ref/nullable out) data-start count items literals)) () (trap))))
-      (pack suffix out suffix-start)
+      (vector/pack-into suffix out suffix-start)
       out)))
 
 ; Builds a standalone Wasm module.
@@ -1255,7 +1263,7 @@
       (match (map/get pending name)
         ((Some item) (do (set item kind kind) (set item index index)))
         (_ (write-export exports name kind index)))))
-    (code ((vector/create i32/T)))
+    (code ((vector/create byte-array/T)))
     (suffix ((vector/create i32/T)))
     (hints (new Hints (map/create) (map/create) (map/create) (get heap predictions) (array/of-vector (get heap deferred))))
     (snapshots (get heap snapshots))
@@ -1353,7 +1361,6 @@
       (element-section out active hosts
         (private-references declared (+ base first-reader) (if command last (+ last 1)) slot) passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
-      (unsigned code total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item hosts hints)))
       (if initialize (initializer code literals text-index startup hosts (array/length data)) ())
@@ -1362,14 +1369,12 @@
       (if command
         (let body ((vector/create i32/T))
           (do (vector/push body 0) (vector/push body 16) (unsigned body (apply slot last))
-            (vector/push body 26) (vector/push body 11)
-            (sized code body))) ())
+            (vector/push body 26)
+            (finish-body code body))) ())
       (hint-section out "metadata.code.branch_hint" (get hints branches))
       (hint-section out "metadata.code.instr_freq" (get hints frequencies))
       (hint-section out "metadata.code.call_targets" (get hints targets))
       (priority-section out heap base)
-      (vector/push out 10)
-      (unsigned out (vector/length code))
       (match module-name
         ((None) :when (match function-names ((None) true) (_ false)) ())
         (_ (debug-section suffix module-name function-names heap hosts first-reader initialize command)))

@@ -4,6 +4,26 @@
 (import std/order)
 (import std/option)
 
+(test "packing a vector writes the low byte of each item and leaves surrounding bytes alone"
+  (let/* [
+    (xs ((v/create i32/T)))
+    (data (byte-array/repeat 90 5))]
+    (do
+      (v/pack-into xs data 5)
+      (v/push xs -1)
+      (v/push xs 256)
+      (v/push xs 4660)
+      (v/pack-into xs data 1)
+      (v/push xs 42)
+      (and
+        (= (byte-array/get data 0) 90)
+        (= (byte-array/get data 1) 255)
+        (= (byte-array/get data 2) 0)
+        (= (byte-array/get data 3) 52)
+        (= (byte-array/get data 4) 90)
+        (= (v/get xs 0) -1)
+        (= (v/get xs 2) 4660)))))
+
 (struct/private (Row A) [(xs (v/T A))] :derive [equal/Eq order/Ord])
 
 (test "derived comparison uses vector contents and shorter prefixes sort first"

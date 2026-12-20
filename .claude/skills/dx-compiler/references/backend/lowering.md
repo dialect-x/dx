@@ -13,6 +13,8 @@ Run `tests/commands.sh --compiler FILE.wasm patterns-emission` to check that a f
 For the [binary writer](../../../../../compiler/binary.dx), check payload lengths separately from their LEB128 length fields.
 Use [the boundary tests](../../../../../compiler/binary.test.dx) for code followed by data and names, multibyte custom names and independent copies of mutable inputs.
 Vary each segment length independently of the enclosing data section length across 127 and 16,383 bytes.
+Alternate large and small function bodies across those boundaries and verify every body length before checking the enclosing code section.
+Use a later call-target hint to mutate shared instruction input and confirm that only subsequent bodies see the change.
 Check active memory indices zero and one, empty passive segments and raw little-endian UTF-16 units in the literal pool.
 For [data declarations](../../../../../compiler/memory.dx), compare one UTF-8 literal, adjacent literals and long bare byte runs interrupted by text or typed lanes.
 Include an empty string between runs and check the first invalid token after an astral character.

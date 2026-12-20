@@ -768,6 +768,29 @@
       (match (wasm/function-name bytes 130) ((Ok (Some "_start")) true) (_ false))
       (match (wasm/function-name bytes 131) ((Ok (None)) true) (_ false)))))
 
+(test "a later hint can edit a shared input without changing a finished body"
+  (let/* [
+    (heap (binary/heap))
+    (words (array/repeat 1 16382))
+    (_ (array/set words 16380 65))
+    (_ (array/set words 16381 42))
+    (middle ((vector/create i32/T)))
+    (_ (binary/call-targets heap middle (lambda []
+      (do (array/set words 16381 7) (array/literal binary/Weighted)))))
+    (_ (vector/push middle 65))
+    (_ (vector/push middle 2))
+    (wide (scalar 0 0 words))
+    (items (array/literal _ wide (scalar 0 0 (array/of-vector middle)) wide))
+    (bytes (binary/module (array/literal _ "f") items heap))
+    (_ (array/set words 16381 19))]
+    (match (wasm/code-bodies bytes)
+      ((Ok (:array {offset a length 16384} {offset b length 4} {offset c length 16384}))
+        (and (= b (+ a 16385)) (= c (+ b 7))
+          (= (byte-array/get bytes (+ a 16382)) 42)
+          (= (byte-array/get bytes (+ b 2)) 2)
+          (= (byte-array/get bytes (+ c 16382)) 7)))
+      (_ false))))
+
 (test "code at both section length boundaries keeps the following data and name"
   ; The count and body length put the code payload at 127, 128, 16383 and 16384 bytes.
   (array/all (array/literal i32/T 125 126 16380 16381) (lambda [body]

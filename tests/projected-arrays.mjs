@@ -198,6 +198,13 @@ export function checkProjectedArrays(compile) {
   (+ (array/length (array/get rows 0)) (array/get (array/get rows 1) 0)))
 (fn nested [] i32/T
   (first (array/literal _ (array/literal _) (wrap 42))))
+(fn buffer [] byte-array/T (byte-array/repeat 90 3))
+(fn at-byte [(out byte-array/T) (i i32/T)] i32/T (byte-array/get out i))
+(fn pack [(out byte-array/T) (start i32/T) (length i32/T)] unit/T
+  (let items ((vector/create i32/T))
+    (do
+      (vector/append-range items (array/literal i32/T -1 256 263 0) 0 length)
+      (vector/pack-into items out start))))
 (fn lookup [(i i32/T)] i32/T
   (let/* [(items (array/literal i32/T 42))
     (xs ((vector/create i32/T)))
@@ -268,6 +275,17 @@ export function checkProjectedArrays(compile) {
   for (const index of [-2147483648, -1, 0, 1, 2147483647]) {
     assert.equal(api.lookup(index), index === 0 ? 42 : -1)
   }
+  const output = api.buffer()
+  const packed = () => [0, 1, 2].map(i => api['at-byte'](output, i))
+  for (const [start, length] of [[-1, 0], [4, 0], [2, 2], [0, 4], [2147483647, 1], [-2147483648, 1]]) {
+    assert.throws(() => api.pack(output, start, length), WebAssembly.RuntimeError)
+    assert.deepEqual(packed(), [90, 90, 90])
+  }
+  api.pack(output, 1, 2)
+  api.pack(output, 3, 0)
+  assert.deepEqual(packed(), [90, 255, 0])
+  api.pack(output, 0, 3)
+  assert.deepEqual(packed(), [255, 0, 7])
   for (const length of [0, 1, 17, 128, 1024]) {
     const rows = api.create(length)
     const indices = Array.from({length}, (_, i) => i)

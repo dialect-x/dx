@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce peak compiler memory by packing completed function bodies before assembling the [Wasm module](compiler/binary.dx).
-Check length boundaries, initializer order and modules whose later instructions share mutable input with earlier bodies.
+Check [fallible option mapping](std/option.dx) against actual host calls for absent and present inputs.
+Compare inferred callback effects with eager argument setup, a returned error and recursive forwarding.
 
 ## Bootstrap details
+
+The [Wasm writer](docs/spec/emission.md) stores each completed function body in a byte array before processing the next one.
+[`vector/pack-into`](std/vector.dx) checks that the entire vector fits before writing any bytes.
 
 The [selector](docs/spec/selector.md) validates a source stream without building matches when required words are missing.
 It still checks explicit edit counts and examines the generated forms of JSON inputs.
@@ -46,9 +49,6 @@ The [log filter](app/log-filter.dx) validates optional bounds this way and the [
 
 The [callback checker](docs/spec/helpers.md) recognizes an unused chain of local copies in a receiving function.
 The original parameter and every alias still count when invoked, returned or captured.
-
-The [effect checker](docs/spec/helpers.md) follows a forwarded callback through named helpers that never invoke it.
-The [forwardedInputs model](verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) checks that constructing an argument can still call the host.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
