@@ -73,7 +73,7 @@
 ; Resolves written types within a declaration.
 ; Tracks visibility, display scope and in-scope type variables.
 (struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
-  (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T) (can-project bool/T)
+  (variables (map/T text/T (Nullable Type))) (aliases (list/T symbol/Definition)) (public-interface bool/T) (can-project bool/T)
   (ambiguous (array/T text/T))])
 
 ; Resolves an alias body where the caller can enforce a callback contract.
@@ -126,6 +126,10 @@
     ((Symbol name) (variant _ Ok name))
     (_ (raise (error ctx token "unsupported generic parameter")))))
 
+; Only a missing name can produce a null lookup.
+(fn/private bind-variable [(ctx Context) (name text/T) (type Type)] unit/T
+  (map/put (get ctx variables) name (ref/nullable type)))
+
 ; Aliases and record fields see the defining module and its own parameters.
 (fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
   (args (array/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)]
@@ -134,7 +138,7 @@
     (do
       (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
         (let name (try/result (parameter-name child (array/get params (+ i 1))))
-          (do (map/put (get child variables) name arg)
+          (do (bind-variable child name arg)
             (variant _ Ok (+ i 1)))))))
       (variant _ Ok child))))
 
@@ -448,9 +452,11 @@
 
 (fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
   (contract (Nullable Contract))] (result/T Head Error)
-  (let count (array/length args)
-    (match (map/get (get ctx variables) name)
-      ((Some bound)
+  (let/* [
+    (count (array/length args))
+    (vars (get ctx variables))]
+    (match (if (= (map/size vars) 0) (ref/null Type) (map/get-or vars name (ref/null Type)))
+      ((non-null bound)
         (do
           (if (array/any (get ctx ambiguous) (lambda [label] (text/= label name)))
             (raise (error ctx token (text/format "ambiguous associated type '" name "'"))) ())
@@ -462,7 +468,7 @@
               (refer-member ctx token item label))
             (_ ()))
           (variant _ Ok (substitution bound))))
-      ((None)
+      (null
         (match name
           ((:or "->" "FnRef" "cont/T") (if (> count 0) (variant _ Ok (variant Head Builtin))
             (raise (error ctx token "expected a function result type"))))
@@ -672,17 +678,16 @@
 (fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated))] Context
   (let/* [
     (ctx (context index trait (get trait owner) :can-project true))
-    (vars (get ctx variables))
     (ambiguous ((vector/create text/T)))]
     (do
-      (map/put vars "Self" receiver)
+      (bind-variable ctx "Self" receiver)
       ; Direct items precede inherited items and shadow every parent of the same name.
       ; Delay conflicts between parents until a signature uses that name.
       (array/for-each items (lambda [item]
         (let name (get item name)
-          (if (map/contains vars name)
+          (if (map/contains (get ctx variables) name)
             (if (declares trait name) () (vector/push ambiguous name))
-            (map/put vars name (get item type))))))
+            (bind-variable ctx name (get item type))))))
       (with ctx {ambiguous (array/of-vector ambiguous)}))))
 
 ; Keep the resolved parent closure with each binder.
@@ -741,7 +746,7 @@
 (fn/private variable [(ctx Context) (token reader/Form) (name text/T) (bounds (array/T Bound))]
   (result/T reader/Form Error)
   (do
-    (map/put (get ctx variables) name (make (get (get ctx item) source) token name
+    (bind-variable ctx name (make (get (get ctx item) source) token name
       (variant Head Variable token bounds) (array/literal Type)))
     (variant _ Ok token)))
 

@@ -35,6 +35,9 @@ Compare the direct Wasm validator with installed previews, including deep groups
 
 ## Bootstrap details
 
+[Type resolution](compiler/signature.dx) skips hashing names in empty parameter scopes and reads bound types without an intermediate option.
+The [signature tests](compiler/signature.test.dx) check colliding parameter names through aliases and duplicate declarations.
+
 The [effect checker](docs/spec/factory-rows.md) keeps distinct callback choices reachable even when another call passes the same function twice.
 [Generated examples](verify/returned-callbacks.md#helper-results-and-inline-factories) exercise both invocation orders with records, options and results.
 
@@ -46,9 +49,6 @@ The [reader tests](tests/reader.test.dx) compare diagnostics with full parses ac
 
 A factory can [assert that a saved callback is present](docs/spec/factory-rows.md) while keeping its invocation effects on the result.
 The [checker tests](compiler/program.test.dx) retain the assertion and the surrounding setup even when the result is discarded.
-
-`dx fix --edits` lists [missing delimiters](.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) at their original lines and columns.
-The [formatter](std/formatter.dx) also returns validated insertions with UTF-16 offsets to dX callers.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

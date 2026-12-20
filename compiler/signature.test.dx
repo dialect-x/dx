@@ -31,6 +31,24 @@
         (< (get arg start) (get output start))))
     (_ false)))
 
+(test "colliding generic names retain their own binders across alias substitution"
+  (and
+    (match (check (text/format
+      "(struct Aa []) (type/alias (First Aa BB) Aa) "
+      "(fn (f Aa BB) [(x Aa) (y BB)] (First BB Aa) y)"))
+      ((Ok {variables (:array a b)
+        parameters (:array {type {head (Substitution {head (Variable x _)})}}
+          {type {head (Substitution {head (Variable y _)})}})
+        result output})
+        (and (ref/same a x) (ref/same b y)
+          (match (get (signature/underlying output) head)
+            ((Variable z _) (ref/same b z))
+            (_ false))))
+      (_ false))
+    (match (check "(fn (f Aa BB Aa) [] unit/T ())")
+      ((Err {token {start 13} message "duplicate type parameter 'Aa'"}) true)
+      (_ false))))
+
 (test "named applications share a definition while each argument keeps its own type"
   (match (check "(struct (Box X) [(x X)]) (fn f [(x (Box bool/T))] (Box i32/T) (new (Box i32/T) 1))")
     ((Ok {parameters (:array {type {head (Named first) args (:array {name "bool/T"})}})
