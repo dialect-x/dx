@@ -11351,6 +11351,41 @@
           "(match task ((Ready f) (f)) ((Stopped code) code))"
           "(let/* [(saved task) (task saved)] (match task ((Ready f) (f)) ((Stopped code) code)))"))))))
 
+(test "a returned nullable dispatcher checks each invocation against its own callback"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (Nullable (-> i32/T))) "
+      "(fn local [] i32/T 3) "
+      "(fn make [] (-> Task i32/T) (lambda [task] (match task ((non-null g) (g)) (null 0)))) "
+      "(fn run [(unknown Task)] i32/T :effects [] "
+      "  (let use (make) (do (use (ref/null _)) (use (ref/nullable local)))))"))
+    (reject (lambda [value path]
+      (match (check (text/replace code "(ref/nullable local)" value) "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject "(ref/nullable read)" "run -> read -> env.read")
+      (reject "unknown" "run -> indirect call"))))
+
+(test "a captured nullable field must stay immutable to select a callback at construction"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Box [(mut task (Nullable (-> i32/T)) :default (ref/null _))]) "
+      "(fn make [(b Box)] (-> i32/T) (lambda [] (match (get b task) ((non-null g) (g)) (null 0)))) "
+      "(fn run [] i32/T :effects [] (let/* [(b (new Box {})) (use (make b))] "
+      "  (do (set b task (ref/nullable read)) (use))))"))
+    (reject (lambda [input]
+      (match (check input "")
+        ((Err {message message}) (text/contains message "indirect call"))
+        (_ false))))]
+    (and
+      (reject code)
+      (reject (text/replace code "(match (get b task) ((non-null g) (g)) (null 0))"
+        "(apply (ref/require-non-null (get b task)))")))))
+
 (test "a returned enum dispatcher checks every invocation against its own arguments"
   (let/* [
     (dep (text/format

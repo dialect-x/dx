@@ -85,6 +85,20 @@ The assertion can still trap on null.
     (= (run (ref/nullable (ref/func answer))) 42)))
 ```
 
+A returned closure can capture a nullable callback or an immutable field that holds one.
+In the example below, creating the closure requires no host access.
+The checker infers the same result as writing `(-> i32/T :effects [(call f)])` on the returned closure.
+Any host call before the lambda still counts toward construction.
+
+```dx
+(fn/private later [(f (Nullable (-> i32/T)) :default (ref/null _))] (-> i32/T)
+  (lambda [] (match f (null 0) ((non-null task) (task)))))
+
+(test "each closure retains its own nullable callback"
+  (and (= (apply (later)) 0)
+    (= (apply (later (ref/nullable (lambda [] 7)))) 7)))
+```
+
 A standard option can wrap the nullable callback.
 `None` and `Some null` supply no invocation effects but can run different fallback code.
 The checker accounts for the host calls in each reachable fallback.

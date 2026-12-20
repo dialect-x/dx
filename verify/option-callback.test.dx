@@ -36,6 +36,23 @@
         ({report (Some "(effects)") runs (:array {calls 0 ticks 0 result 0})} true)
         (_ false)))))
 
+(test "nullable captures pair inferred and written rows for each invocation and discarded closure"
+  (let cases (sample/nullable-captures)
+    (and
+      (coverage cases 256 48 128)
+      (text/contains (get (array/get cases 0) replay) "(do (make) 0)")
+      (text/contains (get (array/get cases 1) replay) "(-> i32/T :effects [(call hook)]) :effects []")
+      (text/contains (get (array/get cases 6) replay) "(let saved hook")
+      (match (array/get cases 46)
+        ({expected false runs (:array {calls 0 ticks 1 result 0})} true) (_ false))
+      (match (array/get cases 254)
+        ({diagnostics (:array "cannot verify :effects [tick]: root -> read -> env.read")
+          queries (:array (:array "5 5" "(-> Box (-> i32/T :effects [(row (get 0 hook))]) :effects [tick])"))
+          runs (:array {calls 1 ticks 1 result 7}) text code}
+          (and (text/contains code "(ref/require-non-null (get b hook))")
+            (text/contains code "(ref/nullable (ref/func read))")))
+        (_ false)))))
+
 (test "a nullable hook can be null or invoke a second native reference through a returned closure"
   (let cases (sample/nullable-rows)
     (and

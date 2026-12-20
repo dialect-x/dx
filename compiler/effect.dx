@@ -3887,13 +3887,16 @@
   (deferred-match uses expr params value value (list/empty)))
 
 (fn/private matchable [(type signature/Type)] bool/T
-  (or (variant/is-enum type) (record/is-record (signature/underlying type))))
+  (match (signature/underlying type)
+    ({head (Builtin) name "Nullable" args (:array inner)} (signature/callable inner))
+    ((:as _ other) (or (variant/is-enum type) (record/is-record other)))))
 
 ; Moving an immutable match into the effect view keeps every arm.
 ; Selecting one arm by the outer tag alone still requires by-tag.
 (fn/private deferred-pattern [(part declaration/Pattern)] bool/T
   (match (get part op)
-    ((Alias child _) (deferred-pattern child))
+    ((Null) true)
+    ((:or (Present child) (Alias child _)) (deferred-pattern child))
     ((Or choices) (array/all choices (lambda [choice] (deferred-pattern (get choice pattern)))))
     ((Record _ members) (array/all members (lambda [member]
       (and (! (get (get member field) mutable)) (deferred-pattern (get member pattern))))))
@@ -3928,6 +3931,10 @@
     ((Call (:as {op (Primitive "array/get" (:array receiver {op (Int _)}))} target) args)
       :when (and (demand/callback-array (get receiver type)) (captured-path params receiver)
         (forwards-inputs params args 0))
+      (restore-result uses target parents))
+    ; Requiring a captured callback to be present adds no host call of its own.
+    ((Call (:as {op (Primitive "ref/require-non-null" (:array input))} target) args)
+      :when (and (captured-path params input) (forwards-inputs params args 0))
       (restore-result uses target parents))
     ; Preserve the receiver’s local aliases when the invocation reads a captured field.
     ((Call (:as {op (Get _ _ _)} target) args)

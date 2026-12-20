@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Separate the effects of creating a closure from the effects of invoking a nullable callback it captures.
-Check inferred rows against explicit rows and keep setup effects visible.
+Avoid allocating unused definition reports during ordinary compiler checks.
+Preserve recorded editor queries, direct lookups and focused passes.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/factory-rows.md) separates setup from invoking a captured nullable callback.
+[Factory comparisons](verify/optional-callbacks.md#nullable-and-optional-rows) check closures, native references, immutable fields and discarded results.
 
 [Nullable references](.claude/skills/dx/references/types/nullable.md) accept `(ref/null _)` when the context supplies the reference type.
 [Defaults](.claude/skills/dx/references/language/arguments.md#parameter-defaults) on parameters and fields can supply null, and [explicit callbacks](verify/optional-callbacks.md#nullable-and-optional-bounds) still need to satisfy the declared bound.
@@ -47,9 +50,6 @@ The generated help shows the same default and an explicit empty argument still r
 
 [Graph previews](.claude/skills/dx/references/commands/previews.md#arrays-and-collections) in `./dx eval` show distinct node keys, including isolated nodes.
 They share the enclosing preview budget and never traverse edges.
-
-A [single flag](docs/spec/match-effects.md) can choose an option constructor and decide the guard on its payload.
-The [paired error tests](verify/error-handling.md#raised-and-forwarded-errors) distinguish the same local, its negation, a separate input and a shadowed binding.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

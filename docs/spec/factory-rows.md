@@ -7,6 +7,11 @@ It keeps setup in the factory and combines invocation rows across branches, incl
 An unused alias no longer counts as an escape.
 The same separation applies when the whole option containing a callback is saved before return.
 
+A returned closure can [capture a nullable callback](../../.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) through a local or an immutable field.
+A match on the captured value and a direct call through `ref/require-non-null` keep the callback dependency on invocation.
+A closed dispatcher that matches its own nullable argument uses the value supplied to each call.
+The [nullable capture checks](../../verify/optional-callbacks.md#nullable-and-optional-rows) compare inferred rows with written contracts.
+
 A saved closure can follow setup in a `do` or a nested binding initializer.
 The checker charges setup to construction and keeps the forwarding closure’s calls on the result.
 An early return in setup can bypass the binding and the remaining steps.

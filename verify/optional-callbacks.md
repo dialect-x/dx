@@ -17,6 +17,12 @@ Compare shared rows, explicit dependencies and inferred rows with and without su
 Check immediate calls, returned callbacks and discarded closures.
 The mutation drops a non-null pattern binding and must let an undeclared read execute.
 
+Run `node verify/effect.mjs --model nullableCaptures --mutate` for 128 pairs of inferred and explicit factory signatures.
+Invoke or discard a returned closure that matches a nullable parameter or immutable field, saves a copy or requires a present callback.
+Compare the factory type, root report, diagnostics and emitted bytes in each pair.
+Count the setup import even when the caller discards the closure.
+Dropping the target of `ref/require-non-null` must let a forbidden read run.
+
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 The [callback generator](option-callback.dx) compares a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.

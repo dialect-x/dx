@@ -91,6 +91,56 @@
 (fn nullable-rows [] (array/T Case)
   (array/init 84 (lambda [i] (wrapped i true))))
 
+; Compare each inferred factory with a written result row and a separate setup bound.
+; Match a missing, local or imported callback directly or after saving it.
+; Requiring a non-null reference covers just the two present inputs.
+(fn/private capture [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 2))
+    (explicit (= (i32/% i 2) 1))
+    (shape (i32/% group 8))
+    (require (>= shape 6))
+    (alias (and (>= shape 3) (! require)))
+    (hook (if require (- shape 5) (i32/% shape 3)))
+    (invoke (= (i32/% (i32// group 8) 2) 1))
+    (setup (= (i32/% (i32// group 16) 2) 1))
+    (field (= (i32/% (i32// group 32) 2) 1))
+    (native (>= group 64))
+    (kind (if native "FnRef" "->"))
+    (declaration (text/format "(hook (Nullable (" kind " i32/T)) :default (ref/null _))"))
+    (slot (if field "(get b hook)" "hook"))
+    (subject (if alias "saved" slot))
+    (body (if require (text/format "(apply (ref/require-non-null " slot "))")
+      (text/format "(match " subject " ((non-null g) (apply g)) (null 0))")))
+    (closure (text/format "(lambda [] " body ")"))
+    (factory (if alias (text/format "(let saved " slot " " closure ")") closure))
+    (effects (if setup " :effects [tick]" " :effects []"))
+    (dependency (if field "(get b hook)" "hook"))
+    (output (if explicit (text/format "(-> i32/T :effects [(call " dependency ")])" effects) "(-> i32/T)"))
+    (argument (if (= hook 0) "" (text/format "(ref/nullable " (target hook native) ")")))
+    (call (if field (text/format "(make (new Box " (if (= hook 0) "{}" argument) "))")
+      (if (= hook 0) "(make)" (text/format "(make " argument ")"))))
+    (replay (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [] i32/T 0)\n(struct Box [" declaration "])\n"
+      "(fn make [" (if field "(b Box)" declaration) "] " output " "
+      (if setup (text/format "(do (tick) " factory ")") factory) ")\n"
+      "(fn root [] i32/T " (if invoke (text/format "(apply " call ")") (text/format "(do " call " 0)")) ")"))
+    (source (text/replace replay "root [] i32/T" (text/format "root [] i32/T" effects)))
+    (input (if field "Box" (text/format "(Nullable (" kind " i32/T :effects [(row 0)]))")))
+    (query (text/format "(-> " input " (-> i32/T :effects [(row " (if field "(get 0 hook)" "0") ")])" effects ")"))
+    (expected (and invoke (= hook 2)))
+    (report (text/format "(effects"
+      (if expected "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
+      (if setup "\n  (import/fn \"env\" \"tick\" (path \"root\" \"make\" \"tick\"))" "") ")"))]
+    (new Case {text source :expected :replay unbounded replay sameAsPrevious explicit
+      runs (array/literal _ (new Run 0 (if expected 1 0) (if setup 1 0) (if expected 7 0)))
+      queries (array/literal _ (array/literal _ "5 5" query))
+      report (variant _ Some report) diagnostics (denied expected effects "")})))
+
+; Separates setup from invoking or discarding a closure over a nullable callback.
+(fn nullable-captures [] (array/T Case) (array/init 256 capture))
+
 (fn/private supplied [(name text/T) (i i32/T) (native bool/T) (explicit bool/T)] text/T
   (let value (target i native)
     (if explicit (text/format " :" name " (variant Hook " (if (= i 0) "None" (text/format "Some " value)) ")")
