@@ -201,7 +201,7 @@
     (do
       (symbol/refer symbols file token file token)
       (match (symbol/cursors-at symbols file token false)
-        ((Some cursors) (symbol/report cursors (describe memory)))
+        ((non-null cursors) (symbol/report cursors (describe memory)))
         (_ ()))
       (variant _ Ok memory))))
 
@@ -217,7 +217,7 @@
     (do
       (symbol/refer symbols file token (get item source) (get item token))
       (match (symbol/cursors-at symbols file token false)
-        ((Some cursors) (symbol/report cursors (describe (try/result (declaration symbols item)))))
+        ((non-null cursors) (symbol/report cursors (describe (try/result (declaration symbols item)))))
         (_ ()))
       (variant _ Ok item))))
 

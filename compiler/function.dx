@@ -62,7 +62,7 @@
         (_ (raise (signature/problem file token (text/format name " is not a host function import")))))
       (symbol/refer index file token (get item source) (get item token))
       (match (symbol/cursors-at index file token false)
-        ((Some cursors) (symbol/report cursors (render (try/result (check-in index item owner)))))
+        ((non-null cursors) (symbol/report cursors (render (try/result (check-in index item owner)))))
         (_ ()))
       (variant _ Ok item))))
 

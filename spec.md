@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid allocating unused definition reports during ordinary compiler checks.
-Preserve recorded editor queries, direct lookups and focused passes.
+Avoid creating option values around the inference context in the expression checker.
+Keep inference for delayed expressions and contextual callback results unchanged.
 
 ## Bootstrap details
+
+[Position queries](.claude/skills/dx-compiler/references/lookup/positions.md) match a cursor array or return null without wrapping the result.
+[Compiler tests](compiler/symbol.test.dx) check duplicate positions, half-open source ranges and report replay.
 
 [JSON Lines failures](docs/spec/json.md) support `text/Display` when their input error does.
 [Streaming commands](.claude/skills/dx/references/commands/streams.md) use `cli/format-stdin-error` to keep stdin diagnostics separate from file errors.
@@ -47,9 +50,6 @@ The [effect checker](docs/spec/factory-rows.md) separates setup from invoking a 
 [Directory listing](app/list-directory.dx) declares its path and default once with [`cli/optional-or`](.claude/skills/dx/references/commands/cli.md).
 The generated help shows the same default and an explicit empty argument still reaches the directory API.
 [Test reports](tools/test-report.dx) share the format choices and derive each command’s help and fallback from one typed value.
-
-[`map/clone`](.claude/skills/dx/references/standard-library/maps.md) copies a table without comparing or hashing keys.
-[Editor snapshots](docs/spec/collections.md) share the file texts and keep independent mappings in the same iteration order.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

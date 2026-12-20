@@ -58,6 +58,10 @@ Editor lookups retain one successful checking pass and replay source reports ont
 Preserve reports for aliases, inferred placeholders and other symbols that disappear from checked bodies.
 Compare mixed type and definition requests with independent one-shot checks on those cases.
 Use `symbol/focus` to resolve a cursor without appending reports to the saved pass.
+Check for an active recording before matching the cursor array.
+Use the nullable result of `symbol/cursors-at` to skip rendering when no cursor overlaps the token.
+A recording starts with no cursors and a focused lookup has one cursor without a direct report counter.
+Exercise both paths with `./dx test --filter 'definition reports distinguish' compiler/symbol.test.dx`.
 Use `symbol/for-pass` for unrelated checks that need fresh inference state.
 Only reuse fields or cases of declarations without type arguments after checking visibility.
 Keep the display namespace and storage mode in the key.

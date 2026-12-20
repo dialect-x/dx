@@ -65,7 +65,7 @@
         (do
           (symbol/refer index source token (get item source) (get item token))
           (match (symbol/cursors-at index source token false)
-            ((Some cursors)
+            ((non-null cursors)
               (let name (signature/render-in index owner type)
                 (symbol/report cursors (if mutable (text/format "(global (mut " name "))")
                   (text/format "(global " name (if exact " :wasm/exact)" ")"))))))

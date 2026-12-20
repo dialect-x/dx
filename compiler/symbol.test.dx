@@ -85,6 +85,60 @@
           (symbol/has-checked-storage again)
           (! (symbol/has-checked-storage removed)))))))
 
+(test "cursor matches preserve duplicate positions and exclude the end of a name"
+  (let/* [
+    (table (index "(fn value [] i32/T 42)"))
+    (item (match (symbol/lookup table "" (variant _ Function) "value") ((Ok item) item) (_ (trap))))
+    (file (get item source))
+    (token (get item token))
+    (cursor (lambda [at] (new symbol/Cursor file at false "" -1 (variant _ None))))
+    (a (cursor (get token start)))
+    (b (cursor (get token start)))
+    (end (cursor (get token end)))
+    (positions (array/literal _ end b a))
+    (pass (symbol/for-pass table positions))]
+    (and
+      (ref/is-null (symbol/cursors-at table file token false))
+      (ref/is-null (symbol/cursors-at pass file token true))
+      (= 0 (symbol/report-count pass))
+      (match (symbol/cursors-at pass file token false)
+        ((non-null hits) (do (symbol/report hits "answer") (= (array/length hits) 2)))
+        (null false))
+      (= 1 (symbol/report-count pass))
+      (text/= (get a answer) "answer")
+      (text/= (get b answer) "answer")
+      (text/= (get end answer) "")
+      (ref/same end (array/get positions 0)))))
+
+(test "definition reports distinguish silent, recorded, direct and focused passes"
+  (let/* [
+    (table (index "(fn value [] i32/T 42)"))
+    (item (match (symbol/lookup table "" (variant _ Function) "value") ((Ok item) item) (_ (trap))))
+    (file (get item source))
+    (token (get item token))
+    (cursor (lambda [] (new symbol/Cursor file (+ 1 (get token start)) true "" -1 (variant _ None))))
+    (direct (cursor))
+    (focused (cursor))
+    (later (cursor))
+    (pass (symbol/for-pass table (array/literal _ direct)))
+    (point (symbol/focus pass focused))
+    (recording (symbol/recording table file))
+    (report (lambda [(index symbol/T)] (symbol/refer index file token file token :local true)))]
+    (do
+      (report (symbol/without-cursors pass))
+      (report recording)
+      (symbol/finish-recording recording)
+      (report point)
+      (and
+        (text/= (get direct answer) "")
+        (= 0 (symbol/report-count pass))
+        (= 1 (symbol/report-count recording))
+        (do (report pass)
+          (symbol/replay recording (array/literal _ later))
+          (and (= 1 (symbol/report-count pass))
+            (array/all (array/literal _ direct focused later) (lambda [hit]
+              (and (text/= (get hit answer) "<test>:1:5") (= (get hit binder) (get token start)))))))))))
+
 (test "a function, type and mutable global can share a spelling"
   (let table (index "(fn F [] i32/T 1) (struct F []) (global (mut F) i32/T 2)")
     (and

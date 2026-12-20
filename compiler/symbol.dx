@@ -243,17 +243,17 @@
   (match (get use value) ((:or (Symbol _) (Keyword _)) true) (_ false)))
 
 ; Finds all requested positions within the same written name or label, including duplicates.
-(fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (option/T (array/T Cursor))
+(fn cursors-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (Nullable (array/T Cursor))
   (match (get index recording)
     ((Some log) :when (and (! (get log complete)) (ref/same (get log file) file) (query-token use))
       (let cursor (new Cursor file (get use start) definition "" -1 (variant _ None))
         (do
           (vector/push (get log events) (variant _ Answer use cursor))
-          (variant _ Some (array/literal Cursor cursor)))))
+          (ref/nullable (array/literal Cursor cursor)))))
     (_ (let hits (matching (get index cursors) file use definition)
       (do
         (match (get index direct)
-          ((Some watch) :when (match hits ((Some _) true) (_ false))
+          ((Some watch) :when (! (ref/is-null hits))
             (set watch reports (+ (get watch reports) 1)))
           (_ ()))
         hits)))))
@@ -268,18 +268,20 @@
         (first-at items at low mid)))))
 
 (fn/private matching [(cursors (array/T Cursor)) (file source/Source) (use reader/Form) (definition bool/T)]
-  (option/T (array/T Cursor))
+  (Nullable (array/T Cursor))
   (match cursors
     ((:array first :rest) :when (and (equal/same (get first definition) definition) (ref/same (get first source) file)
       (query-token use))
       (if (= (array/length cursors) 1)
         (if (and (<= (get use start) (get first at)) (< (get first at) (get use end)))
-          (variant _ Some cursors) (variant _ None))
+          (ref/nullable cursors) (ref/null (array/T Cursor)))
         (let start (first-at cursors (get use start) 0 (array/length cursors))
           (if (or (= start (array/length cursors)) (>= (get (array/get cursors start) at) (get use end)))
-            (variant _ None)
-            (array/slice cursors start (first-at cursors (get use end) (+ start 1) (array/length cursors)))))))
-    (_ (variant _ None))))
+            (ref/null (array/T Cursor))
+            (match (array/slice cursors start (first-at cursors (get use end) (+ start 1) (array/length cursors)))
+              ((Some selected) (ref/nullable selected))
+              (_ (ref/null (array/T Cursor))))))))
+    (_ (ref/null (array/T Cursor)))))
 
 ; Records the resolved answer for every cursor on a symbol.
 (fn report [(cursors (array/T Cursor)) (value text/T)] unit/T
@@ -299,7 +301,7 @@
       (if (and (! (get log complete)) (ref/same (get log file) file) (query-token use))
         (vector/push (get log events) (variant _ Destination use source (get target start) local)) ()))
     (_ (match (cursors-at index file use true)
-      ((Some cursors) (destination cursors source (get target start) local))
+      ((non-null cursors) (destination cursors source (get target start) local))
       (_ ())))))
 
 ; Replays checker reports onto fresh cursors without changing the saved pass.
@@ -311,11 +313,11 @@
           (match event
             ((Destination use source at local)
               (match (matching cursors (get log file) use true)
-                ((Some hits) (destination hits source at local))
+                ((non-null hits) (destination hits source at local))
                 (_ ())))
             ((Answer use saved)
               (match (matching cursors (get log file) use (get saved definition))
-                ((Some hits)
+                ((non-null hits)
                   (do
                     (if (text/= (get saved answer) "") () (report hits (get saved answer)))
                     (match (get saved helper)

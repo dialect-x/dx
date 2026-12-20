@@ -3252,7 +3252,7 @@
       (_ (raise (signature/error ctx annotation "a non-null table needs an initializer")))))]
     (do
       (match (symbol/cursors-at index source token false)
-        ((Some cursors)
+        ((non-null cursors)
           (let upper (match max
             ((Some n) (text/format " " (memory/limit-text n)))
             ((None) ""))
@@ -4978,7 +4978,7 @@
     (do
       (symbol/refer index source token (get item source) (get item token))
       (match (symbol/cursors-at index source token false)
-        ((Some cursors) (symbol/report cursors
+        ((non-null cursors) (symbol/report cursors
           (match (get tag native)
             ((Some type) (text/format "(tag :wasm/type " (signature/render-in index owner type) ")"))
             (_ (tag-signature index owner (get tag payload) (get tag replies))))))
@@ -5505,7 +5505,7 @@
                   (do
                     ; An interrupted call loses its callee in the typed tree.
                     (match (symbol/cursors-at (get scope index) (get scope source) callee true)
-                      ((Some _) (do (try/result (target scope callee name :declared-only native)) ()))
+                      ((non-null _) (do (try/result (target scope callee name :declared-only native)) ()))
                       (_ ()))
                     (match (get (array/get items 0) value)
                       ((Group 40 parts)
@@ -6165,7 +6165,7 @@
 ; Keep the resolved arrow for row inference after checking has erased the alias.
 (fn/private report-alias [(ctx signature/Context) (token reader/Form) (sig declaration/Function)] unit/T
   (match (symbol/cursors-at (signature/index ctx) (signature/source ctx) token false)
-    ((Some cursors)
+    ((non-null cursors)
       (let type (signature/make (signature/source ctx) token "->" (variant _ Builtin) (arrow sig))
         (array/for-each cursors (lambda [cursor] (set cursor helper (variant _ Some (pair/make (get sig definition) type)))))))
     (_ ())))
