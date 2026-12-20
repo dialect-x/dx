@@ -1,9 +1,15 @@
 package dx:viewport@0.1.0;
 
+/// Reports viewport measurements to the guest.
+interface metrics {
+  /// Returns the available width in pixels.
+  width: func() -> s32;
+}
+
 /// Centers a widget using the width supplied by its host.
 world widget {
-  /// Returns the available width in pixels.
-  import width: func() -> s32;
+  import metrics;
+
   /// Returns the left coordinate or -1 when the widget does not fit.
   export center: func(size: s32) -> s32;
 }

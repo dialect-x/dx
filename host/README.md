@@ -40,6 +40,7 @@ Empty fills use no slots in the 3,276-rectangle output page.
 
 The optional [solver host](solver/src/main.rs) links the [bit-vector interface](../wit/README.md#bit-vector-solver) only with the explicit `--allow-solver` grant.
 Run the [integer proofs](../verify/arithmetic.md#run-the-proofs) with native builds of Rust, Node, wasm-tools and the Z3 command on Linux or Apple Silicon macOS.
+The host requires exactly `dx:solver/bit-vector@0.1.0` and leaves signature checks to the generated WIT bindings.
 The adapter invokes `z3` directly from the search path with ordinary pipes.
 Use a trusted component and solver executable.
 The host tests use a local stand-in and require no solver installation.
@@ -125,11 +126,9 @@ Run `tests/commands.sh frame-page` to check descriptor bounds, fallback clipping
 ## Viewport
 
 The [widget](../app/viewport/widget.dx) asks for the viewport width and returns the left coordinate that centers it.
-Its [world](../wit/viewport/0.1.0/widget.wit) declares a required `width` import.
-The core module imports `"$root" "width"` because the function belongs directly to the world.
-The component exposes the name `width` to its host.
-
-The [example host](viewport.c) supplies only this function and only with an explicit `--allow-width N` grant.
+Its [world](../wit/viewport/0.1.0/widget.wit) imports `dx:viewport/metrics@0.1.0`.
+The [component host](viewport.c) checks the exact interface version and the `width() -> s32` signature before linking.
+It supplies the function only with an explicit `--allow-width N` grant.
 Without the grant, linking fails before the host calls the guest.
 No WASI interfaces are linked.
 The one-shot host limits the component file to 1 MiB and guest execution to one million fuel units.
@@ -155,3 +154,24 @@ Run from the checkout root on Linux with the self-hosted compiler, wasm-tools, a
 Expect a missing import diagnostic followed by `375`.
 An odd spare pixel stays on the right.
 A negative or oversized widget returns `-1`.
+
+### Browser and headless JavaScript
+
+Build the same widget with `(cd app/viewport && ../../dx build --workspace ../.. --module --target widget)`.
+Read `app/viewport/widget.core.wasm` after the component passes validation.
+Give the [core adapter](viewport.mjs) a compiled module and a nonnegative signed 32-bit pixel width.
+For example, with the file contents in `bytes` use the following code in a browser or Node.js.
+
+```js
+import {bindWidget} from './host/viewport.mjs'
+
+const center = bindWidget(await WebAssembly.compile(bytes), {allowWidth: 800})
+console.log(center(50)) // Prints 375.
+```
+
+Each binding keeps its own width.
+Omitting the grant fails even when the page has a viewport.
+The adapter links core Wasm directly and checks the `width` and `center` signatures with typed Wasm functions.
+Core `i32` carries no signedness information.
+Use the component host for WIT validation and canonical ABI linking.
+Run `tests/commands.sh --native component-host` for [shared edge cases](../tests/component-host.mjs) on Wasmtime and V8.

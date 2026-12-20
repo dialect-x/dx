@@ -1,4 +1,4 @@
-// Runs the sample widget with one optional scalar import and no WASI interfaces.
+// Runs the sample widget with an explicit viewport grant and no WASI interfaces.
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -6,6 +6,8 @@
 #include <string.h>
 #include <wasmtime.h>
 #include <wasmtime/component.h>
+
+#define METRICS "dx:viewport/metrics@0.1.0"
 
 static void fail(const char *message) {
   fprintf(stderr, "%s\n", message);
@@ -31,17 +33,38 @@ static int32_t pixels(const char *text) {
   return (int32_t)value;
 }
 
+// Pin the exact version even when the linker can substitute a compatible patch release.
+// Validate the import before instantiation even if the widget never calls it.
+static void check_metrics(wasm_engine_t *engine, wasmtime_component_t *component) {
+  wasmtime_component_type_t *type = wasmtime_component_type(component);
+  wasmtime_component_item_t provider, field;
+  if (wasmtime_component_type_import_count(type, engine) != 1 ||
+      !wasmtime_component_type_import_get(type, engine, METRICS, sizeof METRICS - 1, &provider) ||
+      provider.kind != WASMTIME_COMPONENT_ITEM_COMPONENT_INSTANCE)
+    fail("Expected " METRICS);
+  if (!wasmtime_component_instance_type_export_get(provider.of.component_instance, engine, "width", 5, &field) ||
+      field.kind != WASMTIME_COMPONENT_ITEM_COMPONENT_FUNC)
+    fail("Expected a width function");
+  const wasmtime_component_func_type_t *signature = field.of.component_func;
+  wasmtime_component_valtype_t result;
+  if (wasmtime_component_func_type_async(signature) ||
+      wasmtime_component_func_type_param_count(signature) != 0 ||
+      !wasmtime_component_func_type_result(signature, &result) ||
+      result.kind != WASMTIME_COMPONENT_VALTYPE_S32)
+    fail("Expected width() -> s32");
+  wasmtime_component_valtype_delete(&result);
+  wasmtime_component_item_delete(&field);
+  wasmtime_component_item_delete(&provider);
+  wasmtime_component_type_delete(type);
+}
+
 static wasmtime_error_t *width(void *data, wasmtime_context_t *context,
     const wasmtime_component_func_type_t *type, wasmtime_component_val_t *args,
     size_t nargs, wasmtime_component_val_t *results, size_t nresults) {
   (void)context;
+  (void)type;
   (void)args;
-  wasmtime_component_valtype_t result;
-  if (nargs != 0 || nresults != 1 || !wasmtime_component_func_type_result(type, &result))
-    return wasmtime_error_new("Expected width() -> s32");
-  bool valid = result.kind == WASMTIME_COMPONENT_VALTYPE_S32;
-  wasmtime_component_valtype_delete(&result);
-  if (!valid) return wasmtime_error_new("Expected width() -> s32");
+  if (nargs != 0 || nresults != 1) return wasmtime_error_new("Expected width() -> s32");
   results[0].kind = WASMTIME_COMPONENT_S32;
   results[0].of.s32 = *(int32_t *)data;
   return NULL;
@@ -66,13 +89,17 @@ int main(int argc, char **argv) {
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   wasmtime_component_t *component;
   check(wasmtime_component_new(engine, bytes, length, &component));
+  check_metrics(engine, component);
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
   check(wasmtime_context_set_fuel(context, 1000000));
   wasmtime_component_linker_t *linker = wasmtime_component_linker_new(engine);
   if (granted) {
     wasmtime_component_linker_instance_t *root = wasmtime_component_linker_root(linker);
-    check(wasmtime_component_linker_instance_add_func(root, "width", 5, width, &available, NULL));
+    wasmtime_component_linker_instance_t *provider;
+    check(wasmtime_component_linker_instance_add_instance(root, METRICS, sizeof METRICS - 1, &provider));
+    check(wasmtime_component_linker_instance_add_func(provider, "width", 5, width, &available, NULL));
+    wasmtime_component_linker_instance_delete(provider);
     wasmtime_component_linker_instance_delete(root);
   }
   wasmtime_component_instance_t instance;

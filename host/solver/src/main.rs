@@ -4,6 +4,7 @@ use std::env;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Result, Store, StoreLimits, StoreLimitsBuilder, bail, ensure};
 
@@ -74,6 +75,13 @@ fn main() -> Result<()> {
     .gc_heap_reservation(heap);
   let engine = Engine::new(&config)?;
   let component = Component::new(&engine, bytes)?;
+  // Require the declared interface even when the linker could satisfy a different patch release.
+  let interface = "dx:solver/bit-vector@0.1.0";
+  let contract = component.component_type();
+  let providers = contract.imports(&engine).filter_map(|(name, item)| {
+    matches!(item.ty, ComponentItem::ComponentInstance(_)).then_some(name)
+  });
+  ensure!(providers.eq([interface]), "expected exactly {interface}");
   let limits = StoreLimitsBuilder::new()
     .memory_size(heap as usize)
     .memories(1)

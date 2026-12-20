@@ -13,8 +13,10 @@ Keep component tooling separate from ordinary module and command builds.
 Use `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` for the host comparison.
 Check the same group in a clean release tree with `node tests/bootstrap.mjs "$(node tools/local-compiler.mjs)" --commands-only component`.
 
-For a scalar function imported directly by a WIT world, see the [viewport host](../../../../../host/README.md#viewport).
-Use `"$root"` as the core import module and the WIT function name as the field.
+For named WIT interfaces, use the full interface name and exact version as the core import module.
+The [viewport hosts](../../../../../host/README.md#viewport) both supply `width` from `dx:viewport/metrics@0.1.0` with an explicit grant.
+Use `dx build --module --target widget` for the validated core and `dx build --target widget` for the component.
+For a function imported directly by the world, use `"$root"` as the core import module and the WIT function name as the field.
 Check granted and denied calls with `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" --native component-host`.
 When adding a host source directory, include it in the clean bootstrap copy and verify with `--commands-only component-host`.
 

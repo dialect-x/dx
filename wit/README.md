@@ -137,8 +137,11 @@ Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` 
 
 ## Viewport
 
-The [widget world](viewport/0.1.0/widget.wit) imports a width and exports a function to center a widget.
-The [viewport host](../host/README.md#viewport) demonstrates how to grant the import explicitly and what happens when it is missing.
+The [widget world](viewport/0.1.0/widget.wit) imports `dx:viewport/metrics@0.1.0` and exports `center(size: s32) -> s32`.
+The `metrics` interface supplies `width() -> s32` in pixels.
+Another world can declare `import dx:viewport/metrics@0.1.0;` with the viewport package as a [dependency](#shared-worlds).
+The [widget](../app/viewport/widget.dx) uses the full interface name as its core import module and `width` as the field.
+The [viewport hosts](../host/README.md#viewport) grant the same width to a native component or a core module in JavaScript.
 
 ## Label
 

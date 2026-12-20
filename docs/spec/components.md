@@ -35,7 +35,8 @@ Typed dX references and ordinary core modules retain their original function ide
 Checks discard the bytes and builds publish only after validation.
 Direct commands and plain modules remain independent of component tooling.
 
-The [viewport host](../../host/README.md#viewport) supplies a scalar WIT import only with an explicit grant.
+The [viewport hosts](../../host/README.md#viewport) supply `dx:viewport/metrics@0.1.0` only with an explicit width grant.
+The Linux host links the component while the browser adapter instantiates its core Wasm module directly.
 The motion component still runs without any grants.
 The [integer verifier](../../verify/arithmetic.md) sends one bounded expression per fixture through a [solver interface](../../wit/README.md#bit-vector-solver) and lifts model words from its reply.
 

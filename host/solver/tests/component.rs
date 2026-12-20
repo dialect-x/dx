@@ -50,6 +50,34 @@ fn requires_permission_and_reuses_model_storage() {
   assert!(denied.stdout.is_empty());
   assert!(String::from_utf8_lossy(&denied.stderr).contains("requires --allow-solver"));
 
+  // A different patch version has the same call ABI and must still fail before solving.
+  let previous = b"dx:solver/bit-vector@0.1.0";
+  let mut bytes = fs::read(&guest).unwrap();
+  let mut changed = false;
+  for i in 0..=bytes.len() - previous.len() {
+    if bytes[i..].starts_with(previous) {
+      bytes[i + previous.len() - 1] = b'1';
+      changed = true;
+    }
+  }
+  assert!(changed);
+  let newer = path.join("different.wasm");
+  fs::write(&newer, bytes).unwrap();
+  let rejected = Command::new(driver)
+    .env("PATH", path)
+    .arg("--allow-solver")
+    .arg(newer)
+    .arg("signed")
+    .arg(&wasm)
+    .output()
+    .unwrap();
+  assert!(!rejected.status.success());
+  assert!(rejected.stdout.is_empty());
+  assert!(
+    String::from_utf8_lossy(&rejected.stderr)
+      .contains("expected exactly dx:solver/bit-vector@0.1.0")
+  );
+
   let executable = path.join("z3");
   fs::write(
     &executable,

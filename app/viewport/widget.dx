@@ -1,5 +1,5 @@
 ; Reads the viewport width from a host-provided WIT function.
-(import/fn width "$root" "width" [] i32/T)
+(import/fn width "dx:viewport/metrics@0.1.0" "width" [] i32/T)
 
 ; Centers a widget with any spare pixel on the right.
 ; @returns the left coordinate or -1 for negative or oversized widgets.

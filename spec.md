@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share a versioned viewport interface between the native component host and a browser core-module adapter.
-Test the same widget with both providers and require an explicit width grant.
+Report the versioned host functions declared by a component and identify those retained in its core module.
+Include the source of each declaration so a transitive requirement can be traced to its library.
 
 ## Bootstrap details
+
+The [viewport hosts](host/README.md#viewport) supply one versioned width interface to the same dX widget in a native component or a browser core module.
+[Shared checks](tests/component-host.mjs) cover grants, signatures and interface versions.
 
 A [component build](docs/spec/components.md) drops unused host functions and can publish the validated core module with `dx build --module --target NAME`.
 [Component tests](tests/component.mjs) check direct calls, typed references and missing interfaces after a dependency edit.
@@ -46,9 +49,6 @@ The [driver](verify/integer.mjs) replays counterexamples against the original an
 
 [Typed JSON errors](docs/spec/json.md) can report the source range of a rejected value or the position of a missing field.
 [Location tests](tests/json-location.test.dx) cover escaped keys, duplicate map entries and nested array elements.
-
-The [argument checker](compiler/body.dx) reuses the successful inference result after checking an operand.
-[Callback tests](compiler/body.test.dx) check mismatches at the written arguments of direct and local calls.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
