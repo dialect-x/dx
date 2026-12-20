@@ -53,6 +53,7 @@ async function verify() {
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
+  hostChecks.add(join(repo, 'tests/fixtures/columns.csv'))
   hostChecks.add(join(repo, 'tests/fixtures/settings.json'))
   hostChecks.add(join(repo, 'app/supervise.mjs'))
   hostChecks.add(join(repo, 'tests/supervise.mjs'))

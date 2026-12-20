@@ -2,7 +2,10 @@
 
 [Documentation](../../../../../docs/index.md) · [Standard library](../standard-library.md) · [Glossary](../../../../../docs/glossary.md)
 
-Import `std/csv`.
+## CSV
+
+To embed fixed data at compile time, [import the table](../../../../../docs/spec/csv-imports.md) with a quoted path such as `(import "labels.csv" :as fruit)`.
+To parse or write CSV at runtime, import `std/csv`.
 A `csv/Row` is an alias for `(array/T text/T)`.
 Use `(csv/write-row fields)` to produce text without a record terminator.
 The writer quotes fields containing comma, double quote, CR or LF and doubles each embedded quote.

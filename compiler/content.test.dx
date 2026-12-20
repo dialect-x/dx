@@ -82,8 +82,9 @@
       (reject "{\"port\":false}" "main.dx:2:21: function result expects i32/T, got bool/T")
       (reject "{\"port\":\"42\"}" "main.dx:2:21: function result expects i32/T, got text/T"))))
 
-(test "quoted imports require an explicit alias and a local JSON path"
+(test "quoted imports require an explicit alias and a local data path"
   (array/all (array/literal _ "(import \"settings.json\")" "(namespace \"settings.json\" :as cfg)"
+    "(import \"x.csv\")" "(import \"../x.csv\" :as c)" "(import \"std/x.csv\" :as c)" "(import \"x.CSV\" :as c)"
     "(import \"settings.md\" :as cfg)" "(import \"std/data.json\" :as cfg)" "(import \"../data.json\" :as cfg)"
     "(import \"/data.json\" :as cfg)" "(import \"data.json:file\" :as cfg)" "(import settings.json:file :as cfg)"
     "(import \"new\\nline.json\" :as cfg)" "(import \"a\\rb.json\" :as cfg)")
@@ -92,7 +93,7 @@
         ((Err (Module _ _)) true)
         (_ false)))))
 
-(test "changing a resolved file between JSON and dX invalidates its syntax"
+(test "changing a resolved file between JSON, CSV and dX invalidates its syntax"
   (let/* [
     (cache (source/cache))
     (resolver (new source/Resolver
@@ -107,6 +108,9 @@
     (and
       (match (read json)
         ((Ok {units (:array _ {body {declarations (:array)}})}) true)
+        (_ false))
+      (match (read "(import \"labels.csv\" :as cfg)")
+        ((Ok {units (:array _ {body {declarations (:array _ _)}})}) true)
         (_ false))
       (match (read "(import settings.json :as cfg)")
         ((Ok {units (:array _ {body {declarations (:array _)}})}) true)
@@ -141,8 +145,8 @@
       (result/is-ok (entry json))
       (= (source/parse-count cache) 0))))
 
-(fn/private inspect [(data text/T)] (result/T pipeline/Prepared text/T)
-  (let graph (try/result (source/load "settings.json" (lambda [_] (variant _ Ok data))) :map-error source/format-error)
+(fn/private inspect [(data text/T) (file text/T :default "settings.json")] (result/T pipeline/Prepared text/T)
+  (let graph (try/result (source/load file (lambda [_] (variant _ Ok data))) :map-error source/format-error)
     (pipeline/prepare graph "check" "" :editor true)))
 
 (test "settings selectors report the original quoted key on the first and later queries"
@@ -195,12 +199,12 @@
               (_ false))))
         (_ false)))))
 
-(test "only settings entries use the data mapper"
+(test "only supported data entries use a content mapper"
   (let reject (lambda [(name text/T)]
     (match (source/load name (lambda [_] (trap)))
       ((Err (InvalidEntry path)) (text/= path name))
       (_ false)))
-    (and (reject "x.JSON") (reject "../x.json") (reject "line\nx.json") (reject "x.json:file")
+    (and (reject "x.CSV") (reject "x.JSON") (reject "../x.json") (reject "line\nx.json") (reject "x.json:file")
       (match (source/load "invalid.json" (lambda [_] (variant _ Ok "(fn port [] i32/T 42)")))
         ((Err (Content _ _)) true)
         (_ false))
@@ -231,3 +235,86 @@
       (equal/same changed (build/prepared (next "{\"note\":\"unused\",\"port\":42}") true))
       (equal/same bytes (build/prepared first true))
       (match (pipeline/query first 2 23 true) ((Ok "settings.json:1:2") true) (_ false)))))
+
+(test "a CSV header selects a getter and hides generated storage and literal cells"
+  (let/* [
+    (input "\"code\",label\r\n0012,\"🍋\"\r\n")
+    (selector "(atom code)")
+    (refs "[{\"start\":0,\"end\":6,\"definition\":\"labels.csv:1:1\"}]")]
+    (match (inspect input :file "labels.csv")
+      ((Ok pass)
+        (and
+          (match (pipeline/selector-details pass selector)
+            ((Ok "[{\"start\":0,\"end\":6,\"type\":\"(-> (immutable-array/T text/T))\",\"definition\":\"labels.csv:1:1\"}]") true)
+            (_ false))
+          (equal/same (pipeline/references pass (variant _ Coordinates 1 3)) (variant _ Ok refs))
+          (equal/same (pipeline/references pass (variant _ Offset 5)) (variant _ Ok refs))
+          (equal/same (pipeline/references pass (variant _ Selector selector)) (variant _ Ok refs))
+          (result/is-err (pipeline/references pass (variant _ Offset 6)))
+          (result/is-err (pipeline/references pass (variant _ Coordinates 2 1)))
+          (match (pipeline/query-selector pass "(any (atom column-0) (atom 0012) (atom global/private) (atom fn))" false)
+            ((Ok "[]") true) (_ false))
+          (match (pipeline/preview-patch pass "(replace (atom code) id)" "labels.csv" (lambda [_] (trap)) false (source/cache))
+            ((Err "structural patches require a dX source file") true) (_ false))))
+      (_ false))))
+
+(test "CSV syntax and field counts report original line and character positions"
+  (let reject (lambda [(input text/T) (why text/T)]
+    (match (result/and-then (inspect input :file "labels.csv") pipeline/verify)
+      ((Err message) (text/= message (text/format "labels.csv:" why)))
+      (_ false)))
+    (and
+      (reject "" "1:1: expected a CSV header")
+      (reject "\r\n" "1:1: expected a CSV header")
+      (reject "a,b\r\n🍋\r\n" "2:2: expected 2 CSV fields, got 1")
+      (reject "a,b\n\n" "2:1: expected 2 CSV fields, got 0")
+      (reject "a,b\n\"a\nb\",2,x" "3:6: expected 2 CSV fields, got 3")
+      (reject "a,b\n1,\"x\"!" "2:6: invalid CSV input")
+      (reject "id,\"id\"\n" "1:4: duplicate name id")
+      (reject "x,bad key" "1:3: invalid declaration name 'bad key'")
+      (reject "x," "1:3: invalid declaration name ''"))))
+
+(fn/private load-table [(client text/T) (input text/T) (cache source/Cache)] (result/T source/Program text/T)
+  (result/map-error (source/load-entry "main.dx" (lambda [file]
+    (match file
+      ("main.dx" (variant _ Ok (text/format "(import \"labels.csv\" :as data)\n" client)))
+      ("labels.csv" (variant _ Ok input))
+      ("labels.csv.dx" (variant _ Ok "(fn read [] i32/T 42)"))
+      (_ (raise file)))) false (variant _ None) (variant _ None) :reuse (variant _ Some cache)) source/format-error))
+
+(test "a CSV header can use member names and cannot expose the backing globals"
+  (let/* [
+    (header "if,1,+,column-0")
+    (read (lambda [(code text/T)]
+      (let graph (try/result (load-table code header (source/cache)))
+        (result/and-then (pipeline/prepare graph "check" "") (lambda [pass] (build/prepared pass true))))))
+    (client (text/format "(import labels.csv :as code) (fn read [] i32/T (do (data/if) (data/+) (data/1) "
+      "(data/column-0) (code/read)))"))]
+    (and
+      (result/is-ok (read client))
+      (result/is-err (read "(fn f [] i32/T (data/1))"))
+      (result/is-err (read "(fn f [] (immutable-array/T text/T) (global/get data/column-0))")))))
+
+(test "CSV edits refresh live columns and positions without changing previous builds"
+  (let/* [
+    (cache (source/cache))
+    (history (pipeline/history))
+    (client "(fn read [] (immutable-array/T text/T) (data/id))")
+    (prepare (lambda [(input text/T)]
+      (let graph (try/result (load-table client input cache))
+        (pipeline/prepare-edit history graph "check" ""))))
+    (next (lambda [(input text/T)] (match (prepare input) ((Ok pass) pass) (_ (trap)))))
+    (first (next "id\n0012"))
+    (bytes (build/prepared first true))
+    (changed (build/prepared (next "id\n0021") true))
+    (broken (prepare "id\n0021,"))
+    (moved (next "new,\"id\"\n🍋,0021"))]
+    (and
+      (result/is-ok bytes)
+      (result/is-ok changed)
+      (! (equal/same bytes changed))
+      (result/is-err broken)
+      (equal/same changed (build/prepared moved true))
+      (match (pipeline/query moved 2 43 true) ((Ok "labels.csv:1:5") true) (_ false))
+      (equal/same bytes (build/prepared first true))
+      (match (pipeline/query first 2 43 true) ((Ok "labels.csv:1:1") true) (_ false)))))

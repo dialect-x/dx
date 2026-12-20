@@ -10,6 +10,10 @@ Use `node bench/snapshot-edit.mjs BEFORE.wasm AFTER.wasm` to measure an edit fol
 Query the original snapshot again after a rejected batch and after a successful edit to an import.
 Use the pinned seed without `--candidate` for bootstrap checks if compiler dependencies changed since the command was built.
 
+For a [mapped file](../../../../../compiler/content.dx), query a quoted name by selector, UTF-16 offset and line and character coordinates.
+Include a supplementary character before an error to distinguish UTF-16 offsets from character columns.
+Check the [source map](../../../../../tests/launcher.mjs) independently because a generated operation can point past its header even when the definition is correct.
+
 Check explicit labels and shorthand together when changing constructor queries.
 Report the stored field type before the payload so the payload wins when the two spans coincide.
 Check the definition independently because shorthand still refers to the field.

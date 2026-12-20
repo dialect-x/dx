@@ -1,4 +1,5 @@
 (import std/array)
+(import std/csv)
 (import std/json)
 (import std/reader)
 (import std/result)
@@ -7,18 +8,24 @@
 ; Locates a data import diagnostic in the original file in UTF-16 code units.
 (struct Error [(at i32/T) (message text/T)])
 
-; Give the synthetic syntax empty spans and retain the complete key and literal tokens.
-(fn/private accessor [(field json/LocatedMember) (type text/T) (value reader/Value)] reader/Form
+; Synthetic syntax occupies an empty span at the corresponding source token.
+(fn/private token [(at i32/T) (name text/T)] reader/Form
+  (new reader/Form at at (variant _ Symbol name)))
+
+(fn/private group [(at i32/T) (items (array/T reader/Form))] reader/Form
+  (new reader/Form at at (variant _ Group 40 items)))
+
+(fn/private getter [(name reader/Form) (result reader/Form) (body reader/Form)] reader/Form
   (let/* [
-    (at (get field start))
-    (end (get field end))
-    (head (new reader/Form at at (variant _ Symbol "fn")))
-    (name (new reader/Form at (get field key-end) (variant _ Symbol (get field key))))
-    (list (new reader/Form (get field key-end) (get field key-end) (variant _ Symbol "list")))
-    (params (with list {value (variant _ Group 91 (array/literal reader/Form list))}))
-    (result (with list {value (variant _ Symbol type)}))
-    (body (new reader/Form (get field value-start) end value))]
-    (new reader/Form at end (variant _ Group 40 (array/literal reader/Form head name params result body)))))
+    (at (get name start))
+    (list (token (get name end) "list"))
+    (params (with list {value (variant _ Group 91 (array/literal reader/Form list))}))]
+    (new reader/Form at (get body end) (variant _ Group 40
+      (array/literal reader/Form (token at "fn") name params result body)))))
+
+(fn/private accessor [(field json/LocatedMember) (type text/T) (value reader/Value)] reader/Form
+  (let name (new reader/Form (get field start) (get field key-end) (variant _ Symbol (get field key)))
+    (getter name (token (get name end) type) (new reader/Form (get field value-start) (get field end) value))))
 
 (fn/private literal [(field json/LocatedMember)] (result/T reader/Form Error)
   (match (get field value)
@@ -40,4 +47,60 @@
       (match (get root value)
         ((Group 40 (:array _ name :rest)) name)
         (_ (trap))))))]
+    (variant _ Ok (new reader/Document roots names))))
+
+; A short row points at its terminator and a long row at the first unexpected field.
+(fn/private verify [(rows (array/T csv/LocatedRow)) (width i32/T) (i i32/T)] (result/T unit/T Error)
+  (if (= i (array/length rows)) (variant _ Ok ())
+    (let/* [
+      (row (array/get rows i))
+      (fields (get row fields))
+      (count (array/length fields))]
+      (if (!= count width)
+        (let at (if (< count width) (get row end) (get (array/get fields width) start))
+          (raise (new Error at (text/format "expected " width " CSV fields, got " count))))
+        (verify rows width (+ i 1))))))
+
+; Retain the original field ranges and never parse a cell as source code.
+(fn/private column [(rows (array/T csv/LocatedRow)) (index i32/T) (at i32/T) (item reader/Form)] reader/Form
+  (let values (array/init (+ 1 (array/length rows)) (lambda [i]
+    (match i
+      (0 (token at "immutable-array/literal"))
+      (1 item)
+      (_ (let value (array/get (get (array/get rows (- i 1)) fields) index)
+        (new reader/Form (get value start) (get value end) (variant _ Text (get value value))))))))
+    (group at values)))
+
+(fn/private declarations [(rows (array/T csv/LocatedRow)) (names (array/T reader/Form))
+  (roots (array/T reader/Form)) (i i32/T)] (array/T reader/Form)
+  (if (= i (array/length names)) roots
+    (let/* [
+      (name (array/get names i))
+      (at (get name end))
+      (slot (token at (text/format "column-" i)))
+      (item (token at "text/T"))
+      (type (group at (array/literal _ (token at "immutable-array/T") item)))
+      ; Map a column read back to its header, including the opening quote.
+      (read (with (group at (array/literal _ (token at "global/get") slot)) {start (get name start)}))
+      (storage (group at (array/literal _ (token at "global/private") slot type (column rows i at item))))]
+      (do
+        (array/set roots (* 2 i) (getter name type read))
+        (array/set roots (+ 1 (* 2 i)) storage)
+        (declarations rows names roots (+ i 1))))))
+
+; Maps a rectangular CSV table to one shared immutable text array per named column.
+(fn columns [(input text/T)] (result/T reader/Document Error)
+  (let/* [
+    (rows (try/result (csv/read input) :map-error (lambda [at] (new Error at "invalid CSV input"))))
+    (header (match rows
+      ((:array {fields (:as (:array _ :rest) names)} :rest) names)
+      (_ (raise (new Error 0 "expected a CSV header")))))
+    (width (array/length header))
+    (_ (if (> (array/length rows) 10001)
+      (raise (new Error (get (array/get rows 10001) start) "CSV table exceeds 10000 data rows")) ()))
+    (_ (try/result (verify rows width 1)))
+    (names (array/map header (lambda [field]
+      (new reader/Form (get field start) (get field end) (variant _ Symbol (get field value))))))
+    ; Place each private global at the end of its header so only the name is selectable.
+    (roots (declarations rows names (array/repeat (array/get names 0) (* 2 width)) 0))]
     (variant _ Ok (new reader/Document roots names))))

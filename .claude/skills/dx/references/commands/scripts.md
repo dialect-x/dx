@@ -102,6 +102,7 @@ Use `./dx build --module FILE.dx` to [call dX from a Wasm host](../../../../../d
 Place `--module` after any compiler and workspace selection and before the source path.
 For [JSON settings](../../../../../docs/spec/data-imports.md#check-a-settings-file-directly), run `./dx check settings.json` before importing the file.
 Building it directly with `./dx build --module settings.json` exports a getter for every key.
+For a [CSV table](../../../../../docs/spec/csv-imports.md), `./dx build --module labels.csv` exports an immutable text array getter for each column.
 
 Public monomorphic functions become exports alongside any explicit exports.
 Add `(module/exports explicit)` to expose only the declared exports.

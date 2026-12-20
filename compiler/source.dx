@@ -69,7 +69,7 @@
     ((Read s e) (reader/format-error (get s path) (get s text) e))
     ((Content s {at at message message}) (reader/diagnostic (get s path) (get s text) at message))
     ((Module s e) (module/format-error (get s path) (get s text) e))
-    ((InvalidEntry file) (text/format "expected a relative path to a .dx file, .json file or script: " file))
+    ((InvalidEntry file) (text/format "expected a relative path to a .dx, .json or .csv file or script: " file))
     ((Unavailable file why) (text/format file ": " why))
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
 
@@ -125,7 +125,8 @@
       (_ ())))]
     (match (get state revision)
       (_ :when (module/mapped owner)
-        (let doc (try/result (content/settings text) :map-error (lambda [e] (variant Error Content input e)))
+        (let doc (try/result (if (module/csv-file owner) (content/columns text) (content/settings text))
+          :map-error (lambda [e] (variant Error Content input e)))
           (collect resolver owner input doc (variant _ None))))
       ((Some _)
         (let/* [
@@ -146,7 +147,9 @@
     (match saved
       ((Some (:as {unit {source file body {owner previous}} document doc plain plain} old))
         :when (and (text/= (get file text) (get input text))
-          (or (text/= owner previous) (bool/= (module/mapped owner) (module/mapped previous))))
+          (or (text/= owner previous)
+            (and (bool/= (module/mapped owner) (module/mapped previous))
+              (bool/= (module/csv-file owner) (module/csv-file previous)))))
         (match resolver
           ((None) :when (and plain (text/= owner previous)) (variant _ Ok old))
           (_ (collect resolver owner file doc (get old snapshot)))))
@@ -276,12 +279,12 @@
         (leaf (option/value-or (path/file-name entry) ""))
         (module-file (text/ends-with leaf ".dx"))
         (other-file (and (! module-file) (option/is-none block)))
-        (settings (and other-file (module/settings-path entry)))
-        (script (and other-file (! settings)))
+        (data-file (and other-file (module/data-path entry)))
+        (script (and other-file (! data-file)))
         (_ (if (and script (text/contains leaf ".")) (raise (variant Error InvalidEntry entry)) ()))
         (id (if (and standard (text/starts-with entry "std/")) entry leaf))
         (owner (match resolver
-          (_ :when settings (module/file-owner leaf))
+          (_ :when data-file (module/file-owner leaf))
           ((Some _) "")
           (_ (match block
             ((None) :when module-file (text/slice id 0 (- (text/code-unit-length id) 3)))

@@ -1,0 +1,18 @@
+(import "fixtures/columns.csv" :as fruit)
+(import "fixtures/columns.csv" :as other)
+(import std/text)
+
+(test "quoted CSV imports preserve text in immutable columns"
+  (and (= (immutable-array/length (fruit/code)) 3)
+    (text/= (immutable-array/get (fruit/code) 0) "0012")
+    (text/= (immutable-array/get (fruit/label) 0) "🍋")
+    (text/= (immutable-array/get (fruit/label) 1) "red\napple")
+    (text/= (immutable-array/get (fruit/label) 2) "")
+    (text/= (immutable-array/get (fruit/note) 0) "He said \"hi\"")
+    (text/= (immutable-array/get (fruit/note) 1) "(trap)")
+    (text/= (immutable-array/get (fruit/note) 2) "")))
+
+(test "each CSV column has a stable identity across aliases"
+  (and (ref/same (fruit/code) (other/code))
+    (ref/same (fruit/label) (fruit/label))
+    (! (ref/same (fruit/code) (other/label)))))

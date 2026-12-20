@@ -134,7 +134,7 @@
               (_ false)))))
       (_ false))))
 
-(test "pinned settings follow local imports once per file and isolate inline namespaces"
+(test "pinned data files follow local imports once per file and isolate inline namespaces"
   (let/* [
     (reads ((vector/create text/T)))
     (load (lambda [(file text/T)] (result/T text/T text/T)
@@ -145,6 +145,7 @@
             "(import helper) (import std/text) (import dep/api :as remote)")))
           ("src/helper.dx" (variant _ Ok (text/format
             "(import \"root.json\" :as x) (import \"root.json\" :as y) "
+            "(import \"ids.csv\" :as ids) (import \"dep/private.csv\" :as remote) "
             "(import name.json :as code) (import \"dep/private.json\" :as hidden)")))
           ("src/name.json.dx" (variant _ Ok "(import helper)"))
           ("src/next.dx" (variant _ Ok "(import helper) (import inner)"))
@@ -154,8 +155,8 @@
       " (depend dep (git \"../other\" \"0123456789abcdef0123456789abcdef01234567\")))"))]
     (match (manifest/read input)
       ((Ok data)
-        (and (match (library/settings data load)
-          ((:array "src/other.json" "src/root.json" "src/sub/site 🌱.json") true)
+        (and (match (library/data-files data load)
+          ((:array "src/ids.csv" "src/other.json" "src/root.json" "src/sub/site 🌱.json") true)
           (_ false))
           (match (array/of-vector reads)
             ((:array "src/api.dx" "src/helper.dx" "src/name.json.dx" "src/next.dx" "src/inner.dx") true)

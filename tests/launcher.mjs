@@ -2311,15 +2311,57 @@ function checkDataImports() {
   writeFileSync(entry, '\n(fn main [] unit/T (if (= (port) 4242) () (trap)))', {flag: 'a'})
   const binary = join(root, 'settings.wasm')
   invoke(['build', '--source-map', entry, '-o', binary])
-  const map = new SourceMap(JSON.parse(readFileSync(binary + '.map')))
-  const columns = new Set()
-  const site = encodeURIComponent(basename(file))
-  const length = readFileSync(binary).length
-  for (let i = 0; i < length; i++) {
-    const {originalSource, originalColumn} = map.findEntry(0, i)
-    if (originalSource === site) columns.add(originalColumn)
+  const mappedColumns = path => {
+    const map = new SourceMap(JSON.parse(readFileSync(binary + '.map')))
+    const columns = new Set()
+    const site = encodeURIComponent(basename(path))
+    const length = readFileSync(binary).length
+    for (let i = 0; i < length; i++) {
+      const {originalSource, originalColumn} = map.findEntry(0, i)
+      if (originalSource === site) columns.add(originalColumn)
+    }
+    return columns
   }
-  assert.deepEqual(columns, new Set([data.indexOf('4242')]))
+  assert.deepEqual(mappedColumns(file), new Set([data.indexOf('4242')]))
+
+  const csv = join(root, 'labels.csv')
+  const table = 'note,"code"\r\n🍋,0012\r\n'
+  const header = csv + ':1:6'
+  const type = '(-> (immutable-array/T text/T))'
+  writeFileSync(csv, table, {flag: 'wx'})
+  const requests = [
+    'type --with-definition --select (atom code)',
+    'check-source ' + JSON.stringify('id\n12') + ' type --select (atom id)',
+    'check-source ' + JSON.stringify('a,b\r\n🍋\r\n'),
+    'references --select (atom code)',
+  ].join('\n') + '\n'
+  const replies = invoke(['check', '--stdio', csv], {input: requests})
+  assert.deepEqual(replies.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, matches: [{start: 5, end: 11, type, definition: header}]},
+    {ok: true, matches: [{start: 0, end: 2, type}]},
+    {ok: false, diagnostic: csv + ':2:2: expected 2 CSV fields, got 1'},
+    {ok: true, matches: [{start: 5, end: 11, definition: header}]},
+  ])
+  const columns = build(csv)
+  assert.deepEqual(WebAssembly.Module.imports(columns), [])
+  assert.deepEqual(WebAssembly.Module.exports(columns).map(e => e.name), ['note', 'code'])
+  const fruit = new WebAssembly.Instance(columns).exports
+  assert.equal(fruit.code(), fruit.code())
+  assert.notEqual(fruit.code(), fruit.note())
+  assert.match(invoke(['build', csv, '-o', direct], {status: 2}), /Expected a \.dx file/)
+  writeFileSync(entry, '(import "labels.csv" :as data) (import std/text)\n' +
+    '(fn first [] bool/T (text/= (immutable-array/get (data/code) 0) "0012"))\n' +
+    '(fn main [] unit/T (if (first) () (trap)))')
+  assert.equal(invoke(['definition', entry, '2', '51']), header + '\n')
+  assert.equal(new WebAssembly.Instance(build(entry)).exports.first(), 1)
+  const kept = readFileSync(direct)
+  invoke(['build', '--source-map', entry, '-o', binary])
+  assert.deepEqual(mappedColumns(csv), new Set([table.indexOf('"code"')]))
+  writeFileSync(csv, 'code\n0012\n')
+  build(entry)
+  assert.deepEqual(readFileSync(direct), kept)
+  writeFileSync(csv, 'code\n0021\n')
+  assert.equal(new WebAssembly.Instance(build(entry)).exports.first(), 0)
 }
 
 async function checkCommands(split = false) {

@@ -14,6 +14,7 @@
 - [Labels, defaults and optional parameters](language/arguments.md)
 - [Namespaces, libraries and aliases](language/namespaces.md)
 - [Importing JSON settings](../../../../docs/spec/data-imports.md)
+- [Importing CSV columns](../../../../docs/spec/csv-imports.md)
 
 ## Host access and callback contracts
 

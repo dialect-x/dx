@@ -230,7 +230,7 @@
       (_ (raise (reader/diagnostic "dx.lib" input 0 (text/format "unknown target '" name "'")))))))
 
 ; Describes the repositories and local paths needed by the Git host adapter.
-(fn fetch-plan [(data T) (settings (array/T text/T))] text/T
+(fn fetch-plan [(data T) (files (array/T text/T))] text/T
   (let/* [
     (git (array/map (get data git) (lambda [pin]
       (text/format (json/quote (get pin nickname)) ":{\"repository\":" (json/quote (get pin repository))
@@ -239,4 +239,4 @@
     (paths (array/map (get data dependencies) (lambda [edge] (json/quote (get edge nickname)))))]
     (text/format "{\"name\":" (json/quote (get data name)) ",\"git\":{" (text/join git ",")
       "},\"allowed\":[" (text/join allowed ",") "],\"paths\":[" (text/join paths ",")
-      "],\"settings\":[" (text/join (array/map settings json/quote) ",") "]}")))
+      "],\"dataFiles\":[" (text/join (array/map files json/quote) ",") "]}")))

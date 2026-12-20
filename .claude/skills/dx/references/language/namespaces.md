@@ -9,6 +9,9 @@ A Wasm module is the artifact emitted by the compiler.
 Use `(import "settings.json" :as cfg)` to read [typed JSON settings](../../../../../docs/spec/data-imports.md) at compile time.
 If the file contains `{"port": 4242}`, call `(cfg/port)` for an `i32/T`.
 
+Use `(import "labels.csv" :as fruit)` to load [CSV columns](../../../../../docs/spec/csv-imports.md).
+If the first row is `code,label`, `(fruit/code)` returns an `(immutable-array/T text/T)` with one value per data row.
+
 Write `(namespace app/math :as m ...)` at file scope to define a namespace and import it in the same place.
 Without `:as m`, the last path segment gives the local name `math`.
 Define functions and types with local names.

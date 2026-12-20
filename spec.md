@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Try a second content mapper for CSV tables with named columns.
-Preserve text such as leading zeros, reject malformed rows at source positions and discard unused columns from programs.
+Reuse successful checks and builds of small CSV imports on Linux.
+Check cold and warm launches, backdated cell edits and header diagnostics alongside JSON settings.
 
 ## Bootstrap details
+
+An [imported CSV table](docs/spec/csv-imports.md) supplies an immutable text array per column.
+[Editor and build checks](tests/launcher.mjs) follow the original headers and verify that unused columns disappear from the compiled program.
 
 The [launcher](docs/spec/launcher.md) reuses successful checks and builds that read simple [JSON settings](docs/spec/data-imports.md) files.
 [Cache tests](tests/local-compiler.mjs) change the contents while backdating the file and compare the results with a cold build.
@@ -46,9 +49,6 @@ The [label component](app/label/label.dx) uses `global/private` to track a pendi
 
 A [factory](docs/spec/factory-rows.md) can return a forwarding closure in a nullable reference without invoking its callback.
 The [generated checks](verify/returned-callbacks.md) distinguish setup and live calls and enforce explicit return bounds.
-
-On Linux [`dx search`](.claude/skills/dx/references/commands/search.md) can process four to sixteen small files with a single matcher.
-It shares the [batch reader](tools/source-batch.dx) with `dx select` and `dx fmt --check` and starts each file at line one.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
@@ -182,9 +182,10 @@ Keep previews, exact original source outside edited ranges and regression tests 
 
 ### Data modules
 
-The [JSON settings mapper](docs/spec/data-imports.md) translates a local file to typed declarations with source ranges.
+The [built-in mappers](compiler/content.dx) expose [JSON settings](docs/spec/data-imports.md) and [CSV columns](docs/spec/csv-imports.md) through typed declarations with source ranges.
 Keep the mapping read-only and require an explicit import or a named data file as the entry.
-Use a second format to check the design before exposing a general interface for content mappers.
+Check diagnostics, incremental queries, dependency tracking and tree shaking before adding another format.
+Keep the mapper interface internal while these formats establish the requirements.
 
 Use lazy child adapters for hierarchical data and explicit identity for graphs.
 Keep application metadata, persistence and policy outside the traversal primitives.

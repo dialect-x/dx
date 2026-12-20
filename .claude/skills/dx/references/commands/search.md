@@ -80,7 +80,7 @@ It skips links, hidden entries, `_build` and `node_modules`.
 File IDs are relative paths without the extension.
 The optional `--prefix` prepends a namespace to file IDs, so a grant for `std` can be limited to that directory.
 Targets keep their source paths.
-A [JSON import](../../../../../docs/spec/data-imports.md) contributes a quoted path without opening the data file.
+The report lists [JSON](../../../../../docs/spec/data-imports.md) and [CSV](../../../../../docs/spec/csv-imports.md) imports as quoted paths without opening the data files.
 Pass the quotes through the shell when using a reported data path as a start.
 No manifest resolution or type checking occurs.
 

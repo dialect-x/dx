@@ -41,13 +41,15 @@ function depend(key, path, revision) {
 try {
   mkdirSync(app)
   mkdirSync(repos)
-  const item = '(import "labels.json" :as cfg) (struct/opaque T [(v text/T)]) ' +
-    '(fn make [] T (new T (cfg/title))) (fn read [(x T)] text/T (get x v))'
+  const item = '(import "labels.json" :as cfg) (import "names.csv" :as labels) (struct/opaque T [(v text/T)]) ' +
+    '(fn make [] T (new T (immutable-array/get (labels/title) (cfg/row)))) (fn read [(x T)] text/T (get x v))'
   mkdirSync(join(repos, 'common'))
   const labels = join(repos, 'common', 'labels.json')
-  writeFileSync(labels, '{"title":"shared"}', {flag: 'wx'})
+  writeFileSync(labels, '{"row":0}', {flag: 'wx'})
+  const table = join(repos, 'common', 'names.csv')
+  writeFileSync(table, 'title\nshared\n', {flag: 'wx'})
   const shared = commit('common', '', item)
-  writeFileSync(labels, '{"title":"changed"}')
+  writeFileSync(table, 'title\nchanged\n')
   const other = commit('common', '', item)
   const factory = '(import model/api :as i) (fn make [] i/T (i/make))'
   const left = commit('left', depend('model', '../common', shared), factory)
@@ -72,7 +74,7 @@ try {
   assert.deepEqual(graph.libraries.right.dependencies, {data: 'common'})
   assert.equal(graph.libraries.common.repository, '../repos/common')
   assert.equal(graph.libraries.common.commit, shared)
-  assert.deepEqual(graph.libraries.common.files, ['api.dx', 'dx.lib', 'labels.json'])
+  assert.deepEqual(graph.libraries.common.files, ['api.dx', 'dx.lib', 'labels.json', 'names.csv'])
   assert.deepEqual(graph.libraries.left.files, ['api.dx', 'dx.lib'])
   assert.deepEqual(graph.libraries.right.files, ['api.dx', 'dx.lib'])
   const cache = join(app, '_build/dx-deps')
@@ -108,7 +110,7 @@ try {
   plan(commit('right', '(depend data (path "../common"))', reader))
   assert.match(command(1, 'fetch'), /cannot declare editable paths/)
   assert.equal(readFileSync(lock, 'utf8'), original)
-  // Move both parents to a commit that changes only the leaf's settings.
+  // Move both parents to a commit that changes only the leaf's CSV table.
   plan(next, allow, commit('left', depend('model', '../common', other), factory))
   command(0, 'fetch')
   const updated = JSON.parse(readFileSync(lock, 'utf8')).libraries.common

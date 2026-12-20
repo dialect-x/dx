@@ -47,8 +47,8 @@ function driver(mode, directory, value) {
 
 function fetchPlan(directory, origin) {
   const plan = JSON.parse(driver('--fetch-plan', directory, origin))
-  // An omitted field could silently leave imported settings out of the snapshot.
-  if (!Array.isArray(plan?.settings)) throw incompatibleCompiler('fetch plan')
+  // An omitted field could silently leave imported data out of the snapshot.
+  if (!Array.isArray(plan?.dataFiles)) throw incompatibleCompiler('fetch plan')
   return plan
 }
 
@@ -79,7 +79,7 @@ function readGit(pin, work) {
     const tab = row.indexOf('\t')
     const name = row.slice(tab + 1)
     if (name === 'dx.lib' || name.endsWith('.dx')) sources.push(name)
-    else if (!name.endsWith('.json')) continue
+    else if (!name.endsWith('.json') && !name.endsWith('.csv')) continue
     blobs.set(name, row.slice(0, tab).split(' '))
   }
   if (!blobs.has('dx.lib')) throw new Error('Pinned repository has no root dx.lib')
@@ -114,7 +114,7 @@ function readGit(pin, work) {
   stage(sources)
   const plan = fetchPlan(snapshot, pin.repository)
   if (plan.paths.length || plan.allowed.length) throw new Error('Pinned libraries cannot declare editable paths or grant repository access')
-  if (plan.settings.length) stage(plan.settings)
+  if (plan.dataFiles.length) stage(plan.dataFiles)
   const files = [...hashes.keys()].sort()
   const index = files.map(file => hashes.get(file) + '  ' + file + '\n').join('')
   return {files, digest: hash(index), snapshot, name: plan.name, git: plan.git}

@@ -105,9 +105,9 @@ Branches and tags are unsupported.
 Local working tree changes have no effect.
 Fetch reads Git objects in a temporary bare repository without checking out a worktree or running dependency scripts.
 Each provider must have a root `dx.lib`.
-The snapshot includes that manifest, all committed `.dx` files and [JSON settings](../../../../../docs/spec/data-imports.md) imported by exposed namespaces or their local dependencies.
+The snapshot includes that manifest, all committed `.dx` files and data files imported by exposed namespaces or their local dependencies.
 All selected files must be regular UTF-8 files.
-Each provider's settings are private and use its own source directory.
+Each provider’s [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV tables](../../../../../docs/spec/csv-imports.md) are private and use its own source directory.
 Other files stay out of the snapshot.
 
 A pinned library may request other exact Git commits.

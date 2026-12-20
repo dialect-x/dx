@@ -175,7 +175,7 @@
       (reservation (text/format (text/slice owner 4 (text/code-unit-length owner)) "/" name)))
     (_ (reservation (text/format owner "/" name)))))
 
-; Keep public settings names identical when a data file is checked as an entry.
+; Keep public member names identical when a data file is checked as an entry.
 (fn/private member [(owner text/T) (entry text/T)] bool/T
   (or (! (text/= owner entry)) (text/starts-with owner "std/") (module/mapped owner)))
 

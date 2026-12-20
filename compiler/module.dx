@@ -48,9 +48,10 @@
     (! (text/contains name "\u0000"))
     (! (array/any (text/split name "/") (lambda [part] (match part ((:or "" "." "..") true) (_ false)))))))
 
-; Checks the suffix and line boundaries required for a JSON settings path.
-(fn settings-path [(path text/T)] bool/T
-  (and (text/ends-with path ".json") (! (text/contains path "\r")) (! (text/contains path "\n"))))
+; Checks the suffix and line boundaries required for a supported data path.
+(fn data-path [(path text/T)] bool/T
+  (and (or (text/ends-with path ".json") (text/ends-with path ".csv"))
+    (! (text/contains path "\r")) (! (text/contains path "\n"))))
 
 ; Gives a mapped file a distinct identity from a namespace with the same spelling.
 (fn file-owner [(path text/T)] text/T
@@ -59,6 +60,10 @@
 ; Mapped file identities cannot collide with namespace names since written paths exclude colons.
 (fn mapped [(owner text/T)] bool/T
   (text/ends-with owner ":file"))
+
+; Identifies a mapped table by its logical owner even when the resolver changes the physical path.
+(fn csv-file [(owner text/T)] bool/T
+  (text/ends-with owner ".csv:file"))
 
 ; Returns the file path for a resolved namespace or an explicitly quoted data file.
 (fn source-path [(target text/T)] text/T
@@ -99,7 +104,7 @@
 (fn/private header [(items (array/T reader/Form)) (at i32/T) (inline bool/T)] (result/T Header Error)
   (match items
     ((:array _ {value (Text path)} {value (Keyword "as")} {value (Symbol alias)})
-      :when (and (! inline) (settings-path path))
+      :when (and (! inline) (data-path path))
       (variant _ Ok (new Header path alias 4 true)))
     ((:array _ {value (Symbol name)} {value (Keyword "as")} {value (Symbol alias)} :rest)
       (variant _ Ok (new Header name alias 4 false)))

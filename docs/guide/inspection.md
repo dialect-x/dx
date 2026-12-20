@@ -167,7 +167,7 @@ For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix 
 Find the modules affected by a change to `std/json` or inspect just one file in a directory.
 The [import report](../../compiler/dependency.dx) reads dX files under the granted directory and visits each namespace once, including in cycles.
 Use `--reverse` with several starting namespaces to find their dependents in one traversal.
-For a [JSON import](../spec/data-imports.md), keep the double quotes around the path to distinguish it from a dX namespace.
+For [JSON settings](../spec/data-imports.md) and [CSV columns](../spec/csv-imports.md), keep the double quotes around the path to distinguish it from a dX namespace.
 Use `--prefix std` to give those files their `std/` names and `--direct` to limit the report to immediate neighbors.
 
 ```sh

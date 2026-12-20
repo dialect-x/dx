@@ -24,7 +24,8 @@ It does not follow alternate spellings or search other files.
 With a [settings file](../../../../../docs/spec/data-imports.md#check-a-settings-file-directly) as the entry, use `./dx type --with-definition tests/fixtures/settings.json --select '(atom port)'`.
 The selector matches decoded keys and returns spans that include their original quotes.
 The same selector works with `dx definition` and `dx references`.
-To change JSON text in a checker session, send `check-source` with the revised document.
+For a [CSV table](../../../../../docs/spec/csv-imports.md#checking-a-table-directly), `./dx type --with-definition tests/fixtures/columns.csv --select '(atom code)'` locates the quoted header.
+To change either file in a checker session, send `check-source` with the revised document.
 
 To preview a local rename, use `./dx rename FILE LINE COLUMN NAME`, `./dx rename FILE --offset N NAME` or `./dx rename FILE --select QUERY NAME`.
 Use a required parameter or an explicit local binding and supply one unqualified symbol as the new name.

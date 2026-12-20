@@ -1,6 +1,6 @@
 # Import JSON settings
 
-[Specification](../../spec.md#data-modules) · [Namespaces and aliases](../../.claude/skills/dx/references/language/namespaces.md) · [Glossary](../glossary.md#content-mapper)
+[Specification](../../spec.md#data-modules) · [Namespaces and aliases](../../.claude/skills/dx/references/language/namespaces.md) · [CSV columns](csv-imports.md) · [Glossary](../glossary.md#content-mapper)
 
 Save this object as `settings.json` beside `main.dx`.
 

@@ -165,7 +165,7 @@
         (discover scan next seen inline)))))
 
 ; Lists data files imported by the exposed namespaces of one staged Git library.
-(fn settings [(data manifest/T) (load source/Loader)] (array/T text/T)
+(fn data-files [(data manifest/T) (load source/Loader)] (array/T text/T)
   (let scan (new Scan data load (map/create) (set/create))
     (do
       (array/for-each (get data exposed) (lambda [name]

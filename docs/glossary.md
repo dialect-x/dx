@@ -86,7 +86,7 @@ A [named component target](../.claude/skills/dx/references/commands/targets.md#n
 ### Content mapper
 
 A content mapper turns a file into typed declarations while retaining locations in the original text.
-The [JSON mapper](../compiler/content.dx) makes [settings](spec/data-imports.md) available through zero-argument functions.
+The [built-in mappers](../compiler/content.dx) expose [JSON settings](spec/data-imports.md) and [CSV columns](spec/csv-imports.md) through zero-argument functions.
 
 ### Continuation
 
@@ -177,7 +177,7 @@ A [named host row](../.claude/skills/dx/references/language/helper-bounds.md#nam
 ### Import
 
 An [import](../.claude/skills/dx/references/language/namespaces.md) makes definitions from another dX module available through a local name.
-A quoted [JSON import](spec/data-imports.md) supplies typed settings through a local alias.
+A quoted import exposes [JSON settings](spec/data-imports.md) or [CSV columns](spec/csv-imports.md) through a local alias.
 A [host import](../.claude/skills/dx/references/wasm-interop/imports.md) declares a value or operation the Wasm host must provide.
 
 ### Inference

@@ -37,7 +37,7 @@ The runtime supplies the command’s arguments, imports and permissions.
 ## Keep a project in memory
 
 For repeated builds, `const project = compiler.snapshot(files)` keeps a fixed copy of the sources.
-For [quoted JSON imports](../spec/data-imports.md), include a path such as `settings.json` with its original JSON text in `files`.
+For [JSON settings](../spec/data-imports.md) or [CSV columns](../spec/csv-imports.md), include a path such as `settings.json` or `labels.csv` with the original text in `files`.
 Call `project.compile('math.dx', 'double')` or `project.buildCommand('app.dx')` to build from that copy.
 Call `project.withChanges(path, changes)` to derive a new snapshot without resending the other files.
 Each change supplies `text` and an optional half-open `range` with `start` and `end` positions.
