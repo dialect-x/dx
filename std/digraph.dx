@@ -23,6 +23,12 @@
 ; Includes isolated nodes in the total.
 (fn (size Key) [(graph (T Key))] i32/T (map/size (get graph nodes)))
 
+; Returns a snapshot of at most `limit` distinct node keys in unspecified order, including isolated nodes.
+; Reads at most `max(64, limit)` buckets without visiting edges, hashing or comparing keys.
+; A sparse table may yield fewer keys or none and a nonpositive limit gives an empty array.
+(fn (preview Key) [(graph (T Key)) (limit i32/T)] (array/T Key)
+  (array/map (map/preview (get graph nodes) limit) (lambda [entry] (get entry first))))
+
 ; Checks whether a node exists.
 ; Looks up the key without inserting it.
 (fn (contains (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T

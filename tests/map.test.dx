@@ -1,5 +1,6 @@
 (import std/map)
 (import std/set)
+(import std/digraph)
 (import std/array)
 (import std/iter)
 (import std/text)
@@ -100,15 +101,18 @@
 (impl equal/Eq Watched (equal probe-equal))
 (impl hash/Hash Watched (hash probe-hash))
 
-(test "map and set previews do not invoke key operations"
+(test "map, set and graph previews do not invoke key operations"
   (let/* [
     (table ((map/create Watched bool/T)))
     (items ((set/create Watched)))
+    (graph ((digraph/create Watched)))
     (key (new Watched false))]
     (do (map/put table key true)
       (set/insert items key)
+      (digraph/add-node graph key)
       (set key sealed true)
       (and (match (map/preview table 1) ((:array {first k second true}) (ref/same k key)) (_ false))
+        (match (digraph/preview graph 1) ((:array x) (ref/same x key)) (_ false))
         (match (set/preview items 1) ((:array x) (ref/same x key)) (_ false))))))
 
 ; Deleting lower integer keys leaves the surviving entry beyond the first 64 buckets.

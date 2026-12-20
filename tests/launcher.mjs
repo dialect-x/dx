@@ -489,7 +489,7 @@ function checkRecordPreviews() {
   const wrap = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
   const input = [counts, wrap(15, counts), wrap(16, counts),
     '(comment/declarations "; greeting\\n(fn f [] bool/T true)")',
-    '((digraph/create i32/T))', counts].join('\n')
+    '(digraph/strongly-connected-components ((digraph/create i32/T)))', counts].join('\n')
   const replies = invoke(args, {input}).trimEnd().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(replies[0], {ok: true, type: 'diagnostic/Counts', value, truncated: false})
   for (const [i, depth, body] of [[1, 15, '{:processed 8 …}'], [2, 16, '{…}']]) {
@@ -498,7 +498,7 @@ function checkRecordPreviews() {
   }
   assert.deepEqual(replies[3], {ok: true, type: '(array/T comment/Declaration)', truncated: false, length: 1,
     value: '[{:start 11 :end 32 :leading (Some {:start 0 :end 10 :markdown "greeting"}) :tail (None)}]'})
-  assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (digraph/T i32/T)'})
+  assert.deepEqual(replies[4], {ok: false, diagnostic: 'cannot display evaluation result of type (digraph/Components i32/T)'})
   assert.deepEqual(replies[5], replies[0])
 }
 
@@ -584,7 +584,8 @@ function checkSortedArrayPreviews() {
 }
 
 async function checkSnapshotPreviews() {
-  const args = ['eval', '--import', 'std/map', '--import', 'std/set', '--import', 'std/iter', '--import', 'std/bitset']
+  const args = ['eval', '--import', 'std/map', '--import', 'std/set', '--import', 'std/iter',
+    '--import', 'std/bitset', '--import', 'std/digraph', '--import', 'std/option']
   const item = '(let m ((map/create i32/T text/T)) (do (map/put m 2 "first") (map/put m 2 "λ🙂") m))'
   assert.equal(invoke([...args, item]), '(map [2 "λ🙂"]) : (map/T i32/T text/T)\n')
   const table = '(let m ((map/create i32/T i32/T)) (do (iter/for-each (iter/range 0 10) (lambda [x] (map/put m x (+ x 1)))) m))'
@@ -595,13 +596,22 @@ async function checkSnapshotPreviews() {
   const bits = (...indices) => '(match (bitset/create 4096) ((Some b) (do ' +
     indices.map(i => '(bitset/insert b ' + i + ') ').join('') + 'b)) (_ (trap)))'
   const dense = bits(...Array.from({length: 20}, (_, i) => 19 - i))
+  const graph = '(let g ((digraph/create i32/T)) (do (digraph/add-node g 4) ' +
+    '(digraph/connect g 2 2) (digraph/connect g 2 1) (digraph/connect g 2 1) g))'
+  const nodes = (n, key = 'i') => '(let g ((digraph/create i32/T)) (do (iter/for-each (iter/range 0 ' + n +
+    ') (lambda [i] (do (digraph/add-node g ' + key + ') ()))) g))'
+  const key = '(let g ((digraph/create (option/T i32/T))) (do (digraph/add-node g (variant _ Some 4)) g))'
   const input = ['((map/create i32/T i32/T))', values(0), table, values(20), sparse, nested,
     wrap(15, table), wrap(16, item), wrap(16, '((map/create i32/T (-> i32/T)))'), item,
-    bits(2048, 31, 31, 2047), bits(4095), dense, wrap(16, dense), '(ref/null bitset/T)', bits(32, 1)].join('\n')
+    bits(2048, 31, 31, 2047), bits(4095), dense, wrap(16, dense), '(ref/null bitset/T)', bits(32, 1),
+    '((digraph/create i32/T))', nodes(16), nodes(20), nodes(65, '(+ 64 (* 128 i))'),
+    wrap(1, nodes(20)), wrap(15, key), wrap(16, graph), '(ref/null (digraph/T i32/T))',
+    '(ref/null (digraph/T (-> i32/T)))', graph].join('\n')
   const replies = invoke([...args, '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
   const view = (type, length, value, truncated = false) => ({ok: true, type, length, value, truncated})
   const map = '(map/T i32/T i32/T)'
   const set = '(set/T i32/T)'
+  const network = '(digraph/T i32/T)'
   const prefix = n => Array.from({length: n}, (_, i) => i).join(' ')
   const pairs = Array.from({length: 8}, (_, i) => '[' + i + ' ' + (i + 1) + ']').join(' ')
   assert.deepEqual(replies, [
@@ -621,18 +631,31 @@ async function checkSnapshotPreviews() {
     view('(array/T '.repeat(16) + 'bitset/T' + ')'.repeat(16), 1, '['.repeat(16) + '(bitset … 20 more)' + ']'.repeat(16), true),
     {ok: true, type: '(Nullable bitset/T)', value: 'null'},
     view('bitset/T', 2, '(bitset 1 32)'),
+    view(network, 0, '(digraph)'),
+    view(network, 16, '(digraph ' + prefix(16) + ')'),
+    view(network, 20, '(digraph ' + prefix(16) + ' … 4 more)', true),
+    view(network, 65, '(digraph … 65 more)', true),
+    view('(array/T ' + network + ')', 1, '[(digraph ' + prefix(15) + ' … 5 more)]', true),
+    view('(array/T '.repeat(15) + '(digraph/T (option/T i32/T))' + ')'.repeat(15), 1,
+      '['.repeat(15) + '(digraph (Some …))' + ']'.repeat(15), true),
+    view('(array/T '.repeat(16) + network + ')'.repeat(16), 1, '['.repeat(16) + '(digraph … 3 more)' + ']'.repeat(16), true),
+    {ok: true, type: '(Nullable (digraph/T i32/T))', value: 'null'},
+    {ok: false, diagnostic: 'cannot display evaluation result of type (Nullable (digraph/T (-> i32/T)))'},
+    view(network, 3, '(digraph 1 2 4)'),
   ])
-  const session = evaluationSession(compiler, ['std/map'])
+  const session = evaluationSession(compiler, ['std/map', 'std/digraph'])
   try {
-    const accessors = async depth => {
-      const reply = await session.compile(wrap(depth, item))
+    const accessors = async (depth, expression = item) => {
+      const reply = await session.compile(wrap(depth, expression))
       const module = new WebAssembly.Module(Buffer.from(reply.wasm, 'base64'))
       return WebAssembly.Module.exports(module).map(entry => entry.name)
     }
     const last = await accessors(15)
     assert.ok(last.includes('entry15-0') && !last.includes('entry15-1'))
-    const end = await accessors(16)
-    assert.ok(end.includes('size16') && !end.includes('preview16') && !end.includes('count16'))
+    for (const expression of [item, graph]) {
+      const end = await accessors(16, expression)
+      assert.ok(end.includes('size16') && !end.includes('preview16') && !end.includes('count16'))
+    }
   } finally {
     session.close()
   }

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preview the distinct nodes of a directed graph in `./dx eval`.
-Keep the work bounded even for a sparse graph with many edges.
+Clone a file map without hashing or comparing keys when applying editor changes.
+Keep the parent snapshot independent and preserve the iteration order of the copy.
 
 ## Bootstrap details
+
+[Graph previews](.claude/skills/dx/references/commands/previews.md#arrays-and-collections) in `./dx eval` show distinct node keys, including isolated nodes.
+They share the enclosing preview budget and never traverse edges.
 
 A [single flag](docs/spec/match-effects.md) can choose an option constructor and decide the guard on its payload.
 The [paired error tests](verify/error-handling.md#raised-and-forwarded-errors) distinguish the same local, its negation, a separate input and a shadowed binding.
@@ -46,9 +49,6 @@ A missing bound leaves the callback unrestricted and an explicit `:effects []` f
 
 [Array shrinking](docs/spec/parsing.md#property-shrinking) copies the two retained ranges around a deletion.
 The [candidate tests](tests/shrink.test.dx) check the original search order, independent slots and shared elements.
-
-The [signature checker](docs/spec/native-calls.md) stores the declaration of a named native callback or continuation as a nullable reference.
-Aliases preserve its identity and anonymous signatures still compare their parameter and result slots.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

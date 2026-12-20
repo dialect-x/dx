@@ -13,6 +13,9 @@ Keep node records separately when they carry mutable data.
   Self-links are allowed.
 - `digraph/size` counts nodes.
   `digraph/contains` checks membership.
+  `digraph/preview` returns up to the requested number of node keys in unspecified order without visiting edges.
+  It reads at most `max(64, limit)` buckets, so a sparse graph can yield fewer keys or none.
+  See [evaluator previews](../commands/previews.md#arrays-and-collections) for an example.
   `digraph/out-degree` counts distinct destinations without copying the neighbors and returns zero for missing keys.
   `digraph/neighbors` and `digraph/predecessors` return fresh arrays of outgoing and incoming neighbors in insertion order.
   A missing key has no neighbors.

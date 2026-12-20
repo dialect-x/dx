@@ -10,6 +10,10 @@ Each key, value or member costs one slot in the shared budget of 16.
 The evaluator visits at most 64 buckets per table without hashing or comparing keys.
 A sparse table can display fewer entries than fit and still reports the exact omitted count.
 
+A [directed graph](../../std/digraph.dx) uses the same bounded snapshot protocol to show node keys only.
+Each key consumes a slot before its contents and the evaluator never follows edges.
+The total counts distinct nodes, including isolated nodes and keys beyond the first 64 buckets.
+
 A [bitset](../../std/bitset.dx) tracks its member count on successful insertions and removals.
 The [preview planner](../../compiler/preview.dx) reads that count and requests a bounded snapshot using the same accessors as a hash set.
 Only the first 64 words contribute indices, so the omitted count includes members at index 2,048 or higher.
@@ -116,7 +120,7 @@ The [launcher checks](../../tests/launcher.mjs) cover empty results, truncation 
 The [pipeline checks](../../compiler/pipeline.test.dx) verify the packed type and accessor depth.
 
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) previews nested arrays, pairs, options and results with a shared budget of 16 slots.
-The reply reports truncation throughout the tree and includes a length for outer arrays, vectors, ordered bags, hash maps, hash sets, ordered trees, range sets and range maps.
+The reply reports truncation throughout the tree and includes `length` for the [outer collections listed in the JSON guide](../../.claude/skills/dx/references/commands/previews.md#json-and-preview-limits).
 Bag and tree lengths count occurrences including duplicates.
 The [launcher tests](../../tests/launcher.mjs) check the accessor budget on deep types and trap on extra reads at either level of a nested array.
 

@@ -186,7 +186,7 @@
     (_ (if (<= depth (limit))
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix (if (text/= kind "bitset") "count" "size") " a)")) ()))
     (source (match kind
-      ((:or "map" "set" "bitset") :when (< depth (limit)) (snapshot state id prefix arg types))
+      ((:or "map" "set" "digraph" "bitset") :when (< depth (limit)) (snapshot state id prefix arg types))
       (_ arg)))
     (fields (try/result (array/try-init (array/length types) (lambda [(i i32/T)] (result/T Shape text/T)
       (let/* [
@@ -196,7 +196,7 @@
         (if (>= at (limit)) (variant _ Ok (variant _ Cut))
           (let read (match kind
             ("map" (text/format "(get (array/get a i) " (array/get names i) ")"))
-            ((:or "set" "bitset") "(array/get a i)")
+            ((:or "set" "digraph" "bitset") "(array/get a i)")
             (_ (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")))
             (do
               (add state (text/format "entry" id "-" i)
@@ -253,6 +253,8 @@
       ({head (Named {owner "std/bitset" token {value (Symbol "T")}})}
         (let word (signature/make (get layer source) (get layer token) "i32/T" (variant _ Builtin) (array/literal signature/Type))
           (indexed state layer depth "bitset" (array/literal text/T) (array/literal _ word))))
+      ({head (Named {owner "std/digraph" token {value (Symbol "T")}}) args (:array item)}
+        (indexed state layer depth "digraph" (array/literal text/T) (array/literal _ item)))
       ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array item)}
         (indexed state layer depth "set" (array/literal text/T) (array/literal _ item)))
       ({head (Named {owner "std/map" token {value (Symbol "T")}}) args (:array key value)}

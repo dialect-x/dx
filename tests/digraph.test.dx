@@ -19,6 +19,35 @@
 (fn/private reaches [(graph (digraph/T i32/T)) (a i32/T) (b i32/T)] bool/T
   (iter/any (digraph/breadth-first graph a) (lambda [key] (= key b))))
 
+(test "node previews include isolated keys and ignore loops and repeated edges"
+  (let/* [
+    (graph ((digraph/create i32/T)))
+    (_ (digraph/add-node graph 4))
+    (_ (digraph/connect graph 2 2))
+    (_ (digraph/connect graph 2 1))
+    (_ (digraph/connect graph 2 1))
+    (keys (digraph/preview graph 3))
+    (prefix (digraph/preview graph 1))]
+    (do
+      (array/sort keys)
+      (and
+        (match keys ((:array 1 2 4) true) (_ false))
+        (= 2 (digraph/out-degree graph 2))
+        (= 1 (array/length prefix))
+        (= (array/get prefix 0) (array/get (digraph/preview graph 3) 0))
+        (= 0 (array/length (digraph/preview graph 0)))
+        (= 0 (array/length (digraph/preview graph -1)))))))
+
+(test "node previews bound bucket scans independently of the number of keys"
+  (let graph ((digraph/create i32/T))
+    (do
+      ; After resizing to 128 buckets all 65 nodes land in bucket 64.
+      (iter/for-each (iter/range 0 65) (lambda [i] (do (digraph/add-node graph (+ 64 (* 128 i))) ())))
+      (and
+        (= 65 (digraph/size graph))
+        (= 0 (array/length (digraph/preview graph 16)))
+        (= 65 (array/length (digraph/preview graph 65)))))))
+
 (test "out-degree counts unique destinations including a self-loop"
   (let graph ((digraph/create i32/T))
     (do

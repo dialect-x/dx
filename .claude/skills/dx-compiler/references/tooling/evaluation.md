@@ -48,7 +48,7 @@ For sorted arrays, qualify the cached key type and its arguments in generated si
 Guard both callbacks in tests so a projection or comparison during display would trap.
 Qualify both generated calls and types when the collection namespace is a transitive dependency.
 Keep the `vector` shape distinct from the packed byte array used for SIMD values.
-For bitsets, hash maps and hash sets, read the total with `sizeN` and generate `previewN` and `countN` only when a slot remains.
+For bitsets, hash maps, hash sets and directed graphs, read the total with `sizeN` and generate `previewN` and `countN` only when a slot remains.
 Use the public bounded snapshot for `entryN-I` accessors and count omitted entries against the original total.
 A sparse table may exhaust the bucket budget before the slot budget.
 For ordered trees, range sets and range maps, use `size` and `maybe-at` to read a bounded prefix without materializing all entries.
