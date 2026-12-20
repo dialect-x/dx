@@ -49,6 +49,12 @@ Use `signature/problem` with the offending written token when a lookup fails.
 Preserve any more specific location already supplied by a nested check.
 Check the full diagnostic with an emoji before the error to catch confusion between UTF-16 offsets and displayed columns.
 
+A compiler unit test builds the checker from its workspace sources.
+`--compiler` selects the compiler that builds the test.
+To verify a regression, run the [unsaved suite](../../dx/references/commands/tests.md) in both the old and new trees with the same compiler.
+For example, run `./dx test --compiler "$command" --workspace . --filter 'assembled from captures' --stdin-file compiler/program.test.dx < "$new_suite"` in each tree.
+Use absolute paths for the command and the new suite, then confirm that the same named test fails before the change and passes afterward.
+
 For self-contained negative examples, use `rejects` in [the diagnostic suite](../../../../compiler/diagnostic.test.dx) and check the original column and message.
 Use `node tests/check-session.mjs --compiler FILE.wasm --names` for examples that depend on the real standard library.
 Test both the reason for rejection and the token it points to.

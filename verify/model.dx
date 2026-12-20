@@ -559,6 +559,7 @@
         (change "(supplied-option bindings scope value \"Some\" (array/literal _ child) stack)"
           "(supplied-option bindings scope value \"None\" (array/literal _) stack)"))
       (register "row" "nested-options" 72 rows drop-option-targets :library "nested-hook")
+      (register "option-callback" "projected-captures" 256 rows trap-forwarding)
       (register "option-callback" "nullable-captures" 256 rows
         (change "((Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))"
           "((Primitive \"ref/require-non-null\" _) (list/empty))\n    ((Primitive \"ref/nullable\" (:array value))"))

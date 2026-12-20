@@ -53,6 +53,17 @@
             (text/contains code "(ref/nullable (ref/func read))")))
         (_ false)))))
 
+(test "projection inside a closure preserves the same invocation and setup predictions"
+  (let cases (sample/projected-captures)
+    (and
+      (coverage cases 256 48 128)
+      (text/contains (get (array/get cases 0) replay) "(match (get (new Box hook) hook)")
+      (text/contains (get (array/get cases 6) replay) "(match (get (new Box saved) hook)")
+      (match (array/get cases 254)
+        ({replay source runs (:array {calls 1 ticks 1 result 7})}
+          (text/contains source "(ref/require-non-null (get (new Box (get b hook)) hook))"))
+        (_ false)))))
+
 (test "a nullable hook can be null or invoke a second native reference through a returned closure"
   (let cases (sample/nullable-rows)
     (and

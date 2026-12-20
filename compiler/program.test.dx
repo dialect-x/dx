@@ -11369,6 +11369,35 @@
       (reject "(ref/nullable read)" "run -> read -> env.read")
       (reject "unknown" "run -> indirect call"))))
 
+(test "a returned closure projects an immutable record assembled from captures"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "
+      "(type/alias Hook (Nullable (-> i32/T))) (struct Box [(tag i32/T) (task Hook)]) "
+      "(fn make [(n i32/T) (f Hook)] (-> i32/T) "
+      "  (lambda [] (match (get (new Box n f) task) ((non-null g) (g)) (null 0)))) "
+      "(fn run [] i32/T :effects [] (apply (make 0 (ref/nullable local))))"))
+    (both (lambda [source]
+      (and (result/is-ok (check source ""))
+        (match (check (text/replace source "(ref/nullable local)" "(ref/nullable read)") "")
+          ((Err {message message}) (text/contains message "run -> read -> env.read"))
+          (_ false)))))
+    (reject (lambda [source path]
+      (match (check source "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (both code)
+      (both (text/replace code "(new Box n f)" "(new Box n (get (new Box n f) task))"))
+      (both (text/replace code "(get (new Box n f) task) ((non-null g) (g)) (null 0)"
+        "(new Box n f) ({task (non-null g)} (g)) (_ 0)"))
+      (reject (text/replace code "(task Hook)" "(mut task Hook)") "indirect call")
+      (reject (text/replace code "new Box n f" "new Box (read) f") "read -> env.read")
+      (reject (text/replace code "new Box n f" "new Box n (do (read) f)") "read -> env.read")
+      (let takes-task (text/replace code "(f Hook)] (-> i32/T)" "(f Hook)] (-> Hook i32/T)")
+        (reject (text/replace (text/replace takes-task "(lambda []" "(lambda [f]")
+          "(make 0 (ref/nullable local))" "(make 0 (ref/nullable local)) (ref/nullable read)") "indirect call")))))
+
 (test "a captured nullable field must stay immutable to select a callback at construction"
   (let/* [
     (code (text/format

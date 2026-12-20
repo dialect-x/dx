@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep the callback dependency on invocation when a closure builds an immutable record from captured values.
-Check every field initializer and distinguish a capture from an invocation parameter.
+Let the command launcher show its overview, usage and command help without starting Node.
+Keep offline library help, structured output and package diagnostics intact.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/factory-rows.md) preserves callback dependencies through immutable records built from captures.
+[Generated pairs](verify/optional-callbacks.md#nullable-and-optional-rows) compare the inferred and written invocation bounds.
 
 [Structural queries](.claude/skills/dx/references/commands/selectors.md) can skip a file when none of the alternatives has its required tokens.
 The [selector](docs/spec/selector.md) still checks syntax, replacement validity and explicit match counts.
@@ -46,9 +49,6 @@ The [expression checker](.claude/skills/dx-compiler/references/lookup/inference.
 
 [JSON Lines failures](docs/spec/json.md) support `text/Display` when their input error does.
 [Streaming commands](.claude/skills/dx/references/commands/streams.md) use `cli/format-stdin-error` to keep stdin diagnostics separate from file errors.
-
-The [effect checker](docs/spec/factory-rows.md) separates setup from invoking a captured nullable callback.
-[Factory comparisons](verify/optional-callbacks.md#nullable-and-optional-rows) check closures, native references, immutable fields and discarded results.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

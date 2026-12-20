@@ -94,7 +94,7 @@
 ; Compare each inferred factory with a written result row and a separate setup bound.
 ; Match a missing, local or imported callback directly or after saving it.
 ; Requiring a non-null reference covers just the two present inputs.
-(fn/private capture [(i i32/T)] Case
+(fn/private capture [(i i32/T) (project bool/T)] Case
   (let/* [
     (group (i32// i 2))
     (explicit (= (i32/% i 2) 1))
@@ -109,8 +109,9 @@
     (kind (if native "FnRef" "->"))
     (declaration (text/format "(hook (Nullable (" kind " i32/T)) :default (ref/null _))"))
     (slot (if field "(get b hook)" "hook"))
-    (subject (if alias "saved" slot))
-    (body (if require (text/format "(apply (ref/require-non-null " slot "))")
+    (value (if alias "saved" slot))
+    (subject (if project (text/format "(get (new Box " value ") hook)") value))
+    (body (if require (text/format "(apply (ref/require-non-null " subject "))")
       (text/format "(match " subject " ((non-null g) (apply g)) (null 0))")))
     (closure (text/format "(lambda [] " body ")"))
     (factory (if alias (text/format "(let saved " slot " " closure ")") closure))
@@ -139,7 +140,10 @@
       report (variant _ Some report) diagnostics (denied expected effects "")})))
 
 ; Separates setup from invoking or discarding a closure over a nullable callback.
-(fn nullable-captures [] (array/T Case) (array/init 256 capture))
+(fn nullable-captures [] (array/T Case) (array/init 256 (lambda [i] (capture i false))))
+
+; Checks an immutable record built from the capture inside the returned lambda.
+(fn projected-captures [] (array/T Case) (array/init 256 (lambda [i] (capture i true))))
 
 (fn/private supplied [(name text/T) (i i32/T) (native bool/T) (explicit bool/T)] text/T
   (let value (target i native)

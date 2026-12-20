@@ -23,6 +23,11 @@ Compare the factory type, root report, diagnostics and emitted bytes in each pai
 Count the setup import even when the caller discards the closure.
 Dropping the target of `ref/require-non-null` must let a forbidden read run.
 
+Run `node verify/effect.mjs --model projectedCaptures --mutate` for another 128 pairs.
+Each returned closure constructs an immutable record from captured values and reads its nullable callback.
+Check the same signatures, setup calls and invocation effects as the direct captures.
+Replacing a reachable branch of the deferred match with a trap in the checker must allow a forbidden read to execute.
+
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 The [callback generator](option-callback.dx) compares a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.

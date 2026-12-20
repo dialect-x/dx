@@ -12,6 +12,11 @@ A match on the captured value and a direct call through `ref/require-non-null` k
 A closed dispatcher that matches its own nullable argument uses the value supplied to each call.
 The [nullable capture checks](../../verify/optional-callbacks.md#nullable-and-optional-rows) compare inferred rows with written contracts.
 
+The checker can also follow a match or field read through an immutable record constructed inside the returned lambda.
+Every initializer must be a captured local, an immutable field read from such a value or another record satisfying the same rule.
+A call in an unselected field still needs permission.
+An invocation parameter can differ on every call, even if its name shadows a capture.
+
 A saved closure can follow setup in a `do` or a nested binding initializer.
 The checker charges setup to construction and keeps the forwarding closure’s calls on the result.
 An early return in setup can bypass the binding and the remaining steps.

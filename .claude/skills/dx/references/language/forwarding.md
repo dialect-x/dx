@@ -99,6 +99,23 @@ Any host call before the lambda still counts toward construction.
     (= (apply (later (ref/nullable (lambda [] 7)))) 7)))
 ```
 
+Building an immutable record in the lambda preserves the dependency when all initializers copy captured values.
+The checker inspects every initializer, including fields the lambda never reads.
+
+```dx
+(struct/private Job [(task (Nullable (-> i32/T)))])
+
+(fn/private schedule [(task (Nullable (-> i32/T)))] (-> i32/T)
+  (lambda []
+    (match (get (new Job task) task)
+      (null 0)
+      ((non-null run) (run)))))
+
+(test "a callback copied into a job keeps its invocation effects"
+  (and (= (apply (schedule (ref/null _))) 0)
+    (= (apply (schedule (ref/nullable (lambda [] 8)))) 8)))
+```
+
 A standard option can wrap the nullable callback.
 `None` and `Some null` supply no invocation effects but can run different fallback code.
 The checker accounts for the host calls in each reachable fallback.

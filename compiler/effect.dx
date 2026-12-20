@@ -3666,11 +3666,14 @@
     known))
 
 ; A chain of field reads from a capture has no setup calls.
+; Constructing an immutable record also keeps that property when every initializer does.
 ; Only callback lookup can tolerate mutation because it discards mutable identities and retains checked bounds.
 (fn/private captured-path [(params (array/T declaration/Parameter)) (expr body/Expr)
   (callback bool/T :default false)] bool/T
   (match (get expr op)
     ((Get parent _ field) (and (or callback (! (get field mutable))) (captured-path params parent callback)))
+    ((New items) (array/all items (lambda [item]
+      (and (! (get (get item field) mutable)) (captured-path params (get item value))))))
     (_ (captured-local params expr))))
 
 ; Keep effectful receivers and invocation parameters inside the lambda.
