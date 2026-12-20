@@ -32,6 +32,7 @@ groups.set('frame-page', [process.execPath, '--test', 'host/gpu/web/frame.test.m
 groups.set('component-string', [process.execPath, 'tests/component-string.mjs', ...(values.native ? ['--native'] : [])])
 groups.set('effect-model', [process.execPath, 'verify/effect.mjs', '--compiler', command])
 groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
+groups.set('array-law', ['bash', 'tests/commands/array-law.sh'])
 groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs'])
 const wasi = [process.execPath, '--disable-warning=ExperimentalWarning']
 const signatures = [...wasi, 'tests/signatures.mjs', '--compiler', command]

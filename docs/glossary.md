@@ -27,6 +27,7 @@ Arguments still evaluate in written order.
 
 An [array](../.claude/skills/dx/references/standard-library/arrays.md) has a fixed number of slots.
 The element type determines what each slot can store and the array type determines whether it can be updated.
+The [prepend proof](../verify/array-law.md) shows how a new array can share elements while keeping its own slots.
 
 ### Associated type
 

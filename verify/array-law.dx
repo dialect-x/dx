@@ -1,0 +1,133 @@
+(import integer/fixture :as fixture)
+(import std/array)
+(import std/cli)
+(import std/equal)
+(import std/list)
+(import std/option)
+(import std/pair)
+(import std/wasm)
+
+; Input is an arbitrary non-null array of length n and Item is the arbitrary first argument.
+; Output always denotes the one fresh allocation, even if several locals name it.
+(enum/private Value (Item) (Input) (Zero) (One) (Length) (Successor) (Output))
+(enum/private Phase (Initial) (Filled) (Copied))
+(type/alias/private Stack (list/T Value))
+(struct/private State [(type i32/T) (slots (array/T (option/T Value))) (mut phase Phase)])
+
+; Reject packed storage because it could truncate the first argument.
+(fn/private same-type [(a wasm/ValueType) (b wasm/ValueType)] bool/T
+  (match (pair/make a b)
+    ({first (Numeric (I32)) second (Numeric (I32))} true)
+    ({first (Numeric (I64)) second (Numeric (I64))} true)
+    ({first (Numeric (F32)) second (Numeric (F32))} true)
+    ({first (Numeric (F64)) second (Numeric (F64))} true)
+    ({first (Vector) second (Vector)} true)
+    ({first (Reference x) second (Reference y)} (equal/same x y))
+    (_ false)))
+
+(fn/private array-type [(types wasm/TypeSection) (entry wasm/DefinedFunction)] (option/T i32/T)
+  (let signature (try/option (option/of-result (wasm/function-type-at types (get entry type-index))))
+    (match signature
+      ({parameters (Link item (Link (Reference {nullable false heap (TypeIndex input)}) (Empty)))
+        results (Link (Reference {nullable false heap (TypeIndex output)}) (Empty))} :when (= input output)
+        (match (try/option (array/maybe-get (get types types) input))
+          ({composite (Array {mutable true storage (Value element)})} :when (same-type item element)
+            (variant _ Some input))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+(fn/private instructions [(m fixture/Module) (f wasm/DefinedFunction)] (option/T (list/T wasm/Instruction))
+  (if (i32/greater-unsigned (get (get f body) length) 128) (variant _ None)
+    (option/of-result (wasm/body-instructions (get m source) (get f body)))))
+
+; Accept a direct body or an entry that forwards both arguments unchanged to that body.
+(fn/private implementation [(m fixture/Module) (entry wasm/DefinedFunction)] (option/T wasm/DefinedFunction)
+  (match (get m functions)
+    ((:array _) (variant _ Some entry))
+    ((:array _ _)
+      (match (try/option (instructions m entry))
+        ((Link (LocalGet 0) (Link (LocalGet 1) (Link (ReturnCall _ target) (Link (End) (Empty)))))
+          :when (!= target (get m entry))
+          (let f (try/option (array/maybe-get (get m functions) target))
+            (if (= (get entry type-index) (get f type-index)) (variant _ Some f) (variant _ None))))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+(fn/private step [(state State) (op wasm/Instruction) (stack Stack)] (option/T Stack)
+  (let slots (get state slots)
+    (match op
+      ((LocalGet i)
+        (let value (try/option (try/option (array/maybe-get slots i)))
+          (variant _ Some (list/prepend value stack))))
+      ((:or (LocalSet i) (LocalTee i)) :when (i32/less-unsigned i (array/length slots))
+        (match stack
+          ((Link value rest)
+            (do
+              (array/set slots i (variant _ Some value))
+              (variant _ Some (match op ((LocalSet _) rest) (_ stack)))))
+          (_ (variant _ None))))
+      ((I32Const 0) (variant _ Some (list/prepend (variant Value Zero) stack)))
+      ((I32Const 1) (variant _ Some (list/prepend (variant Value One) stack)))
+      ((ArrayLen)
+        (match stack
+          ((Link (Input) rest) (variant _ Some (list/prepend (variant Value Length) rest)))
+          (_ (variant _ None))))
+      ((I32Add)
+        (match stack
+          ((:or (Link (Length) (Link (One) rest)) (Link (One) (Link (Length) rest)))
+            (variant _ Some (list/prepend (variant Value Successor) rest)))
+          (_ (variant _ None))))
+      ((ArrayNew type) :when (= type (get state type))
+        (match stack
+          ((Link (Successor) (Link (Item) rest)) :when (match (get state phase) ((Initial) true) (_ false))
+            (do
+              (set state phase (variant _ Filled))
+              (variant _ Some (list/prepend (variant Value Output) rest))))
+          (_ (variant _ None))))
+      ((ArrayCopy dst src) :when (and (= dst (get state type)) (= src dst))
+        (match stack
+          ((Link (Length) (Link (Zero) (Link (Input) (Link (One) (Link (Output) rest)))))
+            :when (match (get state phase) ((Filled) true) (_ false))
+            (do
+              (set state phase (variant _ Copied))
+              (variant _ Some rest)))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+(fn/private run [(state State) (code (list/T wasm/Instruction)) (stack Stack)] (option/T unit/T)
+  (match code
+    ((Link (End) (Empty))
+      (match stack
+        ((Link (Output) (Empty)) :when (match (get state phase) ((Copied) true) (_ false)) (variant _ Some ()))
+        (_ (variant _ None))))
+    ((Link op rest) (run state rest (try/option (step state op stack))))
+    (_ (variant _ None))))
+
+(fn/private prove [(m fixture/Module)] (option/T unit/T)
+  (let/* [
+    (entry (try/option (array/maybe-get (get m functions) (get m entry))))
+    (type (try/option (array-type (get m types) entry)))
+    (f (try/option (implementation m entry)))
+    (code (try/option (instructions m f)))
+    (locals (try/option (option/of-result (wasm/body-locals (get m source) (get f body)))))
+    (_ (if (i32/greater-unsigned (get locals count) 16) (return (variant _ None)) ()))
+    (slots (array/repeat (variant (option/T Value) None) (+ 2 (get locals count))))
+    (state (new State type slots (variant _ Initial)))]
+    (do
+      (array/set slots 0 (variant _ Some (variant _ Item)))
+      (array/set slots 1 (variant _ Some (variant _ Input)))
+      (run state code (variant _ Empty)))))
+
+; Checks the prepend law on a validated Wasm fixture with a single export named check.
+; Assumes the new length fits and allocation succeeds.
+; Returns false for unsupported programs.
+(fn verified [(source byte-array/T)] bool/T
+  (match (fixture/read source)
+    ((Some m) (option/is-some (prove m)))
+    (_ false)))
+
+; Checks a validated Wasm module from stdin and fails if the prepend law was not established.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 65536)
+    ((Ok bytes) :when (verified bytes) (cli/println "array/prepend verified"))
+    (_ (do (cli/eprintln "array/prepend not verified") (cli/exit 1)))))

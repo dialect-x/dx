@@ -8,6 +8,9 @@ The [mutation tests](../../tests/commands/list-law.sh) type-check every edited m
 The [result proof](../../verify/result-law.dx) checks which payload reaches a callback and whether its reply is returned directly or wrapped.
 The [runtime examples](../../verify/result-law.test.dx) exercise both reply constructors with distinct reference values.
 
+The [array proof](../../verify/array-law.md) checks the Wasm emitted for `array/prepend`.
+It tracks a fresh allocation and a bulk copy to prove that the first slot holds the supplied item and all remaining slots preserve the input order.
+
 The [list law checker](../../verify/list-law.dx) checks the list declaration, option import and generic signatures before reducing the constructor laws.
 The [option law checker](../../verify/option-law.dx) checks both constructors, callback counts and the identity of a retained `Some`.
 The [mutation tests](../../tests/commands/list-law.sh) include type-correct restrictions on the generic signatures of `tail` and `and-then`.

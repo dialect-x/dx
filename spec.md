@@ -35,14 +35,14 @@ Keep file changes visible and start every guest with fresh state.
 
 ## Bootstrap details
 
+[`array/prepend`](std/array.dx) adds a first element to a shallow copy of an array.
+The [array proof](verify/array-law.md) checks freshness, slot order and preservation of the input in emitted Wasm.
+
 [Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
 The [Markdown reader](std/markdown.dx) pairs runs of backticks with one array of source positions.
 
 The [declaration index](docs/spec/representation.md) allocates a name table only when a scope uses that kind of declaration.
 [Lookup tests](compiler/symbol.test.dx) exercise a single spelling shared by all nine kinds.
-
-[`array/prepend`](std/array.dx) adds a first element to a shallow copy of an array.
-[Command options](std/argument.dx) use it for defaults and the [type checker](compiler/body.dx) uses it for receivers and targets.
 
 The [source reader](docs/spec/launch-cache.md) signals when formatting or repair can reuse the original input.
 [Transfer tests](tests/source-ranges.mjs) distinguish an unchanged file from a replacement that removes its last character.

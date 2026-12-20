@@ -1,0 +1,38 @@
+(import array-law)
+(import std/array)
+(import std/byte-array)
+
+; The inlined i32 body saves the input length in the original item slot.
+; Each alternative below also produces well-typed Wasm.
+(fn/private binary [(extra i32/T :default 1) (destination i32/T :default 1) (source i32/T :default 1)
+  (offset i32/T :default 0) (count-op i32/T :default 32) (result i32/T :default 2)
+  (storage i32/T :default 127)] byte-array/T
+  (byte-array/of-array (array/literal _
+    0 97 115 109 1 0 0 0
+    1 12 2 94 storage 1 96 2 127 100 0 1 100 0
+    3 2 1 1
+    7 9 1 5 99 104 101 99 107 0 0
+    10 37 1 35 1 1 100 0
+    32 0 32 1 251 15 34 0 65 extra 106 251 6 0 34 2
+    65 destination 32 source 65 offset count-op 0 251 17 0 0 32 result 11)))
+
+(test "a packed slot could truncate the item even in an otherwise identical module"
+  (and
+    (! (array-law/verified (binary :storage 120)))
+    (! (array-law/verified (binary :storage 119)))))
+
+(test "a cached length can replace the item local after its last read"
+  (array-law/verified (binary)))
+
+(test "the new array has exactly one additional slot and is returned directly"
+  (and
+    (! (array-law/verified (binary :extra 0)))
+    (! (array-law/verified (binary :extra 2)))
+    (! (array-law/verified (binary :result 1)))))
+
+(test "the bulk copy must take every input slot in order and leave the new head intact"
+  (and
+    (! (array-law/verified (binary :destination 0)))
+    (! (array-law/verified (binary :source 2)))
+    (! (array-law/verified (binary :offset 1)))
+    (! (array-law/verified (binary :count-op 65)))))
