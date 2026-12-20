@@ -293,7 +293,7 @@
       (lambda [i]
         (match (get (array/get variables i) value)
           ((Symbol name) (signature/type-form ctx (array/get written (+ i 1))
-            (variant _ Some (new signature/Holes name slots))))
+            (variant _ Some (new signature/Holes name slots)) (ref/null signature/Contract)))
           (_ (trap)))))))
     (bindings (of-arguments variables args))
     (holes (array/of-vector slots))

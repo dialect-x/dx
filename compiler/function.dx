@@ -653,7 +653,7 @@
 ; Expand the outer alias chain without allowing contracts in ordinary type arguments.
 (fn/private outer-alias [(ctx signature/Context) (written reader/Form) (holes (option/T signature/Holes))
   (receiver bool/T :default false)] (result/T signature/Type signature/Error)
-  (let type (try/result (signature/type-form ctx written holes (variant _ Some alias-contract)))
+  (let type (try/result (signature/type-form ctx written holes (ref/nullable (ref/func alias-contract))))
     ; A substitution carries the caller’s type but cannot declare a contract on a generic slot.
     (match (get type head)
       ((Alias _ value) :when (signature/receiver value)

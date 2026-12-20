@@ -334,7 +334,7 @@
           (array/literal signature/Type))
           (variant _ Ok (signature/make (get impl source) site name (variant _ Builtin) (array/literal signature/Type param)))))
       ((Symbol _)
-        (let pattern (get (try/result (signature/constructor ctx site)) type)
+        (let pattern (get (try/result (signature/constructor ctx site (ref/null signature/Contract))) type)
           (match (get pattern head)
             ((Alias _ _) (signature/annotation ctx site))
             (_ (variant _ Ok pattern)))))

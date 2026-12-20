@@ -1181,7 +1181,7 @@
     (items (match (get (get input body) value) ((Group _ items) items) (_ (trap))))
     (head (array/get items 1))
     (plan (match (get head value)
-      ((Symbol _) (try/result (signature/constructor ctx head)))
+      ((Symbol _) (try/result (signature/constructor ctx head (ref/null signature/Contract))))
       (_ (try/result (display-plan scope head)))))
     (pattern (signature/underlying (get plan type)))
     (state (inference/of-binders (get plan variables)))
@@ -4285,7 +4285,7 @@
             (match guide
               ((Some ctor) (with ctor {type (allocation-hint (get ctor type))}))
               ((None) (raise (unresolved scope (variant _ Sibling) head "cannot infer record type")))))))
-      (_ (try/result (signature/constructor (get scope context) head)))))
+      (_ (try/result (signature/constructor (get scope context) head (ref/null signature/Contract))))))
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
     (_ (inference/collect-result state pattern expected guide))
@@ -4340,7 +4340,7 @@
           (if (variant/is-enum type)
             (variant _ Ok (new signature/Constructor type (array/literal reader/Form)))
             (raise (error scope head (text/format "expected an enum type for '_', got " (signature/render-type type))))))))
-    (_ (signature/constructor (get scope context) head))))
+    (_ (signature/constructor (get scope context) head (ref/null signature/Contract)))))
 
 (fn/private case-at [(scope Scope) (head reader/Form) (token reader/Form)
   (name text/T) (pattern signature/Type) (label text/T)] (result/T declaration/Case signature/Error)
@@ -4625,7 +4625,7 @@
   (match (get form value)
     ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
       (let/* [
-        (ctor (try/result (signature/constructor (get scope context) head)))
+        (ctor (try/result (signature/constructor (get scope context) head (ref/null signature/Contract))))
         (pattern (signature/underlying (get ctor type)))
         (label (constructor-label (inference/of-binders (get ctor variables)) pattern))
         (item (try/result (case-at scope head token name pattern label)))

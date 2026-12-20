@@ -53,7 +53,7 @@
     (item (try/result (symbol/lookup index owner (variant _ Type) name)
       :map-error (lambda [_] (signature/problem file token "unknown type"))))
     (ctx (signature/for-body (signature/context index item owner)))
-    (type (get (try/result (signature/constructor ctx token :contract (variant _ Some function/alias-contract))) type))]
+    (type (get (try/result (signature/constructor ctx token :contract (ref/nullable (ref/func function/alias-contract)))) type))]
     (match tag
       ((:or "fn/type" "fn/type/private" "cont/type" "cont/type/private")
         (record/check-native ctx (signature/underlying type)))

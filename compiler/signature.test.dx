@@ -60,6 +60,17 @@
         (! (ref/same (signature/permissions first) (signature/permissions second)))))
     (_ false)))
 
+(test "a checked alias chain cannot grant its bound to a nested type argument"
+  (let decl "(type/alias Task (-> i32/T :effects [])) (type/alias First Task) (type/alias Run First) "
+    (and
+      (match (check (text/format decl "(fn f [(work Run)] Run work)"))
+        ((Ok {parameters (:array {type input}) result output})
+          (and (signature/bounded input) (signature/bounded output)))
+        (_ false))
+      (match (check (text/format decl "(fn f [(work Run) (more (array/T Run))] unit/T ())"))
+        ((Err {token {value (Symbol "Task")} message "a callback contract alias requires a checked parameter, result, field or payload"}) true)
+        (_ false)))))
+
 (test "aliases substitute in their definition scope without capturing a caller type parameter"
   (match (check "(namespace p/q :as m (struct T []) (type/alias (F A) (-> T A))) (fn (f T) [(x (m/F T))] (m/F T) x)")
     ((Ok sig) (text/= (function/render sig) "(-> (-> m/T T) (-> m/T T))"))

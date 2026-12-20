@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations while resolving type aliases in the compiler.
-Keep the permissions of checked aliases separate from ordinary annotations and nested type arguments.
+Map a JSON settings file to typed declarations in memory and keep their original source locations.
+Check that type queries, definitions, diagnostics and emitted code reflect edits to the data.
 
 ## Bootstrap details
+
+The [signature checker](compiler/signature.dx) passes its alias resolver as a nullable native function reference.
+[Signature tests](compiler/signature.test.dx) distinguish a checked callback parameter from an ordinary type argument along the same alias chain.
 
 The [test runner](docs/spec/test-discovery.md) shares dependency checks across adjacent listings even with one worker.
 [Command tests](tests/dx-test.mjs) change a shared import and check discovery order across batches.
@@ -46,9 +49,6 @@ After a verified edit the [position checker](docs/spec/positions.md) can record 
 
 The [emitter](docs/spec/specialization.md) reuses closed types for known layouts and instruction selection.
 [Specialization tests](tests/standalone/specialization.test.dx) keep fresh type identities for recursive methods and new heap layouts.
-
-The [scalar evaluator](compiler/fold.dx) returns a nullable result and looks up captured values by binder identity.
-[Direct tests](compiler/body.test.dx) distinguish zero and negative values from unknown results.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

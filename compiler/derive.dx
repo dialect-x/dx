@@ -95,7 +95,7 @@
           (index (get state index))
           (owner (get item owner))
           (ctx (signature/context index item owner))
-          (ctor (try/result (signature/constructor ctx (get item token))))
+          (ctor (try/result (signature/constructor ctx (get item token) (ref/null signature/Contract))))
           (vars (get ctor variables))
           (names (try/result (requested item)))
           (seen ((set/create text/T)))

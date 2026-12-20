@@ -14,6 +14,9 @@ Use explicit coordinates when testing the location calculation itself.
 For [dX signature checks](../lookup/declarations.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh signature-queries`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
+Use `(ref/func function/alias-contract)` only where the caller can enforce a callback bound.
+The alias cache separates checked and ordinary contexts by the presence of that resolver.
+Resolve the same alias as a checked parameter and then inside an ordinary type argument to test both cache entries.
 Compare declaration identity separately from rendered text.
 For a type mismatch, use `signature/render-in` with the caller’s namespace on both sides.
 Render the resolved definition through `symbol/display-name` so a local alias named `std` survives and a shadowed standard prefix stays qualified.

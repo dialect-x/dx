@@ -4,6 +4,9 @@
 
 Use [the bootstrap helper](../../../../../tools/bootstrap.mjs) for a single local compiler build.
 For repeated edits prefer a trusted import-free adapter seed when available.
+After using a newer language feature in the compiler or its dependencies, build once with the [pinned release](../../../../../spec.md#current-bootstrap) before starting the full suite.
+For v0.2.0, pass null references explicitly at the call site with their concrete type, such as `(ref/null signature/Contract)`.
+Inferred `(ref/null _)` expressions and null defaults arrived after that release.
 Run `node tools/bootstrap.mjs OUTPUT.wasm ADAPTER.wasm` to build the current command from a fresh snapshot.
 Use `node verify/effect.mjs --adapter ADAPTER.wasm --model constructorAliases --mutate` to run both checkers from the same inputs.
 Compare the candidate with a command-seeded rebuild from the same revision when changing seed formats.
