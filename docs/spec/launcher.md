@@ -53,12 +53,13 @@ On Linux, [`dx check -`](../../dx) reuses a verified checkout compiler before re
 The [launcher](../../dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](../../tools/type.mjs).
 The [request validator](../../compiler/session-request.dx) rejects invalid queries before reading piped source.
 A direct inspection can print its usage without invoking Node.
-The compiler resolves a leading source position in an inspection diagnostic against the same display roots as a definition.
+The compiler resolves leading source positions in diagnostics from inspections, direct loose-file checks, command or module rebuilds and checked edits.
+It uses the same display roots as a definition.
 Paths quoted inside the message stay as written.
 The host still handles engine failures and ambiguous source labels.
 
 A [loose file check](../../.claude/skills/dx/references/commands/check.md) can return directly to the dX compiler after an edit on Linux.
-With a warm check cache, the bundled command or a verified checkout compiler can also check a new entry directly.
+The bundled command or a verified checkout compiler can also check a new entry directly, creating the check cache when needed.
 If a workspace check or nested import has already populated the host cache, the host verifies that record first.
 An explicitly selected compiler uses the host on the first check because older commands may lack input reports.
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
@@ -69,6 +70,10 @@ Use ASCII letters, digits, hyphens or underscores for each directory and the fil
 The launcher checks each local directory for links before verifying the bytes of every dependency.
 The launcher skips direct reuse for linked paths, more complex names and local imports under the reserved `std/` and `compiler/` prefixes.
 The launcher can also refresh either data file checked directly or built with `--module`.
+
+For `dx check --workspace DIR FILE`, a loose file keeps its own directory as its import root.
+After verifying that directory is inside the requested workspace, the launcher can reuse the same proof as `dx check FILE`.
+Library manifests still use the workspace layout selected by the host.
 
 On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector or four to sixteen files to one search command without a directory grant.
 Both commands and the formatter share a [bounded input reader](../../tools/source-batch.dx) for files up to 64 KiB each and 512 KiB in total.

@@ -473,7 +473,7 @@ function checkExplicit() {
       check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], client)
       writeFileSync(join(nested, 'settings.json'), '{"read":[]}')
       utimesSync(join(nested, 'settings.json'), 1, 1)
-      check(1, /nested\/settings\.json:1:9: expected a nonempty JSON array/, options, [], client)
+      check(1, /\/nested\/settings\.json:1:9: expected a nonempty JSON array/, direct, [], client)
       writeFileSync(join(nested, 'settings.json'), '{"read":45}')
       check(0, /^$/, direct, [], client)
       const original = join(dir, 'original')
@@ -1136,12 +1136,12 @@ async function checkCheckout(shim, jobs) {
     const source = `(fn id [(x i32/T)] i32/T x)
 (fn main [] unit/T (do (id 1) ()))`
     writeFileSync(join(app, sample), source, {flag: 'wx'})
-    // A workspace check of a nested import can leave only a host record.
+    // A workspace spelling requiring lexical resolution can leave only a host record.
     mkdirSync(join(app, 'config'))
     writeFileSync(join(app, 'config/options.json'), '{"port":8000}', {flag: 'wx'})
     const configured = join(app, 'configured.dx')
     writeFileSync(configured, '(import "config/options.json" :as cfg) (fn read [] i32/T (cfg/port))', {flag: 'wx'})
-    check(0, /^$/, {}, ['--workspace', '.'], configured)
+    check(0, /^$/, {}, ['--workspace', 'config/..'], configured)
     const checks = join(work, 'compiler checks')
     writeFileSync(checks, '', {flag: 'wx'})
     check(0, /^$/, {SESSION_LOG: checks}, [], configured)
@@ -1197,6 +1197,7 @@ async function checkCheckout(shim, jobs) {
     check(0, /^$/)
     // The earlier host cache hit also published a reusable check for the nested configuration.
     check(0, /^$/, {STOP_COMPILER: '1'}, [], configured)
+    check(0, /^$/, {STOP_COMPILER: '1'}, ['--workspace', '..'], configured)
     // A new entry can use the verified checkout command even before its first successful check.
     const draft = join(app, 'draft.dx')
     writeFileSync(draft, '(fn bad [] i32/T missing)', {flag: 'wx'})

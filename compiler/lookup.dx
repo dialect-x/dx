@@ -887,6 +887,18 @@
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read module requests") (cli/exit 1))))))
 
+; Exit 3 carries the final diagnostic and leaves ambiguous labels for the host on exit 1.
+(fn/private show-diagnostic [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))]
+  (result/T Output text/T)
+  (do
+    (match reply
+      ((Err message)
+        (match (session-request/inspection-error (get entry entry) message locate)
+          ((Some display) (do (cli/eprintln display) (cli/exit 3)))
+          (_ ())))
+      (_ ()))
+    reply))
+
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
@@ -895,12 +907,16 @@
     ((:array "--proof" root repo compiler) :when (and (get entry separate) (! (get entry library))
       (match query ((:or (CheckInputs) (BuildInputs) (ModuleInputs)) true) (_ false)))
       (match (get entry entry)
-        ((Some path) (batch entry owner query (array/literal text/T) :proof (new InputProof path root repo compiler)))
+        ((Some path)
+          (show-diagnostic entry (locations root repo false)
+            (batch entry owner query (array/literal text/T) :proof (new InputProof path root repo compiler))))
         (_ (raise (text/format (spelling query) " --proof requires --entry")))))
     ; The launcher supplies a physical root for WIT path comparison only.
     ((:array "--manifest-root" root :rest arguments)
       :when (match query ((:or (Target) (Deps) (DepsJson)) true) (_ false))
       (batch entry owner query arguments :manifest-root root))
+    ((:array "--locations" root standard) :when (match query ((CheckSource) true) (_ false))
+      (show-diagnostic entry (locations root standard false) (batch entry owner query (array/literal text/T))))
     ((:array "--locations" root standard :rest arguments)
       :when (match query ((:or (TypeAt) (DefinitionAt) (References)) true) (_ false))
       (batch entry owner query arguments
@@ -946,14 +962,11 @@
               ("bindings" (variant _ Bindings))
               (_ (trap))))
             (locate (locations root standard (match (get entry entry) ((None) true) (_ false))))]
-            (match (batch entry (variant _ None) query names :locate locate :raw-rename true)
+            (match (show-diagnostic entry locate (batch entry (variant _ None) query names :locate locate :raw-rename true))
               ((Ok (Lines (:array answer))) :when (text/= mode "rename") (cli/print answer))
               ((Ok (Lines (:array ""))) (empty-inspection file mode names))
               ((Ok (Lines (:array answer))) (cli/println answer))
-              ((Err message)
-                (match (session-request/inspection-error (get entry entry) message locate)
-                  ((Some display) (do (cli/eprintln display) (cli/exit 3)))
-                  (_ (do (cli/eprintln message) (cli/exit 1)))))
+              ((Err message) (do (cli/eprintln message) (cli/exit 1)))
               (_ (trap)))))
         (_ (trap))))
     (_ (cli/exit 2))))

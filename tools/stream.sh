@@ -190,9 +190,11 @@ check_edit() {
     cached_checkout "$compiler" 2>/dev/null || return 1
   fi
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" check-source)
-  if "${args[@]}" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
+  if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
+  if [[ $status == 3 ]]; then print_diagnostic < "$work/error" >&2; exit 2; fi
+  # A compiler predating display roots rejects them before checking the staged source.
   if [[ $status == 1 ]] && ! IFS= read -r -d '' message < "$work/error" &&
-     simple_diagnostic "$dir" "${message%$'\n'}" "${source[1]}"; then exit 2; fi
+     [[ $message == "check-source takes no names or --from"$'\n' ]]; then return 1; fi
   node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]}" "Command failed: ${args[*]}" 3<&- < "$work/error"
   exit 2
 }

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid starting Node for an eligible first [loose file check](docs/spec/launcher.md) on Linux or to display a nested source error.
-Preserve diagnostic locations, workspace boundaries, cache validation and the original file after a rejected edit.
+Check a closed `(compile expr)` in a function body without running it during editor queries.
+Require a scalar result, reject captures and host effects at the source expression and reserve evaluation for a build.
 
 ## Bootstrap details
+
+On Linux the [launcher](docs/spec/launcher.md) can check a new loose file without starting Node after verifying its compiler and import root.
+The dX command can display a nested source error for both direct checks and staged edits.
 
 [Whole-file and standard input reads](std/cli.dx) load ASCII bytes directly into UTF-16 units after checking the block.
 The [streaming tests](tests/stdin-lines.mjs) cover short reads and invalid UTF-8 across block boundaries.
@@ -43,9 +46,6 @@ Cached names must still match every UTF-16 unit, including the middle of a name 
 
 [Editor checks](.claude/skills/dx-compiler/references/lookup/edits.md) can verify a body edit in isolation when a checked generic standard function has no outgoing specialization edges.
 This lets a command keep a callback effect bound without making every change to its caller recheck the complete graph.
-
-[Call and binding reports](.claude/skills/dx/references/commands/analysis.md) can reuse checked sites in an unchanged entry after verifying a dependency body edit.
-Call targets use the current declarations and file digests even when the edit moves a declaration.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

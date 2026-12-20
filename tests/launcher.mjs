@@ -1176,6 +1176,17 @@ function checkWarmInputs(mode) {
     blockNode()
     assert.equal(invoke([mode, './main.dx']), output)
     if (mode === 'check') {
+      // A bundled compiler can check a new file before any successful check has created the cache.
+      for (const tool of ['mkdir', 'mv']) linkTool(tool)
+      try {
+        assert.equal(invoke(args, {selected: '', cold: true}), '')
+        const name = join(cache, 'nul.dx')
+        writeFileSync(name, '(fn bad [] i32/T missing\0name)', {flag: 'wx'})
+        assert.equal(invoke(['check', name], {selected: '', cold: true, status: 1}),
+          name + ":1:18: unbound name 'missing\0name'\n")
+      } finally {
+        for (const tool of ['mkdir', 'mv']) rmSync(join(bin, tool))
+      }
       const input = '(import std/array) (fn size [] i32/T (array/length (array/literal i32/T 1)))'
       assert.equal(invoke(['check', '-'], {input, selected: ''}), '')
       assert.equal(invoke(['check', '--compiler', compiler, '-'], {input, selected: 'invalid'}), '')
@@ -1187,6 +1198,9 @@ function checkWarmInputs(mode) {
       assert.equal(invoke(['type', ...query], {input: '(import answer)', status: 1}), '<stdin>:1:1: answer.dx: not found\n')
       const localInput = '(import answer) (fn main [] i32/T (answer/get))'
       assert.equal(invoke(['check', '--workspace', '.', '-'], {input: localInput, selected: ''}), '')
+      // The same proof is valid only after checking containment in the requested workspace.
+      assert.equal(invoke(['check', '--workspace', work, 'main.dx']), '')
+      assert.equal(invoke(['check', '--workspace', checkout, 'main.dx'], {status: 91}), 'node fallback\n')
       assert.equal(invoke(['type', '--workspace', '.', '-', '1', '36'], {input: localInput}), '(-> i32/T)\n')
       // Inspect the installed standard namespace and a manifest dependency without a layout subprocess.
       const equality = invoke(['type', join(checkout, 'std/bool.dx'), '--select', '(inside (form fn =) (atom =))'])
@@ -2150,6 +2164,11 @@ function checkTypedPatch() {
   const workspace = ['--workspace', root]
   assert.equal(invoke(['definition', ...workspace, entry, '2', '22'], {selected: ''}), data + ':1:5\n')
   const edit = ['select', '--check', ...workspace, '--write']
+  writeFileSync(data, '(fn n [] i32/T true)')
+  assert.equal(invoke([...edit, query, entry], {selected: '', status: 2}),
+    data + ':1:16: function result expects i32/T, got bool/T\n')
+  assert.equal(readFileSync(entry, 'utf8'), original)
+  writeFileSync(data, '(fn n [] i32/T 42)')
   assert.match(invoke([...edit, invalid, entry], {selected: '', status: 2}), /function result expects bool\/T/)
   const details = ['select', '--json', '--check', ...workspace, '--write']
   assert.match(invoke([...details, invalid, entry], {selected: '', status: 2}), /function result expects bool\/T/)

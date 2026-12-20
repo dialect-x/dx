@@ -574,21 +574,11 @@ checkout_for_query() {
     compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
   fi
 }
-# Let the full diagnostic renderer handle unusual paths and trailing whitespace.
-simple_diagnostic() {
-  local dir=$1 message=$2 name=$3
-  if [[ $message != *[[:space:]] ]]; then
-    if [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json|csv):[0-9]+:[0-9]+:\  ||
-          ( $message == "$name:"* && ${message#"$name"} =~ ^:[0-9]+:[0-9]+:\  ) ]]; then
-      if [[ $message == std/* ]]; then dir=$repo; fi
-      printf '%s/%s\n' "$dir" "$message" >&2
-      return 0
-    elif [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json|csv):\  ]]; then
-      printf '%s\n' "$message" >&2
-      return 0
-    fi
-  fi
-  return 1
+# Bash command substitution would discard NULs in a source diagnostic.
+print_diagnostic() {
+  local part
+  while IFS= read -r -d '' part; do printf '%s\0' "$part"; done
+  printf '%s' "$part"
 }
 if [[ $mode == select ]]; then
   # Only checked edits need the inspection helpers above.
@@ -893,9 +883,16 @@ if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)
 fi
 format=wasm
-if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && -z $workspace && $entry != - &&
+if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
       ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
-  format=$mode
+  if [[ -z $workspace ]]; then
+    format=$mode
+  # A loose entry keeps its own import root even inside a wider workspace.
+  elif [[ $mode == check && $stdio == 0 ]] && stream_arguments "$workspace" "$entry" &&
+       workspace_root "$workspace" && [[ ${entry#"${root%/}/"} != "$entry" ]] &&
+       (cd -P -- "${entry%/*}" && [ "$PWD" = "${entry%/*}" ] && [[ ! -e dx.lib && ! -L dx.lib ]]) 2>/dev/null; then
+    format=check
+  fi
 fi
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
@@ -911,7 +908,8 @@ refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local work query=check-inputs result=inputs name=${entry##*/} first_check=
   local -a args=("${plain_compiler[@]}")
-  [[ ( $entry == *.dx || $entry == *.json || $entry == *.csv ) && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* && -d $cache &&
+  [[ ( $entry == *.dx || $entry == *.json || $entry == *.csv ) && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* &&
+     ( -d $cache || ( $mode == check && $check_compiler == default ) ) &&
      $dir != *::* && $repo != *::* && ! -L $repo/std &&
      ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
      $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] && proof_directory "$dir" || exit 2
@@ -944,6 +942,10 @@ refresh_file() (
     result=command.wasm
   fi
   umask 077
+  if [[ -n $first_check && ! -d $cache ]]; then
+    [[ $cache != */../* && ( -z $local_seed || -d ${cache%/*}/dx-run-v1 ) ]] &&
+      mkdir -p -- "$cache" 2>/dev/null || exit 2
+  fi
   work=$(mktemp -d "$cache/.$mode.XXXXXXXX" 2>/dev/null) || exit 2
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then
@@ -961,9 +963,10 @@ refresh_file() (
   if large_inspection "$entry" 2>/dev/null; then
     args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
-  if message=$("${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
-    --entry "$name" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>&1 >"$work/$result"); then
+  if "${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
+    --entry "$name" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>"$work/error" >"$work/$result"; then
     if [[ $mode != check ]]; then
+      message=$(< "$work/error")
       # A command requiring a custom host has no run proof.
       [[ $message == "dx-$mode-v1 "* ]] &&
         cp -- "$work/$result" "$run_module" 2>/dev/null && validate_core "$run_module" &&
@@ -979,9 +982,11 @@ refresh_file() (
   else
     status=$?
   fi
-  if [[ $status == 1 ]] && simple_diagnostic "$dir" "$message" "$name"; then exit 1; fi
-  if [[ $status == 1 && ( $message == *.dx:* || $message == *.json:* || $message == *.csv:* ) && $message != "lookup: "* ]]; then
-    node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" <<< "$message"
+  if [[ $status == 3 && -s $work/error ]]; then print_diagnostic < "$work/error" >&2; exit 1; fi
+  [[ $status == 1 ]] || exit 2
+  IFS= read -r -d '' message < "$work/error" || :
+  if [[ ( $message == *.dx:* || $message == *.json:* || $message == *.csv:* ) && $message != "lookup: "* ]]; then
+    node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" < "$work/error"
     exit 1
   fi
   exit 2
