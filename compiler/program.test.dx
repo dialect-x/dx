@@ -10176,6 +10176,33 @@
       (reject code (text/replace dep "tick (row E)" "tick (row 0)") "a fixed callback cannot supply a callback row")
       (reject (text/format code " (struct Stored [(k (p/Helper i32/T))])") dep "a receiver with checked inputs"))))
 
+(test "an imported helper keeps the fixed callback bound under two options"
+  (let/* [
+    (dep (text/format
+      "(import std/option :as o) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Base (-> i32/T :effects [])) (type/alias Maybe (o/T (o/T Base))) "
+      "(type/alias Helper (-> Maybe (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])) "
+      "(fn local [] i32/T 42) "
+      "(fn use [(k Helper) (f (-> i32/T))] i32/T :effects [(call f)] (k (variant _ Some (variant _ Some local)) f))"))
+    (source (text/format
+      "(import std/option) (import dep :as p) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn both [(x (option/T (option/T (-> i32/T)))) (y (-> i32/T))] i32/T "
+      "(+ (match x ((Some (Some g)) (g)) (_ 0)) (y))) "
+      "(fn root [] i32/T :effects [read] (p/use both read))"))
+    (absent (text/replace dep "(variant _ Some (variant _ Some local))" "(variant _ None)"))
+    (reject (lambda [(input text/T) (library text/T) (reason text/T)] bool/T
+      (match (check input library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source dep))
+      (result/is-ok (check source absent))
+      (reject source (text/replace dep "Some local" "Some tick") "callback argument 'k' must be host-independent")
+      (reject source (text/replace dep "i32/T :effects [(row E)])) " "i32/T :effects [(row 0)])) ")
+        "a fixed callback cannot supply a callback row")
+      (reject (text/replace source "[read]" "[]") dep "root -> p/use -> both -> read -> env.read")
+      (reject (text/replace source "(_ 0)" "(_ (read))") absent "root -> both -> read -> env.read"))))
+
 (test "host effects check a native input alongside an optional result row"
   (let/* [
     (input (text/format

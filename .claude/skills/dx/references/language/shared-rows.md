@@ -24,6 +24,24 @@ A fixed input can also use `FnRef` or permit named host imports.
 If the helper invokes that input, its own bound must cover those imports.
 The checker verifies the helper against the full fixed bound even when a particular caller supplies a host-independent function.
 
+A fixed input can sit inside one or more standard options.
+Each `Some` preserves the bound on the callback it contains.
+The helper must satisfy its own bound for every input it accepts, including an absent callback.
+
+```dx
+(import std/option)
+
+(type/alias MaybeBase (option/T (-> i32/T :effects [])))
+(type/alias Combine (-> MaybeBase (-> i32/T) i32/T :effects [(row 1)]))
+
+(fn/private sample [(combine Combine) (next (-> i32/T))] i32/T :effects [(call next)]
+  (combine (variant _ Some (lambda [] 40)) next))
+
+(test "only the second input supplies the row when the first is optional"
+  (= (sample (lambda [base next]
+    (+ (match base ((Some f) (f)) ((None) 0)) (next))) (lambda [] 2)) 42))
+```
+
 ## Sharing a host row with a result parameter
 
 A required result parameter can share its callback’s row with other callbacks.

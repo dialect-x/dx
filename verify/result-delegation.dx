@@ -310,6 +310,7 @@
 (fn/private fixed-helper [(index i32/T)] Case
   (let/* [
     (group (i32// index 24))
+    (depth (- 2 (i32// group 8)))
     (swap (bit group 2))
     (open (bit group 1))
     (fixed (bit group 0))
@@ -322,18 +323,20 @@
     (grant (if tick "tick" ""))
     (slot (if swap "(row 1)" "(row 0)"))
     (pair (lambda [(a text/T) (b text/T)] (if swap (text/format b " " a) (text/format a " " b))))
-    (closed (arrow fixed grant :explicit true))
+    (closed (wrap depth "option/T" (arrow fixed grant :explicit true)))
     (helper (lambda [(bind bool/T) (allowed text/T)]
       (text/format "(-> " (pair (arrow open (if bind "(row E)" "")) closed)
         " i32/T :effects [" (grants allowed (if bind "(row E)" slot)) "])")))
     (signature (text/format "(-> " (helper false grant) " " (arrow open "(row 1)")
       " i32/T :effects [" (grants grant "(row 1)") "])"))
-    (params (pair (text/format "(a " (arrow open "") ")") (text/format "(b " (arrow fixed "") ")")))
-    (args (pair "f" (reference fixed (if tick "tick" "local"))))
+    (params (pair (text/format "(a " (arrow open "") ")") (text/format "(b " (wrap depth "option/T" (arrow fixed "")) ")")))
+    (args (pair "f" (wrap depth "variant _ Some" (reference fixed (if tick "tick" "local")))))
+    (call (if (= depth 0) "(apply b)" (text/format "(match b (" (wrap depth "Some" "g") " (apply g)) (_ 0))")))
     (render (lambda [(k text/T) (limit text/T)]
       (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"
+        (if (= depth 0) "" " (import std/option)")
         "\n(fn local [] i32/T 42)\n" (if alias (text/format "(type/alias Handler " k ")") "")
-        "\n(fn/private both [" params "] i32/T (+ (apply a) (apply b)))"
+        "\n(fn/private both [" params "] i32/T (+ (apply a) " call "))"
         "\n(fn/private use [(k " (if alias "Handler" k) ") (f " (arrow open "(row F)") ")] i32/T :effects ["
         (grants grant "(row F)") "] (k " args "))"
         "\n(fn root [(flag bool/T)] i32/T" limit " (let h both (+ (use h " (reference open "local")
@@ -354,5 +357,6 @@
       1 (array/literal _ denied) runs diagnostics (variant _ RootOnly) (! named))))
 
 ; Checks both positions of a delegated input and a fixed callback across two uses of the same helper.
+; Repeats the comparison with one and two standard options around the fixed input.
 (fn fixed-helper-rows [] (array/T Case)
-  (array/init 192 fixed-helper))
+  (array/init 576 fixed-helper))

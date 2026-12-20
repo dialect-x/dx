@@ -1089,13 +1089,17 @@
 (fn callback-wrapper [(ctx Context) (token reader/Form) (name text/T) (items (array/T Type))] (result/T Type Error)
   (make-type ctx token name items))
 
+; Returns the payload beneath consecutive standard options, preserving all other wrappers.
+(fn option-leaf [(type Type)] Type
+  (match type
+    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
+      (option-leaf item))
+    (_ type)))
+
 ; Reads one result arm's callback bound through standard options or returns null when absent.
 ; A nested result has its own case identities and cannot supply a single permission list.
 (fn payload-permissions [(type Type)] (Nullable Effects)
-  (match type
-    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
-      (payload-permissions item))
-    (_ (get type permissions))))
+  (get (option-leaf type) permissions))
 
 ; Returns a representative bound for a checked boundary or null when unbounded.
 ; For two fixed result callbacks, check the permissions on each payload separately.

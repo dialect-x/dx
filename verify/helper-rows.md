@@ -25,11 +25,12 @@ Discarding the callback target during row substitution must expose a forbidden h
 
 ## Fixed bounds and case dependencies
 
-Run `node verify/effect.mjs --model fixedHelperRows --mutate` for 192 programs and 384 executions.
+Run `node verify/effect.mjs --model fixedHelperRows --mutate` for 576 programs and 1,152 executions.
 Pass a fixed callback and a delegated callback in both orders, using closures and native references.
 Call the same helper with a local function and a host import and compare the reported paths with the calls across both executions.
 Named and positional signatures must produce the same types and Wasm bytes.
-In 32 programs the fixed permission is missing on the helper argument itself.
+Run each arrangement with the fixed callback directly or beneath one or two standard options.
+In 96 programs the fixed permission is missing on the helper argument itself.
 The diagnostic names `k` and the delegated input position even if the surrounding root has no explicit bound.
 Treating the fixed input as host-independent must let a helper execute an unauthorized import.
 

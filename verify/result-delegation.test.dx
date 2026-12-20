@@ -295,9 +295,9 @@
 (test "the fixed callback can fail on the helper before either root permission is checked"
   (let cases (model/fixed-helper-rows)
     (and
-      (distinct cases 192 128)
+      (distinct cases 576 384)
       (array/all cases fixed)
-      (iter/all (iter/range 0 96) (lambda [i]
+      (iter/all (iter/range 0 288) (lambda [i]
         (let/* [
           (named (array/get cases (* 2 i)))
           (positional (array/get cases (+ (* 2 i) 1)))]

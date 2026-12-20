@@ -220,7 +220,7 @@
       (let callback (lambda [(arg signature/Type)]
         (or (helper-callback ctx arg accept)
           (if arrays (array-input arg :accept accept)
-            (match arg
+            (match (signature/option-leaf arg)
               ({head (Builtin) name (:or "->" "FnRef") permissions (non-null {slots (:array)}) :args}
                 (callback-data args accept))
               (_ false)))))
@@ -269,7 +269,7 @@
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
-            (match (get (array/get args slot) permissions)
+            (match (signature/payload-permissions (array/get args slot))
               ((non-null _) (raise (signature/error ctx entry "a fixed callback cannot supply a callback row")))
               (_ ()))
             (if (helper-callback ctx (array/get args slot) accept) ()
@@ -602,7 +602,7 @@
               (let [stripped type] (try/result (unbound-wrapper ctx input arrow))
                 (do (array/set plain i stripped) (variant _ Ok type))))
             (_ :when (result-input ctx input) (checked-alias ctx input :mixed true))
-            (_ (callback-payload ctx input (variant _ None) (variant _ None) "a helper input")))))))))
+            (_ (callback-payload ctx input (variant _ None) (variant _ None) "a helper input" :options true)))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (match (get entry value)

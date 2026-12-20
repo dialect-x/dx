@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow an optional callback with a fixed effect bound beside a callback with a variable row in a higher-order helper.
-Check the fixed bound across option layers and keep the two inputs independent.
+Reduce temporary allocations when folding known scalar arguments.
+Keep scalar results, diagnostics and emitted Wasm unchanged for user programs.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/helper-positions.md) keeps fixed callback bounds through nested standard options beside a variable row.
+[Generated helper tests](verify/helper-rows.md) compare both input orders, native references and closures.
 
 [Binding analysis](compiler/demand.dx) looks up generated locals by the identity of their source forms.
 [Body tests](compiler/body.test.dx) check distinct values at the same source offset in both declaration orders.
@@ -46,10 +49,6 @@ The [flow checker](pkg/analysis/README.md) follows a checked alias for the whole
 
 [Local lookup](compiler/body.dx) returns a binding directly when the name is in scope.
 [Body tests](compiler/body.test.dx) check shadowing and declaration-only references at the same name.
-
-The [formatter](docs/spec/formatting.md) can check several small dX files in one process on Linux.
-The launcher streams their bytes directly and leaves decoding to dX.
-[Launcher tests](tests/launcher.mjs) keep UTF-8 validation and diagnostics separate for each file.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

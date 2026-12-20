@@ -47,7 +47,7 @@ Of the 1,600 executions, 480 exercise an absent option layer without calling eit
 
 The same module generates 960 `mixedResultInputs` programs with a fixed permission on one case and a named dependency on the other.
 These programs check separate reports for the consumer, its forwarder and the root.
-The module also generates `pairedRows` and `fixedHelperRows` for 384 pairs of equivalent contract spellings.
+The module also generates `pairedRows` and `fixedHelperRows` for 576 pairs of equivalent contract spellings.
 Each pair must emit identical Wasm and preserve the calls and results on both inputs.
 
 ## Factories and callback results
