@@ -111,9 +111,8 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   if (layout.library || inputs[0]?.[0] !== layout.file) return
   if (layout.file.includes('/') &&
       (mode !== 'check' || layout.root !== layout.standard || !/^std\/[^/]+\.dx$/.test(layout.file))) return
-  const data = /^(?!(?:std|compiler)\/)(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:json|csv)$/
-  if (inputs.some(([name]) => name.includes('/') && !name.startsWith('std/') &&
-      (mode !== 'check' || !data.test(name)))) return
+  const local = /^(?!(?:std|compiler)\/)(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:dx|json|csv)$/
+  if (inputs.some(([name]) => name.includes('/') && !name.startsWith('std/') && !local.test(name))) return
   const entry = locate(layout.file)
   const paths = new Map(inputs)
   if (checkout) {
@@ -132,7 +131,7 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   let sums = hash(mode === 'check' ? layout.standard + '\n' : bytes) + '  -\n' + compilerHash + '  ' + resolve(compiler) + '\n'
   const source = /^(?:(?:std|compiler)\/)?[a-zA-Z0-9_-]+(?:\.dx)?$/
   for (const [name, digest] of paths) {
-    if (!digest || (name !== layout.file && !source.test(name) && !data.test(name))) return
+    if (!digest || (name !== layout.file && !source.test(name) && !local.test(name))) return
     sums += digest + '  ' + locate(name) + '\n'
   }
   const index = [hash(sums), ...Array.from(paths.keys()).slice(1)].join('\n') + '\n'

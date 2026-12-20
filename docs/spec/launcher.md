@@ -64,11 +64,10 @@ An explicitly selected compiler uses the host on the first check because older c
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 
-The same checks cover [JSON settings](data-imports.md) and [CSV tables](csv-imports.md) imported by a loose file for checking, running or building.
-For direct reuse, save the file beside the entry with a name like `settings.json` or `labels.csv` using ASCII letters, digits, hyphens or underscores before the suffix.
-A check can also reuse nested files like `config/local/options.json` when each directory follows the same naming rule.
-The launcher verifies every directory and the file before reading its bytes.
-Links, reserved prefixes such as `std/` and `compiler/` and more complex names stay with the host cache.
+Loose checks, runs and builds can reuse nested sources, [JSON settings](data-imports.md) and [CSV tables](csv-imports.md) such as `shared/rpc.dx`, `config/local/options.json` and `labels.csv`.
+Use ASCII letters, digits, hyphens or underscores for each directory and the filename before the suffix.
+The launcher checks each local directory for links before verifying the bytes of every dependency.
+The launcher skips direct reuse for linked paths, more complex names and local imports under the reserved `std/` and `compiler/` prefixes.
 The launcher can also refresh either data file checked directly or built with `--module`.
 
 On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector or four to sixteen files to one search command without a directory grant.

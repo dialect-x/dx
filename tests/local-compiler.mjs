@@ -501,8 +501,8 @@ function checkExplicit() {
           '(fn main [] unit/T (do (cli/println (unused/unused)) ' +
           '(match (cli/read-stdin-text) ((Ok text) (cli/print text)) (_ (trap)))))'
         writeFileSync(entry, code, {flag: 'wx'})
-        const run = (extra, expected, status = 0) => {
-          const result = spawnSync(dx, ['run', 'checked/run.dx'], {
+        const run = (extra, expected, status = 0, path = 'checked/run.dx') => {
+          const result = spawnSync(dx, ['run', path], {
             cwd: app, env: {...env, ...extra}, encoding: 'utf8', input: 'still stdin λ',
           })
           assert.equal(result.status, status, result.stderr)
@@ -569,6 +569,29 @@ function checkExplicit() {
         run(direct, '0021')
         build(direct, 2, column)
         build({...options, DX_CACHE_DIR: cold}, 2, column)
+        // A host build can publish a proof for a nested source and its own data dependency.
+        const tool = join(dir, 'tool.dx')
+        const api = join(dir, 'api.dx')
+        const dependency = join(nested, 'options.dx')
+        writeFileSync(dependency, configured.replace('settings.json', 'nested/settings.json'), {flag: 'wx'})
+        writeFileSync(tool, code.replace('(import unused)', '(import nested/options)')
+          .replace('(unused/unused)', '(options/read)'), {flag: 'wx'})
+        writeFileSync(api, '(import nested/options) (fn read [] i32/T (options/read))', {flag: 'wx'})
+        const verifyNested = (extra, expected) => {
+          check(0, /^$/, extra, [], api)
+          run(extra, String(expected), 0, tool)
+          build(extra, expected, api)
+        }
+        verifyNested(options, 45)
+        check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], api)
+        run({...direct, NO_REBUILD: '1'}, '45', 0, tool)
+        build({...direct, STOP_COMPILER: '1'}, 45, api)
+        writeFileSync(dependency, '(fn read [] i32/T 47)')
+        utimesSync(dependency, 1, 1)
+        verifyNested(direct, 47)
+        verifyNested({...options, DX_CACHE_DIR: cold}, 47)
+        rmSync(dependency)
+        check(1, /nested\/options/, options, [], api)
         build(options, 44)
         writeFileSync(source, value.replace(' 0)', ' 1)'))
         utimesSync(source, 1, 1)

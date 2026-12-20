@@ -198,17 +198,18 @@ cached_inputs() {
   fi
   # Read the path list once and check each basename with the same ASCII grammar as saveProof.
   local -a inputs
-  local LC_ALL=C leaf
+  local LC_ALL=C leaf nested=
   builtin mapfile -t inputs < "$base.inputs" || return 1
   proof=${inputs[0]-}
   [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
   for name in "${inputs[@]:1}"; do
     case $name in
       std/*|compiler/*) file=$repo/$name; leaf=${name#*/}; leaf=${leaf%.dx} ;;
-      *.json|*.csv)
+      */*.dx|*.json|*.csv)
         file=$dir/$name; leaf=${name%.*}
-        # Check each directory from the loose root before considering a nested data file.
-        if [[ $mode == check && $leaf == */* ]]; then
+        # Check each directory from the loose root before considering a nested input.
+        if [[ $leaf == */* ]]; then
+          nested=1
           local parent=$dir part
           while [[ $leaf == */* ]]; do
             part=${leaf%%/*}
@@ -226,10 +227,12 @@ cached_inputs() {
     [[ -f $file && ! -L $file && ( -z $reject_newer || ! $file -nt $base.inputs ) ]] || return 1
     files+=("$file")
   done
-  if [[ $mode == check ]]; then
+  if [[ $mode == check || -n $nested ]]; then
     # Check physical paths only after rejecting missing or newer inputs.
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&
       cd -P -- "$repo" && [[ $PWD == "$repo" ]]) || return 1
+  fi
+  if [[ $mode == check ]]; then
     verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
   else
     # Verify the private copy so a concurrent publication cannot change what executes.

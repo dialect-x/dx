@@ -35,6 +35,9 @@ Use those ranges to support nonempty arrays of a single scalar type in imported 
 
 ## Bootstrap details
 
+On Linux the [launcher](docs/spec/launcher.md) can reuse checks and builds for loose scripts that import nested dX, JSON or CSV files.
+[Cache tests](tests/local-compiler.mjs) cover transitive changes, backdated edits and missing files.
+
 The [effect checker](docs/spec/factory-rows.md) separates constructing a comparator from invoking it.
 [Comparison tests](verify/returned-callbacks.md#sequences-composition-and-choices) cover projected keys, tie breakers and recursive wrappers.
 
@@ -46,9 +49,6 @@ A failed check leaves the file untouched and an unchanged match still uses the c
 
 [`array/of-vector`](std/array.dx) reads the first element only after checking the length, avoiding an intermediate option on nonempty inputs.
 [Snapshot tests](tests/array-traversal.test.dx) check leading nulls, independent slots, shared references and growth during traversal.
-
-On Linux, [`dx select --write`](docs/spec/selector.md) and [`dx fix --write`](docs/spec/formatting.md) can apply edits with the same dX programs used for previews.
-The [launcher](tools/stream.sh) checks the staged file and any match listing before replacing a source.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
