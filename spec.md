@@ -35,6 +35,9 @@ Check construction separately from invocation, including tie breaking, stored co
 
 ## Bootstrap details
 
+The [source editing commands](docs/spec/formatting.md) preserve read, write and execute permissions across an atomic replacement.
+[Tests](tests/select.mjs) cover a restrictive umask and cleanup after a permission change fails.
+
 [Source validation](std/reader.dx) skips consecutive matching closers and recognizes common field names without slicing each keyword.
 The [reader tests](tests/reader.test.dx) check the original positions of mismatches, unfinished groups, reserved words and unpaired surrogates.
 
@@ -46,9 +49,6 @@ The [signature tests](compiler/signature.test.dx) check colliding parameter name
 
 The [effect checker](docs/spec/factory-rows.md) keeps distinct callback choices reachable even when another call passes the same function twice.
 [Generated examples](verify/returned-callbacks.md#helper-results-and-inline-factories) exercise both invocation orders with records, options and results.
-
-On Linux, a [new loose file](docs/spec/launcher.md) can use the verified checkout compiler or the installed command for its first check.
-[Launcher tests](tests/local-compiler.mjs) cover an unfinished file and an existing check from a workspace.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

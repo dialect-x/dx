@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
-import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -64,6 +64,42 @@ function comparePatch(input, expr, expected) {
   assert.equal(edited, expected)
   assert.deepEqual(apply(['--write']), preview)
   assert.equal(read(), expected)
+}
+
+function checkReplacementPermissions() {
+  for (const [tool, before, after, mode, ...args] of [
+    ['fix', '(f x', '(f x)', 0o751],
+    ['select', '(f x)', '(f y)', 0o775, '(replace (atom x) y)'],
+  ]) {
+    const file = join(dir, tool + ' script.dx')
+    writeFileSync(file, before, {flag: 'wx'})
+    chmodSync(file, mode)
+    const original = statSync(file)
+    const siblings = readdirSync(dir).sort()
+    function apply(hook = '') {
+      const preload = 'data:text/javascript,' + encodeURIComponent('process.umask(0o077)\n' + hook)
+      return spawnSync(dx, [tool, ...flags, '--write', ...args, file], {
+        cwd: dir, encoding: 'utf8', env: {...process.env, NODE_OPTIONS: '--import=' + preload},
+      })
+    }
+    // A failed permission change must leave the source intact and remove the staged file.
+    const failed = apply(`import fs from 'node:fs'
+      import {syncBuiltinESMExports} from 'node:module'
+      fs.fchmodSync = () => { throw new Error('cannot set permissions') }
+      syncBuiltinESMExports()`)
+    assert.equal(failed.status, tool === 'fix' ? 1 : 2)
+    assert.equal(failed.stderr, 'cannot set permissions\n')
+    assert.equal(statSync(file).ino, original.ino)
+    assert.equal(statSync(file).mode, original.mode)
+    assert.equal(readFileSync(file, 'utf8'), before)
+    assert.deepEqual(readdirSync(dir).sort(), siblings)
+    const result = apply()
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(readFileSync(file, 'utf8'), after)
+    assert.notEqual(statSync(file).ino, original.ino)
+    assert.equal(statSync(file).mode & 0o777, mode)
+    assert.deepEqual(readdirSync(dir).sort(), siblings)
+  }
 }
 
 function compareRpc() {
@@ -1065,6 +1101,7 @@ try {
   assert.equal(read(), '(fn f [] i32/T\n 1')
   checkTypedPatch()
   checkSourceOutput()
+  checkReplacementPermissions()
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

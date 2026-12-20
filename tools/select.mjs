@@ -5,7 +5,7 @@ import {once} from 'node:events'
 import {protocolLines} from './standalone-session.mjs'
 import {basename, join} from 'node:path'
 import {
-  closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync,
+  closeSync, fchmodSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import {randomUUID} from 'node:crypto'
 
@@ -19,15 +19,22 @@ export function sourceText(path) {
 }
 
 /**
- * Replaces a regular file with a single link.
+ * Replaces a regular file with a single link and retains its read, write and execute bits.
  * Checks the original text again before renaming the temporary file over it.
  */
 export function replaceFile(path, before, after) {
   const stat = lstatSync(path)
   if (!stat.isFile() || stat.nlink !== 1) throw new Error('Refusing to replace a link or special file')
   const temp = path + '.' + randomUUID()
-  writeFileSync(temp, after, {flag: 'wx', mode: stat.mode & 0o777})
+  const fd = openSync(temp, 'wx', 0o600)
   try {
+    try {
+      writeFileSync(fd, after)
+      // Creation applies the caller's umask, so restore the permission bits after writing.
+      fchmodSync(fd, stat.mode & 0o777)
+    } finally {
+      closeSync(fd)
+    }
     if (sourceText(path) !== before) throw new Error('File changed during edit')
     renameSync(temp, path)
   } catch (error) {
