@@ -65,7 +65,7 @@ The [call reader](../../pkg/analysis/call.dx) reconstructs intermediate pipeline
 Flow searches and diagnostic checks distinguish results by both UTF-16 offsets because consecutive stages can share their start.
 
 [Checked return summaries](../../pkg/analysis/README.md#linking-nested-results-to-parameters) and argument tracing now share the selection of result expressions in local bindings, conditionals, sequences and matches.
-The [summary tests](../../pkg/analysis/call.test.dx) require every arm to return the same parameter and reject shadowing or early exits in guards and discarded expressions.
+The [summary tests](../../pkg/analysis/call.test.dx) require every arm and explicit return to lead to the same parameter binding.
 
 [Conditional return summaries](../../pkg/analysis/README.md#linking-nested-results-to-parameters) follow both arms to the same parameter through checked immutable aliases.
 Each shared initializer is expanded once per summary.
@@ -73,8 +73,9 @@ The [flow tests](../../pkg/flow-lint.test.dx) exercise both rules on repeated ca
 
 [Return summaries](../../pkg/analysis/README.md#linking-nested-results-to-parameters) now follow checked immutable aliases in the entry file with `dx calls --bindings`.
 A shadowing local resolves to its own initializer and the resulting parameter slot applies separately at each invocation.
-An early return in an initializer prevents the summary even when the binding itself goes unused.
-This includes `raise`, `try/option` and `try/result`, including propagation in a pipeline.
+A `return` inside a guard or initializer contributes its operand even when the binding goes unused.
+The analysis checks these operands alongside the ordinary result and follows neither path if they disagree.
+An implicit result from `raise`, `try/option` or `try/result` prevents a summary even in a pipeline.
 A nested lambda has its own return destination.
 A protected expression and each handler can forward a result.
 A direct `throw`, `rethrow` or `trap` contributes no result.

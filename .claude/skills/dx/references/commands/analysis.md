@@ -27,6 +27,8 @@ Test the exact visit limit and one visit below it when changing traversal order.
 For a rule that follows identity helpers, use `call/returned-slots` with the rule’s own inclusion predicate and pass the map to `call/origins` through `:returns`.
 Test that a result annotation in an inner helper stops only the rule it describes.
 For inline lambdas and local callbacks, include `dx calls --bindings` so each return path can be checked against the parameter token.
+When testing an early `return`, place it in a guard or unused initializer and vary which parameter it returns.
+Check that `(sink (return x))` never treats `x` as a supplied value that reaches the sink.
 The flow checker’s `--explain` output points to the written lambda and gives the invocation range for a local callback.
 When testing shadowing, include calls before, inside and after the nested scope.
 For `match`, use the `Arm` span to display the selected path and trace only the body.

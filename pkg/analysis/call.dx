@@ -409,19 +409,29 @@
             (_ ())))))
       (new Index ordered results aliases callbacks))))
 
-; An unused initializer or pipeline stage can return before the final expression.
-; A nested lambda has its own return destination.
-(fn/private contains-return [(form reader/Form)] bool/T
-  (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "return" "raise" "try/option" "try/result"))} :rest)) true)
-    ((Group 40 (:array {value (Symbol "lambda")} {value (Group 91 _)} _ :rest)) false)
-    ((Group 40 (:as (:array {value (Symbol "|>")} :rest) parts))
-      (array/any parts (lambda [part]
-        (match (get part value)
-          ((Symbol (:or "try/option" "try/result")) true)
-          (_ (contains-return part))))))
-    ((Group _ parts) (array/any parts contains-return))
-    (_ false)))
+; An unused initializer or guard can return before the final expression.
+; The worklist holds nested forms to inspect and the results are checked together.
+(fn/private returned-values [(open (list/T reader/Form)) (results (list/T reader/Form))]
+  (option/T (list/T reader/Form))
+  (match open
+    ((Empty) (variant _ Some results))
+    ((Link form rest)
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol "return")} value))
+          (returned-values (list/prepend value rest) (list/prepend value results)))
+        ; Propagation can produce an implicit result.
+        ((Group 40 (:array {value (Symbol (:or "raise" "try/option" "try/result"))} :rest)) (variant _ None))
+        ((Group 40 (:as (:array {value (Symbol "|>")} :rest) parts))
+          :when (array/any parts (lambda [part]
+            (match (get part value) ((Symbol (:or "try/option" "try/result")) true) (_ false))))
+          (variant _ None))
+        ; A nested lambda has its own return destination.
+        ((Group 40 (:array {value (Symbol "lambda")} {value (Group 91 _)} _ :rest)) (returned-values rest results))
+        ((Group _ parts)
+          (let todo (array/fold parts rest (lambda [stack item]
+            (match (get item value) ((Group _ _) (list/prepend item stack)) (_ stack))))
+            (returned-values todo results)))
+        (_ (returned-values rest results))))))
 
 ; Only try contributes a result before the arms.
 ; The scrutinee of a match never supplies its result directly.
@@ -451,6 +461,13 @@
         (_ (identify state id params matches :i (+ i 1)))))
     ()))
 
+(fn/private schedule-body [(id i32/T) (params (array/T reader/Form)) (body reader/Form)
+  (stack (list/T Frame))] (list/T Frame)
+  (let start (list/prepend body (list/empty))
+    (match (returned-values start start)
+      ((Some pending) (list/prepend (new Frame id params pending (set/create) (variant _ None)) stack))
+      (_ stack))))
+
 ; Mark a declaration before descending so a recursive dependency has no proven slot.
 (fn/private schedule-direct [(state Summaries) (item Declaration) (stack (list/T Frame))] (list/T Frame)
   (let id (get item id)
@@ -463,8 +480,7 @@
             ; A bare parameter cannot be shadowed inside its body and needs no binding rows.
             ((Symbol key)
               (do (identify state id params (lambda [name _] (text/= key name))) stack))
-            (_ :when (and (= (get (get item file) id) 0) (! (contains-return body)))
-              (list/prepend (new Frame id params (list/prepend body (list/empty)) (set/create) (variant _ None)) stack))
+            (_ :when (= (get (get item file) id) 0) (schedule-body id params body stack))
             (_ stack)))
         (_ stack))
       stack)))
@@ -478,8 +494,7 @@
           (match (get (definition (get state index) site head) value)
             ((:or (Group 40 (:array {value (Symbol "lambda")} {value (Group 91 params)} body))
               (Group 40 (:array {value (Symbol "lambda")} {value (Group 91 params)} _ body)))
-              (if (contains-return body) stack
-                (list/prepend (new Frame id params (list/prepend body (list/empty)) (set/create) (variant _ None)) stack)))
+              (schedule-body id params body stack))
             (_ stack))
           stack)))))
 
@@ -510,6 +525,8 @@
 (fn/private advance [(state Summaries) (value reader/Form) (frame Frame) (stack (list/T Frame))] (list/T Frame)
   (let rest (get frame pending)
     (match (get value value)
+      ; The explicit result is already pending and this expression cannot fall through.
+      ((Group 40 (:array {value (Symbol "return")} _)) (list/prepend frame stack))
       ((Symbol _)
         (match (resolve (get (get state index) aliases) value)
           ((Some {local {initial (Some init)}})
@@ -539,6 +556,7 @@
         ((Link value pending) (solve state (advance state value (with frame {:pending}) rest)))))))
 
 ; Maps declaration IDs and lambda keys (-1 minus lambda start) to unchanged parameter slots.
+; Requires explicit returns and the ordinary result to agree on the same binding.
 ; @param include Selects declarations whose results the rule allows forwarding through.
 (fn returned-slots [(index Index) (include (option/T (-> Declaration bool/T)) :optional)] (map/T i32/T i32/T)
   (let state (new Summaries index (set/create) (map/create) include)

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let the [flow rules](pkg/analysis/README.md) follow a helper that returns the same parameter on early and ordinary exits.
-Keep mixed returns and transformed values unknown and distinguish nested lambdas from their enclosing functions.
+Run checked [structural edits](.claude/skills/dx/references/commands/select.md) through the dX selector with the same diagnostics in either flag order.
+Share the JSON preview renderer with staged writes and measure time to accept or reject an edit.
 
 ## Bootstrap details
+
+The [flow checker](pkg/analysis/README.md#linking-nested-results-to-parameters) can follow a parameter through an early `return`.
+Every explicit return and the ordinary result must lead to the same binding.
 
 A [callback factory](docs/spec/row-polymorphism.md) leaves an unused lambda’s body out of its inferred effects.
 Choosing the callback still contributes any effects of evaluating the condition.
@@ -43,9 +46,6 @@ The expanded type still keeps repeated occurrences distinct for recursive growth
 
 For [partial calls](.claude/skills/dx-compiler/references/typing/specialization.md), a type mismatch points to the use of an alias that supplied the conflicting part.
 A forwarded argument keeps its own location even when the alias swaps or drops parameters.
-
-A [JSON setting](docs/spec/data-imports.md#single-records) can hold an immutable record with typed scalar fields.
-The [JSON reader](docs/spec/json.md) locates the original fields with `:locate-fields true`.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

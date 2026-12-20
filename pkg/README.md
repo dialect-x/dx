@@ -234,7 +234,9 @@ For example, `(let a y (if flag (let y a y) a))` always returns the original `y`
 If one branch returns `x` instead, the checker leaves the helper’s result unknown even when the caller supplies a literal flag.
 The same rule applies to every arm of a `match` and the final expression of a `do`.
 For example, `(match x (0 (do 1 x)) (_ (let a x a)))` returns the parameter `x` on both paths.
-A written `return` anywhere in the body prevents alias inference because it can bypass the final expression, even in a guard or discarded expression.
+An explicit `return` in a guard or discarded expression must agree with the ordinary result.
+For example, `(let a x (if flag (return a) x))` forwards `x`.
+Returning a different parameter on either path leaves the origin unknown.
 Projections, arithmetic and calls without a result label or a proven return slot leave the origin unknown.
 
 Use `pkg/check-flow.dx --budget 1000 units.dx` in the pipeline above to limit the search to 1,000 expression visits across the annotated arguments of each rule.

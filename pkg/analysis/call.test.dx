@@ -245,7 +245,7 @@
     (_ (map/put sources "summary.dx" source))]
     (call/try-parse sources report)))
 
-(test "all match arms and sequence tails must return the same parameter without early exits"
+(test "mixed early returns and shadowed inputs prevent a shared return slot"
   (match (summary-facts)
     ((Ok facts)
       (let/* [
@@ -259,6 +259,64 @@
           ((:array (None) (None) (None) (Some 0)) true)
           (_ false))))
     (_ false)))
+
+; Captured with dx calls --bindings on the source below.
+(test "early and ordinary exits forward the same input through helpers and an applied lambda"
+  (let/* [
+    (source (text/format
+      "(fn pick [(x i32/T) (y i32/T)] i32/T\n"
+      "  (let a y (do (if (= x 0) (return a) 1) (let y a y))))\n"
+      "(fn pass [(x i32/T)] i32/T (return (pick 0 x)))\n"
+      "(fn choose [(x i32/T) (y i32/T)] i32/T\n"
+      "  (let z (if (= x 0) (return y) 1) x))\n"
+      "(fn run [(x i32/T)] i32/T\n"
+      "  (do (choose x 0) (pass x) (apply (lambda [a] i32/T (return a)) x)))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"exits.dx\" \"sha256:3b698f2c575bb394e0acc2c6089c5a109ad2f244acc105d8e2ff26621aa3e3a5\")"
+      " (decl 0 0 0 92 4 8)"
+      " (decl 1 0 93 140 97 101)"
+      " (decl 2 0 141 218 145 151)"
+      " (call 0 128 138 (direct 0) (arg 0 134 135) (arg 1 136 137))"
+      " (call 1 273 312 (indirect 280 309) (arg 0 310 311))"
+      " (call 2 264 272 (direct 1) (arg 0 270 271))"
+      " (call 3 251 263 (direct 2) (arg 0 259 260) (arg 1 261 262))"
+      " (bindings 1 (file \"exits.dx\" \"sha256:3b698f2c575bb394e0acc2c6089c5a109ad2f244acc105d8e2ff26621aa3e3a5\")"
+      " (bind 0 \"x\" 11 12) (bind 1 \"y\" 21 22) (bind 2 \"a\" 44 45) (bind 3 \"y\" 83 84) (read 3 87 88)"
+      " (read 2 85 86) (read 0 59 60) (read 2 72 73) (read 1 46 47) (bind 4 \"x\" 104 105)"
+      " (read 4 136 137) (bind 5 \"x\" 154 155) (bind 6 \"y\" 164 165) (bind 7 \"z\" 187 188)"
+      " (read 5 215 216) (read 5 196 197) (read 6 209 210) (bind 8 \"x\" 229 230) (bind 9 \"a\" 289 290)"
+      " (read 9 306 307) (read 8 310 311) (read 8 270 271) (read 8 259 260)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "exits.dx" source))]
+    (match (call/try-parse sources report)
+      ((Ok facts)
+        (let slots (call/returned-slots (call/index facts))
+          ; The snapshot numbers pick, pass and choose in order and the lambda starts at 280.
+          (and
+            (match (map/get slots 0) ((Some 1) true) (_ false))
+            (match (map/get slots 1) ((Some 0) true) (_ false))
+            (match (map/get slots 2) ((None) true) (_ false))
+            (match (map/get slots -281) ((Some 0) true) (_ false)))))
+      (_ false))))
+
+(test "a return through deeply nested sequences still identifies its parameter"
+  (let/* [
+    (source (text/format "(fn pick [(x i32/T)] i32/T (return "
+      (text/join (array/repeat "(do 1 " 16384) "") "x" (text/join (array/repeat ")" 16384) "")
+      "))\n(fn root [] i32/T (pick 7))\n"))
+    (revision "\"sha256:fd019e5ea30c1a90755934e9493bf2cb366103b69f7ccd8e3e52691fc41465ab\"")
+    (report (text/format
+      "(calls 1 (file 0 \"depth.dx\" " revision ") (decl 0 0 0 114726 4 8)"
+      " (call 0 114745 114753 (direct 0) (arg 0 114751 114752))"
+      " (bindings 1 (file \"depth.dx\" " revision ") (bind 0 \"x\" 11 12) (read 0 98339 98340)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "depth.dx" source))]
+    (match (call/try-parse sources report)
+      ((Ok facts)
+        (match (map/get (call/returned-slots (call/index facts)) 0)
+          ((Some 0) true)
+          (_ false)))
+      (_ false))))
 
 ; Captured with dx calls --bindings so :or has only the first alternative's token.
 (test "a match can return its parameter through an outer alias but not a payload or mixed alternatives"

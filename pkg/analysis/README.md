@@ -151,8 +151,13 @@ Hints and guards never eliminate an arm.
 In `(match x ((:as _ x) x))` the inner `x` has a distinct binding that leads back to the parameter.
 In `(match 0 ((:as _ x) x))` the same spelling leads to the constant and proves no slot.
 The summary visits a shared initializer once even when several branches read it.
-A missing link, a transformation or a possible early return keeps the summary unknown.
-This includes `return`, `raise`, `try/option` and `try/result`, even in a discarded initializer or pipeline stage.
+Every explicit `return` in the helper must also lead to the same parameter.
+For example, `(if flag (return x) x)` forwards `x`.
+In `(let a (if flag (return y) 0) x)` the early result can be `y` even though the body never reads `a`.
+The checker keeps both paths and leaves the summary unknown.
+
+A missing link, a transformation or an implicit result from `raise`, `try/option` or `try/result` also prevents a summary.
+The checker looks for these exits even in a discarded initializer or pipeline stage.
 For example, `(do (try/option guard) x)` can return `None` without reaching `x`.
 A return inside a nested lambda stops that lambda and does not prevent the surrounding function from forwarding a parameter.
 Each flow rule computes its slots once per declaration after validating all annotations.
