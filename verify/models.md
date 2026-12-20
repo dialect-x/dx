@@ -69,7 +69,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Mixed result inputs](result-rows.md#mixed-result-inputs) | `mixedResultInputs` |
 | [Independent and delegated results](result-rows.md#independent-and-delegated-results) | `independentResults`, `optionalDelegation`, `delegatedResults` |
 | [Calls through nullable references](optional-callbacks.md#calls-through-nullable-references) | `nullableCalls` |
-| [Nullable and optional rows](optional-callbacks.md#nullable-and-optional-rows) | `nullableRows`, `nullableCaptures`, `projectedCaptures`, `optionalRows`, `optional` |
+| [Nullable and optional rows](optional-callbacks.md#nullable-and-optional-rows) | `nullableRows`, `nullableCaptures`, `projectedCaptures`, `conditionalCaptures`, `optionalRows`, `optional` |
 | [Returns inside computed operands](optional-callbacks.md#returns-inside-computed-operands) | `returnPositions`, `returnTargets` |
 | [Propagated absence](optional-callbacks.md#propagated-absence) | `genericAbsence` |
 | [Data returned by generic helpers](optional-callbacks.md#data-returned-by-generic-helpers) | `optionValues` |

@@ -3920,6 +3920,12 @@
       :when (array/all entries (lambda [entry] (captured-local params (get entry value))))
       (deferred-match uses expr params original rest
         (list/prepend (variant _ Setup (with value {type (get expr type)}) rest) parents)))
+    ; An immutable test from the factory can choose the delayed body without calling either branch.
+    ; Leave tests that read invocation arguments or perform setup inside the lambda.
+    ((If test yes no)
+      :when (and (signature/row-value (get value type)) (captured-path params test))
+      (let branch (lambda [(part body/Expr)] (with expr {op (variant _ Lambda params part)}))
+        (forwarding-result uses (with expr {op (variant _ If test (branch yes) (branch no))}) parents)))
     ((Match subject arms)
       :when (and (captured-path params subject) (matchable (get subject type))
         (array/all arms deferred-arm))

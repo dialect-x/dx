@@ -28,6 +28,11 @@ Each returned closure constructs an immutable record from captured values and re
 Check the same signatures, setup calls and invocation effects as the direct captures.
 Replacing a reachable branch of the deferred match with a trap in the checker must allow a forbidden read to execute.
 
+Run `node verify/effect.mjs --model conditionalCaptures --mutate` for 144 pairs and 576 executions.
+A captured flag chooses between two nullable hooks that can independently be closures or native references.
+Check both flag values with and without a setup call and compare the inferred and written rows.
+Replacing the first branch with the second in the checker must allow the first hook to make a forbidden read.
+
 Run `node verify/effect.mjs --model optionalRows --mutate` for 252 programs.
 The [callback generator](option-callback.dx) compares a shared row with two explicit callback permissions in 108 pairs.
 For the 36 immediate calls, remove the annotations and compare the inferred row and emitted bytes.

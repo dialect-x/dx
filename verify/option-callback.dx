@@ -145,6 +145,49 @@
 ; Checks an immutable record built from the capture inside the returned lambda.
 (fn projected-captures [] (array/T Case) (array/init 256 (lambda [i] (capture i true))))
 
+(fn/private conditional [(i i32/T)] Case
+  (let/* [
+    (group (i32// i 2))
+    (explicit (= (i32/% i 2) 1))
+    (left (i32/% group 3))
+    (right (i32/% (i32// group 3) 3))
+    (invoke (= (i32/% (i32// group 9) 2) 1))
+    (setup (= (i32/% (i32// group 18) 2) 1))
+    (first (= (i32/% (i32// group 36) 2) 1))
+    (second (>= group 72))
+    (hook (lambda [(native bool/T) (row text/T)]
+      (text/format "(Nullable (" (if native "FnRef" "->") " i32/T" row "))")))
+    (value (lambda [(mode i32/T) (native bool/T)]
+      (if (= mode 0) "(ref/null _)" (text/format "(ref/nullable " (target mode native) ")"))))
+    (effects (if setup " :effects [tick]" " :effects []"))
+    (output (if explicit (text/format "(-> i32/T :effects [(call a) (call b)])" effects) "(-> i32/T)"))
+    (closure (text/format "(lambda [] (if flag "
+      "(match a ((non-null g) (apply g)) (null 0)) (match b ((non-null g) (apply g)) (null 0))))"))
+    (call (text/format "(make flag " (value left first) " " (value right second) ")"))
+    (root "(fn root [(flag bool/T)] i32/T")
+    (replay (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [] i32/T 0)\n(fn make [(flag bool/T) (a " (hook first "") ") (b " (hook second "") ")] "
+      output " " (if setup (text/format "(do (tick) " closure ")") closure) ")\n"
+      root " " (if invoke (text/format "(apply " call ")") (text/format "(do " call " 0)")) ")"))
+    (source (text/replace replay root (text/format root effects)))
+    (query (text/format "(-> bool/T " (hook first " :effects [(row 1)]") " " (hook second " :effects [(row 2)]")
+      " (-> i32/T :effects [(row 1) (row 2)])" effects ")"))
+    (run (lambda [(input i32/T) (choice i32/T)]
+      (let read (and invoke (= choice 2))
+        (new Run input (if read 1 0) (if setup 1 0) (if read 7 0)))))
+    (expected (and invoke (or (= left 2) (= right 2))))
+    (report (text/format "(effects"
+      (if expected "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
+      (if setup "\n  (import/fn \"env\" \"tick\" (path \"root\" \"make\" \"tick\"))" "") ")"))]
+    (new Case {text source :expected :replay unbounded replay sameAsPrevious explicit
+      input (if (= left 2) 1 0) runs (array/literal _ (run 0 right) (run 1 left))
+      queries (array/literal _ (array/literal _ "4 5" query))
+      report (variant _ Some report) diagnostics (denied expected effects "")})))
+
+; Checks both arms of an immutable choice between two captured nullable callbacks.
+(fn conditional-captures [] (array/T Case) (array/init 288 conditional))
+
 (fn/private supplied [(name text/T) (i i32/T) (native bool/T) (explicit bool/T)] text/T
   (let value (target i native)
     (if explicit (text/format " :" name " (variant Hook " (if (= i 0) "None" (text/format "Some " value)) ")")

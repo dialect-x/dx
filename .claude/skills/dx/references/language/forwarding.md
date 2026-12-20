@@ -116,6 +116,29 @@ The checker inspects every initializer, including fields the lambda never reads.
     (= (apply (schedule (ref/nullable (lambda [] 8)))) 8)))
 ```
 
+When a returned closure chooses a callback using a captured flag, both possible calls contribute to its invocation bound.
+The flag and the callbacks can be immutable fields.
+Any setup outside the lambda still belongs to the factory.
+
+```dx
+(type/alias/private Hook (Nullable (-> i32/T)))
+
+(fn/private route [(left bool/T) (a Hook) (b Hook)] (-> i32/T)
+  (lambda []
+    (if left
+      (match a ((non-null f) (f)) (null 0))
+      (match b ((non-null f) (f)) (null 0)))))
+
+(test "each route invokes only its selected hook"
+  (let/* [
+    (a (ref/nullable (lambda [] 7)))
+    (b (ref/nullable (lambda [] 9)))]
+    (and
+      (= (apply (route true a b)) 7)
+      (= (apply (route false a b)) 9)
+      (= (apply (route true (ref/null _) b)) 0))))
+```
+
 A standard option can wrap the nullable callback.
 `None` and `Some null` supply no invocation effects but can run different fallback code.
 The checker accounts for the host calls in each reachable fallback.

@@ -17,6 +17,10 @@ Every initializer must be a captured local, an immutable field read from such a 
 A call in an unselected field still needs permission.
 An invocation parameter can differ on every call, even if its name shadows a capture.
 
+A returned closure can choose between nullable callbacks with an `if` whose condition is a captured Boolean or an immutable field.
+The checker combines the invocation effects of both branches, even when each branch binds a different callback with the same local name.
+A condition that performs a call or depends on an invocation argument must stay inside the lambda.
+
 A saved closure can follow setup in a `do` or a nested binding initializer.
 The checker charges setup to construction and keeps the forwarding closure’s calls on the result.
 An early return in setup can bypass the binding and the remaining steps.

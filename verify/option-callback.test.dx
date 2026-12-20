@@ -64,6 +64,18 @@
           (text/contains source "(ref/require-non-null (get (new Box (get b hook)) hook))"))
         (_ false)))))
 
+(test "a captured condition selects one of two independently nullable callbacks"
+  (let cases (sample/conditional-captures)
+    (and
+      (coverage cases 288 80 144)
+      (match (array/get cases 22)
+        ({input 1 runs (:array {calls 0 result 0} {calls 1 result 7})} true)
+        (_ false))
+      (match (array/get cases 139)
+        ({text source input 0 runs (:array {calls 1 ticks 1} {calls 0 ticks 1})}
+          (and (text/contains source "(a (Nullable (FnRef") (text/contains source "(b (Nullable (->")))
+        (_ false)))))
+
 (test "a nullable hook can be null or invoke a second native reference through a returned closure"
   (let cases (sample/nullable-rows)
     (and

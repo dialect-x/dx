@@ -11387,6 +11387,36 @@
       (reject "(ref/nullable read)" "run -> read -> env.read")
       (reject "unknown" "run -> indirect call"))))
 
+(test "a captured condition can guard a deferred nullable match"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn zero [] i32/T 0) "
+      "(struct Gate [(on bool/T)]) (type/alias Hook (Nullable (-> i32/T))) "
+      "(fn make [(flag bool/T) (hook Hook)] (-> i32/T) "
+      "  (lambda [] (if flag (match hook ((non-null g) (g)) (null 0)) (read)))) "
+      "(fn run [(p bool/T)] i32/T :effects [] "
+      "  (let cb (make p (ref/nullable zero)) 0))"))
+    (invoke (text/replace input "zero)) 0" "zero)) (cb)"))
+    (quiet (text/replace invoke "(read)" "0"))
+    (field (lambda [source] (text/replace source "if flag" "if (get (new Gate flag) on)")))
+    (reject (lambda [source]
+      (match (check source "")
+        ((Err {message message}) (text/contains message "read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (result/is-ok (check (field input) ""))
+      (reject invoke)
+      (reject (field invoke))
+      (result/is-ok (check quiet ""))
+      (reject (text/replace quiet "(ref/nullable zero)" "(ref/nullable read)"))
+      (reject (text/replace quiet "if flag" "if (do (read) flag)"))
+      (let/* [
+        (parameter (text/replace invoke "(lambda []" "(lambda [flag]"))
+        (arg (text/replace parameter "(hook Hook)] (->" "(hook Hook)] (-> bool/T"))]
+        (reject (text/replace arg "(cb)" "(cb false)")))
+      (reject (text/replace input "(make p " "(make (do (read) p) ")))))
+
 (test "a returned closure projects an immutable record assembled from captures"
   (let/* [
     (code (text/format

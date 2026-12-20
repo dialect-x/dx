@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Separate setup from invocation when a returned closure uses a captured condition to choose a nullable callback.
-Compare inferred rows with written contracts and check both branches.
+Show replayable random generator state in bounded evaluation results.
+Check that the displayed state reproduces the next draw and preserves the inferred type.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/factory-rows.md) combines invocation effects when a captured flag selects between nullable callbacks.
+[Paired tests](verify/optional-callbacks.md#nullable-and-optional-rows) check both choices with closures and native references.
 
 The [JSON string cursor](std/json.dx) validates one quoted string and returns its end offset.
 [Test discovery and source validation](std/reader.dx) use it to skip plain strings without copying them.
@@ -46,9 +49,6 @@ The [reader](std/reader.dx) reuses delimiter storage when [structural queries](d
 
 The launcher loads [command summaries and usage](tools/command-help.sh) only for command help and launcher usage errors.
 The [help checks](tests/help.mjs) exercise these paths with Node disabled and keep library lookups separate.
-
-The [effect checker](docs/spec/factory-rows.md) preserves callback dependencies through immutable records built from captures.
-[Generated pairs](verify/optional-callbacks.md#nullable-and-optional-rows) compare the inferred and written invocation bounds.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
