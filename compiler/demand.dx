@@ -216,12 +216,12 @@
         (_ false)))
     (_ false)))
 
+; A null classifier selects a structural walk and skips the emitter’s demand rules.
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
-(fn/private children [(live T) (expr body/Expr) (needed bool/T) (total (-> text/T bool/T)) (rest Steps)
-  (all bool/T) (frame i32/T :default 0)]
-  Steps
-  (match (fold/control expr (get live command))
+(fn/private children [(live T) (expr body/Expr) (rest Steps) (total (Nullable (-> text/T bool/T)))
+  (needed bool/T :default true) (frame i32/T :default 0)] Steps
+  (let all (ref/is-null total) (match (fold/control expr (get live command))
     ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
     ((Lambda _ value) (if needed (need value rest) rest))
     ((Let bindings value)
@@ -240,21 +240,23 @@
         (variant _ Visit test (and needed (< keep 0))
           (variant _ Visit no (and needed (!= keep 0))
             (variant _ Visit yes (and needed (!= keep 1)) rest)))))
-    ((Primitive name args) :when (and (! needed) (apply total name))
+    ((Primitive name args) :when (and (! needed) (! all) (apply (ref/require-non-null total) name))
       (array/fold args rest (lambda [stack arg] (variant _ Visit arg false stack))))
     ((If {op (Bool flag)} yes no) :when (! all)
       (variant _ Visit (if flag yes no) needed rest))
     ((If test yes no) :when (and (! all) (! needed))
-      (if (and (harmless yes total) (harmless no total))
-        (variant _ Visit test false rest)
-        (need test (variant _ Visit yes false (variant _ Visit no false rest)))))
+      (let classify (ref/require-non-null total)
+        (if (and (harmless yes classify) (harmless no classify))
+          (variant _ Visit test false rest)
+          (need test (variant _ Visit yes false (variant _ Visit no false rest))))))
     ((If test yes no) (need test (need yes (need no rest))))
     ((Call (:as {op (:or (Let _ _) (Do _) (Lambda _ _))} target) args) :when (! all)
-      (let reduced (simplify expr total)
+      (let reduced (simplify expr (ref/require-non-null total))
         (if (ref/same reduced expr)
           (need target (array/fold args rest (lambda [stack arg] (need (get arg value) stack))))
           (need reduced rest))))
-    ((Call target args) :when (and (! needed) (unused-lambda-call live target total))
+    ((Call target args) :when (and (! needed) (! all)
+      (unused-lambda-call live target (ref/require-non-null total)))
       (array/fold args rest (lambda [stack arg] (variant _ Visit (get arg value) false stack))))
     ((Call target args)
       (let site (match (get target op)
@@ -294,7 +296,7 @@
       (array/fold args rest (lambda [stack arg] (need arg stack))))
     ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _)
       (Native _ _) (Function _ _) (GlobalGet _) (DropElements _) (Default) (Absent) (Trap)
-      (Break _) (Continue _)) rest)))
+      (Break _) (Continue _)) rest))))
 
 ; Suspend the outer work list while visiting a closure so even direct reads count as captures.
 (fn/private scan [(live T) (total (-> text/T bool/T)) (steps Steps)
@@ -310,7 +312,7 @@
       (match (get expr op)
         ((Lambda _ body) :when needed
           (scan live total (need body (variant _ Done)) (list/prepend rest parents) (+ frame 1)))
-        (_ (scan live total (children live expr needed total rest false frame) parents frame))))))
+        (_ (scan live total (children live expr rest (ref/nullable total) needed frame) parents frame))))))
 
 ; Collects generic references and method calls before dead branches and unused closures disappear.
 (fn references [(expr body/Expr)] (list/T body/Expr)
@@ -321,7 +323,7 @@
     ((Done) out)
     ((Define binding rest) (collect live (need (get binding value) rest) out))
     ((Visit expr _ rest)
-      (let next (children live expr true (lambda [_] false) rest true)
+      (let next (children live expr rest (ref/null (-> text/T bool/T)))
         (match (get expr op)
           ((:or (Function _ (:array _ :rest)) (Native _ (:array _ :rest)) (Method _ _ _ _ _ _))
             (collect live next (list/prepend expr out)))
@@ -423,7 +425,7 @@
       (need subject (array/fold arms rest (lambda [stack arm]
         (variant _ Visit (get arm body) ordinary
           (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))))))
-    (_ (children live expr true (lambda [_] false) rest true))))
+    (_ (children live expr rest (ref/null (-> text/T bool/T))))))
 
 ; A use of a matched payload is a use of the saved result it came from.
 ; Schedule these aliases after the guards and bodies so direct calls stay local and storage escapes.
@@ -670,7 +672,7 @@
               (if helper
                 (if (get uses forwarders) (forward-use uses target stack capture) (local-use uses target stack))
                 (need target stack))))
-          (_ (children uses expr true (lambda [_] false) rest true))) capture delay ignored))))
+          (_ (children uses expr rest (ref/null (-> text/T bool/T))))) capture delay ignored))))
 
 ; Only the final lambda is delayed.
 ; Earlier expressions in a sequence still run when the binding is initialized.

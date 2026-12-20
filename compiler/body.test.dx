@@ -1206,6 +1206,35 @@
         (and (text/= (signature/render-type a) "(array/T i32/T)") (text/= (signature/render-type b) "(array/T bool/T)")))
       (_ false))))
 
+(test "structural walks keep discarded operands and calls in dead branches"
+  (let index (index-of (text/format
+    "(fn (id A) [(x A)] A x) "
+    "(fn f [(x i32/T) (y i32/T)] i32/T (do (+ x 1) (if true 3 (id y))))"))
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Do (:array {op (Primitive "+" (:array {op (Local first)} _))}
+        {op (If _ _ {form site op (Call _ (:array {value {op (Local second)}}))})}))} expr))
+        (let/* [
+          (dropped (demand/analyze expr (lambda [name] (text/= name "+"))))
+          (kept (demand/analyze expr (lambda [_] false)))
+          (seen (array/literal i32/T 0 0))]
+          (do
+            (demand/inspect expr (lambda [item]
+              (match (get item op)
+                ((Local token)
+                  (let i (if (ref/same token first) 0 1)
+                    (array/set seen i (+ 1 (array/get seen i)))))
+                (_ ()))))
+            (and
+              (! (demand/reads dropped first))
+              (demand/reads kept first)
+              (! (demand/reads kept second))
+              (= (array/get seen 0) 1)
+              (= (array/get seen 1) 1)
+              (match (demand/references expr)
+                ((Link {form call op (Function _ (:array {name "i32/T"}))} (Empty)) (ref/same site call))
+                (_ false))))))
+      (_ false))))
+
 (test "generated bindings sharing a position retain independent reads"
   (let index (index-of "(fn f [(x i32/T)] i32/T x)")
     (match (body/check index (signature index "f"))

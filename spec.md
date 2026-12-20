@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Map nonempty arrays of uniform JSON objects to typed immutable rows.
-Use field names across reordered rows and report missing, duplicate, extra or incompatible fields in the original JSON.
+Keep passive element segments private to their declaring module when requested.
+Use private storage to map arrays of uniform JSON objects to typed immutable rows without exposing a segment that callers could drop.
 
 ## Bootstrap details
+
+[Structural walks](compiler/demand.dx) inspect checked expressions without allocating a dummy callback for each node.
+[Demand tests](compiler/body.test.dx) distinguish these complete walks from emission, which skips dead operands.
 
 [Record declarations](docs/spec/record-types.md) report the first field beyond the 10,000-field WasmGC limit.
 [Enum cases](docs/spec/enums.md) reserve one field for the tag and allow up to 9,999 payload fields.
@@ -46,9 +49,6 @@ Use field names across reordered rows and report missing, duplicate, extra or in
 
 The [provider support matrix](host/README.md#provider-support-matrix) is generated in dX from the same manifests used for resolution.
 [Command checks](tests/provider.mjs) compare the documented table with fresh output.
-
-The [function checker](compiler/function.dx) now reuses a successful type result when no checked alias needs expansion.
-[Alias checks](compiler/signature.test.dx) preserve the source token, parameter contracts and receiver diagnostics.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
