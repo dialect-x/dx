@@ -1,0 +1,53 @@
+(import std/json)
+(import std/jsonrpc :as rpc)
+
+(fn/private parse [(source text/T)] json/T
+  (match (json/read source) ((Ok value) value) (_ (trap))))
+
+(test "a response batch reports the first invalid element by its original index"
+  (let/* [
+    (valid (parse "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}"))
+    (missing (parse "{\"jsonrpc\":\"2.0\",\"result\":0}"))
+    (items (array/repeat valid 4096))
+    (batch (variant json/T Array items))]
+    (and
+      (match (rpc/read-batch batch)
+        ((Ok replies) (= (array/length replies) 4096))
+        (_ false))
+      (do
+        (array/set items 4095 missing)
+        (match (rpc/read-batch batch)
+          ((Err (InvalidItem 4095 (MissingId))) true)
+          (_ false)))
+      (do
+        (array/set items 0 (variant _ Null))
+        (match (rpc/read-batch batch)
+          ((Err (InvalidItem 0 (ExpectedObject))) true)
+          (_ false))))))
+
+(test "an empty response array and a non-array have distinct batch errors"
+  (and
+    (match (rpc/read-batch (variant _ Array (array/literal json/T)))
+      ((Err (EmptyBatch)) true) (_ false))
+    (match (rpc/read-batch (variant _ Null))
+      ((Err (ExpectedArray)) true) (_ false))))
+
+(test "a present null still counts when checking duplicate response fields"
+  (let/* [
+    (one (parse "{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":null}"))
+    (twice (parse "{\"jsonrpc\":\"2.0\",\"id\":null,\"result\":null,\"result\":1}"))
+    (missing (parse "{\"jsonrpc\":\"2.0\",\"id\":null}"))
+    (error (parse "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":0,\"message\":\"x\",\"data\":null,\"data\":1}}"))]
+    (and
+      (match (rpc/read-response one)
+        ((Ok {id (Null) outcome (Ok (Null))}) true)
+        (_ false))
+      (match (rpc/read-response missing)
+        ((Err (MissingOutcome)) true)
+        (_ false))
+      (match (rpc/read-response error)
+        ((Err (Duplicate "data")) true)
+        (_ false))
+      (match (rpc/read-batch (variant _ Array (array/literal _ one twice missing)))
+        ((Err (InvalidItem 1 (Duplicate "result"))) true)
+        (_ false)))))

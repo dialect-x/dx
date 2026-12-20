@@ -86,6 +86,55 @@
         ((Err 4) true) (_ false))
       (= (array/get seen 0) 12324))))
 
+(test "indexed fallible maps keep the first failing position and skip later slots"
+  (let/* [
+    (seen (array/literal _ 0))
+    (step (lambda [(i i32/T) (value i32/T)] (r/T text/T i32/T)
+      (do
+        (array/set seen 0 (+ (* 10 (array/get seen 0)) (+ i 1)))
+        (if (< value 0) (raise i) (variant _ Ok (text/format i "=" value))))))]
+    (and
+      (match (array/try-map-indexed (array/literal i32/T) step)
+        ((Ok (:array)) true) (_ false))
+      (match (array/try-map-indexed (array/literal _ 7 7) step)
+        ((Ok (:array "0=7" "1=7")) true) (_ false))
+      (match (array/try-map-indexed (array/literal _ -1 0) step)
+        ((Err 0) true) (_ false))
+      (match (array/try-map-indexed (array/literal _ 8 9 -1 -2) step)
+        ((Err 2) true) (_ false))
+      (= (array/get seen 0) 121123))))
+
+(test "indexed fallible maps observe later writes and allocate independent result slots"
+  (let/* [
+    (items (array/literal _ 5 5 5))
+    (mapped (array/try-map-indexed items (lambda [(i i32/T) (value i32/T)] (r/T i32/T text/T)
+      (do
+        (if (= i 0) (array/set items 2 20) ())
+        (variant _ Ok (+ i value))))))]
+    (match mapped
+      ((Ok (:as (:array 5 6 22) out))
+        (do (array/set out 0 42) (= (array/get items 0) 5)))
+      (_ false))))
+
+(test "indexed fallible maps keep each slot through partial and complete growth"
+  (array/all (array/literal _ 1 15 16 17 31 32 33 255 256 257 4097 65537) (lambda [n]
+    (let items (array/repeat 7 n)
+      (match (array/try-map-indexed items (lambda [i v] (r/T i32/T text/T) (variant _ Ok (+ i v))))
+        ((Ok out)
+          (and (= (array/length out) n)
+            (= (array/fold out 0 (lambda [i value]
+              (if (= value (+ i 7)) (+ i 1) (trap)))) n)))
+        (_ false))))))
+
+(test "a failed indexed map stops even at a growth boundary"
+  (let items (array/repeat 1 65537)
+    (array/all (array/literal _ 1 15 16 17 32 4096 65536) (lambda [stop]
+      (match (array/try-map-indexed items (lambda [i v]
+        (if (< i stop) (variant r/T Ok v)
+          (if (= i stop) (raise i) (trap)))))
+        ((Err i) (= i stop))
+        (_ false))))))
+
 (test "array visitors read each slot once in order, including later mutations"
   (let/* [
     (items (array/literal _ 1 2 3))

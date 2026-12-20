@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Pass the zero-based index and element to a fallible array transformation.
-Use it to report the first bad JSON array element and JSON-RPC response without losing the original index.
+Map array elements with their original indices when the transformation cannot fail.
+Use that operation to number [source map requests](tools/source-map.dx) and preserve the original order of duplicate and invalid offsets.
 
 ## Bootstrap details
+
+[`array/try-map-indexed`](.claude/skills/dx/references/standard-library/results.md#collecting-results) passes the original index and element to a fallible transformation.
+[JSON arrays](std/json.dx) and [JSON-RPC response batches](std/jsonrpc.dx) stop at the first error and retain its index.
 
 The [reader](docs/spec/reader.md) can share repeated symbol values when loading dependencies or opening a document for editing.
 Each occurrence retains its own form and source position.
@@ -47,9 +50,6 @@ The [verification programs](verify/error-handling.md#raised-and-forwarded-errors
 
 The [fallible mapping model](verify/error-handling.md#callbacks-mapped-by-case) checks missing, successful and failed transformations against actual host calls.
 The mapper tests also check the arguments used during setup and invocation.
-
-The [Wasm writer](docs/spec/emission.md) stores each completed function body in a byte array before processing the next one.
-[`vector/pack-into`](std/vector.dx) checks that the entire vector fits before writing any bytes.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

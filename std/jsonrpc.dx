@@ -151,18 +151,18 @@
   (Duplicate text/T))
 
 ; A present null is different from an absent field, even for result and data.
-(fn/private scan-field [(fields (array/T json/Member)) (key text/T) (at i32/T)
-  (found (option/T json/T))] (result/T (option/T json/T) ResponseError)
-  (if (= at (array/length fields)) (variant result/T Ok found)
-    (let field (array/get fields at)
-      (if (text/= (get field key) key)
-        (match found
-          ((Some _) (raise (variant ResponseError Duplicate key)))
-          ((None) (scan-field fields key (+ at 1) (variant option/T Some (get field value)))))
-        (scan-field fields key (+ at 1) found)))))
+; Save the first index so a duplicate can fail before constructing the option.
+(fn/private scan-field [(fields (array/T json/Member)) (key text/T) (at i32/T) (found i32/T)]
+  (result/T (option/T json/T) ResponseError)
+  (if (= at (array/length fields))
+    (variant _ Ok (if (< found 0) (variant _ None) (variant _ Some (get (array/get fields found) value))))
+    (if (text/= (get (array/get fields at) key) key)
+      (if (< found 0) (scan-field fields key (+ at 1) at)
+        (raise (variant ResponseError Duplicate key)))
+      (scan-field fields key (+ at 1) found))))
 
 (fn/private unique-field [(fields (array/T json/Member)) (key text/T)] (result/T (option/T json/T) ResponseError)
-  (scan-field fields key 0 (variant option/T None)))
+  (scan-field fields key 0 -1))
 
 (fn/private read-code [(token text/T)] (result/T i32/T ResponseError)
   (let code (try/option (text/parse-i32 token) :error (variant ResponseError InvalidCode))
@@ -219,22 +219,16 @@
 ; Distinguishes an invalid container from an empty batch or an indexed response failure.
 (enum BatchError (ExpectedArray) (EmptyBatch) (InvalidItem i32/T ResponseError))
 
-(fn/private read-items [(items (array/T json/T)) (at i32/T) (out (vector/T Response))]
-  (result/T (array/T Response) BatchError)
-  (if (= at (array/length items)) (variant result/T Ok (array/of-vector out))
-    (match (read-response (array/get items at))
-      ((Err error) (raise (variant BatchError InvalidItem at error)))
-      ((Ok response)
-        (do (vector/push out response)
-          (read-items items (+ at 1) out))))))
-
 ; Validates several responses together.
 ; Decodes a nonempty array in order and reports the first failing item.
 (fn read-batch [(value json/T)] (result/T (array/T Response) BatchError)
   (match value
     ((Array items)
       (if (= (array/length items) 0) (raise (variant BatchError EmptyBatch))
-        (read-items items 0 ((vector/create Response)))))
+        (array/try-map-indexed items (lambda [index item]
+          (match (read-response item)
+            ((Ok reply) (variant result/T Ok reply))
+            ((Err error) (variant result/T Err (variant BatchError InvalidItem index error))))))))
     (_ (raise (variant BatchError ExpectedArray)))))
 
 ; Turns a handler outcome into a possible response.

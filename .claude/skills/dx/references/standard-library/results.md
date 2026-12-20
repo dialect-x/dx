@@ -129,6 +129,25 @@ If all calls succeed, the result is `Ok` with a fresh array of their values in o
 Empty input succeeds without invoking the callback.
 For example, `(array/try-map paths (lambda [path] (cli/read-file-text path)))` stops opening files as soon as a read or UTF-8 decode fails.
 
+Use `(array/try-map-indexed items transform)` when an error should identify the failing element.
+The callback receives the zero-based index followed by the element.
+Each slot is read just before its call, so writes to later slots are visible.
+The output grows as calls succeed, so an early error in a long input only needs space for a short prefix.
+The [JSON decoder](../../../../../std/json.dx) and [JSON-RPC batch reader](../../../../../std/jsonrpc.dx) use the index to locate malformed input.
+
+```dx
+(import std/array)
+(import std/result)
+(import std/text)
+
+(test "invalid columns report the first failing position"
+  (let fields (array/literal _ "42" "?" "bad")
+    (match (array/try-map-indexed fields (lambda [index field]
+      (result/of-option (text/parse-i32 field) index)))
+      ((Err 1) true)
+      (_ false))))
+```
+
 Use `(result/collect items)` to convert an `(array/T (result/T Item E))` to a `(result/T (array/T Item) E)`.
 Success preserves input order and includes duplicates.
 An empty input succeeds with an empty array.

@@ -30,7 +30,10 @@ The [Wasm encoder](../../compiler/binary.dx) copies runs of finished bytes betwe
 The [encoder tests](../../compiler/binary.test.dx) check exact bytes and source offsets at the boundaries.
 
 [Array maps](../../std/array.dx) apply the callback directly in ascending index order.
-The [traversal tests](../../tests/array-traversal.test.dx) exercise changes to later elements, empty inputs and failure on the first or a subsequent call.
+[`array/try-map-indexed`](../../.claude/skills/dx/references/standard-library/results.md#collecting-results) supplies each index before its element so [JSON decoders](../../std/json.dx) and [JSON-RPC clients](../../std/jsonrpc.dx) can identify the first invalid input.
+The output grows with successful calls up to the input length, so a failure near the start of a large batch needs little extra space.
+The [traversal tests](../../tests/array-traversal.test.dx) cover later writes, empty inputs and failures across growth boundaries.
+The [batch tests](../../tests/jsonrpc.test.dx) distinguish missing fields from explicit nulls and check the original response index.
 
 [`vector/get`](../../std/vector.dx) reads a zero-based index and traps outside the current length, including spare capacity.
 [`vector/maybe-get`](../../.claude/skills/dx/references/standard-library/sequences.md) remains available for uncertain indices.

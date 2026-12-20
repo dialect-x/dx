@@ -758,10 +758,10 @@
   (lambda [value]
     (match value
       ((Array items)
-        (array/try-init (array/length items)
-          (lambda [index]
-            (result/map-error (decode (array/get items index))
-              (lambda [error] (variant DecodeError AtIndex index error))))))
+        (array/try-map-indexed items (lambda [index item]
+          (match (decode item)
+            ((Ok value) (variant result/T Ok value))
+            ((Err error) (variant result/T Err (variant DecodeError AtIndex index error)))))))
       (_ (variant result/T Err (unexpected (variant Kind Array) value))))))
 
 ; Accepts either null or a typed value.
