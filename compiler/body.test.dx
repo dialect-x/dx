@@ -940,9 +940,9 @@
     (target (signature index "g"))]
     (match (body/check index (signature index "f"))
       ((Ok {op (Call _ (:array
-        {slot 2 label (Some {value (Keyword "z")}) value {op (Int 3)}}
-        {slot 0 label (Some {value (Keyword "x")}) value {op (Int 1)}}
-        {slot 1 label (None) value {op (Default) form token type {name "bool/T"}}}))})
+        {slot 2 label (non-null {value (Keyword "z")}) value {op (Int 3)}}
+        {slot 0 label (non-null {value (Keyword "x")}) value {op (Int 1)}}
+        {slot 1 label null value {op (Default) form token type {name "bool/T"}}}))})
         (match (get target parameters)
           ((:array _ {presence (Default declared)} _) (ref/same token declared))
           (_ false)))

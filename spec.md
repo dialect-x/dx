@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of planning positional arguments during checking.
-Keep written argument order, label diagnostics and default slots intact for direct calls and explicit application.
+Reduce allocation during [binding analysis](compiler/demand.dx) before emission.
+Keep generated bindings distinct even when they share a source position.
 
 ## Bootstrap details
+
+The [argument planner](compiler/call.dx) shares positional slot assignment across calls and forwarding lambdas.
+[Tests](compiler/call.test.dx) verify that each slot keeps its original source form.
 
 The [flow checker](pkg/analysis/README.md) follows a checked alias for the whole subject of a match arm.
 [Return summaries](pkg/analysis/call.test.dx) leave bindings inside alternatives and payloads unresolved.
@@ -47,9 +50,6 @@ The launcher streams their bytes directly and leaves decoding to dX.
 
 [Name resolution](docs/spec/representation.md) scans for the first namespace separator without allocating an optional offset.
 [Lookup tests](compiler/symbol.test.dx) exercise aliases outside the BMP and operators containing a slash.
-
-The [evaluator](docs/spec/evaluator.md) displays the signed state of a reproducible [random generator](std/random.dx).
-[Replay tests](tests/random.test.dx) use the displayed state to reproduce the next draw.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

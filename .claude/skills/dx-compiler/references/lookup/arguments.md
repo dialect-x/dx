@@ -11,7 +11,10 @@ Trace bare references through `check-operands` for fixed signatures, local recei
 A later callback slot can resolve an earlier use of the same binding or an alias.
 Use `infer-inputs` for generic retries that depend on type variables.
 Test a callback inside a sequence with an unconstrained result because an expected result can hide a missing input hint.
-Check `body/Argument` for the final slot and label.
+Trace positional arguments through [call/positional-inputs](../../../../../compiler/call.dx).
+It numbers slots from zero after skipping the callee and any `apply` marker.
+Check the nullable label on `call/Input` and `body/Argument` for the original keyword token.
+A missing label can mean a supplied positional value or a default, so inspect the `omitted` flag separately.
 Only direct calls wrap optional payloads and insert omitted values.
 A stored function and `apply` take the complete arrow.
 

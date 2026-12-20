@@ -105,7 +105,7 @@
 ; Keeps each typed value in evaluation order with its parameter slot and optional label.
 ; Retains callback requirements at the call site because two aliases can impose different bounds.
 ; Omitted arguments carry forms from the declaration, which can be in another file.
-(struct Argument [(slot i32/T) (omitted bool/T) (label (option/T reader/Form)) (value Expr)
+(struct Argument [(slot i32/T) (omitted bool/T) (label (Nullable reader/Form)) (value Expr)
   (contract (option/T declaration/Parameter))])
 ; Distinguishes source branches from calls in a sequence and projections of an ordered match.
 ; A projected arm stores its source index, with one past the end for the shared continuation.
@@ -931,8 +931,7 @@
         ((Ok plan) (get plan supplied))
         (_ (return (variant _ None))))
       (if (= (array/length items) (+ 2 (array/length params)))
-        (array/init (array/length params) (lambda [i]
-          (new call/Input i (variant _ None) (array/get items (+ 2 i)))))
+        (call/positional-inputs items 2)
         (return (variant _ None)))))
     (type-at (lambda [(slot i32/T)]
       (input-type (get (array/get params slot) type) (optional-input params slot direct))))
@@ -982,8 +981,7 @@
     (start (match (get (array/get items 0) value) ((Symbol "apply") 2) (_ 1)))
     (params (get plan params))
     (_ (if (= (array/length items) (+ start (array/length params))) () (return (variant _ None))))
-    (args (array/init (array/length params) (lambda [i]
-      (new call/Input i (variant _ None) (array/get items (+ start i))))))]
+    (args (call/positional-inputs items start))]
     (variant _ Some (with plan {params (ordered-inputs input args (lambda [i] (array/get params i)))}))))
 
 ; Share the written operand order between inference and editor queries.
@@ -1212,7 +1210,9 @@
             ((Some other) :when (! (ref/same item other))
               (inference/collect state (get item type) (inference/substitute state (get other type))))
             (_ ()))
-          (new call/Input i (get item label) token))))))
+          (new call/Input i (match (get item label)
+            ((Some name) (ref/nullable name))
+            (_ (ref/null reader/Form))) token))))))
     (output (constructor-result scope head plan state))
     (types (array/map inputs (lambda [item]
       (let type (inference/substitute state (get item type))
@@ -2031,7 +2031,7 @@
   (if (signature/accepts type (get value type))
     (check-forwarder scope type value)
     (raise (type-error scope type value (match (get input label)
-      ((Some {value (Keyword label)}) (text/format "argument :" label " of '" name "'"))
+      ((non-null {value (Keyword label)}) (text/format "argument :" label " of '" name "'"))
       (_ (argument-label scope name (get input slot))))))))
 
 ; Only written values participate in inference.
@@ -2058,7 +2058,7 @@
               (do (set (get scope caller) contracts true) (variant _ Some param))
               (variant _ None))))
         (let slot (array/get (get plan omitted) (- i (array/length written)))
-          (new Argument slot true (variant _ None)
+          (new Argument slot true (ref/null reader/Form)
             (default-value (array/get resolved slot) (get (array/get params slot) presence)) (variant _ None)))))))]
     (match (array/find written (lambda [arg] (signature/exits (get arg type))))
       ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
@@ -2134,8 +2134,7 @@
     (token (match (get head value) ((Group _ parts) (array/get parts 0)) (_ head)))
     (plan (if direct (try/result (call/plan (get scope source) token name params items))
       (do (try/result (check-count scope items start name count))
-        (new call/Plan (array/init count (lambda [i]
-          (new call/Input i (variant _ None) (array/get items (+ start i))))) (array/literal i32/T)))))
+        (new call/Plan (call/positional-inputs items start) (array/literal i32/T)))))
     (application (match checked
       ((Some item) (variant _ Some (get item application)))
       (_ (match (get head value)
@@ -2219,7 +2218,7 @@
     (count (array/length args))]
     (new Expr form (array/get types count) (variant Op Call target
       (array/init count (lambda [i]
-        (new Argument i false (variant _ None) (array/get args i)
+        (new Argument i false (ref/null reader/Form) (array/get args i)
           (if (signature/bounded (array/get types i))
             (do (set (get scope caller) contracts true)
               (variant _ Some (new declaration/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))
@@ -6412,7 +6411,7 @@
           (new reader/Form (get input start) (get stage end)
             (variant _ Group 40 (array/literal reader/Form (get callee form) (get arg form))))))
         (args (array/literal Expr arg))
-        (operand (new call/Input 0 (variant _ None) (get arg form)))
+        (operand (new call/Input 0 (ref/null reader/Form) (get arg form)))
         (_ (try/result (check-input scope (get step name) operand (get step input) arg)))]
         (match (get step params)
           ((Some params)

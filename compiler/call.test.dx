@@ -1,0 +1,23 @@
+(import call)
+(import std/array)
+(import std/reader)
+(import std/result)
+
+(test "positional calls retain the written forms and number slots after the callee"
+  (match (reader/read-roots "apply f task 🙂 task")
+    ((Ok items)
+      (and
+        (match (call/positional-inputs items 2)
+          ((:array {slot 0 label null value first} {slot 1 label null value middle} {slot 2 label null value last})
+            (and
+              (ref/same first (array/get items 2))
+              (ref/same middle (array/get items 3))
+              (ref/same last (array/get items 4))
+              (= 16 (get last start))))
+          (_ false))
+        (match (call/positional-inputs items 1)
+          ((:array {slot 0 value callee} _ _ {slot 3 value last})
+            (and (ref/same callee (array/get items 1)) (ref/same last (array/get items 4))))
+          (_ false))
+        (= 0 (array/length (call/positional-inputs items 5)))))
+    (_ false)))
