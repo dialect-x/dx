@@ -1,4 +1,5 @@
 (import std/array)
+(import std/leb128)
 (import std/option)
 (import std/order)
 (import std/pair)
@@ -28,17 +29,32 @@
       (_ (trap)))))
 
 ; Records a position relative to the first instruction of a defined function.
-; A restore marker inherits the first position of the function.
-(struct Marker [(ordinal i32/T) (offset i32/T) (restore bool/T) (line i32/T) (column i32/T)])
+; A negative source restores the first position of the function.
+(struct Marker [(ordinal i32/T) (offset i32/T) (source i32/T) (line i32/T) (column i32/T)])
 
-; Allocates a row for each marker in emission order.
-(fn rows [(count i32/T)] (array/T Marker)
-  (array/repeat (new Marker 0 0 false 0 0) count))
+(struct/private Input [(bytes byte-array/T) (mut at i32/T)])
 
-; Stores the coordinates of one compiler marker while its path stays on the host.
-(fn put [(rows (array/T Marker)) (i i32/T) (ordinal i32/T) (offset i32/T)
-  (restore bool/T) (line i32/T) (column i32/T)] unit/T
-  (array/set rows i (new Marker ordinal offset restore line column)))
+(fn/private word [(input Input)] i32/T
+  (let bytes (get input bytes)
+    (match (leb128/read-u32 bytes (get input at) (byte-array/length bytes))
+      ((Ok {:value :end}) :when (>= value 0) (do (set input at end) value))
+      (_ (trap)))))
+
+; Decodes the trusted compiler's ordered marker stream.
+; Source numbers start at one and zero omits both coordinates.
+(fn rows [(bytes byte-array/T)] (array/T Marker)
+  (let/* [
+    (input (new Input bytes 0))
+    (count (word input))
+    (_ (if (> count (i32// (byte-array/length bytes) 3)) (trap) ()))
+    (items (array/init count (lambda [_]
+      (let/* [
+        (ordinal (word input))
+        (offset (word input))
+        (source (- (word input) 1))]
+        (if (< source 0) (new Marker ordinal offset source 0 0)
+          (new Marker ordinal offset source (word input) (word input)))))))]
+    (if (= (get input at) (byte-array/length bytes)) items (trap))))
 
 ; Resolves the path of a retained marker in first-use order.
 (import/fn source-index "map" "source" [i32/T] i32/T)
@@ -57,11 +73,11 @@
       (if superseded ()
         (let/* [
           (offset (+ start (get row offset)))
-          (at (if (get row restore) first i))
+          (at (if (< (get row source) 0) first i))
           (point (array/get rows at))]
           (do
             (if (or (< offset start) (>= offset end)) (raise (text/format "Invalid instruction offset " offset)) ())
-            (if (or (get point restore) (< offset (get builder previous))
+            (if (or (< (get point source) 0) (< offset (get builder previous))
               (< (get point line) 0) (< (get point column) 0) (! (apply (get builder record) offset at)))
               (raise (text/format "Invalid source position at byte " offset))
               (set builder previous offset)))))
@@ -97,7 +113,7 @@
       (result/is-ok
         (if (< at 0) (sm/try-unmap segments offset)
           (let point (array/get rows at)
-            (sm/try-map segments offset (source at) (get point line) (get point column)))))))))]
+            (sm/try-map segments offset (source (get point source)) (get point line) (get point column)))))))))]
     (variant _ Ok (sm/mappings segments))))
 
 (struct/private Frame [(number i32/T) (offset i32/T) (mut row i32/T)])
@@ -136,7 +152,7 @@
       (let/* [
         (at (get frame row))
         (point (array/get rows at))]
-        (text/format "  " (get frame number) ": " (path at) ":"
+        (text/format "  " (get frame number) ": " (path (get point source)) ":"
           (one-based (get point line)) ":" (one-based (get point column)))))))]
     (variant _ Ok (if (= (array/length lines) 0) ""
       (text/format "dX source locations\n" (text/join lines "\n"))))))
@@ -150,8 +166,12 @@
     ((Ok value) (pair/make true value))
     ((Err error) (pair/make false error))))
 
-(fn/private prepare [(data byte-array/T) (rows (array/T Marker))] (pair/T bool/T text/T)
-  (reply (instructions data rows source-index)))
+(fn/private prepare [(data byte-array/T) (rows (array/T Marker)) (count i32/T)] (pair/T bool/T text/T)
+  (let indices (array/repeat -1 count)
+    (reply (instructions data rows (lambda [i]
+      (let known (array/get indices i)
+        (if (>= known 0) known
+          (let index (source-index i) (do (array/set indices i index) index)))))))))
 
 ; Returns success with mappings or failure with a diagnostic.
 (export/values "prepare" prepare)

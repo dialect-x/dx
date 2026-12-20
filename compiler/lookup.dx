@@ -175,7 +175,8 @@
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
     (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (WithProof byte-array/T text/T))
+(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (WithProof byte-array/T text/T)
+  (Mapping byte-array/T line-map/T))
 
 ; Collect physical inputs before expanding views and count each inline namespace's file once.
 (fn/private source-files [(graph source/Program) (files (vector/T InputFile))] (array/T InputFile)
@@ -436,8 +437,7 @@
         (let/* [
           (mapping (line-map/create))
           (bytes (try/result (build/command input index (variant _ Some mapping))))]
-          (variant _ Ok (variant _ Lines (array/literal text/T
-            (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"positions\":" (line-map/json mapping) "}"))))))
+          (variant _ Ok (variant _ Mapping bytes mapping))))
       ((:or (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs))
         (let/* [
           (hosts ((vector/create text/T)))
@@ -965,6 +965,16 @@
     (_ (match (one-shot entry owner query names)
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Module data)) (cli/write-bytes data))
+      ((Ok (Mapping data mapping))
+        (let/* [
+          (out ((vector/create i32/T)))
+          (paths (line-map/stream mapping (lambda [word] (binary/unsigned out word))))
+          (markers (byte-array/create (vector/length out)))]
+          (do
+            (vector/pack-into out markers 0)
+            (frame data false)
+            (frame (encoded paths) false)
+            (frame markers false))))
       ; Keep the input proof separate from the binary without a writable directory grant.
       ((Ok (WithProof data record)) (do (cli/eprintln record) (cli/write-bytes data)))
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))

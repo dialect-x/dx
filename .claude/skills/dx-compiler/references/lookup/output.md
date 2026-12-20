@@ -40,12 +40,15 @@ A fresh answer verifies that only the tool was cached.
 Edit the tool itself or an import and require a rebuild.
 Warm two permutations of the same exports and verify both independently with compilation disabled.
 
-The `mapped-build` query returns JSON with Base64 `wasm` and an ordered `positions` array.
-Each body begins with its default position as `[ordinal, 0, path, line, column]`.
-Instruction overrides use the same fields with a byte offset relative to the first instruction.
-A two-field `[ordinal, offset]` row restores the default.
-All coordinates start at zero and source columns count UTF-16 code units.
-Resolve equal offsets in emission order and keep the last position.
+The `mapped-build` query returns three [frames](../../../../../tools/standalone.mjs) containing the raw command, a JSON array of distinct paths and the ordered [marker stream](../../../../../compiler/line-map.dx).
+Each frame starts with its decimal byte count and a newline.
+The marker count and every field use unsigned LEB128.
+Each marker has a body ordinal, a byte offset from the first instruction and a source number.
+Source zero restores the first marker of this body.
+A positive source number starts at one in the path array and precedes the line and UTF-16 column.
+Ordinals, offsets and coordinates start at zero.
+When offsets coincide use the last marker and retain the first as the default.
+Use the [source map reader](../../../../../tools/source-map.dx) from the same checkout as the compiler.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports.
 Append one or more group names for a focused run.

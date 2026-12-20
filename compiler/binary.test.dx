@@ -664,6 +664,30 @@
       (= (binary/array-type heap text "text/T") 6)
       (= (binary/next-index heap) 7))))
 
+(test "mapped commands number paths at first emission and omit coordinates on restores"
+  (let/* [
+    (table (line-map/create))
+    (first (line-map/marker table (source/create "earlier.dx" "x") 1))
+    (second (line-map/marker table (source/create "later \"🙂\"" "x\r\n🙂y") 5))
+    (again (line-map/marker table (source/create "earlier.dx" "x") 0))
+    (fields ((vector/create i32/T)))
+    (paths (lambda [] (line-map/stream table (lambda [n] (vector/push fields n)))))]
+    (do
+      (line-map/resolve table second 0 0)
+      (line-map/resolve table first 0 128)
+      (line-map/resolve table 256 0 128)
+      (line-map/resolve table again 1 0)
+      (and (text/= (paths) "[\"later \\\"🙂\\\"\",\"earlier.dx\"]")
+        (equal/same (array/of-vector fields)
+          (array/literal i32/T 4 0 0 1 1 2 0 128 2 0 1 0 128 0 1 0 2 0 0))))))
+
+; Reads the ordered count and fields before LEB128 encoding.
+(fn/private matches-positions [(table line-map/T) (path text/T) (expected (array/T i32/T))] bool/T
+  (let stream ((vector/create i32/T))
+    (and
+      (text/= (line-map/stream table (lambda [word] (vector/push stream word))) (text/format "[\"" path "\"]"))
+      (equal/same expected (array/of-vector stream)))))
+
 (test "instruction runs keep all byte values and map calls between boundary markers"
   (let/* [
     (table (line-map/create))
@@ -674,7 +698,7 @@
     (target (scalar 0 0 (array/literal i32/T 65 42)))
     (items (array/literal binary/Function (scalar 0 0 words) target))
     (bytes (binary/module (array/literal text/T "f") items (binary/heap) :mapping (variant _ Some table)))]
-    (and (text/= (line-map/json table) "[[0,0,\"run.dx\",0,0],[0,6,\"run.dx\",0,1]]")
+    (and (matches-positions table "run.dx" (array/literal i32/T 2 0 0 1 0 0 0 6 1 0 1))
       (equal/same (octets bytes)
         (array/literal i32/T 0 97 115 109 1 0 0 0
           1 5 1 96 0 1 127
@@ -701,7 +725,7 @@
       (array/literal binary/Function (scalar 0 0 code)) (binary/heap) :mapping (variant _ Some table))))
     (actual (build (array/of-vector words)))
     (expected (build (array/literal i32/T 65 0 26 65 26 26 65 0)))]
-    (and (text/= (line-map/json table) "[[0,2,\"use.dx\",0,0]]")
+    (and (matches-positions table "use.dx" (array/literal i32/T 1 0 2 1 0 0))
       (equal/same (octets actual) (octets expected)))))
 
 (test "a mapped local read keeps its own instruction after a matching store"
@@ -719,7 +743,7 @@
       (array/literal binary/Function (scalar 0 129 code)) (binary/heap) :mapping (variant _ Some table))))
     (actual (build (array/of-vector words)))
     (expected (build (array/literal i32/T 65 42 34 128 1 26 65 42 33 128 1 32 128 1)))]
-    (and (text/= (line-map/json table) "[[0,11,\"read.dx\",0,0]]")
+    (and (matches-positions table "read.dx" (array/literal i32/T 1 0 11 1 0 0))
       (equal/same (octets actual) (octets expected)))))
 
 (test "source offsets follow expanded function indices and exclude local declarations"
@@ -730,7 +754,7 @@
     (items (array/init 129 (lambda [i]
       (if (= i 0) (scalar 0 2 call) (scalar 0 0 (array/literal i32/T 65 1))))))
     (_ (binary/module (array/literal text/T "f") items (binary/heap) :mapping (variant _ Some table)))]
-    (text/= (line-map/json table) "[[0,3,\"main.dx\",1,3]]")))
+    (matches-positions table "main.dx" (array/literal i32/T 1 0 3 1 1 3))))
 
 (test "branch hints count imports, local declarations and variable-width calls"
   (let/* [
@@ -747,7 +771,7 @@
     (items (array/init 128 (lambda [i]
       (if (= i 0) (scalar 0 128 (array/of-vector words)) (scalar 0 0 (array/literal i32/T 65 1))))))
     (bytes (binary/module (array/literal text/T "choose") items heap :mapping (variant _ Some table)))]
-    (and (text/= (line-map/json table) "[[0,3,\"test.dx\",0,0]]")
+    (and (matches-positions table "test.dx" (array/literal i32/T 1 0 3 1 0 0))
       (match (wasm/custom-sections bytes "metadata.code.branch_hint")
         ((Ok (:array data)) (equal/same (octets data) (array/literal i32/T 1 1 1 7 1 1)))
         (_ false)))))

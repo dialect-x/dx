@@ -342,10 +342,10 @@ export function printWat(binary, output) {
   }
 }
 
-async function mapCommand(compiler, layout, binary, positions, destination, frames) {
+async function mapCommand(compiler, layout, binary, paths, markers, destination, frames) {
   const {sourceMap} = await import('./source-map.mjs')
   const reader = toolModule(compiler, fileURLToPath(new URL('./source-map.dx', import.meta.url)))
-  sourceMap(reader, binary, positions, name => definitionPath(name, layout), destination, frames)
+  sourceMap(reader, binary, paths, markers, name => definitionPath(name, layout), destination, frames)
 }
 
 /** Checks or builds one entry with the already selected compiler. */
@@ -383,16 +383,20 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     }
     const query = option === '--module' ? 'module' : 'build'
     const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, query, [], {checkout})
-    const record = mapped && JSON.parse(compileStandalone(compiler, entry, 'mapped-build', {layout}))
-    const bytes = layout.stdin ? compileStandalone(compiler, entry, query, {layout})
-      : mapped ? Buffer.from(record.wasm, 'base64') : snapshot.bytes
+    const [command, names, markers] = mapped
+      ? compilerFrames(compileStandalone(compiler, entry, 'mapped-build', {layout}), 3, 'mapped build')
+      : []
+    const bytes = layout.stdin ? compileStandalone(compiler, entry, query, {layout}) : mapped ? command : snapshot.bytes
     writeFileSync(output, bytes, {flag: 'wx'})
     const imports = await commandImports(compiler, bytes, output)
     if (mapped) {
-      const {positions} = record
+      const paths = JSON.parse(names)
       // Builds publish both artifacts here while runs defer mapping until a trap.
-      if (destination) await mapCommand(compiler, layout, bytes, positions, destination)
-      else writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, layout, positions}), {flag: 'wx'})
+      if (destination) await mapCommand(compiler, layout, bytes, paths, markers, destination)
+      else {
+        writeFileSync(join(dirname(output), 'mapping.json'), JSON.stringify({compiler, layout, paths}), {flag: 'wx'})
+        writeFileSync(join(dirname(output), 'markers'), markers, {flag: 'wx'})
+      }
     }
     if (format === 'wat') printWat(output, join(dirname(output), 'command.wat'))
     const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
@@ -407,8 +411,9 @@ if (import.meta.main) {
   const args = process.argv.slice(2)
   if (args.length === 2 && args[0] === '--trace') {
     const work = args[1]
-    const {compiler, layout, positions} = JSON.parse(readFileSync(join(work, 'mapping.json')))
-    await mapCommand(compiler, layout, readFileSync(join(work, 'command.wasm')), positions, null, join(work, 'frames'))
+    const {compiler, layout, paths} = JSON.parse(readFileSync(join(work, 'mapping.json')))
+    await mapCommand(compiler, layout, readFileSync(join(work, 'command.wasm')), paths,
+      readFileSync(join(work, 'markers')), null, join(work, 'frames'))
   } else if (args.length === 2 && args[0] === '--validate') {
     try {
       const bytes = readFileSync(args[1])

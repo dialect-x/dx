@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce source map transfer costs between dX and the launcher.
-Compare emitted artifacts and mapped traps across repeated paths, Unicode text and imported data.
+Keep imported data paths distinct from ordinary namespaces in developer tools.
+Check forward and reverse dependency reports alongside same-named dX modules.
 
 ## Bootstrap details
+
+The [source mapper](docs/spec/mapping.md) transfers a command, its path table and its instruction markers in three frames.
+[Mapping tests](tools/source-map.test.dx) cover repeated paths, coincident instructions and positions that span several bytes.
 
 A [quoted JSON import](docs/spec/data-imports.md) exposes typed settings and preserves locations in the data file.
 [Compiler tests](compiler/content.test.dx) cover diagnostics, edits, definitions and unused values.
@@ -46,9 +49,6 @@ The [signature checker](compiler/signature.dx) passes its alias resolver as a nu
 
 The [test runner](docs/spec/test-discovery.md) shares dependency checks across adjacent listings even with one worker.
 [Command tests](tests/dx-test.mjs) change a shared import and check discovery order across batches.
-
-The [effect checker](docs/spec/helper-positions.md) keeps separate fixed callback bounds in either result case beside a variable row.
-[Generated helper tests](verify/helper-rows.md) compare imported permissions, optional wrappers, native references and closures.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

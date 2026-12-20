@@ -2014,10 +2014,13 @@
       "(export \"run\" run) (fn main [] unit/T ())")))
     (table (line-map/create))
     (compiled (build/command (get input graph) (get input index) (variant _ Some table)))
-    (positions (line-map/json table))]
+    (positions ((vector/create i32/T)))
+    (paths (line-map/stream table (lambda [word] (vector/push positions word))))]
     (and (result/is-ok compiled)
-      (text/contains positions "[0,0,\"sample.dx\",1,2]")
-      (text/contains positions ",\"sample.dx\",2,4]"))))
+      (text/= paths "[\"sample.dx\"]")
+      (match (array/of-vector positions)
+        ((:array _ 0 0 1 1 2 0 _ 1 2 4 :rest) true)
+        (_ false)))))
 
 (test "discarded record fields preserve operand order before a saved result"
   (let/* [

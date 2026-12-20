@@ -3,7 +3,7 @@ import {basename, dirname, join, relative, sep} from 'node:path'
 import {transfer} from './transfer.mjs'
 
 /** Writes a paired module and source map or resolves a trapped command's frames. */
-export function sourceMap(reader, binary, positions, pathFor, output, frames) {
+export function sourceMap(reader, binary, paths, markers, pathFor, output, frames) {
   const sources = []
   const mapImports = {source: sourceIndex, path: i => sources[sourceIndex(i)]}
   const api = new WebAssembly.Instance(reader, {map: mapImports}).exports
@@ -12,11 +12,8 @@ export function sourceMap(reader, binary, positions, pathFor, output, frames) {
   const directory = frames ? process.cwd() : realpathSync.native(dirname(output))
   const sourceIndices = new Map()
   function sourceIndex(i) {
-    // Cache compiler spellings while coalescing names that resolve to the same file.
-    const name = positions[i][2]
-    const known = sourceIndices.get(name)
-    if (known !== undefined) return known
-    const path = pathFor(name)
+    // Different compiler paths can still resolve to the same physical file.
+    const path = pathFor(paths[i])
     let index = sourceIndices.get(path)
     if (index === undefined) {
       index = sources.length
@@ -25,17 +22,12 @@ export function sourceMap(reader, binary, positions, pathFor, output, frames) {
       sources.push(frames ? api['decode-path'](input(Buffer.from(url))) : url)
       sourceIndices.set(path, index)
     }
-    sourceIndices.set(name, index)
     return index
   }
 
-  const rows = api.rows(positions.length)
-  for (let i = 0; i < positions.length; i++) {
-    const [ordinal, offset, path, line = 0, column = 0] = positions[i]
-    api.put(rows, i, ordinal, offset, path === undefined, line, column)
-  }
+  const rows = api.rows(input(markers))
   const data = input(binary)
-  const [ok, result] = frames ? api.trace(data, rows, input(readFileSync(frames))) : api.prepare(data, rows)
+  const [ok, result] = frames ? api.trace(data, rows, input(readFileSync(frames))) : api.prepare(data, rows, paths.length)
   const text = readText(result)
   if (!ok) throw new Error(text)
   if (frames) {

@@ -3,7 +3,9 @@
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
 The [dX source mapper](../../tools/source-map.dx) resolves instruction markers, fallback positions and unmapped gaps between functions.
-Mapped builds transfer module bytes and encoded segments through linear memory in the same process that requested the build.
+Mapped builds keep command bytes and instruction markers in separate [binary frames](../../.claude/skills/dx-compiler/references/lookup/output.md).
+The compiler records each source path once and writes the ordered marker count and fields with unsigned LEB128.
+The dX reader decodes the markers and asks the host for a source index only on first use after resolving equal offsets.
 Mapped runs defer position lookup until a trap.
 The mapper sorts requested byte offsets, resolves them in one pass over the same validated markers and renders frames in their original order.
 Only frames with a source location need a path from the host.
