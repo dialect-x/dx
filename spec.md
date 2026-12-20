@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations when folding known scalar arguments.
-Keep scalar results, diagnostics and emitted Wasm unchanged for user programs.
+Reduce repeated type substitution during code generation.
+Preserve the type identities used to distinguish finite and growing recursive specializations.
 
 ## Bootstrap details
+
+The [scalar evaluator](compiler/fold.dx) returns a nullable result and looks up captured values by binder identity.
+[Direct tests](compiler/body.test.dx) distinguish zero and negative values from unknown results.
 
 The [effect checker](docs/spec/helper-positions.md) keeps fixed callback bounds through nested standard options beside a variable row.
 [Generated helper tests](verify/helper-rows.md) compare both input orders, native references and closures.
@@ -46,9 +49,6 @@ The [argument planner](compiler/call.dx) shares positional slot assignment acros
 
 The [flow checker](pkg/analysis/README.md) follows a checked alias for the whole subject of a match arm.
 [Return summaries](pkg/analysis/call.test.dx) leave bindings inside alternatives and payloads unresolved.
-
-[Local lookup](compiler/body.dx) returns a binding directly when the name is in scope.
-[Body tests](compiler/body.test.dx) check shadowing and declaration-only references at the same name.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

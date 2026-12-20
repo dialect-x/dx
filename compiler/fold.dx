@@ -97,6 +97,12 @@
       ((:as (Bool _) value) value)
       (_ (variant _ Unknown)))))
 
+(fn/private local [(env (list/T Binding)) (token reader/Form)] Value
+  (match env
+    ((Empty) (variant _ Unknown))
+    ((Link item rest)
+      (if (ref/same token (get item token)) (get item value) (local rest token)))))
+
 ; Only closed computations with no effects or traps can produce a known value.
 (fn/private evaluate [(budget Budget) (env (list/T Binding)) (expr body/Expr)] Value
   (do
@@ -106,10 +112,7 @@
       ((Int n) (variant _ Int n))
       ((Bool flag) (variant _ Bool flag))
       ((Text s) (variant _ Text s))
-      ((Local token)
-        (match (list/find env (lambda [item] (ref/same token (get item token))))
-          ((Some item) (get item value))
-          (_ (variant _ Unknown))))
+      ((Local token) (local env token))
       ((Let items body) (bindings budget env items 0 body))
       ((Lambda (:array) body) (variant _ Closure body env))
       ((Call target (:array))
@@ -134,16 +137,19 @@
         (binary name (evaluate budget env left) (evaluate budget env right)))
       (_ (variant _ Unknown)))))
 
-; Computes an immediate Wasm i32 for a small pure expression.
-; Bounds speculative work across nested calls and falls back to normal emission on exhaustion.
-(fn scalar [(expr body/Expr)] (option/T i32/T)
+; Holds the immediate Wasm i32 from a successful fold.
+(struct Scalar [(value i32/T)])
+
+; Computes a scalar for a small pure expression within a shared evaluation budget.
+; Returns null when the expression needs ordinary emission.
+(fn scalar [(expr body/Expr)] (Nullable Scalar)
   (match (get expr op)
     ((:or (Let _ _) (If _ _ _) (Match _ _) (Call _ (:array)) (Primitive _ _))
       (match (evaluate (new Budget 64) (list/empty) expr)
-        ((Int n) (variant _ Some n))
-        ((Bool flag) (variant _ Some (if flag 1 0)))
-        (_ (variant _ None))))
-    (_ (variant _ None))))
+        ((Int n) (ref/nullable (new Scalar n)))
+        ((Bool flag) (ref/nullable (new Scalar (if flag 1 0))))
+        (_ (ref/null Scalar))))
+    (_ (ref/null Scalar))))
 
 ; Avoid allocating a budget for literal conditions and dynamic leaves.
 (fn/private condition [(expr body/Expr)] Value

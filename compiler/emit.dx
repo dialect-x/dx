@@ -3090,7 +3090,7 @@
         (variant (result/T bool/T signature/Error) Ok false)))
     (_ :when (get (get state plan) command)
       (match (fold/scalar expr)
-        ((Some value) (do (constant (get state out) value) (variant _ Ok false)))
+        ((non-null {value n}) (do (constant (get state out) n) (variant _ Ok false)))
         (_ (emit state expr tail))))
     (_ (emit state expr tail))))
 
@@ -3180,9 +3180,9 @@
             (match (get input op)
               ((If _ _ _)
                 ; A folded condition can remove the last reference to a host import.
-                (match (if (get (get state plan) command) (fold/scalar input) (variant _ None))
-                  ((Some value)
-                    (do (constant out value)
+                (match (if (get (get state plan) command) (fold/scalar input) (ref/null fold/Scalar))
+                  ((non-null {value n})
+                    (do (constant out n)
                       (open-branch state expr yes no tail results discard rest)))
                   (_ (branch-steps out false (ordinary) false
                     (list/prepend (variant _ Arm state input)

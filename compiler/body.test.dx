@@ -1,6 +1,7 @@
 (import declaration)
 (import body)
 (import demand)
+(import fold)
 (import function)
 (import signature)
 (import source)
@@ -252,6 +253,37 @@
     (reports "(fn f [(count (-> i32/T))] i32/T ((cont i32/T)))" "unbound name 'cont'")
     (reports "(fn (id A) [(x A)] A x) (fn f [] i32/T (let identity id ((identty i32/T) 42)))"
       "unbound name 'identty'. Did you mean 'identity'?")))
+
+(test "scalar folding distinguishes zero and negative values from an unknown result"
+  (let/* [
+    (index (index-of (text/format
+      "(fn low [] i32/T (let x -2147483648 x)) "
+      "(fn zero [] i32/T (let/* [(x 0) (read (lambda [] x)) (x -1)] (read))) "
+      "(fn no [] bool/T (= 42 7)) "
+      "(fn dynamic [(x i32/T)] i32/T (let y x y)) "
+      "(fn outside [] i32/T (text/code-unit-at \"\" 0))")))
+    (scalar (lambda [(name text/T)]
+      (match (body/check index (signature index name))
+        ((Ok expr) (fold/scalar expr))
+        (_ (trap)))))]
+    (and
+      (match (scalar "low") ((non-null {value -2147483648}) true) (_ false))
+      (match (scalar "zero") ((non-null {value 0}) true) (_ false))
+      (match (scalar "no") ((non-null {value 0}) true) (_ false))
+      (ref/is-null (scalar "dynamic"))
+      (ref/is-null (scalar "outside")))))
+
+(test "scalar folding identifies a local by its binder token"
+  (let index (index-of "(fn f [] i32/T (let x -1 x))")
+    (match (body/check index (signature index "f"))
+      ((Ok (:as {op (Let items (:as {op (Local token)} use))} expr))
+        (let/* [
+          (other (with token {start (get token start)}))
+          (value (with use {op (variant _ Local other)}))]
+          (and
+            (match (fold/scalar expr) ((non-null {value -1}) true) (_ false))
+            (ref/is-null (fold/scalar (with expr {op (variant _ Let items value)}))))))
+      (_ false))))
 
 (test "named scalar operators lower to the same primitive as symbolic calls"
   (let index (index-of "(fn f [(x i64/T)] i64/T (i64/mul x x))")

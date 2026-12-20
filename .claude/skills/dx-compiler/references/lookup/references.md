@@ -64,7 +64,10 @@ Pair a positive result-context test with one where the body computes with the lo
 A direct return can supply an expected type and mask a missing inference constraint in the initializer.
 Follow `local-steps` in `compiler/emit.dx` for evaluation order and `visit` in `compiler/position.dx` for cursor lookup.
 
-For a constant command result, follow `fold/scalar` from `emit/strict`.
+For a constant command result, follow `fold/scalar` from `emit/emit-value` and `emit/branch-steps`.
+Keep zero and negative i32 values distinct from a null result.
+Look up captured locals by the identity of their binder token.
+Run `./dx test --filter 'scalar folding' compiler/body.test.dx` to exercise the evaluator directly.
 An unknown expression, a potentially trapping operation or an exhausted evaluation budget must fall back to ordinary emission.
 Use `node tests/command-exports.mjs --compiler FILE.wasm literal` for byte comparisons, UTF-16 bounds and guard traces.
 
