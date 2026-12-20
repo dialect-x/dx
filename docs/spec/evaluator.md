@@ -10,6 +10,10 @@ Each key, value or member costs one slot in the shared budget of 16.
 The evaluator visits at most 64 buckets per table without hashing or comparing keys.
 A sparse table can display fewer entries than fit and still reports the exact omitted count.
 
+A [bitset](../../std/bitset.dx) tracks its member count on successful insertions and removals.
+The [preview planner](../../compiler/preview.dx) reads that count and requests a bounded snapshot using the same accessors as a hash set.
+Only the first 64 words contribute indices, so the omitted count includes members at index 2,048 or higher.
+
 The [evaluator](../../compiler/evaluation.dx) reports imported errors at their library locations and generated display failures at the start of the expression.
 [Session tests](../../tests/launcher.mjs) check that a failed type or value request leaves the next request usable.
 

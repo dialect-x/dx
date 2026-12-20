@@ -2,7 +2,7 @@
 
 ; Tracks membership in a fixed range of integer indices.
 ; Stores one mutable bit per index.
-(struct/opaque T [(capacity i32/T) (words (array/T i32/T))])
+(struct/opaque T [(capacity i32/T) (words (array/T i32/T)) (mut members i32/T)])
 
 ; Allocates an empty bitset with a known capacity.
 ; @returns `None` for negative capacities.
@@ -10,27 +10,22 @@
   (if (< capacity 0) (variant (option/T T) None)
     (let count (if (= capacity 0) 0 (+ 1 (i32/>> (- capacity 1) 5)))
       (variant (option/T T) Some
-        (new T capacity (array/new-default i32/T count))))))
+        (new T capacity (array/new-default i32/T count) 0)))))
 
 ; Checks the index limit of a bitset.
 ; @returns the exclusive upper bound.
 (fn capacity [(set T)] i32/T (get set capacity))
 
-(fn/private count-words [(words (array/T i32/T)) (i i32/T) (total i32/T)] i32/T
-  (if (= i (array/length words)) total
-    (count-words words (+ i 1) (+ total (i32/count-ones (array/get words i))))))
-
-; Measures how many indices are present.
-; Counts the set bits across all storage words.
-(fn count [(set T)] i32/T (count-words (get set words) 0 0))
+; Reports the current number of members in constant time.
+(fn count [(set T)] i32/T (get set members))
 
 (fn/private in-range [(set T) (index i32/T)] bool/T
   (i32/less-unsigned index (get set capacity)))
 
-(fn/private scan [(words (array/T i32/T)) (slot i32/T) (mask i32/T)] (option/T i32/T)
-  (if (= slot (array/length words)) (variant _ None)
+(fn/private scan [(words (array/T i32/T)) (slot i32/T) (mask i32/T) (end i32/T)] (option/T i32/T)
+  (if (= slot end) (variant _ None)
     (let word (i32/& (array/get words slot) mask)
-      (if (= word 0) (scan words (+ slot 1) -1)
+      (if (= word 0) (scan words (+ slot 1) -1 end)
         (variant _ Some (+ (i32/<< slot 5) (i32/count-trailing-zeros word)))))))
 
 ; Finds the smallest member greater than or equal to `start`, skipping empty words.
@@ -40,7 +35,31 @@
   (let from (if (< start 0) 0 start)
     (if (>= from (get set capacity)) (variant _ None)
       ; The shift uses the low five bits to mask earlier members of the first word.
-      (scan (get set words) (i32/>> from 5) (i32/<< -1 from)))))
+      (scan (get set words) (i32/>> from 5) (i32/<< -1 from) (array/length (get set words))))))
+
+(fn/private fill [(words (array/T i32/T)) (end i32/T) (out (array/T i32/T))
+  (i i32/T) (start i32/T)] (array/T i32/T)
+  (if (= i (array/length out)) out
+    (match (scan words (i32/>> start 5) (i32/<< -1 start) end)
+      ((Some member)
+        (do
+          (array/set out i member)
+          (fill words end out (+ i 1) (+ member 1))))
+      ((None)
+        (let prefix (array/new-default i32/T i)
+          (do (array/copy prefix 0 out 0 i) prefix))))))
+
+; Copies up to `limit` members in ascending order from the first `max(64, limit)` storage words.
+; A sparse set can yield fewer members or none even when a later word contains members.
+; A nonpositive limit returns an empty array.
+(fn preview [(set T) (limit i32/T)] (array/T i32/T)
+  (if (or (<= limit 0) (= (count set) 0)) (array/literal i32/T)
+    (let/* [
+      (words (get set words))
+      (budget (if (< limit 64) 64 limit))
+      (end (if (< budget (array/length words)) budget (array/length words)))
+      (size (if (< limit (count set)) limit (count set)))]
+      (fill words end (array/new-default i32/T size) 0 0))))
 
 ; Checks whether an index is present.
 ; @returns `false` for out-of-range indices.
@@ -49,15 +68,19 @@
     (let word (array/get (get set words) (i32/>> index 5))
       (= 1 (i32/& 1 (i32/>>> word index))))))
 
-(fn/private update [(set T) (index i32/T) (insert bool/T)] bool/T
-  (if (in-range set index)
+(fn/private update [(bits T) (index i32/T) (insert bool/T)] bool/T
+  (if (in-range bits index)
     (let/* [
-      (words (get set words))
+      (words (get bits words))
       (slot (i32/>> index 5))
       (word (array/get words slot))
       (mask (i32/<< 1 index))
       (next (if insert (i32/| word mask) (i32/& word (i32/^ mask -1))))]
-      (if (= next word) false (do (array/set words slot next) true)))
+      (if (= next word) false
+        (do
+          (array/set words slot next)
+          (set bits members (+ (count bits) (if insert 1 -1)))
+          true)))
     false))
 
 ; Marks an index as present.

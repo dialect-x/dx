@@ -243,14 +243,17 @@ Import `std/bitset` for a fixed-capacity mutable set of nonnegative i32 indices.
 `bitset/contains` tests membership.
 `bitset/insert` and `bitset/remove` return true when membership changes.
 All three operations return false for out-of-range indices.
-`bitset/count` returns the current number of members as i32.
-It scans one word per 32 capacity slots.
+`bitset/count` returns the current number of members in constant time.
 Values sharing the same set see its updates.
 
 Use `(bitset/first-at-or-after bits start)` to find the least member at or above a signed index.
 A negative start includes all members and a start at or above the capacity returns `None`.
 The [search](../../../../../std/bitset.dx) skips empty words and finds the next set bit by counting trailing zeros.
 Use [`iter/of-bitset`](iterators.md) to visit members in ascending order without allocating an array of indices.
+
+For a bounded snapshot, `(bitset/preview bits limit)` copies at most `limit` members in ascending order.
+It examines only the first `max(64, limit)` words of 32 bits each and can return an empty array even when later words contain members.
+A nonpositive limit returns an empty array.
 
 ```dx
 (import std/array)

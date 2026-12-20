@@ -75,6 +75,15 @@ $ ./dx eval --import std/bag '(bag/add (bag/add (bag/add ((bag/empty i32/T)) 3) 
 (bag 1 3 3) : (bag/T i32/T)
 ```
 
+[Bitsets](../standard-library/maps.md#bit-sets-and-equality) show ascending member indices and charge one slot per index.
+The preview scans only the first 64 words, covering indices 0 through 2,047.
+The total counts all present indices, including any beyond the scan.
+
+```console
+$ ./dx eval --import std/bitset '(match (bitset/create 4096) ((Some a) (do (bitset/insert a 5) (bitset/insert a 2048) a)) (_ (trap)))'
+(bitset 5 … 1 more) : bitset/T
+```
+
 Hash maps show `[key value]` entries and hash sets show individual members.
 Each key, value or member costs one slot.
 When only the key fits, the pair ends in `…` and the omitted count covers subsequent entries.
@@ -169,7 +178,7 @@ An isolated surrogate within that budget appears as a JSON escape.
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
-Present arrays, vectors, sorted arrays, bags, hash sets, hash maps, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+Present arrays, vectors, sorted arrays, bags, bitsets, hash sets, hash maps, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 For bags and ordered trees, `length` counts occurrences including duplicates.
 
 ```sh

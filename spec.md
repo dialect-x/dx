@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Show [bitsets](std/bitset.dx) in evaluator previews with ascending indices and an exact member count.
-Bound work on sparse inputs and preserve the shared budget for nested values.
+Keep known `Some` and `None` results of generic helpers when checking [host effects](docs/spec/host-effects.md).
+Check callbacks on either branch, including effects during argument evaluation.
 
 ## Bootstrap details
+
+[Bitset previews](docs/spec/evaluator.md) use the exact member count while inspecting at most 64 words.
+The [evaluator](.claude/skills/dx/references/commands/previews.md) shares the same 16 slots across nested collections.
 
 [Bitset iterators](.claude/skills/dx/references/standard-library/maps.md#bit-sets-and-equality) visit members in ascending order without copying them.
 A cursor sees changes ahead of it and stays exhausted after the first miss.
@@ -46,9 +49,6 @@ The CLI, resident checker and JSON-RPC editor preserve the spelling of every cap
 
 The [emitter](docs/spec/callbacks.md) can call a shared adapter directly when several callers pass the same named function.
 A later change to a forwarded callback restores indirect calls.
-
-The [README](README.md) keeps setup, the first program and two named tests together.
-Nine [walkthroughs](docs/index.md#walkthroughs) cover scripts, services, tools, integration and compiler builds.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

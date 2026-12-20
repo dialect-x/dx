@@ -153,12 +153,12 @@
       (use-owner state layer)
       (array/for-each (get layer args) (lambda [arg] (use-hidden state arg))))))
 
-; Hash collections provide a bounded snapshot independently of their total size.
-(fn/private snapshot [(state State) (id i32/T) (kind text/T) (prefix text/T) (arg text/T)
+; Hash collections and bitsets provide a bounded snapshot independently of their total size.
+(fn/private snapshot [(state State) (id i32/T) (prefix text/T) (arg text/T)
   (types (array/T signature/Type))] text/T
   (let/* [
     (key (signature/render-type (array/get types 0)))
-    (item (if (text/= kind "set") key
+    (item (if (= (array/length types) 1) key
       (do (use-module state "pair")
         (text/format "(std/pair/T " key " " (signature/render-type (array/get types 1)) ")"))))
     (rows (text/format "(array/T " item ")"))
@@ -177,9 +177,10 @@
     (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))
     (arg (text/format "[(a " (signature/render-type layer) ")"))
     (_ (if (<= depth (limit))
-      (add state (text/format "size" id) (text/format arg "] i32/T (" prefix "size a)")) ()))
-    (source (if (and (< depth (limit)) (or (text/= kind "map") (text/= kind "set")))
-      (snapshot state id kind prefix arg types) arg))
+      (add state (text/format "size" id) (text/format arg "] i32/T (" prefix (if (text/= kind "bitset") "count" "size") " a)")) ()))
+    (source (match kind
+      ((:or "map" "set" "bitset") :when (< depth (limit)) (snapshot state id prefix arg types))
+      (_ arg)))
     (fields (try/result (array/try-init (array/length types) (lambda [(i i32/T)] (result/T Shape text/T)
       (let/* [
         (at (+ depth i))
@@ -188,7 +189,7 @@
         (if (>= at (limit)) (variant _ Ok (variant _ Cut))
           (let read (match kind
             ("map" (text/format "(get (array/get a i) " (array/get names i) ")"))
-            ("set" "(array/get a i)")
+            ((:or "set" "bitset") "(array/get a i)")
             (_ (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")))
             (do
               (add state (text/format "entry" id "-" i)
@@ -242,6 +243,9 @@
                 (add state (text/format "tail" id)
                   (text/format arg type " (match a ((Link _ rest) rest) (_ (trap)))"))) ())
             (variant _ Ok (variant _ Linked id (if (< depth (limit)) child (variant _ Cut)))))))
+      ({head (Named {owner "std/bitset" token {value (Symbol "T")}})}
+        (let word (signature/make (get layer source) (get layer token) "i32/T" (variant _ Builtin) (array/literal signature/Type))
+          (indexed state layer depth "bitset" (array/literal text/T) (array/literal _ word))))
       ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array item)}
         (indexed state layer depth "set" (array/literal text/T) (array/literal _ item)))
       ({head (Named {owner "std/map" token {value (Symbol "T")}}) args (:array key value)}

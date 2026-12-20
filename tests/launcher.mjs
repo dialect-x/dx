@@ -95,7 +95,7 @@ async function checkPreviews() {
   await checkVectorPreviews()
   checkBagPreviews()
   checkSortedArrayPreviews()
-  await checkHashPreviews()
+  await checkSnapshotPreviews()
   checkTreePreviews()
   checkRangePreviews()
   await checkListPreviews()
@@ -571,8 +571,8 @@ function checkSortedArrayPreviews() {
   ])
 }
 
-async function checkHashPreviews() {
-  const args = ['eval', '--import', 'std/map', '--import', 'std/set', '--import', 'std/iter']
+async function checkSnapshotPreviews() {
+  const args = ['eval', '--import', 'std/map', '--import', 'std/set', '--import', 'std/iter', '--import', 'std/bitset']
   const item = '(let m ((map/create i32/T text/T)) (do (map/put m 2 "first") (map/put m 2 "λ🙂") m))'
   assert.equal(invoke([...args, item]), '(map [2 "λ🙂"]) : (map/T i32/T text/T)\n')
   const table = '(let m ((map/create i32/T i32/T)) (do (iter/for-each (iter/range 0 10) (lambda [x] (map/put m x (+ x 1)))) m))'
@@ -580,8 +580,12 @@ async function checkHashPreviews() {
   const sparse = '(let s ' + values(100) + ' (do (iter/for-each (iter/range 0 99) (lambda [x] (do (set/remove s x) ()))) s))'
   const nested = '(let m ((map/create text/T (set/T i32/T))) (do (map/put m "k" ' + values(18) + ') m))'
   const wrap = (n, expr) => '(array/literal _ '.repeat(n) + expr + ')'.repeat(n)
+  const bits = (...indices) => '(match (bitset/create 4096) ((Some b) (do ' +
+    indices.map(i => '(bitset/insert b ' + i + ') ').join('') + 'b)) (_ (trap)))'
+  const dense = bits(...Array.from({length: 20}, (_, i) => 19 - i))
   const input = ['((map/create i32/T i32/T))', values(0), table, values(20), sparse, nested,
-    wrap(15, table), wrap(16, item), wrap(16, '((map/create i32/T (-> i32/T)))'), item].join('\n')
+    wrap(15, table), wrap(16, item), wrap(16, '((map/create i32/T (-> i32/T)))'), item,
+    bits(2048, 31, 31, 2047), bits(4095), dense, wrap(16, dense), '(ref/null bitset/T)', bits(32, 1)].join('\n')
   const replies = invoke([...args, '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
   const view = (type, length, value, truncated = false) => ({ok: true, type, length, value, truncated})
   const map = '(map/T i32/T i32/T)'
@@ -599,6 +603,12 @@ async function checkHashPreviews() {
     {ok: false, diagnostic: 'cannot display evaluation result of type ' +
       '(array/T '.repeat(16) + '(map/T i32/T (-> i32/T))' + ')'.repeat(16)},
     view('(map/T i32/T text/T)', 1, '(map [2 "λ🙂"])'),
+    view('bitset/T', 3, '(bitset 31 2047 … 1 more)', true),
+    view('bitset/T', 1, '(bitset … 1 more)', true),
+    view('bitset/T', 20, '(bitset ' + prefix(16) + ' … 4 more)', true),
+    view('(array/T '.repeat(16) + 'bitset/T' + ')'.repeat(16), 1, '['.repeat(16) + '(bitset … 20 more)' + ']'.repeat(16), true),
+    {ok: true, type: '(Nullable bitset/T)', value: 'null'},
+    view('bitset/T', 2, '(bitset 1 32)'),
   ])
   const session = evaluationSession(compiler, ['std/map'])
   try {

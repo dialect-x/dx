@@ -90,3 +90,27 @@
       (iter/all (iter/range -1 (+ capacity 1)) (lambda [start]
         (= (option/value-or (bitset/first-at-or-after bits start) -1)
           (option/value-or (array/find expected (lambda [i] (>= i start))) -1)))))))
+
+(test "bitset previews count members beyond the bounded scan and preserve old snapshots"
+  (let/* [
+    (bits (empty 4096))
+    (_ (bitset/insert bits 4095))
+    (_ (bitset/insert bits 2048))
+    (far (bitset/preview bits 1))
+    (_ (bitset/insert bits 2047))
+    (_ (bitset/insert bits 31))
+    (early (bitset/preview bits 16))]
+    (and
+      (match far ((:array) true) (_ false))
+      (match (bitset/preview bits -1) ((:array) true) (_ false))
+      (match (bitset/preview bits 0) ((:array) true) (_ false))
+      (match (bitset/preview bits 1) ((:array 31) true) (_ false))
+      (match (bitset/preview bits 65) ((:array 31 2047 2048) true) (_ false))
+      (match (bitset/preview bits 2147483647) ((:array 31 2047 2048 4095) true) (_ false))
+      (! (bitset/insert bits 31))
+      (! (bitset/remove bits 32))
+      (= (bitset/count bits) 4)
+      (bitset/remove bits 2047)
+      (= (bitset/count bits) 3)
+      (match early ((:array 31 2047) true) (_ false))
+      (match (bitset/preview bits 16) ((:array 31) true) (_ false)))))
