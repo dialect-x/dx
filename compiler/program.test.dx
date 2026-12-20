@@ -10442,6 +10442,51 @@
       (reject "(dep/skip (do (read) CB))" host)
       (reject "(let cb CB (do (dep/skip cb) (cb)))" host))))
 
+(test "host effects trace copies and repeated ignored slots through imported helpers"
+  (let/* [
+    (dep (text/format
+      "(fn (skip T) [(x T) (f (-> T))] T (return x)) "
+      "(fn both [(x (-> i32/T)) (y (-> i32/T))] i32/T (+ (skip 1 x) (skip 2 y))) "
+      "(fn forward [(f (-> i32/T))] i32/T (let copy f (both :y copy :x f)))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] BODY)"))
+    (run (lambda [(body text/T)]
+      (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) dep)))
+    (reject (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(dep/forward CB)"))
+      (result/is-ok (run "(let saved CB (dep/forward saved))"))
+      (reject "(dep/forward (do (read) CB))")
+      (reject "(let saved CB (do (dep/forward saved) (saved)))"))))
+
+(test "host effects keep every invoked slot across repeated calls and recursive argument swaps"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn skip [(f (-> i32/T))] i32/T 1) "
+      "(fn invoke [(f (-> i32/T))] i32/T (f)) "
+      "(fn both [(f (-> i32/T))] i32/T (+ LEFT RIGHT)) "
+      "(fn swap [(p bool/T) (x (-> i32/T)) (y (-> i32/T))] i32/T "
+      "  (if p (invoke x) (swap true y x))) "
+      "(fn root [] i32/T :effects [] BODY)"))
+    (run (lambda [(left text/T) (right text/T) (body text/T)]
+      (check (text/replace (text/replace (text/replace code "LEFT" left) "RIGHT" right)
+        "BODY" (text/replace body "CB" "(lambda [] (read))")) "")))
+    (calls (lambda [(left text/T) (right text/T)]
+      (match (run left right "(both CB)")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(skip f)" "(skip f)" "(both CB)"))
+      (calls "(skip f)" "(invoke f)")
+      (calls "(invoke f)" "(skip f)")
+      (match (run "(skip f)" "(skip f)" "(swap false (lambda [] 0) CB)")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false)))))
+
 (test "host effects keep separate callback positions across an imported receiver"
   (let/* [
     (dep (text/format

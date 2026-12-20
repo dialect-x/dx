@@ -282,6 +282,19 @@
     (grants (delivery/named-inputs) 160 60 permitted)
     (grants (delivery/ignored-inputs) 96 36 permitted)))
 
+(test "forwarding charges setup immediately and a closure body only on invocation"
+  (grants (delivery/forwarded-inputs) 16 6 (lambda [item]
+    (match item
+      ({text code input 0 runs (:array {input 0 calls n result value})}
+        (let/* [
+          (setup (text/contains code "(do (read) "))
+          (invoke (text/contains code "i32/T (f))"))]
+          (and
+            (= value (if invoke 7 123))
+            (= n (+ (if setup 1 0) (if invoke 1 0)))
+            (route item (or setup invoke) false))))
+      (_ false)))))
+
 (test "optional arguments retain setup and route named calls through the helper"
   (grants (delivery/unused-options) 96 36 permitted))
 

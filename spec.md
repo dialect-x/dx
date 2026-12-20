@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Trace an unused closure through a forwarding helper without charging its body to the caller.
-Check [the effect report](docs/spec/reports.md), the empty bound and the case where the receiving helper actually invokes the closure.
+Recognize an unused callback copied into one or more local aliases inside the receiving function.
+Keep the host call visible if any copy is invoked, returned or passed to a helper that may use it.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/helpers.md) follows a forwarded callback through named helpers that never invoke it.
+The [forwardedInputs model](verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) checks that constructing an argument can still call the host.
 
 The [section reader](pkg/README.md#reading-one-markdown-section) accepts `--contains` to find a heading from a definition, link target or code sample.
 Use it with `--search` to narrow the matches by title or fragment.
@@ -46,9 +49,6 @@ A mixed declaration joins the runs once in source order.
 
 The [effect verifier](verify/effects.md#select-models) builds root reports and expected diagnostics from the same path in dX.
 An explicit callback contract failure can still differ from the path reported by the unbounded program.
-
-The [tag predicates](.claude/skills/dx/references/standard-library/results.md#checking-a-tag) check presence or success without opening the payload.
-The [option and result laws](verify/laws.md#option-laws) check both cases for each predicate.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

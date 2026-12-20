@@ -345,6 +345,7 @@
       (register "delivery" "named-inputs" 160 rows allow-delay)
       (register "delivery" "capture-collisions" 108 run merge-callbacks)
       (register "delivery" "ignored-inputs" 96 rows allow-delay)
+      (register "delivery" "forwarded-inputs" 16 rows allow-delay)
       (register "delivery" "direct-choices" 96 rows forget-captures)
       (register "delivery" "helper-choices" 72 rows skip-invocation)
       (register "delivery" "local-rows" 96 rows

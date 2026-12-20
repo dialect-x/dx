@@ -2544,13 +2544,19 @@
 (fn/private direct-only [(view View) (slot i32/T)] bool/T
   (match (input-use view slot) ((DirectCalls) true) (_ false)))
 
-; A parameter read anywhere in the checked body prevents the proof, including on an early exit.
+; A read outside a copy or a call to another ignored slot prevents the proof.
 (fn/private unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] bool/T
   (match (get target op)
     ((Function item types)
       (let actual (array/map types (lambda [type] (specialize bindings type)))
         (match (apply (get (get scope factory) lookup) item actual)
-          ((Some view) (match (input-use view slot) ((Unread) true) (_ false)))
+          ((Some view)
+            (match (input-use view slot)
+              ((Unread) true)
+              ((Forwarded edges false)
+                (let sig (get (get view checked) signature)
+                  (relay-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false :unread true)))
+              (_ false)))
           (_ false))))
     (_ false)))
 
@@ -2592,33 +2598,36 @@
 (fn/private step-capture [(factory Factories) (view View) (actual (array/T signature/Type)) (edge Relay)] bool/T
   (let sig (get (get view checked) signature)
     (and (function/row-data (get sig body-context) (specialize (substitutions sig actual) (get sig result)))
-      (mapper-paths factory (specialized-relays sig actual (list/prepend edge (list/empty)) (list/empty))
+      (relay-paths factory (specialized-relays sig actual (list/prepend edge (list/empty)) (list/empty))
         (map/create) false))))
 
-; Follow every forwarded slot before delaying a mapper.
+; Follow every forwarded slot to prove either an unused input or a delayed mapper.
+; An unread parameter needs no result-shape proof since its body never observes the value.
 ; A recursive edge can revisit a slot but cannot certify a chain without a matching callee.
-(fn/private mapper-paths [(factory Factories) (pending (list/T Relay))
-  (seen (map/T (pair/T Key i32/T) (array/T signature/Type))) (matched bool/T)] bool/T
+(fn/private relay-paths [(factory Factories) (pending (list/T Relay))
+  (seen (map/T (pair/T Key i32/T) (array/T signature/Type))) (matched bool/T) (unread bool/T :default false)] bool/T
   (match pending
     ((Empty) matched)
     ((Link {:item :types :slot} rest)
       (let key (pair/make (symbol/result-key item) slot)
         (match (map/get seen key)
           ((Some prior) (if (signature/same-types prior types)
-            (mapper-paths factory rest seen matched) false))
+            (relay-paths factory rest seen matched :unread unread) false))
           (_
-            (match (option/and-then (apply (get factory lookup) item types) factory-body)
-              ((Some view)
+            (match (apply (get factory lookup) item types)
+              ((Some view) :when (or unread (option/is-some (factory-body view)))
                 (let sig (get (get view checked) signature)
                   (do
                     (map/put seen key types)
                     (match (input-use view slot)
-                      ((DirectCalls) :when (data-mapper view types)
-                        (mapper-paths factory rest seen true))
-                      ((Forwarded edges true) :when (recursive-step view types slot edges)
-                        (mapper-paths factory rest seen true))
-                      ((Forwarded edges calls) :when (or (! calls) (simple sig types))
-                        (mapper-paths factory (specialized-relays sig types edges rest) seen matched))
+                      ((Unread) :when unread
+                        (relay-paths factory rest seen true :unread true))
+                      ((DirectCalls) :when (and (! unread) (data-mapper view types))
+                        (relay-paths factory rest seen true))
+                      ((Forwarded edges true) :when (and (! unread) (recursive-step view types slot edges))
+                        (relay-paths factory rest seen true))
+                      ((Forwarded edges calls) :when (or (! calls) (and (! unread) (simple sig types)))
+                        (relay-paths factory (specialized-relays sig types edges rest) seen matched :unread unread))
                       (_ false)))))
               (_ false))))))))
 
@@ -2649,7 +2658,7 @@
                       (or (stores-input (get scope factory) view actual (get arg slot) (list/empty))
                         (and calls (recursive-step view actual (get arg slot) edges))
                         (and (or (! calls) (simple sig actual))
-                          (mapper-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false)))))
+                          (relay-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false)))))
                   (_ false)))
               (_ false))))
         (_ false)))

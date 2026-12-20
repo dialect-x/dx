@@ -46,7 +46,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | Check | `--model` selectors |
 | --- | --- |
 | [Unused options and data](callback-inputs.md#unused-options-and-data) | `unusedOptions`, `unusedData` |
-| [Named inputs, captures and ignored arguments](callback-inputs.md#named-inputs-captures-and-ignored-arguments) | `namedInputs`, `captureCollisions`, `ignoredInputs` |
+| [Named inputs, captures and ignored arguments](callback-inputs.md#named-inputs-captures-and-ignored-arguments) | `namedInputs`, `captureCollisions`, `ignoredInputs`, `forwardedInputs` |
 | [Direct calls and helper choices](callback-inputs.md#direct-calls-and-helper-choices) | `directChoices`, `helperChoices` |
 | [Local functions and lambda rows](callback-inputs.md#local-functions-and-lambda-rows) | `localRows`, `lambdaRows` |
 | [Helper rows and generic calls](callback-inputs.md#helper-rows-and-generic-calls) | `helperRows`, `rowChoices`, `genericHelperRows` |

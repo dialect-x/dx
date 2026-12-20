@@ -1046,6 +1046,23 @@
 (fn ignored-inputs [] (array/T Case)
   (slots false (array/literal _ (variant _ Conditional) (variant _ Select) (variant _ Match))))
 
+; Forwards a closure through a named helper after evaluating any setup at the call site.
+(fn forwarded-inputs [] (array/T Case)
+  (array/init 16 (lambda [i]
+    (let/* [
+      (mode (input i))
+      (invoke (get mode invoke))
+      (literal "(lambda [] (read))")
+      (call (text/format "(forward " (pass mode literal) ")"))
+      (source (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(fn/private use [(f (-> i32/T))] i32/T " (if invoke "(f)" "123") ")\n"
+        "(fn/private forward [(f (-> i32/T))] i32/T (use f))\n"
+        "(fn root [] i32/T" (permission (get mode allow)) " " (save mode literal call) ")"))
+      (calls (reads (get mode setup) invoke))]
+      (bounded source (get mode allow) (> calls 0)
+        (array/literal _ (new Run 0 calls (if invoke 7 123))) :input 0)))))
+
 ; Adds reordered direct calls and local aliases to choices between named and local helpers.
 (fn named-inputs [] (array/T Case)
   (slots true (array/literal _ (variant _ Direct) (variant _ Alias) (variant _ Conditional) (variant _ Select) (variant _ Match))))

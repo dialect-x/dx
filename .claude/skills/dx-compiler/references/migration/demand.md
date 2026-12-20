@@ -25,7 +25,10 @@ Run the `unusedData` model for aggregate input and result types.
 For a named function, use the checked view in `effect/input-use` before applying any restrictions on factory results.
 An early return can rule out a factory summary while leaving an unused parameter provably unread.
 Run the `namedInputs` model and the standalone annotation session to check that a dependency body edit invalidates the proof.
-Keep proofs within one body and key them by target identity and parameter slot.
+Use `effect/relay-paths` to follow copies that reach named arguments, tracking the declaration, slot and specialized types.
+An unread input can end at a helper returning a constant even when that result cannot describe a callback factory.
+Keep local proofs within one body and key them by target identity and parameter slot.
+Run `node verify/effect.mjs --model forwardedInputs --mutate` for saved and inline closures with and without eager setup.
 Run `node verify/effect.mjs --model ignoredInputs --mutate` to check swapped slots, setup effects and an executable counterexample.
 Use the `ignored` case in `node bench/effect.mjs` to catch repeated walks of a shared alias chain across calls.
 

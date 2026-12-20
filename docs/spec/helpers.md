@@ -26,6 +26,11 @@ The checker now recognizes an unread callback supplied through an optional argum
 The [unusedOptions model](../../verify/callback-inputs.md#unused-options-and-data) checks named functions, inline lambdas and saved closures with both present and absent values.
 Constructing an argument can still require host access even when its callback never runs.
 
+A named helper can forward a callback through local aliases to other named functions that never use it.
+The checker follows each supplied parameter slot, including reordered and repeated arguments.
+If a target invokes the callback or lets it escape, the caller still accounts for the body.
+The [forwardedInputs model](../../verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) distinguishes eager argument setup from the deferred invocation.
+
 Direct calls to helpers over immutable records and enums no longer charge the caller for the body of a provably unused lambda.
 The [unusedData model](../../verify/callback-inputs.md#unused-options-and-data) compares imported functions, local aliases, inline helpers and choices between lambdas.
 Every target must leave the callback unread and the caller still accounts for argument setup.
