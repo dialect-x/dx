@@ -206,7 +206,7 @@
     (args (if (= (array/length params) 0) (array/literal Form)
       (array/literal Form (with site {value (variant _ Keyword "params")}) (bracket site params))))]
     (do
-      (try/result (array/try-for-each (join-traits trait parents) (lambda [decl]
+      (try/result (array/try-for-each (array/prepend trait parents) (lambda [decl]
         (array/try-for-each (members decl) (lambda [part]
           (match (get part value)
             ((Group 40 (:array head {value (Symbol key)})) :when (match (get head value) ((Symbol "type") true) (_ false))
@@ -239,9 +239,6 @@
           (_ (raise (signature/problem (get v file) site "a view method must take Self as its first argument")))))))
       (variant _ Ok (vector/push (get v out) (call (atom site "impl")
         (join (array/literal Form target site) (join args (array/of-vector entries)))))))))
-
-(fn/private join-traits [(trait symbol/Definition) (parents (array/T symbol/Definition))] (array/T symbol/Definition)
-  (array/init (+ 1 (array/length parents)) (lambda [i] (if (= i 0) trait (array/get parents (- i 1))))))
 
 (fn/private rename [(part Form) (names Names) (used Names)] Form
   (match (get part value)
@@ -296,7 +293,7 @@
                 (do (map/put fixed key binding) (variant _ Ok binding)))))
           (_ (raise (signature/problem file part "expected (Item Type) in the view bound")))))))))
     (_ (if (!= (map/size used) (map/size names)) (raise (signature/problem file head "unused view parameter")) ()))
-    (_ (try/result (array/try-for-each (join-traits trait parents) (lambda [decl]
+    (_ (try/result (array/try-for-each (array/prepend trait parents) (lambda [decl]
       (implement v decl seen (and object (ref/same trait decl)) private)))))
     (_ (if (= (map/size seen) (map/size fixed)) ()
       (try/result (array/try-for-each eqs (lambda [binding]

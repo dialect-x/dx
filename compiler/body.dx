@@ -2767,7 +2767,7 @@
               (type (with (get native type) {name "cont/T"}))
               (_ (try/result (validate scope (operation-label items) (get type args) args 0)))
               (job (new Expr site type (variant Op Primitive "cont/new" (array/literal Expr native))))
-              (operands (array/init (+ count 1) (lambda [i] (if (= i 0) job (array/get args (- i 1))))))
+              (operands (array/prepend job args))
               (result (try/result (continuation-result scope type count bind expected)))]
               (variant _ Ok (variant _ Some (strict form result name operands)))))
           (_ (variant _ Ok (variant _ None)))))
@@ -3402,7 +3402,7 @@
           (if (= i count) (variant _ Ok result) (signature/annotation ctx (array/get params (+ i 1))))))))
         (callback (try/result (table-signature scope items type annotation parts (text/= name "table/call-values"))))
         (args (try/result (arguments scope items start name count (lambda [i] (array/get parts i)))))
-        (operands (array/init (+ count 1) (lambda [i] (if (= i 0) slot (array/get args (- i 1))))))]
+        (operands (array/prepend slot args))]
         (variant _ Ok (strict-operation form result (variant Op Indirect target callback operands) operands))))
     (_ (raise (error scope form "expected a table, slot, parameter types and result")))))
 
@@ -5042,7 +5042,7 @@
       (signature/accepts (array/get back size) result)) ()
       (raise (error scope label "switch results must match the tag and both continuations"))))
     (args (try/result (arguments scope items 3 (operation-label items) count (lambda [i] (array/get parts i)))))
-    (operands (array/init (+ count 1) (lambda [i] (if (= i 0) target (array/get args (- i 1))))))
+    (operands (array/prepend target args))
     (reply (native-reply scope form (array/init size (lambda [i] (array/get back i)))))
     (type (try/result (signature/packed (get scope index) reply)))]
     (variant _ Ok (strict-operation form type (variant Op Switch tag size operands) operands))))
@@ -5184,7 +5184,7 @@
           (_ (try/result (check-count scope items 1 (operation-label items) 2)))
           (arg (try/result (exception-operand scope (array/get items 2))))]
           (array/literal Expr arg)))))
-    (args (array/init (+ (array/length payload) 1) (lambda [i] (if (= i 0) target (array/get payload (- i 1))))))]
+    (args (array/prepend target payload))]
     (variant _ Ok (strict-operation form result (variant Op ResumeThrow tag args) args))))
 
 (fn/private resume [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
@@ -5731,7 +5731,7 @@
           (return (variant _ Ok (method-value scope form receiver arg (get sig trait) method instances inputs output))) ()))
         (args (match arg
           ((None) others)
-          ((Some value) (array/init count (lambda [i] (if (= i 0) value (array/get others (- i 1))))))))]
+          ((Some value) (array/prepend value others))))]
         (do (try/result (if (and applied (text/= kind "method/bind"))
           (validate scope name inputs others 0 :offset 1)
           (validate scope (if applied name method) inputs args 0)))

@@ -332,8 +332,7 @@
 (fn enter-projection [(index T) (token reader/Form)] (option/T T)
   (let stack (get index projections)
     (if (array/any stack (lambda [prior] (ref/same prior token))) (variant _ None)
-      (variant _ Some (with index {projections (array/init (+ 1 (array/length stack))
-        (lambda [i] (if (= i 0) token (array/get stack (- i 1)))))})))))
+      (variant _ Some (with index {projections (array/prepend token stack)})))))
 
 ; Explains a failed symbol operation.
 ; Distinguishes reserved spellings from malformed names at the written declaration.

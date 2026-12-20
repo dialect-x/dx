@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use the same operation when the compiler adds a receiver or target before a list of arguments.
-Check operand order, emitted bytes and diagnostics for traits, indirect calls and continuations.
+Reduce temporary allocations for lookup keys when indexing declarations and resolving symbols.
+Keep declarations of different kinds with the same spelling distinct and check reuse across editor requests.
 
 ## Bootstrap details
+
+The [type checker](compiler/body.dx) uses `array/prepend` to put receivers, table slots and continuation targets before the other operands.
+[Trait checks](compiler/trait.dx) use the same operation to visit a trait before its parents.
 
 [`array/prepend`](std/array.dx) creates a new array with an item before a shallow copy of the original elements.
 [Command options](std/argument.dx) use it to place a typed default before its alternatives.
@@ -46,9 +49,6 @@ The [source reader](docs/spec/launch-cache.md) signals when formatting or repair
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
-
-[Symbol collection](compiler/symbol.dx) inserts declarations once and rejects a repeated name before publishing its scope.
-The [index tests](compiler/symbol.test.dx) check the second declaration’s location and reuse of earlier definitions after a rejected edit.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

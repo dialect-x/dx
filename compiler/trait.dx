@@ -584,8 +584,7 @@
 (fn/private supports [(index symbol/T) (owner text/T) (trait symbol/Definition) (receiver signature/Type)]
   (result/T bool/T signature/Error)
   (let parents (try/result (signature/parents index trait))
-    (array/try-fold (array/init (+ (array/length parents) 1) (lambda [i]
-      (if (= i 0) trait (array/get parents (- i 1))))) true
+    (array/try-fold (array/prepend trait parents) true
       (lambda [(ok bool/T) (decl symbol/Definition)] (result/T bool/T signature/Error)
         (let gap (try/result (derive/check index owner decl receiver
           (lambda [required type check]
@@ -910,7 +909,7 @@
   (let/* [
     (token (get trait token))
     (parents (try/result (signature/parents index trait)))
-    (traits (array/init (+ 1 (array/length parents)) (lambda [i] (if (= i 0) trait (array/get parents (- i 1))))))
+    (traits (array/prepend trait parents))
     (bounds (array/map traits (lambda [item]
       (new signature/Bound 0 token token item (array/literal signature/Associated)))))
     (self (signature/make (get trait source) token "Self" (variant _ Variable token bounds) (array/literal signature/Type)))
@@ -948,8 +947,7 @@
     (site (get impl receiver))
     (written (match (get site value)
       ((Symbol _) :when (> (array/length tokens) 0)
-        (with site {value (variant _ Group 40 (array/init (+ 1 (array/length tokens)) (lambda [i]
-          (if (= i 0) site (array/get tokens (- i 1))))))}))
+        (with site {value (variant _ Group 40 (array/prepend site tokens))}))
       (_ site)))
     (implicit (and (= (array/length tokens) 0) (match (get site value) ((Symbol _) true) (_ false))))
     (receiver (if implicit (try/result (receiver-pattern index impl)) (try/result (signature/annotation ctx written))))
