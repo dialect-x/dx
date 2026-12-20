@@ -16,6 +16,10 @@ The [JSON decoder](../../std/json.dx) shares one string scanner across standalon
 It validates a plain prefix before copying it and decodes escapes into a packed UTF-16 buffer.
 The [decoder tests](../../tests/json-decode.test.dx) cover a surrogate pair across buffer growth and the offset of an earlier unmatched surrogate.
 
+[`json/read-object`](../../.claude/skills/dx/references/standard-library/json.md) preserves duplicate members in source order and reports the half-open UTF-16 ranges of top-level keys and values.
+It locates tokens only after `json/read` validates the whole document.
+Valid non-objects fail at the first token and syntax errors retain their original offsets.
+
 [`json/try-format`](../../.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
 [format-json](../../app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
 Each replacement is independent and requires an explicit write flag.

@@ -388,7 +388,7 @@
 (fn read [(s text/T)] (result/T T i32/T)
   (read-value s (skip-space s 0) (variant Frames Root)))
 
-; Formatting runs only after read has validated every token and escape.
+; Both scanners assume that read has already validated every token and escape.
 (fn/private quoted-end [(s text/T) (at i32/T)] i32/T
   (match (text/code-unit-at s at)
     (34 (+ at 1))
@@ -399,6 +399,40 @@
   (match (peek-unit s at)
     ((:or -1 9 10 13 32 44 93 125) at)
     (_ (scalar-end s (+ at 1)))))
+
+; Retains one top-level object member and its half-open UTF-16 ranges in the source.
+; The key spans `[start, key-end)` including its quotes and the value spans `[value-start, end)` without surrounding whitespace.
+(struct LocatedMember [(key text/T) (value T) (start i32/T) (key-end i32/T) (value-start i32/T) (end i32/T)])
+
+; Skip nested containers in validated text without counting punctuation inside strings.
+(fn/private member-end [(s text/T) (at i32/T) (depth i32/T)] i32/T
+  (let after (+ at 1)
+    (match (text/code-unit-at s at)
+      ((:or 91 123) (member-end s after (+ depth 1)))
+      ((:or 93 125) (if (= depth 1) after (member-end s after (- depth 1))))
+      (34
+        (let next (quoted-end s after)
+          (if (= depth 0) next (member-end s next depth))))
+      (_ (if (= depth 0) (scalar-end s after) (member-end s after depth))))))
+
+(struct/private MemberCursor [(mut at i32/T)])
+
+; Reads one complete JSON object and locates each top-level member in source order, including duplicate keys.
+; Reports the same syntax errors as `read` or the first token's UTF-16 offset for a valid non-object.
+(fn read-object [(s text/T)] (result/T (array/T LocatedMember) i32/T)
+  (match (try/result (read s))
+    ((Object members)
+      (let cursor (new MemberCursor (skip-space s 0))
+        (variant _ Ok (array/map members (lambda [member]
+          (let/* [
+            (start (skip-space s (+ (get cursor at) 1)))
+            (key-end (quoted-end s (+ start 1)))
+            (value-start (skip-space s (+ (skip-space s key-end) 1)))
+            (end (member-end s value-start 0))]
+            (do
+              (set cursor at (skip-space s end))
+              (new LocatedMember (get member key) (get member value) start key-end value-start end))))))))
+    (_ (raise (skip-space s 0)))))
 
 (fn/private pad [(out text/Builder) (levels i32/T)] unit/T
   (if (>= levels 8)

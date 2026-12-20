@@ -66,6 +66,14 @@ Read a member with `(get member key)` and `(get member value)`.
 Keys follow the same escape and surrogate rules as string values.
 Trailing commas, missing separators and extra content produce UTF-16 error offsets.
 
+Use `(json/read-object source)` when diagnostics or edits need the original top-level keys and values.
+It returns `(result/T (array/T json/LocatedMember) i32/T)` with one entry per occurrence, including duplicate keys.
+Each entry has a decoded `key`, a `value` of type `json/T` and two half-open UTF-16 ranges.
+Use `(text/slice-code-units source (get entry start) (get entry key-end))` to recover the key with its quotes and escapes.
+The value spans `value-start` to `end` and excludes surrounding whitespace.
+Malformed input reports the same offset as `json/read`.
+A valid non-object reports the offset of its first token.
+
 `(json/write value)` returns `(result/T text/T json/WriteError)`.
 The output uses compact separators and the same string escaping as `json/quote` for both keys and values.
 Every `Number` payload must be a single number token with no surrounding whitespace.

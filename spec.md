@@ -35,6 +35,9 @@ Check that type queries, definitions, diagnostics and emitted code reflect edits
 
 ## Bootstrap details
 
+The [JSON reader](docs/spec/json.md) can report the original key and value ranges of each member of an object.
+[Decoder tests](tests/json-decode.test.dx) cover repeated keys, escapes, deep containers and malformed inputs.
+
 The [signature checker](compiler/signature.dx) passes its alias resolver as a nullable native function reference.
 [Signature tests](compiler/signature.test.dx) distinguish a checked callback parameter from an ordinary type argument along the same alias chain.
 
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/helper-positions.md) keeps separate fixed callbac
 
 After a verified edit the [position checker](docs/spec/positions.md) can record one independent function body on demand.
 [Revision tests](compiler/revision.test.dx) compare subsequent queries across functions and full call reports with a fresh check.
-
-The [emitter](docs/spec/specialization.md) reuses closed types for known layouts and instruction selection.
-[Specialization tests](tests/standalone/specialization.test.dx) keep fresh type identities for recursive methods and new heap layouts.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -1,3 +1,4 @@
+(import std/array)
 (import std/date)
 (import std/default)
 (import std/json)
@@ -297,3 +298,41 @@
   (and
     (match (json/read "{\"0123456789abcdef🙂\\uD800\\q\":0}") ((Err 20) true) (_ false))
     (match (json/read "[\"0123456789abcdef🙂\\uD800\\q\"]") ((Err 20) true) (_ false))))
+
+(test "JSON object members preserve duplicate keys, token spelling and UTF-16 ranges"
+  (match (json/read-object (text/format
+    " \r\n{\t \"\\u0078\" \n:\r [ true , {\"x\": \"🍋\\\"\\\\,]}:[{ \"},[], {} ] \n,"
+    "\t \"x\" \n:\r -0.0500E+03 \n,"
+    "\t \"🙂\" \n:\r \"\\u0041🍋\" \n} \t"))
+    ((Ok (:array
+      {key "x" value tree start 6 key-end 14 value-start 19 end 59}
+      {key "x" value (Number "-0.0500E+03") start 64 key-end 67 value-start 72 end 83}
+      {key "🙂" value (String "A🍋") start 88 key-end 92 value-start 97 end 107}))
+      (match (json/write tree)
+        ((Ok "[true,{\"x\":\"🍋\\\"\\\\,]}:[{ \"},[],{}]") true)
+        (_ false)))
+    (_ false)))
+
+(test "JSON object member ranges stop after a deeply nested value"
+  (let/* [
+    (value (text/format (text/join (array/repeat "[{\"\":" 4096) "") "0" (text/join (array/repeat "}]" 4096) "")))
+    (source (text/format "{\"a\": " value " , \"b\":true}"))]
+    (match (json/read-object source)
+      ((Ok (:array first {key "b" value (Bool true)}))
+        (text/= (text/slice-code-units source (get first value-start) (get first end)) value))
+      (_ false))))
+
+(test "empty JSON objects have no members and valid non-objects fail at the first token"
+  (and
+    (match (json/read-object " { \r\n }\t") ((Ok (:array)) true) (_ false))
+    (array/all (array/literal _ "null" "false" "42" "\"🙂\"" "[{}]")
+      (lambda [s]
+        (match (json/read-object (text/format "\t\r\n" s)) ((Err 3) true) (_ false))))))
+
+(test "JSON object locations preserve reader errors even for malformed non-objects"
+  (array/all (array/literal _ "" "  " "{\"x\"}" "{\"🍋\":}" "{\"x\":1,}" "{\"\\uD800\":0}"
+    "{\"x\":[0,]}" "{\"x\":1} false" "[3.4e-]" "\"\\uD800\"" "null true")
+    (lambda [s]
+      (match (json/read s)
+        ((Err at) (match (json/read-object s) ((Err pos) (= pos at)) (_ false)))
+        (_ false)))))
