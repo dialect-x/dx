@@ -35,6 +35,9 @@ Check construction separately from invocation, including tie breaking, stored co
 
 ## Bootstrap details
 
+[`map/contains-entry`](.claude/skills/dx/references/standard-library/maps.md) checks a key and its expected value in one lookup.
+The [symbol table](compiler/symbol.dx) uses it for call owners and import aliases, including empty names.
+
 On Linux, [`dx fix --write`](docs/spec/formatting.md) can use the dX preview command to repair a source file.
 The [launcher checks](tests/launcher.mjs) exercise interrupted edits, unchanged files and link handling.
 
@@ -46,9 +49,6 @@ The [reader tests](tests/reader.test.dx) check the original positions of mismatc
 
 On Linux, [checks of loose files](docs/spec/launcher.md) can reuse verified imports such as `data/labels.csv` and `config/local/settings.json`.
 The [launcher tests](tests/local-compiler.mjs) exercise backdated changes, linked directories and names that require the host cache.
-
-[Type resolution](compiler/signature.dx) skips hashing names in empty parameter scopes and reads bound types without an intermediate option.
-The [signature tests](compiler/signature.test.dx) check colliding parameter names through aliases and duplicate declarations.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

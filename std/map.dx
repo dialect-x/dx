@@ -78,6 +78,16 @@
     (buckets (get table buckets))]
     (! (ref/is-null (find-entry (array/get buckets (slot buckets code)) key code)))))
 
+; Tests whether a key maps to an equal value.
+; Returns false for a missing key without comparing values.
+(fn (contains-entry (K hash/Hash) (V equal/Eq)) [(table (T K V)) (key K) (value V)] bool/T
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))]
+    (match (find-entry (array/get buckets (slot buckets code)) key code)
+      ((non-null entry) (equal/same (get entry value) value))
+      (null false))))
+
 ; Reads an entry without removing it.
 ; @returns `Some` with its value or `None` for a missing key.
 (fn (get (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)

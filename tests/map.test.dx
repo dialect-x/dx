@@ -10,6 +10,41 @@
 
 (struct/private Payload [(value i32/T)])
 
+(fn/private same-payload [(left (Nullable Payload)) (right (Nullable Payload))] bool/T
+  (match left
+    (null (ref/is-null right))
+    ((non-null x)
+      (match right
+        (null false)
+        ((non-null y) (= (get x value) (get y value)))))))
+
+(impl equal/Eq (Nullable Payload) (equal same-payload))
+
+(test "entry membership distinguishes a stored null from a missing or colliding key"
+  (let/* [
+    (table ((map/create text/T (Nullable Payload))))
+    (empty (ref/null Payload))
+    (answer (ref/nullable (new Payload 42)))]
+    (and
+      (! (map/contains-entry table "Aa" empty))
+      (do
+        (map/put table "Aa" empty)
+        (map/put table "BB" answer)
+        (and
+          (map/contains-entry table "Aa" empty)
+          (! (map/contains-entry table "BB" empty))
+          (! (map/contains-entry table "Aa" answer))
+          (map/contains-entry table "BB" (ref/nullable (new Payload 42)))
+          (! (map/contains-entry table "BB" (ref/nullable (new Payload 0))))
+          (= (map/size table) 2)))
+      (do
+        (map/put table "Aa" answer)
+        (map/remove table "BB")
+        (and
+          (! (map/contains-entry table "Aa" empty))
+          (map/contains-entry table "Aa" answer)
+          (! (map/contains-entry table "BB" answer)))))))
+
 (test "ordered keys need no ordering implementation for the values"
   (let table ((map/create text/T Payload))
     (do
@@ -101,6 +136,12 @@
 
 (impl equal/Eq Watched (equal probe-equal))
 (impl hash/Hash Watched (hash probe-hash))
+
+(test "entry membership skips value equality for a missing key"
+  (let table ((map/create text/T Watched))
+    (do
+      (map/put table "Aa" (new Watched true))
+      (! (map/contains-entry table "BB" (new Watched true))))))
 
 (test "map clones preserve collision order without rehashing or comparing keys"
   (let/* [

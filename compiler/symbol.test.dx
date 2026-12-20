@@ -168,6 +168,41 @@
       (match (symbol/lookup table "" (variant _ Function) "missing/format")
         ((Err (Unknown "missing/format")) true) (_ false)))))
 
+(test "ordinary calls preserve an empty owner and an owner without a scope"
+  (let table (index "")
+    (and
+      (! (symbol/ordinary-call table "" "f"))
+      (do (symbol/remember-ordinary table "" "f")
+        (symbol/ordinary-call table "" "f"))
+      (! (symbol/ordinary-call table "detached" "f"))
+      (do (symbol/remember-ordinary table "detached" "f")
+        (symbol/ordinary-call table "detached" "f"))
+      (! (symbol/ordinary-call table "" "f")))))
+
+(test "lookup distinguishes an empty resolved import from a missing alias"
+  (let/* [
+    (resolver (new source/Resolver
+      (lambda [_ _ _] (variant _ Ok ""))
+      (lambda [_] (trap))
+      (lambda [_ _ _] (trap))))
+    (entry "(import app :as i32) (fn read [] bool/T true)")]
+    (match (source/load-library "app.dx" (lambda [_] (variant _ Ok entry)) false (variant _ None) resolver)
+      ((Ok graph)
+        (match (collect graph)
+          ((Ok table)
+            (and
+              (symbol/imports table "" "i32/read" "" "read")
+              (! (symbol/imports table "" "other/read" "" "read"))
+              (match (symbol/scalar table "" "i32/+") (null true) (_ false))
+              (match (symbol/lookup table "" (variant _ Function) "i32/read")
+                ((Ok {owner ""}) true)
+                (_ false))
+              (match (symbol/lookup table "" (variant _ Function) "other/read")
+                ((Err (Unknown "other/read")) true)
+                (_ false))))
+          (_ false)))
+      (_ false))))
+
 (test "scalar aliases compare the full standard name after its path prefix"
   (let/* [
     (table (index (text/format

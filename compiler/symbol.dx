@@ -142,9 +142,7 @@
 
 ; Reports whether a plain call with arguments reached lexical resolution in this owner.
 (fn ordinary-call [(index T) (owner text/T) (written text/T)] bool/T
-  (match (map/get (get index ordinary) written)
-    ((Some previous) (text/= previous owner))
-    (_ false)))
+  (map/contains-entry (get index ordinary) written owner))
 
 ; Shares only the dispatch decision, never the binding or the checked expression.
 (fn remember-ordinary [(index T) (owner text/T) (written text/T)] unit/T
@@ -607,9 +605,7 @@
       (and (= (+ slash 1) (- (text/code-unit-length name) (text/code-unit-length member)))
         (match (scope-at index owner)
           ((non-null scope)
-            (match (map/get (get scope aliases) (text/slice-code-units name 0 slash))
-              ((Some path) (text/= path target))
-              (_ false)))
+            (map/contains-entry (get scope aliases) (text/slice-code-units name 0 slash) target))
           (_ false))))))
 
 ; Resolves a written identifier.

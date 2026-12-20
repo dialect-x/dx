@@ -85,6 +85,10 @@ A custom key supplies equality and a `hash` method.
 Import `std/map` for a mutable `(map/T K V)` keyed by any type implementing `hash/Hash`.
 `((map/create text/T i64/T))` makes an empty `(map/T text/T i64/T)`.
 `map/put` inserts or replaces, `map/get` returns an option, `map/contains` tests membership, `map/size` counts distinct keys and `map/remove` returns true if it removed a key.
+Use `(map/contains-entry table key expected)` to check the key and its value in a single lookup.
+The value type must implement `equal/Eq`.
+dX evaluates `expected` before lookup and compares it with the stored value only when the key exists.
+A missing key returns `false`, even when `expected` is null.
 Use `(map/get-or table key fallback)` to read a value with a ready default.
 It returns a stored null unchanged and leaves a missing key absent.
 As with any ordinary argument, dX evaluates `fallback` before lookup, even on a hit.
@@ -175,8 +179,9 @@ Both tables share the original key and value objects.
       (let draft (map/clone scores)
         (do
           (map/put draft "Ada" 8)
-          (and (= (map/get-or scores "Ada" 0) 7)
-            (= (map/get-or draft "Ada" 0) 8)))))))
+          (and (map/contains-entry scores "Ada" 7)
+            (map/contains-entry draft "Ada" 8)
+            (! (map/contains-entry scores "Lin" 0))))))))
 ```
 
 Use `(map/keys table)` for a fresh `(array/T K)` of the live keys sorted using `order/Ord`.

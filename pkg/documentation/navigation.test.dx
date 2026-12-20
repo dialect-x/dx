@@ -19,11 +19,11 @@
     (depths (navigation/depths "home.md" (lambda [name]
       (do (vector/push calls name) (link/read name (source name)))) (lambda [name] (variant _ Some name))))]
     (and (= (vector/length calls) 5)
-      (= (map/get-or depths "home.md" -1) 0)
-      (= (map/get-or depths "a.md" -1) 1)
-      (= (map/get-or depths "b.md" -1) 1)
-      (= (map/get-or depths "c.md" -1) 2)
-      (= (map/get-or depths "end.md" -1) 2))))
+      (map/contains-entry depths "home.md" 0)
+      (map/contains-entry depths "a.md" 1)
+      (map/contains-entry depths "b.md" 1)
+      (map/contains-entry depths "c.md" 2)
+      (map/contains-entry depths "end.md" 2))))
 
 (test "only links resolving to pages extend the route through a directory"
   (let depths (navigation/depths "home.md"
@@ -39,4 +39,4 @@
         ("source.dx" (variant _ None))
         (_ (variant _ Some path)))))
     (and (= (map/size depths) 3)
-      (= (map/get-or depths "guide/next.md" -1) 2))))
+      (map/contains-entry depths "guide/next.md" 2))))
