@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated work when looking up text keys in compiler maps.
-Measure whole builds and edits and check the hash of every UTF-16 slice against the existing recurrence.
+Count each host import once when inferring what a returned callback can do.
+Keep distinct declarations separate even when they name the same host field.
 
 ## Bootstrap details
+
+[Text key hashing](std/hash.dx) processes two UTF-16 code units per step and reads the length once.
+[Map tests](tests/map.test.dx) check every slice of a mixed string, including cuts through surrogate pairs.
 
 A [test session](docs/spec/tests.md) can reuse one decoded Wasm module when the full cache record is unchanged.
 Each request rechecks the inputs and every run starts fresh test instances.
@@ -43,9 +46,6 @@ The [array proof](verify/array-law.md) checks freshness, slot order and preserva
 
 [Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
 The [Markdown reader](std/markdown.dx) pairs runs of backticks with one array of source positions.
-
-The [declaration index](docs/spec/representation.md) allocates a name table only when a scope uses that kind of declaration.
-[Lookup tests](compiler/symbol.test.dx) exercise a single spelling shared by all nine kinds.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

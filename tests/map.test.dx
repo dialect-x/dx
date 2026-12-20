@@ -20,6 +20,20 @@
 
 (impl equal/Eq (Nullable Payload) (equal same-payload))
 
+(test "text hashes include every UTF-16 unit in order across pair and block boundaries"
+  (let/* [
+    (source "AaBBa🙂éΩ𐀀𝄞zéx")
+    (size (text/code-unit-length source))]
+    (and
+      (= (hash/of "") 0)
+      (= (hash/of "Aa") 2112)
+      (= (hash/of "BB") 2112)
+      (iter/all (iter/range 0 size) (lambda [start]
+        (iter/all (iter/range start size) (lambda [i]
+          (= (hash/of (text/slice-code-units source start (+ i 1)))
+            (+ (* 31 (hash/of (text/slice-code-units source start i)))
+              (text/code-unit-at source i))))))))))
+
 (test "entry membership distinguishes a stored null from a missing or colliding key"
   (let/* [
     (table ((map/create text/T (Nullable Payload))))
