@@ -22,6 +22,10 @@ Compare both files byte for byte with the independent outputs before accepting t
 The verifier checks ordinary programs once and reuses their predictions for the mutants.
 Keep separate compiler and adapter invocations when comparing the two entry points.
 
+When timing [mutation builds](../../../../../verify/effect-mutant.mjs) on one CPU, run each adapter to completion in a fresh process and repeat in reverse order.
+A waiting V8 process can consume CPU between requests and inflate its peer’s elapsed time.
+Compare output bytes for every edit and record elapsed time, CPU time and peak memory for each process.
+
 After changing compiler selection, test the packaged archive with `tests/release.sh RELEASE_DIRECTORY` and the affected checkout groups with `node tests/bootstrap.mjs FILE.wasm --commands-only GROUP ...`.
 
 Run `node tests/self-host-suite.mjs FILE.wasm "$work/suites"` from the checkout with a fresh directory name inside your temporary workspace.

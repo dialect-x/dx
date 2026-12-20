@@ -1973,6 +1973,22 @@
             (_ false))))
       (_ false))))
 
+(test "instruction frequencies distinguish labels and named arguments from annotations"
+  (let/* [
+    (compile (lambda [(body text/T)] (output (editor (text/format
+      "(fn/private add [(frequency i32/T) (right i32/T)] i32/T (+ frequency right))\n"
+      "(fn run [(p bool/T)] i32/T " body ")")) false)))
+    (frequency (lambda [(body text/T)] (wasm/custom-sections (compile body) "metadata.code.instr_freq")))
+    (annotated (lambda [(body text/T)] (match (frequency body) ((Ok (:array _)) true) (_ false))))]
+    (and
+      (match (frequency "(do (while :frequency true (break :frequency)) (add :frequency 40 :right 2))")
+        ((Ok (:array)) true)
+        (_ false))
+      (annotated "(call/frequency 0 (add 40 2))")
+      (annotated "(if/likely :frequency 3 p 40 2)")
+      (annotated "(do (while :frequency 7 p (break)) 42)")
+      (annotated "(do (while :outer :frequency 255 p (break :outer)) 42)"))))
+
 (test "zero argument self calls loop while annotated calls retain their instructions"
   (let bytes (output (editor (text/format
     "(fn again [] i32/T (again))\n"

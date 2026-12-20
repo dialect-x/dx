@@ -15,6 +15,9 @@ Use [the boundary tests](../../../../../compiler/binary.test.dx) for code follow
 Compare plain modules, mapped commands and test metadata byte for byte before timing.
 Measure peak memory at both the checkout and smaller project heap sizes because collection can hide or expose a temporary copy.
 
+When narrowing instruction hint checks, distinguish `:frequency` annotations from a loop label or a named argument.
+Run `./dx test --filter "instruction frequencies" compiler/pipeline.test.dx` and `tests/run-wasm.sh branch-hints` to check both the missing and emitted sections.
+
 Use `binary/local-set` to emit a local store when a subsequent load can reuse its value.
 Only fold a read at the next instruction boundary with the same complete unsigned LEB128 index.
 A source marker between the two instructions keeps the read separate.
