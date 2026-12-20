@@ -241,7 +241,7 @@
       (register "callback-combination" "closed-factories" 64 rows
         (change "(local-factory (if (or (get view dispatch) (get view composed))"
           "(local-factory (if (get view dispatch)"))
-      (register "callback-combination" "captured-data" 192 rows
+      (register "callback-combination" "captured-data" 384 rows
         (change "(with factory {capture true})"
           "(with factory {capture (= (array/length (get sig parameters)) 0)})"))
       (register "callback-combination" "result-sequences" 128 rows

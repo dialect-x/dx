@@ -12531,6 +12531,76 @@
       (bad "(invoke h)")
       (bad "(apply (get (new Box h) k))"))))
 
+(test "an exact forwarder invokes a captured callback only when its closure runs"
+  (let/* [
+    (dep (text/format
+      "(fn invoke [(k (-> i32/T))] i32/T (k)) "
+      "(fn relay [(h (-> i32/T))] i32/T (let g h (invoke :k g)))"))
+    (input (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn make [(f (-> i32/T))] (-> i32/T) :effects [] "
+      "  (lambda [] (let/* [(k f) (f local)] (+ (dep/relay k) (dep/invoke tick))))) "
+      "(fn root [] i32/T :effects [tick] "
+      "  (let/* [(a (make read)) (b (make local))] (b)))"))
+    (reject (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace input before after) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check input dep))
+      (reject "(b)" "(a)" "root -> dep/relay -> dep/invoke -> read -> env.read")
+      (reject "(make local)" "(make read)" "root -> dep/relay -> dep/invoke -> read -> env.read")
+      (reject "(make read)" "(make (do (read) read))" "root -> read -> env.read")
+      (reject ":effects [tick]" ":effects []" "root -> dep/invoke -> tick -> env.tick"))))
+
+(test "a capture must reach the invoked slot of every exact forwarder"
+  (let/* [
+    (input (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn invoke [(k (-> i32/T))] i32/T (k)) "
+      "(fn through [(k (-> (-> i32/T) i32/T)) (arg (-> i32/T))] i32/T (k arg)) "
+      "(fn hidden [(k (-> i32/T))] i32/T (do (tick) (k))) "
+      "(fn cycle [(k (-> i32/T))] i32/T (cycle k)) "
+      "(struct Box [(k (-> i32/T))]) "
+      "(fn store [(k (-> i32/T))] i32/T (apply (get (new Box k) k))) "
+      "(fn make [(x (-> i32/T))] (-> i32/T) :effects [] (lambda [] (+ (invoke x) CALL)))"))
+    (reject (lambda [(call text/T) (reason text/T)]
+      (match (check (text/replace input "CALL" call) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check (text/replace input "CALL" "(invoke :k x)") ""))
+      (reject "(through invoke x)" "make -> invoke -> indirect call")
+      (reject "(hidden x)" "make -> hidden -> tick -> env.tick")
+      (reject "(cycle x)" "make -> invoke -> indirect call")
+      (reject "(store x)" "make -> store -> indirect call")
+      (reject "(invoke (do (tick) x))" "make -> tick -> env.tick"))))
+
+(test "arguments to exact forwarders run with the returned lambda for ordinary and native callbacks"
+  (let input (text/format
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(import/fn step \"env\" \"step\" [i32/T] i32/T) "
+    "(fn (invoke A) [(f (-> A A)) (arg A)] A (f arg)) "
+    "(fn relay [(f (-> i32/T i32/T)) (x i32/T)] i32/T (invoke :arg x :f f)) "
+    "(fn native [(f (FnRef i32/T i32/T)) (x i32/T)] i32/T (apply f x)) "
+    "(fn save [(f (-> i32/T i32/T))] (-> i32/T) :effects [] (lambda [] (+ (relay :x (tick) :f f) 3))) "
+    "(fn save-native [(f (FnRef i32/T i32/T))] (-> i32/T) :effects [] (lambda [] (+ (native f (tick)) 3))) "
+    "(fn root [] i32/T :effects [BOUND] (let/* [(a (save step)) (b (save-native (ref/func step)))] USE))")
+    (let check-use (lambda [(bound text/T) (use text/T)]
+      (check (text/replace (text/replace input "BOUND" bound) "USE" use) ""))
+      (and
+        (result/is-ok (check-use "" "0"))
+        (array/all (array/literal _ "(a)" "(b)") (lambda [use]
+          (and
+            (result/is-ok (check-use "step tick" use))
+            (match (check-use "step" use)
+              ((Err {message msg}) (text/contains msg "tick -> env.tick"))
+              (_ false))
+            (match (check-use "tick" use)
+              ((Err {message msg}) (text/contains msg "step -> env.step"))
+              (_ false)))))))))
+
 (test "a data capture charges its argument immediately and its callback at each use"
   (let/* [
     (prefix (text/format

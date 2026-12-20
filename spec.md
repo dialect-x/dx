@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow a returned lambda to call a captured callback through a helper that invokes it directly.
-Keep setup effects separate from invocation effects and check the result against hidden calls and escaping callbacks.
+Avoid repeatedly expanding shared type aliases when building a Wasm module.
+Compare the emitted bytes for equivalent written types and aliases and retain checks for expanding generic layouts.
 
 ## Bootstrap details
+
+A returned lambda can pass a captured callback to a helper that [invokes it directly](docs/spec/row-polymorphism.md).
+Calling the helper later accounts for its effects and those of its arguments.
 
 [Type equality](compiler/signature.dx) compares deeply nested callback inputs and results in order.
 The [program tests](compiler/program.test.dx) expand short alias declarations into 16,384 nested inputs.
 
 The [type printer](compiler/signature.dx) keeps unfinished arguments on the heap.
 Deep callback types retain their full text in diagnostics and position queries.
-
-A returned lambda can call a captured callback through [local copies](docs/spec/row-polymorphism.md).
-Shadowing the old name leaves the earlier copies tied to the original callback.
 
 `dx run --source-map` uses a [dX trace reader](tools/trace.dx) for the Wasmtime CLI.
 It forwards stderr as bytes and keeps the last 128 KiB to locate a trap in the running command.

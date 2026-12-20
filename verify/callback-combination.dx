@@ -249,7 +249,11 @@
 (fn/private captured [(i i32/T)] Case
   (let/* [
     (kind (i32// (i32/% i 96) 32))
-    (call (if (< i 96) "(let/* [(saved f) (alias saved) (f local)] (alias))" "(f)"))
+    (forward (>= i 192))
+    (copy (< (i32/% i 192) 96))
+    (name (if copy "alias" "f"))
+    (invoke (text/format "(" (if forward "invoke " "") name ")"))
+    (call (if copy (text/format "(let/* [(saved f) (alias saved) (f local)] " invoke ")") invoke))
     (left (bit i 4))
     (right (bit i 3))
     (alias (bit i 2))
@@ -274,12 +278,13 @@
     (row (text/format "(-> " type " (-> i32/T :effects [(row 1)]) (-> i32/T :effects ["
       (if right "read " "") "(row 1)]) :effects [])"))
     (queries (array/literal _ (array/literal _ "5 5" row)))
-    (via (if (= mode 3) (if left "run" "run -> invoke") (if left "" "invoke")))]
+    (direct (and left (! forward)))
+    (via (if (= mode 3) (if direct "run" "run -> invoke") (if direct "" "invoke")))]
     (variant _ Repeated (new Sequence source denied (text/replace source " :effects [tick]" "")
       queries (array/literal _ run) (diagnostic/call denied "tick" "read" via)))))
 
 ; Checks scalar, record and array captures alongside a callback and independent helper calls.
-(fn captured-data [] (array/T Case) (array/init 192 captured))
+(fn captured-data [] (array/T Case) (array/init 384 captured))
 
 (fn/private sequence [(i i32/T)] Case
   (let/* [

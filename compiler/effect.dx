@@ -2773,10 +2773,11 @@
     (let kept (match kind ((Same) calls) (_ (union (list/empty) (list/map calls dependency))))
       (variant _ Direct (single (variant _ CheckedHelper kept (list/empty)))))))
 
-; A lambda returning data can capture data and callbacks it uses only by direct invocation.
+; A lambda returning data can capture data and callbacks used only for invocation.
+; An exact forwarder invokes its first parameter and passes the other arguments through.
 ; Check its body against the actual inputs when it runs.
 ; Reuse the proof across invocations of the same checked function.
-(fn/private composes [(checked body/Function)] bool/T
+(fn/private composes [(checked body/Function) (forwards Forwarder)] bool/T
   (match (get checked body)
     ((Some {op (Lambda _ body)})
       (let sig (get checked signature)
@@ -2785,7 +2786,12 @@
             (let ctx (get sig body-context)
               (and (array/all (get sig parameters) (lambda [input]
                 (if (signature/callable (get input type))
-                  (match (parameter-uses body (get input token)) ((DirectCalls) true) (_ false))
+                  (match (parameter-uses body (get input token))
+                    ((DirectCalls) true)
+                    ((Forwarded edges _)
+                      (list/all edges (lambda [edge]
+                        (and (= (get edge slot) 0) (apply forwards (get edge item))))))
+                    (_ false))
                   (function/row-data ctx (get input type)))))
                 (function/row-data ctx (get body type)))))
           (_ false))))
@@ -4415,7 +4421,7 @@
             (exact-forwarder index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
-            (let composed (composes checked)
+            (let composed (composes checked forwards)
               (new View forwards types checked output split (dispatcher checked output) composed
                 (if composed (relay-kind checked types) (variant _ Full)) (wraps-getter checked)
                 (variant _ None) (list/empty) (map/create) (variant _ None) false (direct-throw original)))))
