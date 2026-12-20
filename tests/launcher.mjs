@@ -1731,6 +1731,7 @@ async function checkSourcePreviews() {
     const path = join(app, name)
     // Keep the rename tool out of the separate cache fallback checks.
     for (const tool of ['chmod', 'mv']) linkTool(tool)
+    checkPatchWrite(name)
     checkRepairWrite(name, input, fixed)
     for (const tool of ['chmod', 'mv']) rmSync(join(bin, tool))
     // Shorten the original inode, including the last bytes after an embedded NUL.
@@ -2020,6 +2021,33 @@ function checkDirectorySearch() {
   }
 }
 
+// Publish the complete listing only after applying a patch to the original file.
+function checkPatchWrite(name) {
+  const path = join(app, name)
+  const apply = (query, status = 0, file = name) =>
+    invoke(['select', '--write', query, file], {selected: '', status})
+  writeFileSync(path, '(f x y)\r\n')
+  chmodSync(path, 0o751)
+  const {ino} = lstatSync(path)
+  assert.equal(apply('(patch (remove (atom y)) (replace (atom x) longer))'),
+    name + ':1:4: x => longer\n' + name + ':1:6: y => <removed>\n')
+  assert.notEqual(lstatSync(path).ino, ino)
+  assert.equal(lstatSync(path).mode & 0o777, 0o751)
+  assert.equal(readFileSync(path, 'utf8'), '(f longer )\r\n')
+  utimesSync(path, 1, 1)
+  assert.equal(apply('(replace (atom longer) longer)'), name + ':1:4: longer => longer\n')
+  assert.equal(apply('(remove (atom absent))', 1), '')
+  assert.match(apply('(remove (atom absent) :expect 1)', 2), /expected 1 match, found 0/)
+  assert.equal(apply('(form f)', 2, 'invalid.dx'), '--write requires a patch\n')
+  assert.equal(apply('(remove (atom x))', 2, 'invalid.dx'), 'The encoded data was not valid for encoding utf-8\n')
+  assert.equal(lstatSync(path).mtimeMs, 1000)
+  const link = join(app, 'alias.dx')
+  linkSync(path, link)
+  assert.equal(apply('(remove (atom longer))', 2), 'Refusing to replace a link or special file\n')
+  assert.equal(readFileSync(link, 'utf8'), '(f longer )\r\n')
+  rmSync(link)
+}
+
 // Repairs replace a single file only after checking the original source again.
 function checkRepairWrite(name, input, fixed) {
   const path = join(app, name)
@@ -2060,6 +2088,10 @@ function checkRepairWrite(name, input, fixed) {
 printf '(newer' > "$SOURCE_FILE"
 exec "$COMPARE" "$@"`, {flag: 'wx', mode: 0o755})
     assert.equal(invoke(args, invalid), 'File changed during edit\n')
+    assert.equal(readFileSync(path, 'utf8'), '(newer')
+    writeFileSync(path, '(f x)')
+    assert.equal(invoke(['select', '--write', '(replace (atom x) y)', name], {...auto, status: 2}),
+      'File changed during edit\n')
     assert.equal(readFileSync(path, 'utf8'), '(newer')
     assert.deepEqual(readdirSync(app).sort(), siblings)
   } finally {

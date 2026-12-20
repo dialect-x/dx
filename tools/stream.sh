@@ -157,36 +157,36 @@ stream_directories() {
   fi
   release_stream_tool
 }
-# Publish the complete repair by renaming it from a private directory beside the source.
-replace_repair() {
+# Only emit selector rows after the edit succeeds, even if a consumer closes early.
+finish_edit() {
+  if [[ $mode == select ]]; then cat 3<&- 2>/dev/null || :; fi
+  exit 0
+}
+# Publish a complete revision from a private directory beside the source.
+replace_file() {
   local attributes permissions
   attributes=$(stat -Lc '%h:%a' /proc/self/fd/3 2>/dev/null) &&
     [[ $attributes =~ ^([0-9]+):([0-7]{1,4})$ ]] || return 0
   if [[ ${BASH_REMATCH[1]} -gt 1 || -L $1 ]]; then
     echo 'Refusing to replace a link or special file' >&2
-    exit 1
+    exit "$failure"
   fi
   printf -v permissions '%o' "$((8#${BASH_REMATCH[2]} & 0777))"
   chmod "$permissions" "$work/result" 2>/dev/null || return 0
   if ! cmp -s "$work/source" /proc/self/fd/3 || [[ ! $1 -ef /proc/self/fd/3 || -L $1 ]]; then
     echo 'File changed during edit' >&2
-    exit 1
+    exit "$failure"
   fi
   mv -fT -- "$work/result" "$1" 2>/dev/null || return 0
-  exit 0
+  finish_edit
 }
 # Validate the complete revision before replacing a file or formatting its original inode.
-stage_edit() {
-  local bytes actual status=0 request=stage
-  if [[ $mode == fix ]]; then request=stage-fix; fi
-  cat <&3 3<&- 2>/dev/null > "$work/source" || return 0
-  bytes=$("${plain_compiler[@]}" "$run_module" "$request" "$1" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
-  if [[ $status == 3 && -n $bytes ]]; then printf '%s\n' "$bytes" >&2; exit 1; fi
-  if [[ $status != 0 ]]; then return 0; fi
-  if [[ $bytes == unchanged && ! -s $work/result ]]; then exit 0; fi
+publish_edit() {
+  local bytes=$2 actual
+  if [[ $bytes == unchanged && ! -s $work/result ]]; then finish_edit; fi
   [[ $bytes == "formatted "* ]] && actual=$(wc -c < "$work/result") &&
     [[ $bytes == "formatted $actual" ]] || return 0
-  if [[ $mode == fix ]]; then replace_repair "$1"; return; fi
+  if [[ $mode != fmt ]]; then replace_file "$1"; return; fi
   cmp -s "$work/source" /proc/self/fd/3 &&
     [[ -f $1 && ! -L $1 && -w $1 && $1 -ef /proc/self/fd/3 ]] || return 0
   # A short write needs the complete revision again, never a read of the partial source.
@@ -195,19 +195,42 @@ stage_edit() {
   fi
   exit 0
 }
+stage_edit() {
+  local bytes status=0 request=stage count actual
+  cat <&3 3<&- 2>/dev/null > "$work/source" || return 0
+  if [[ $mode == select ]]; then
+    "${plain_compiler[@]}" "$run_module" write "$2" "$1" 3<&- < "$work/source" > "$work/result" 2> "$work/report" || status=$?
+    if [[ $status == 5 && ! -s $work/report && ! -s $work/result ]]; then exit 1; fi
+    if [[ $status == 2 && -s $work/report && ! -s $work/result ]]; then cat "$work/report" >&2; exit 2; fi
+    [[ $status == 0 ]] || return 0
+    # Read the two byte counts and keep the exact match rows on stdin until publication.
+    {
+      IFS=' ' read -r count bytes && [[ $count =~ ^[1-9][0-9]{0,17}$ ]] &&
+        actual=$(wc -c < "$work/report") &&
+        [[ $actual == "$((count + ${#count} + ${#bytes} + 2))" ]] || return 0
+      publish_edit "$1" "$bytes"
+    } < "$work/report"
+    return 0
+  fi
+  if [[ $mode == fix ]]; then request=stage-fix; fi
+  bytes=$("${plain_compiler[@]}" "$run_module" "$request" "$1" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
+  if [[ $status == 3 && -n $bytes ]]; then printf '%s\n' "$bytes" >&2; exit 1; fi
+  if [[ $status == 0 ]]; then publish_edit "$1" "$bytes"; fi
+}
 edit_file() {
-  local work= run_module template=
-  [[ $OSTYPE == linux* && ( $mode == fix || $1 == *.dx ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
-    stream_arguments "$1" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
-  if [[ $mode == fix ]]; then
+  local work= run_module template= tool=preview failure=1
+  [[ $OSTYPE == linux* && ( $mode != fmt || $1 == *.dx ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
+    stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
+  if [[ $mode == select ]]; then tool=select; failure=2; fi
+  if [[ $mode != fmt ]]; then
     type -P stat chmod mv >/dev/null || return 0
     # Match the host's UUID suffix length so long names keep the original path error.
     template=$1.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
   fi
   stream_work "$template" || return 0
-  if prepare_stream_tool preview; then
+  if prepare_stream_tool "$tool"; then
     if { exec 3< "$1"; } 2>/dev/null; then
-      stage_edit "$1"
+      stage_edit "$@"
       exec 3<&-
     fi
   fi

@@ -377,6 +377,9 @@ if [[ $mode == select ]]; then
     fi
   }
   after=
+  if [[ $# == 3 && $2 != --* && $3 != -* ]] && [ "$1" = --write ] && load_stream_tools; then
+    edit_file "$3" "$2"
+  fi
   select_stream "$@"
   exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
 fi

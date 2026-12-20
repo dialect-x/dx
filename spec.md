@@ -35,11 +35,11 @@ Check construction separately from invocation, including tie breaking, stored co
 
 ## Bootstrap details
 
+On Linux, [`dx select --write`](docs/spec/selector.md) and [`dx fix --write`](docs/spec/formatting.md) can apply edits with the same dX programs used for previews.
+The [launcher](tools/stream.sh) checks the staged file and any match listing before replacing a source.
+
 [`map/contains-entry`](.claude/skills/dx/references/standard-library/maps.md) checks a key and its expected value in one lookup.
 The [symbol table](compiler/symbol.dx) uses it for call owners and import aliases, including empty names.
-
-On Linux, [`dx fix --write`](docs/spec/formatting.md) can use the dX preview command to repair a source file.
-The [launcher checks](tests/launcher.mjs) exercise interrupted edits, unchanged files and link handling.
 
 The [source editing commands](docs/spec/formatting.md) preserve read, write and execute permissions across an atomic replacement.
 [Tests](tests/select.mjs) cover a restrictive umask and cleanup after a permission change fails.

@@ -1,4 +1,5 @@
 (import repository)
+(import revision)
 (import source-batch)
 (import std/array)
 (import std/cli)
@@ -70,16 +71,31 @@
         ((Err _) (cli/exit 0))
         ((Ok _) ())))))
 
+(fn/private (send-rows Item) [(items (array/T Item)) (row (-> Item text/T)) (send (-> text/T unit/T))] unit/T
+  (let last (array/fold items (text/builder) (lambda [batch item]
+    (do
+      (text/append batch (row item))
+      (text/append batch "\n")
+      (if (< (text/builder-length batch) 32768) batch
+        (do (send (text/of-builder batch)) (text/builder))))))
+    (send (text/of-builder last))))
+
 (fn/private (print-rows Item) [(items (array/T Item)) (row (-> Item text/T))] unit/T
+  (let out (cli/stdout)
+    (send-rows items row (lambda [s] (flush out s)))))
+
+; Count each row with its newline before sending the listing in bounded chunks.
+(fn/private stage [(source text/T) (batch selector/Batch) (row (-> selector/Edit text/T))] unit/T
   (let/* [
-    (out (cli/stdout))
-    (last (array/fold items (text/builder) (lambda [batch item]
-      (do
-        (text/append batch (row item))
-        (text/append batch "\n")
-        (if (< (text/builder-length batch) 32768) batch
-          (do (flush out (text/of-builder batch)) (text/builder)))))))]
-    (flush out (text/of-builder last))))
+    (edits (get batch edits))
+    (size (array/fold edits (i64/from-i32 (array/length edits)) (lambda [sum edit]
+      (match (utf8/encoded-length (row edit))
+        ((Err _) (do (fail "Invalid UTF-16 output") sum))
+        ((Ok n) (i64/+ sum n))))))]
+    (do
+      (cli/eprint (text/format size " "))
+      (revision/stage source (get batch source))
+      (send-rows edits row (lambda [s] (cli/eprint s))))))
 
 (fn/private preview [(mode text/T) (label text/T) (source text/T) (rules (array/T selector/Rule))] bool/T
   (match (selector/try-read label source)
@@ -89,11 +105,14 @@
         ((Err message) (do (fail message) false))
         ((Ok {edits (:array)}) false)
         ((Ok batch) :when (text/= mode "source") (do (cli/print (get batch source)) true))
-        ((Ok {:edits})
-          (let render (writer mode label source)
+        ((Ok batch)
+          (let/* [
+            (render (writer mode label source))
+            (row (lambda [(edit selector/Edit)] text/T
+              (render (get edit form) (variant _ Some (get edit replacement)))))]
             (do
-              (print-rows edits (lambda [edit]
-                (render (get edit form) (variant _ Some (get edit replacement)))))
+              (if (text/= mode "write") (stage source batch row)
+                (print-rows (get batch edits) row))
               true)))))))
 
 (fn/private list-matches [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T
@@ -209,6 +228,7 @@
       (fail "--spans requires a read-only query over source forms"))
     ((Replace _) :when (text/= mode "forms") (fail "--forms requires a read-only query"))
     ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
+    ((:or (Files) (Select _)) :when (text/= mode "write") (fail "--write requires a patch"))
     (_ :when (and (!= (array/length roots) 0) (bool/! (text/= label "files")))
       (walk mode roots request))
     (_
@@ -218,9 +238,10 @@
           (select-file mode label request groups (variant _ None))
           (array/fold (source-batch/read roots) false (lambda [prior file]
             (or (select-file mode (get file label) request groups (variant _ Some file)) prior)))))]
-        (if found () (cli/exit 1))))))
+        ; Distinguish a staged miss from a failed stream that the host can retry.
+        (if found () (cli/exit (if (text/= mode "write") 5 1)))))))
 
-; Lists matches and previews edits in granted directories or an input stream.
+; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T
   (match (cli/args)
     ((:array mode expr label :rest roots)
