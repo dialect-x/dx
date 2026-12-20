@@ -1,0 +1,84 @@
+# Compiler and script heap sizes
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Compiler heap sizing
+
+The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
+The launcher normally starts the Wasmtime compiler with a 128 MiB GC heap for one-shot queries, test listings and test execution.
+For a project entry of at least 32 KiB on a host with at least 1 GiB of available memory, the [standalone helper](../tools/standalone.mjs) uses 256 MiB for checks, inspections and builds.
+A single setting lets Wasmtime reuse compiled code across these operations.
+The direct shell path for simple inspections can match the larger heap on Linux.
+It reads at most 32 KiB from the entry and checks host memory and the visible cgroup limits.
+It keeps 128 MiB on constrained hosts and when the required information is unavailable.
+A direct inspection and a helper query can then populate separate Wasmtime cache entries.
+Small `check --stdio` sessions start with 64 MiB.
+On Linux hosts eligible for the 1.5 GiB bootstrap heap they use 128 MiB to reuse Wasmtime’s compiled code across one-shot and resident project queries.
+A long session can then retain more memory between edits.
+The same 32 KiB input and 1 GiB memory thresholds raise the session heap to 256 MiB.
+Either the saved entry or the first request can meet the size threshold.
+This leaves room for a checked graph and its next revision at the cost of a larger possible resident set.
+When querying this checkout’s compiler, it normally starts with 256 MiB for ordinary sources and uses the bootstrap heap for compiler test suites and bootstrap entries.
+Evaluation sessions and ordinary batch workers start with 32 MiB.
+For a project entry, `build --stdio` starts with 128 MiB or 256 MiB when the saved entry is at least 32 KiB.
+It falls back to 32 MiB if less than 1 GiB of memory is available.
+A matching heap lets Wasmtime reuse the compiled engine after a project check.
+A resident builder can then retain more memory between edits and a switch to a different heap can require a separate warmup.
+When a regular `.test.dx` file outside the launcher’s compiler directory is at least 64 KiB, all ordinary test files in that invocation share the 256 MiB project heap.
+A symlink to a file does not trigger the larger heap.
+Documentation examples and the checkout reader that collects them share the ordinary test heap.
+Test listings, execution and the reader use 32 MiB when the system reports less than 1 GiB of available memory per requested worker.
+The bootstrap heap starts at 512 MiB.
+On Linux it starts at 1.5 GiB when at least 32 GiB is available and every visible cgroup allows unlimited memory.
+Any visible `memory.high` or `memory.max` limit or an unreadable controller keeps the smaller setting.
+Compiling or listing this checkout’s compiler suites uses the bootstrap heap, capped at 512 MiB when the runner has less than 1 GiB per requested worker.
+Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` share the bootstrap heap.
+On hosts eligible for the 1.5 GiB setting, `check --stdio` and `build --stdio` also use it for a saved regular file of at least 64 KiB in this checkout’s compiler directory.
+This can save an engine warmup after a compiler rebuild, while switching from a smaller session can require another warmup.
+Each active session can retain the full heap across edits.
+With at least 1 GiB available, other one-shot checks and inspection queries in the same compiler directory can share it too.
+This includes source overlays and stdin with an explicit `--workspace compiler`.
+Wasmtime caches each initial heap size separately, so a subsequent compiler test can reuse the code compiled for the inspection.
+These settings apply to the compiler process and leave the application's runtime configuration unchanged.
+
+To measure a checkout edit, change one diagnostic and time a check followed by a filtered compiler test in the same private Wasmtime cache.
+Start each comparison with a fresh cache so the previous build cannot mask compiler startup.
+The `--large` and `--position` edit benchmarks use a temporary checkout with ordinary session and one-shot settings.
+The edit-query benchmark explicitly selects the bootstrap heap for both resident and fresh compiler sessions.
+When comparing settings, record the host, Wasmtime version, worker count, peak resident memory and median elapsed time.
+Measure pipeline suite compilation separately from test execution.
+
+Use the same trusted command for both runs and bypass the test cache when measuring heap changes.
+Repeat with the sizes reversed to check sensitivity to host load and engine caches.
+
+```sh
+(
+  set -eC
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  for mib in 256 512
+  do
+    time wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+      -O "gc-heap-initial-size=$((mib * 1024 * 1024))" \
+      --dir compiler::. --dir std::std lib/dx.wasm \
+      --std-preopen --entry pipeline.test.dx tests > "$work/$mib.wasm"
+  done
+  cmp "$work/256.wasm" "$work/512.wasm"
+)
+```
+
+## Script heap sizing
+
+Plain source scripts launched with `dx run` start with an 8 MiB Wasmtime GC heap.
+This reduces collections while the working set grows and still allows the heap to expand.
+The compiler and the native host for granted scripts have separate settings.
+Wasmtime caches compiled code separately for each initial heap size, so warm each launcher before comparing repeated runs.
+
+Run `node bench/warm-run.mjs --compiler FILE.wasm --runs-only --streams 9` in each checkout to check small commands and streaming workloads.
+For a script that retains 15,000 inputs, run the following in Bash with the same `DX_COMPILER` on each revision.
+Use separate caches, alternate launcher order between trials and compare elapsed time and peak resident memory after warmup.
+
+```bash
+set -o pipefail
+time seq 0 29999 | ./dx run app/median.dx 15000 | cmp - <(seq 7499 22499)
+```

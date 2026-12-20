@@ -94,7 +94,7 @@ Keep custom interfaces narrow and explicitly versioned.
 
 The [motion package](../../pkg/physics/motion.dx) uses standard SIMD to advance four independent points per batch.
 The [headless replay](../../app/README.md#replay) checks the state after a fixed number of steps.
-Keep the [scalar comparison](../../bench/README.md#fixed-step-motion) and bitwise checks as the simulation grows.
+Keep the [scalar comparison](../../bench/simd.md#fixed-step-motion) and bitwise checks as the simulation grows.
 Use SIMD for independent work such as integration and bounding box tests.
 For contact constraints, batch only updates with disjoint writable bodies and preserve deterministic ordering between batches.
 Check partial batches, shared contacts and the cost of packing before choosing a layout.

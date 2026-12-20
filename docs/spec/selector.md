@@ -79,7 +79,7 @@ The [selector tests](../../tests/select.mjs) check output across page boundaries
 The [search scanner](../../tools/search.dx) batches complete command-line rows in one page of scratch memory per scanner.
 It copies the path prefix and writes the line number alongside the original bytes, then reports the number of matches.
 Oversized rows, path listings and custom printers keep individual callbacks.
-Use the [search benchmark](../../bench/README.md#cached-repository-search) to compare path listings with dense output.
+Use the [search benchmark](../../bench/launch.md#cached-repository-search) to compare path listings with dense output.
 
 [One-shot selectors](../../.claude/skills/dx/references/commands/select.md) can match exact atoms and forms while the reader parses the source.
 Both `dx select` and the [dX span tool](../../tools/select-span.dx) use this path.

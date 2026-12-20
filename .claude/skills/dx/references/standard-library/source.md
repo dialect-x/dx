@@ -34,7 +34,7 @@ All four queries accept an optional zero-based UTF-16 offset.
 Matching starts at that position and exact membership checks the whole suffix.
 An offset outside the text or inside a surrogate pair produces no match.
 Matching is case-sensitive and performs no normalization.
-The [lookup benchmark](../../../../../bench/README.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
+The [lookup benchmark](../../../../../bench/workloads.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
 
 ## Reading source revisions
 

@@ -51,7 +51,7 @@ If a worker exhausts its smaller stack, the main thread retries from the affecte
 Output and diagnostics always follow discovery order.
 The cache stores compiled suites and source locations.
 Every selected case runs again, including on a cache hit.
-See the [test runner benchmark](../../../../../bench/README.md#test-runner-feedback).
+See the [test runner benchmark](../../../../../bench/tests.md#test-runner-feedback).
 
 Test names must be nonblank strings, unique within a source file or a single documentation block.
 Each body is one expression of type `bool/T`.

@@ -2,7 +2,7 @@
 
 Start with the [quick start](../README.md#quick-start) to run a program or the [glossary](glossary.md) to look up a term and its implementation.
 The [specification index](spec/index.md) links to implementation details, verification checks and open design work.
-Every walkthrough, public skill page, specification topic and verification guide is within two links of this index.
+Every walkthrough, public skill page, specification topic, verification guide and benchmark guide is within two links of this index.
 After moving a page or changing a heading, run the [local link checker](../pkg/README.md#checking-markdown-links) from the repository root.
 
 ## Walkthroughs
@@ -43,6 +43,7 @@ Run the commands from the repository root unless a guide specifies a different d
 Read the [current bootstrap](../spec.md#current-bootstrap) and [next milestone](../spec.md#next-small-milestone).
 Use the [compiler stages table](../.claude/skills/dx-compiler/references/migration/stages.md) to find the first test for a change.
 See [compiler verification](../verify/README.md) for effect models, library laws, WasmGC boundaries and conformance data.
+Use the [benchmark index](../bench/README.md) to measure [edits](../bench/edits.md), [resident queries](../bench/queries.md), [builds](../bench/builds.md) and [binary size](../bench/size.md).
 
 | Stage | Reference | Implementation |
 | --- | --- | --- |

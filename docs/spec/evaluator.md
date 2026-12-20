@@ -124,4 +124,4 @@ The launcher tests exercise pasted input, cancellation, EOF and strict JSON requ
 
 The standalone [evaluator](../../tools/eval.mjs) displays typed scalar, text and array results in single requests and resident sessions.
 The [launcher checks](../../tests/launcher.mjs) exercise isolation, precision and recovery after errors and traps.
-Compare fresh and resident latency with [the evaluation benchmark](../../bench/README.md#expression-evaluation).
+Compare fresh and resident latency with [the evaluation benchmark](../../bench/workloads.md#expression-evaluation).

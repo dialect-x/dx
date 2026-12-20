@@ -8,7 +8,7 @@ The [tests](../../pkg/flow-lint.test.dx) distinguish calls in guards and scrutin
 The resident checker now serves binding and call snapshots from the same validated graph as cursor queries.
 [Session tests](../../tests/check-session.mjs) compare answers with fresh processes across edits, broken dependencies and recovery.
 Changing just a declaration comment refreshes the imported revision even when the file length stays the same.
-The [query benchmark](../../bench/README.md#analysis-snapshots) measures unchanged requests separately from startup.
+The [query benchmark](../../bench/queries.md#analysis-snapshots) measures unchanged requests separately from startup.
 
 The [analysis library](../../pkg/analysis) follows possible values through both conditional arms, sequence tails and local binding bodies.
 It keeps a shortest explanation for each producer and receiving slot.
@@ -84,7 +84,7 @@ Warnings, incomplete alternatives and budget exhaustion remain distinguishable i
 The [flow rules](../../pkg/analysis/README.md#checking-typed-annotations) share a call index and validate each referenced declaration once.
 The [command](../../pkg/check-flow.dx) checks both unit mismatches and repeated encoding with separate visit budgets.
 A matching decoder stops the encoding trace while a different codec leaves it incomplete.
-The [snapshot benchmark](../../bench/README.md#flow-rules) compares both rules together with two independent runs.
+The [snapshot benchmark](../../bench/queries.md#flow-rules) compares both rules together with two independent runs.
 
 `dx calls` now resolves chains of immutable aliases to a named function or native reference by binder identity.
 A parameter or a conditional choice remains indirect even if it shadows a known alias.

@@ -59,7 +59,7 @@ For callback caching, pass two lambdas with the same signature and target but di
 Verify both results, shared identity through an alias and distinct identity across bindings.
 Check that a direct-only version emits no closure allocation.
 
-When adding lookahead from local bindings, run the [callback benchmark](../../../../../bench/README.md#callback-inputs-in-the-resident-checker).
+When adding lookahead from local bindings, run the [callback benchmark](../../../../../bench/callbacks.md#callback-inputs-in-the-resident-checker).
 Compare inferred and annotated results as the chain grows.
 A scan from every binding can be quadratic even if each individual walk is iterative.
 For warm inference measurements, edit the function that contains the bindings in every workload.

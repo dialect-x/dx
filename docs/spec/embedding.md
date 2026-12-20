@@ -53,11 +53,11 @@ Plain module builds from related adapter snapshots use the same revision planner
 The adapter keeps only a successful independent check without call target predictions and emits fresh Wasm for every build.
 A planned edit can reuse standard library bodies reached by that check and type declarations whose import closure is unchanged.
 The [module checks](../../compiler/revision.test.dx) compare fresh bytes and diagnostics after changing callback arguments and standard helpers.
-The [snapshot benchmark](../../bench/README.md#in-memory-document-edits) measures a full edit and check with standard imports.
+The [snapshot benchmark](../../bench/edits.md#in-memory-document-edits) measures a full edit and check with standard imports.
 Each ranged edit currently rebuilds the line index for its input.
 
 Each compiler source builds its [line index](../../std/line-index.dx) on demand.
 A resident checker reuses the index with the parsed document while the path and text are unchanged.
 The same index supplies one-based Unicode scalar positions for diagnostics and zero-based UTF-16 positions for source maps.
 The index checks neighboring entries before falling back to binary search for distant positions.
-The [definition benchmark](../../bench/README.md#batched-definition-locations) checks repeated lookups after a long comment prefix.
+The [definition benchmark](../../bench/locations.md#batched-definition-locations) checks repeated lookups after a long comment prefix.

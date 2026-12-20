@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
 
-When a compiler suite slows down sharply, compare [heap sizes](../../../../../bench/README.md#compiler-heap-sizing) with the same command and input before changing the checker.
+When a compiler suite slows down sharply, compare [heap sizes](../../../../../bench/heap.md#compiler-heap-sizing) with the same command and input before changing the checker.
 Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
 For a checkout heap change, time a compiler edit followed by `./dx check` and a filtered `./dx test` in the same Wasmtime cache.
 A heap size that saves memory for a single check can force the next command to compile the same compiler again.
@@ -11,7 +11,7 @@ Record the actual heap in the engine arguments and sample the combined resident 
 Check the direct launcher and standalone helper with both a visible parent limit and an unrestricted host.
 
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
-Use the [isolated benchmark](../../../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
+Use the [isolated benchmark](../../../../../bench/tests.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
 On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a separate fresh `XDG_CACHE_HOME` for the default Wasmtime code cache.
 For alternating warm runs with two compilers, give each its own absolute `DX_CACHE_DIR`.
 The test cache stores one compiler digest per entry, so sharing the directory can turn every switch into a rebuild.

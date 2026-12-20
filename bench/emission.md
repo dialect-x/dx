@@ -1,0 +1,30 @@
+# Emitting and recovering Wasm
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Repeated call positions
+
+Run `node bench/call-positions.mjs 7` to time mapped command builds with 500 to 16,000 call sites.
+Pass an optional saved compiler command after the sample count to alternate builds against a previous revision.
+The benchmark validates the generated Wasm, checks that every call maps to its written line and compares the full mapped output byte for byte.
+Use paired runs only when both compilers should emit identical code and locations.
+
+## Wasm source recovery
+
+Run `node bench/recover.mjs` to recover 600 exported functions with one reader instance.
+The `median_ms` field covers binary decoding, source emission and taking the final text snapshot.
+The `with_transfers_ms` median also covers copying the binary into the reader and reading the text back in the host.
+Assembly and reader compilation take place outside both timers.
+The benchmark checks the complete generated source and reports its digest and byte count alongside 45 samples after 40 warmups.
+
+## Direct binary emission for fixtures
+
+Run `node bench/binary-emission.mjs 21` to measure repeated in-memory compilations.
+The fixture set covers constants, mixed signatures, arithmetic, direct calls, tail recursion, local bindings and discarded results.
+The benchmark validates each binary and checks that all subsequent builds reproduce the same bytes.
+
+## Direct command builds
+
+The same benchmark builds an empty command with and without 129 dead functions.
+It verifies that unreachable functions add no bytes.
+Run `tests/commands.sh command-references command-exports` for checks covering imports, exports and host calls.

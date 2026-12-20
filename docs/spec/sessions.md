@@ -49,7 +49,7 @@ It keeps `std/option/T` when another namespace owns `option`.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
 The default [resident checker](../../.claude/skills/dx/references/commands/check.md) verifies inputs before reusing either a success or a diagnostic.
-The [editor benchmark](../../bench/README.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
+The [editor benchmark](../../bench/editor.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
 Editor requests can reuse independent checked bodies after additions, removals and replacements of `fn` and `fn/private` declarations.
 Comments and separators between declarations can also change.

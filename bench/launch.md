@@ -1,0 +1,51 @@
+# Script startup and cached search
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Warm command launches
+
+Run `node bench/warm-run.mjs 15` to time cached execution, compiler hashing, running the Wasm directly and writing Wasm and WAT.
+Use `--runs-only` to omit the build and engine comparisons.
+The benchmark selects one compiler before warmup and gives each launcher its own temporary command cache.
+Pass a second launcher after the sample count to alternate measurements on the same workload.
+This keeps each checkout's standard library path from invalidating the other launcher's warm entries.
+Every invocation must reproduce the expected output.
+Treat stage times as independent observations because some of the work overlaps.
+
+### Streaming selectors
+
+Run `node bench/warm-run.mjs --streams 9` to include CSV column selection and JSON Lines field selection.
+Each process reads 1,024 records from stdin and must print the expected output byte for byte.
+The first run includes compiling and caching that script with the selected compiler.
+The compiler and operating system caches may already be warm.
+The report includes the compiled Wasm size and separate medians for the cached script and direct Wasmtime execution.
+
+### Source scripts with host grants
+
+Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../docs/guide/scripts.md#native-build-tools) and the shared library from the same SDK.
+This adds two scripts to the ordinary warm comparison.
+One lists a temporary directory containing a single file.
+The other captures the output of `/bin/echo`.
+Both must print exactly `hello` followed by a newline.
+Keep each launcher’s matching C sources and headers when comparing revisions.
+
+### Reusing compiled guest code across script hosts
+
+The embedded runner can reuse the same verified Wasm as an ordinary run.
+On Linux a directory grant does not change the cached command for a loose script.
+Use a fresh absolute `DX_CACHE_DIR` and block `node` on the second run to check reuse when the directory changes.
+Use `tests/commands.sh --native directory files` to check access rights on the reused command.
+It still validates the engine features and builds a fresh host with the requested grants.
+Wasmtime 48.0.11 includes the executable’s modification time in its cache directory name.
+A new timestamp per temporary executable prevented reuse across launches.
+Giving the temporary runner the linked SDK library’s timestamp lets Wasmtime reuse compiled guest code.
+The timestamp plays no role in validating dX sources or selecting the compiler.
+
+## Cached repository search
+
+Run `node bench/search.mjs --profile` to compare `dx search` with direct invocation of the same search host.
+The `single` and `repository` workloads list paths while `compiler-rows` and `repository-rows` print every matching line.
+All workloads use the same fixed compiler and compare every result with a warmup run.
+The report records output bytes and a digest alongside the path or row count.
+The profile reports startup, matcher loading, instantiation and scanning separately.
+Avoid changing repository contents during measurement.

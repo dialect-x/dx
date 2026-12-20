@@ -66,7 +66,7 @@ jobs:
           node tools/indent-dx.mjs --check
           tools/check-docs.sh
           tools/check-docs.sh --links
-          tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify
+          tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify bench
       - name: Exercise the fresh checkout with its pinned compiler seed
         run: |
           test "$(./dx run app/hello.dx standalone)" = standalone

@@ -28,7 +28,7 @@ The [hello script](../../app/hello.dx) prints its first argument and has a greet
 Commands automatically omit unreachable functions, types and text literals.
 Public dX helpers stay available to other dX modules.
 Use `export` or `export/values` to expose additional Wasm entry points.
-See the [command size measurements](../../bench/README.md#command-size).
+See the [command size measurements](../../bench/size.md#command-size).
 
 To compile generated command source without saving it first, pipe it to `./dx build -`.
 For example, `./dx build - --format wat < app/hello.dx` prints the command as WebAssembly text.
@@ -53,7 +53,7 @@ The restricted linker currently accepts a monotonic clock read, a random-number 
 Use the source runner above for Preview 1 scripts such as Hello World.
 
 The self-hosted compiler emits Wasm directly.
-The [command size benchmark](../../bench/README.md#command-size) compares an empty command with a fixed greeting.
+The [command size benchmark](../../bench/size.md#command-size) compares an empty command with a fixed greeting.
 It verifies that adding unused JSON and WebSocket imports leaves the greeting byte for byte unchanged.
 
 ## Reuse builds and inspect failures
@@ -67,7 +67,7 @@ The [build session](../../.claude/skills/dx/references/commands/check.md#build-s
 The standalone launcher reuses compiled Wasm across runs and builds without source maps.
 It checks the compiler, workspace and source contents before each reuse.
 Arguments, input and runtime permissions still apply separately to each run.
-See [warm command measurements](../../bench/README.md#warm-command-launches).
+See [warm command measurements](../../bench/launch.md#warm-command-launches).
 
 Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap.
 The original backtrace stays on stderr.

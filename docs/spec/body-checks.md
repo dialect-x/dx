@@ -49,7 +49,7 @@ Each body keeps its own record of callback checks and helper calls.
 The [diagnostic walk](../../compiler/program.dx) checks dependencies before reporting an error in their importer.
 On failure it finds the first function of each module in the independent snapshot and reuses a body only if the resolved declaration is identical.
 The [revision tests](../../compiler/revision.test.dx) compare fresh and edited diagnostics through an import cycle.
-Use the [editor benchmark](../../bench/README.md#editor-check-latency) with `--position` and `--large` to compare an error in the entry with the same error in a dependency.
+Use the [editor benchmark](../../bench/editor.md#editor-check-latency) with `--position` and `--large` to compare an error in the entry with the same error in a dependency.
 
 The [declaration checker](../../compiler/name.dx) distinguishes malformed names from names reserved for module declarations, built-in forms, operations or types.
 [Diagnostic tests](../../compiler/diagnostic.test.dx) locate the written token and identify a conflicting qualified name when needed.

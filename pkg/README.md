@@ -48,7 +48,7 @@ Run the [link checker](check-links.dx) from a complete checkout after moving a p
 ```sh
 tools/check-docs.sh --links
 tools/check-docs.sh --links pkg/README.md .claude/skills/dx
-tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify
+tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify bench
 tools/check-docs.sh --links --from docs/spec/index.md --depth 1 docs/spec
 ```
 

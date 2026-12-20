@@ -5,10 +5,10 @@
 Mixed unary pipelines with fixed signatures support up to 1,024 stages.
 The checker resolves functions from the outside in and checks each argument in evaluation order.
 The emitter saves pending direct calls, callback references, counted repetitions and lifted closures on an explicit stack.
-The [depth benchmark](../../bench/README.md#pipeline-depth) checks 21 boundary modules and compares 168 smaller programs with a baseline.
+The [depth benchmark](../../bench/generics.md#pipeline-depth) checks 21 boundary modules and compares 168 smaller programs with a baseline.
 
 Pipelines repeating one eligible unary name reuse the [iterative call checkers](../../.claude/skills/dx-compiler/references/lookup/imports.md#checking-pipeline-stages).
-The [depth benchmark](../../bench/README.md#pipeline-depth) checks both compiler entry points and executes the generated modules.
+The [depth benchmark](../../bench/generics.md#pipeline-depth) checks both compiler entry points and executes the generated modules.
 
 An [`apply` stage](../../.claude/skills/dx/references/language/pipelines.md#first-argument-pipelines) invokes the incoming function with only the written arguments.
 The bare stage supplies no arguments.

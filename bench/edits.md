@@ -1,0 +1,72 @@
+# Checking changed documents
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Valid and invalid edits
+
+Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain.
+It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions.
+Set `DX_COMPILER` to the candidate command and optionally set `DX_BASELINE` to a previous command to measure both sessions on identical revisions.
+Both sessions must agree with the candidate’s one-shot diagnostics.
+For example, compare a leaf edit with the default workload and an entry edit with `--payments`.
+
+Session timing includes sending the request and reading its complete reply.
+One-shot timing includes process startup.
+
+The benchmark repeats each session request before the next edit.
+A changed file still invokes the compiler.
+It validates the complete diagnostic against the one-shot command after each edit.
+Its `valid_edit` and `invalid_edit` fields separate the two workloads.
+The first request includes startup with the current compiler build state.
+
+Run `node bench/check-session.mjs --unsaved` to send the payment edits as JSON strings over a resident session and compare each reply with `dx check -`.
+The benchmark keeps the entry on disk unchanged and normalizes the one-shot `<stdin>` path before comparing diagnostics.
+Times include JSON encoding, transport and response parsing.
+
+Run `node bench/check-session.mjs --payments` to edit the payment amount expression in a temporary copy of `app/json-total.dx`.
+The entry includes derived decoders and calls a generic fold.
+A valid edit adds an integer to the amount and an invalid edit replaces the expression with a boolean.
+The default workload edits a leaf in a chain of 64 modules.
+
+Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
+
+### Earlier edit measurements
+
+In one paired run against `2408857`, reusing unchanged syntax reduced median valid edit time from 176.4 to 24.6 ms on payments and from 48.9 to 9.6 ms on the import chain.
+Invalid edits took 13.1 and 14.3 ms respectively, down from 175.8 and 63.8 ms.
+These local timings exclude startup and vary with machine load.
+
+After three warmup edits, the initial medians across 15 edits were 11.7 ms for the session and 226.9 ms for the one-shot command.
+The first session check took 559 ms with a built checker artifact.
+
+On a local run with the runtime suite active, the median of ten unchanged requests fell from 14.7 ms to 0.84 ms after reusing the last successful result.
+The 15 edited requests measured 15.4 ms before and 17.4 ms after.
+These timings include file reads and the JSON reply.
+
+The following local medians in milliseconds include I/O and the complete stdio reply.
+Both runs compared every check and repeat with the one-shot CLI.
+The last two columns compare repeating an invalid revision before and after retaining the last diagnostic.
+
+| Workload | Valid edit | Invalid edit | Valid repeat | Invalid repeat before | Invalid repeat after |
+|---|---:|---:|---:|---:|---:|
+| Payment totals | 70.5 | 71.7 | 0.31 | 68.73 | 0.55 |
+| Import chain | 36.1 | 33.7 | 1.46 | 10.86 | 1.45 |
+
+These are separate runs on one machine.
+Reusing a diagnostic saves work on identical inputs only.
+At this stage changed payment expressions still exceeded the 50 ms goal.
+
+## In-memory document edits
+
+Run `node bench/snapshot-edit.mjs BEFORE.wasm AFTER.wasm` with one or more compiler adapters built from `compiler/adapter.dx`.
+Each adapter checks [json-total](../app/json-total.dx) with the standard library before timing starts.
+Each round edits one digit in the payment accumulator and checks the resulting snapshot.
+Use digits one through nine so the source never reverts to the initial zero during the run.
+The timer covers `withChanges` and `check`, including import resolution and type checking.
+The benchmark reverses adapter order between rounds and reports nine samples after four warmups.
+When Node provides thread CPU timing, compare its median with elapsed time to identify scheduling noise.
+
+## Checker regression suite
+
+Use `tests/commands.sh check-edits callback-edits pattern-edits project-edits` for editor regressions.
+Compare warm requests with fresh checks after both valid and invalid edits.

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Index the [benchmark guide](bench/README.md) by workload and separate historical measurements from reproducible commands.
-Remeasure repeated compiler queries with a recorded host and toolchain.
+Traverse the members of a [bitset](std/bitset.dx) in ascending order without expanding the set into an array.
+Check iteration across storage words, edits between pulls and calls after exhaustion.
 
 ## Bootstrap details
+
+The [benchmark index](bench/README.md) groups commands by workload.
+[Resident query samples](bench/queries.md#recorded-linux-query-timings) record the compiler, machine, input sizes and sample counts.
 
 [Structural rewrites](.claude/skills/dx/references/commands/rewrite.md) can reorder or repeat several parts of each match.
 The CLI, resident checker and JSON-RPC editor preserve the spelling of every captured form.
@@ -46,9 +49,6 @@ Nine [walkthroughs](docs/index.md#walkthroughs) cover scripts, services, tools, 
 
 The [test runner](docs/spec/tests.md) uses the dX compiler's listing format for suites of every size.
 It keeps source ranges in the cache and reads failed expressions from the revision the compiler checked.
-
-The [UTF-16 prefix proof](verify/text-prefix.md) checks the text library's source for safe reads and slices, complete pairs and the longest prefix within each signed budget.
-The proof driver replays five deliberately broken versions in Wasm.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

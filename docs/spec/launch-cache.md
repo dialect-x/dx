@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
-Small interactive checks can [reuse compiled code](../../bench/README.md#compiler-heap-sizing) from ordinary queries on Linux hosts with ample memory.
+Small interactive checks can [reuse compiled code](../../bench/heap.md#compiler-heap-sizing) from ordinary queries on Linux hosts with ample memory.
 The [editing benchmark](../../bench/check-session.mjs) includes the Wasm recovery helper when building a temporary project.
 
 The single-source commands `check`, `type`, `definition`, `references`, `rename`, `effects`, `calls` and `bindings` accept `-` for stdin.
@@ -38,7 +38,7 @@ The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least
 On that larger tier, resident checks and public builds of regular files of at least 64 KiB in this checkout’s compiler directory share the bootstrap heap.
 The [launcher checks](../../tests/local-compiler.mjs) exercise both sides of this threshold.
 Compiler test workers keep 512 MiB when the runner has less than 1 GiB per requested worker.
-See [compiler heap sizing](../../bench/README.md#compiler-heap-sizing) for the benchmark settings.
+See [compiler heap sizing](../../bench/heap.md#compiler-heap-sizing) for the benchmark settings.
 
 The [command, module and test caches](../../tools/artifact.mjs) store raw Wasm after a JSON metadata line.
 A single SHA-256 digest covers both fields.
@@ -71,8 +71,8 @@ The [module cache](../../tools/standalone-cache.mjs) keeps one build for the bun
 Alternating `dx select` with `dx fmt` or `dx fix` can reuse both builds while editing the compiler.
 [Cache tests](../../tests/search-cache.mjs) check reuse across equivalent compilers and invalidation after edits to the reader or its dependencies.
 
-The [focused launch benchmark](../../bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`.
-[Scripts with host grants](../../bench/README.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code.
+The [focused launch benchmark](../../bench/launch.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`.
+[Scripts with host grants](../../bench/launch.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code.
 A loose Linux script with `--read-dir` or `--write-dir` can use the [same input checks](../../dx) as a plain run when its imports need no separate clock, process or TCP adapter.
 Each invocation validates the guest and rebuilds the host with fresh permissions.
 The [directory tests](../../tests/commands/directory.sh) change the grant between runs with Node blocked on the second invocation.

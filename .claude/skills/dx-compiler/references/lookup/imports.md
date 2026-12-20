@@ -84,5 +84,5 @@ For mixed fixed signatures, `fixed-stages` resolves from the outside in and `fix
 Check both spellings of the stage and keep intrinsics, extra arguments and unresolved callbacks on the general path.
 Exercise module emission as well as checking when increasing depth.
 Alternate declarations with callback parameters and include pairs of repeated calls because the emitter must suspend counted loops as well as individual calls.
-Run the [pipeline benchmark](../../../../../bench/README.md#pipeline-depth) after changing this dispatch.
+Run the [pipeline benchmark](../../../../../bench/generics.md#pipeline-depth) after changing this dispatch.
 Exercise long flat forms on both the CLI and the in-memory adapter when lowering them into recursive checker calls.

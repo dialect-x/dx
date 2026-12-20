@@ -23,7 +23,7 @@ A successful reply follows replacement of the Wasm or WAT output.
 
 The standalone session validates the Wasm bytes and checks the destination against the compiler and loaded source files before replacing it.
 Failures leave the last successful output intact.
-[Paired edit timings](../../bench/README.md#build-sessions) compare build sessions with one-shot builds.
+[Paired edit timings](../../bench/builds.md#build-sessions) compare build sessions with one-shot builds.
 
 The standalone checker accepts early returns in array indices, write destinations and copy sources.
 Earlier effects run once and later operands still undergo type checking even when execution skips them.

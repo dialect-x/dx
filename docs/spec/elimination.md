@@ -65,7 +65,7 @@ The first element initializes the destination, including arrays of non-null refe
 Subsequent elements run once in source order.
 Command optimization can still discard unused arrays and project constant indices before lowering.
 
-[Constant byte literals](../../bench/README.md#constant-byte-literals) keep only the low eight bits of each integer.
+[Constant byte literals](../../bench/size.md#constant-byte-literals) keep only the low eight bits of each integer.
 The compiler selects a fixed array, a repeated byte or a passive data segment.
 Identical payloads can share segment storage.
 Each evaluation still creates a fresh mutable buffer.

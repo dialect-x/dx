@@ -1,0 +1,53 @@
+# Renaming and querying source positions
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Renaming and type queries
+
+Run `node bench/rename.mjs ADAPTER.wasm [OTHER.wasm]` from the repository root to measure local rename previews.
+The benchmark checks the full output against explicit edits in a small tool and a compiler module.
+It reports the first request and the median of six further requests in milliseconds.
+Each request uses a fresh replacement name on the same snapshot to avoid answer cache hits.
+Passing two adapters alternates their order between requests.
+
+### Local and batched positions
+
+Run `node bench/type-query.mjs` to measure three distinct local type queries in `tools/find-files.dx`.
+The first request includes startup.
+The next two first visits run the checker in the open session.
+After two rounds, the benchmark reports medians for 15 revisits and 15 immediate repeats.
+It also queries 14 previously unseen columns in two identifiers to measure uncached positions in the warm checker.
+It checks every returned type.
+Add `--offsets` to address the same tokens by their zero-based UTF-16 offsets with the self-hosted compiler or adapter.
+This also compares the total latency of the 14 individual requests with the median latency of a single batch.
+Each batch rotates the same positions to avoid reusing a cached reply and checks all answers in request order.
+
+Run `node bench/type-query.mjs --adapter ADAPTER.wasm` for the same requests against an in-memory compiler built from `compiler/adapter.dx`.
+The first request includes reading the adapter and packing the tool and standard library sources.
+Unseen positions reuse the checked graph and its source reports after a successful check or lookup.
+Repeated requests measure the snapshot reply cache.
+
+Add `--large` to `node bench/type-query.mjs --adapter ADAPTER.wasm` to query `compiler/position.dx` and its dependencies.
+Add `--check` to start with whole-program validation and time the first cursor move separately.
+Compare the combined cost of checking and moving the cursor as well as each phase.
+Compare the initial visit separately from previously unseen positions in the same snapshot.
+The first operation includes module startup, source transfer and checking.
+The unseen positions bypass the reply cache while reusing the checked graph.
+Repeated visits measure the reply cache itself.
+
+A changed entry or imported file invalidates both the replies and the checked graph.
+
+### Earlier position cache measurements
+
+With a single cached position, rotating through those three positions took a median 46.72 ms per revisit during a local runtime suite run.
+With a bounded cache of 64 positions, revisits during another runtime suite run took 0.41 ms.
+Treat these as illustrative timings under concurrent load.
+These older timings measure reply reuse alone.
+
+## Batched definition locations
+
+Run `node bench/definition-batch.mjs BEFORE.wasm AFTER.wasm` with adapters built from `compiler/adapter.dx`.
+A single adapter works for a baseline.
+The benchmark checks 128 reads of the same binding in a short function and again after 10,000 comment lines containing CRLF and a supplementary character.
+Each sample uses a newly checked snapshot and times the definition batch, including the first index build.
+The runner checks every location, reverses case order between rounds and reports nine samples after four warmup rounds.

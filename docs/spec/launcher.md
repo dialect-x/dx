@@ -24,7 +24,7 @@ Matching timestamps alone never select a command.
 The [launcher tests](../../tests/launcher.mjs) check access to the standard library, isolation from nearby files and source locations for broken imports.
 An explicit workspace keeps the ordinary layout and import rules.
 
-Large project checks, inspections and builds share a [compiler heap setting](../../bench/README.md#compiler-heap-sizing) so Wasmtime can reuse its compiled code.
+Large project checks, inspections and builds share a [compiler heap setting](../../bench/heap.md#compiler-heap-sizing) so Wasmtime can reuse its compiled code.
 The [launcher](../../dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
 The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 

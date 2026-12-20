@@ -41,5 +41,5 @@ Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compi
 In a source checkout, [localCompiler](../../../../../tools/local-compiler.mjs) builds `compiler/lookup.dx` through the standalone build cache and publishes the result by content hash under `_build/dx-compiler-v1/`.
 Keep one-shot checks, builds and runs in the same Node process as compiler selection.
 Check output and source-map aliases against the rebuilt compiler once its path is known.
-Use the local compiler test to catch extra process launches and the [payment benchmark](../../../../../bench/README.md#structured-text-and-dependency-edits) to measure edit latency.
+Use the local compiler test to catch extra process launches and the [payment benchmark](../../../../../bench/builds.md#structured-text-and-dependency-edits) to measure edit latency.
 Clearing `_build` keeps the seed intact.

@@ -153,4 +153,4 @@ When the SDK supports caching, the host uses Wasmtime’s default compilation ca
 The temporary executable takes the linked runtime’s timestamp so separate processes share the same engine cache directory.
 Cache configuration errors leave execution available without caching.
 Native packages always embed the Wasm and static runtime.
-See [launch timings](../../../../../bench/README.md#source-scripts-with-host-grants).
+See [launch timings](../../../../../bench/launch.md#source-scripts-with-host-grants).

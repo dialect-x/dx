@@ -21,7 +21,7 @@ The [command tests](../../tests/dx-test.mjs) check that a matching run repairs a
 Run `./dx test` to discover `*.test.dx` files recursively from the working directory.
 Pass a file explicitly to run tests in any dX source or Markdown document.
 
-[Test compilation](../../bench/README.md#test-runner-feedback) uses up to twelve workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
+[Test compilation](../../bench/tests.md#test-runner-feedback) uses up to twelve workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
 Uncached loose suites in the same directory can share a compiler process with identical workspace grants.
 Each group contains at most four entries.
 Documentation blocks can share a batch with other blocks, including different examples from the same file.
@@ -52,7 +52,7 @@ Library suites also track the granted workspace, each manifest, the presence and
 For `--list` it returns test names and source ranges without generating Wasm.
 The runner filters after checking all test bodies and reports locations in Unicode scalar columns.
 
-[File-based CLI checks](../../bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
+[File-based CLI checks](../../bench/tests.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
 Diagnostics share one compiler build across four isolated projects.
 
 The `ignored` benchmark now varies alias depth, call count and callback reuse independently with `node bench/effect.mjs --ignored`.

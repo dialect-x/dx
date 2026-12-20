@@ -1,0 +1,73 @@
+# Resident queries and analysis snapshots
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Repeated queries
+
+Run `node bench/query-session.mjs` with `DX_COMPILER` pointing to a standalone command to measure unchanged queries on `app/json-total.dx`.
+The first check includes process startup.
+The benchmark verifies each answer during ten mixed rounds and reports first visits separately from revisit medians.
+
+Run `node bench/query-session.mjs --unsaved` to repeat the mixed requests with an extra line at the start of the entry.
+Each request includes the full JSON string and the benchmark checks that definition lines move with the edit.
+A paired selector also checks that both written occurrences of `total` resolve to the same function and that the returned ranges select its name.
+The next request uses `--sexp` and compares both printed forms with the spans, types and definition paths in the paired reply.
+A rename preview checks that the parameter and use of `batch` in `total` change together while a separate binding and comments remain intact.
+The patch benchmark checks the complete revised entry against three fresh `dx select --source --check` invocations on stdin.
+It also measures eleven different replacements inside the same function body, reporting the first separately from the median of the next ten.
+These distinct requests exercise incremental checking without a repeated answer.
+
+### Earlier resident query measurements
+
+In one local comparison, median check, type, definition and effects times fell from 26.1, 28.4, 28.6 and 156.9 ms to 1.38, 1.41, 1.42 and 1.45 ms respectively.
+The first effects request still checked the program and took 167 ms with reuse enabled.
+Every revisit verified file contents including standard library sources.
+
+## Analysis snapshots
+
+Run `node bench/query-session.mjs FILE` with `DX_COMPILER` pointing to a standalone compiler.
+It requests `calls --bindings` over `check --stdio` and checks the result against three independent CLI runs.
+The first resident request includes startup.
+The warm median covers ten unchanged round trips including input validation and receipt of the complete JSON line.
+
+### Recorded Linux query timings
+
+The following runs used a Ryzen 9 7950X3D on Linux x86-64 at `ef25f38d`, with Node 26.15.0 and Wasmtime 48.0.11.
+The processes had access to 12 logical CPUs and reused an engine cache.
+Each cell reports the median across three independent sessions.
+The fresh column uses the median of three CLI invocations per session and the warm column uses the median of ten replies.
+
+| Entry | S-expression bytes | Fresh CLI | First resident | Warm resident |
+| --- | ---: | ---: | ---: | ---: |
+| [JSON total](../app/json-total.dx) | 2,113 | 53.49 ms | 70.21 ms | 0.36 ms |
+| [Call sites](../compiler/call-site.dx) | 8,955 | 167.77 ms | 230.54 ms | 0.68 ms |
+
+The first resident response took longer than one CLI invocation for both inputs.
+The resident checker reused its checked snapshot on unchanged requests.
+Both the machine and the returned snapshots differ from the earlier sample.
+
+### Earlier analysis snapshots
+
+| Entry | S-expression bytes | Fresh CLI median | First resident | Warm median |
+| --- | ---: | ---: | ---: | ---: |
+| `app/json-total.dx` | 1,984 | 763 ms | 811 ms | 3.2 ms |
+| `compiler/call-site.dx` | 7,140 | 4,919 ms | 4,239 ms | 4.1 ms |
+
+These local samples used an Intel Core i9-9980HK with Node 26.15.0 and Wasmtime 48.0.11.
+They measure unchanged inputs only.
+An edit invalidates the checked graph and its replies.
+
+## Flow rules
+
+Build [check-flow](../pkg/check-flow.dx) once and compare one run with two separate runs using `--rule unit` and `--rule encoding`.
+Use the same `dx calls --bindings` snapshot for all runs and compare the combined output byte for byte with the two individual reports in that order.
+Alternate execution order and exclude the first warmup pair.
+
+### Earlier flow rule measurements
+
+A local run with 200 copies of the [dual annotation test](../pkg/flow-lint.test.dx) entry function used a 62,477-byte snapshot with 800 calls.
+Each copy called the same three shared declarations.
+The output contained 400 unit warnings and 200 repeated encodings.
+Across 11 measured pairs the median was 363 ms for the two processes together and 207 ms for one combined process.
+These Wasmtime CLI timings include process startup, loading sources, validating the snapshot, indexing, tracing and printing.
+They exclude compiler and snapshot generation time.

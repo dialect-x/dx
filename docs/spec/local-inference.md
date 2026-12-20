@@ -11,7 +11,7 @@ Guards and exiting arms supply no callback input type.
 For example, `option/map` identifies the enum in both arms of `(if flag (variant _ Some 41) (variant _ None))`, and the payload supplies the callback input.
 [Callback tests](../../tests/callback-results.test.dx) cover type inference and evaluation order.
 
-[Nested initializers](../../bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`.
+[Nested initializers](../../bench/callbacks.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`.
 Callback inference shares the unconditional exit scan across nested initializers.
 A lambda whose body only traps needs a result annotation or a contextual result type.
 The [command tests](../../tests/depth.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
@@ -51,15 +51,15 @@ Plain aliases and captures share a signature.
 Local bindings hide outer declarations.
 A single final use still qualifies for command inlining.
 
-[Local callback checking](../../bench/README.md#many-callbacks-in-one-binding-chain) indexes first uses when several lambdas in a binding chain need inference.
+[Local callback checking](../../bench/callbacks.md#many-callbacks-in-one-binding-chain) indexes first uses when several lambdas in a binding chain need inference.
 At 128 callbacks the median warm check fell from 159 to 13 ms in a paired run.
 Earlier uses, shadowing and aliases still follow lexical scope.
 
-[Named functions with fixed signatures](../../bench/README.md#fixed-signatures-on-named-functions) also use the callback index.
+[Named functions with fixed signatures](../../bench/callbacks.md#fixed-signatures-on-named-functions) also use the callback index.
 Label order and omitted defaults follow ordinary call checking.
 A paired run with 128 callbacks measured 55.5 ms before and 7.3 ms after this change.
 
-[Generic callback checking](../../bench/README.md#generic-callback-inputs) indexes a single call with literal arguments alongside the callback.
+[Generic callback checking](../../bench/callbacks.md#generic-callback-inputs) indexes a single call with literal arguments alongside the callback.
 Each call infers its own type arguments.
 A second use can contribute result information, so the checker retains the full scan for those callbacks.
 At 128 independent callbacks the median warm check fell from 110.5 to 13.5 ms in a paired run.
@@ -70,7 +70,7 @@ Operand validation and evaluation stay in source order.
 
 [Direct local calls](../../.claude/skills/dx/references/types/inputs.md) and `apply` share argument inference with generic callback receivers.
 Conditional branches, match arms and sequence tails can supply input types.
-The [nested argument benchmark](../../bench/README.md#direct-local-calls-with-nested-arguments) exercises 1,024 initializers on the default stack.
+The [nested argument benchmark](../../bench/callbacks.md#direct-local-calls-with-nested-arguments) exercises 1,024 initializers on the default stack.
 
 [Callback argument diagnostics](../../.claude/skills/dx/references/types/inputs.md) preserve the location of a branch mismatch when one arm is a computed expression.
 The checker follows early exits through strict operands and eager `select` candidates.

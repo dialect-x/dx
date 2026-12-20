@@ -1,0 +1,56 @@
+# Repeated builds and dependency edits
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Editing one imported function
+
+Run `node bench/edit-command.mjs` to compare the current launcher with and without a saved command record.
+The command imports a chain of 64 source files and prints its result through `std/cli`.
+The leaf returns an i32 literal.
+Each edit changes only that literal.
+Every measured pair must produce identical Wasm.
+
+## Structured text and dependency edits
+
+Run `node bench/payment.mjs` with the self-hosted compiler and a warm compiler cache.
+The [payment module](payment.dx) reads 512 payments from 22,861 bytes of UTF-8 JSON.
+It decodes typed records and totals qualifying payments for Zürich while skipping unpaid items and other cities.
+The driver computes the expected answer independently and checks invalid UTF-8, truncated JSON, a type error and an out-of-bounds length.
+
+Each revision changes the [minimum](payment-rule.dx) in a temporary copy of an imported file.
+The driver alternates build order and compares every output byte before running it.
+Build medians cover seven edits after two warmups.
+The first resident build is reported separately and includes process launch.
+Every revision starts a fresh Node process for execution.
+Startup measures Wasm compilation and instantiation from memory.
+The first call includes the initial execution of the decoder.
+Warm results use the median of the last eleven calls per revision.
+Each call copies bytes from linear memory, decodes UTF-8, parses JSON and traverses the batch.
+
+### Earlier payment measurements
+
+On one logical CPU of an i9-9980HK with Node 26.15.0, sharing the host process with compiler selection reduced median fresh builds from 229.7 ms to 196.7 ms.
+Resident builds took 69.1 ms and 69.3 ms respectively.
+The resulting 13,140-byte module took 0.39 ms to instantiate including compilation and 0.97 ms per warm call.
+These are local observations and carry no timing threshold.
+
+## Build sessions
+
+Run `node bench/build-session.mjs 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands/check.md#build-sessions).
+Select the standalone compiler with `DX_COMPILER` or use the local compiler from a seeded checkout.
+Set `DX_BASELINE` to another compatible standalone command for a second resident session.
+Each workload alternates invocation order, excludes one warmup and compares the published Wasm bytes against a fresh launcher after every dependency edit.
+Session times include the request, compilation, publication and the JSON reply.
+They exclude startup.
+
+### Earlier build sessions
+
+A nine-round comparison against `61e7b44` measured the following local medians.
+The tiny arithmetic workload paid a small validation overhead while edits importing `std/cli` benefited from syntax reuse.
+
+| Workload | Previous session | New session | Fresh launcher |
+|---|---:|---:|---:|
+| Arithmetic command | 4.57 ms | 5.37 ms | 337 ms |
+| Arithmetic module | 4.35 ms | 4.99 ms | 319 ms |
+| CLI command | 76.75 ms | 14.23 ms | 510 ms |
+| CLI module | 72.31 ms | 21.85 ms | 482 ms |

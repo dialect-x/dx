@@ -42,7 +42,7 @@ Unused function imports and their boolean adapters are removed.
 Commands also remove unused [local globals](../wasm-interop/globals.md).
 Non-function host imports remain in the binary.
 Library compilation retains its existing policy.
-See the [command size benchmark](../../../../../bench/README.md#command-size).
+See the [command size benchmark](../../../../../bench/size.md#command-size).
 
 A lambda’s result type comes from its annotation or its calling context.
 If its body yields the wrong type, the diagnostic gives the expected and actual types and points to the body expression in its defining file.

@@ -26,7 +26,7 @@ A successful tail dispatch replaces the caller’s frame.
 Both the CLI and embedded runner preserve the guest’s exit status.
 [Run tests](../../tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
 
-[Instruction position lookup](../../bench/README.md#repeated-call-positions) searches from the last match for the same name within a function.
+[Instruction position lookup](../../bench/emission.md#repeated-call-positions) searches from the last match for the same name within a function.
 Type checking skips this data.
 A later mapped build in the same session reparses any user modules that lack it.
 

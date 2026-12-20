@@ -88,7 +88,7 @@ For type queries on helpers with fixed operands, check the binding and a concret
 Ordinary numeric literals have no query anchor.
 Before adding observations for a new token kind, verify that the reader retains its source position and the resolver preserves its identity.
 
-For [callback inference benchmarks](../../../../../bench/README.md#callback-inputs-in-the-resident-checker), exercise deep initializers on the default stack with `node --liftoff-only bench/callback-inputs.mjs`.
+For [callback inference benchmarks](../../../../../bench/callbacks.md#callback-inputs-in-the-resident-checker), exercise deep initializers on the default stack with `node --liftoff-only bench/callback-inputs.mjs`.
 Optimized execution can hide stack growth.
 Test a flat chain of bodies and a chain nested in initializer position.
 Interleave bindings with effectful `do` prefixes to expose recursion between checker paths.

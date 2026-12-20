@@ -81,7 +81,7 @@ Use `--check` to type-check the proposed edit or `--check --write` to apply it o
 - **[Installation and upgrades](#quick-install)** on Linux and Apple Silicon macOS.
   Run `dx upgrade` to update the launcher, compiler and standard library together.
 
-We aim for fast parsing, short [edit and check cycles](bench/README.md#editor-check-latency) and small binaries.
+We aim for fast parsing, short [edit and check cycles](bench/editor.md#editor-check-latency) and small binaries.
 Syntax and APIs are still evolving.
 See the [language reference and roadmap](spec.md) for details.
 

@@ -1,0 +1,71 @@
+# Command size and tree shaking
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Command size
+
+Run `node bench/command-size.mjs` to build and execute an empty command, a greeting and variants with unused globals or unused JSON and WebSocket imports.
+Add `--optimize` to compare external pruning and size optimization with `wasm-opt`.
+Add `--native` on Linux x86-64 with the Wasmtime SDK installed to measure the standalone greeting too.
+Every stage checks stdout and exit status.
+The report includes the code section size and the count of result blocks in the disassembly.
+The benchmark checks exports, compares binaries with and without an explicit export policy and requires all greetings to be the same size at each stage.
+The default greeting must remain byte-identical in both variants.
+One adds unused numeric and text globals and a callback to an unavailable host function.
+The other imports JSON and WebSocket modules without calling them.
+
+The optimized checks enable the features needed by the fixtures so both Wasmtime and Node can read the resulting import sections.
+
+The [discard checks](../tests/discard.mjs) compare discarded branches with equivalent commands that omit the unused work.
+Removing a branch with a host call in the condition reduced the fixture from 150 to 85 bytes.
+A nested conditional with no observable effects shrank from 94 bytes to the same 49 bytes as an empty command.
+
+### Recorded greeting sizes
+
+At `8a9bf15e`, the self-hosted compiler produced a 49-byte empty command and a 1,486-byte greeting with or without unused globals and imports.
+Binaryen 132 produced a 1,256-byte greeting with `-Oz`.
+These are uncompressed Wasm sizes before adding a runtime.
+
+## CLI argument conversion
+
+Run `tests/commands.sh option-reachability` to check which commands include the signed integer and duration parsers.
+To remeasure, use the [same fixtures](../tests/commands/option-reachability.sh) with `./dx build FILE.dx -o FILE.wasm` and count bytes with `wc -c FILE.wasm`.
+Compare both commands that use a converter and those that omit it.
+
+### Earlier conversion sizes
+
+These are uncompressed Wasm bytes from the same command builds at `70dbc04` and after separating argument position from conversion.
+Each small command parses a single field and discards the result.
+This keeps validation reachable without adding a handler or output formatting.
+
+| Declaration or example | Before | After | Bytes saved |
+|---|---:|---:|---:|
+| `flag` | 37,048 | 34,548 | 2,500 |
+| `integer` | 37,886 | 37,068 | 818 |
+| `required-integer` | 37,802 | 36,955 | 847 |
+| `optional-integer` | 37,804 | 36,952 | 852 |
+| `rest-integers` | 37,465 | 36,657 | 808 |
+| `duration` | 40,675 | 38,211 | 2,464 |
+| `decimal` | 42,410 | 39,973 | 2,437 |
+| `app/repeat.dx` | 41,597 | 40,696 | 901 |
+| `app/utf8-decode.dx` | 37,895 | 37,086 | 809 |
+
+Moving conversion behind a callback alone increased integer command size in an intermediate build.
+Sharing the same conversion rule across positions reduced both sizes.
+
+## Constant byte literals
+
+Run `node bench/byte-size.mjs`.
+Each command exports a function that builds a mutable byte buffer.
+The benchmark instantiates the command and checks that two calls return distinct objects.
+Sizes include code and data.
+
+A byte can use a signed i32 constant between −128 and 127.
+Values between −64 and 63 take one immediate byte.
+Others take two.
+Each constant also needs an opcode.
+A passive segment stores one byte per element.
+For a single small segment with one-byte indices, the extra cost of `array.new_data`, the data count and the data section is 12 bytes relative to `array.new_fixed`.
+The compiler chooses a segment when the estimated saving exceeds that cost.
+The estimate ignores sharing and changes to section length encodings.
+For two or more copies of one byte, `array.new` needs only a value and a count.

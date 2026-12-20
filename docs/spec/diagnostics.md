@@ -36,7 +36,7 @@ Opaque constructor errors show the caller’s known type arguments and omit unre
 
 Named calls to compatible `import/fn` declarations use the host slot directly, including calls nested inside other operands.
 The emitter keeps adapters for boolean normalization, ordinary function references that must return a unit value and packing native results into pairs.
-It emits a counted loop for [derived enumeration](../../bench/README.md#derived-enumeration) above eight cases.
+It emits a counted loop for [derived enumeration](../../bench/enums.md#derived-enumeration) above eight cases.
 The [pipeline tests](../../compiler/pipeline.test.dx) check code size in modules and commands and verify that a type query leaves both outputs unchanged.
 
 The standalone checker locates missing type arguments at the alias name and invalid trait modifiers at the declaration head.

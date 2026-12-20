@@ -52,7 +52,7 @@ The [timing command](../../app/time.dx) measures a child process and checks an o
 [Named and positional durations](../../.claude/skills/dx/references/commands/cli.md) support required, optional, defaulted and repeated values without importing a clock.
 Scripts and native builds use an explicit [clock grant](../../.claude/skills/dx/references/commands/grants.md#monotonic-clock).
 
-[CLI argument conversion](../../bench/README.md#cli-argument-conversion) is independent of argument position.
+[CLI argument conversion](../../bench/size.md#cli-argument-conversion) is independent of argument position.
 Named and positional integers share bounds checking and conversion.
 Each explicit occurrence is validated as it arrives.
 Typed storage is allocated on the first successful conversion, and defaults stay separate from explicit values.

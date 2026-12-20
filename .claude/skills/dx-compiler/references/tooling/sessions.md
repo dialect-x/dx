@@ -107,4 +107,4 @@ Run `tests/commands.sh --native files directory clock process-host packaging` fo
 When caching parsed source metadata, run a check and a mapped command build on unchanged inputs in one session, then switch back.
 Include a user import.
 Verify both files retain their positions and plain compilation emits no markers.
-For repeated calls, compare [compiler snapshots](../../../../../bench/README.md#repeated-call-positions) with identical output options.
+For repeated calls, compare [compiler snapshots](../../../../../bench/emission.md#repeated-call-positions) with identical output options.

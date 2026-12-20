@@ -1,0 +1,50 @@
+# Core workloads and evaluation
+
+[Benchmarks](README.md) · [Documentation](../docs/index.md) · [Glossary](../docs/glossary.md)
+
+## Workloads
+
+Run `node bench/run.mjs` at the repository root.
+
+| Workload | Timed interval |
+|---|---|
+| Small module | Compile two functions that return 42 through a private helper. |
+| Generic collection | Compile the [map client](map.dx), including its bundled dX dependencies. |
+| Import graph | Compile a chain of 256 supplied source modules sharing a dependency on the first module. |
+| Map execution | Time insertion, replacement, lookup and removal separately for 4,096 distinct three-code-unit text keys. |
+
+Compilation timing includes writing fixture inputs, starting Wasmtime, compiling to Wasm and reading the binary.
+Each output is instantiated and exercised after the timer stops.
+The runner checks byte reproducibility across rounds.
+In the import graph, each module after the first imports its predecessor and the root computes 256.
+
+Map timings measure execution inside Wasm.
+Each round starts with a fresh map and insertion includes table growth.
+The benchmark prepares the keys once and sums the values during lookups.
+
+Each workload has ten warmup rounds and nine measured rounds.
+Compare results on the same machine under similar load.
+
+## Expression evaluation
+
+Run `node bench/eval.mjs` with a current standalone compiler.
+Repeat with `node bench/eval.mjs --timeout 100` to include the per-call deadline in both modes.
+Use `node bench/eval.mjs --type` to check the same expressions without emitting or running their modules.
+The resident check requires exactly the success flag and inferred type.
+Use `node bench/eval.mjs --import std/path` for path resolution and append `--type` for type queries over the same calls.
+Alternate runs on the same host to account for load and engine cache variation.
+Set `DX_COMPILER` to its absolute path to skip checkout rebuild checks.
+The benchmark checks 12 different expressions in separate launcher processes and runs 251 in one resident session starting with those same expressions.
+It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean and 95th percentile of the 250 subsequent round trips.
+The engine may cache compiler code between processes.
+
+## Stored prefix lookup
+
+Run `node bench/prefix.mjs` from the repository root.
+The [Wasm workload](prefix.dx) compares a linear scan with a compressed radix trie for the longest stored prefix of each request.
+It prepares numbered routes and a shared fallback before timing.
+Each batch includes 4,096 requests split equally between exact keys, longer paths, fallback matches and misses.
+The runner checks the sum of matched lengths against an independent calculation.
+It alternates the lookup order, discards four warmup rounds and reports medians over nine rounds.
+Construction time covers the trie alone and stays separate from both lookup timers.
+Include construction cost when evaluating a short-lived command and use representative key distributions before choosing an index.

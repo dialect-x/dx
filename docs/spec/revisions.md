@@ -91,7 +91,7 @@ The [position checks](../../compiler/position.test.dx) compare fresh and cached 
 The [revision planner](../../compiler/revision.dx) now compares the original forms recorded by the reader.
 An edit between top-level forms or inline namespace members can [reuse independent checks](../../compiler/revision.test.dx) even when the same revision changes a function body.
 The checker refreshes the edited namespaces and their importers so positions refer to the current text.
-Use the [editor benchmark](../../bench/README.md#editor-check-latency) with `--site gap` to compare every reply with a fresh session.
+Use the [editor benchmark](../../bench/editor.md#first-request-after-an-edit) with `--site gap` to compare every reply with a fresh session.
 
 [Repeated editor checks](../../compiler/symbol.dx) retain a scope's checked-storage flag and the locations of its implementation declarations on the second use.
 Each pass still resolves the trait names against its current imports.

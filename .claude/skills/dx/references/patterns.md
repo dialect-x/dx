@@ -88,7 +88,7 @@ Add `tree-tools directory formats` for imports, file finding and CSV.
 
 Keep argument position in `Kind` and parsing in `Conversion`.
 Reference a converter from its declaration so unrelated commands can omit it.
-Run `tests/commands.sh option-reachability` and [compare sizes](../../../../bench/README.md#cli-argument-conversion) for both users and non-users of the converter.
+Run `tests/commands.sh option-reachability` and [compare sizes](../../../../bench/size.md#cli-argument-conversion) for both users and non-users of the converter.
 Test default rendering separately, as in the [decimal checks](../../../../tests/commands/decimal-options.sh).
 
 Use [typed choices](commands/choices.md) for enum or record selections.
