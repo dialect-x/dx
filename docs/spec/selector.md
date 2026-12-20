@@ -39,7 +39,7 @@ It checks for NUL bytes before printing any matches and preserves split UTF-8 se
 Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
 The same command walks the requested directories in order or the current tree followed by `.claude/skills` for a default repository search.
 A directory list shares one pattern and reads successive regular files into the same linear memory.
-A list of up to four paths containing regular files can run the same verified command once per path.
+A list of up to five paths containing regular files can run the same verified command once per path.
 It streams each explicit file without any grants and grants each directory separately in argument order.
 After a failed read, the [launcher](../../dx) uses the [last published root and file](../../tools/repository.dx) to resume with the native diagnostic.
 The [host module](../../tools/search.mjs) shares the SIMD scanner and case folding for longer lists containing files, lists containing stdin, explicit compilers and profiled searches.

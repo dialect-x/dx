@@ -528,7 +528,7 @@ run_directories() {
 # Short lists share one verified command and grant only explicitly named directories.
 # Longer lists share the session host's startup across all inputs.
 stream_files() {
-  local path status work= run_module limit=4 initial=1 kinds= skip after=
+  local path status work= run_module limit=5 initial=1 kinds= skip after=
   local -a tool options host
   if [[ $mode == fmt ]]; then
     tool=(preview)

@@ -49,7 +49,7 @@ A [loose file check](../../.claude/skills/dx/references/commands/check.md) can r
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 
-For two to four regular files the [launcher](../../dx) can run the dX search or selection command on each file in argument order without a directory grant.
+For two to five regular files the [launcher](../../dx) can run the dX search or selection command on each file in argument order without a directory grant.
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.
 The [launcher tests](../../tests/launcher.mjs) cover repeated files and an error after an earlier match.
 

@@ -1780,7 +1780,8 @@ function checkDirectoryListings() {
       '(span "tree/a.dx" 4 5)\n')
     assert.equal(invoke(['select', '(atom absent)', scope, 'tree/b'], {...auto, status: 1}), '')
     // File lists use the caller's order, spelling and repeated inputs.
-    assert.equal(invoke(['select', '--forms', '(form f)', second, first, second], auto), '(f b)\n(f a)\n(f b)\n')
+    assert.equal(invoke(['select', '--forms', '(form f)', second, first, second, third, first], auto),
+      '(f b)\n(f a)\n(f b)\n(f c)\n(f a)\n')
     assert.equal(invoke(['select', '--spans', '(atom a)', './' + first, third], auto), '(span "./tree/a.dx" 4 5)\n')
     assert.equal(invoke(['select', '(atom absent)', second, third], {...auto, status: 1}), '')
     const names = [first, second, third, 'tree/data.json', 'tree/dx.lib', 'tree/otherdx.lib']
@@ -1811,7 +1812,7 @@ function checkDirectoryListings() {
     assert.equal(partial.status, 2, partial.stderr)
     assert.equal(partial.stdout, expected)
     assert.match(partial.stderr, /^tree\/z\.dx:1:1: unclosed delimiter/)
-    const files = spawnSync(dx, ['select', '--forms', '(form f)', second, 'tree/z.dx', third],
+    const files = spawnSync(dx, ['select', '--forms', '(form f)', second, 'tree/z.dx', third, first, second],
       {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
     assert.equal(files.status, 2)
     assert.equal(files.stdout, '(f b)\n')
@@ -1845,7 +1846,7 @@ function checkDirectorySearch() {
     const query = ['search', '-i', '-l', 'STRASSE']
     const visible = names.join('\n') + '\n'
     assert.equal(invoke(query, auto), visible + skill + '\n')
-    const paths = ['lookup/binary', names[1], './' + names[0], names[1]]
+    const paths = ['lookup/binary', names[1], './' + names[0], names[1], names[2]]
     assert.equal(invoke([...query, ...paths], auto), paths.slice(1).join('\n') + '\n')
     assert.equal(invoke(['search', 'Straße', skill, 'lookup/binary'], auto), skill + ':2:Straße\n')
     assert.equal(invoke(['search', 'absent', ...names], {...auto, status: 1}), '')
@@ -1855,7 +1856,7 @@ function checkDirectorySearch() {
     assert.equal(invoke([...query, ...roots], auto), nested + skill + '\n' + visible + nested)
     assert.equal(invoke(['search', 'absent', ...roots], {...auto, status: 1}), '')
     // An explicit file keeps its label and bypasses the directory filters.
-    const mixed = ['./lookup/.hidden', './lookup//a', 'lookup/binary', 'lookup/a']
+    const mixed = ['./lookup/.hidden', './lookup//a', 'lookup/binary', 'lookup/a', 'lookup/binary']
     assert.equal(invoke([...query, ...mixed], auto), mixed[0] + '\n' + nested + nested)
     assert.equal(invoke(['search', 'absent', ...mixed], {...auto, status: 1}), '')
     assert.equal(invoke(['search', 'Straße', 'lookup/a', 'lookup/binary'], auto),

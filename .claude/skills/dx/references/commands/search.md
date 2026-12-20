@@ -115,7 +115,7 @@ The command reads one file at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 
 An installation can search stdin, several directories or the default repository directly in dX.
-Lists of up to four regular files and directories can use the same dX command once per path.
+Lists of up to five regular files and directories can use the same dX command once per path.
 For example, `./dx search -l search spec.md docs` streams `spec.md` without a directory grant and then opens only `docs`.
 A directory list shares one matcher and grants each root separately in argument order.
 Repeated directories repeat their matches.

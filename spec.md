@@ -35,6 +35,9 @@ Check length boundaries, initializer order and modules whose later instructions 
 
 ## Bootstrap details
 
+The [launcher](docs/spec/launcher.md) can stream up to five explicit files through the dX search and selection commands.
+It preserves argument order and repeated inputs without granting access to a file’s parent directory.
+
 [`option/try-map`](.claude/skills/dx/references/standard-library/results.md#mapping-a-payload) distinguishes a missing input from a transformation error.
 The [log filter](app/log-filter.dx) validates optional bounds this way and the [option laws](verify/laws.md#option-laws) check the three outcomes.
 
@@ -46,9 +49,6 @@ The [forwardedInputs model](verify/callback-inputs.md#named-inputs-captures-and-
 
 The [section reader](pkg/README.md#reading-one-markdown-section) accepts `--contains` to find a heading from a definition, link target or code sample.
 Use it with `--search` to narrow the matches by title or fragment.
-
-[Effect reports](docs/spec/reports.md) reuse validated standard function bodies across editor revisions.
-Each query still traces its own root with the current callback arguments and checks changes to dependencies.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
