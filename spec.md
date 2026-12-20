@@ -35,6 +35,9 @@ Test the same widget with both providers and require an explicit width grant.
 
 ## Bootstrap details
 
+A [component build](docs/spec/components.md) drops unused host functions and can publish the validated core module with `dx build --module --target NAME`.
+[Component tests](tests/component.mjs) check direct calls, typed references and missing interfaces after a dependency edit.
+
 The [test command](.claude/skills/dx/references/commands/tests.md#test-sessions) accepts `test` and `list` requests for one saved dX file through `--stdio`.
 [Session checks](tests/dx-test.mjs) compare results after guest execution, invalid edits and repairs.
 
@@ -46,9 +49,6 @@ The [driver](verify/integer.mjs) replays counterexamples against the original an
 
 The [argument checker](compiler/body.dx) reuses the successful inference result after checking an operand.
 [Callback tests](compiler/body.test.dx) check mismatches at the written arguments of direct and local calls.
-
-The [JSON Lines filter](docs/guide/filters.md#stream-json-lines-and-csv) follows nested keys and indices with `--pointer`.
-[JSON Pointer tests](tests/json-pointer.test.dx) exercise exact key matching, escaped separators and large indices.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

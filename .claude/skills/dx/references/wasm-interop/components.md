@@ -7,6 +7,8 @@ Use a [named component](../commands/targets.md#named-components) for the complet
 For manual assembly build a core module with the self-hosted compiler and select the exact package version and world when embedding WIT.
 Use `wasm-tools component new` to check the export signature and construct the component.
 Validate it and execute the resulting component through Wasmtime.
+A component target drops unreachable function imports, including imports from dependencies.
+Use a plain module build when the declared core imports form part of the interface.
 Keep component tooling separate from ordinary module and command builds.
 Use `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" component` for the host comparison.
 Check the same group in a clean release tree with `node tests/bootstrap.mjs "$(node tools/local-compiler.mjs)" --commands-only component`.

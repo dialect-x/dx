@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout} from './standalone.mjs'
 
-const [compiler, workspace, entry, output, world, directory, ...dependencies] = process.argv.slice(2)
+const [compiler, workspace, entry, output, artifact, world, directory, ...dependencies] = process.argv.slice(2)
 
 function tool(args, input) {
   return execFileSync('wasm-tools', args, {input, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
@@ -80,7 +80,8 @@ try {
     for (const [path, digest] of inputs) {
       if (digest !== null) files.push(definitionPath(path, layout))
     }
-    publish(bytes, files)
+    // A core adapter consumes the same module whose WIT boundary was just validated.
+    publish(artifact === 'core' ? core : bytes, files)
   }
 } catch (error) {
   let message = error.syscall === 'spawnSync wasm-tools' && error.code === 'ENOENT'

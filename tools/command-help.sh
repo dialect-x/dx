@@ -23,6 +23,7 @@ command_forms() {
     'dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -)'
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
@@ -84,6 +85,7 @@ describe run 'Run a script, build target or Wasm command.' \
 Use a .dx filename or an extensionless name with a shebang.'
 describe build 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).' \
 "Use - for command source or --module - for module source on stdin.
+Use --module --target NAME for the validated core of a component target.
 Wasm and WAT go to stdout unless -o FILE is given.\
  Native output needs -o FILE.
 Use --workspace DIR for local imports.\

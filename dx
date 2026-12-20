@@ -690,7 +690,7 @@ module_flags=()
 if [[ $mode == build && ${1-} == --module ]]; then
   module_flags=(--module)
   shift
-  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio ) ]] || { usage; exit 2; }
+  [[ $# -gt 0 && ( $1 != --* || $1 == --stdio || $1 == --target ) ]] || { usage; exit 2; }
 fi
 stdio=0
 if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
@@ -773,7 +773,7 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
 done
 component=()
 if [[ ${1-} == --target ]]; then
-  [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 && ${#module_flags[@]} == 0 ]] || { usage; exit 2; }
+  [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
   if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
   # Compare WIT directories against the physical manifest location without changing the preopen.
@@ -789,6 +789,9 @@ if [[ ${1-} == --target ]]; then
       echo 'Build a component with dx build --target and invoke it through a component host.' >&2
       exit 2
     fi
+  elif (( ${#module_flags[@]} )); then
+    usage
+    exit 2
   elif (( ${#fields[@]} != 1 )); then
     echo 'Invalid compiler target response.' >&2
     exit 1
@@ -821,7 +824,7 @@ if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && -z $workspace &
 fi
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
-    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" "${component[@]}"
+    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "${component[@]}"
   fi
   if (( stdio )); then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
@@ -966,7 +969,9 @@ case $mode in
         echo 'Component targets produce Wasm without a source map.' >&2
         exit 2
       fi
-      output=${output:-${entry%.dx}.component.wasm}
+      if (( ${#module_flags[@]} )); then output=${output:-${entry%.dx}.core.wasm}
+      else output=${output:-${entry%.dx}.component.wasm}
+      fi
     fi
     if [[ $entry == - && -z $output ]]; then output=-; fi
     case $format in
@@ -1007,7 +1012,9 @@ case $mode in
   *) usage; exit 2 ;;
 esac
 if (( ${#component[@]} )); then
-  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "$output" "${component[@]}"
+  artifact=component
+  if (( ${#module_flags[@]} )); then artifact=core; fi
+  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "$output" "$artifact" "${component[@]}"
 fi
 if [[ $entry != - && $entry != *.dx && ( ( $entry != *.json && $entry != *.csv ) || ${#module_flags[@]} == 0 ) ]] &&
   { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then

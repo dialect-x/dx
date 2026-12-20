@@ -4330,10 +4330,10 @@
     (initial-state plan origin (get item source) (inference/of-binders (array/literal reader/Form)) (vector/create) 0)))
 
 ; Each index space starts with its imports even when a declaration has no local uses.
-(fn/private retain-import [(plan Plan) (plain bool/T) (item program/Import)] (result/T unit/T signature/Error)
+(fn/private retain-import [(plan Plan) (keep-functions bool/T) (item program/Import)] (result/T unit/T signature/Error)
   (match item
     ((Host sig)
-      (do (if plain (do (try/result (host-binding plan sig)) ()) ()) (variant _ Ok ())))
+      (do (if keep-functions (do (try/result (host-binding plan sig)) ()) ()) (variant _ Ok ())))
     ((Memory target) (memory/retain-import (get plan memories) (get plan symbols) target))
     ((Global target) (import-global plan target))
     ((Table target)
@@ -4453,9 +4453,10 @@
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
           () (raise (signature/problem (get target source) (get target token) "a command requires (fn main [] unit/T ...) as its entry point"))))
       ()))
-    (plain (match mode ((:or (Plain) (Component)) true) (_ false)))
+    ; Only plain modules preserve unused function imports as part of their raw Wasm interface.
+    (plain (match mode ((Plain) true) (_ false)))
     (labels ((vector/create text/T)))
-    (_ (if plain
+    (_ (if (or plain (get plan component))
       (array/for-each (get (get (get checked-graph entry) body) declarations) (lambda [form]
         (match (get form value)
           ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} {value (Text label)} _))

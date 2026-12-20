@@ -5,6 +5,10 @@
 Component targets accept `bool/T` for WIT Boolean parameters and results.
 Use `export/values` when the WIT function returns no values.
 The [component checks](../../tests/component.mjs) exercise both Boolean inputs and call through a typed dX reference.
+A component retains host functions reached through its exports and initializers.
+An unused function import in a dependency adds no provider requirement.
+`dx build --module --target NAME` validates the component and writes the adapted core module as `ENTRY.core.wasm` for a matching host adapter.
+A plain `dx build --module ENTRY.dx` preserves the declared imports for raw Wasm consumers.
 Component checks and builds reuse the same adapted core module while the compiler and dX inputs remain unchanged.
 Each invocation still resolves the target and validates the current WIT packages before publishing any output.
 Declare each local WIT dependency inside the selected `world` with `(depend (path "..."))`.

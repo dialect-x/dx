@@ -123,6 +123,30 @@
       (agrees "(fn unused [] bool/T false)")
       (agrees "(test \"one 🙂\"\r\n  false)"))))
 
+(test "a component keeps only reachable host functions while a plain module preserves the declared imports"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn inactive \"dx:demo/debug@0.1.0\" \"trace\" [] i32/T)"
+      "(import/fn first \"$root\" \"first\" [] i32/T)"
+      "(import/fn second \"$root\" \"second\" [] i32/T)"
+      "(fn/private unused [] i32/T (inactive))"
+      "(fn result [] i32/T (- (second) (apply (ref/func first))))")))
+    (graph (get prepared graph))
+    (index (get prepared index))]
+    (and
+      (match (build/plain graph index :component true)
+        ((Ok bytes)
+          (match (wasm/imports bytes)
+            ((Ok (Link {name "first"} (Link {name "second"} (Empty)))) true)
+            (_ false)))
+        (_ false))
+      (match (build/plain graph index)
+        ((Ok bytes)
+          (match (wasm/imports bytes)
+            ((Ok (Link {name "trace"} (Link {name "first"} (Link {name "second"} (Empty))))) true)
+            (_ false)))
+        (_ false)))))
+
 (test "a filtered suite retains only selected roots and checks excluded bodies"
   (let/* [
     (compile (lambda [(last text/T) (filter text/T)]
