@@ -140,3 +140,54 @@
 
 ; Selects one of two optional arguments supplied in reverse order and checks both branches.
 (fn optional [] (array/T Case) (array/init 144 choose))
+
+; Compare an aliased constructor with standard helpers that return a specialized option.
+(fn/private option-value [(i i32/T)] Case
+  (let/* [
+    (producer (i32// i 12))
+    (choice (i32/% i 3))
+    (fallback (>= (i32/% i 6) 3))
+    (setup (>= (i32/% i 12) 6))
+    (some (match producer
+      (0 "(wrap 42)")
+      (1 "(variant (option/T i32/T) Some 41)")
+      (_ "(variant (result/T i32/T i32/T) Ok 42)")))
+    (none (match producer
+      (0 "((miss i32/T))")
+      (1 "(variant (option/T i32/T) None)")
+      (_ "(variant (result/T i32/T i32/T) Err 13)")))
+    (value (match choice (0 some) (1 none) (_ (text/format "(if flag " some " " none ")"))))
+    (made (match producer
+      (0 value)
+      (1 (text/format "(option/map " value " (lambda [n] (+ n 1)))"))
+      (_ (text/format "(option/of-result " value ")"))))
+    (arg (if setup (text/format "(do (read 1) " made ")") made))
+    (consumer (if fallback "option/value-or-else" "option/map"))
+    (body (if fallback
+      (text/format "(option/value-or-else " arg " (lambda [] (read 9)))")
+      (text/format "(option/value-or (option/map " arg " read) 0)")))
+    (source (text/format "(import std/option)\n(import std/result)\n(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+      (if (= producer 0) (text/format
+        "(type/alias (Maybe A) (option/T A))\n"
+        "(fn (wrap A) [(x A)] (Maybe A) (variant _ Some x))\n"
+        "(fn (miss A) [] (Maybe A) (variant _ None))\n") "")
+      "(fn root [(flag bool/T)] i32/T :effects [] " body ")"))
+    (replay (text/replace source " :effects []" ""))
+    (run (lambda [(input i32/T)]
+      (let/* [
+        (present (or (= choice 0) (and (= choice 2) (= input 1))))
+        (invoke (if fallback (! present) present))
+        (count (+ (if setup 1 0) (if invoke 1 0)))]
+        (new Run input count 0 (if invoke 7 (if fallback 42 0))))))
+    (first (run 0))
+    (second (run 1))
+    (input (if (> (get first calls) 0) 0 1))
+    (expected (> (+ (get first calls) (get second calls)) 0))
+    (via (if setup "" (text/format " \"" consumer "\"")))
+    (report (if expected (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"root\"" via " \"read\")))") "(effects)"))]
+    (new Case {text source :expected :input :replay unbounded replay
+      runs (array/literal _ first second) report (variant _ Some report)
+      diagnostics (denied expected " :effects []" (if setup "" (text/format consumer " -> ")))})))
+
+; Checks callbacks used only when the constructed option is present or absent.
+(fn option-values [] (array/T Case) (array/init 36 option-value))

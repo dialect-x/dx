@@ -5778,6 +5778,45 @@
     "(fn run [(a Action) (f (-> i32/T))] i32/T (+ (f) (match a ((Use task) (task)))))") "run")
     "(effects\n  (callback \"f\" (path \"run\"))\n  (unresolved \"indirect call\" (path \"run\")))"))
 
+(test "specialized option constructors preserve data cases through generic aliases"
+  (let/* [
+    (helpers (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias (Maybe A) (option/T A)) (type/alias (Saved A) (Maybe A)) "
+      "(fn (wrap A) [(x A)] (Saved A) (variant _ Some x)) "
+      "(fn (miss A) [] (Saved A) (variant _ None)) "))
+    (run (lambda [(code text/T)] (check (text/format helpers "(fn root [(flag bool/T)] i32/T :effects [] " code ")") "")))
+    (denied (lambda [(code text/T)]
+      (match (run code)
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (run "(match (wrap 42) ((Some n) n) ((None) (read)))"))
+      (result/is-ok (run "(match ((miss i32/T)) ((Some _) (read)) ((None) 0))"))
+      (denied "(match (wrap (read)) ((Some n) n) ((None) 0))")
+      (denied "(match (if flag (wrap 42) ((miss i32/T))) ((Some n) n) ((None) (read)))")
+      (denied "(match (if flag (wrap 42) ((miss i32/T))) ((Some _) (read)) ((None) 0))"))))
+
+(test "specialized option constructors retain callable payloads and immutable packed records"
+  (let/* [
+    (helpers (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias (Maybe A) (option/T A)) (type/alias (Saved A) (Maybe A)) "
+      "(struct Task [(code i32/T :packed 8) (run (-> i32/T))]) "
+      "(fn (wrap A) [(x A)] (Saved A) (variant _ Some x)) "))
+    (verify (lambda [(code text/T)] bool/T
+      (let source (text/format helpers "(fn root [] i32/T :effects [] " code ")")
+        (and
+          (match (check source "")
+            ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+            (_ false))
+          (result/is-ok (check (text/replace source ":effects []" ":effects [read]") ""))))))]
+    (and
+      (verify "(match (wrap read) ((Some g) (g)) ((None) 0))")
+      (verify "(match (wrap (wrap read)) ((Some (Some g)) (g)) (_ 0))")
+      (verify "(match (wrap (ref/func read)) ((Some g) (apply g)) ((None) 0))")
+      (verify "(match (wrap (new Task 259 read)) ((Some t) (apply (get t run))) ((None) 0))"))))
+
 (test "host effects follow optional callbacks through forwarding and aliases"
   (let helpers (text/format
     "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 0) "

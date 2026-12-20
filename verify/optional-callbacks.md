@@ -36,6 +36,15 @@ Execute both branch inputs and check callback counts against the chosen value.
 Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
 The mutation must accept a program that reaches an undeclared import on the selected branch.
 
+## Data returned by generic helpers
+
+Run `node verify/effect.mjs --model optionValues --mutate` for 36 programs and 72 executions.
+The [generator](option-callback.dx) passes values from generic constructors, `option/map` and `option/of-result` to a second operation.
+Use a host callback in `option/map` for `Some` and a fallback in `option/value-or-else` for `None`.
+Check each known case separately and run both inputs of a conditional choice.
+Count any read during argument evaluation even when the callback is skipped.
+Reversing the constructor test must admit a forbidden read and execute it in Wasm.
+
 ## Nested options and delayed results
 
 Run `node verify/effect.mjs --model nestedOptions --mutate` for 72 programs with two or three standard options around an imported helper’s callback.

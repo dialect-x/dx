@@ -65,3 +65,24 @@
           runs (:array {result 7} {result 7})}
           (text/ends-with signature "i32/T :effects [(row 1) (row 2)])"))
         (_ false)))))
+
+(test "specialized option values separate eager reads from map and fallback calls"
+  (let cases (sample/option-values)
+    (and
+      (coverage cases 36 30 0)
+      (match (array/get cases 0)
+        ({diagnostics (:array "cannot verify :effects []: root -> option/map -> read -> env.read")
+          runs (:array {calls 1 result 7} {calls 1 result 7})} true)
+        (_ false))
+      (match (array/get cases 15)
+        ({text code report (Some "(effects)") runs (:array {calls 0 result 42} {calls 0 result 42})}
+          (text/contains code "(option/value-or-else (option/map "))
+        (_ false))
+      (match (array/get cases 26)
+        ({text code input 1 runs (:array {calls 0 result 0} {calls 1 result 7})}
+          (text/contains code "(option/of-result (if flag "))
+        (_ false))
+      (match (array/get cases 35)
+        ({diagnostics (:array "cannot verify :effects []: root -> read -> env.read")
+          runs (:array {calls 2 result 7} {calls 1 result 42})} true)
+        (_ false)))))

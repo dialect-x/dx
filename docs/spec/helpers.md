@@ -11,6 +11,11 @@ A shared name can bind direct and wrapped inputs together.
 The [optionalHelperRows model](../../verify/helper-rows.md#direct-optional-and-result-helpers) checks named and inline helpers over present, absent and conditional callbacks.
 Inline matches resolve payloads in the scope of each invocation.
 
+The [host effect checker](../../compiler/effect.dx) uses the specialized payload type to distinguish an option carrying data from one carrying a callback.
+For example, mapping a pure increment over `Some 41` produces `Some 42`, so a subsequent `option/value-or-else` needs no permission for its fallback.
+[Constructor tests](../../compiler/program.test.dx) cover generic aliases and callbacks stored in records with packed fields.
+The [optionValues model](../../verify/optional-callbacks.md#data-returned-by-generic-helpers) checks both presence and absence through standard helpers.
+
 The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.
 The [unusedOptions model](../../verify/callback-inputs.md#unused-options-and-data) checks named functions, inline lambdas and saved closures with both present and absent values.
 Constructing an argument can still require host access even when its callback never runs.

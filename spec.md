@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep known `Some` and `None` results of generic helpers when checking [host effects](docs/spec/host-effects.md).
-Check callbacks on either branch, including effects during argument evaluation.
+Speed up repeated [checks](docs/spec/launch-cache.md) of individual standard library modules.
+Verify that edits, aliases and files outside the installation still use the correct dependencies.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/helpers.md) keeps the known case of a generic option carrying data.
+A later `option/map` or `option/value-or-else` only requires permissions for callbacks that can run.
 
 [Bitset previews](docs/spec/evaluator.md) use the exact member count while inspecting at most 64 words.
 The [evaluator](.claude/skills/dx/references/commands/previews.md) shares the same 16 slots across nested collections.
@@ -46,9 +49,6 @@ The [benchmark index](bench/README.md) groups commands by workload.
 
 [Structural rewrites](.claude/skills/dx/references/commands/rewrite.md) can reorder or repeat several parts of each match.
 The CLI, resident checker and JSON-RPC editor preserve the spelling of every captured form.
-
-The [emitter](docs/spec/callbacks.md) can call a shared adapter directly when several callers pass the same named function.
-A later change to a forwarded callback restores indirect calls.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
