@@ -1294,6 +1294,9 @@
           (resume-value bindings scope rest (variant _ Some normal)))
         (_ (match reason
           ((Some target) (fallback-result bindings scope type normal target rest))
+          ; A direct callback summary already allows absence and None adds no call target.
+          (_ :when (match normal ((Direct _) (optional-callback type)) (_ false))
+            (resume-value bindings scope rest (variant _ Some normal)))
           (_ (resume-value bindings scope rest
             (option/and-then (case-named scope type "None") (lambda [tag]
               (merge-exit type normal tag (list/empty))))))))))
@@ -4080,7 +4083,9 @@
         ((Some expr) (let result (get (get item signature) result)
           (or (signature/bounded result)
             (single-exit expr :allow-error (and (callable (get view output)) (! (propagation/error-callback result)))
-              :collect (if (or (get view split) (propagation/is-result result)) (variant _ Some view) (variant _ None))))))
+              ; A generic payload can specialize to data whose caller still observes a propagated None.
+              :collect (if (or (get view split) (propagation/is-result result) (optional-callback result))
+                (variant _ Some view) (variant _ None))))))
         (_ false))
         (do (set view eligible (variant _ Some ok)) ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))

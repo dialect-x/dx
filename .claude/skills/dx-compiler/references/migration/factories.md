@@ -6,6 +6,12 @@ For a named factory, share checked bodies through `effect/checked-body` and cach
 Use a fresh environment for each call’s argument slots and type substitutions.
 Use the type arguments already specialized by `effect/targets` when a parameter supplies the factory.
 Merge every possible producer result and abandon the proof when even one alternative is unknown.
+
+When a specialized return type lets the checker discard a match arm, test every exit that can bypass the final constructor.
+Put a denied import on each arm in turn and compare both the effect report and executed calls.
+Run [`genericAbsence`](../../../../../verify/optional-callbacks.md#propagated-absence) for `try/option` in a constructor, a binding and a sequence.
+Pair it with [`propagatedResults`](../../../../../verify/error-handling.md#propagation-and-chained-results) to check that forwarding a local callback still succeeds.
+
 Run `factoryInputs` to compare creating a callback with invoking it on both branches.
 For eagerly checked inline factories, compare the returned targets in `effect/same-target`.
 Keep captured result summaries finite and use `inlineFactories` to catch reuse across distinct lexical bindings.

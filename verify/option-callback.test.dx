@@ -66,6 +66,23 @@
           (text/ends-with signature "i32/T :effects [(row 1) (row 2)])"))
         (_ false)))))
 
+(test "generic option propagation distinguishes the final constructor from the actual return"
+  (let cases (sample/generic-absence)
+    (and
+      (coverage cases 24 18 0)
+      (match (array/get cases 0)
+        ({text code input 0 runs (:array {calls 1 result 7} {calls 0 result 42})}
+          (text/contains code "Some (try/option (if flag "))
+        (_ false))
+      (match (array/get cases 13)
+        ({text code input 1 runs (:array {calls 0 result 0} {calls 1 result 7})}
+          (and (text/contains code "(do (try/option ") (text/contains code "(new Box 298)")))
+        (_ false))
+      (match (array/get cases 22)
+        ({text code report (Some "(effects)") runs (:array {calls 0 result 42} {calls 0 result 42})}
+          (text/contains code "(let y (try/option (variant "))
+        (_ false)))))
+
 (test "specialized option values separate eager reads from map and fallback calls"
   (let cases (sample/option-values)
     (and

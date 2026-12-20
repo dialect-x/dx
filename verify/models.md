@@ -67,6 +67,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Independent and delegated results](result-rows.md#independent-and-delegated-results) | `independentResults`, `optionalDelegation`, `delegatedResults` |
 | [Calls through nullable references](optional-callbacks.md#calls-through-nullable-references) | `nullableCalls` |
 | [Nullable and optional rows](optional-callbacks.md#nullable-and-optional-rows) | `nullableRows`, `optionalRows`, `optional` |
+| [Propagated absence](optional-callbacks.md#propagated-absence) | `genericAbsence` |
 | [Data returned by generic helpers](optional-callbacks.md#data-returned-by-generic-helpers) | `optionValues` |
 | [Nested options and delayed results](optional-callbacks.md#nested-options-and-delayed-results) | `nestedOptions`, `omittedResultRows`, `delayedResultRows` |
 | [Nested fallback rows](optional-callbacks.md#nested-fallback-rows) | `nestedFallbackRows` |

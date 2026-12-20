@@ -14,6 +14,8 @@ Inline matches resolve payloads in the scope of each invocation.
 The [host effect checker](../../compiler/effect.dx) uses the specialized payload type to distinguish an option carrying data from one carrying a callback.
 For example, mapping a pure increment over `Some 41` produces `Some 42`, so a subsequent `option/value-or-else` needs no permission for its fallback.
 [Constructor tests](../../compiler/program.test.dx) cover generic aliases and callbacks stored in records with packed fields.
+An earlier [`try/option`](../../verify/optional-callbacks.md#propagated-absence) can still return `None` from a helper whose final expression constructs `Some`.
+The caller needs permission for its fallback unless all those operands are known to be present.
 The [optionValues model](../../verify/optional-callbacks.md#data-returned-by-generic-helpers) checks both presence and absence through standard helpers.
 
 The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.

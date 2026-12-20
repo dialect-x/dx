@@ -141,6 +141,43 @@
 ; Selects one of two optional arguments supplied in reverse order and checks both branches.
 (fn optional [] (array/T Case) (array/init 144 choose))
 
+; Keep the final constructor constant while the operand can return None from the enclosing helper.
+(fn/private absence [(i i32/T)] Case
+  (let/* [
+    (position (i32// i 8))
+    (packed (>= (i32/% i 8) 4))
+    (certain (>= (i32/% i 4) 2))
+    (on-value (= (i32/% i 2) 1))
+    (some "(variant (Maybe A) Some x)")
+    (operand (if certain some (text/format "(if flag " some " (variant (Maybe A) None))")))
+    (step (text/format "(try/option " operand ")"))
+    (body (match position
+      (0 (text/format "(variant (Maybe A) Some " step ")"))
+      (1 (text/format "(do " step " " some ")"))
+      (_ (text/format "(let y " step " (variant (Maybe A) Some y))"))))
+    (arg (if packed "(new Box 298)" "42"))
+    (value (if packed "(get v code)" "v"))
+    (source (text/format "(import std/option)\n(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+      "(type/alias (Maybe A) (option/T A))\n"
+      (if packed "(struct Box [(code i32/T :packed 8)])\n" "")
+      "(fn (make A) [(flag bool/T) (x A)] (Maybe A) " body ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (match (make flag " arg ")"
+      " ((Some v) " (if on-value "(read 1)" value) ") ((None) " (if on-value "0" "(read 2)") ")))"))
+    (replay (text/replace source " :effects []" ""))
+    (run (lambda [(input i32/T)]
+      (let present (or certain (= input 1))
+        (if (if present on-value (! on-value)) (new Run input 1 0 7)
+          (new Run input 0 0 (if present 42 0))))))
+    (expected (or on-value (! certain)))
+    (input (if on-value 1 0))
+    (report (if expected "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))" "(effects)"))]
+    (new Case {text source :expected :input :replay unbounded replay
+      runs (array/literal _ (run 0) (run 1)) report (variant _ Some report)
+      diagnostics (denied expected " :effects []" "")})))
+
+; Checks which arm a generic option can reach after propagation in a constructor, sequence or binding.
+(fn generic-absence [] (array/T Case) (array/init 24 absence))
+
 ; Compare an aliased constructor with standard helpers that return a specialized option.
 (fn/private option-value [(i i32/T)] Case
   (let/* [

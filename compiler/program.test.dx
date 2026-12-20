@@ -5778,6 +5778,37 @@
     "(fn run [(a Action) (f (-> i32/T))] i32/T (+ (f) (match a ((Use task) (task)))))") "run")
     "(effects\n  (callback \"f\" (path \"run\"))\n  (unresolved \"indirect call\" (path \"run\")))"))
 
+(test "specialized option constructors retain a direct callback across propagated absence"
+  (let/* [
+    (helpers (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 3) (type/alias Hook (option/T (-> i32/T))) "
+      "(fn make [(flag bool/T) (f (-> i32/T))] Hook (if flag (variant _ Some f) (variant _ None))) "
+      "(fn relay [(flag bool/T) (f (-> i32/T))] Hook (let h (try/option (make flag f)) (variant _ Some h))) "))
+    (run (lambda [(target text/T)] (check (text/format helpers
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "  (match (relay flag " target ") ((Some h) (apply h)) ((None) 5)))") "")))]
+    (and
+      (result/is-ok (run "local"))
+      (match (run "read")
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "specialized option constructors keep a generic helper's propagated None"
+  (let/* [
+    (source (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn (make A) [(flag bool/T) (x A)] (option/T A) "
+      "  (variant _ Some (try/option (if flag (variant (option/T A) Some x) (variant _ None))))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "  (match (make flag 3) ((Some v) v) ((None) (read))))"))
+    (report (report-effects (text/replace source " :effects []" "") "root"))]
+    (and
+      (text/= report "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")
+      (match (check source "")
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "specialized option constructors preserve data cases through generic aliases"
   (let/* [
     (helpers (text/format

@@ -35,8 +35,8 @@ Verify that edits, aliases and files outside the installation still use the corr
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/helpers.md) keeps the known case of a generic option carrying data.
-A later `option/map` or `option/value-or-else` only requires permissions for callbacks that can run.
+The [effect checker](docs/spec/helpers.md) tracks whether a generic helper returns `Some` or `None` after specialization.
+It accounts for [early returns](verify/optional-callbacks.md#propagated-absence) through `try/option` before ruling out a caller’s fallback.
 
 [Bitset previews](docs/spec/evaluator.md) use the exact member count while inspecting at most 64 words.
 The [evaluator](.claude/skills/dx/references/commands/previews.md) shares the same 16 slots across nested collections.

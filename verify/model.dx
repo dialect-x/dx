@@ -527,6 +527,8 @@
           "(Present inner) :when (optional-callback (get part type)) (project scope inner (variant _ Direct (list/empty)))"))
       (register "option-callback" "optional-rows" 252 rows drop-option-targets)
       (register "option-callback" "optional" 144 rows drop-option-targets)
+      (register "option-callback" "generic-absence" 24 rows
+        (change "(propagation/is-result result) (optional-callback result)" "(propagation/is-result result)"))
       (register "option-callback" "option-values" 36 rows invert-case)
       (register "recursion" "forwarding" 2048 check
         (change "(and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))"

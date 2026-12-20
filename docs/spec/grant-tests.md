@@ -33,6 +33,7 @@ The [dX pipeline models](../../verify/pipeline.dx) compare pipelines with nested
 Their [tests](../../verify/pipeline.test.dx) check discarded arguments, evaluation order in `apply` and distinct exits through `try/result` and `try/option`.
 
 The [optional callback generator](../../verify/option-callback.dx) compares 480 programs with optional, defaulted or nullable arguments.
+Another 24 [propagation cases](../../verify/optional-callbacks.md#propagated-absence) cover early exits in generic helpers that return options.
 It also checks 36 programs that [pass a generic option result to a callback helper](../../verify/optional-callbacks.md#data-returned-by-generic-helpers).
 Its [tests](../../verify/option-callback.test.dx) check reversed argument labels, inferred rows and the first denied import.
 

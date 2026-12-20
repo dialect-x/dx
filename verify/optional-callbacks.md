@@ -36,6 +36,17 @@ Execute both branch inputs and check callback counts against the chosen value.
 Compare inferred rows on the consumer and the forwarding helper with row substitution disabled.
 The mutation must accept a program that reaches an undeclared import on the selected branch.
 
+## Propagated absence
+
+Run `node verify/effect.mjs --model genericAbsence --mutate` for 24 programs and 48 executions.
+Each generic helper ends with `Some`.
+The [generator](option-callback.dx) puts `try/option` in its payload, in a preceding expression or in a binding.
+Compare an always present operand with one that can return `None` before the final constructor runs.
+Use an integer and a record with a packed byte as the payload.
+Place a denied read in each caller arm in turn, check the reported path and count reads on both inputs.
+The mutation stops collecting propagated exits for the generic option.
+It must admit a program that calls the import on the absent path.
+
 ## Data returned by generic helpers
 
 Run `node verify/effect.mjs --model optionValues --mutate` for 36 programs and 72 executions.
