@@ -1969,6 +1969,17 @@ function checkDirectorySearch() {
     assert.equal(invoke(['search', '-i', 'STRASSE', './lookup//.'], auto),
       names.map(name => name + ':2:Straße\n').join(''))
     assert.equal(invoke(['search', 'absent'], {...auto, status: 1}), '')
+    if (process.platform === 'linux') {
+      // Search each file independently even when a UTF-8 sequence straddles a batch boundary.
+      write('lookup/start', Buffer.from([0xf0, 0x90]))
+      write('lookup/end', Buffer.from([0x90, 0x80]))
+      const parts = ['lookup/start', 'lookup/end', ...names, skill, names[0]]
+      assert.equal(invoke(['search', '𐐀', ...parts], {...auto, status: 1}), '')
+      assert.equal(invoke(['search', '�', ...parts], {...auto, status: 1}), '')
+      assert.equal(invoke(['search', '-i', '�', ...parts], auto), 'lookup/start:1:�\nlookup/end:1:��\n')
+      assert.equal(invoke([...query, ...parts], auto), parts.slice(2).join('\n') + '\n')
+      assert.equal(invoke(['search', 'Straße', ...Array(16).fill(skill)], auto), (skill + ':2:Straße\n').repeat(16))
+    }
   } finally {
     for (const name of ['lookup', '.claude']) rmSync(join(app, name), {recursive: true, force: true})
   }

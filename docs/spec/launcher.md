@@ -53,10 +53,10 @@ A [loose file check](../../.claude/skills/dx/references/commands/check.md) can r
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 
-On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector without a directory grant.
-The selector and formatter share a [bounded input reader](../../tools/source-batch.dx) for files up to 64 KiB each and 512 KiB in total.
+On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector or four to sixteen files to one search command without a directory grant.
+Both commands and the formatter share a [bounded input reader](../../tools/source-batch.dx) for files up to 64 KiB each and 512 KiB in total.
 They validate the byte boundaries before publishing any output.
-A selection uses the captured files in argument order and keeps repeated paths.
+Each query uses the captured files in argument order and keeps repeated paths.
 
 For two to five regular files the launcher can also run the dX search or selection command once per file.
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.

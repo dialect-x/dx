@@ -1,4 +1,5 @@
 (import repository)
+(import source-batch)
 (import std/array)
 (import std/cli)
 (import std/directory)
@@ -275,16 +276,16 @@
 (fn/private bytes [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok data) data) ((Err _) (trap))))
 
-(fn/private copy [(data byte-array/T) (at i32/T) (i i32/T)] unit/T
-  (if (= i (byte-array/length data)) ()
-    (do (memory/store-byte cli/scratch (+ at i) (byte-array/get data i))
-      (copy data at (+ i 1)))))
+(fn/private copy [(data byte-array/T) (at i32/T) (i i32/T) (end i32/T)] unit/T
+  (if (= i end) ()
+    (do (memory/store-byte cli/scratch at (byte-array/get data i))
+      (copy data (+ at 1) (+ i 1) end))))
 
 (fn/private prefix [(label text/T) (end i32/T)] i32/T
   (let/* [
     (data (bytes (text/format label ":")))
     (size (byte-array/length data))]
-    (if (reserve (+ end (+ size 65536))) (do (copy data end 0) size) 0)))
+    (if (reserve (+ end (+ size 65536))) (do (copy data end 0 size) size) 0)))
 
 (fn/private write [(out cli/Writer) (data byte-array/T)] unit/T
   (match (cli/write-chunk out data)
@@ -332,7 +333,7 @@
     (size (byte-array/length name))]
     (if (> size (- start 16)) (variant _ Err (variant _ InputLimit))
       (do
-        (copy name 16 0)
+        (copy name 16 0 size)
         (let error (cli/path-open directory 0 16 size 0 (i64/from-i32 2) (i64/from-i32 0) 0 8)
           (if (!= error 0) (variant _ Err (variant _ Io error))
             (let/* [
@@ -363,6 +364,20 @@
       (all (if skills (iter/chain entries (repository/files ".claude/skills" read)) entries))]
       (iter/for-each all (lambda [step] (visit-file p list fold root directory progress step)))))))
 
+; Keep the original bytes for literal matches and restart each file at line one.
+; Validate the complete batch before printing anything that a retry could repeat.
+(fn/private files [(p Pattern) (list bool/T) (fold bool/T) (args (array/T text/T))] bool/T
+  (let/* [
+    (files (source-batch/read args))
+    (start (get p start))
+    (end (lambda [(file source-batch/File)] (+ start (- (get file end) (get file start)))))]
+    (if (array/all files (lambda [file] (reserve (end file))))
+      (array/fold files false (lambda [prior file]
+        (do
+          (copy (get file bytes) start (get file start) (get file end))
+          (or (scan-input p list fold (get file label) (end file)) prior))))
+      (do (cli/exit 4) false))))
+
 (fn/private search [(flags text/T) (term text/T) (label text/T) (roots (array/T text/T))] unit/T
   (let/* [
     (start (* 65536 (memory/size cli/scratch)))
@@ -370,7 +385,7 @@
     (list (text/contains flags "l"))
     (word (if fold (unicode/fold-case term)
       (let raw (bytes term)
-        (do (copy raw 0 0) (unpack 0 (units/repeat 0 (byte-array/length raw)) false 0)))))
+        (do (copy raw 0 0 (byte-array/length raw)) (unpack 0 (units/repeat 0 (byte-array/length raw)) false 0)))))
     (p (prepared start word))
     (found (if (= (array/length roots) 0)
       (match (input-end 0 start)
@@ -382,10 +397,11 @@
               ((Io _) "Cannot read ")) label))
             (cli/exit 2)
             false)))
-      (tree p list fold roots (text/= label "skills"))))]
+      (if (text/= label "files") (files p list fold roots)
+        (tree p list fold roots (text/= label "skills")))))]
     (if found () (cli/exit 1))))
 
-; Searches an input stream or one or more granted directories in argument order.
+; Searches an input stream, a file batch or granted directories in argument order.
 (fn main [] unit/T
   (match (cli/args)
     ((:array flags term label :rest roots) :when (bool/! (text/= term ""))

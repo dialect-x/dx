@@ -22,7 +22,7 @@ run_directories() {
   fi
   return "$status"
 }
-# Check up to sixteen 64 KiB files in one preview without granting their directories.
+# Send up to sixteen 64 KiB files in one stream without granting their directories.
 read_stream_inputs() {
   local path size sizes total=0 status=0 i=0 LC_ALL=C
   local -a lengths
@@ -63,7 +63,7 @@ stream_files() {
     limit=16
   else
     tool=("$mode" --cached)
-    if [[ $mode == select && $OSTYPE == linux* ]]; then limit=16; fi
+    if [[ $OSTYPE == linux* ]]; then limit=16; fi
     options=("$1" "$2")
     shift 2
     local prefix=$((${#request[@]} - $#))
@@ -74,17 +74,17 @@ stream_files() {
     if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
       [[ $mode != fmt || $path == *.dx ]] || return 0
       kinds+=f
-    elif [[ $mode == search ]] && stream_directory "$path"; then
+    elif [[ $mode == search && $# -le 5 ]] && stream_directory "$path"; then
       kinds+=d
     else return 0
     fi
   done
   # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
-  if [[ $mode == select || ( $mode == fmt && $# -ge 4 ) ]]; then
+  if [[ $kinds != *d* && ( $mode == select || $# -ge 4 ) ]]; then
     if read_stream_inputs "$@"; then
       batch=1
-      if [[ $mode == select ]]; then tool=(select); fi
-    elif [[ $mode == select ]]; then
+      if [[ $mode != fmt ]]; then tool=("$mode"); fi
+    elif [[ $mode != fmt ]]; then
       if (( $# > 5 )); then return 0; fi
     elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]] && type -P node >/dev/null; then
       return 0
@@ -96,7 +96,7 @@ stream_files() {
     if [[ -n $batch ]]; then
       # Expand the source array as bytes without changing the reader's locale.
       local -a command=(checks)
-      if [[ $mode == select ]]; then command=("${options[@]}" files); fi
+      if [[ $mode != fmt ]]; then command=("${options[@]}" files); fi
       status=0
       { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
         "${plain_compiler[@]}" "$run_module" "${command[@]}" "${files[@]}" || status=$?

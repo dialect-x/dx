@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated startup work when searching a short list of small files.
-Compare warmed and cold searches and preserve order, case folding, error handling and the directory path.
+Distinguish returning a nullable forwarding closure from invoking its callback.
+Check aliases, argument setup, early returns and explicit result bounds against host traces.
 
 ## Bootstrap details
+
+On Linux [`dx search`](.claude/skills/dx/references/commands/search.md) can process four to sixteen small files with a single matcher.
+It shares the [batch reader](tools/source-batch.dx) with `dx select` and `dx fmt --check` and starts each file at line one.
 
 [JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) support checking, editor queries and direct Wasm module builds.
 The [editor tests](compiler/content.test.dx) match decoded keys with selectors such as `(atom port)` and retain the original quoted spans.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/helper-positions.md) can defer a nullable closure
 
 The [launcher](docs/spec/installation.md) diagnoses an incompatible compiler response before writing a source map or fetching a Git provider.
 [Command tests](tests/launcher.mjs) preserve existing outputs and exercise both compiler selection mechanisms.
-
-On Linux [`dx select`](.claude/skills/dx/references/commands/select.md) can process up to sixteen small files in one invocation of the dX selector.
-The [shared reader](tools/source-batch.dx) validates the file boundaries before publishing results and keeps UTF-8 decoding local to each selected file.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
