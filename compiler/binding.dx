@@ -12,21 +12,39 @@
 (import std/vector)
 
 (struct/private Entry [(token reader/Form) (id i32/T)])
-(struct/private State [(written (map/T i32/T reader/Form)) (locals (map/T i32/T Entry))
-  (rows (vector/T text/T))])
+(struct/private State [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T))
+  (locals (map/T i32/T Entry)) (rows (vector/T text/T))])
+
+; Prepend tokens in document order so the last occurrence at each start wins.
+; The token count marks the end of each chain.
+(fn/private index [(tokens (array/T reader/Form)) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
+  (if (= i (array/length tokens)) ()
+    (let slot (i32/rem-unsigned (get (array/get tokens i) start) (array/length heads))
+      (do
+        (array/set next i (array/get heads slot))
+        (array/set heads slot i)
+        (index tokens heads next (+ i 1))))))
 
 ; Record shorthand expands a keyword into distinct field and local tokens.
 ; Accept that exact expansion for provenance and still resolve reads by binder identity.
+(fn/private corresponds [(original reader/Form) (token reader/Form)] bool/T
+  (or (ref/same original token)
+    (and (= (get original end) (get token end))
+      (match (get original value)
+        ((Keyword name)
+          (match (get token value) ((Symbol local) (text/= local name)) (_ false)))
+        (_ false)))))
+
+(fn/private written-in [(state State) (token reader/Form) (i i32/T)] bool/T
+  (let tokens (get state tokens)
+    (if (= i (array/length tokens)) false
+      (let original (array/get tokens i)
+        (if (= (get original start) (get token start)) (corresponds original token)
+          (written-in state token (array/get (get state next) i)))))))
+
 (fn/private written [(state State) (token reader/Form)] bool/T
-  (match (map/get (get state written) (get token start))
-    ((Some original)
-      (or (ref/same original token)
-        (and (= (get original end) (get token end))
-          (match (get original value)
-            ((Keyword name)
-              (match (get token value) ((Symbol local) (text/= local name)) (_ false)))
-            (_ false)))))
-    (_ false)))
+  (let heads (get state heads)
+    (written-in state token (array/get heads (i32/rem-unsigned (get token start) (array/length heads))))))
 
 (fn/private declare [(state State) (token reader/Form)] unit/T
   (match (get token value)
@@ -79,7 +97,12 @@
   (let/* [
     (file (get (array/get (get input units) 0) source))
     (digest (try/result (source/digest file)))
-    (state (new State (map/create) (map/create) (vector/create)))
+    (tokens (get (get input document) written))
+    (n (array/length tokens))
+    (heads (array/repeat n (+ 1 (i32/>>> n 1))))
+    (next (array/repeat n n))
+    (_ (index tokens heads next 0))
+    (state (new State tokens heads next (map/create) (vector/create)))
     (visit (lambda [(item body/Function)]
       (let sig (get item signature)
         (match (get item body)
@@ -88,8 +111,6 @@
               (demand/inspect expr (lambda [node] (inspect state node)))))
           (_ ())))))]
     (do
-      (array/for-each (get (get input document) written) (lambda [token]
-        (map/put (get state written) (get token start) token)))
       (array/for-each items visit)
       (array/for-each tests visit)
       (variant _ Ok (text/format "(bindings 1 (file " (json/quote (get file path)) " \"sha256:" digest "\")"

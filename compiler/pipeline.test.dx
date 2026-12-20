@@ -14,6 +14,7 @@
 (import std/list)
 (import std/wasm)
 (import std/option)
+(import std/reader)
 (import std/result)
 (import std/text)
 (import std/transfer)
@@ -25,6 +26,48 @@
     (match (pipeline/prepare input "function" "" :editor true)
       ((Ok prepared) prepared)
       (_ (trap)))))
+
+(test "binding provenance uses the last written form at a start even in custom documents"
+  (let/* [
+    (prepared (editor "(fn unpack [(x i32/T)] i32/T x)"))
+    (graph (get prepared graph))
+    (doc (get graph document))
+    (xs (array/filter (get doc written) (lambda [token]
+      (match (get token value) ((Symbol "x") true) (_ false)))))
+    (binder (array/get xs 0))
+    (read (array/get xs 1))
+    (copy (new reader/Form (get binder start) (get binder end) (get binder value)))
+    (key (with binder {value (variant _ Keyword "x")}))
+    (report (lambda [(tokens (array/T reader/Form))]
+      (let input (with graph {document (with doc {written tokens})})
+        (pipeline/bindings (with prepared {graph input})))))
+    (both (pipeline/bindings prepared))
+    (empty (report (array/literal reader/Form)))]
+    (and
+      (match both ((Ok rows) (text/ends-with rows " (bind 0 \"x\" 13 14) (read 0 29 30))")) (_ false))
+      (match empty ((Ok rows) (! (text/contains rows "(bind "))) (_ false))
+      (equal/same (report (array/literal _ read binder)) both)
+      (equal/same (report (array/literal _ binder copy read)) empty)
+      (equal/same (report (array/literal _ copy read binder)) both)
+      (equal/same (report (array/literal _ read key)) both)
+      (equal/same (report (array/literal _ read (with key {end 15}))) empty)
+      (equal/same (report (array/literal _ read (with key {value (variant _ Keyword "y")}))) empty))))
+
+(test "call reports include the same field shorthand bindings as a standalone request"
+  (let prepared (editor (text/format
+    "(struct Box [(n i32/T)])\n"
+    "(fn read [(b Box)] i32/T (let {:n} b n))\n"
+    "(fn make [(n i32/T)] Box (new Box {:n}))"))
+    (match (pipeline/bindings prepared)
+      ((Ok rows)
+        (and
+          (text/ends-with rows (text/format
+            " (bind 0 \"b\" 36 37) (bind 1 \"n\" 56 58) (read 0 60 61) (read 1 62 63)"
+            " (bind 2 \"n\" 77 78) (read 2 101 103))"))
+          (match (pipeline/calls prepared true)
+            ((Ok report) (text/ends-with report (text/format rows ")")))
+            (_ false))))
+      (_ false))))
 
 (fn/private saved [(prepared pipeline/Prepared)] (option/T position/Checked)
   (match (get prepared positions)

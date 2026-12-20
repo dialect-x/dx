@@ -35,6 +35,9 @@ Check construction separately from invocation, including tie breaking, stored co
 
 ## Bootstrap details
 
+The [binding report](compiler/binding.dx) indexes written tokens by their exact start positions.
+[Editor checks](compiler/pipeline.test.dx) cover duplicate offsets, custom token order and record shorthand in both bindings and call reports.
+
 On Linux, [`dx select --check`](docs/spec/selector.md) checks a staged revision against the saved file’s imports before showing or applying a patch.
 A failed check leaves the file untouched and an unchanged match still uses the current dependencies.
 
@@ -46,9 +49,6 @@ The [launcher](tools/stream.sh) checks the staged file and any match listing bef
 
 [`map/contains-entry`](.claude/skills/dx/references/standard-library/maps.md) checks a key and its expected value in one lookup.
 The [symbol table](compiler/symbol.dx) uses it for call owners and import aliases, including empty names.
-
-The [source editing commands](docs/spec/formatting.md) preserve read, write and execute permissions across an atomic replacement.
-[Tests](tests/select.mjs) cover a restrictive umask and cleanup after a permission change fails.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
