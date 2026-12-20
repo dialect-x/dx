@@ -22,7 +22,9 @@ A filesystem failure during writing can leave earlier files updated.
 In a checkout, formatting uses the cached [dX formatter](../standard-library/source.md#source-formatting) built with `lib/dx.wasm`.
 On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a short list of regular `.dx` files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
 The installed command bundles the same dX formatter.
-Each file in a short check runs as a separate input stream without a directory grant.
+Short checks pass the requested files on standard input without granting access to their directories.
+On Linux the launcher can send several small files to one formatter.
+It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.
 On Linux, `./dx fmt FILE.dx` can also use this formatter for a single regular file.
 The launcher compares the source snapshot with the open file and checks the output byte count before updating the same inode.
 Longer checks, mixed inputs and multi-file writes share a single reader in the host.

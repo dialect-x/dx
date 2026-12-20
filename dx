@@ -521,17 +521,45 @@ run_directories() {
   fi
   return "$status"
 }
+# Check up to sixteen 64 KiB files in one preview without granting their directories.
+read_format_inputs() {
+  local path size sizes total=0 status=0 i=0 LC_ALL=C
+  local -a lengths
+  [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
+    builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || return 1
+  for size in "${lengths[@]}"; do
+    [[ $size =~ ^(0|[1-9][0-9]{0,4})$ && $size -le 65536 ]] || return 1
+    total=$((total + size))
+  done
+  (( total <= 524288 )) || return 1
+  total=0
+  for path in "$@"; do
+    size=${lengths[i]}
+    [[ -f $path && ! -L $path ]] || return 1
+    # Only EOF at the expected byte count is complete.
+    # A NUL or an extra byte makes read succeed and sends the list back to the ordinary reader.
+    { exec 3< "$path"; } 2>/dev/null || return 1
+    status=0
+    IFS= read -r -d '' -n "$((size + 1))" 'sources[i]' <&3 2>/dev/null || status=$?
+    exec 3<&-
+    [[ $status == 1 && ${#sources[i]} == "$size" ]] || return 1
+    i=$((i + 1))
+    total=$((total + size))
+    files+=("$path" "$total")
+  done
+}
 # Short lists share one verified command and grant only explicitly named directories.
 # Longer lists share the session host's startup across all inputs.
 stream_files() {
   local path status work= run_module limit=5 initial=1 kinds= skip after=
-  local -a tool options host
+  local -a tool options host files=() sources=()
+  local batch=
   if [[ $mode == fmt ]]; then
     tool=(preview)
     options=(check)
     host=("$repo/tools/indent-dx.mjs" --check)
     initial=0
-    if [[ -f $repo/tools/bootstrap.mjs ]]; then limit=5; else limit=8; fi
+    limit=16
   else
     tool=("$mode" --cached)
     options=("$1" "$2")
@@ -549,9 +577,21 @@ stream_files() {
     else return 0
     fi
   done
+  # For larger lists, return to the shared reader if the batch is ineligible.
+  if [[ $mode == fmt && $# -ge 4 ]]; then
+    if read_format_inputs "$@"; then batch=1
+    elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]]; then return 0
+    fi
+  fi
   # A list of directories already shares one matcher and process.
   [[ $kinds == *f* ]] || return 0
   if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
+    if [[ -n $batch ]]; then
+      # Keep source bytes out of the command arguments and the environment.
+      status=0
+      builtin printf '%s' "${sources[@]}" | "${plain_compiler[@]}" "$run_module" checks "${files[@]}" || status=$?
+      if [[ $status != 4 ]]; then exit "$status"; fi
+    fi
     # Keep any failure for format checks and any match for queries.
     local result=$initial resume=0
     while (( $# )); do

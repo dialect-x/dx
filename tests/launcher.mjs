@@ -1667,6 +1667,22 @@ async function checkSourcePreviews() {
   write('invalid.dx', Buffer.from([0xff]))
   assert.equal(invoke(['fmt', '--check', name, 'invalid.dx', './' + name, 'formatted.dx'], invalid),
     name + '\ninvalid.dx: The encoded data was not valid for encoding utf-8\n./' + name + '\n')
+  if (process.platform === 'linux') {
+    // Adjacent inputs must never complete each other's UTF-8 sequences.
+    write('first.dx', Buffer.from([0xf0, 0x9f]))
+    write('last.dx', Buffer.from([0x99, 0x82]))
+    write('-bom.dx', fixed)
+    const error = ': The encoded data was not valid for encoding utf-8\n'
+    write('empty.dx', '')
+    const files = [name, 'first.dx', 'last.dx', '-bom.dx', 'empty.dx', './' + name, 'empty.dx', 'first.dx', '-bom.dx']
+    assert.equal(invoke(['fmt', '--check', ...files], invalid),
+      name + '\nfirst.dx' + error + 'last.dx' + error + './' + name + '\nfirst.dx' + error)
+    // An embedded NUL forces a retry and must leave later forms visible.
+    write('nul.dx', '; comment\0continues\n' + unformatted)
+    assert.equal(invoke(['fmt', '--check', name, 'empty.dx', 'nul.dx', name], invalid),
+      name + '\nnul.dx\n' + name + '\n')
+    for (const file of ['first.dx', 'last.dx', '-bom.dx', 'empty.dx', 'nul.dx']) rmSync(join(app, file))
+  }
   assert.equal(readFileSync(join(app, name), 'utf8'), unformatted)
   writeFileSync(join(app, name), fixed)
   assert.equal(invoke(['fmt', '--check', name], auto), '')
@@ -2074,7 +2090,7 @@ async function checkLauncher() {
   // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
-  for (const tool of ['bash', 'cat', 'cmp', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'wasmtime', 'wc']) {
+  for (const tool of ['bash', 'cat', 'cmp', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(bin, tool))
   }

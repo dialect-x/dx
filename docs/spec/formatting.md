@@ -5,6 +5,8 @@
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](../../.claude/skills/dx/references/standard-library/source.md#source-formatting).
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
 An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files.
+When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.
+The command verifies the last boundary against the complete stream before reporting any errors.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
 The host reads and writes files while the dX documentation reader selects and formats Markdown fences.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.

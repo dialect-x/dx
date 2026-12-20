@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce startup overhead for checking the formatting of several small dX files together.
-Preserve per-file UTF-8 validation, diagnostics and failure status.
+Reduce allocations when checking local names in function bodies.
+Preserve shadowing, delayed callback checks and the locations reported for local uses.
 
 ## Bootstrap details
+
+The [formatter](docs/spec/formatting.md) can check several small dX files in one process on Linux.
+[Launcher tests](tests/launcher.mjs) keep UTF-8 validation and diagnostics separate for each file.
 
 [Name resolution](docs/spec/representation.md) scans for the first namespace separator without allocating an optional offset.
 [Lookup tests](compiler/symbol.test.dx) exercise aliases outside the BMP and operators containing a slash.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/factory-rows.md) combines invocation effects when
 
 The [JSON string cursor](std/json.dx) validates one quoted string and returns its end offset.
 [Test discovery and source validation](std/reader.dx) use it to skip plain strings without copying them.
-
-The [coverage checker](compiler/coverage.dx) expands alternatives while selecting matching rows.
-[Coverage tests](compiler/coverage.test.dx) distinguish empty choices from missing constructors.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
