@@ -41,10 +41,13 @@ Compare deeply nested callback results as well as callback inputs.
 A descent through a nonfinal argument may leave siblings pending.
 Test differences in the deepest input, an inner result and the outer result.
 
-For deep type tests, double the nesting at each alias as in `nested-callback` in [program.test.dx](../../../../../compiler/program.test.dx).
+For deep type tests, double the nesting at each alias as in `callback-program` in [program.test.dx](../../../../../compiler/program.test.dx).
 This keeps the input shallow enough to isolate the checker from the reader.
 Try `dx check FILE`, `dx check -` and `dx type` on the final use.
 Compare a successful check with a result mismatch because only some paths print the expanded type.
+To isolate inference, put an unbound name after a projected argument or inside a call with a deeply nested expected result.
+Both paths should reach the name and report its original position.
+Keep the first written argument as evidence when the same variable appears again in a pending result.
 Run `./dx test --filter "type rendering" compiler/signature.test.dx compiler/program.test.dx`.
 
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.

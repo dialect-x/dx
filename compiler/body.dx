@@ -1877,11 +1877,10 @@
 
 ; A projected type cannot identify its receiver, even when the operand has a type of its own.
 (fn/private pending-projection [(state inference/T) (pattern signature/Type)] bool/T
-  (let type (signature/underlying pattern)
+  (signature/any-part pattern (lambda [type]
     (match (get type head)
       ((Projection _ _ _) (match (inference/hint state type) ((None) true) (_ false)))
-      (_ :when (= (array/length (get type args)) 0) false)
-      (_ (array/any (get type args) (lambda [arg] (pending-projection state arg)))))))
+      (_ false)))))
 
 ; A later sibling can determine a callback input or an empty array element.
 ; Defer only its checking and keep the resulting expressions in written order.

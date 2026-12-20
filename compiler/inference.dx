@@ -40,10 +40,15 @@
     (if (ref/same token (array/get (get state binders) i)) i
       (slot state token (+ i 1)))))
 
-(fn/private collect-args [(state T) (params (array/T signature/Type)) (args (array/T signature/Type)) (i i32/T) (open (option/T T))] unit/T
-  (if (= i (array/length params)) ()
-    (do (collect state (array/get params i) (array/get args i) open)
-      (collect-args state params args (+ i 1) open))))
+; Pending pairs preserve the order in which an earlier occurrence binds a type variable.
+(struct/private Siblings [(patterns (array/T signature/Type)) (actuals (array/T signature/Type))
+  (next i32/T) (rest (Nullable Siblings))])
+
+(fn/private collect-args [(state T) (patterns (array/T signature/Type)) (actuals (array/T signature/Type))
+  (i i32/T) (open (option/T T)) (rest (Nullable Siblings))] unit/T
+  (let next (+ i 1)
+    (collect-type state (array/get patterns i) (array/get actuals i) open
+      (if (= next (array/length patterns)) rest (ref/nullable (new Siblings patterns actuals next rest))))))
 
 ; A repeated parameter can receive different fields of the same type from two result positions.
 ; Keep incomplete shapes out of the concrete argument slots until the last hole is filled.
@@ -67,31 +72,40 @@
               (set state revisions (+ (get state revisions) 1)))
             ())))))))
 
-; The caller checks every argument against the specialized signature, so conflicts use the ordinary argument diagnostic.
+; The caller checks conflicts against the specialized signature.
+; A partially known result must never introduce one of its unresolved variables into this call.
+(fn/private collect-variable [(state T) (token reader/Form) (actual signature/Type) (open (option/T T))] unit/T
+  (let i (slot state token 0)
+    (if (< i 0) ()
+      (match (array/get (get state values) i)
+        ((Some _) ())
+        (_ (match open
+          ((Some outer) :when (! (known outer actual)) (guide-slot state i outer actual))
+          (_ (array/set (get state values) i (variant _ Some actual)))))))))
+
+(fn/private collect-type [(state T) (pattern signature/Type) (actual signature/Type)
+  (open (option/T T)) (rest (Nullable Siblings))] unit/T
+  (let/* [
+    (p (signature/underlying pattern))
+    (a (signature/underlying actual))
+    (n (array/length (get p args)))
+    (descend (match (get p head)
+      ; Equal item types do not imply equal receivers.
+      ((Projection _ _ _) false)
+      ; A native result vector never fills a single value variable.
+      ((Variable token _)
+        (do (if (text/= (get a name) "[values]") () (collect-variable state token actual open)) false))
+      (_ (and (> n 0) (= n (array/length (get a args))) (signature/same-head p a)))))]
+    (if descend
+      (collect-args state (get p args) (get a args) 0 open rest)
+      (match rest
+        ((non-null frame) (collect-args state (get frame patterns) (get frame actuals) (get frame next) open (get frame rest)))
+        (_ ())))))
 
 ; Learns type arguments from an operand.
 ; Matches its type against the declared shape and keeps the first evidence for each variable.
 (fn collect [(state T) (pattern signature/Type) (actual signature/Type) (open (option/T T) :default (variant _ None))] unit/T
-  (let/* [
-    (p (signature/underlying pattern))
-    (a (signature/underlying actual))]
-    (match (get p head)
-      ; Equal item types do not imply equal receivers.
-      ((Projection _ _ _) ())
-      ; A native result vector never fills a single value variable.
-      ((Variable _ _) :when (text/= (get a name) "[values]") ())
-      ((Variable token _)
-        (let i (slot state token 0)
-          ; A partially known result must never introduce one of its unresolved variables into this call.
-          (if (< i 0) ()
-            (match (array/get (get state values) i)
-              ((Some _) ())
-              (_ (match open
-                ((Some outer) :when (! (known outer actual)) (guide-slot state i outer actual))
-                (_ (array/set (get state values) i (variant _ Some actual)))))))))
-      (_ (if (and (signature/same-head p a) (= (array/length (get p args)) (array/length (get a args))))
-        (collect-args state (get p args) (get a args) 0 open)
-        ())))))
+  (collect-type state pattern actual open (ref/null Siblings)))
 
 ; Slots are filled once.
 ; The count changes only when an operand adds evidence.
@@ -168,12 +182,12 @@
         (with type {head head args args})))))
 
 (fn/private known [(state T) (pattern signature/Type)] bool/T
-  (let type (signature/underlying pattern)
+  (! (signature/any-part pattern (lambda [type]
     (match (get type head)
       ((Variable token _)
         (let i (slot state token 0)
-          (or (< i 0) (match (array/get (get state values) i) ((Some _) true) (_ false)))))
-      (_ (array/all (get type args) (lambda [arg] (known state arg)))))))
+          (and (>= i 0) (match (array/get (get state values) i) ((None) true) (_ false)))))
+      (_ false))))))
 
 ; Earlier arguments can fix the type of a later callback or empty collection.
 
@@ -208,10 +222,10 @@
           false)))))
 
 (fn/private uses [(type signature/Type) (binder reader/Form)] bool/T
-  (let base (signature/underlying type)
+  (signature/any-part type (lambda [base]
     (match (get base head)
       ((Variable token _) (ref/same token binder))
-      (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
+      (_ false)))))
 
 ; Lists unsolved binders in written order even when the entire pattern is a single hole.
 (fn open-slots [(state T) (pattern signature/Type)] (array/T reader/Form)

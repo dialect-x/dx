@@ -139,6 +139,23 @@
       (array/literal signature/Type input output))
       (nest-input next output (- depth 1)))))
 
+(test "inference visits deep inputs before their pending results and keeps the written evidence"
+  (match (check "(type/alias Count i32/T) (fn (f A B) [(a A) (b B) (x Count) (flag bool/T)] unit/T ())")
+    ((Ok {variables binders parameters (:array {type a} {type b} {type x} {type flag})})
+      (let/* [
+        (state (inference/of-binders binders))
+        (pattern (nest-input a b 20000))
+        (actual (nest-input (nest-input x flag 1) x 19999))]
+        (and
+          (match (inference/hint state pattern) ((None) true) (_ false))
+          (= (array/length (inference/open-slots state pattern)) 2)
+          (do (inference/collect state pattern actual)
+            (and
+              (= (array/length (inference/open-slots state pattern)) 0)
+              (match (inference/argument state 0) ((Some first) (ref/same first x)) (_ false))
+              (match (inference/argument state 1) ((Some second) (ref/same second flag)) (_ false)))))))
+    (_ false)))
+
 (test "type equality resumes pending results after deeply nested callback inputs"
   (match (check "(type/alias Count i32/T) (fn f [(x i32/T) (y Count) (flag bool/T)] unit/T ())")
     ((Ok {parameters (:array {type x} {type y} {type flag})})

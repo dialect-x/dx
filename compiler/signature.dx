@@ -962,6 +962,31 @@
 ; Spelling depends on the caller and cannot establish nominal identity.
 
 ; Compares resolved constructors.
+; Keeps only siblings still to visit when descending into a type argument.
+(struct/private Pending [(args (array/T Type)) (next i32/T) (rest (Nullable Pending))])
+
+(fn/private visit-args [(args (array/T Type)) (i i32/T) (test (-> Type bool/T)) (rest (Nullable Pending))] bool/T
+  (let/* [
+    (part (underlying (array/get args i)))
+    (children (get part args))
+    (next (+ i 1))
+    (last (= next (array/length args)))]
+    (if (test part) true
+      (if (> (array/length children) 0)
+        (visit-args children 0 test (if last rest (ref/nullable (new Pending args next rest))))
+        (if last
+          (match rest
+            ((non-null frame) (visit-args (get frame args) (get frame next) test (get frame rest)))
+            (_ false))
+          (visit-args args next test rest))))))
+
+; Checks the underlying type and its arguments in depth-first order.
+; Stops at the first match and skips the written arguments of expanded aliases.
+(fn any-part [(type Type) (test (-> Type bool/T))] bool/T
+  (let base (underlying type)
+    (or (test base)
+      (and (> (array/length (get base args)) 0) (visit-args (get base args) 0 test (ref/null Pending))))))
+
 ; Checks builtin names or declaration identities without inspecting arguments.
 (fn same-head [(a Type) (b Type)] bool/T
   (match (get a head)
