@@ -216,6 +216,36 @@
 (fn/private query [(kind Signature) (setup bool/T)] (array/T (array/T text/T))
   (array/literal _ (array/literal _ "4 5" (signature kind :setup setup))))
 
+(fn/private closed [(i i32/T)] Case
+  (let/* [
+    (left (bit i 5))
+    (right (bit i 4))
+    (native (bit i 3))
+    (alias (bit i 2))
+    (mode (i32/% i 4))
+    (argument (lambda [(host bool/T)]
+      (if native (text/format "(ref/func " (target host) ")") (target host))))
+    (body (text/format "(lambda [] (+ (invoke " (argument left) ") (invoke " (argument right) ")))"))
+    (make (if alias "(let create make (create))" "(make)"))
+    (use (match mode (0 "0") (1 "(h)") (2 "(+ (h) (h))") (_ "(run h)")))
+    (source (text/format (header)
+      "(fn make [] (-> i32/T) :effects [] " body ")\n"
+      "(fn invoke [(f (" (if native "FnRef" "->") " i32/T))] i32/T (apply f))\n"
+      "(fn run [(k (-> i32/T))] i32/T (k))\n"
+      "(fn root [] i32/T :effects [tick] (let h (do (tick) " make ") " use "))"))
+    (times (match mode (0 0) (2 2) (_ 1)))
+    (reads (+ (if left 1 0) (if right 1 0)))
+    (run (new Invocation (* times reads) 1 (* times (+ 6 (* 4 reads)))))
+    (denied (> (get run calls) 0))
+    (type (text/format "(-> (-> i32/T :effects [" (if (> reads 0) "read" "") "]) :effects [])"))
+    (queries (array/literal _ (array/literal _ "4 5" type)))
+    (via (if (= mode 3) "run -> invoke" "invoke"))]
+    (variant _ Repeated (new Sequence source denied (text/replace source " :effects [tick]" "")
+      queries (array/literal _ run) (diagnostic/call denied "tick" "read" via)))))
+
+; Compares constructing a closed lambda with invoking it through ordinary and native callbacks.
+(fn closed-factories [] (array/T Case) (array/init 64 closed))
+
 (fn/private sequence [(i i32/T)] Case
   (let/* [
     (left (bit i 6))

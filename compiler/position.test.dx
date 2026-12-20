@@ -2249,6 +2249,16 @@
       (at code 5 5 "(-> (FnRef i32/T :effects [read]) :effects [])" false)
       (at code 6 5 "(-> (-> (-> i32/T) :effects [(row 0)]) (-> i32/T) :effects [(row 0)])" false))))
 
+(test "a factory with no captures separates helper calls from setup"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn invoke [(f (-> i32/T))] i32/T (f))\n"
+    "(fn later [] (-> i32/T) (lambda [] (+ (invoke read) (invoke read))))\n"
+    "(fn root [] i32/T (let h (later) (h)))")
+    (and
+      (at code 3 5 "(-> (-> i32/T :effects [read]) :effects [])" false)
+      (at code 4 27 "(-> (-> i32/T :effects [read]) :effects [])" false))))
+
 (test "returned callbacks merge repeated imports by declaration across helper calls"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

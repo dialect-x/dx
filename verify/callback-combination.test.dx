@@ -57,6 +57,21 @@
       (match (array/get cases 107) ((Scalar {runs (:array {calls 2 result 7} _ _)}) true) (_ false))
       (match (array/get cases 117) ((Scalar {runs (:array {calls 2 result 14} _ _)}) true) (_ false)))))
 
+(test "a closed factory delegates host calls only when the returned closure runs"
+  (let cases (model/closed-factories)
+    (and
+      (matrix cases 64 36)
+      (match (array/get cases 60)
+        ((Repeated {expected false runs (:array {calls 0 ticks 1 result 0})
+          queries (:array (:array "4 5" "(-> (-> i32/T :effects [read]) :effects [])"))}) true)
+        (_ false))
+      (match (array/get cases 62)
+        ((Repeated {expected true runs (:array {calls 4 ticks 1 result 28})}) true)
+        (_ false))
+      (match (array/get cases 17)
+        ((Repeated {expected true runs (:array {calls 1 ticks 1 result 10})}) true)
+        (_ false)))))
+
 (test "saving a repeated sequence preserves all six calls while invoking a helper runs it once"
   (let cases (model/result-sequences)
     (and

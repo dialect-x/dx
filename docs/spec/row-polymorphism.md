@@ -24,6 +24,8 @@ The checker follows the field path on the actual argument at each call.
 An inferred return can combine field dependencies with direct callback positions.
 Repeated reads of the same field contribute one dependency.
 A mutable step or an unresolved alternative prevents the checker from reporting a complete inferred path.
+When a function with no arguments returns a lambda directly, a [call inside the lambda](../../verify/returned-callbacks.md#sequences-composition-and-choices) can reach a host import through a helper.
+The checker can defer that call until invocation if the lambda returns supported data.
 Creating the closure still checks setup effects separately from invoking it.
 
 Higher-order helper types can select one callback by name or by position and case.

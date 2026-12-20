@@ -62,6 +62,11 @@ Forgetting an inline callback’s capture must allow a forbidden read during com
 The [dX callback models](callback-combination.dx) predict which arguments contribute to a returned function’s type and which host calls each input reaches.
 Their [tests](callback-combination.test.dx) check table indices, guarded calls, repeated invocations, strict selection and changes to a callback’s argument or result.
 
+Run `node verify/effect.mjs --model closedFactories --mutate` for 64 programs with a factory that takes no arguments.
+The returned lambda passes two ordinary closures or native function references to a helper.
+Check the inferred type, setup tick and host reads when the caller discards, saves, repeats or forwards the result.
+Disabling capture at the factory must let the checker miss a read that execution reaches.
+
 Run `node verify/effect.mjs --model resultSequences --mutate` for 128 programs returning a closure that calls two callbacks.
 Compare a directly returned sequence with a closure saved and returned through an alias.
 Check discarded results, repeated invocation, independent environments, setup and delegation to a consumer.

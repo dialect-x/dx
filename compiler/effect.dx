@@ -2770,7 +2770,8 @@
     (let kept (match kind ((Same) calls) (_ (union (list/empty) (list/map calls dependency))))
       (variant _ Direct (single (variant _ CheckedHelper kept (list/empty)))))))
 
-; Only direct calls consume the captures of a composition that returns data.
+; A lambda with no captures can also wait until invocation.
+; Only direct calls can consume captures of a composition that returns data.
 ; Reuse the proof across invocations of the same checked function.
 (fn/private composes [(checked body/Function)] bool/T
   (match (get checked body)
@@ -2778,10 +2779,9 @@
       (match (signature/underlying (get (get checked signature) result))
         ({head (Builtin) name "->" permissions null}
           (let inputs (get (get checked signature) parameters)
-            (and (> (array/length inputs) 0)
-              (array/all inputs (lambda [input]
-                (and (signature/callable (get input type))
-                  (match (parameter-uses body (get input token)) ((DirectCalls) true) (_ false)))))
+            (and (array/all inputs (lambda [input]
+              (and (signature/callable (get input type))
+                (match (parameter-uses body (get input token)) ((DirectCalls) true) (_ false)))))
               (function/row-data (get (get checked signature) body-context) (get body type)))))
         (_ false)))
     (_ false)))

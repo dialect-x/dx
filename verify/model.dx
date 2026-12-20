@@ -238,6 +238,9 @@
       (register "callback-combination" "result-composition" 120 rows
         (change "(row-targets aliases (list/prepend yes (list/prepend no rest)) out)"
           "(row-targets aliases (list/prepend yes rest) out)"))
+      (register "callback-combination" "closed-factories" 64 rows
+        (change "(local-factory (if (or (get view dispatch) (get view composed))"
+          "(local-factory (if (get view dispatch)"))
       (register "callback-combination" "result-sequences" 128 rows
         (change "(new body/Arm wildcard (variant _ None) target (variant _ Sequence))"
           "(new body/Arm wildcard (variant _ None) target (variant _ Source))"))

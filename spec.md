@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep setup effects separate from calls inside a returned lambda when it delegates work to a helper.
-Check the type query, the declared bound and what the compiled program actually calls.
+Reuse a freshly compiled suite on the first repeat after an edit in a saved test session.
+Check invalidation, listings and failed cache writes and measure the full edit cycle.
 
 ## Bootstrap details
+
+A function with no arguments can directly return a lambda that calls a helper without charging that call to construction.
+The [callback checks](verify/returned-callbacks.md#sequences-composition-and-choices) compare inferred types and host reads on both sides of that boundary.
 
 [Inferred host effects](docs/spec/row-polymorphism.md) count each imported declaration once in a returned callback.
 Two declarations for the same host field still require separate permissions.
@@ -43,9 +46,6 @@ Two declarations for the same host field still require separate permissions.
 
 A [test session](docs/spec/tests.md) can reuse one decoded Wasm module when the full cache record is unchanged.
 Each request rechecks the inputs and every run starts fresh test instances.
-
-[`array/prepend`](std/array.dx) adds a first element to a shallow copy of an array.
-The [array proof](verify/array-law.md) checks freshness, slot order and preservation of the input in emitted Wasm.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

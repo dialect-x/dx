@@ -12481,6 +12481,43 @@
       (reject "(saved task)" "(unused (tick)) (saved task)" "delay -> tick -> env.tick")
       (reject "(saved task)" "(saved (do (tick) task))" "delay -> tick -> env.tick"))))
 
+(test "closed factories account for calls through helpers at invocation"
+  (let/* [
+    (dep "(fn invoke [(k (-> i32/T))] i32/T (k))")
+    (prefix (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [] (-> i32/T) :effects [] (lambda [] (+ (dep/invoke read) (dep/invoke read)))) "))
+    (skip (text/format prefix "(fn root [] i32/T :effects [] (let h (make) 0))"))
+    (use (text/replace skip "(make) 0" "(make) (h)"))
+    (bad (lambda [(code text/T) (path text/T)]
+      (match (check code dep)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check skip dep))
+      (result/is-ok (check (text/replace use "root [] i32/T :effects []" "root [] i32/T :effects [read]") dep))
+      (bad use "root -> dep/invoke -> read -> env.read")
+      (bad (text/replace skip "(make) 0" "(do (read) (make)) 0") "root -> read -> env.read")
+      (bad (text/replace prefix "(lambda [] (+ (dep/invoke read) (dep/invoke read)))" "(do (read) (lambda [] 0))") "make -> read -> env.read"))))
+
+(test "closed lambdas keep callback parameters and recursive calls at invocation"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn twice [] (-> (-> i32/T) i32/T) :effects [] (lambda [f] (+ (f) (f)))) "
+      "(fn later [] (-> i32/T i32/T) :effects [] "
+      "  (lambda [x] (if (= x 0) (read) (apply (later) (- x 1))))) "
+      "(fn skip [] i32/T (do (twice) (later) 0)) "
+      "(fn run [] i32/T (let h (twice) (h read))) "
+      "(fn again [] i32/T (apply (later) 3))"))
+    (trace (lambda [(name text/T)]
+      (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"" name "\" \"read\")))")))]
+    (and
+      (result/is-ok (check code ""))
+      (text/= (report-effects code "skip") "(effects)")
+      (text/= (report-effects code "run") (trace "run"))
+      (text/= (report-effects code "again") (trace "again")))))
+
 (test "a returned closure defers an exact callback helper across an import"
   (let/* [
     (dep "(fn forward [(f (-> i32/T))] i32/T (f))")
