@@ -35,6 +35,9 @@ Check each element, report the first incompatible value at its original position
 
 ## Bootstrap details
 
+[`dx calls --bindings`](docs/spec/bindings.md) collects calls and local bindings in one walk of the checked expressions.
+[Observer tests](compiler/program.test.dx) check traversal order and the original token positions when the caller edits the token array.
+
 `json/read-array` returns each decoded element with its [original source range](docs/spec/json.md).
 [Reader tests](tests/json-decode.test.dx) cover escaped text, deep nesting, malformed input and repeated values.
 
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/factory-rows.md) separates constructing a compara
 
 The [binding report](compiler/binding.dx) indexes written tokens by their exact start positions.
 [Editor checks](compiler/pipeline.test.dx) cover duplicate offsets, custom token order and record shorthand in both bindings and call reports.
-
-On Linux, [`dx select --check`](docs/spec/selector.md) checks a staged revision against the saved file’s imports before showing or applying a patch.
-A failed check leaves the file untouched and an unchanged match still uses the current dependencies.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -1,3 +1,4 @@
+(import binding)
 (import body)
 (import call-site)
 (import default)
@@ -551,6 +552,37 @@
       "  (let recur (lambda [f] (f f))\n"
       "    (recur f)))")
       "2:29: argument 1 of 'f' expects i32/T, got (-> i32/T i32/T)")))
+
+(test "binding observers share the walk and retain the original written tokens"
+  (let/* [
+    (graph (load-program "(fn run [(x i32/T)] i32/T (let y x y))" ""))
+    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))
+    (items (match (program/check graph index) ((Ok pass) (get pass functions)) (_ (trap))))
+    (tests (array/literal body/Function))
+    (doc (get graph document))
+    (tokens (array/clone (get doc written)))
+    (input (with graph {document (with doc {written tokens})}))
+    (at (option/value-or (array/find-index tokens (lambda [token] (= (get token start) 31))) -1))
+    (starts (array/repeat 0 4))
+    (observe (lambda [(node body/Expr)]
+      (let i (+ 1 (array/get starts 0))
+        (do
+          (array/set starts 0 i)
+          (array/set starts i (get (get node form) start))
+          (array/set tokens at (array/get tokens 0))))))
+    (before (binding/snapshot input items tests))
+    (during (binding/snapshot input items tests :observe observe))
+    (after (binding/snapshot input items tests))]
+    (and
+      (match starts ((:array 3 26 35 33) true) (_ false))
+      (match (array/literal (result/T text/T text/T) before during after)
+        ((:array (Ok original) (Ok observed) (Ok changed))
+          (and
+            (text/= original observed)
+            (text/contains original " (bind 1 \"y\" 31 32)")
+            (text/contains original " (read 1 35 36)")
+            (! (text/contains changed " (bind 1 "))))
+        (_ false)))))
 
 (test "call snapshots resolve captured aliases by binder and keep unknown choices indirect"
   (let/* [

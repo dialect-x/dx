@@ -98,14 +98,18 @@
     (entry (get (array/get (get input units) 0) source))
     (state (new State (map/create) (vector/create) (map/create) (map/create) (vector/create) (vector/create)))
     (_ (file-id state entry))
-    (visit (lambda [(item body/Function)]
-      (match (get item body)
-        ((Some expr) :when (ref/same entry (get (get (get item signature) definition) source))
-          (demand/inspect expr (lambda [node] (inspect state node))))
-        (_ ()))))
-    (_ (array/for-each items visit))
-    (_ (array/for-each tests visit))
-    (extra (if locals (text/format " " (try/result (binding/snapshot input items tests))) ""))
+    (walk (lambda [(node body/Expr)] (inspect state node)))
+    (extra (if locals
+      (text/format " " (try/result (binding/snapshot input items tests :observe walk)))
+      (let visit (lambda [(item body/Function)]
+        (match (get item body)
+          ((Some expr) :when (ref/same entry (get (get (get item signature) definition) source))
+            (demand/inspect expr walk))
+          (_ ())))
+        (do
+          (array/for-each items visit)
+          (array/for-each tests visit)
+          ""))))
     (files (array/of-vector (get state files)))
     (headers (try/result (array/try-init (array/length files) (lambda [(id i32/T)] (result/T text/T text/T)
       (let/* [

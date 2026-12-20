@@ -92,23 +92,31 @@
 
 ; Reports explicit local bindings and resolved reads in checked entry bodies.
 ; IDs belong to this snapshot and spans index UTF-16 code units in the original file.
-(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))]
+; The optional observer follows `demand/inspect` order in checked entry bodies and tests.
+; The observer must leave checked bodies unchanged.
+; The written token index reflects the document at the start of the walk.
+(fn snapshot [(input source/Program) (items (array/T body/Function)) (tests (array/T body/Function))
+  (observe (option/T (-> body/Expr unit/T)) :optional)]
   (result/T text/T text/T)
   (let/* [
     (file (get (array/get (get input units) 0) source))
     (digest (try/result (source/digest file)))
-    (tokens (get (get input document) written))
+    (written (get (get input document) written))
+    (tokens (match observe ((Some _) (array/clone written)) (_ written)))
     (n (array/length tokens))
     (heads (array/repeat n (+ 1 (i32/>>> n 1))))
     (next (array/repeat n n))
     (_ (index tokens heads next 0))
     (state (new State tokens heads next (map/create) (vector/create)))
+    (walk (match observe
+      ((Some extra) (lambda [(node body/Expr)] (do (apply extra node) (inspect state node))))
+      (_ (lambda [(node body/Expr)] (inspect state node)))))
     (visit (lambda [(item body/Function)]
       (let sig (get item signature)
         (match (get item body)
           ((Some expr) :when (ref/same file (get (get sig definition) source))
             (do (parameters state (get sig parameters))
-              (demand/inspect expr (lambda [node] (inspect state node)))))
+              (demand/inspect expr walk)))
           (_ ())))))]
     (do
       (array/for-each items visit)
