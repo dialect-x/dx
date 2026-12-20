@@ -12,6 +12,9 @@ Run `tests/commands.sh --compiler FILE.wasm patterns-emission` to check that a f
 
 For the [binary writer](../../../../../compiler/binary.dx), check payload lengths separately from their LEB128 length fields.
 Use [the boundary tests](../../../../../compiler/binary.test.dx) for code followed by data and names, multibyte custom names and independent copies of mutable inputs.
+Vary each segment length independently of the enclosing data section length across 127 and 16,383 bytes.
+Check active memory indices zero and one, empty passive segments and raw little-endian UTF-16 units in the literal pool.
+Use repeated references to the same buffer to exercise overflowing total sizes without allocating gigabytes of input.
 Compare plain modules, mapped commands and test metadata byte for byte before timing.
 Measure peak memory at both the checkout and smaller project heap sizes because collection can hide or expose a temporary copy.
 

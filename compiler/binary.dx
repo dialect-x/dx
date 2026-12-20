@@ -941,35 +941,60 @@
 ; Encodes a user data segment before the compiler’s pooled text segments.
 (enum Data (Active i32/T (array/T i32/T) byte-array/T) (Passive byte-array/T))
 
-(fn/private data-bytes [(out (vector/T i32/T)) (bytes byte-array/T)] unit/T
-  (do (unsigned out (byte-array/length bytes)) (append out bytes)))
+; Reject an overflowing sum or a wrapped UTF-16 byte count before allocating the module.
+(fn/private advance [(at i32/T) (count i32/T)] i32/T
+  (let end (+ at count) (if (< end at) (trap) end)))
 
-(fn/private append-text [(out (vector/T i32/T)) (s text/T) (i i32/T :default 0)] unit/T
+(fn/private data-field [(target (Nullable byte-array/T)) (at i32/T) (value i32/T)] i32/T
+  (match target
+    ((non-null out) (match (leb128/write-u32 out at (byte-array/length out) value)
+      ((Ok next) next)
+      (_ (trap))))
+    (_ (advance at (leb128/size-u32 value)))))
+
+(fn/private data-bytes [(target (Nullable byte-array/T)) (at i32/T) (bytes byte-array/T)] i32/T
+  (let/* [
+    (n (byte-array/length bytes))
+    (start (data-field target at n))]
+    (do (match target
+      ((non-null out) (byte-array/copy out start bytes 0 n))
+      (_ ()))
+      (advance start n))))
+
+(fn/private append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] unit/T
   (if (= i (text/code-unit-length s)) ()
     (let unit (text/code-unit-at s i)
-      (do (vector/push out (i32/& unit 255))
-        (vector/push out (i32/>>> unit 8))
-        (append-text out s (+ i 1))))))
+      (do
+        (byte-array/set out at unit)
+        (byte-array/set out (+ at 1) (i32/>>> unit 8))
+        (append-text out (+ at 2) s (+ i 1))))))
 
-(fn/private data-section [(out (vector/T i32/T)) (count i32/T) (items (array/T Data))
-  (literals (array/T Segment))] unit/T
-  (let data ((vector/create i32/T))
-    (do (unsigned data count)
-      (array/for-each items (lambda [item]
-        (match item
-          ((Passive bytes) (do (vector/push data 1) (data-bytes data bytes)))
-          ((Active memory offset bytes)
-            (do (if (= memory 0) (vector/push data 0)
-              (do (vector/push data 2) (unsigned data memory)))
-              (array/for-each offset (lambda [b] (vector/push data b)))
-              (vector/push data 11)
-              (data-bytes data bytes))))))
-      (array/for-each literals (lambda [literal]
-        (let s (get literal text)
-          (do (vector/push data 1)
-            (unsigned data (* 2 (text/code-unit-length s)))
-            (append-text data s)))))
-      (section out 11 data))))
+; With a null target, measure just the segment headers and lengths without visiting the bytes.
+(fn/private data-payload [(target (Nullable byte-array/T)) (start i32/T) (count i32/T)
+  (items (array/T Data)) (literals (array/T Segment))] i32/T
+  (let/* [
+    (first (data-field target start count))
+    (pool (array/fold items first (lambda [at item]
+      (match item
+        ((Passive bytes) (data-bytes target (data-field target at 1) bytes))
+        ((Active memory offset bytes)
+          (let/* [
+            (begin (if (= memory 0) (data-field target at 0)
+              (data-field target (data-field target at 2) memory)))
+            (end (match target
+              ((non-null out) (array/fold offset begin (lambda [pos b]
+                (do (byte-array/set out pos b) (+ pos 1)))))
+              (_ (advance begin (array/length offset)))))]
+            (data-bytes target (data-field target end 11) bytes)))))))]
+    (array/fold literals pool (lambda [at literal]
+      (let/* [
+        (s (get literal text))
+        (n (* 2 (text/code-unit-length s)))
+        (pos (data-field target (data-field target at 1) n))]
+        (do (match target
+          ((non-null out) (append-text out pos s))
+          (_ ()))
+          (advance pos n)))))))
 
 (fn/private index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
   (let payload ((vector/create i32/T))
@@ -1165,18 +1190,25 @@
   (vector/fold items start (lambda [at b]
     (do (byte-array/set out at b) (+ at 1)))))
 
-; Keep the large code payload in its own buffer until the final packed copy.
-(fn/private assemble [(prefix (vector/T i32/T)) (code (vector/T i32/T)) (suffix (vector/T i32/T))] byte-array/T
+; Write data directly between the code payload and any debug names.
+(fn/private assemble [(prefix (vector/T i32/T)) (code (vector/T i32/T)) (suffix (vector/T i32/T))
+  (count i32/T) (items (array/T Data)) (literals (array/T Segment))] byte-array/T
   (let/* [
-    (start (vector/length prefix))
-    (end (+ start (vector/length code)))
-    (size (+ end (vector/length suffix)))
-    (_ (if (or (< end 0) (< size 0)) (trap) ()))
-    (out (byte-array/create size))]
+    (code-start (vector/length prefix))
+    (code-end (advance code-start (vector/length code)))
+    (data-size (if (= count 0) 0 (data-payload (ref/null byte-array/T) 0 count items literals)))
+    (suffix-start (if (= count 0) code-end
+      (advance (advance code-end (+ 1 (leb128/size-u32 data-size))) data-size)))
+    (out (byte-array/create (advance suffix-start (vector/length suffix))))]
     (do
       (pack prefix out 0)
-      (pack code out start)
-      (pack suffix out end)
+      (pack code out code-start)
+      (if (= count 0) ()
+        (let/* [
+          (_ (byte-array/set out code-end 11))
+          (data-start (data-field (ref/nullable out) (+ code-end 1) data-size))]
+          (if (= suffix-start (data-payload (ref/nullable out) data-start count items literals)) () (trap))))
+      (pack suffix out suffix-start)
       out)))
 
 ; Builds a standalone Wasm module.
@@ -1231,7 +1263,7 @@
     (count (+ first-reader (vector/length snapshots)))
     (literals (segments slots))
     (has-text (> (array/length literals) 0))
-    (data-count (+ (array/length data) (array/length literals)))
+    (data-count (advance (array/length data) (array/length literals)))
     (initialize (or has-text (match startup ((Unit _) true) (_ false))))
     (text-index (if has-text (text-type heap) -1))
     (last (- (array/length names) 1))
@@ -1338,8 +1370,7 @@
       (priority-section out heap base)
       (vector/push out 10)
       (unsigned out (vector/length code))
-      (if (> data-count 0) (data-section suffix data-count data literals) ())
       (match module-name
         ((None) :when (match function-names ((None) true) (_ false)) ())
         (_ (debug-section suffix module-name function-names heap hosts first-reader initialize command)))
-      (assemble out code suffix))))
+      (assemble out code suffix data-count data literals))))

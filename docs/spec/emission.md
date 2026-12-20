@@ -14,8 +14,10 @@ Boolean and unit results use distinct named recursive groups before the inline i
 
 The [binary writer](../../compiler/binary.dx) keeps function bodies separate until it knows the final module length.
 It writes the code section header after the earlier sections and packs the bodies directly into the result, followed by any data and names.
+It measures the data section from the segment headers, offsets and payload lengths before allocating the module.
+It then copies active and passive bytes into their final positions and writes pooled text as little-endian UTF-16 code units.
 Appending a custom section keeps the payload packed and copies the original module, encoded name and payload into a fresh array.
-The [boundary tests](../../compiler/binary.test.dx) check code, UTF-8 names and custom sections on both sides of the 128-byte and 16,384-byte length changes.
+The [boundary tests](../../compiler/binary.test.dx) check code, data segments, UTF-8 names and custom sections on both sides of the 128-byte and 16,384-byte length changes.
 
 Use [`./dx build --module FILE.dx`](../guide/wasm.md) for a plain Wasm module with no generated command wrapper.
 The entry namespace supplies public monomorphic functions alongside explicit exports unless `(module/exports explicit)` disables implicit exports.

@@ -35,6 +35,9 @@ Check both tags with the [symbolic reducer](verify/laws.md#option-laws), includi
 
 ## Bootstrap details
 
+The [binary writer](docs/spec/emission.md) copies active and passive bytes directly into their final positions in the module.
+It measures the section before allocation and writes pooled text as UTF-16 code units.
+
 The checker examines consecutive [protected expressions](verify/exceptions.md#enclosing-handlers) once when identifying the callbacks their handlers can return.
 If the innermost handler consumes the only possible throw, more layers add no callback choice.
 
@@ -46,9 +49,6 @@ The launcher can also reuse a verified checkout compiler for `dx deps` on Linux 
 
 The checker follows a callback through a [private helper](verify/exceptions.md#private-helper-throws) whose entire body throws it.
 A competing throw while evaluating an argument keeps the handler unresolved.
-
-A [mixed search](.claude/skills/dx/references/commands/search.md) can run up to four files and directories through the prepared dX command.
-It streams each file separately and opens only the requested directories in argument order.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

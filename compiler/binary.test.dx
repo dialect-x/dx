@@ -798,6 +798,58 @@
           (_ false))
         (match (wasm/module-name bytes) ((Ok (Some "λ🙂")) true) (_ false)))))))
 
+(test "active and passive data copy their inputs before the UTF-16 pool"
+  (let/* [
+    (payload (byte-array/literal 255 128 0))
+    (offset (array/literal i32/T 65 2))
+    (memory (new binary/Memory (variant _ Local) false (i64/literal "1") (variant _ None) false -1 (vector/create)))
+    (items (array/literal binary/Data
+      (variant _ Active 0 (array/literal i32/T 65 1) payload)
+      (variant _ Passive (byte-array/literal))
+      (variant _ Active 1 offset payload)
+      (variant _ Passive payload)))
+    (bytes (binary/module (array/literal _) (array/literal _) (binary/heap)
+      :memories (array/literal _ memory memory) :data items
+      :slots (array/literal _ (variant _ Literal "λ🙂")) :module-name (variant _ Some "data")))]
+    (do
+      (byte-array/set payload 0 1)
+      (array/set offset 1 3)
+      (and
+        (match (wasm/sections bytes)
+          ((Ok sections)
+            (match (list/find sections (lambda [item] (= (get item id) 11)))
+              ((Some {payload-offset at length n})
+                (match (byte-array/slice bytes at (+ at n))
+                  ((Some data) (equal/same (octets data) (array/literal i32/T 5
+                    0 65 1 11 3 255 128 0
+                    1 0
+                    2 1 65 2 11 3 255 128 0
+                    1 3 255 128 0
+                    1 6 187 3 61 216 66 222)))
+                  (_ false)))
+              (_ false)))
+          (_ false))
+        (match (wasm/module-name bytes) ((Ok (Some "data")) true) (_ false))))))
+
+(test "a passive segment and its section use independent length encodings"
+  (array/all (array/literal i32/T 124 125 127 128 16379 16380 16383 16384) (lambda [size]
+    (let/* [
+      (payload (byte-array/repeat 255 size))
+      (bytes (binary/module (array/literal _) (array/literal _) (binary/heap)
+        :data (array/literal _ (variant _ Passive payload))))
+      (length (+ 2 (+ (leb128/size-u32 size) size)))]
+      (match (wasm/sections bytes)
+        ((Ok sections)
+          (match (list/find sections (lambda [item] (= (get item id) 11)))
+            ((Some {payload-offset at length n})
+              (and (= n length)
+                (= (+ at n) (byte-array/length bytes))
+                (match (leb128/read-u32 bytes (+ at 2) (+ at n))
+                  ((Ok {value value end end}) (and (= value size) (= (+ end size) (+ at n))))
+                  (_ false))))
+            (_ false)))
+        (_ false))))))
+
 (test "custom sections count the UTF-8 name and its variable-width length before the payload"
   (let base (byte-array/literal 0 97 115 109 1 0 0 0)
     (array/all (array/literal i32/T 0 1 122 123 127 128 16377 16378 16383 16384) (lambda [label-bytes]
