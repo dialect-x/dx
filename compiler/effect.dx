@@ -484,6 +484,47 @@
 (struct/private Invocation [(sig declaration/Function) (expr body/Expr) (view View)
   (types (array/T signature/Type)) (args (array/T body/Argument))])
 
+; Consider one constructor choice per call to bound the number of return summaries.
+; Only the same immutable binder can supply the guard as another argument.
+(fn/private shared-condition [(args (array/T body/Argument)) (i i32/T)] (Nullable body/Expr)
+  (if (= i (array/length args)) (ref/null body/Expr)
+    (match (get (get (array/get args i) value) op)
+      ((If (:as {op (Local token)} test) {op (Variant _ _ _)} {op (Variant _ _ _)})
+        (if (array/any args (lambda [arg]
+          (match (get (get arg value) op)
+            ((:or (Local ref) (Primitive (:or "!" "bool/!") (:array {op (Local ref)}))) (ref/same ref token))
+            (_ false))))
+          (ref/nullable test)
+          (ref/null body/Expr)))
+      (_ (shared-condition args (+ i 1))))))
+
+; Specialize only the return summary.
+; The ordinary walk still inspects every evaluated argument in source order.
+(fn/private selected-arguments [(args (array/T body/Argument)) (token reader/Form) (flag bool/T)] (array/T body/Argument)
+  (array/map args (lambda [arg]
+    (let value (get arg value)
+      (match (get value op)
+        ((If {op (Local ref)} yes no) :when (ref/same ref token)
+          (with arg {value (if flag yes no)}))
+        ((Local ref) :when (ref/same ref token)
+          (with arg {value (with value {op (variant _ Bool flag)})}))
+        ((Primitive (:or "!" "bool/!") (:array {op (Local ref)})) :when (ref/same ref token)
+          (with arg {value (with value {op (variant _ Bool (! flag))})}))
+        (_ arg))))))
+
+; Finish one branch before trying its alternative so both use the same recursion guard.
+; An unknown return in either branch makes the combined summary unknown.
+(fn/private call-results [(bindings inference/T) (scope Scope) (items Targets)
+  (args (array/T body/Argument)) (stack (Nullable Parent))] (option/T Known)
+  (match (if (< (array/length args) 2) (ref/null body/Expr) (shared-condition args 0))
+    ((non-null (:as {op (Local token)} test))
+      (match (known-index scope test)
+        ((Some flag)
+          (factory-results bindings scope items (selected-arguments args token (!= flag 0)) (variant _ None) stack))
+        (_ (factory-results bindings scope items (selected-arguments args token true) (variant _ None)
+          (producer-stack items (selected-arguments args token false) (variant _ None) stack)))))
+    (_ (factory-results bindings scope items args (variant _ None) stack))))
+
 ; A checked expression can be visited first as an argument and again as a call.
 ; Share its result only within one specialization and set of parameter bindings.
 (fn/private returned [(bindings inference/T) (scope Scope) (value body/Expr) (target body/Expr)
@@ -496,7 +537,7 @@
       (_ (let next (ref/nullable (variant Parent Remember value stack))
         (match (get target op)
           ((Call _ _) (descend bindings scope target (ref/nullable (variant Parent ApplyResult args next))))
-          (_ (factory-results bindings scope (targets bindings scope target) args (variant _ None) next))))))))
+          (_ (call-results bindings scope (targets bindings scope target) args next))))))))
 
 (fn/private producer-stack [(rest Targets) (args (array/T body/Argument)) (prior (option/T Known))
   (stack (Nullable Parent))] (Nullable Parent)

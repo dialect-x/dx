@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track a shared flag when one argument chooses an option constructor and another decides a match guard.
-Keep independent inputs and shadowed names separate.
+Preview the distinct nodes of a directed graph in `./dx eval`.
+Keep the work bounded even for a sparse graph with many edges.
 
 ## Bootstrap details
+
+A [single flag](docs/spec/match-effects.md) can choose an option constructor and decide the guard on its payload.
+The [paired error tests](verify/error-handling.md#raised-and-forwarded-errors) distinguish the same local, its negation, a separate input and a shadowed binding.
 
 The [effect checker](docs/spec/match-effects.md) can use a boolean argument to select an error callback through an immutable alias or a negation.
 [Repeated calls](verify/error-handling.md#raised-and-forwarded-errors) keep their decisions separate and a guard still contributes earlier calls and exits.
@@ -46,10 +49,6 @@ The [candidate tests](tests/shrink.test.dx) check the original search order, ind
 
 The [signature checker](docs/spec/native-calls.md) stores the declaration of a named native callback or continuation as a nullable reference.
 Aliases preserve its identity and anonymous signatures still compare their parameter and result slots.
-
-[`array/map-indexed`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) numbers [source map requests](tools/source-map.dx) before sorting by byte offset.
-[`array/try-map-indexed`](.claude/skills/dx/references/standard-library/results.md#collecting-results) passes the original index and element to a transformation that can fail.
-[JSON decoding](std/json.dx) and [JSON-RPC batches](std/jsonrpc.dx) report the first invalid element at its original index.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

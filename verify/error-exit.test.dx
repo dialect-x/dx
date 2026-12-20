@@ -5,6 +5,24 @@
 (import std/json)
 (import std/text)
 
+(test "a shared argument can decide a guard while independent inputs still reach both errors"
+  (let cases (model/paired-errors)
+    (and
+      (= (array/length cases) 96)
+      (= (array/length (array/filter cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false))))) 60)
+      (array/all (array/literal i32/T 2 5 9 14) (lambda [i]
+        (match (array/get cases i)
+          ((Matched {path (None) runs runs}) (array/all runs (lambda [run] (= (get run calls) 0))))
+          (_ false))))
+      (match (array/get cases 1)
+        ((Matched {input 2 runs (:array {result 9} {result 9} {calls 1 result 7} {calls 1 result 7})}) true)
+        (_ false))
+      (array/all (array/literal i32/T 17 25) (lambda [i]
+        (match (array/get cases i)
+          ((Matched {input 3 runs (:array {result 9} {result 9} {calls 0 result 3} {calls 1 result 7})}) true)
+          (_ false)))))))
+
 (test "each guarded error keeps the flag of its own invocation across aliases and shadowing"
   (let cases (model/guarded-errors)
     (and

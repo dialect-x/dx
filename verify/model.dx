@@ -219,6 +219,8 @@
         (change "(get local propagated)" "(list/take (get local propagated) 1)"))
       (register "error-exit" "bound-errors" 72 rows
         (change "(restored parent value (variant _ Let entries value))" "value"))
+      (register "error-exit" "paired-errors" 96 rows
+        (change "(with arg {value (if flag yes no)})" "(with arg {value (if flag no yes)})"))
       (register "error-exit" "guarded-errors" 144 rows
         (change "(option/map (known-index local expr) (lambda [i] (!= i 0)))"
           "(option/map (known-index local expr) (lambda [i] (= i 0)))"))

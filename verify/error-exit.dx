@@ -245,3 +245,33 @@
 
 ; Checks guard arguments, shadowing and short-circuit expressions on returned errors.
 (fn guarded-errors [] (array/T Case) (array/init 144 guarded))
+
+; Supply the constructor and the guard from one immutable flag or two independent flags.
+(fn/private paired [(i i32/T)] Case
+  (let/* [
+    (first (bit i 0))
+    (other (bit i 1))
+    (reverse (bit i 2))
+    (mode (i32/% (i32// i 8) 4))
+    (form (i32// i 32))
+    (some "(variant (option/T i32/T) Some 2)")
+    (none "(variant (option/T i32/T) None)")
+    (choice (text/format "(if present " (if reverse none some) " " (if reverse some none) ")"))
+    (flag (match mode (0 "present") (1 "(! present)") (2 "other") (_ "(let present other present)")))
+    (source (text/format (branch-header)
+      "  (match v ((Some _) :when flag " (failure form first) ")\n"
+      "    ((Some _) " (failure (i32/% (+ form 1) 3) other) ") ((None) (variant _ Ok 9))))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (let/* [(present (>= n 2)) (other (= (i32/% n 2) 1))]\n"
+      "    (do (make " some " false) (make " some " true)\n"
+      "      (match (make " choice " " flag ") ((Ok x) x) ((Err e) (e))))))"))
+    (runs (array/init 4 (lambda [input]
+      (let/* [
+        (present (>= input 2))
+        (accept (match mode (0 present) (1 (! present)) (_ (bit input 0))))]
+        (if (if reverse present (! present)) (new Run input 0 9)
+          (if (if accept first other) (new Run input 1 7) (new Run input 0 3)))))))]
+    (predict-branch source runs)))
+
+; Checks that a constructor and a guard share a condition only when their binders agree.
+(fn paired-errors [] (array/T Case) (array/init 96 paired))

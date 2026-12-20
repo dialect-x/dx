@@ -84,6 +84,10 @@ Pass the same option with both guard values before consuming the last call’s r
 The guard can inspect the original argument, an immutable copy or a new binding with the original name.
 The mutation reverses a known boolean and must allow the caller to invoke a forbidden error callback.
 
+Run `node verify/effect.mjs --model pairedErrors --mutate` for 96 programs and 384 executions.
+Choose the option constructor and the guard from the same local, its negation, another flag or a shadowed binding.
+The mutation swaps the constructors and must admit a forbidden call on a present input.
+
 Run `node verify/effect.mjs --model raisedErrors --mutate` for 72 programs raising a callback in a match arm.
 Check both a final match and a match in an initializer with a continuing success arm.
 Count setup separately from invocation when discarding the result, matching its error or calling a helper.

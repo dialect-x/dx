@@ -10,6 +10,10 @@ When a helper matches a known constructor before returning a result, the checker
 The [guarded error checks](../../verify/error-handling.md#raised-and-forwarded-errors) cover immutable aliases, shadowing, negation and short-circuit operators.
 A computed guard still contributes the calls and early exits that run before it produces the boolean.
 
+If a call passes both `(if flag (variant _ Some 1) (variant _ None))` and `flag`, only a true guard argument accompanies `Some`.
+The checker can follow [both possible calls](../../verify/error-handling.md#raised-and-forwarded-errors) when a second argument reads the same immutable local directly or under negation.
+It follows at most one shared condition per call and keeps different bindings independent even when their names match.
+
 The host effect checker ignores bodies guarded by a known `false` even when the subject is unknown.
 It still checks the subject and computed guards for calls, including expressions that end in `false`.
 The ordinary type checker still checks unreachable bodies.

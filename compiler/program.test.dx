@@ -12885,6 +12885,48 @@
             ((Err {message "cannot verify :effects []: root -> convert -> read -> env.read"}) true)
             (_ false))))))))
 
+(test "only a shared immutable flag links the option argument to its guarded error callback"
+  (let/* [
+    (check-flag (lambda [(test text/T) (flag text/T)]
+      (check (text/format
+        "(import std/result) (import std/option) "
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn make [(v (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T)) "
+        "  (match v ((Some _) :when flag (variant _ Ok 1)) "
+        "    ((Some _) (variant _ Err read)) ((None) (variant _ Ok 2)))) "
+        "(fn run [(a bool/T) (b bool/T)] i32/T :effects [] "
+        "  (match (make (if " test " (variant _ Some 1) (variant _ None)) " flag ") "
+        "    ((Ok n) n) ((Err f) (f))))") "")))
+    (forbidden (lambda [(test text/T) (flag text/T)]
+      (match (apply check-flag test flag)
+        ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (apply check-flag "a" "a"))
+      (apply forbidden "a" "b")
+      (apply forbidden "a" "(! a)")
+      (apply forbidden "a" "(let a b a)")
+      (apply forbidden "(let a b a)" "a"))))
+
+(test "specializing a shared flag reaches every argument that reads it"
+  (let/* [
+    (paired (lambda [(test text/T)]
+      (check (text/format
+        "(import std/option) (import std/result) "
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn choose [(v (option/T i32/T)) (first bool/T) (second bool/T)] (result/T i32/T (-> i32/T)) "
+        "  (match v ((Some _) :when (and first second) (variant _ Ok 1)) "
+        "    ((Some _) (variant _ Err read)) ((None) (variant _ Ok 2)))) "
+        "(fn run [(a bool/T) (b bool/T)] i32/T :effects [] "
+        "  (match (choose (if a (variant _ Some 1) (variant _ None)) a " test ") "
+        "    ((Ok n) n) ((Err f) (f))))") "")))]
+    (and
+      (result/is-ok (apply paired "a"))
+      (array/all (array/literal _ "b" "(! a)" "(let a b a)") (lambda [flag]
+        (match (apply paired flag)
+          ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
+          (_ false)))))))
+
 (test "known guard arguments select the returned error without hiding calls or an earlier exit"
   (let/* [
     (checked (lambda [(guard text/T) (value text/T)]
