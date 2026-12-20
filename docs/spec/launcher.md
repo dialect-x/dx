@@ -53,6 +53,9 @@ Paths quoted inside the message stay as written.
 The host still handles engine failures and ambiguous source labels.
 
 A [loose file check](../../.claude/skills/dx/references/commands/check.md) can return directly to the dX compiler after an edit on Linux.
+With a warm check cache, the bundled command or a verified checkout compiler can also check a new entry directly.
+If a workspace check or nested import has already populated the host cache, the host verifies that record first.
+An explicitly selected compiler uses the host on the first check because older commands may lack input reports.
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 

@@ -64,6 +64,7 @@ shift
 # A prebuilt module goes directly to the restricted linker.
 prebuilt=0
 local_seed=
+if [[ $mode == check ]]; then check_compiler=explicit; fi
 if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ]]; then
   prebuilt=1
 fi
@@ -88,6 +89,7 @@ case $mode in
         echo 'Missing lib/dx.wasm. Run node tools/seed.mjs in the dX checkout or supply --compiler FILE.wasm.' >&2
         exit 2
       elif [[ $help == 0 && $mode != select && $mode != fix && $mode != search ]]; then
+        if [[ $mode == check ]]; then check_compiler=default; fi
         # A distribution already contains the final command and only the editing parser.
         if [[ -f $repo/tools/bootstrap.mjs ]]; then
           local_seed=$repo/lib/dx.wasm
@@ -784,7 +786,7 @@ fi
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
-  local work query=check-inputs result=inputs name=${entry##*/}
+  local work query=check-inputs result=inputs name=${entry##*/} first_check=
   local -a args=("${plain_compiler[@]}")
   [[ ( $entry == *.dx || $entry == *.json || $entry == *.csv ) && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* && -d $cache &&
      $dir != *::* && $repo != *::* && ! -L $repo/std &&
@@ -794,7 +796,16 @@ refresh_file() (
   key=$(printf '%s' "$entry" | sha256sum) || exit 2
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
-  [[ -f $base.inputs && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
+  # Only a bundled or verified checkout command can start a new check record directly.
+  if [[ $mode == check && $check_compiler == default && ! -e $base.inputs ]]; then
+    # A workspace check or nested import can already have a host record.
+    # Match the unescaped check key in cachedCompilation and leave validation to the host.
+    [[ $entry != *[\"[:cntrl:]]* ]] || exit 2
+    key=$(printf '["%s","check",[]]' "$entry" | sha256sum) || exit 2
+    [[ ! -e ${cache%/*}/dx-modules-v2/${key%% *}.bin ]] || exit 2
+    first_check=1
+  fi
+  [[ ( -n $first_check || -f $base.inputs ) && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
     type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || exit 2
   if [[ $mode != check ]]; then
@@ -837,6 +848,8 @@ refresh_file() (
     fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
       mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || :
+    elif [[ -n $first_check ]]; then
+      exit 2
     fi
     exit 0
   else

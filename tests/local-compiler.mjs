@@ -1052,6 +1052,16 @@ async function checkCheckout(shim, jobs) {
     const source = `(fn id [(x i32/T)] i32/T x)
 (fn main [] unit/T (do (id 1) ()))`
     writeFileSync(join(app, sample), source, {flag: 'wx'})
+    // A workspace check of a nested import can leave only a host record.
+    mkdirSync(join(app, 'config'))
+    writeFileSync(join(app, 'config/options.json'), '{"port":8000}', {flag: 'wx'})
+    const configured = join(app, 'configured.dx')
+    writeFileSync(configured, '(import "config/options.json" :as cfg) (fn read [] i32/T (cfg/port))', {flag: 'wx'})
+    check(0, /^$/, {}, ['--workspace', '.'], configured)
+    const checks = join(work, 'compiler checks')
+    writeFileSync(checks, '', {flag: 'wx'})
+    check(0, /^$/, {SESSION_LOG: checks}, [], configured)
+    assert.equal(readFileSync(checks, 'utf8'), '')
     const queries = ['-', sample].flatMap(file => [
       ['type', file, '1', '5'], ['definition', file, '2', '25'], ['references', file, '1', '10'],
       ['rename', file, '1', '10', 'item'], ['effects', file, 'main'], ['calls', file], ['bindings', file],
@@ -1101,6 +1111,13 @@ async function checkCheckout(shim, jobs) {
     assert.equal(execFileSync(dx, ['select', '--forms', '(form fn app)', directory],
       {cwd: app, env, encoding: 'utf8'}), input + '\n')
     check(0, /^$/)
+    // A new entry can use the verified checkout command even before its first successful check.
+    const draft = join(app, 'draft.dx')
+    writeFileSync(draft, '(fn bad [] i32/T missing)', {flag: 'wx'})
+    check(1, /\/draft\.dx:1:18: unbound name 'missing'\n$/, {}, [], draft)
+    writeFileSync(draft, '(import inspection) (fn read [] i32/T (inspection/id 42))')
+    check(0, /^$/, {}, [], draft)
+    check(0, /^$/, {STOP_COMPILER: '1'}, [], draft)
     check(0, /^$/, {STOP_COMPILER: '1'}, [], standard)
     // Even a backdated edit must be read under the original standard namespace.
     writeFileSync(standard, Buffer.from([255]))

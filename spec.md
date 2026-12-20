@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten the first `dx check` of a new loose file when the compiler is ready.
-Compare new entries, edits, invalid input and warm repeats with the host path and keep explicitly selected compilers working.
+Keep source validation fast on complete files as well as those with missing delimiters.
+Compare the direct Wasm validator with installed previews, including deep groups, field shorthand and malformed inputs.
 
 ## Bootstrap details
+
+On Linux, a [new loose file](docs/spec/launcher.md) can use the verified checkout compiler or the installed command for its first check.
+[Launcher tests](tests/local-compiler.mjs) cover an unfinished file and an existing check from a workspace.
 
 [Syntax validation](std/reader.dx) remembers the source offsets of unmatched openers and reports delimiter errors during the first scan.
 The [reader tests](tests/reader.test.dx) compare diagnostics with full parses across nested groups and ambiguous field shorthand.
@@ -46,9 +49,6 @@ The [formatter](std/formatter.dx) also returns validated insertions with UTF-16 
 
 [Delimiter repair](docs/spec/formatting.md) validates the original source and the proposed edit without retaining a syntax tree.
 [Formatter tests](tests/formatter.test.dx) check quoted text and field shorthand before and after the repair.
-
-The [signature checker](compiler/signature.dx) checks arity before comparing names when looking up a callback’s host permissions.
-[Tests](compiler/program.test.dx) exercise nested options and the priority of the two payloads in a result.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

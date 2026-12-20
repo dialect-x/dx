@@ -1448,7 +1448,7 @@ async function checkTransitiveCache() {
       (cli/println (wrapper/value))
       (if (= (array/length args) 0) ()
         (do
-          (cli/println (option/value-or (cli/env "DX_RUN_SAMPLE") "hidden"))
+          (cli/println (option/value-or (cli/env "DX_RUN_SAMPLE") (option/value-or (cli/env "check_compiler") "hidden")))
           (cli/println (array/get args 0)))))))`, {flag: 'wx'})
   writeFileSync(join(app, 'wrapper.dx'), '(import leaf) (fn value [] i32/T (leaf/number))', {flag: 'wx'})
   const valid = '(fn (id A) [(x A)] A x) (fn (wrap B) [(x B)] B (id x))'
@@ -1544,11 +1544,15 @@ ${generic}`
     assert.equal(reads[1].value.stdout, '43\n')
     assert.deepEqual(readFileSync(output), expected)
     env.DX_RUN_SAMPLE = 'granted'
+    // A shell marker for check must not replace the value a program receives from run.
+    env.check_compiler = 'application'
     const literal = '--env=unchanged * 🙂'
     assert.equal(invoke(['run', '--env', 'DX_RUN_SAMPLE', 'transitive.dx', literal]), `43\ngranted\n${literal}\n`)
+    assert.equal(invoke(['run', '--env', 'check_compiler', 'transitive.dx', 'next']), '43\napplication\nnext\n')
     assert.equal(invoke(['run', 'transitive.dx', 'next']), '43\nhidden\nnext\n')
   } finally {
     delete env.DX_RUN_SAMPLE
+    delete env.check_compiler
     rmSync(engine)
     symlinkSync(env.REAL_ENGINE, engine)
     delete env.REAL_ENGINE
