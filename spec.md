@@ -35,6 +35,9 @@ Check length boundaries, initializer order and modules whose later instructions 
 
 ## Bootstrap details
 
+The [selector](docs/spec/selector.md) validates a source stream without building matches when required words are missing.
+It still checks explicit edit counts and examines the generated forms of JSON inputs.
+
 The [launcher](docs/spec/launcher.md) can stream up to five explicit files through the dX search and selection commands.
 It preserves argument order and repeated inputs without granting access to a file’s parent directory.
 
@@ -46,9 +49,6 @@ The original parameter and every alias still count when invoked, returned or cap
 
 The [effect checker](docs/spec/helpers.md) follows a forwarded callback through named helpers that never invoke it.
 The [forwardedInputs model](verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) checks that constructing an argument can still call the host.
-
-The [section reader](pkg/README.md#reading-one-markdown-section) accepts `--contains` to find a heading from a definition, link target or code sample.
-Use it with `--search` to narrow the matches by title or fragment.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

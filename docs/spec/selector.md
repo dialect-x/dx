@@ -19,7 +19,9 @@ A minimum width computed from the delimiters and leaves rules out short candidat
 The [selector](../../std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
 [Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 
-The [directory scanner](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip documents that cannot match.
+The [dX selector](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip matching when a required literal is missing.
+This applies to source streams and directory entries.
+JSON queries match generated forms whose names may be absent from the original bytes.
 A patch can skip a document only when every clause lacks a required token.
 A positive `:expect` always requires a count check.
 The [reader](../../std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords or errors.

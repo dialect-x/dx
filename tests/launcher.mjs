@@ -1674,6 +1674,13 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['select', '(atom absent)', name], invalid), '')
   const error = {...auto, status: 2}
   assert.match(invoke(['select', '(atom absent)', '-'], {...error, input: '(x'}), /^-:1:1: unclosed/)
+  // Missing literals still require a valid stream and a check of any positive edit count.
+  assert.equal(invoke(['select', '(form fn missing)', '-'], {...error, input: '; 🙂\r\n(new T {:true})'}),
+    "-:2:9: expected a name after ':'\n")
+  assert.equal(invoke(['select', '(remove (atom absent) :expect 1)', '-'], {...error, input: '(f x)'}),
+    '-: edit 1 expected 1 match, found 0\n')
+  assert.equal(invoke(['select', '--forms', '(form test "a")', '-'], {...auto, input: '(test "\\u0061" true)'}),
+    '(test "\\u0061" true)\n')
   assert.match(invoke(['select', '(atom x)', '-'], {...error, input: Buffer.from([0xff])}), /not valid for encoding utf-8/)
   const edit = '(patch (remove (atom b)) (replace (atom x) y))'
   const stream = {...auto, input: '(x b  x)'}
