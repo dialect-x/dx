@@ -43,7 +43,9 @@ try {
   {
     const reader = toolModule(seed, resolve('compiler/span.dx'))
     const batches = []
-    const api = new WebAssembly.Instance(reader, {reader: {ranges(count) { batches.push(count) }, hit() {}}}).exports
+    const api = new WebAssembly.Instance(reader, {reader: {
+      ranges(count) { batches.push(count) }, hit() {}, contains() { assert.fail() },
+    }}).exports
     const input = api['text-buffer'](1)
     const name = api['text-buffer'](1)
     const page = new DataView(api.memory.buffer)
@@ -111,6 +113,16 @@ try {
   const sourceOnly = compiler.matches(replace, {source, label, roots}, true, 'source')
   assert.deepEqual(sourceOnly, {count: 1, nodes: [], updated: patch.updated})
   const rows = []
+  const word = 'x'.repeat(32767) + '🙂'
+  const filter = compiler.compileRequest('(any (atom absent) (atom ' + word + '))')
+  assert.equal(filter.skipped('other'), true)
+  assert.equal(filter.skipped(word), false)
+  assert.equal(filter.skipped(word.slice(1)), true)
+  assert.equal(filter.skipped(source, roots), false)
+  const fresh = compiler.document(label, source)
+  assert.equal(filter.skipped(source, fresh), true)
+  assert.equal(compiler.compileRequest('(replace (atom absent) x)').skipped(source, roots), true)
+  assert.equal(compiler.matches(filter, {source, label, roots}, false, 'details').count, 0)
   const query = compiler.compileRequest('(form λ)')
   assert.equal(compiler.spans(query, {roots}, true, row => rows.push(row)), 1)
   assert.deepEqual(rows, [`(span ${JSON.stringify(label)} ${offset} ${offset + 5})`])

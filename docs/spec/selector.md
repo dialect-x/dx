@@ -22,8 +22,11 @@ The [selector](../../std/selector.dx) keeps candidate owners and targets as it r
 The [dX selector](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip matching when a required literal is missing.
 This applies to source streams and directory entries.
 JSON queries match generated forms whose names may be absent from the original bytes.
-A patch can skip a document only when every clause lacks a required token.
+A single-step `any` with two or three alternatives can check their mandatory spellings separately.
+Larger choices and nested scopes use shared requirements to bound the number of source scans.
+A patch can skip a document only when every alternative of every clause lacks a required token.
 A positive `:expect` always requires a count check.
+A replacement atom beginning with `#!` becomes a script header when read on its own, so a missing match must still report the invalid replacement.
 The [reader](../../std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords or errors.
 [Command tests](../../tests/select.mjs) cover escaped names, malformed field shorthand and missing closers after a successful match.
 
@@ -48,8 +51,12 @@ The [host module](../../tools/search.mjs) shares the SIMD scanner and case foldi
 
 [Resident queries](../../tools/select.mjs) retain the validated text of skipped files up to the [session limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions).
 The first query that could match a file builds its tree and subsequent queries reuse it until the contents change.
+The [reader module](../../compiler/span.dx) shares `selector/may-match` with the dX command and calls the host’s native substring search on the original string.
 The [reader](../../compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
 The [selector](../../std/selector.dx) indexes written atoms on the second query that uses only exact atom or form patterns against a document.
+Once that index exists, a resident reader can use it directly for one-step atom or headed form queries, including choices of up to three such patterns.
+Each clause of an edit must qualify and literal replacements retain the source filter to avoid reparsing them on misses.
+Exact subtrees, larger choices and scoped queries still use the literal filter.
 For `inside`, `child` and `enclosing` steps it walks indexed candidates in source order to find matching ancestors.
 An `any` query over exact patterns checks each relevant bucket once and preserves the written order of matching atoms and groups.
 Indexed queries verify each spelling and preserve source order even when unrelated tokens share a hash.

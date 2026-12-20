@@ -21,11 +21,14 @@ export function writePreview(source) {
 export function standaloneReader(compiler) {
   const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
   const module = toolModule(compiler, path)
-  // Repeated literal edits can share one transfer without retaining completed requests.
+  // Reuse each literal or replacement without retaining completed requests.
   const decoded = new WeakMap()
   let hits, file
   const api = new WebAssembly.Instance(module, {
     reader: {
+      contains(source, word) {
+        return source.includes(decoded.getOrInsertComputed(word, decode))
+      },
       ranges(count) {
         for (let i = 0; i < count * 8; i += 8) {
           hits.push([page.getInt32(i, true), page.getInt32(i + 4, true)])
@@ -86,7 +89,9 @@ export function standaloneReader(compiler) {
     compileRequest(source) {
       const plan = api.query(load(source))
       check(api['query-error'](plan))
-      return {plan, ...JSON.parse(decode(api['query-info'](plan)))}
+      const [name, groups, metadata, patch] = api['query-info'](plan)
+      const skipped = (text, roots = null) => !api['may-match'](groups, text, roots, plan)
+      return {plan, file: name === null ? undefined : decode(name), metadata, patch, skipped}
     },
     validate(doc) {
       check(api.validate(doc))

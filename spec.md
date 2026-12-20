@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Skip irrelevant files when a structural query allows several exact names.
-Keep diagnostics and edit counts consistent between fresh and repeated searches.
+Keep the callback dependency on invocation when a closure builds an immutable record from captured values.
+Check every field initializer and distinguish a capture from an invocation parameter.
 
 ## Bootstrap details
+
+[Structural queries](.claude/skills/dx/references/commands/selectors.md) can skip a file when none of the alternatives has its required tokens.
+The [selector](docs/spec/selector.md) still checks syntax, replacement validity and explicit match counts.
 
 The [expression checker](.claude/skills/dx-compiler/references/lookup/inference.md) passes a nullable inference context when a generic argument can supply a partial type.
 [Callback tests](compiler/body.test.dx) check delayed arguments before and after a sibling fixes the result type.
@@ -46,9 +49,6 @@ The [expression checker](.claude/skills/dx-compiler/references/lookup/inference.
 
 The [effect checker](docs/spec/factory-rows.md) separates setup from invoking a captured nullable callback.
 [Factory comparisons](verify/optional-callbacks.md#nullable-and-optional-rows) check closures, native references, immutable fields and discarded results.
-
-[Nullable references](.claude/skills/dx/references/types/nullable.md) accept `(ref/null _)` when the context supplies the reference type.
-[Defaults](.claude/skills/dx/references/language/arguments.md#parameter-defaults) on parameters and fields can supply null, and [explicit callbacks](verify/optional-callbacks.md#nullable-and-optional-bounds) still need to satisfy the declared bound.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

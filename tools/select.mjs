@@ -72,16 +72,15 @@ export function* files(paths, file, metadata, after) {
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
-function skipped(source, required) {
-  return required.every(words => words.some(word => !source.includes(word)))
-}
-
-function document(session, path, raw, deferred) {
-  if (path.endsWith('.json')) {
-    const {source, roots} = session.jsonDocument(path, raw)
-    return {label: path + '#sexp', source, roots, units: source.length + raw.length}
-  }
-  return {label: path, source: raw, roots: session.document(path, raw, deferred), units: raw.length}
+function document(session, path, raw, skipped, store) {
+  const view = path.endsWith('.json') ? session.jsonDocument(path, raw) : null
+  const source = view?.source ?? raw
+  const miss = skipped(source)
+  const roots = view?.roots ?? session.document(path, source, !store || miss)
+  if (miss && !view) session.validate(roots)
+  const item = {label: view ? path + '#sexp' : path, source, roots, units: source.length + (view ? raw.length : 0)}
+  store?.(item)
+  return miss ? null : item
 }
 
 /**
@@ -125,18 +124,16 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
       missing.delete(path)
       const old = entries.get(path)
       const bytes = read(path, old?.bytes)
-      if (old?.bytes === bytes) return old
+      if (old?.bytes === bytes) return request.skipped(old.source, old.roots) ? null : old
       const raw = decoder.decode(bytes)
       if (old) remove(path)
-      const deferred = !path.endsWith('.json') && skipped(raw, request.required)
-      const item = document(session, path, raw, deferred)
-      if (deferred) session.validate(item.roots)
-      // Eviction on overflow would discard every hit on the next ordered scan.
-      if (entries.size < maxFiles && size + item.units <= maxUnits) {
-        entries.set(path, {...item, bytes})
-        size += item.units
-      }
-      return item
+      return document(session, path, raw, request.skipped, item => {
+        // Eviction on overflow would discard every hit on the next ordered scan.
+        if (entries.size < maxFiles && size + item.units <= maxUnits) {
+          entries.set(path, {...item, bytes})
+          size += item.units
+        }
+      })
     }
     execute(session, request, paths, {cached}, match => matches.push(match))
     // Only a completed scan can tell us which paths have disappeared from its scope.
@@ -189,7 +186,7 @@ export function run(args, session, print, after) {
 }
 
 function execute(session, request, paths, {json, forms, spans, batch, revised, write, check, workspace, cached, after}, emit, flush) {
-  const {patch, file, metadata, required} = request
+  const {patch, file, metadata, skipped} = request
   const mode = revised ? 'source' : forms ? 'forms' : json || cached ? 'details' : 'preview'
   if (spans && (metadata || patch)) throw new Error('--spans requires a read-only query over source forms')
   if (forms && patch) throw new Error('--forms requires a read-only query')
@@ -215,12 +212,9 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
     }
     const adapted = path.endsWith('.json')
     if (adapted && patch) throw new Error('JSON views are read-only')
-    const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), true)
+    const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), skipped)
+    if (!input) return 0
     const {source} = input
-    if (skipped(source, required)) {
-      if (!cached) session.validate(input.roots)
-      return 0
-    }
     if (spans) return session.spans(request, input, batch, emit)
     const {count, nodes, updated, render} = session.matches(request, input, write || check || revised, mode, batch)
     if (!count) return 0

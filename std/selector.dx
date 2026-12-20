@@ -860,12 +860,15 @@
 ; An optional `expect` requires exactly that many matches in the original document.
 (struct Rule [(query T) (replacement Replacement) (expect (option/T i32/T) :optional)])
 
+; A #! atom inside a patch becomes a script header when the replacement is read on its own.
+(fn/private needs-validation [(rule Rule)] bool/T
+  (or (match (get rule expect) ((Some n) (!= n 0)) (_ false))
+    (match (get rule replacement) ((Literal value) (text/starts-with value "#!")) (_ false))))
+
 ; Lists tokens whose absence lets a reader safely skip a rule after validating its input.
 ; A positive count must still reject a document with no matches.
 (fn required-edit-tokens [(rule Rule)] (array/T text/T)
-  (match (get rule expect)
-    ((Some n) :when (!= n 0) (array/literal text/T))
-    (_ (required-tokens (get rule query)))))
+  (if (needs-validation rule) (array/literal text/T) (required-tokens (get rule query))))
 
 (struct/private PatchClause [(query reader/Form) (replacement Replacement) (expect (option/T i32/T))])
 
@@ -947,14 +950,70 @@
 ; Pairs an optional exact basename filter with an operation on each selected file.
 (struct Request [(file (option/T text/T)) (action Action)])
 
+(fn/private short-choice [(rules (array/T Pattern))] bool/T
+  (<= (array/length rules) 3))
+
+; Bound the number of full source scans and never multiply choices across steps.
+(fn/private add-groups [(out (vector/T (array/T text/T))) (query T)] unit/T
+  (match query
+    ; An unquoted declaration name can exclude a file even when its common head is present.
+    ({steps (:array {pattern (Any rules)}) scope (None)} :when (short-choice rules)
+      (let/* [
+        (words (array/map rules (lambda [rule]
+          (match rule ((Named _ name) name) (_ (required-by rule))))))
+        (first (array/get words 0))]
+        (if (array/any words (lambda [word] (text/= word ""))) (vector/push out (array/literal text/T))
+          (if (array/all words (lambda [word] (text/= word first))) (vector/push out (array/literal _ first))
+            (array/for-each words (lambda [word] (vector/push out (array/literal _ word))))))))
+    (_ (vector/push out (required-tokens query)))))
+
 ; Lists the literal requirements of each alternative in a source search or edit.
+; Short choices can contribute several groups for a single selector or edit clause.
 ; A validated document can be skipped only when every group lacks at least one token.
 ; A file listing has no groups and an empty group requires examining every document.
 (fn required-token-groups [(action Action)] (array/T (array/T text/T))
-  (match action
-    ((Files) (array/literal (array/T text/T)))
-    ((Select query) (array/literal _ (required-tokens query)))
-    ((Replace rules) (array/map rules required-edit-tokens))))
+  (let out ((vector/create (array/T text/T)))
+    (do
+      (match action
+        ((Files) ())
+        ((Select query) (add-groups out query))
+        ((Replace rules) (array/for-each rules (lambda [rule]
+          (if (needs-validation rule) (vector/push out (array/literal text/T))
+            (add-groups out (get rule query)))))))
+      (array/of-vector out))))
+
+; A single token lookup avoids rescanning the source once the document has an index.
+; Keep large choices, exact subtrees and multi-step queries behind the literal filter.
+(fn/private short-lookup [(rule Pattern)] bool/T
+  (match rule
+    ((Any rules) (and (short-choice rules) (array/all rules short-lookup)))
+    ((:or (Atom _) (Head _) (Named _ _) (Quoted _ _)) true)
+    (_ false)))
+
+(fn/private direct-lookup [(query T)] bool/T
+  (match query
+    ({steps (:array {:pattern}) scope (None)} (short-lookup pattern))
+    (_ false)))
+
+; Reports when a reader can go straight to indexed matches instead of checking source literals.
+; A true result still requires the ordinary structural match and any patch count checks.
+(fn prefer-index [(doc Document) (action Action)] bool/T
+  (match (get doc tokens)
+    ((Indexed _ _)
+      (match action
+        ((Select query) (direct-lookup query))
+        ; A literal is parsed on every examined document, even when there are no matches.
+        ((Replace rules) (array/all rules (lambda [rule]
+          (match (get rule replacement)
+            ((Literal _) false)
+            (_ (direct-lookup (get rule query)))))))
+        (_ false)))
+    (_ false)))
+
+; Tests whether a source contains every required literal of at least one alternative.
+; A possible match still needs a structural query and a miss still needs syntax validation.
+(fn may-match [(groups (array/T (array/T text/T))) (contains (-> text/T bool/T))] bool/T
+  (array/any groups (lambda [words] (array/all words contains))))
 
 (fn/private file-name [(items (array/T reader/Form))] (result/T (option/T text/T) text/T)
   (match items

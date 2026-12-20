@@ -686,6 +686,66 @@
     (match (requirements "(patch (remove (atom x) :expect 0) (replace (form fn name) other) (remove (atom z) :expect 1))")
       ((:array (:array "x") (:array "fn" "name") (:array)) true) (_ false))))
 
+(test "short alternatives keep distinct names and preserve unrestricted choices"
+  (and
+    (match (requirements "(any (form fn/private first) (form fn/private last))")
+      ((:array (:array "first") (:array "last")) true) (_ false))
+    (match (requirements "(name (any (form fn start) (form fn/private start)))")
+      ((:array (:array "start")) true) (_ false))
+    (match (requirements "(any (atom x) (any (exact (f token)) (form field \"name\")))")
+      ((:array (:array "x") (:array "token") (:array "field")) true) (_ false))
+    (match (requirements "(any (atom x) (text \"name\"))") ((:array (:array)) true) (_ false))
+    (match (requirements "(any (form f a) (form f b) (form f c) (form f d))")
+      ((:array (:array "f")) true) (_ false))
+    (match (requirements "(inside (form fn) (any (atom x) (atom y)))")
+      ((:array (:array "fn")) true) (_ false))))
+
+(test "a replacement script header must be checked even on a miss"
+  (let expr "(replace (any (form fn b) (form fn c)) #!bad)"
+    (and
+      (match (requirements expr) ((:array (:array)) true) (_ false))
+      (match (selector/try-parse-request expr)
+        ((Ok {action (Replace rules)})
+          (match (selector/try-replace-many rules (read "(fn a [])"))
+            ((Err "Expected one replacement form") true) (_ false)))
+        (_ false)))))
+
+(test "alternative patch filters never skip a required count"
+  (match (requirements "(patch (remove (any (atom a) (atom b)) :expect 0) (remove (any (atom c) (atom d)) :expect 1))")
+    ((:array (:array "a") (:array "b") (:array)) true) (_ false)))
+
+(test "short filters can use an existing index without building one"
+  (let/* [
+    (doc (read "(fn start [])"))
+    (ready (lambda [(expr text/T)]
+      (match (selector/try-parse-request expr)
+        ((Ok {:action}) (selector/prefer-index doc action))
+        (_ (trap)))))
+    (expr "(any (form fn first) (form fn last))")]
+    (and
+      (! (ready expr))
+      (= 1 (count doc "(form fn)"))
+      (! (ready expr))
+      (= 1 (count doc "(atom start)"))
+      (ready expr)
+      (= 0 (count doc expr))
+      (ready "(patch (remove (atom x)) (remove (any (form f) (form g)) :expect 1))")
+      (! (ready "(any (atom x) (atom y) (atom z) (atom k))"))
+      (! (ready "(inside (form fn) (atom x))"))
+      (! (ready "(any (atom x) (text))"))
+      (! (ready "(exact (fn start []))"))
+      (! (ready "(replace (atom missing) value)"))
+      (! (ready "(file)")))))
+
+(test "literal filtering stops at the first possible group"
+  (and
+    (selector/may-match (requirements "(any (atom first) (atom later))")
+      (lambda [word] (if (text/= word "first") true (trap))))
+    (! (selector/may-match (requirements "(form fn later)")
+      (lambda [word] (if (text/= word "fn") false (trap)))))
+    (selector/may-match (requirements "(remove (atom absent) :expect 1)") (lambda [_] (trap)))
+    (! (selector/may-match (requirements "(file)") (lambda [_] (trap))))))
+
 (test "the JSON view budget includes a newline and checks input errors first"
   (let fits (lambda [(input text/T) (expected text/T) (bytes i32/T)]
     (and

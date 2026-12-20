@@ -118,8 +118,7 @@
     ((Select query) :when (text/ends-with label ".json") (list-json mode label source query))
     ; A patch can match if any clause has all its required words.
     ; A miss still reports the first syntax error in the source.
-    (_ :when (array/all groups (lambda [words]
-      (array/any words (lambda [word] (bool/! (text/contains source word))))))
+    (_ :when (! (selector/may-match groups (lambda [word] (text/contains source word))))
       (match (reader/try-validate source)
         ((Err error) (do (fail (reader/format-error label source error)) false))
         (_ false)))

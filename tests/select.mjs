@@ -542,11 +542,21 @@ async function checkSession() {
   const extra = join(dir, 'extra.sexp')
   try {
     writeFileSync(path, '(fn a [] i32/T (read 1))', {flag: 'wx'})
+    const names = '(any (form fn b) (form fn c))'
+    const header = '(replace ' + names + ' #!bad)'
+    assert.deepEqual(await compare(header), {ok: false, diagnostic: 'Expected one replacement form'})
+    const rejected = command('select', '--check', '--write', header, 'code.dx')
+    assert.equal(rejected.status, 2)
+    assert.equal(rejected.stderr.trimEnd(), 'Expected one replacement form')
+    assert.equal(read(), '(fn a [] i32/T (read 1))')
+    assert.deepEqual((await compare(names)).matches, [])
+    assert.equal((await compare('(remove ' + names + ' :expect 1)')).ok, false)
     const query = '(enclosing (form fn) (atom read))'
     const absent = '(patch (remove (atom missing)) (remove (atom elsewhere)))'
     assert.equal((await compare(absent)).matches.length, 0)
     assert.equal((await compare(query)).matches[0].name, 'a')
     assert.equal((await compare('(at 4)')).matches[0].text, 'a')
+    assert.deepEqual(await compare(header), {ok: false, diagnostic: 'Expected one replacement form'})
     const alternatives = '(any (atom absent) (atom read) (at 18))'
     assert.deepEqual((await compare(alternatives)).matches.map(hit => hit.text), ['read'])
     assert.equal((await compare('(any (atom read))')).ok, false)
@@ -569,12 +579,14 @@ async function checkSession() {
     writeFileSync(path, '(fn b [] i32/T (read 2))')
     assert.equal((await compare(query)).matches[0].name, 'b')
     assert.equal((await compare(rewrite)).matches[0].replacement, '(load 2)')
+    assert.equal((await compare(names)).matches[0].name, 'b')
     assert.equal((await compare('(at 4)')).matches[0].text, 'b')
     writeFileSync(path, '(fn b [] i32/T (reed 2))')
     assert.equal((await compare(query)).matches.length, 0)
     writeFileSync(path, '(fn b [] i32/T (read 2))')
     assert.equal((await compare(query)).matches[0].name, 'b')
-    writeFileSync(extra, '(broken', {flag: 'wx'})
+    writeFileSync(extra, '(invalid', {flag: 'wx'})
+    assert.equal((await compare(names)).ok, false)
     assert.equal((await compare(absent)).ok, false)
     assert.equal((await compare(query)).ok, false)
     await compare('(atom absent)')
@@ -596,6 +608,7 @@ async function checkSession() {
     assert.equal((await compare('(exact (field "\\u0061" 1))')).matches.length, 1)
     assert.equal((await compare('(exact (field "a" 1))')).matches.length, 0)
     assert.equal((await compare('(form field "a")')).matches.length, 1)
+    assert.equal((await compare('(any (atom absent) (form field "a"))')).matches[0].text, '(field "\\u0061" 1)')
     assert.equal((await compare('(text "a")')).matches[0].text, '"\\u0061"')
     writeFileSync(path, '(field "b" 1)')
     assert.equal((await compare('(text "a")')).matches.length, 0)
@@ -740,9 +753,15 @@ try {
     assert.equal(select('(form number)')[0].text, '(number "9007199254740992")')
     writeFileSync(file, '["🙂",]')
     assert.throws(() => select('(atom missing)'), /value\.json: invalid JSON at UTF-16 offset 6/)
+    const alternatives = '(any (form bool) (form nil))'
+    assert.throws(() => run([alternatives, file], session, assert.fail), /value\.json: invalid JSON at UTF-16 offset 6/)
+    writeFileSync(file, '{"k":'.repeat(64) + 'true' + '}'.repeat(64))
+    assert.throws(() => run([alternatives, file], session, assert.fail), /value\.json: tree too deep/)
+    assert.throws(() => select(alternatives), /value\.json: tree too deep/)
     writeFileSync(file, 'true')
+    assert.equal(select(alternatives)[0].text, '(bool "true")')
     assert.equal(select('(form bool)')[0].text, '(bool "true")')
-    assert.equal(conversions, 4)
+    assert.equal(conversions, 5)
   }
   const large = ';' + '🙂'.repeat(20000) + '\n(fn name [] unit/T ())'
   writeFileSync(join(dir, 'large.dx'), large, {flag: 'wx'})

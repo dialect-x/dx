@@ -42,7 +42,11 @@ Use `selector/try-select-forms` for the corresponding parsed forms and treat the
 For a batch of inputs, `selector/required-token` gives a literal substring that must occur in each matching document.
 An empty token permits every input.
 Use `selector/required-tokens` to check both the head and the written name before matching a declaration.
-For a parsed request, `selector/required-token-groups` takes its action and returns one group per selector or patch clause.
+For a parsed request, `selector/required-token-groups` takes its action and returns groups of literal substrings.
+A short `any` can supply several groups for one selector or edit clause.
+For example, `(any (form fn first) (form fn last))` can skip a file containing other functions when neither name occurs.
+Use `(selector/may-match groups (lambda [word] (text/contains source word)))` to test those groups against the current source.
+When `(selector/prefer-index doc action)` is true, run the structural query on the indexed document without scanning the source for literals.
 Skip an input only if every group lacks at least one token.
 A positive `:expect` gives an empty group so the reader can report a count mismatch even when nothing matches.
 Use `reader/try-validate` before skipping a file to report the same syntax errors as `reader/read` without retaining its forms.

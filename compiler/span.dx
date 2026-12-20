@@ -18,6 +18,9 @@
 ; A null replacement selects the form and empty text removes it.
 (import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T (Nullable text/T) i32/T i32/T] unit/T)
 
+; Uses the host's native substring search over its current source text.
+(import/fn contains "reader" "contains" [extern/T text/T] bool/T)
+
 (export "memory" (memory transfer/page)) ; Shares one fixed transfer page with the host.
 (export "text-buffer" transfer/text-buffer) ; Allocates a complete text input.
 (export "copy-units" transfer/read-text) ; Loads one page of input.
@@ -130,25 +133,32 @@
 (fn query-error [(value (result/T selector/Request text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
-(fn/private required [(tokens (array/T text/T))] text/T
-  (text/format "[" (text/join (array/map tokens json/quote) ",") "]"))
+(type/alias/private Groups (array/T (array/T text/T)))
 
-; Describes file filtering and the requested operation for host previews.
-; The host can check each group against the source before retaining its tree.
-(fn query-info [(value (result/T selector/Request text/T))] text/T
+(fn/private query-info [(value (result/T selector/Request text/T))]
+  (pair/T (Nullable text/T) (pair/T Groups (pair/T bool/T bool/T)))
   (match value
-    ((Ok request)
-      (text/format "{"
-        (match (get request file)
-          ((Some name) (text/format "\"file\":" (json/quote name) ","))
-          (_ ""))
-        "\"required\":[" (text/join (array/map (selector/required-token-groups (get request action)) required) ",") "]"
-        (match (get request action)
-          ((Files) ",\"metadata\":true")
-          ((Select _) "")
-          ((Replace _) ",\"patch\":true"))
-        "}"))
+    ((Ok {:file :action})
+      (pair/make (match file ((Some name) (ref/nullable name)) (_ (ref/null text/T)))
+        (pair/make (selector/required-token-groups action)
+          (match action
+            ((Files) (pair/make true false))
+            ((Select _) (pair/make false false))
+            ((Replace _) (pair/make false true))))))
     (_ (trap))))
+
+; Returns the file filter, literal groups, listing flag and patch flag.
+(export/values "query-info" query-info)
+
+; Checks a prepared filter against the current host source.
+(fn may-match [(groups (array/T (array/T text/T))) (source extern/T)
+  (cached (Nullable (result/T Document text/T))) (plan (result/T selector/Request text/T))] bool/T
+  (or
+    (match cached
+      ((non-null (Ok {tree (Parsed tree)}))
+        (match plan ((Ok {:action}) (selector/prefer-index tree action)) (_ false)))
+      (_ false))
+    (selector/may-match groups (lambda [word] (contains source word)))))
 
 ; Returns the source diagnostic or an empty string on success.
 (fn document-error [(value (result/T Document text/T))] text/T
