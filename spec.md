@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track unused callback arguments when a function returns a [closure](docs/spec/row-polymorphism.md).
-Account for the effects of selecting a callback immediately and charge its body only when invoked.
+Let the [flow rules](pkg/analysis/README.md) follow a helper that returns the same parameter on early and ordinary exits.
+Keep mixed returns and transformed values unknown and distinguish nested lambdas from their enclosing functions.
 
 ## Bootstrap details
+
+A [callback factory](docs/spec/row-polymorphism.md) leaves an unused lambda’s body out of its inferred effects.
+Choosing the callback still contributes any effects of evaluating the condition.
 
 [Generic calls](.claude/skills/dx-compiler/references/typing/specialization.md) reuse work when a type alias passes an argument into another alias.
 The expanded type still keeps repeated occurrences distinct for recursive growth checks.
 
 For [partial calls](.claude/skills/dx-compiler/references/typing/specialization.md), a type mismatch points to the use of an alias that supplied the conflicting part.
 A forwarded argument keeps its own location even when the alias swaps or drops parameters.
-
-A [returned lambda](docs/spec/row-polymorphism.md) can call one captured callback and leave another unused.
-Computing a callback argument still contributes effects immediately, even if the lambda never runs.
 
 A [JSON setting](docs/spec/data-imports.md#single-records) can hold an immutable record with typed scalar fields.
 The [JSON reader](docs/spec/json.md) locates the original fields with `:locate-fields true`.

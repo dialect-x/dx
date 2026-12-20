@@ -12656,6 +12656,30 @@
         ((Err {message message}) (text/contains message "root -> use -> read -> env.read"))
         (_ false)))))
 
+(test "an unused factory input skips the selected lambda and retains its setup"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 1) (fn invoke [(k (-> i32/T))] i32/T (k)) "
+      "(fn direct [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T) :effects [] (lambda [] (f))) "
+      "(fn other [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T) :effects [] (lambda [] (g))) "
+      "(fn make [(f (-> i32/T)) (g (-> i32/T))] (-> i32/T) :effects [] "
+      "  (lambda [] (let saved g (+ (invoke f) 1)))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "  (let h (make local (if flag (lambda [] (read)) local)) (+ (h) (h))))"))
+    (reject (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace input before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "root") "(effects)")
+      (result/is-ok (check (text/replace input "(make local" "(direct local") ""))
+      (reject "(if flag" "(if (do (tick) flag)" "root -> tick -> env.tick")
+      (reject "(make local" "(make read" "root -> invoke -> read -> env.read")
+      (reject "(invoke f)" "(invoke saved)" "root -> read -> env.read")
+      (reject "(make local" "(apply (if flag direct other) local" "root -> read -> env.read"))))
+
 (test "a data capture charges its argument immediately and its callback at each use"
   (let/* [
     (prefix (text/format

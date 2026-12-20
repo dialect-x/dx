@@ -595,9 +595,10 @@
 (struct/private Proof [(token reader/Form) (slot i32/T) (ignored bool/T)])
 
 ; A checked parameter has its own proof even when the declaration ignores it.
-(fn/private unread-candidate [(helper bool/T) (arg body/Argument)] bool/T
+; A factory can return a closure that captures another argument and ignores this one.
+(fn/private unread-candidate [(helper bool/T) (output signature/Type) (arg body/Argument)] bool/T
   (or (! (ref/is-null (get arg contract)))
-    (and helper (function/closure-input (get (get arg value) type)))))
+    (and (or helper (signature/callable output)) (function/closure-input (get (get arg value) type)))))
 
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
 (fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T bool/T))]
@@ -662,7 +663,7 @@
                 ; A checked row has a separate proof and an unread input cannot invoke its callback.
                 ; Keep condition evaluation and other escaping reads in the ordinary walk.
                 (if (and (get uses forwarders) (or (row-argument arg) (forward-argument target arg)
-                  (and (unread-candidate helper arg) (apply ignored target (get arg slot)))))
+                  (and (unread-candidate helper (get expr type) arg) (apply ignored target (get arg slot)))))
                   (forward-use uses (get arg value) stack capture)
                   (if (or (row-argument arg) (match (get (get arg value) op)
                     ((Local _) (apply delay target arg))

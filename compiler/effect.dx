@@ -2776,8 +2776,8 @@
 ; A lambda returning data can capture data and callbacks used only for invocation.
 ; An exact forwarder invokes its first parameter and passes the other arguments through.
 ; Check its body against the actual inputs when it runs.
-; Reuse the proof across invocations of the same checked function.
-(fn/private composition [(checked body/Function) (forwards Forwarder) (types (array/T signature/Type))] (option/T Passing)
+; Record unused callback slots for the argument walk when this proof succeeds.
+(fn/private composes [(checked body/Function) (forwards Forwarder) (unused (map/T i32/T InputUse))] bool/T
   (match (get checked body)
     ((Some {op (Lambda _ body)})
       (let sig (get checked signature)
@@ -2785,23 +2785,21 @@
           ({head (Builtin) name "->" permissions null}
             (let/* [
               (ctx (get sig body-context))
-              ; Flattening would charge every callback, including the unused ones.
-              (relay (array/literal bool/T true))
-              (valid (array/all (get sig parameters) (lambda [input]
-                (if (signature/callable (get input type))
-                  (match (parameter-uses body (get input token))
-                    ((DirectCalls) true)
-                    ((Unread) (do (array/set relay 0 false) true))
-                    ((Forwarded edges _)
-                      (list/all edges (lambda [edge]
-                        (and (= (get edge slot) 0) (apply forwards (get edge item))))))
-                    (_ false))
-                  (function/row-data ctx (get input type))))))]
-              (if (and valid (function/row-data ctx (get body type)))
-                (variant _ Some (if (array/get relay 0) (relay-kind checked types) (variant _ Full)))
-                (variant _ None))))
-          (_ (variant _ None)))))
-    (_ (variant _ None))))
+              (params (get sig parameters))]
+              (and (iter/all (iter/range 0 (array/length params)) (lambda [slot]
+                (let input (array/get params slot)
+                  (if (signature/callable (get input type))
+                    (match (parameter-uses body (get input token))
+                      ((:as (Unread) use) (do (map/put unused slot use) true))
+                      ((DirectCalls) true)
+                      ((Forwarded edges _)
+                        (list/all edges (lambda [edge]
+                          (and (= (get edge slot) 0) (apply forwards (get edge item))))))
+                      (_ false))
+                    (function/row-data ctx (get input type))))))
+                (function/row-data ctx (get body type)))))
+          (_ false))))
+    (_ false)))
 
 (fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse
   (let sig (get checked signature)
@@ -4427,10 +4425,16 @@
             (exact-forwarder index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
-            (let relay (composition checked forwards types)
-              (new View forwards types checked output split (dispatcher checked output) (option/is-some relay)
-                (option/value-or relay (variant _ Full)) (wraps-getter checked)
-                (variant _ None) (list/empty) (map/create) (variant _ None) false (direct-throw original)))))
+            (let/* [
+              (inputs ((map/create i32/T InputUse)))
+              (composed (composes checked forwards inputs))
+              (unused (> (map/size inputs) 0))
+              ; Flattening would charge every callback, including the unused ones.
+              (relay (if (and composed (! unused)) (relay-kind checked types) (variant _ Full)))
+              ; The eager walk must classify every slot afresh if the proof failed partway.
+              (cache (if (and unused (! composed)) (map/create) inputs))]
+              (new View forwards types checked output split (dispatcher checked output) composed
+                relay (wraps-getter checked) (variant _ None) (list/empty) cache (variant _ None) false (direct-throw original)))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)

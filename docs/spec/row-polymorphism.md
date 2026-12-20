@@ -32,6 +32,7 @@ Such a helper must take the callback first and pass all remaining arguments thro
 A chain of these helpers must end in a call to the original callback.
 Calling through an immutable local copy keeps the original callback’s effects even after a new binding shadows its name.
 An unused callback or an unused local copy contributes no invocation effects.
+When the caller chooses an unused callback, evaluating the condition still counts at construction.
 Evaluating the arguments still contributes to the caller’s effects even if it discards the lambda.
 
 Higher-order helper types can select one callback by name or by position and case.
