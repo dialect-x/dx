@@ -195,14 +195,15 @@
     (seen ((set/create text/T)))
     (cases (receiver/result-rows))]
     (and
-      (= (array/length cases) 1216)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(ref/nullable ")))) 480)
+      (= (array/length cases) 1504)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(ref/nullable ")))) 768)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(apply (ref/require-non-null ")))) 480)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(match h ")))) 288)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))
           (discard (text/contains source "(let _ "))
-          (nullable (text/contains source "(ref/require-non-null "))
+          (nullable (text/contains source "(apply (ref/require-non-null "))
           (x (and (! discard) (or (text/contains source "(keep read)") (text/contains source "(via read)"))))
           (y (text/contains source "i32/T) read)"))]
           (and

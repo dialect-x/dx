@@ -11216,6 +11216,32 @@
       (eager "(do (relay k) k)")
       (eager "(do (new Cell k) k)"))))
 
+(test "requiring a saved closure keeps setup in the factory and the host read on invocation"
+  (let/* [
+    (source (text/format
+      "(import/fn open \"env\" \"open\" [] i32/T) "
+      "(import/fn ready \"env\" \"ready\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn/private connect [(configured bool/T) (load (-> i32/T))] (-> i32/T) "
+      "  (let/* [(saved (do (open) (if configured (ref/nullable (lambda [] (load))) (ref/null (-> i32/T))))) "
+      "          (run (ref/require-non-null saved))] (do (ready) run))) "
+      "(fn validate [(p bool/T)] i32/T :effects [open ready] (do (connect p read) 0)) "
+      "(fn fetch [(p bool/T)] i32/T :effects [open ready read] (apply (connect p read)))"))
+    (deny (lambda [(old text/T) (next text/T) (reason text/T)]
+      (match (check (text/replace source old next) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (eager "validate -> connect -> read -> env.read")]
+    (and
+      (result/is-ok (check source ""))
+      (deny "[open ready]" "[ready]" "validate -> connect -> open -> env.open")
+      (deny "[open ready]" "[open]" "validate -> connect -> ready -> env.ready")
+      (deny "[open ready read]" "[open ready]" "fetch -> read -> env.read")
+      (deny "(do (ready) run)" "(do (ready) (run) run)" eager)
+      (deny "(do (ready) run)" "(do (ready) (apply (ref/require-non-null saved)) run)" eager)
+      (deny "(lambda [] (load))" "(do (load) (lambda [] (load)))" eager)
+      (deny "] (-> i32/T) " "] (-> i32/T :effects []) " "returned callback must be host-independent"))))
+
 (test "a nullable result keeps an unresolved alternative on invocation"
   (let source (text/format
     "(fn local [] i32/T 1) "

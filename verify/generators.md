@@ -36,7 +36,7 @@ They predict the complete diagnostic before repairing a rejected contract for ex
 In 128 programs the verifier repairs an incompatible contract before execution while keeping the original callback arguments.
 Half of these repaired programs make no host calls.
 
-The same module generates 60 `genericHelperRows` and 1,216 `resultRows` programs.
+The same module generates 60 `genericHelperRows` and 1,504 `resultRows` programs.
 Each group compares equivalent contracts and checks how often the application reads from the host.
 The result cases also check that constructing a callback has an empty effect report, even when invoking it reads from the host.
 

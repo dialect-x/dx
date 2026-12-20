@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track a returned callback through an explicit non-null assertion in a factory.
-Check that a missing value still traps during construction and that later invocation requires its own host permissions.
+Shorten the first `dx check` of a new loose file when the compiler is ready.
+Compare new entries, edits, invalid input and warm repeats with the host path and keep explicitly selected compilers working.
 
 ## Bootstrap details
+
+A factory can [assert that a saved callback is present](docs/spec/factory-rows.md) while keeping its invocation effects on the result.
+The [checker tests](compiler/program.test.dx) retain the assertion and the surrounding setup even when the result is discarded.
 
 `dx fix --edits` lists [missing delimiters](.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) at their original lines and columns.
 The [formatter](std/formatter.dx) also returns validated insertions with UTF-16 offsets to dX callers.
@@ -46,9 +49,6 @@ The [signature checker](compiler/signature.dx) checks arity before comparing nam
 
 A [callback factory](docs/spec/factory-rows.md) can return a closure matched through a saved option or nullable reference without invoking it.
 [Generated programs](verify/returned-callbacks.md#result-rows-and-identity-functions) check the effects of constructing, discarding and invoking the result separately.
-
-[CSV table queries](.claude/skills/dx/references/commands/search.md#filtering-csv-columns-by-name) can filter and project fields by name using `(rows csv)`.
-The [selector checks](tests/selector.test.dx) cover reordered headers, quoted names and malformed rows outside a filter.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

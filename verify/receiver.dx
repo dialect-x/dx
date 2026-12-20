@@ -240,7 +240,13 @@
 ; Compares positional, named and aliased row contracts for inline and named helpers.
 (fn generic-helper-rows [] (array/T Case) (array/init 60 generic-row))
 
-(fn/private result-row [(body text/T) (i i32/T) (spelling i32/T)] Case
+; A factory can require a non-null result even when its body builds a nullable reference.
+(struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])
+
+(fn/private factory [(body text/T) (nullable bool/T :default false) (uses-option bool/T :default false)] Factory
+  (new Factory body nullable uses-option))
+
+(fn/private result-row [(item Factory) (i i32/T) (spelling i32/T)] Case
   (let/* [
     (x (bit i 4))
     (y (bit i 3))
@@ -248,7 +254,7 @@
     (discard (bit i 1))
     (name (if alias "via" "keep"))
     (first (text/format "(" name " " (argument x) ")"))
-    (nullable (text/contains body "(ref/nullable "))
+    (nullable (get item nullable))
     (invoke (lambda [(call text/T)]
       (text/format "(apply " (if nullable (text/format "(ref/require-non-null " call ")") call) ")")))
     (second (invoke (text/format "((" name " i32/T) " (argument y) ")")))
@@ -260,9 +266,9 @@
       (0 (text/format "[(f (-> A))] " (result "(-> A :effects [(call f)])") " :effects []"))
       (1 (text/format "[(f (-> A :effects [(row E)]))] " (result "(-> A :effects [(row E)])") " :effects []"))
       (_ (text/format "[(f (-> A))] " (result "(-> A)")))))
-    (prefix (text/format (if (text/contains body "(option/T ") "(import std/option) " "")
+    (prefix (text/format (if (get item uses-option) "(import std/option) " "")
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn local [] i32/T 3)\n(fn/private (keep A) " contract " " body ")"))
+      "(fn local [] i32/T 3)\n(fn/private (keep A) " contract " " (get item body) ")"))
     (row "(-> A :effects [(row 0)])")
     (type (text/format "(-> " row " " (result row) " :effects [])"))]
     (application (variant _ Returned) prefix root (bit i 0) (reads (and (! discard) x) y)
@@ -271,14 +277,26 @@
 ; Checks that each result row is instantiated independently, including when an alias is reused.
 (fn result-rows [] (array/T Case)
   (let bodies (array/literal _
-    "(let h (ref/nullable (lambda [] (f))) (match h ((non-null k) (ref/nullable k)) (null (ref/null (-> A)))))"
-    "(let h (variant (option/T (-> A)) Some (lambda [] (f))) (match h ((Some k) k) ((None) f)))"
-    (text/format "(let h (variant (option/T (Nullable (-> A))) Some (ref/nullable (lambda [] (f)))) "
+    (factory "(ref/require-non-null (ref/nullable (lambda [] (f))))")
+    (factory "(let h (ref/nullable (lambda [] (f))) (ref/require-non-null h))")
+    (factory "(let/* [(h (ref/nullable (lambda [] (f)))) (run (ref/require-non-null h))] run)")
+    (factory "(let h (ref/nullable (lambda [] (f))) (match h ((non-null k) (ref/nullable k)) (null (ref/null (-> A)))))"
+      :nullable true)
+    (factory "(let h (variant (option/T (-> A)) Some (lambda [] (f))) (match h ((Some k) k) ((None) f)))"
+      :uses-option true)
+    (factory (text/format "(let h (variant (option/T (Nullable (-> A))) Some (ref/nullable (lambda [] (f)))) "
       "(match h ((Some (non-null k)) (ref/nullable k)) (_ (ref/null (-> A)))))")
-    "(ref/nullable (lambda [] (f)))" "(let h (lambda [] (f)) (ref/nullable h))"
-    "(let h (ref/nullable (lambda [] (f))) h)"
-    "f" "(let g f g)" "(lambda [] (f))" "(let g f (lambda [] (g)))"
-    "(let h (lambda [] (f)) h)" "(let/* [(h (lambda [] (f))) (j h) (k j)] k)" "(do (return f) f)")
+      :nullable true :uses-option true)
+    (factory "(ref/nullable (lambda [] (f)))" :nullable true)
+    (factory "(let h (lambda [] (f)) (ref/nullable h))" :nullable true)
+    (factory "(let h (ref/nullable (lambda [] (f))) h)" :nullable true)
+    (factory "f")
+    (factory "(let g f g)")
+    (factory "(lambda [] (f))")
+    (factory "(let g f (lambda [] (g)))")
+    (factory "(let h (lambda [] (f)) h)")
+    (factory "(let/* [(h (lambda [] (f))) (j h) (k j)] k)")
+    (factory "(do (return f) f)"))
     ; Each body has 32 combinations and three spellings, except the early return with no inferred spelling.
     (array/init (- (* (array/length bodies) 96) 32) (lambda [i]
       (let/* [

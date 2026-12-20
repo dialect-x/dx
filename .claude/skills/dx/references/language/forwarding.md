@@ -87,6 +87,7 @@ The assertion can still trap on null.
 
 A [factory](../../../../../docs/spec/factory-rows.md) can match a saved nullable closure or an optional closure and return the payload without invoking it.
 A call in the guard requires permission at construction.
+Returning `(ref/require-non-null saved)` checks for null immediately and leaves the closure’s host calls until invocation.
 
 A returned closure can capture a nullable callback or an immutable field that holds one.
 In the example below, creating the closure requires no host access.

@@ -495,6 +495,8 @@
             (variant _ Visit value false rest))
           ((Primitive "ref/nullable" (:array value)) :when (and (! ordinary) (function/closure-input (get expr type)))
             (variant _ Visit value false rest))
+          ((Primitive "ref/require-non-null" (:array value)) :when (and (! ordinary) (function/closure-input (get value type)))
+            (variant _ Visit value false rest))
           (_ (value-steps uses expr ordinary rest)))))))
 
 ; Find the delayed body without discarding earlier effects in an initializer.

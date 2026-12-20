@@ -13,6 +13,11 @@ A factory can match a saved nullable closure or a closure inside one or more sta
 For example, `(match saved ((non-null task) task) (null local))` can return a forwarding closure or a local fallback without calling either one.
 A call in the initializer, guard or selected arm still runs during construction.
 
+A factory can also return a forwarding closure through `ref/require-non-null`.
+The assertion runs during construction and can trap on null even when the caller discards the result.
+A successful assertion leaves the callback dependency on the returned function.
+The checker still charges the factory for setup calls and for invoking a saved alias before returning it.
+
 A returned closure can [capture a nullable callback](../../.claude/skills/dx/references/language/forwarding.md#passing-a-nullable-callback) through a local or an immutable field.
 A match on the captured value and a direct call through `ref/require-non-null` keep the callback dependency on invocation.
 A closed dispatcher that matches its own nullable argument uses the value supplied to each call.

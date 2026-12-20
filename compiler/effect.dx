@@ -3472,7 +3472,7 @@
           ((TryOption target _ reason) (with parent {op (variant _ TryOption target value reason)}))
           ((TryResult target _ mapper) (with parent {op (variant _ TryResult target value mapper)}))
           ((Present _) (with parent {op (variant _ Present value)}))
-          ((Primitive "ref/nullable" _) (with parent {op (variant _ Primitive "ref/nullable" (array/literal body/Expr value))}))
+          ((Primitive name (:array _)) (with parent {op (variant _ Primitive name (array/literal body/Expr value))}))
           ((Variant token item _) (with parent {op (variant _ Variant token item (array/literal body/Expr value))}))
           ((:or (Let _ _) (Do _)) (restore-tail value parent))
           (_ (trap)))) rest))
@@ -3987,7 +3987,8 @@
     ((:or (TryResult _ _ _) (TryOption _ _ _) (New _)) (forwarding-result uses value (list/empty)))
     ; A return leaves the factory before the binding takes effect.
     ; Let the surrounding sequence split those paths before simplifying the continuing arms.
-    ((:or (If _ _ _) (Primitive (:or "select" "ref/nullable") _) (Match _ _) (Present _) (Variant _ {name (:or "Some" "Ok" "Err")} _))
+    ((:or (If _ _ _) (Primitive (:or "select" "ref/nullable" "ref/require-non-null") _)
+      (Match _ _) (Present _) (Variant _ {name (:or "Some" "Ok" "Err")} _))
       :when (single-exit value)
       (forwarding-result uses value (list/empty)))
     (_ value)))
@@ -4012,6 +4013,10 @@
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)) (Primitive "ref/nullable" (:array value)))
       :when (or (optional-callback (get expr type)) (tagged-option (get expr type)))
+      (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
+    ; Follow the reference without removing the assertion or moving its operand's setup.
+    ((Primitive "ref/require-non-null" (:array value))
+      :when (function/closure-input (get value type))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
     ((TryOption _ operand _)
       :when (and (or (optional-callback (get operand type)) (function/option-result (get operand type)))
