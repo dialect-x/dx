@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track the callback through several consecutive [protected expressions](verify/exceptions.md#enclosing-handlers) when the innermost handler consumes the only possible throw.
-Check that increasing nesting depth does not repeatedly scan the same branches.
+Add direct presence and failure predicates for [options and results](.claude/skills/dx/references/standard-library/results.md).
+Check both tags with the [symbolic reducer](verify/laws.md#option-laws), including a present option with an absent payload.
 
 ## Bootstrap details
+
+The checker examines consecutive [protected expressions](verify/exceptions.md#enclosing-handlers) once when identifying the callbacks their handlers can return.
+If the innermost handler consumes the only possible throw, more layers add no callback choice.
 
 A nested [exception handler](verify/exceptions.md#enclosing-handlers) can finish a local throw without exposing the enclosing handler’s callback.
 The checker still includes earlier calls, rethrows and any competing tag.
@@ -46,9 +49,6 @@ A competing throw while evaluating an argument keeps the handler unresolved.
 
 A [mixed search](.claude/skills/dx/references/commands/search.md) can run up to four files and directories through the prepared dX command.
 It streams each file separately and opens only the requested directories in argument order.
-
-The [section reader](pkg/README.md#reading-one-markdown-section) can search titles and fragments across a page or inside one section.
-Use `./dx run pkg/section.dx --search row < docs/glossary.md` to find the callback and host row definitions.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

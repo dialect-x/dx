@@ -1469,10 +1469,10 @@
     (or (demand/callback-array type)
       (match type ({head (Named _)} true) (_ false)))))
 
-(fn/private branches [(bindings inference/T) (scope Scope) (choices (array/T body/Expr)) (stack (Nullable Parent))]
-  (option/T Known)
+(fn/private branches [(bindings inference/T) (scope Scope) (choices (array/T body/Expr)) (stack (Nullable Parent))
+  (inside-try bool/T :default false)] (option/T Known)
   (descend bindings scope (array/get choices 0)
-    (ref/nullable (variant Parent Branches choices 1 (variant _ None) stack))))
+    (ref/nullable (variant Parent Branches choices 1 (variant _ None) stack)) :inside-try inside-try))
 
 (fn/private element-targets [(bindings inference/T) (scope Scope) (item body/Expr)] Targets
   (match (get item op)
@@ -1576,8 +1576,8 @@
     (descend bindings scope operand (ref/nullable (variant Parent Unwrap name stack)))
     (resume-value bindings scope stack (variant _ None))))
 
-(fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (Nullable Parent))]
-  (option/T Known)
+(fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (Nullable Parent))
+  (inside-try bool/T :default false)] (option/T Known)
   (match (get value op)
     ; An if whose arms both exit cannot contribute an unknown value to a surrounding try.
     ((If _ _ _) :when (signature/exits (get value type))
@@ -1640,13 +1640,13 @@
         ((Match _ subset) subset)
         (_ arms))
         (branches bindings scope (array/map selected (lambda [arm] (get arm body))) stack)))
-    ((Try input _) :when (handled-locally bindings scope input)
-      (descend bindings scope input stack))
     ((Try input handlers) :when (aggregate-result bindings value)
-      (do
-        (catch-callbacks bindings scope input handlers)
-        (branches bindings scope (array/init (+ 1 (array/length handlers)) (lambda [i]
-          (if (= i 0) input (get (array/get handlers (- i 1)) body)))) stack)))
+      (match (handled-result bindings scope input inside-try)
+        ((Some result) (descend bindings scope result stack :inside-try true))
+        (_ (do
+          (catch-callbacks bindings scope input handlers)
+          (branches bindings scope (array/init (+ 1 (array/length handlers)) (lambda [i]
+            (if (= i 0) input (get (array/get handlers (- i 1)) body)))) stack :inside-try true)))))
     ((Let entries result) :when (aggregate-result bindings value)
       (do (learn bindings scope entries) (sequence-tail bindings scope value result stack)))
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
@@ -1817,6 +1817,14 @@
             ((Some arm) (direct-handler (get arm body)))
             (_ false)))))
     (_ false)))
+
+; Check a chain of protected expressions once, including when its innermost handler can throw.
+; A failed check keeps every enclosing result and skips repeated probes of the same nested input.
+(fn/private handled-result [(bindings inference/T) (scope Scope) (value body/Expr) (inside-try bool/T)] (option/T body/Expr)
+  (if inside-try (variant _ None)
+    (match (get value op)
+      ((Try (:as {op (Try _ _)} input) _) (handled-result bindings scope input false))
+      (_ (if (handled-locally bindings scope value) (variant _ Some value) (variant _ None))))))
 
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
@@ -2013,7 +2021,7 @@
   (collect-targets bindings scope expr (ref/null TargetChoice)))
 
 (fn/private collect-targets [(bindings inference/T) (scope Scope) (expr body/Expr)
-  (pending (Nullable TargetChoice))] Targets
+  (pending (Nullable TargetChoice)) (inside-try bool/T :default false)] Targets
   (let items (match (get expr op)
     ; Explicit returns are checked separately and a throw supplies no normal result.
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _)) (list/empty))
@@ -2047,16 +2055,17 @@
         (_ arms))
         (array/fold selected ((list/empty Target)) (lambda [items arm]
           (union items (targets bindings scope (get arm body)))))))
-    ((Try value _) :when (handled-locally bindings scope value)
-      (return (collect-targets bindings scope value pending)))
     ; Any completing arm can supply the callback even when the protected expression also returns one.
     ((Try value handlers)
-      (do
-        (catch-callbacks bindings scope value handlers)
-        ; A strict operation can retain checked operands after an unconditional exit.
-        (array/fold handlers
-          (if (signature/exits (get value type)) (list/empty) (targets bindings scope value))
-          (lambda [items handler] (union items (targets bindings scope (get handler body)))))))
+      (match (handled-result bindings scope value inside-try)
+        ((Some result) (return (collect-targets bindings scope result pending :inside-try true)))
+        (_ (do
+          (catch-callbacks bindings scope value handlers)
+          ; A strict operation can retain checked operands after an unconditional exit.
+          (array/fold handlers
+            (if (signature/exits (get value type)) (list/empty)
+              (collect-targets bindings scope value (ref/null TargetChoice) :inside-try true))
+            (lambda [items handler] (union items (targets bindings scope (get handler body)))))))))
     ((Let entries value) (do (learn bindings scope entries) (return (collect-targets bindings scope value pending))))
     ((Do steps) :when (> (array/length steps) 0)
       (return (collect-targets bindings scope (array/get steps (- (array/length steps) 1)) pending)))

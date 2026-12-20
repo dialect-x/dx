@@ -57,7 +57,8 @@ The mutation trusts the outer call alone and must miss the earlier read.
 Run `node verify/effect.mjs --model nestedThrows --mutate` for 72 programs and 144 executions.
 An inner `try` can receive the same local tag from a direct throw, a helper call or either branch of a choice.
 When the first matching handler supplies a direct value, an enclosing handler cannot supply the callback.
-Check closure and native callbacks returned alone or in records.
+Check closure and native callbacks returned alone or in records through two, three and four nested `try` expressions.
+Probe the innermost protected expression once and keep every enclosing handler if the check fails.
 Keep the outer callback when an inner handler rethrows or raises a new exception.
 The mutation assumes the selected handler cannot throw and must miss a read reached by a rethrow.
 

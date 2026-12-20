@@ -861,7 +861,12 @@
       (12 (text/format "(catch retry [j] " (value a) ")"))
       (13 (text/format "(catch stop [j] " (value a) ")"))
       (_ (text/format "(catch retry [{body f}] " (value "f") ")"))))
-    (body (text/format "(try (try " input " " arm ") (catch/all " (value b) "))"))
+    (wrap (lambda [(inner text/T)] (text/format "(try " inner " (catch/all " (value b) "))")))
+    (nested (wrap (text/format "(try " input " " arm ")")))
+    (body (match mode
+      ((:or 1 8 10) (wrap nested))
+      ((:or 4 9 11) (wrap (wrap nested)))
+      (_ nested)))
     (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
       "(type/alias F (" (if native "FnRef" "->") " i32/T))\n(struct Job [(body F)])\n(tag retry [Job])\n(tag stop [Job])\n"
       "(fn/private send [(x F)] " output " (throw retry (new Job x)))\n"

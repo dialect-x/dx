@@ -181,9 +181,11 @@
       (text/contains (get (array/get cases 0) text) "(try (try (throw retry (new Job local)) (catch retry [{body f}] f)) (catch/all read))")
       (text/contains (get (array/get cases 9) text) "(catch/ref retry [{body f} ex] f)")
       (text/contains (get (array/get cases 27) text) "(get (try (try (if flag (throw retry (new Job (ref/func local))) (new Job (ref/func local)))")
+      (text/contains (get (array/get cases 34) text) "(get (try (try (try (try (if flag (send local)")
       (match (array/get cases 65)
         ({text code runs (:array {result 3} {result 7})}
-          (text/contains code "(catch/ref retry [j ex] (rethrow ex))"))
+          (and (text/contains code "(try (try (try (if flag (send (ref/func local))")
+            (text/contains code "(catch/ref retry [j ex] (rethrow ex))")))
         (_ false))
       (text/contains (get (array/get cases 71) text) "(catch retry [j] (throw stop j))"))))
 

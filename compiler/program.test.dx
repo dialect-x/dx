@@ -11520,6 +11520,7 @@
     (unknown (text/format read "\n  (unresolved \"indirect call\" (path \"root\")))"))]
     (and
       (text/= (report "(try (send local) (catch retry [{body f}] f))") "(effects)")
+      (text/= (report "(try (try (send local) (catch retry [{body f}] f)) (catch/all read))") "(effects)")
       (text/= (report "(try (if flag (send local) local) (catch/ref retry [j e] (rethrow e)) (catch retry [j] local))")
         (text/format read ")"))
       (text/= (report "(try (if flag (discard (throw stop (new Job local)) local) (send local)) (catch retry [{body f}] f))")
