@@ -335,6 +335,23 @@
       (reports (text/format prefix "i32/T (take))")
         "input.dx:2:30: expected a function, got bool/T" true))))
 
+(test "fixed arguments keep the lambda hint and check each helper against its own input"
+  (let/* [
+    (code (text/format
+      "(fn run [(thunk (-> i32/T :effects []))] i32/T (thunk)) "
+      "(fn use [(helper (-> (-> i32/T :effects []) i32/T)) (step (-> i32/T i32/T))] i32/T "
+      "  (step (helper (lambda [] 1)))) "
+      "(fn f [] i32/T (use :step (lambda [x] x) :helper run))"))
+    (index (index-of code))]
+    (and
+      (match (body/check index (signature index "f"))
+        ((Ok {op (Call _ (:array
+          {slot 1 value {op (Lambda _ {type {name "i32/T"}})}}
+          {slot 0 value {op (Function {token {value (Symbol "run")}} _)}}))}) true)
+        (_ false))
+      (reports (text/replace code "helper (-> (-> i32/T :effects [])" "helper (-> (-> i32/T)")
+        "a function requiring a bounded callback must be called directly or passed to a matching helper parameter"))))
+
 (test "a recursive call retains the function definition and typed argument"
   (let/* [
     (index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))
@@ -965,6 +982,25 @@
     (match (body/check index (signature index "f"))
       ((Err {message message}) (text/contains message "requires Y to implement A"))
       (_ false))))
+
+(test "bounded callback arguments keep their contracts across reordering and omission"
+  (let/* [
+    (direct (index-of (text/format
+      "(fn use [(plain (-> i32/T)) (safe (-> i32/T :effects [])) (n i32/T :default 3)] i32/T (+ (safe) n)) "
+      "(fn f [] i32/T (use :safe (lambda [] 1) :plain (lambda [] 2)))")))
+    (local (index-of "(fn f [(run (-> (-> i32/T :effects []) i32/T))] i32/T (run (lambda [] 42)))"))]
+    (and
+      (match (body/check direct (signature direct "f"))
+        ((Ok {op (Call _ (:array
+          {slot 1 contract (non-null {token {value (Symbol "safe")} type bound})}
+          {slot 0 contract null}
+          {slot 2 omitted true contract null}))})
+          (signature/bounded bound))
+        (_ false))
+      (match (body/check local (signature local "f"))
+        ((Ok {op (Call _ (:array {slot 0 contract (non-null {token {value (Symbol "run")} type bound})}))})
+          (signature/bounded bound))
+        (_ false)))))
 
 (test "call arguments keep written order and point to the declared default"
   (let/* [

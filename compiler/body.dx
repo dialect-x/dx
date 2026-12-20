@@ -104,9 +104,10 @@
 ; Lowers a labeled call.
 ; Keeps each typed value in evaluation order with its parameter slot and optional label.
 ; Retains callback requirements at the call site because two aliases can impose different bounds.
+; A null contract means this argument needs no callback proof.
 ; Omitted arguments carry forms from the declaration, which can be in another file.
 (struct Argument [(slot i32/T) (omitted bool/T) (label (Nullable reader/Form)) (value Expr)
-  (contract (option/T declaration/Parameter))])
+  (contract (Nullable declaration/Parameter))])
 ; Distinguishes source branches from calls in a sequence and projections of an ordered match.
 ; A projected arm stores its source index, with one past the end for the shared continuation.
 (enum ArmOrder (Source) (Sequence) (Projected (array/T Arm) i32/T))
@@ -1601,6 +1602,11 @@
   (if (signature/accepts expected (get arg type)) (variant _ Ok ())
     (raise (type-error scope expected arg (argument-label scope name i)))))
 
+(fn/private infer-operand [(scope Scope) (form reader/Form) (type signature/Type) (receiver bool/T :default true)]
+  (result/T Expr signature/Error)
+  (let hint (variant option/T Some type)
+    (infer scope form hint :receiver receiver :recipient (if receiver hint (variant _ None)))))
+
 (fn/private arguments [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T)
   (count i32/T) (expected (-> i32/T signature/Type)) (receiver bool/T :default false)
   (trailing i32/T :default 0) (offset i32/T :default 0)] (result/T (array/T Expr) signature/Error)
@@ -1609,8 +1615,7 @@
       (lambda [(i i32/T)] (result/T Expr signature/Error)
         (let/* [
           (type (apply expected i))
-          (arg (try/result (infer scope (array/get items (+ start i)) (variant _ Some type) :receiver receiver
-            :recipient (if receiver (variant _ Some type) (variant _ None)))))]
+          (arg (try/result (infer-operand scope (array/get items (+ start i)) type receiver)))]
           (do (try/result (check-argument scope name (+ offset i) type arg))
             (if receiver (try/result (check-forwarder scope type arg)) ())
             (variant _ Ok arg)))) receiver)))
@@ -1849,9 +1854,11 @@
     (_ false))
     (match (signature/underlying pattern)
       ({head (Builtin) name "->" args types} :when callback-input
-        (let output (array/get types (- (array/length types) 1))
-          (infer-with-context scope form (variant _ Some pattern) (ref/nullable context)
-            (inference/partial context output) receiver (if named (variant _ Some pattern) (variant _ None)))))
+        (let/* [
+          (output (array/get types (- (array/length types) 1)))
+          (hint (variant option/T Some pattern))]
+          (infer-with-context scope form hint (ref/nullable context)
+            (inference/partial context output) receiver (if named hint (variant _ None)))))
       (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern)
         :recipient (if named (variant _ Some pattern) (variant _ None)))))))
 
@@ -2055,11 +2062,11 @@
             (if (optional-input params slot direct)
               (new Expr (get value form) type (variant Op Present value)) value)
             (if (signature/bounded (get param type))
-              (do (set (get scope caller) contracts true) (variant _ Some param))
-              (variant _ None))))
+              (do (set (get scope caller) contracts true) (ref/nullable param))
+              (ref/null declaration/Parameter))))
         (let slot (array/get (get plan omitted) (- i (array/length written)))
           (new Argument slot true (ref/null reader/Form)
-            (default-value (array/get resolved slot) (get (array/get params slot) presence)) (variant _ None)))))))]
+            (default-value (array/get resolved slot) (get (array/get params slot) presence)) (ref/null declaration/Parameter)))))))]
     (match (array/find written (lambda [arg] (signature/exits (get arg type))))
       ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
       (_ (new Expr form (array/get resolved size) (variant Op Call callee args))))))
@@ -2108,7 +2115,7 @@
       (let/* [
         (input (array/get inputs i))
         (type (type-at i))
-        (value (try/result (infer scope (get input value) (variant _ Some type) :receiver true :recipient (variant _ Some type))))]
+        (value (try/result (infer-operand scope (get input value) type)))]
         (do (try/result (check-input scope name input type value))
           (variant _ Ok value))))))
 
@@ -2221,8 +2228,8 @@
         (new Argument i false (ref/null reader/Form) (array/get args i)
           (if (signature/bounded (array/get types i))
             (do (set (get scope caller) contracts true)
-              (variant _ Some (new declaration/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))
-            (variant _ None)))))))))
+              (ref/nullable (new declaration/Parameter (get target form) (array/get types i) (variant _ Required) (variant _ None))))
+            (ref/null declaration/Parameter)))))))))
 
 ; Arguments are checked in the caller before the lambda parameters enter scope.
 ; A written parameter can guide an argument that would have no type on its own.
@@ -2591,7 +2598,7 @@
     ((Group 40 (:array {value (Symbol "apply")} (:as {value (Symbol op)} token) inner)) :when (text/= name op)
       (applications scope callee name direct input inner (list/prepend (new Application arg token "apply") pending)))
     (_
-      (let value (try/result (infer scope arg (variant _ Some input) :receiver true :recipient (variant _ Some input)))
+      (let value (try/result (infer-operand scope arg input))
         (list/try-fold pending value (lambda [(previous Expr) (item Application)] (result/T Expr signature/Error)
           (let target (with callee {form (get item callee)})
             (do (try/result (check-argument scope (get item name) 0 input previous))
@@ -6400,8 +6407,7 @@
   (first UnaryStage) (steps (list/T UnaryStage))] (result/T Expr signature/Error)
   (let/* [
     (input (array/get items 1))
-    (hint (variant (option/T signature/Type) Some (get first input)))
-    (value (try/result (infer scope input hint :receiver true :recipient hint)))
+    (value (try/result (infer-operand scope input (get first input))))
     (last (array/get items (- (array/length items) 1)))]
     (list/try-fold steps value (lambda [(arg Expr) (step UnaryStage)] (result/T Expr signature/Error)
       (let/* [

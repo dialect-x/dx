@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share argument type hints when a call uses the same expected and receiving type.
-Measure allocations and preserve callback checks across reordered and omitted arguments.
+Add a right fold for arrays and use it to put imports on a work list in source order.
+Check evaluation order, tail sharing and the cost of keeping unused operations out of a standalone build.
 
 ## Bootstrap details
+
+The [body checker](compiler/body.dx) shares type hints across arguments and keeps a callback contract only where needed.
+[Inference tests](compiler/body.test.dx) check lambda types and preservation of callback bounds after argument reordering or omission.
 
 A [pinned library](docs/spec/dependencies.md) can import private JSON settings while building offline.
 [Git tests](tests/git-graph.mjs) change only the settings in a provider shared by two direct dependencies.
@@ -46,9 +49,6 @@ The [dependency report](docs/guide/inspection.md#exploring-dependencies-and-data
 
 The [source mapper](docs/spec/mapping.md) transfers a command, its path table and its instruction markers in three frames.
 [Mapping tests](tools/source-map.test.dx) cover repeated paths, coincident instructions and positions that span several bytes.
-
-A [quoted JSON import](docs/spec/data-imports.md) exposes typed settings and preserves locations in the data file.
-[Compiler tests](compiler/content.test.dx) cover diagnostics, edits, definitions and unused values.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

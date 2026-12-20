@@ -431,8 +431,8 @@
         (change "(vector/push pending (argument-proof (get arg value) param))"
           "(match (get (get param token) value) ((Symbol \"k\") ()) (_ (vector/push pending (argument-proof (get arg value) param))))"))
       (register "contract" "aliases" 64 run
-        (change "((Some param) (vector/push pending (argument-proof"
-          "((Some param) :when (= (get arg slot) 0) (vector/push pending (argument-proof"))
+        (change "((non-null param) (vector/push pending (argument-proof"
+          "((non-null param) :when (= (get arg slot) 0) (vector/push pending (argument-proof"))
       (register "contract" "contracts" 48 run skip-argument-proof)
       (register "factory" "record-exits" 180 run
         (change "(variant body/Op If condition yes (continue-arm parent i no rest))"

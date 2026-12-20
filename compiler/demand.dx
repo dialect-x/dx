@@ -330,7 +330,7 @@
 ; Recognizes an argument whose helper can invoke its callback under a checked row.
 (fn row-argument [(arg body/Argument)] bool/T
   (match (get arg contract)
-    ((Some {type {permissions (non-null {slots slots})}}) (> (array/length slots) 0))
+    ((non-null {type {permissions (non-null {slots slots})}}) (> (array/length slots) 0))
     (_ false)))
 
 ; Defers a forwarder only when a named callee can supply its actual receivers.
@@ -587,9 +587,8 @@
 
 ; A checked parameter has its own proof even when the declaration ignores it.
 (fn/private unread-candidate [(helper bool/T) (arg body/Argument)] bool/T
-  (match (get arg contract)
-    ((Some _) true)
-    (_ (and helper (function/closure-input (get (get arg value) type))))))
+  (or (! (ref/is-null (get arg contract)))
+    (and helper (function/closure-input (get (get arg value) type)))))
 
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
 (fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T bool/T))]
@@ -785,7 +784,7 @@
               ((Call (:as {op (Local _) type {token {value (Group 40 (:array {value (Symbol "variant/fn")} _ _))}}} target) args)
                 :when defer-fields
                 (need target (array/fold args rest (lambda [stack arg]
-                  (field-step (match (get arg contract) ((Some _) true) (_ false)) (get arg value) stack)))))
+                  (field-step (! (ref/is-null (get arg contract))) (get arg value) stack)))))
               ((Call target args) :when defer-fields
                 (need target (array/fold args rest (lambda [stack arg]
                   (match (get (get arg value) op)

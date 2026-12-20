@@ -2004,7 +2004,7 @@
       :when (and (> (array/length args) 0) (variant/is-enum (specialize bindings (get body type))))
       (let slots (list/filter-map (list/of-array args) (lambda [arg]
         (match arg
-          ({omitted false contract (None) value {op (Local token) type type}}
+          ({omitted false contract null value {op (Local token) type type}}
             :when (variant/is-enum (specialize bindings type))
             (option/map (array/find-index tokens (lambda [param] (ref/same param token)))
               (lambda [source] (new Index (get arg slot) source))))
@@ -2170,7 +2170,7 @@
     ((Some (Direct items)) :when (demand/row-argument arg)
       (let results (list/map items returned-target)
         (match (get arg contract)
-          ((Some {type {permissions (non-null bound)}})
+          ((non-null {type {permissions (non-null bound)}})
             :when (and (list/any results (lambda [item] (match item ((:or (Predicate _) (Produced _) (Matched _)) true) (_ false))))
               (list/all results (lambda [item] (match item ((:or (Predicate _) (Produced _) (Matched _) (Named _ _)) true) (_ false)))))
             ; A helper can itself escape, so preserve the row for subsequent invocations.
@@ -2192,7 +2192,7 @@
         ((Some (Direct items)) (list/any items delayed-helper))
         (_ false)))))
     (match (get arg contract)
-      ((Some {type {permissions (non-null bound)}})
+      ((non-null {type {permissions (non-null bound)}})
         (add-callback out (get arg slot) (variant _ Some (permitted-targets bound))))
       (_ (trap)))
     (add-callback out (get arg slot) value)))
@@ -2514,7 +2514,7 @@
     ((Call {op (Function item types)} args)
       (array/find-map args (lambda [arg]
         (match arg
-          ({contract (None) omitted false value (:as {op (Lambda _ body)} closure)}
+          ({contract null omitted false value (:as {op (Lambda _ body)} closure)}
             :when (= reads (closure-reads closure ours))
             (let calls (array/literal i32/T 0)
               (do
@@ -2552,7 +2552,7 @@
           ((Call {op (Function item types)} args)
             (array/for-each args (lambda [arg]
               (match arg
-                ({contract (None) omitted false :slot :value} :when (ours value)
+                ({contract null omitted false :slot :value} :when (ours value)
                   (set uses relays (list/prepend (new Relay node item types slot) (get uses relays))))
                 (_ ())))))
           ((Call target _) :when (ours target) (set uses calls (+ 1 (get uses calls))))
@@ -2610,7 +2610,7 @@
 
 (fn/private stored-argument [(factory Factories) (view View) (types (array/T signature/Type)) (arg body/Argument)] bool/T
   (match arg
-    ({contract (None) :slot value {op (:or (Lambda _ _) (Local _)) type type}} :when (callable type)
+    ({contract null :slot value {op (:or (Lambda _ _) (Local _)) type type}} :when (callable type)
       (stores-input factory view types slot (list/empty)))
     (_ false)))
 
@@ -2635,7 +2635,7 @@
 
 (fn/private mapper-argument [(bindings inference/T) (arg body/Argument)] bool/T
   (match arg
-    ({contract (None) value {op (:or (Local _) (Lambda _ _)) type type}}
+    ({contract null value {op (:or (Local _) (Lambda _ _)) type type}}
       (match (signature/underlying (specialize bindings type))
         ({head (Builtin) name "->" args (:array input _)} (callback-parameter input))
         (_ false)))
@@ -2713,7 +2713,7 @@
 ; Keep captured inputs in their defining scope until the invocation supplies the data case.
 (fn/private delay-mapper [(bindings inference/T) (scope Scope) (target body/Expr) (arg body/Argument)] bool/T
   (match arg
-    ({contract (None) value {op (:or (Local _) (Lambda _ _)) type type}}
+    ({contract null value {op (:or (Local _) (Lambda _ _)) type type}}
       :when (callable type)
       (match (get target op)
         ((Function item types)
@@ -3068,7 +3068,7 @@
       (let/* [
         (apply-type (lambda [(t signature/Type)] (specialize bindings t)))
         (actual (array/init (array/length args)
-          (lambda [i] (new body/Argument i false (ref/null reader/Form) (array/get args i) (variant _ None)))))
+          (lambda [i] (new body/Argument i false (ref/null reader/Form) (array/get args i) (ref/null declaration/Parameter)))))
         (known (callbacks bindings scope actual))]
         (method-call index search work decl name (apply-type receiver) (array/map inputs apply-type)
           (apply-type (get expr type)) (array/map extra apply-type) known (index-arguments scope actual known))))
@@ -4899,7 +4899,7 @@
               ((Call _ args)
                 (array/for-each args (lambda [arg]
                   (match (get arg contract)
-                    ((Some param) (vector/push pending (argument-proof (get arg value) param)))
+                    ((non-null param) (vector/push pending (argument-proof (get arg value) param)))
                     (_ ())))))
               (_ ()))))
           ; Demand analysis can visit later arguments first.
