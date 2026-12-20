@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid counting the body of a callback stored in a nullable reference when its receiver provably ignores it.
-Keep the effects of constructing that argument, enforce explicit contracts and check other uses independently.
+Reduce temporary allocation when resolving scalar aliases.
+Compare qualified names, shadowing, editor positions and compiler output with the current resolver.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/helper-positions.md) can defer a nullable closure passed to a provably unread parameter.
+[Generated programs](verify/optional-callbacks.md#calls-through-nullable-references) check argument setup separately from callback invocation.
 
 The [launcher](docs/spec/installation.md) diagnoses an incompatible compiler response before writing a source map or fetching a Git provider.
 [Command tests](tests/launcher.mjs) preserve existing outputs and exercise both compiler selection mechanisms.
@@ -46,9 +49,6 @@ The [shared reader](tools/source-batch.dx) validates the file boundaries before 
 
 The [checkout tests](tests/local-compiler.mjs) run independent commands against the same broken compiler in parallel.
 Each group finishes before another edit, cache change or cleanup.
-
-The [signature checker](compiler/signature.dx) formats a type argument count error only when the counts differ.
-[Signature tests](compiler/signature.test.dx) check the displayed namespace, offending token and order of diagnostics.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

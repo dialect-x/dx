@@ -84,7 +84,9 @@ Passing `repeat` to `offline` elsewhere does not change the callback at this cal
 An unrelated escape can still produce an unresolved indirect call.
 
 If every possible helper leaves a callback parameter unread, passing a lambda there does not require permission for its body.
-This also applies when the callback is wrapped in one standard option.
+The same rule applies to a nullable closure and to standard options around either form.
+For an unread parameter `(f (Nullable (-> i32/T)))`, passing `(ref/nullable (lambda [] (read)))` does not call `read`.
+Passing `(ref/nullable (do (read) (lambda [] 0)))` still calls `read` to prepare the argument.
 For an unread parameter `(f (option/T (-> i32/T)) :optional)`, the call `(skip :f (lambda [] (read)))` needs no access to `read`.
 An explicit `(variant _ Some (lambda [] (read)))` passed to a required option works the same way.
 The checker follows named dX functions across imports, local lambdas and choices between them.

@@ -4,8 +4,9 @@
 
 ## Calls through nullable references
 
-Run `node verify/effect.mjs --model nullableCalls --mutate` for 104 programs and 208 executions.
+Run `node verify/effect.mjs --model nullableCalls --mutate` for 136 programs and 272 executions.
 Compare closures and native references after non-null assertions, matches, immutable field reads and calls to nullable factories.
+Pass inline and saved nullable closures to required and optional parameters with and without a call in the helper.
 Count argument setup even when the helper ignores the callback.
 The mutation drops a wrapped target and must permit a reachable host read.
 

@@ -64,7 +64,8 @@ Check each argument against the parameter contract and inspect each direct targe
 Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
 For a helper over supported data and callbacks over that data, a slot is unused only if every possible target leaves the corresponding parameter unread.
-The proof covers a direct closure or consecutive standard options around it, including an implicit wrapper for a supplied optional argument.
+The proof covers a direct closure or a closure wrapped in `ref/nullable`.
+Consecutive standard options may surround either form, including the implicit wrapper for a supplied optional argument.
 Check aggregate visibility in the lexical context of the call, including when a captured lambda runs in another function.
 Follow named declarations across imports and use the checked parameter slot even when arguments are reordered.
 Missing bodies and unknown targets prevent the proof.

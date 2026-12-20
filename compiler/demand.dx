@@ -370,7 +370,7 @@
 (fn/private forward-use [(uses T) (value body/Expr) (rest Steps)
   (capture (-> reader/Form body/Expr unit/T))] Steps
   (match (get value op)
-    ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
+    ((:or (Present inner) (Variant _ {name "Some"} (:array inner)) (Primitive "ref/nullable" (:array inner)))
       :when (stored-callback (get value type))
       (forward-use uses inner rest capture))
     ((Variant _ {name (:or "Ok" "Err")} (:array inner))

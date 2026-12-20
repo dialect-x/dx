@@ -356,7 +356,7 @@
         (change "(direct-handler (get arm body))" "true"))
       (register "delivery" "competing-throws" 16 run
         (change "(= (map/size sent) 1)" "true"))
-      (register "delivery" "nullable-calls" 104 run
+      (register "delivery" "nullable-calls" 136 run
         (change "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))\n      (return (collect-targets bindings scope value pending))"
           "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value)) (list/empty)"))
       (register "delivery" "unused-options" 96 rows drop-option-targets)

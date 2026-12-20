@@ -272,7 +272,7 @@
       (array/all cases (lambda [item] (and (set/insert seen (get item text)) (sources item pass) (check item)))))))
 
 (test "nullable callback setup and invocation report different effect paths"
-  (grants (delivery/nullable-calls) 104 34 permitted))
+  (grants (delivery/nullable-calls) 136 46 permitted))
 
 (test "generic record and enum helpers retain setup when they skip the callback"
   (grants (delivery/unused-data) 128 48 permitted))

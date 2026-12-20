@@ -10561,6 +10561,35 @@
       (reject "(let g CB (do (skip :f g) (g)))" host)
       (reject "(strict :f CB)" "callback argument 'f' must be host-independent"))))
 
+(test "host effects keep nullable callback setup, escapes and calls outside an unread slot"
+  (let/* [
+    (code (text/format
+      "(import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (Nullable (-> i32/T))) "
+      "(fn skip [(f Task)] i32/T 3) "
+      "(fn maybe [(f (option/T Task) :optional)] i32/T 3) "
+      "(fn nested [(f (option/T (option/T Task)))] i32/T 3) "
+      "(fn invoke [(f Task)] i32/T (match f ((non-null g) (g)) (null 3))) "
+      "(fn keep [(f Task)] Task f) "
+      "(fn strict [(f (Nullable (-> i32/T :effects [])))] i32/T 3) "
+      "(fn root [(flag bool/T)] i32/T :effects [] BODY)"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) "")))
+    (reject (lambda [(body text/T) (reason text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (host "root -> read -> env.read")]
+    (and
+      (result/is-ok (run "(skip (ref/nullable CB))"))
+      (result/is-ok (run "(let saved CB (maybe :f (ref/nullable saved)))"))
+      (result/is-ok (run "(nested (variant _ Some (variant _ Some (ref/nullable CB))))"))
+      (result/is-ok (run "(let f (ref/nullable CB) (apply (if flag skip (lambda [(x Task)] 1)) f))"))
+      (reject "(skip (ref/nullable (do (read) CB)))" host)
+      (reject "(apply (if flag skip invoke) (ref/nullable CB))" host)
+      (reject "(let f (ref/nullable CB) (do (skip f) (apply (ref/require-non-null f))))" host)
+      (reject "(let f (ref/nullable CB) (do (skip f) (keep f) 0))" host)
+      (reject "(strict (ref/nullable CB))" "callback argument 'f' must be host-independent"))))
+
 (test "host effects prove unused named callback slots across namespaces and mixed local targets"
   (let/* [
     (dep (text/format "(fn skip [(f (-> i32/T))] i32/T 3) "

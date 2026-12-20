@@ -22,7 +22,8 @@ A known `Some` carrying a closure or native reference rules out the `None` fallb
 A known `None` rules out a guard on `Some`.
 The [guard and exit models](../../verify/optional-callbacks.md#guards-and-exits-for-optional-callbacks) keep both paths possible when an earlier return or propagated absence can change the selected case.
 
-The checker now recognizes an unread callback supplied through an optional argument or an explicit standard `Some`.
+A helper can ignore a callback supplied directly, through `ref/nullable` or inside standard options.
+The [nullableCalls model](../../verify/optional-callbacks.md#calls-through-nullable-references) exercises inline and saved nullable closures with both required and optional parameters.
 The [unusedOptions model](../../verify/callback-inputs.md#unused-options-and-data) checks named functions, inline lambdas and saved closures with both present and absent values.
 Constructing an argument can still require host access even when its callback never runs.
 

@@ -973,14 +973,6 @@
       (new Run 1 (reads setup called) (if called 7 (if local 5 3)))))]
     (bounded source allow (or setup called) runs :through (! setup))))
 
-; Compares nullable closures and native references, including setup for discarded arguments.
-(fn nullable-calls [] (array/T Case)
-  (let sites (array/literal Site (variant _ Require) (variant _ Branch) (variant _ Factory) (variant _ Field) (variant _ Ignore))
-    (array/of-iter (iter/flat-map (iter/range 0 2) (lambda [native]
-      (iter/flat-map (iter/of-array sites) (lambda [site]
-        (let count (match site ((:or (Require) (Ignore)) 8) (_ 12))
-          (iter/map (iter/range 0 count) (lambda [i] (nullable-call (= native 1) site i)))))))))))
-
 ; The helper decides whether to invoke the argument after setup has already run.
 (struct/private Input [(invoke bool/T) (saved bool/T) (setup bool/T) (allow bool/T)])
 
@@ -1001,6 +993,31 @@
       (new Run i (reads (get mode setup) called) (if called yes no)))))
     (bounded source (get mode allow) (or (get mode setup) (get mode invoke)) runs
       :through (and through (! (get mode setup))))))
+
+(fn/private nullable-input [(i i32/T)] Case
+  (let/* [
+    (mode (input i))
+    (optional (bit i 4))
+    (literal "(ref/nullable (lambda [] (read)))")
+    (value (text/format "(if flag " (if (get mode saved) "saved" literal) " (ref/null (-> i32/T)))"))
+    (call (text/format "(use :f " (argument (get mode setup) value) ")"))
+    (param (if optional "(option/T (Nullable (-> i32/T))) :optional" "(Nullable (-> i32/T))"))
+    (invoke (if optional "(match f ((Some (non-null g)) (g)) (_ 3))" "(match f ((non-null g) (g)) (null 3))"))
+    (source (text/format
+      (if optional "(import std/option)\n" "")
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn/private use [(f " param ")] i32/T " (if (get mode invoke) invoke "3") ")\n"
+      "(fn root [(flag bool/T)] i32/T" (permission (get mode allow)) " " (save mode literal call) ")"))]
+    (supplied source mode false 7 3)))
+
+; Compares nullable closures and native references, including setup for discarded arguments.
+(fn nullable-calls [] (array/T Case)
+  (let sites (array/literal Site (variant _ Require) (variant _ Branch) (variant _ Factory) (variant _ Field) (variant _ Ignore))
+    (array/of-iter (iter/chain (iter/map (iter/range 0 32) nullable-input)
+      (iter/flat-map (iter/range 0 2) (lambda [native]
+        (iter/flat-map (iter/of-array sites) (lambda [site]
+          (let count (match site ((:or (Require) (Ignore)) 8) (_ 12))
+            (iter/map (iter/range 0 count) (lambda [i] (nullable-call (= native 1) site i))))))))))))
 
 (enum/private Helper (Direct) (Alias) (Conditional) (Select) (Match))
 
