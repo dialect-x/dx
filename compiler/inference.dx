@@ -4,6 +4,7 @@
 (import trait)
 (import std/array)
 (import std/iter)
+(import std/list)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -42,13 +43,17 @@
 
 ; Pending pairs preserve the order in which an earlier occurrence binds a type variable.
 (struct/private Siblings [(patterns (array/T signature/Type)) (actuals (array/T signature/Type))
-  (next i32/T) (rest (Nullable Siblings))])
+  (next i32/T) (rest (Nullable Siblings)) (path (Nullable (list/T signature/Type)))])
+
+(fn/private remaining [(patterns (array/T signature/Type)) (actuals (array/T signature/Type))
+  (i i32/T) (rest (Nullable Siblings)) (path (Nullable (list/T signature/Type)))] (Nullable Siblings)
+  (let next (+ i 1)
+    (if (= next (array/length patterns)) rest (ref/nullable (new Siblings patterns actuals next rest path)))))
 
 (fn/private collect-args [(state T) (patterns (array/T signature/Type)) (actuals (array/T signature/Type))
   (i i32/T) (open (option/T T)) (rest (Nullable Siblings))] unit/T
-  (let next (+ i 1)
-    (collect-type state (array/get patterns i) (array/get actuals i) open
-      (if (= next (array/length patterns)) rest (ref/nullable (new Siblings patterns actuals next rest))))))
+  (collect-type state (array/get patterns i) (array/get actuals i) open
+    (remaining patterns actuals i rest (ref/null (list/T signature/Type)))))
 
 ; A repeated parameter can receive different fields of the same type from two result positions.
 ; Keep incomplete shapes out of the concrete argument slots until the last hole is filled.
@@ -330,41 +335,83 @@
 
 ; Prefer the written argument even when the alias reorders it.
 ; A fixed component introduced by the alias belongs to the alias use itself.
-(fn/private written-slot [(root signature/Type) (token reader/Form)] (option/T signature/Type)
+; A substitution in the expansion leads back to an argument we already searched.
+(fn/private written-slot [(root signature/Type) (token reader/Form) (expanded bool/T :default false)]
+  (option/T signature/Type)
   (match (get root head)
-    ((Substitution value) (written-slot value token))
+    ((Substitution value) (if expanded (variant _ None) (written-slot value token)))
     (_ :when (ref/same (get root token) token) (variant _ Some root))
-    (_ (match (array/find-map (get root args) (lambda [arg] (written-slot arg token)))
+    (_ (match (array/find-map (get root args) (lambda [arg] (written-slot arg token :expanded expanded)))
       ((:as (Some _) found) found)
       (_ (match (get root head)
-        ((Alias _ value) (option/map (written-slot value token) (lambda [_] root)))
+        ((Alias _ value) (option/map (written-slot value token :expanded true) (lambda [_] root)))
         (_ (variant _ None))))))))
+
+; A fixed part of an expansion belongs to the particular use of its alias.
+; A forwarded argument resumes its own spelling when it leaves the alias body.
+(fn/private enclosing [(alias (Nullable signature/Type)) (type signature/Type) (children bool/T)]
+  (Nullable signature/Type)
+  (match (get type head)
+    ((Substitution bound)
+      (let next (match alias
+        ((non-null item) :when (array/any (get item args) (lambda [arg] (ref/same (slot-token arg) (slot-token bound))))
+          (ref/null signature/Type))
+        (_ alias))
+        (enclosing next bound children)))
+    ((Alias _ value) :when children
+      (enclosing (if (ref/is-null alias) (ref/nullable type) alias) value children))
+    (_ (if (or children (! (ref/is-null alias))) alias (ref/nullable type)))))
+
+(fn/private mismatch-site [(origin (option/T signature/Type)) (path (list/T signature/Type))
+  (pattern signature/Type)] (option/T signature/Type)
+  (let/* [
+    (owner (list/fold (list/reverse path) (ref/null signature/Type) (lambda [alias type] (enclosing alias type true))))
+    (site (ref/require-non-null (enclosing owner pattern false)))]
+    (match origin
+      ((Some root) (written-slot root (get site token)))
+      (_ (variant _ Some site)))))
+
+(fn/private shape-args [(state T) (origin (option/T signature/Type)) (fixed bool/T) (path (list/T signature/Type))
+  (patterns (array/T signature/Type)) (actuals (array/T signature/Type)) (i i32/T) (rest (Nullable Siblings))]
+  (result/T unit/T signature/Error)
+  (shape state origin fixed path (array/get patterns i) (array/get actuals i)
+    (remaining patterns actuals i rest (ref/nullable path))))
+
+; A known parent has only known children, so only a mismatched head needs the binding check.
+(fn/private shape [(state T) (origin (option/T signature/Type)) (fixed bool/T) (path (list/T signature/Type))
+  (pattern signature/Type) (actual signature/Type) (rest (Nullable Siblings))] (result/T unit/T signature/Error)
+  (let/* [
+    (p (signature/underlying pattern))
+    (a (signature/underlying actual))
+    (n (array/length (get p args)))
+    (descend (match (get p head)
+      ((Variable _ _) false)
+      (_ :when (or (ref/same p a) (signature/exits a)) false)
+      (_ :when (signature/same-head p a) (and (> n 0) (= n (array/length (get a args)))))
+      (_ :when (and (! fixed) (known state p)) false)
+      (_ (match (mismatch-site origin path pattern)
+        ((None) false)
+        ((Some site)
+          (raise (signature/problem (get site source) (get site token)
+            (text/format (match (get site head)
+              ((Alias _ _) (text/format "type argument '" (get site name) "' expects " (get p name)))
+              (_ :when (text/= (get site name) "->") "type argument '->' expects a function")
+              (_ (text/format "expected " (get site name) " in type argument")))
+              ", got " (signature/render-type actual)))))))))]
+    (if descend
+      ; Resolve only the failing path so a wide alias does not rescan its arguments for each child.
+      (shape-args state origin fixed (if (ref/same pattern p) path (list/prepend pattern path))
+        (get p args) (get a args) 0 rest)
+      (match rest
+        ((non-null frame) (shape-args state origin fixed (ref/require-non-null (get frame path))
+          (get frame patterns) (get frame actuals) (get frame next) (get frame rest)))
+        (_ (variant _ Ok ()))))))
 
 ; Locates the first incompatible constructor before reporting an unresolved type argument.
 ; An enclosing annotation can supply a fixed field through a chain of substitutions.
 (fn check-shape [(state T) (pattern signature/Type) (actual signature/Type) (fixed bool/T :default false)
   (origin (option/T signature/Type) :default (variant _ None))] (result/T unit/T signature/Error)
-  (let/* [
-    (p (signature/underlying pattern))
-    (a (signature/underlying actual))
-    (root (option/value-or origin pattern))]
-    (if (or (signature/exits a) (and (! fixed) (known state pattern))) (variant _ Ok ())
-      (match (get p head)
-        ((Variable _ _) (variant _ Ok ()))
-        (_ :when (! (signature/same-head p a))
-          (match (written-slot root (slot-token pattern))
-            ((None) (variant _ Ok ()))
-            ((Some site)
-              (raise (signature/problem (get site source) (get site token)
-                (text/format (match (get site head)
-                  ((Alias _ _) (text/format "type argument '" (get site name) "' expects " (get p name)))
-                  (_ :when (text/= (get site name) "->") "type argument '->' expects a function")
-                  (_ (text/format "expected " (get site name) " in type argument")))
-                  ", got " (signature/render-type actual)))))))
-        (_ :when (= (array/length (get p args)) (array/length (get a args)))
-          (iter/try-for-each (iter/range 0 (array/length (get p args))) (lambda [i]
-            (check-shape state (array/get (get p args) i) (array/get (get a args) i) fixed (variant _ Some root)))))
-        (_ (variant _ Ok ()))))))
+  (shape state origin fixed (list/empty) pattern actual (ref/null Siblings)))
 
 ; Diagnoses conflicts within a partial type.
 ; Compares known parts of the expected type with the operand.

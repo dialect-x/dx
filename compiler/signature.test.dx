@@ -156,6 +156,39 @@
               (match (inference/argument state 1) ((Some second) (ref/same second flag)) (_ false)))))))
     (_ false)))
 
+(test "partial type conflicts retain written and fixed slots after a deeply nested alias"
+  (let/* [
+    (aliases (array/init 14 (lambda [i]
+      (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))"))))
+    (source (text/format "(type/alias (L0 A) (FnRef A i32/T)) " (text/join aliases " ") "\n"
+      "(type/alias (Flip A B) (FnRef B A)) (type/alias (Fixed A) (Flip i32/T A))\n"
+      "(fn f [(a (FnRef (L14 bool/T) i32/T)) (b (Fixed (L14 bool/T))) (c (FnRef (L14 bool/T) bool/T))] unit/T ())"))]
+    (match (check source)
+      ((Ok {variables binders parameters (:array {type a} {type b} {type c})})
+        (let state (inference/of-binders binders)
+          (and
+            (result/is-ok (inference/check-shape state a c))
+            (match (inference/check-shape state a c true)
+              ((Err {token site message "expected i32/T in type argument, got bool/T"})
+                (ref/same site (get (array/get (get a args) 1) token)))
+              (_ false))
+            (match (inference/check-shape state b c true)
+              ((Err {token site message "type argument 'Fixed' expects i32/T, got bool/T"})
+                (ref/same site (get b token)))
+              (_ false)))))
+      (_ false))))
+
+(test "shape checks skip known mismatches and resume at the next unresolved constructor"
+  (match (check "(fn (f T) [(a (FnRef bool/T (array/T T))) (b (FnRef i32/T bool/T))] unit/T ())")
+    ((Ok {variables binders parameters (:array {type a} {type b})})
+      (let state (inference/of-binders binders)
+        (and
+          (match (inference/check-shape state a b)
+            ((Err {message "expected array/T in type argument, got bool/T"}) true) (_ false))
+          (match (inference/check-shape state a b true)
+            ((Err {message "expected bool/T in type argument, got i32/T"}) true) (_ false)))))
+    (_ false)))
+
 (test "type equality resumes pending results after deeply nested callback inputs"
   (match (check "(type/alias Count i32/T) (fn f [(x i32/T) (y Count) (flag bool/T)] unit/T ())")
     ((Ok {parameters (:array {type x} {type y} {type flag})})

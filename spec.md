@@ -30,16 +30,16 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep generic calls on nested [type aliases](.claude/skills/dx-compiler/references/typing/specialization.md) from repeatedly expanding the same arguments.
-Preserve the source of type errors when an alias reorders or ignores arguments and distinguish finite recursion from growth.
+Specialize nested [type aliases](.claude/skills/dx-compiler/references/typing/specialization.md) without repeatedly visiting the same written arguments.
+Keep distinct occurrences in the expanded type so recursive calls still distinguish finite reuse from growth.
 
 ## Bootstrap details
 
+For [partial calls](.claude/skills/dx-compiler/references/typing/specialization.md), a type mismatch points to the use of an alias that supplied the conflicting part.
+A forwarded argument keeps its own location even when the alias swaps or drops parameters.
+
 A [returned lambda](docs/spec/row-polymorphism.md) can call one captured callback and leave another unused.
 Computing a callback argument still contributes effects immediately, even if the lambda never runs.
-
-On Linux, `check`, `build` and `run` with `--target` can [reuse the checkout compiler](docs/spec/launch-cache.md).
-Manifest selection and compilation use the same verified command.
 
 [Generic inference](.claude/skills/dx-compiler/references/typing/specialization.md) visits nested callback inputs before their results without using one Wasm stack frame per type.
 A deferred argument or an expected result with 16,384 nested callbacks still leaves the [source diagnostic](compiler/program.test.dx) at the faulty operand.

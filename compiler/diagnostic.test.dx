@@ -2761,6 +2761,34 @@
     (marked "(enum (Box A) (Wrap A)) " "(fn (grow A) [(x A)] unit/T |((grow _) (variant Box Wrap x)))"
       "expanding generic call is unsupported")))
 
+(test "a repeated alias reports its conflicting use after forwarding or dropping arguments"
+  (let/* [
+    (prefix (text/format
+      "(type/alias (Only A) (FnRef A bool/T)) (type/alias Plain (Only i32/T))\n"
+      "(type/alias (Outer A B) (FnRef A B)) (type/alias (Flip A B) (Outer B A))\n"
+      "(type/alias (Last A B) B) (fn (take T U) [(x T) (y U)] unit/T ())\n"))
+    (fails (lambda [(expected text/T) (actual text/T) (message text/T)]
+      (marked prefix (text/format "(fn bad [(x " actual ")] unit/T ((take " expected " _) x 0))") message)))
+    (fixed "type argument 'Only' expects bool/T, got i32/T")
+    (second "(FnRef (FnRef i32/T bool/T) (FnRef text/T i32/T))")]
+    (and
+      (fails "(FnRef (Only i32/T) (|Only text/T))" second fixed)
+      (fails "(Outer (Only i32/T) (|Only text/T))" second fixed)
+      (fails "(Flip (Only i32/T) (|Only text/T))" "(FnRef (FnRef text/T i32/T) (FnRef i32/T bool/T))" fixed)
+      (fails "(Last (Only i32/T) (|Only text/T))" "(FnRef text/T i32/T)" fixed)
+      (fails "(Last (Only text/T) (Only |text/T))" "(FnRef i32/T bool/T)" "expected text/T in type argument, got i32/T")
+      (fails "(FnRef Plain |Plain)" "(FnRef (FnRef i32/T bool/T) (FnRef i32/T i32/T))"
+        "type argument 'Plain' expects bool/T, got i32/T"))))
+
+(test "an inferred record field points to the selected alias in a reordered guide"
+  (marked (text/format
+    "(type/alias (Only A) (FnRef A bool/T)) (struct (Box A B C) [(x A) (y B) (z C)])\n"
+    "(type/alias (Swap A B C) (Box B A C))\n")
+    (text/format
+      "(fn (accept U) [(w (Swap (Only i32/T) (|Only text/T) U))] unit/T ())\n"
+      "(fn test [(x (FnRef text/T i32/T)) (y (FnRef i32/T bool/T))] unit/T (accept (new Box x y 3)))")
+    "type argument 'Only' expects bool/T, got i32/T"))
+
 (test "imported partial applications identify the unresolved or conflicting type argument"
   (let fails (lambda [(expr text/T) (reason text/T)]
     (reports (text/format "(import dep :as l)\n(fn run [] i32/T\n  " expr ")") (text/format "main.dx:" reason)

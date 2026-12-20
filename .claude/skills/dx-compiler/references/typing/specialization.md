@@ -50,6 +50,12 @@ Both paths should reach the name and report its original position.
 Keep the first written argument as evidence when the same variable appears again in a pending result.
 Run `./dx test --filter "type rendering" compiler/signature.test.dx compiler/program.test.dx`.
 
+For a mismatch in a partial call, use the same alias twice and change only a fixed part of the second expansion.
+Check the exact source location with `marked` in [diagnostic.test.dx](../../../../../compiler/diagnostic.test.dx).
+A shared definition token cannot identify which use failed.
+Repeat the check through an outer alias that reorders or drops an argument.
+For a wide alias, edit the source between requests so a cached reply cannot hide repeated argument scans.
+
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.
 The binding should still show the declared parameter.
 Check edits with `tests/commands.sh callback-edits`.
