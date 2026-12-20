@@ -10089,6 +10089,25 @@
           (text/contains message "run -> read -> env.read")))
         (_ false)))))
 
+(test "helper rows distinguish argument specializations from a repeated result record"
+  (let/* [
+    (run (lambda [(parameters text/T) (result text/T)]
+      (check (text/format
+        "(struct (Box A) [(value A)]) (type/alias Safe (Box i32/T)) "
+        "(type/alias Task (Box (-> i32/T))) "
+        "(type/alias Helper (-> " parameters " " result " :effects [(row 1)]))") "")))
+    (bad (lambda [(args text/T) (result text/T)]
+      (match (run args result)
+        ((Err {message message}) (text/contains message "a callback row requires"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "Safe (-> (Box i32/T) Safe) Safe" "(Box i32/T)"))
+      (bad "Task (-> Safe Safe) Safe" "Safe")
+      (bad "Safe (-> Task Safe) Safe" "Safe")
+      (bad "Safe (-> Safe Task) Safe" "Safe")
+      (bad "Safe (-> Safe Safe) Task" "Safe")
+      (bad "Safe (-> Safe Safe) Safe" "Task"))))
+
 (test "nullable data can cross a helper row only when the entire payload is data"
   (let/* [
     (alias "(type/alias Helper (-> (Nullable Job) (-> (Nullable Job) (Nullable Job)) (Nullable Job) :effects [(row 1)])) ")

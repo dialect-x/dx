@@ -227,19 +227,29 @@
           (or (fixed-callback err accept) (apply accept err))))
       (_ (fixed-callback type accept)))))
 
+; Check each parameter once and keep the result separate from the callback slots.
+(fn/private helper-inputs [(args (array/T signature/Type)) (slot i32/T) (found bool/T)
+  (callback (-> signature/Type bool/T)) (accept (-> signature/Type bool/T))] bool/T
+  (if (= slot (- (array/length args) 1)) found
+    (let arg (array/get args slot)
+      (if (callback arg) (helper-inputs args (+ slot 1) true callback accept)
+        (and (accept arg) (helper-inputs args (+ slot 1) found callback accept))))))
+
 ; A local call can replay array reads.
 ; A written helper can check a fixed callback alongside the inputs that supply its rows.
 (fn/private helper-shape [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))
   (arrays bool/T :default false)] bool/T
   (match type
-    ({head (Builtin) name "->" :args}
-      (let callback (lambda [(arg signature/Type)]
-        (or (helper-callback ctx arg accept)
-          (if arrays (array-input arg :accept accept) (fixed-input arg accept))))
-        (and (> (array/length args) 1)
-          (apply accept (array/get args (- (array/length args) 1)))
-          (array/any args callback)
-          (array/all args (lambda [arg] (or (callback arg) (apply accept arg)))))))
+    ({head (Builtin) name "->" :args} :when (> (array/length args) 1)
+      (let result (array/get args (- (array/length args) 1))
+        (and (apply accept result)
+          (let/* [
+            ; A fold can use the same record for its initial value and both sides of the step.
+            (data (lambda [(arg signature/Type)] (or (signature/same arg result) (apply accept arg))))
+            (callback (lambda [(arg signature/Type)]
+              (or (helper-callback ctx arg data)
+                (if arrays (array-input arg :accept data) (fixed-input arg data)))))]
+            (helper-inputs args 0 false callback data)))))
     (_ false)))
 
 (fn/private row-slot [(ctx signature/Context) (entry reader/Form)] (result/T i32/T signature/Error)

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of [checking host effects](docs/spec/host-effects.md) in commands that import the standard library.
-Measure fresh checks and preserve callback diagnostics, declared bounds and emitted code.
+Speed up [call and binding reports](.claude/skills/dx/references/commands/analysis.md) after a dependency edit that leaves the entry file unchanged.
+Check that every declaration span and file digest in the report still refers to the current source.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/helper-positions.md) checks each input once when identifying a callback helper.
+An input that matches the complete result type can reuse its proof that the type holds only data.
 
 Use [std/command](.claude/skills/dx/references/commands/supplied-arguments.md) to parse supplied words without process imports.
 Typed field constructors and combinations moved there from `std/cli`, which still reads process arguments and handles output.
@@ -43,9 +46,6 @@ Typed [command parsers](.claude/skills/dx/references/commands/cli.md) use it to 
 
 On Linux, a single-file [structural edit](docs/spec/selector.md) can print JSON match rows after checking or writing the new source.
 A failed check leaves the file unchanged and prints no match rows.
-
-The [flow checker](pkg/analysis/README.md#linking-nested-results-to-parameters) can follow a parameter through an early `return`.
-Every explicit return and the ordinary result must lead to the same binding.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
