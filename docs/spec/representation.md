@@ -31,7 +31,11 @@ Each owns its debug name, explicit export setting, import bindings and declarati
 Repeated imports remain separate occurrences.
 Bindings and declarations retain the original reader forms in source order within each collection.
 
-The [declaration index](../../compiler/symbol.dx) records function, type, trait and global names separately and keeps their name tokens.
+The [declaration index](../../compiler/symbol.dx) keeps a name table for each declaration kind that appears in a scope.
+Functions, types, traits, globals, memories, data segments, element segments, tables and tags can all [share one spelling](../../compiler/symbol.test.dx).
+The [derived hash](enums.md) of each declaration kind selects its table directly.
+A lookup leaves absent tables empty, so queries can reuse a scope from an earlier edit.
+The index retains the original name tokens.
 [Lookup](../../compiler/lookup.dx) resolves local and alias-qualified names on stdin or in the local import graph.
 Only the first slash separates an import alias from its member, so `whole//` names `/` when `whole` is an alias for `std/i32`.
 If the prefix is unbound, lookup tries the complete spelling in the local scope.

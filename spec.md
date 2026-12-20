@@ -30,16 +30,16 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations for lookup keys when indexing declarations and resolving symbols.
-Keep declarations of different kinds with the same spelling distinct and check reuse across editor requests.
+Reduce the storage needed to find paired backtick runs in Markdown paragraphs.
+Compare inline code spans and the sizes of the standalone reader and selector.
 
 ## Bootstrap details
 
-The [type checker](compiler/body.dx) uses `array/prepend` to put receivers, table slots and continuation targets before the other operands.
-[Trait checks](compiler/trait.dx) use the same operation to visit a trait before its parents.
+The [declaration index](docs/spec/representation.md) allocates a name table only when a scope uses that kind of declaration.
+[Lookup tests](compiler/symbol.test.dx) exercise a single spelling shared by all nine kinds.
 
-[`array/prepend`](std/array.dx) creates a new array with an item before a shallow copy of the original elements.
-[Command options](std/argument.dx) use it to place a typed default before its alternatives.
+[`array/prepend`](std/array.dx) adds a first element to a shallow copy of an array.
+[Command options](std/argument.dx) use it for defaults and the [type checker](compiler/body.dx) uses it for receivers and targets.
 
 [Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
 The [Markdown reader](std/markdown.dx) can deliver each block to a callback in source order.

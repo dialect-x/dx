@@ -1,6 +1,7 @@
 (import symbol)
 (import source)
 (import std/array)
+(import std/enum)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -50,6 +51,28 @@
         (_ false))
       (ref/same first (read "read-Aa"))
       (ref/same second (read "read-BB")))))
+
+(test "every declaration category keeps its own definition for a shared spelling"
+  (let/* [
+    (table (index (text/format
+      "(fn F [] i32/T 1) (struct F []) (trait F (read [Self] i32/T)) "
+      "(global (mut F) i32/T 2) (memory F 1) (passive-data F [3]) "
+      "(passive-elements F []) (table F funcref 1) (tag F [])")))
+    (kinds ((enum/values symbol/Kind)))]
+    (array/all kinds (lambda [kind]
+      (let expected (match kind
+        ((Function) "fn")
+        ((Type) "struct")
+        ((Trait) "trait")
+        ((Global) "global")
+        ((Memory) "memory")
+        ((Data) "passive-data")
+        ((Elements) "passive-elements")
+        ((Table) "table")
+        ((Tag) "tag"))
+        (match (symbol/lookup table "" kind "F")
+          ((Ok {form {value (Group _ (:array {value (Symbol tag)} :rest))}}) (text/= tag expected))
+          (_ false)))))))
 
 (test "shared scopes resolve implementations against the current trait in declaration order"
   (let/* [

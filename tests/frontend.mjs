@@ -37,7 +37,8 @@ export function symbolCases(compare, sources) {
   compare('compiler/lookup.dx', sources, [
     ['lookup', 0, 'pipeline/check', /^compiler\/pipeline\.dx:/],
     ['symbol', 1, 'Kind', /^compiler\/symbol\.dx:/],
-    ['lookup', 1, 'symbol/Key', /^private Key$/],
+    ['symbol', 1, 'Scope', /^compiler\/symbol\.dx:/],
+    ['lookup', 1, 'symbol/Scope', /^private Scope$/],
     ['lookup', 0, 'no-such-function', /^unknown no-such-function$/],
     ['absent', 0, 'check', /^missing absent$/],
   ])
