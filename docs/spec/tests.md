@@ -14,6 +14,7 @@ Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache evi
 A [test session](../../.claude/skills/dx/references/commands/tests.md#test-sessions) serializes requests for one saved dX file.
 The [runner](../../tools/test.mjs) checks the compiler, workspace and source inputs on every request.
 A session can reuse the last verified record and its decoded Wasm module when the complete cache file is byte-identical.
+After a successful cache write the next request can reuse the compiled module while reading the test names and ranges from disk.
 It retains no test results or guest instances.
 The [test compiler](../../tools/test-compiler.mjs) routes suites importing WASI to an ordinary child process before inspecting host support or instantiating any tests.
 The child has closed stdin and its two output streams are captured in the reply.

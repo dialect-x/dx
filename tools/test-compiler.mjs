@@ -91,7 +91,7 @@ export function compileTestSource(file, source, list, standalone, filter = '') {
   })
 }
 
-function standaloneSuite(digest, {entry, list, path, layout, source, block, heap, selection}, bytes, current) {
+function standaloneSuite({digest, lastSuite}, {entry, list, path, layout, source, block, heap, selection}, bytes, current) {
   const {module, rows, inputs: listed} = decodeSuite(list, bytes)
   const sections = list ? [] : WebAssembly.Module.customSections(module, 'dx.inputs')
   const files = list ? listed : sections.length === 1 ? JSON.parse(decoder.decode(sections[0])) : null
@@ -111,7 +111,8 @@ function standaloneSuite(digest, {entry, list, path, layout, source, block, heap
     // A library needs an explicit record of both the manifest and the presence or absence of the lock.
     const complete = !workspace || ['dx.lib', 'dx.lock'].every(name => Object.hasOwn(inputs, join(dirname(entry), name)))
     if (complete && current()) {
-      publish(path, encodeArtifact({compiler: digest, heap, workspace, inputs, tests, selection}, list ? Buffer.alloc(0) : bytes))
+      const record = encodeArtifact({compiler: digest, heap, workspace, inputs, tests, selection}, list ? Buffer.alloc(0) : bytes)
+      if (publish(path, record) && lastSuite && module) Object.assign(lastSuite, {record, artifact: {module}})
     }
   }
   return {module, tests, source, moduleBytes: bytes.length}
@@ -154,7 +155,7 @@ async function compileGroup(standalone, group) {
   const current = () => verified ??= hash(readFileSync(standalone.compiler)) === standalone.digest
   for (const [i, job] of group.entries()) {
     const result = results[i]
-    try { job.finish(Buffer.isBuffer(result) ? standaloneSuite(standalone.digest, job, result, current) : result) }
+    try { job.finish(Buffer.isBuffer(result) ? standaloneSuite(standalone, job, result, current) : result) }
     catch (error) { job.finish({error: error.message}) }
   }
 }

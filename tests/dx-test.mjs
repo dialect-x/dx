@@ -87,22 +87,26 @@ async function checkCachedSession(compiler, entry) {
   const options = {compiler, lastSuite: {}}
   async function load(list = false) {
     const [{result}] = await Array.fromAsync(compileTests([entry], list, 1, options))
-    return result.module
+    return result
   }
-  const first = await load()
+  const {module: first} = await load()
   assert.ok(first instanceof WebAssembly.Module)
-  assert.ok((await load(true)) === null, 'a listing must skip the module')
-  assert.ok((await load()) === first, 'a repeated session must reuse its module')
+  assert.ok((await load(true)).module === null, 'a listing must skip the module')
+  assert.ok((await load()).module === first, 'a repeated session must reuse its module')
   // Tampering with the payload leaves the old digest and file size intact.
   const path = testCachePath(entry.file)
-  const {bytes} = readArtifact(path)
+  const {bytes, metadata} = readArtifact(path)
   const damaged = readFileSync(path)
   damaged[damaged.length - 1] ^= 1
   writeFileSync(path, damaged)
   const rebuilt = await load()
-  assert.ok(rebuilt instanceof WebAssembly.Module)
-  assert.ok(rebuilt !== first, 'a damaged record must force a rebuild')
+  assert.ok(rebuilt.module instanceof WebAssembly.Module)
+  assert.ok(rebuilt.module !== first, 'a damaged record must force a rebuild')
   assert.deepEqual(readArtifact(path).bytes, bytes)
+  rebuilt.tests[0][0] = 'changed by the caller'
+  const next = await load()
+  assert.ok(next.module === rebuilt.module, 'the first repeat must reuse the newly published module')
+  assert.deepEqual(next.tests, metadata.tests)
 }
 
 function checkInput() {

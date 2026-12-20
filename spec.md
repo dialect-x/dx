@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse a freshly compiled suite on the first repeat after an edit in a saved test session.
-Check invalidation, listings and failed cache writes and measure the full edit cycle.
+Track host effects in returned lambdas that capture ordinary data.
+Keep the effects of evaluating arguments at the call site and account for every host call when the lambda runs.
 
 ## Bootstrap details
+
+A [saved test session](docs/spec/tests.md) can reuse the module it just compiled.
+The next request reads the published record and verifies the test names, source inputs and module bytes.
 
 A function with no arguments can directly return a lambda that calls a helper without charging that call to construction.
 The [callback checks](verify/returned-callbacks.md#sequences-composition-and-choices) compare inferred types and host reads on both sides of that boundary.
@@ -43,9 +46,6 @@ Two declarations for the same host field still require separate permissions.
 
 [Text key hashing](std/hash.dx) processes two UTF-16 code units per step and reads the length once.
 [Map tests](tests/map.test.dx) check every slice of a mixed string, including cuts through surrogate pairs.
-
-A [test session](docs/spec/tests.md) can reuse one decoded Wasm module when the full cache record is unchanged.
-Each request rechecks the inputs and every run starts fresh test instances.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

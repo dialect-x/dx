@@ -22,12 +22,16 @@ export function encodeArtifact(metadata, bytes) {
 export function readArtifact(path, last) {
   try {
     const record = readFileSync(path)
-    if (last?.record?.equals(record)) return last.artifact
+    const saved = last?.record?.equals(record) ? last.artifact : undefined
+    if (saved?.bytes) return saved
     const end = record.indexOf(10, digestSize)
     if (end < 0) return
     const digest = checksum('sha256', record.subarray(digestSize), 'buffer')
     if (!digest.equals(record.subarray(0, digestSize))) return
-    const artifact = {metadata: JSON.parse(record.toString('utf8', digestSize, end)), bytes: record.subarray(end + 1)}
+    // A publisher can retain decoded code and leave the metadata to the first verified read.
+    const artifact = saved ?? {}
+    artifact.metadata = JSON.parse(record.toString('utf8', digestSize, end))
+    artifact.bytes = record.subarray(end + 1)
     if (last) Object.assign(last, {record, artifact})
     return artifact
   } catch {
@@ -35,7 +39,10 @@ export function readArtifact(path, last) {
   }
 }
 
-/** Publishes a private cache file by atomic rename and surfaces errors for required outputs. */
+/**
+ * Publishes a private cache file by atomic rename and surfaces errors for required outputs.
+ * Returns true only after the rename succeeds.
+ */
 export function publish(path, contents, {required = false} = {}) {
   const temp = path + '.' + randomUUID()
   let owned = false
@@ -45,6 +52,7 @@ export function publish(path, contents, {required = false} = {}) {
     owned = true
     try { writeFileSync(fd, contents) } finally { closeSync(fd) }
     renameSync(temp, path)
+    return true
   } catch (error) {
     if (owned) {
       try { rmSync(temp, {force: true}) } catch {}
