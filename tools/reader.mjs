@@ -81,8 +81,8 @@ export function standaloneReader(compiler) {
     repair(label, source) {
       return edit(api.repair, label, source)
     },
-    jsonDocument(label, source, maxBytes = 64 * 1024 * 1024) {
-      const roots = api['json-document'](load(source), load(label), maxBytes)
+    dataDocument(label, source, maxBytes = 64 * 1024 * 1024) {
+      const roots = api['data-document'](load(source), load(label), maxBytes)
       check(api['document-error'](roots))
       return {roots, source: decode(api['document-source'](roots)) + '\n'}
     },

@@ -2,8 +2,9 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
-The [dX selector](../../tools/select.dx) reads a JSON file or an exact basename in a directory as a read-only S-expression.
-Both the launcher and the [live reader](../../compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-json-view`](../../std/selector.dx).
+The [dX selector](../../tools/select.dx) reads [JSON and CSV files](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files) as read-only S-expressions.
+Name the file directly or give its exact basename in a directory query.
+Both the launcher and the [live reader](../../compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-data-view`](../../std/selector.dx).
 
 The [dX selector](../../tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
 An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) on `replace`, `rewrite` or `remove` checks the original match count for that clause in each selected document.

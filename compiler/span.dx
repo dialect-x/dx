@@ -29,20 +29,20 @@
 
 ; The formatter and selectors slice original text, including comments and quoted spellings.
 ; Check each complete field separately before any operation can retain it.
-(fn/private checked [(input transfer/TextInput) (label text/T) (json bool/T :default false)] (result/T text/T text/T)
+(fn/private checked [(input transfer/TextInput) (label text/T) (project bool/T :default false)] (result/T text/T text/T)
   (let source (transfer/seal-text input)
     (match (utf16/scalar-count (ref/cast u16-array/T source))
       ((Ok _) (variant _ Ok source))
       ((Err at)
-        (raise (if json (text/format label ": unpaired UTF-16 surrogate at offset " at)
+        (raise (if project (text/format label ": unpaired UTF-16 surrogate at offset " at)
           (reader/diagnostic label source at "unpaired UTF-16 surrogate")))))))
 
 (struct/private File [(label text/T) (source text/T)])
 
-(fn/private file [(data transfer/TextInput) (name transfer/TextInput) (json bool/T :default false)] (result/T File text/T)
+(fn/private file [(data transfer/TextInput) (name transfer/TextInput) (project bool/T :default false)] (result/T File text/T)
   (let/* [
     (label (try/result (checked name "<label>")))
-    (source (try/result (checked data label json)))]
+    (source (try/result (checked data label project)))]
     (variant _ Ok (new File label source))))
 
 ; Each range occupies eight bytes of the shared 64 KiB page.
@@ -83,9 +83,9 @@
 (struct/opaque Document [(path text/T) (label text/T) (source text/T)
   (mut tree Tree) (mut lines (option/T line-index/T))])
 
-(fn/private parse [(path text/T) (source text/T) (json bool/T :default false)] (result/T Document text/T)
+(fn/private parse [(path text/T) (source text/T) (project bool/T :default false)] (result/T Document text/T)
   (let/* [
-    (label (if json (text/format path "#sexp") path))
+    (label (if project (text/format path "#sexp") path))
     (tree (try/result (selector/try-read label source)))]
     (variant _ Ok (new Document path label source (variant _ Parsed tree) (variant _ None)))))
 
@@ -111,12 +111,12 @@
     ((Single) (selector/try-select-source plan (get doc label) (get doc source)))
     (_ (selector/try-select-forms plan (try/result (tree doc))))))
 
-; Converts JSON to a read-only selector document within the UTF-8 output budget.
-(fn json-document [(data transfer/TextInput) (name transfer/TextInput) (limit i32/T)] (result/T Document text/T)
+; Converts JSON or CSV to a read-only selector document within the UTF-8 output budget.
+(fn data-document [(data transfer/TextInput) (name transfer/TextInput) (limit i32/T)] (result/T Document text/T)
   (let/* [
-    ({:label :source} (try/result (file data name :json true)))
-    (view (try/result (selector/try-json-view label source :limit limit)))]
-    (parse label view :json true)))
+    ({:label :source} (try/result (file data name :project true)))
+    (view (try/result (selector/try-data-view label source :limit limit)))]
+    (parse label view :project true)))
 
 ; Shares the exact text used to compute match offsets.
 (fn document-source [(value (result/T Document text/T))] text/T

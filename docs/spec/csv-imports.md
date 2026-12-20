@@ -51,6 +51,10 @@ A quoted header such as `"label"` matches the decoded name and keeps both quotes
 Only the headers are searchable names.
 Editor queries preserve the original file and reject structural patches.
 
+To inspect cells without compiling a table, use the [read-only selector view](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files).
+For the example above, `./dx select --forms '(form row "0021")' labels.csv` prints `(row "0021" "Apple, red")`.
+Positions in this view refer to the generated S-expression.
+
 A direct `./dx build --module labels.csv -o labels.wasm` exports all columns as functions.
 Import the file in dX to let the compiler discard unused columns.
 The [path and library rules](data-imports.md#paths-and-edits) apply with the lowercase `.csv` extension.

@@ -65,7 +65,10 @@ An error in a later file preserves previews already printed for earlier files.
 For example, `./dx select '(replace (atom old-name) new-name)' app` shows each proposed replacement.
 Writes require one explicit regular source file.
 
-Directly naming a `.json` file or using its exact basename in a directory query creates a JSON view in the dX reader.
+## Inspecting data files
+
+Name a `.json` or `.csv` file directly or use its exact basename in a directory query.
+An unfiltered directory scan skips data files.
 A directory query applies the selector to the converted text, so `(form number)` can match even when the input contains only digits.
 This view is read-only.
 A path ending in `#sexp` identifies positions in the generated S-expression.
@@ -74,7 +77,25 @@ JSON keys remain data even when they contain syntax.
 The generated view may occupy up to 64 MiB of UTF-8 including its final newline.
 Use the [JSON adapter](../../../../../tools/json-sexp.dx) directly to inspect the same rendering in a checkout.
 
+The CSV view is `(csv (row "code" "label") (row "0012" "Lemon"))` for a header and one data record.
+All fields are text, including numbers and literal dX syntax.
+A blank record becomes `(row)` and a quoted empty field becomes `(row "")`.
+The view preserves unequal row lengths and treats the first row like any other.
+For named getters and checks on the header and row widths, [import the table](../../../../../docs/spec/csv-imports.md) instead.
+
+```sh
+./dx select --forms '(form row "0012")' tests/fixtures/columns.csv
+./dx select --forms '(nth (form row "0012") 2)' tests/fixtures/columns.csv
+./dx select --json '(inside (file "columns.csv") (text "🍋"))' tests/fixtures
+```
+
+The second command prints `"🍋"` because index zero selects the `row` head.
+Syntax errors report the UTF-16 offset in the original file even when the requested text is absent.
+
 The JSON lines from `--json` include the written head and, when available, the name of a form.
+
+## Inspecting imports
+
 The [import report](../../../../../compiler/dependency.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../../std/reader.dx).
 It skips links, hidden entries, `_build` and `node_modules`.
 File IDs are relative paths without the extension.

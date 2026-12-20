@@ -1,4 +1,5 @@
 (import std/array)
+(import std/csv)
 (import std/iter)
 (import std/json)
 (import std/parser :as p)
@@ -125,6 +126,26 @@
       :map-error (lambda [at] (text/format "invalid JSON at UTF-16 offset " at))))
     (out (text/builder))
     (_ (try/result (emit-json out value 0) :map-error (lambda [_] "tree too deep")))]
+    (variant _ Ok (text/of-builder out))))
+
+(fn/private append-row [(out text/Builder) (fields csv/Row)] unit/T
+  (do
+    (text/append out " (row")
+    (array/for-each fields (lambda [value]
+      (do (text/append out " ") (text/append out (json/quote value)))))
+    (text/append out ")")))
+
+; Renders CSV as one S-expression with a row per record and quoted text per field.
+; Preserves blank rows and unequal widths and reports syntax errors at UTF-16 offsets.
+(fn csv-view [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (rows (csv/rows (iter/of-array (array/literal _ source))))
+    (out (text/builder))
+    (_ (text/append out "(csv"))
+    (_ (try/result (iter/try-for-each rows (lambda [record]
+      (result/map record (lambda [fields] (append-row out fields)))))
+      :map-error (lambda [at] (text/format "invalid CSV at UTF-16 offset " at))))
+    (_ (text/append out ")"))]
     (variant _ Ok (text/of-builder out))))
 
 (fn/private space [(scalar i32/T)] bool/T

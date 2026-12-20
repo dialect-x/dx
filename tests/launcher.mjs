@@ -1811,7 +1811,7 @@ async function checkSourcePreviews() {
 }
 
 // JSON views report positions in the generated document and never accept edits.
-function checkJsonViews() {
+function checkDataViews() {
   const auto = {selected: ''}
   const error = {...auto, status: 2}
   writeFileSync(join(app, 'prices.json'), '{"p":1.00,"p":9007199254740993}', {flag: 'wx'})
@@ -1839,6 +1839,22 @@ function checkJsonViews() {
     assert.equal(invoke(['select', '(replace (inside (file "absent.json") (atom x)) y)', 'data'],
       {...auto, status: 1}), '')
     assert.equal(readFileSync(join(app, name), 'utf8'), '{"x":9007199254740993}')
+    const csv = 'data/labels.csv'
+    const rows = 'code,label\r\n0012,🍋\n\n"red\napple",'
+    const target = '(inside (file "labels.csv") (form row "0012"))'
+    write(csv, rows)
+    write('data/skip.csv', Buffer.from([0xff]))
+    assert.equal(invoke(['select', '--forms', target, 'data'], auto), '(row "0012" "🍋")\n')
+    assert.equal(invoke(['select', '--forms', '(form row)', 'data'], {...auto, status: 1}), '')
+    assert.equal(invoke(['select', '--forms', '(form row)', csv], auto),
+      '(row "code" "label")\n(row "0012" "🍋")\n(row)\n(row "red\\napple" "")\n')
+    assert.equal(invoke(['select', '--forms', '(any (form number) (form row "0012"))', name, csv], auto),
+      '(number "9007199254740993")\n(row "0012" "🍋")\n')
+    assert.equal(invoke(['select', '(remove ' + target + ')', 'data'], error), 'CSV views are read-only\n')
+    assert.equal(invoke(['select', '(remove (form))', csv], error), 'CSV views are read-only\n')
+    assert.equal(readFileSync(join(app, csv), 'utf8'), rows)
+    writeFileSync(join(app, csv), '🍋,"a"!')
+    assert.equal(invoke(['select', '(atom missing)', csv], error), csv + ': invalid CSV at UTF-16 offset 6\n')
     assert.equal(invoke(['select', '(inside (file "other.json") (form))', 'data'], error),
       'The encoded data was not valid for encoding utf-8\n')
   } finally {
@@ -2172,7 +2188,7 @@ async function checkLauncher() {
 async function checkDirect() {
   checkStreamLoading()
   await checkSourcePreviews()
-  checkJsonViews()
+  checkDataViews()
   checkDirectoryListings()
   checkDirectTypes()
   checkDirectBuilds()

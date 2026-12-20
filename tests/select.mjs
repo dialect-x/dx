@@ -729,11 +729,11 @@ try {
   for (const [input, rendered] of [['"🙂"', '"🙂"'], ['"⽇"', '"⽇"'], ['"\\u00e9"', '"é"'],
     ['null', '(nil)'], ['[true,1.00]', '(array (bool "true") (number "1.00"))']]) {
     const limit = Buffer.byteLength(rendered) + 1
-    assert.equal(session.jsonDocument('value.json', input, limit).source, rendered + '\n')
-    assert.throws(() => session.jsonDocument('value.json', input, limit - 1),
+    assert.equal(session.dataDocument('value.json', input, limit).source, rendered + '\n')
+    assert.throws(() => session.dataDocument('value.json', input, limit - 1),
       {message: 'value.json: JSON view exceeds output limit'})
   }
-  assert.throws(() => session.jsonDocument('value.json', '["🙂",]', 1),
+  assert.throws(() => session.dataDocument('value.json', '["🙂",]', 1),
     {message: 'value.json: invalid JSON at UTF-16 offset 6'})
   {
     const file = join(dir, 'value.json')
@@ -741,9 +741,9 @@ try {
     const select = selectionSession({
       ...session,
       document() { assert.fail('The JSON reader already parsed this document') },
-      jsonDocument(label, source) {
+      dataDocument(label, source) {
         conversions++
-        return session.jsonDocument(label, source)
+        return session.dataDocument(label, source)
       },
     }, [file])
     assert.equal(select('(form number)')[0].path, file + '#sexp')
@@ -762,6 +762,29 @@ try {
     assert.equal(select(alternatives)[0].text, '(bool "true")')
     assert.equal(select('(form bool)')[0].text, '(bool "true")')
     assert.equal(conversions, 5)
+  }
+  {
+    const file = join(dir, 'values.csv')
+    const source = 'id,name\r\n0012,"a,b"\r\n'
+    const view = '(csv (row "id" "name") (row "0012" "a,b"))'
+    const limit = Buffer.byteLength(view) + 1
+    assert.equal(session.dataDocument(file, source, limit).source, view + '\n')
+    assert.throws(() => session.dataDocument(file, source, limit - 1), /values\.csv: CSV view exceeds output limit/)
+    writeFileSync(file, source, {flag: 'wx'})
+    const select = selectionSession(session, [file])
+    const [hit] = select('(form row "0012")')
+    assert.equal(hit.path, file + '#sexp')
+    assert.equal(hit.start, view.indexOf('(row "0012"'))
+    assert.equal(hit.text, view.slice(hit.start, hit.end))
+    assert.equal(command('select', '--spans', '(form row "0012")', 'values.csv').stdout,
+      '(span "values.csv#sexp" ' + hit.start + ' ' + hit.end + ')\n')
+    assert.throws(() => run(['--write', '(remove (form row))', file], session, assert.fail), /CSV views are read-only/)
+    assert.equal(readFileSync(file, 'utf8'), source)
+    writeFileSync(file, '🍋"')
+    assert.throws(() => select('(atom missing)'), /values\.csv: invalid CSV at UTF-16 offset 2/)
+    writeFileSync(file, 'id\n0021')
+    assert.equal(select('(form row "0021")')[0].text, '(row "0021")')
+    rmSync(file)
   }
   const large = ';' + '🙂'.repeat(20000) + '\n(fn name [] unit/T ())'
   writeFileSync(join(dir, 'large.dx'), large, {flag: 'wx'})

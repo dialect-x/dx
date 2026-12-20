@@ -17,6 +17,20 @@
 (fn/private rejects [(input text/T)] bool/T
   (match (sexp/try-read input) ((Err _) true) (_ false)))
 
+(test "CSV views keep blank rows, repeated fields and dX syntax as text"
+  (let/* [
+    (source "name,note\r\n🍋,\"a\"\"b\"\n\r\nx,(trap),x\n\"red\napple\",")
+    (expected "(csv (row \"name\" \"note\") (row \"🍋\" \"a\\\"b\") (row) (row \"x\" \"(trap)\" \"x\") (row \"red\\napple\" \"\"))")]
+    (and
+      (match (sexp/csv-view source)
+        ((Ok view) (and (text/= expected view) (round-trip view expected)))
+        (_ false))
+      (match (sexp/csv-view "") ((Ok "(csv)") true) (_ false))
+      (match (sexp/csv-view "\r\n\"\"") ((Ok "(csv (row) (row \"\"))") true) (_ false))
+      (match (sexp/csv-view "🍋,\"a\"x")
+        ((Err "invalid CSV at UTF-16 offset 6") true)
+        (_ false)))))
+
 (test "tagged trees preserve nested siblings, quoted data and repeated keys"
   (let s "(record (key \"a\" (value \"\\\"🍋\\\"\")) (key \"a\" (nil)) (end))"
     (and

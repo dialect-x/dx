@@ -17,6 +17,7 @@ See [csv-row.dx](../../../../../app/csv-row.dx).
 `(csv/rows chunks)` consumes an `(iter/T text/T)` and returns an `(iter/T (result/T csv/Row i64/T))`.
 Each input chunk must be valid Unicode text.
 For complete input with [source ranges](#csv-source-ranges), use `csv/read`.
+Use `sexp/csv-view` to produce the [read-only view](../commands/search.md#inspecting-data-files) used by `dx select`.
 
 Use `(csv/try-rows (cli/stdin-chunks))` to stream CSV from stdin.
 Given a cursor of `(result/T text/T E)`, `csv/try-rows` yields `(result/T csv/Row (csv/ReadError E))`.

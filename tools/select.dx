@@ -106,9 +106,15 @@
           (print-rows forms (lambda [form] (render form (variant _ None))))
           true)))))
 
+(fn/private projected [(name text/T)] bool/T
+  (or (text/ends-with name ".json") (text/ends-with name ".csv")))
+
+(fn/private read-only [(name text/T)] unit/T
+  (fail (if (text/ends-with name ".csv") "CSV views are read-only" "JSON views are read-only")))
+
 ; Keep the original path on plain listings and label offsets in the generated view.
-(fn/private list-json [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T
-  (match (selector/try-json-view label source)
+(fn/private list-data [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T
+  (match (selector/try-data-view label source)
     ((Err message) (do (fail message) false))
     ((Ok view)
       (list-matches mode (if (text/= mode "list") label (text/format label "#sexp")) view query))))
@@ -116,7 +122,7 @@
 (fn/private scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)
   (groups (array/T (array/T text/T)))] bool/T
   (match action
-    ((Select query) :when (text/ends-with label ".json") (list-json mode label source query))
+    ((Select query) :when (projected label) (list-data mode label source query))
     ; A patch can match if any clause has all its required words.
     ; A miss still reports the first syntax error in the source.
     (_ :when (! (selector/may-match groups (lambda [word] (text/contains source word))))
@@ -160,7 +166,7 @@
   (match (get request action)
     (_ :when (bool/! (included label (get request file))) false)
     ((Files) (do (list-file mode label) true))
-    ((Replace _) :when (text/ends-with label ".json") (do (fail "JSON views are read-only") false))
+    ((Replace _) :when (projected label) (do (read-only label) false))
     (_ (scan mode label (input file) (get request action) groups))))
 
 (fn/private source-name [(name text/T)] bool/T
@@ -175,7 +181,7 @@
       (let label (if (text/= root ".") path (path/join root path))
         (match (get request action)
           ((Files) (do (list-file mode label) (repository/published progress directory path)))
-          ((Replace _) :when project (fail "JSON views are read-only"))
+          ((Replace _) :when project (read-only name))
           (_ :when (or project (source-name name))
             (match (cli/read-file-text-at directory path :follow false)
               ((Err (InvalidUtf8 _)) (fail "The encoded data was not valid for encoding utf-8"))
@@ -186,7 +192,7 @@
 
 (fn/private walk [(mode text/T) (labels (array/T text/T)) (request selector/Request)] unit/T
   (let/* [
-    (project (text/ends-with (option/value-or (get request file) "") ".json"))
+    (project (projected (option/value-or (get request file) "")))
     (groups (selector/required-token-groups (get request action)))
     (found (repository/directories labels (lambda [directory label progress]
       (let/* [

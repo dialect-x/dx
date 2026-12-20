@@ -60,7 +60,7 @@ export function* files(paths, file, metadata, after) {
         if (entry.isDirectory() || entry.isFile()) yield* visit(join(path, entry.name), entry.isDirectory(), true)
       }
     } else if ((file === undefined || basename(path) === file) &&
-        (!nested || metadata || basename(path) === 'dx.lib' || /\.(dx|sexp)$/.test(path) || (file && file.endsWith('.json')))) {
+        (!nested || metadata || basename(path) === 'dx.lib' || /\.(dx|sexp)$/.test(path) || (file && viewKind(file)))) {
       yield path
     }
   }
@@ -72,8 +72,13 @@ export function* files(paths, file, metadata, after) {
 
 const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
 
+function viewKind(path) {
+  if (path.endsWith('.json')) return 'JSON'
+  if (path.endsWith('.csv')) return 'CSV'
+}
+
 function document(session, path, raw, skipped, store) {
-  const view = path.endsWith('.json') ? session.jsonDocument(path, raw) : null
+  const view = viewKind(path) ? session.dataDocument(path, raw) : null
   const source = view?.source ?? raw
   const miss = skipped(source)
   const roots = view?.roots ?? session.document(path, source, !store || miss)
@@ -210,8 +215,8 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
       emit(forms ? JSON.stringify(path) : json || cached ? {path} : path)
       return 1
     }
-    const adapted = path.endsWith('.json')
-    if (adapted && patch) throw new Error('JSON views are read-only')
+    const adapted = viewKind(path)
+    if (adapted && patch) throw new Error(adapted + ' views are read-only')
     const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), skipped)
     if (!input) return 0
     const {source} = input

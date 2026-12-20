@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use `dx select` to inspect CSV rows and fields through a read-only S-expression.
-Verify both the bundled command and live reader across quoted values, blank records and malformed files.
+Use the existing row filters and column projections on a CSV view with a header.
+Compare a query over the test group report with its original dX table and diagnose ambiguous fields and uneven rows.
 
 ## Bootstrap details
+
+The [selector](.claude/skills/dx/references/commands/search.md#inspecting-data-files) reads CSV records as `(row ...)` forms with quoted fields.
+Use `./dx select --forms '(form row "0012")' tests/fixtures/columns.csv` to find a record by its first field.
 
 The compiler [renders diagnostics](compiler/session-request.dx) for common inspection failures directly in dX.
 The [launcher checks](tests/local-compiler.mjs) exercise malformed queries and source errors with Node unavailable.
@@ -46,9 +49,6 @@ The Linux [launcher](docs/spec/launcher.md) can reuse verified checks, runs and 
 
 An [imported CSV table](docs/spec/csv-imports.md) supplies an immutable text array per column.
 [Editor and build checks](tests/launcher.mjs) follow the original headers and verify that unused columns disappear from the compiled program.
-
-A [private global](docs/spec/globals.md#private-globals) keeps a typed cell inside its declaring namespace.
-The [label component](app/label/label.dx) uses `global/private` to track a pending result across host calls.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -11,8 +11,9 @@ Simple atom and form queries can discard unrelated roots while reading.
 A syntax error anywhere in the source still returns a diagnostic.
 
 For multiple queries, parse the input with `selector/try-read` and reuse the document until the source changes.
-For JSON input, first call `(selector/try-json-view label source)` and query the returned S-expression.
-Its optional `:limit` counts UTF-8 bytes including the final newline of the standalone JSON adapter.
+For [JSON and CSV input](search.md#inspecting-data-files), first call `(selector/try-data-view label source)` and query the returned S-expression.
+The lowercase suffix of `label` chooses the rendering.
+Its optional `:limit` counts UTF-8 bytes including one final newline.
 The returned text excludes that newline.
 Queries using `(atom WORD)`, `(form HEAD ...)` or [complete forms](select.md) such as `(exact (f x))` with an unquoted head can share a token index.
 The same index supports combinations with `any`, `inside`, `child` and `enclosing`.
@@ -92,7 +93,7 @@ A narrow query can validate a source without keeping a syntax tree when a requir
 The first later query that could match builds the tree for reuse.
 The session compares all bytes before reusing a validated source or parsed tree.
 Unchanged files skip UTF-8 decoding and a same-length edit or a repaired file takes effect immediately.
-The cache retains at most 1,024 paths and 8,388,608 UTF-16 code units, counting both input and converted text for JSON views.
+The cache retains at most 1,024 paths and 8,388,608 UTF-16 code units, counting both input and converted text for JSON and CSV views.
 Files beyond either limit still participate without evicting earlier entries in the scan.
 A completed scan releases paths that disappeared from its scope.
 Restart the process to pick up changes to the compiler or reader.

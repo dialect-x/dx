@@ -176,3 +176,16 @@ The lazy walker itself has no depth limit or cycle detection.
 `sexp/json-view` takes JSON text and returns the printed S-expression without a trailing newline.
 It returns `(result/T text/T text/T)` with a UTF-16 offset for invalid JSON or a diagnostic if the tree exceeds the depth limit.
 The [JSON command](../../../../../tools/json-sexp.dx) and `dx select` share this conversion.
+
+Use `sexp/csv-view` to inspect [CSV records](markup.md#csv) with the same [selectors](../commands/search.md#inspecting-data-files).
+Each record becomes a row and each field stays text.
+The reader can distinguish a blank row from a row with one empty field.
+
+```dx
+(import std/sexp)
+
+(test "CSV views keep empty rows distinct from empty fields"
+  (match (sexp/csv-view "id\r\n0012\r\n\r\n\"\"")
+    ((Ok "(csv (row \"id\") (row \"0012\") (row) (row \"\"))") true)
+    (_ false)))
+```

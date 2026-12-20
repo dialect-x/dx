@@ -18,8 +18,8 @@ Linux checkouts with `sha256sum` can reuse this command after verifying the curr
 For other short lists the launcher can reuse a prepared selector once per input or fall back to the live reader.
 Specifying a compiler selects the live reader.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
-The bundled selector can also read a JSON file directly.
-An explicit compiler builds the live reader with the same JSON conversion.
+The bundled selector can also read [JSON and CSV files](search.md#inspecting-data-files) directly.
+An explicit compiler builds the live reader with the same conversions.
 Use `./dx fix --compiler dx.wasm FILE` for a repair preview.
 Queries are data.
 Names match source spellings, including import aliases and modifiers.

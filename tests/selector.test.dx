@@ -746,13 +746,24 @@
     (selector/may-match (requirements "(remove (atom absent) :expect 1)") (lambda [_] (trap)))
     (! (selector/may-match (requirements "(file)") (lambda [_] (trap))))))
 
+(test "a CSV view shares the byte limit and reports syntax errors before overflow"
+  (and
+    (match (selector/try-data-view "a.csv" "🍋" :limit 19)
+      ((Ok "(csv (row \"🍋\"))") true) (_ false))
+    (match (selector/try-data-view "a.csv" "🍋" :limit 18)
+      ((Err "a.csv: CSV view exceeds output limit") true) (_ false))
+    (match (selector/try-data-view "a.csv" "🍋\"" :limit 0)
+      ((Err "a.csv: invalid CSV at UTF-16 offset 2") true) (_ false))
+    (match (selector/try-data-view "a.CSV" "")
+      ((Err "a.CSV: expected a .json or .csv file") true) (_ false))))
+
 (test "the JSON view budget includes a newline and checks input errors first"
   (let fits (lambda [(input text/T) (expected text/T) (bytes i32/T)]
     (and
-      (match (selector/try-json-view "file.json" input :limit (+ bytes 1))
+      (match (selector/try-data-view "file.json" input :limit (+ bytes 1))
         ((Ok actual) (text/= actual expected))
         (_ false))
-      (match (selector/try-json-view "file.json" input :limit bytes)
+      (match (selector/try-data-view "file.json" input :limit bytes)
         ((Err "file.json: JSON view exceeds output limit") true)
         (_ false))))
     (and
@@ -760,7 +771,7 @@
       (fits "\"\\u00e9\"" "\"é\"" 4)
       (fits "\"日\"" "\"日\"" 5)
       (fits "\"🙂\"" "\"🙂\"" 6)
-      (match (selector/try-json-view "file.json" "[\"🙂\",]" :limit 0)
+      (match (selector/try-data-view "file.json" "[\"🙂\",]" :limit 0)
         ((Err "file.json: invalid JSON at UTF-16 offset 6") true)
         (_ false)))))
 

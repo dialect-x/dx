@@ -11,7 +11,7 @@ Validate UTF-16 after the last page of each field because a surrogate pair can c
 The adapter returns written forms in closing order for syntax inspection.
 For source queries it retains opaque WasmGC references to a compiled `selector/Request` and an indexed document.
 Use `query-info` for the optional file scope, literal groups, listing flag and patch flag.
-Pass the groups and current source to `may-match` after converting any JSON view.
+Pass the groups and current source to `may-match` after converting any JSON or CSV view.
 The host supplies native substring search through `reader.contains`.
 Detailed hits carry the rendered replacement for each edit.
 Check a file-scoped patch against both the selector library and the installed command after changing request handling.
