@@ -54,6 +54,7 @@
       (map/put table 64 (ref/nullable item))
       (and (= (map/size table) 9)
         (map/contains table 32)
+        (match (map/take (map/clone table) 32) ((Some value) (ref/is-null value)) (_ false))
         (ref/is-null (map/get-or table 32 (ref/nullable item)))
         (ref/same item (ref/require-non-null (map/get-or table 64 (ref/null Payload))))
         (match (map/get table 32) ((Some value) (ref/is-null value)) (_ false))
@@ -100,6 +101,57 @@
 
 (impl equal/Eq Watched (equal probe-equal))
 (impl hash/Hash Watched (hash probe-hash))
+
+(test "map clones preserve collision order without rehashing or comparing keys"
+  (let/* [
+    (table ((map/create Watched Payload)))
+    (keys (array/init 19 (lambda [_] (new Watched false))))
+    (_ (iter/for-each (iter/range 0 19) (lambda [i] (map/put table (array/get keys i) (new Payload i)))))
+    (before (map/entries-unsorted table))
+    (_ (array/for-each keys (lambda [key] (set key sealed true))))
+    (copy (map/clone table))
+    (after (map/entries-unsorted copy))
+    (_ (array/for-each keys (lambda [key] (set key sealed false))))
+    (first (array/get keys 0))
+    (other (array/get keys 9))]
+    (and
+      (= (map/size copy) 19)
+      (iter/all (iter/range 0 19) (lambda [i]
+        (let [k v] (array/get before i)
+          (let [key value] (array/get after i)
+            (and (ref/same k key) (ref/same v value))))))
+      (do
+        (map/put copy first (new Payload 42))
+        (map/put table other (new Payload 30))
+        (and
+          (match (map/get table first) ((Some {value 0}) true) (_ false))
+          (match (map/get copy other) ((Some {value 9}) true) (_ false))
+          (map/remove copy other)
+          (map/remove table first)
+          (match (map/get copy first) ((Some {value 42}) true) (_ false))
+          (match (map/get table other) ((Some {value 30}) true) (_ false))
+          (! (map/contains table first))
+          (! (map/contains copy other)))))))
+
+(test "map clones keep empty buckets and sparse previews independent after growth"
+  (let/* [
+    (table ((map/create i32/T i32/T)))
+    (empty (map/clone table))
+    (_ (iter/for-each (iter/range 0 100) (lambda [i] (map/put table i i))))
+    (keys (map/keys-unsorted table))
+    (preserved (map/keys-unsorted (map/clone table)))
+    (_ (iter/for-each (iter/range 0 99) (lambda [i] (do (map/remove table i) ()))))
+    (copy (map/clone table))]
+    (and
+      (= (map/size empty) 0)
+      (iter/all (iter/range 0 100) (lambda [i] (= (array/get keys i) (array/get preserved i))))
+      (= (map/size copy) 1)
+      (= (array/length (map/preview copy 16)) 0)
+      (match (map/preview copy 100) ((:array [99 99]) true) (_ false))
+      (do
+        (iter/for-each (iter/range 0 256) (lambda [i] (map/put copy i (+ i 1))))
+        (and (= (map/size table) 1) (= (map/size copy) 256)
+          (= (map/get-or table 99 -1) 99) (= (map/get-or copy 99 -1) 100))))))
 
 (test "map, set and graph previews do not invoke key operations"
   (let/* [

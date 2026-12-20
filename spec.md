@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Clone a file map without hashing or comparing keys when applying editor changes.
-Keep the parent snapshot independent and preserve the iteration order of the copy.
+Declare the default directory once in the listing command.
+Use the same value in help output and when the caller omits the path.
 
 ## Bootstrap details
+
+[`map/clone`](.claude/skills/dx/references/standard-library/maps.md) copies a table without comparing or hashing keys.
+[Editor snapshots](docs/spec/collections.md) share the file texts and keep independent mappings in the same iteration order.
 
 [Graph previews](.claude/skills/dx/references/commands/previews.md#arrays-and-collections) in `./dx eval` show distinct node keys, including isolated nodes.
 They share the enclosing preview budget and never traverse edges.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/match-effects.md) can use a boolean argument to s
 
 The [contract checker](docs/spec/contracts.md) stores a callback’s effect bound directly on its type.
 A missing bound leaves the callback unrestricted and an explicit `:effects []` forbids host calls.
-
-[Array shrinking](docs/spec/parsing.md#property-shrinking) copies the two retained ranges around a deletion.
-The [candidate tests](tests/shrink.test.dx) check the original search order, independent slots and shared elements.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

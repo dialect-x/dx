@@ -19,6 +19,32 @@
 (fn (create (K hash/Hash) V) [] (T K V)
   (new (T K V) (array/new-default (Chain K V) 8) 0))
 
+(fn/private (copy-entry K V) [(entry (Entry K V))] (Entry K V)
+  (new (Entry K V) (get entry key) (get entry code) (get entry value) (ref/null (Entry K V))))
+
+(fn/private (clone-tail K V) [(entry (Entry K V)) (copy (Entry K V))] unit/T
+  (match (get entry next)
+    (null ())
+    ((non-null next)
+      (let fresh (copy-entry next)
+        (do
+          (set copy next (ref/nullable fresh))
+          (clone-tail next fresh))))))
+
+; Copies the mappings in their current iteration order without calling key operations.
+; Changes to either table are independent while referenced keys and values remain shared.
+(fn (clone K V) [(table (T K V))] (T K V)
+  (new (T K V)
+    (array/map (get table buckets) (lambda [chain]
+      (match chain
+        (null chain)
+        ((non-null entry)
+          (let copy (copy-entry entry)
+            (do
+              (clone-tail entry copy)
+              (ref/nullable copy)))))))
+    (get table size)))
+
 ; Indexes a stream of key and value pairs.
 ; Keeps the last value supplied for each key.
 (fn (of-iter (K hash/Hash) V) [(entries (iter/T (pair/T K V)))] (T K V)

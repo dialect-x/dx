@@ -160,6 +160,25 @@ This example lets separately constructed user IDs address the same entry.
     (do (map/put table (new UserId 42) "Ada") table)))
 ```
 
+Use `(map/clone table)` to copy a table without hashing or comparing keys.
+The copy starts with the same iteration order and preview, including when several keys share a bucket.
+Adding, replacing or removing a mapping in one table leaves the other table’s mappings intact.
+Both tables share the original key and value objects.
+
+```dx
+(import std/map)
+
+(test "a draft can replace a mapping independently"
+  (let scores ((map/create text/T i32/T))
+    (do
+      (map/put scores "Ada" 7)
+      (let draft (map/clone scores)
+        (do
+          (map/put draft "Ada" 8)
+          (and (= (map/get-or scores "Ada" 0) 7)
+            (= (map/get-or draft "Ada" 0) 8)))))))
+```
+
 Use `(map/keys table)` for a fresh `(array/T K)` of the live keys sorted using `order/Ord`.
 Overwriting a value keeps one key.
 Removing a key excludes it from later snapshots.

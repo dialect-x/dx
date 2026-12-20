@@ -45,6 +45,8 @@ The [emitter](../../compiler/emit.dx) searches local slots from the most recent 
 A missing key returns `None` and a stored null still returns `Some` from both `map/get` and `map/take`.
 Use `(map/update-or-insert table key initial change)` to store `initial` on a miss or call `change` once on the current value.
 The callback can change the same table before returning the final value for that key.
+The [editor adapter](../../compiler/adapter.dx) uses `map/clone` to copy a snapshot’s mappings while sharing immutable file texts.
+The copy preserves iteration order and bucket placement without hashing or comparing keys.
 [Map tests](../../tests/map.test.dx) exercise collisions, growth, nested updates, replacement and removal.
 The private layout changed, so rebuild both sides of any Wasm interface that passes maps, sets or values containing them.
 

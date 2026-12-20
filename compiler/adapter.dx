@@ -5,7 +5,6 @@
 (import source)
 (import std/array)
 (import std/byte-array)
-(import std/iter)
 (import std/line-index)
 (import std/map)
 (import std/option)
@@ -191,7 +190,7 @@
 
 ; Shares immutable texts and bounded caches without keeping the parent workspace.
 (fn copy-files [(files Files)] Files
-  (new Files (map/of-iter (iter/of-array (map/entries-unsorted (get files texts))))
+  (new Files (map/clone (get files texts))
     (get files cache) (get files history) (get files builds)))
 
 ; Resolves imports from a snapshot.
