@@ -768,6 +768,36 @@
       (match (wasm/function-name bytes 130) ((Ok (Some "_start")) true) (_ false))
       (match (wasm/function-name bytes 131) ((Ok (None)) true) (_ false)))))
 
+(test "code at both section length boundaries keeps the following data and name"
+  ; The count and body length put the code payload at 127, 128, 16383 and 16384 bytes.
+  (array/all (array/literal i32/T 125 126 16380 16381) (lambda [body]
+    (let/* [
+      (size (+ body (+ 1 (leb128/size-u32 body))))
+      (words (array/repeat 1 (- body 2)))
+      (_ (array/set words (- body 4) 65))
+      (_ (array/set words (- body 3) 42))
+      (data (byte-array/repeat 255 size))
+      (_ (byte-array/set data (- size 1) 128))
+      (bytes (binary/module (array/literal _ "f") (array/literal _ (scalar 0 0 words)) (binary/heap)
+        :data (array/literal _ (variant _ Passive data)) :module-name (variant _ Some "λ🙂")))]
+      (and
+        (match (wasm/sections bytes)
+          ((Ok entries)
+            (match (array/of-list entries)
+              ((:array _ _ _ {id 12} {id 10 length code} {id 11 payload-offset at length n} {id 0})
+                (and (= code size) (= n (+ 2 (+ size (leb128/size-u32 size))))
+                  (= (byte-array/get bytes (- (+ at n) size)) 255)
+                  (= (byte-array/get bytes (- (+ at n) 1)) 128)))
+              (_ false)))
+          (_ false))
+        (match (wasm/code-bodies bytes)
+          ((Ok (:array {offset start length n}))
+            (and (= n body) (= (byte-array/get bytes start) 0)
+              (= (byte-array/get bytes (- (+ start n) 2)) 42)
+              (= (byte-array/get bytes (- (+ start n) 1)) 11)))
+          (_ false))
+        (match (wasm/module-name bytes) ((Ok (Some "λ🙂")) true) (_ false)))))))
+
 (test "appending a custom section preserves earlier sections and copies the new payload"
   (let/* [
     (base (byte-array/literal 0 97 115 109 1 0 0 0))

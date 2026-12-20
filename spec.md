@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary memory while assembling a module in the [binary writer](compiler/binary.dx).
-Keep the code section in its own buffer until the final copy and check exact section lengths, data and names.
+Keep the payload of a [custom section](compiler/binary.dx) packed when appending metadata to a finished module.
+Check the UTF-8 name length and section length independently and keep the result independent of both input arrays.
 
 ## Bootstrap details
+
+The [binary writer](docs/spec/emission.md) packs the code section into the final module directly from its own buffer.
+Length-boundary tests check the first body, following data and module name together.
 
 The [builder prefix proof](verify/builder-prefix.md) checks the fragment copies and the final UTF-16 cut against the complete input.
 Its Wasm controls split a surrogate pair across appends and detect both missed units and reads past the final fragment.
@@ -46,9 +49,6 @@ The handler can supply a callback even when evaluation never reaches the return 
 
 A [compiler snapshot](docs/guide/embedding.md) can reuse its last successful plain module after reloading the entry and every dependency.
 Related snapshots share the saved module and each request returns an independent byte array.
-
-The [evaluator](docs/spec/evaluator.md) displays a text builder after the expression finishes.
-For a nested builder it takes a [bounded prefix](.claude/skills/dx/references/standard-library/text.md) without joining the whole result or splitting a surrogate pair.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

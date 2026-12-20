@@ -1164,6 +1164,24 @@
           (marker-bytes out entry 1 (array/length entry)))))
       (unsigned out 0))))
 
+(fn/private pack [(items (vector/T i32/T)) (out byte-array/T) (start i32/T)] i32/T
+  (vector/fold items start (lambda [at b]
+    (do (byte-array/set out at b) (+ at 1)))))
+
+; Keep the large code payload in its own buffer until the final packed copy.
+(fn/private assemble [(prefix (vector/T i32/T)) (code (vector/T i32/T)) (suffix (vector/T i32/T))] byte-array/T
+  (let/* [
+    (start (vector/length prefix))
+    (end (+ start (vector/length code)))
+    (size (+ end (vector/length suffix)))
+    (_ (if (or (< end 0) (< size 0)) (trap) ()))
+    (out (byte-array/create size))]
+    (do
+      (pack prefix out 0)
+      (pack code out start)
+      (pack suffix out end)
+      out)))
+
 ; Builds a standalone Wasm module.
 ; Defined functions follow imports in the Wasm function index space.
 ; Multiple export names may refer to the same function slot.
@@ -1209,6 +1227,7 @@
         ((Some item) (do (set item kind kind) (set item index index)))
         (_ (write-export exports name kind index)))))
     (code ((vector/create i32/T)))
+    (suffix ((vector/create i32/T)))
     (hints (new Hints (map/create) (map/create) (map/create) (get heap predictions) (array/of-vector (get heap deferred))))
     (snapshots (get heap snapshots))
     (first-reader (array/length items))
@@ -1320,9 +1339,10 @@
       (hint-section out "metadata.code.instr_freq" (get hints frequencies))
       (hint-section out "metadata.code.call_targets" (get hints targets))
       (priority-section out heap base)
-      (section out 10 code)
-      (if (> data-count 0) (data-section out data-count data literals) ())
+      (vector/push out 10)
+      (unsigned out (vector/length code))
+      (if (> data-count 0) (data-section suffix data-count data literals) ())
       (match module-name
         ((None) :when (match function-names ((None) true) (_ false)) ())
-        (_ (debug-section out module-name function-names heap hosts first-reader initialize command)))
-      (bytes out))))
+        (_ (debug-section suffix module-name function-names heap hosts first-reader initialize command)))
+      (assemble out code suffix))))

@@ -12,6 +12,10 @@ Calls in conditions, arguments and arithmetic use `call`.
 Functions with the same signature share one Wasm type.
 Boolean and unit results use distinct named recursive groups before the inline integer signatures.
 
+The [binary writer](../../compiler/binary.dx) keeps function bodies separate until it knows the final module length.
+It writes the code section header after the earlier sections and packs the bodies directly into the result, followed by any data and names.
+The [boundary tests](../../compiler/binary.test.dx) check both sides of the 128-byte and 16,384-byte length changes.
+
 Use [`./dx build --module FILE.dx`](../guide/wasm.md) for a plain Wasm module with no generated command wrapper.
 The entry namespace supplies public monomorphic functions alongside explicit exports unless `(module/exports explicit)` disables implicit exports.
 The standalone compiler builds these through `module-inputs` and caches them independently of commands.
