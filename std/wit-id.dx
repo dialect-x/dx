@@ -1,0 +1,42 @@
+; @module
+; Validates the lowercase WIT names used by dX components and their hosts.
+
+(import std/array)
+(import std/option)
+(import std/semver)
+(import std/text)
+
+; Identifies one WIT interface or world by its qualified path and exact version.
+; The path includes the namespace and package but excludes the `@` and version.
+(struct T [(path text/T) (version semver/T)])
+
+(fn/private word [(s text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length s)) (> i 0)
+    (match (text/code-unit-at s i)
+      ((:range 97 122) (word s (+ i 1)))
+      ((:range 48 57) (and (> i 0) (word s (+ i 1))))
+      (_ false))))
+
+; Checks a lowercase identifier with hyphen-separated words that start with a letter.
+(fn is-identifier [(name text/T)] bool/T
+  (array/all (text/split name "-") (lambda [s] (word s 0))))
+
+; Parses a complete `namespace:package/name@version` without normalizing the version.
+(fn parse [(id text/T)] (option/T T)
+  (match (text/split id "@")
+    ((:array path version)
+      (match (text/split path "/")
+        ((:array package name) :when (is-identifier name)
+          (match (text/split package ":")
+            ((:array ns lib) :when (and (is-identifier ns) (is-identifier lib))
+              (match (semver/try-parse version)
+                ((Ok value) (variant _ Some (new T path value)))
+                (_ (variant _ None))))
+            (_ (variant _ None))))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+(fn/private display [(id T)] text/T
+  (text/format (get id path) "@" (get id version)))
+
+(impl text/Display T (display display))

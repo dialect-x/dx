@@ -57,3 +57,23 @@ Each error carries a zero-based UTF-16 offset.
 `ExpectedNumber`, `ExpectedDot` and `ExpectedIdentifier` point where a required part was missing.
 `LeadingZero` points at the start of the number and `UnexpectedCharacter` at the unconsumed character.
 Use `text/of` on the error for a diagnostic as in [latest](../../../../../app/latest.dx).
+
+## WIT identifiers
+
+Use `wit-id/parse` to check the exact interface and world identifiers in [component targets](../commands/targets.md#named-components).
+It returns `None` for a missing version or invalid name.
+Each word in a dX WIT identifier starts with a lowercase ASCII letter and may continue with lowercase letters or digits.
+Use `wit-id/is-identifier` to check a single hyphenated identifier.
+
+```dx
+(import std/text)
+(import std/wit-id)
+
+(test "a host interface has a qualified path and an exact version"
+  (match (wit-id/parse "dx:viewport/metrics@0.1.0")
+    ((Some {path "dx:viewport/metrics" version version}) (text/= (text/of version) "0.1.0"))
+    (_ false)))
+```
+
+Use `text/of` on the complete identifier to retain prerelease and build labels.
+A matching path alone does not establish compatibility.

@@ -35,6 +35,9 @@ Distinguish missing, incompatible and ambiguous providers from a matching provid
 
 ## Bootstrap details
 
+[`std/wit-id`](std/wit-id.dx) parses the exact versioned names used by [component targets](compiler/manifest.dx).
+[Tests](tests/wit-id.test.dx) cover lowercase identifiers, semantic versions and round trips with build labels.
+
 [Component builds](docs/spec/components.md) preserve the exact version of each host interface.
 [Tests](tests/component.mjs) inspect the resulting component when two compatible versions are available and either or both are used.
 
@@ -46,9 +49,6 @@ The [emitter](compiler/emit.dx) marks the declarations retained by the core modu
 
 [Effect reports](compiler/effect.dx) can skip repeated recursive calls on data after a separate walk with unknown arguments finds no host operations.
 [Pipeline checks](compiler/pipeline.test.dx) preserve the original paths through mutual recursion and effects from argument evaluation.
-
-The [viewport hosts](host/README.md#viewport) supply one versioned width interface to the same dX widget in a native component or a browser core module.
-[Shared checks](tests/component-host.mjs) cover grants, signatures and interface versions.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

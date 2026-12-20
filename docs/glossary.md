@@ -405,6 +405,11 @@ The [WebAssembly System Interface](../.claude/skills/dx-compiler/references/look
 
 [WebAssembly garbage collection](../.claude/skills/dx-compiler/references/backend/lowering.md) provides managed references, structs and arrays used by dX to represent values.
 
+### WIT
+
+[WIT](../wit/README.md) describes the interfaces that a WebAssembly component imports and exports.
+[`std/wit-id`](../std/wit-id.dx) checks the versioned names used by [component targets](spec/components.md).
+
 ### Workspace
 
 A [workspace](../compiler/adapter.dx) supplies the source files and library roots for a group of compiler operations.

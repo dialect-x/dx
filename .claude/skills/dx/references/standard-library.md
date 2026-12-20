@@ -37,7 +37,7 @@
 
 ## Time, identity and testing
 
-- [UUIDs and semantic versions](standard-library/identity.md)
+- [UUIDs, semantic versions and WIT identifiers](standard-library/identity.md)
 - [Dates, time zones and durations](standard-library/time.md)
 - [Sampling, shuffling, generators and shrinking](standard-library/generation.md)
 

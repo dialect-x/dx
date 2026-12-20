@@ -1,0 +1,34 @@
+(import std/array)
+(import std/option)
+(import std/semver)
+(import std/text)
+(import std/wit-id)
+
+(test "world and interface paths keep exact semantic versions"
+  (array/all (array/literal _ "dx:viewport/metrics@0.1.0" "dx:solver/bit-vector@0.1.0"
+    "org2:graph-io/check2@18446744073709551616.0.0-rc.1+build.007")
+    (lambda [id]
+      (match (wit-id/parse id)
+        ((Some parsed)
+          (and (text/= (text/of parsed) id)
+            (text/= (text/format (get parsed path) "@" (text/of (get parsed version))) id)))
+        (_ false)))))
+
+(test "patch and build versions preserve the same unversioned interface path"
+  (match (wit-id/parse "dx:viewport/metrics@0.1.1+native")
+    ((Some {path "dx:viewport/metrics" version v})
+      (and (text/= (semver/patch v) "1") (match (semver/build v) ((Some "native") true) (_ false))))
+    (_ false)))
+
+(test "malformed or incomplete component identifiers fail"
+  (array/all (array/literal _ "" "dx:viewport/metrics" "dx:viewport@0.1.0" "viewport/metrics@0.1.0"
+    "dx:viewport/metrics@0.1" "dx:viewport/metrics@0.1.00" "dx:viewport/metrics@0.1.0@x"
+    "dx:one:two/metrics@0.1.0" "dx:one/two/metrics@0.1.0" ":one/metrics@0.1.0"
+    "dx:/metrics@0.1.0" "dx:one/@0.1.0" "dx:one/Metrics@0.1.0" "dx:two/metrics@0.1.0\n")
+    (lambda [id] (option/is-none (wit-id/parse id)))))
+
+(test "each lowercase word starts with a letter"
+  (and
+    (wit-id/is-identifier "html5-view")
+    (array/all (array/literal _ "" "-a" "a-" "a--b" "a-2" "2" "a_b" "π" "A" "a/b" "a.b")
+      (lambda [name] (! (wit-id/is-identifier name))))))

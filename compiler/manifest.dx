@@ -6,10 +6,10 @@
 (import std/pair)
 (import std/path)
 (import std/result)
-(import std/semver)
 (import std/set)
 (import std/text)
 (import std/vector)
+(import std/wit-id)
 
 ; Names a local library relative to the declaring manifest.
 (struct Dependency [(nickname text/T) (directory text/T)])
@@ -94,29 +94,6 @@
 (fn/private single-line [(s text/T)] bool/T
   (and (! (text/contains s "\n")) (! (text/contains s "\r"))))
 
-(fn/private word [(s text/T) (i i32/T)] bool/T
-  (if (= i (text/code-unit-length s)) (> i 0)
-    (match (text/code-unit-at s i)
-      ((:range 97 122) (word s (+ i 1)))
-      ((:range 48 57) (and (> i 0) (word s (+ i 1))))
-      (_ false))))
-
-(fn/private identifier [(name text/T)] bool/T
-  (array/all (text/split name "-") (lambda [s] (word s 0))))
-
-(fn/private world-id [(id text/T)] bool/T
-  (match (text/split id "@")
-    ((:array path version)
-      (and (match (semver/try-parse version) ((Ok _) true) (_ false))
-        (match (text/split path "/")
-          ((:array package name)
-            (and (identifier name)
-              (match (text/split package ":")
-                ((:array ns lib) (and (identifier ns) (identifier lib)))
-                (_ false))))
-          (_ false))))
-    (_ false)))
-
 (fn/private wit-directory [(fields Fields) (seen (set/T text/T)) (item reader/Form)] (result/T text/T text/T)
   (let error (lambda [(at i32/T) (message text/T)]
     (reader/diagnostic "dx.lib" (get fields input) at message))
@@ -153,7 +130,7 @@
               path :rest) parts))})
               :when (text/= kind "component")
               (let/* [
-                (_ (if (world-id id) () (raise (error id-at "expected namespace:package/world@version"))))
+                (_ (if (option/is-some (wit-id/parse id)) () (raise (error id-at "expected namespace:package/world@version"))))
                 (seen ((set/create text/T)))
                 (dir (try/result (wit-directory fields seen path)))
                 (deps (try/result (array/try-init (- (array/length parts) 3)
