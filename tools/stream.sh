@@ -23,7 +23,7 @@ run_directories() {
   return "$status"
 }
 # Check up to sixteen 64 KiB files in one preview without granting their directories.
-read_format_inputs() {
+read_stream_inputs() {
   local path size sizes total=0 status=0 i=0 LC_ALL=C
   local -a lengths
   [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
@@ -63,6 +63,7 @@ stream_files() {
     limit=16
   else
     tool=("$mode" --cached)
+    if [[ $mode == select && $OSTYPE == linux* ]]; then limit=16; fi
     options=("$1" "$2")
     shift 2
     local prefix=$((${#request[@]} - $#))
@@ -79,8 +80,12 @@ stream_files() {
     fi
   done
   # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
-  if [[ $mode == fmt && $# -ge 4 ]]; then
-    if read_format_inputs "$@"; then batch=1
+  if [[ $mode == select || ( $mode == fmt && $# -ge 4 ) ]]; then
+    if read_stream_inputs "$@"; then
+      batch=1
+      if [[ $mode == select ]]; then tool=(select); fi
+    elif [[ $mode == select ]]; then
+      if (( $# > 5 )); then return 0; fi
     elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]] && type -P node >/dev/null; then
       return 0
     fi
@@ -90,9 +95,11 @@ stream_files() {
   if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
     if [[ -n $batch ]]; then
       # Expand the source array as bytes without changing the reader's locale.
+      local -a command=(checks)
+      if [[ $mode == select ]]; then command=("${options[@]}" files); fi
       status=0
       { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
-        "${plain_compiler[@]}" "$run_module" checks "${files[@]}" || status=$?
+        "${plain_compiler[@]}" "$run_module" "${command[@]}" "${files[@]}" || status=$?
       if [[ $status != 4 ]]; then exit "$status"; fi
     fi
     # Keep any failure for format checks and any match for queries.

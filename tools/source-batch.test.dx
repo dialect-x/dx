@@ -1,0 +1,35 @@
+(import source-batch :as batch)
+(import std/array)
+(import std/option)
+(import std/result)
+
+(test "source batches preserve empty and repeated paths in byte order"
+  (let bytes (byte-array/literal 97 240 159 141 139)
+    (match (batch/split bytes (array/literal _ "a" "1" "empty" "1" "a" "5"))
+      ((Some (:array (:as {label "a" start 0 end 1} first)
+        (:as {label "empty" start 1 end 1} empty)
+        (:as {label "a" start 1 end 5} last)))
+        (and (ref/same (get first bytes) bytes)
+          (match (batch/source first) ((Ok "a") true) (_ false))
+          (match (batch/source empty) ((Ok "") true) (_ false))
+          (match (batch/source last) ((Ok "🍋") true) (_ false))))
+      (_ false))))
+
+(test "a UTF-8 scalar cannot straddle files in a batch"
+  (match (batch/split (byte-array/literal 226 130 172) (array/literal _ "start" "1" "end" "3"))
+    ((Some (:array first last))
+      (and (result/is-err (batch/source first)) (result/is-err (batch/source last))))
+    (_ false)))
+
+(test "incomplete and inconsistent boundaries reject the entire source batch"
+  (let bytes (byte-array/literal 97 98)
+    (array/all (array/literal _
+      (array/literal text/T)
+      (array/literal _ "x" "2" "y")
+      (array/literal _ "x" "1")
+      (array/literal _ "x" "3")
+      (array/literal _ "x" "-1" "y" "2")
+      (array/literal _ "x" "2" "y" "1" "z" "2")
+      (array/literal _ "x" "1" "y" "2147483648")
+      (array/literal _ "x" "1" "y" "bad"))
+      (lambda [args] (option/is-none (batch/split bytes args))))))

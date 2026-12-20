@@ -1,4 +1,5 @@
 (import repository)
+(import source-batch)
 (import std/array)
 (import std/cli)
 (import std/directory)
@@ -141,11 +142,26 @@
     (_ label))
     (flush (cli/stdout) (text/format row "\n"))))
 
-(fn/private with-source [(use (-> text/T unit/T))] unit/T
-  (match (cli/read-stdin-text)
-    ((Err (InvalidUtf8 _)) (fail "The encoded data was not valid for encoding utf-8"))
-    ((Err _) (fail "cannot read source"))
-    ((Ok source) (use source))))
+(fn/private invalid [] text/T
+  (do (fail "The encoded data was not valid for encoding utf-8") ""))
+
+(fn/private input [(file (option/T source-batch/File))] text/T
+  (match file
+    ((Some entry) (match (source-batch/source entry)
+      ((Ok source) source)
+      ((Err _) (invalid))))
+    ((None) (match (cli/read-stdin-text)
+      ((Err (InvalidUtf8 _)) (invalid))
+      ((Err _) (do (fail "cannot read source") ""))
+      ((Ok source) source)))))
+
+(fn/private select-file [(mode text/T) (label text/T) (request selector/Request)
+  (groups (array/T (array/T text/T))) (file (option/T source-batch/File))] bool/T
+  (match (get request action)
+    (_ :when (bool/! (included label (get request file))) false)
+    ((Files) (do (list-file mode label) true))
+    ((Replace _) :when (text/ends-with label ".json") (do (fail "JSON views are read-only") false))
+    (_ (scan mode label (input file) (get request action) groups))))
 
 (fn/private source-name [(name text/T)] bool/T
   (or (text/= name "dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
@@ -187,13 +203,16 @@
       (fail "--spans requires a read-only query over source forms"))
     ((Replace _) :when (text/= mode "forms") (fail "--forms requires a read-only query"))
     ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
-    (_ :when (!= (array/length roots) 0) (walk mode roots request))
-    (_ :when (bool/! (included label (get request file))) (cli/exit 1))
-    ((Files) (list-file mode label))
-    ((Replace _) :when (text/ends-with label ".json") (fail "JSON views are read-only"))
-    (_ (with-source (lambda [source]
-      (let action (get request action)
-        (if (scan mode label source action (selector/required-token-groups action)) () (cli/exit 1))))))))
+    (_ :when (and (!= (array/length roots) 0) (bool/! (text/= label "files")))
+      (walk mode roots request))
+    (_
+      (let/* [
+        (groups (selector/required-token-groups (get request action)))
+        (found (if (= (array/length roots) 0)
+          (select-file mode label request groups (variant _ None))
+          (array/fold (source-batch/read roots) false (lambda [prior file]
+            (or (select-file mode (get file label) request groups (variant _ Some file)) prior)))))]
+        (if found () (cli/exit 1))))))
 
 ; Lists matches and previews edits in granted directories or an input stream.
 (fn main [] unit/T

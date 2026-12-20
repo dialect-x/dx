@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share one dX selector across short lists of files without granting access to their directories.
-Keep results in argument order, preserve repeated paths and test the fallback for inputs outside the byte limit.
+Diagnose incompatible compiler selections before fetching Git providers or publishing a mapped build.
+Check a fresh checkout from the pinned release and verify that a rejected request preserves existing outputs.
 
 ## Bootstrap details
+
+On Linux [`dx select`](.claude/skills/dx/references/commands/select.md) can process up to sixteen small files in one invocation of the dX selector.
+The [shared reader](tools/source-batch.dx) validates the file boundaries before publishing results and keeps UTF-8 decoding local to each selected file.
 
 [JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) work as direct entries for checking, key lookups and explicit Wasm module builds.
 [Compiler tests](compiler/content.test.dx) ensure a direct entry accepts the same keys as an imported file and retains the original key positions.
@@ -46,9 +49,6 @@ The [signature checker](compiler/signature.dx) formats a type argument count err
 
 [`array/fold-right`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) reads slots in descending order and passes each element before the accumulator.
 The [import walker](compiler/library.dx) and [effect checker](compiler/effect.dx) use it to preserve source order and share the remaining work list.
-
-The [body checker](compiler/body.dx) shares type hints across arguments and keeps a callback contract only where needed.
-[Inference tests](compiler/body.test.dx) check lambda types and preservation of callback bounds after argument reordering or omission.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

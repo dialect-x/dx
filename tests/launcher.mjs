@@ -1882,6 +1882,16 @@ function checkDirectoryListings() {
     const names = [first, second, third, 'tree/data.json', 'tree/dx.lib', 'tree/otherdx.lib']
     assert.equal(invoke(['select', '--json', '(file)', scope], auto),
       names.map(path => JSON.stringify({path}) + '\n').join(''))
+    if (process.platform === 'linux') {
+      // Only selected files need to decode, including repeated names around malformed inputs.
+      const files = [...names, first]
+      assert.equal(invoke(['select', '--forms', '(inside (file "a.dx") (form f))', ...files], auto),
+        '(f a)\n(f a)\n')
+      assert.equal(invoke(['select', '--json', '(file)', ...files], auto),
+        files.map(path => JSON.stringify({path}) + '\n').join(''))
+      assert.equal(invoke(['select', '--spans', '(atom a)', first, ...Array(15).fill(third)], auto),
+        '(span "tree/a.dx" 4 5)\n')
+    }
     assert.equal(invoke(['select', '--spans', '(inside (file "a.dx") (form f))', scope], auto),
       '(span "tree/a.dx" 1 6)\n')
     assert.equal(invoke(['select', '(atom absent)', scope], {...auto, status: 1}), '')

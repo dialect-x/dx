@@ -6,14 +6,16 @@ Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--sou
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
-For short lists of regular source files the launcher can run the same dX command on each file in argument order.
+On Linux, pass two to sixteen small regular files together to reuse one selector without granting access to their directories.
+The [launcher](../../../../../docs/spec/launcher.md) can batch up to 64 KiB per file and 512 KiB in total.
+It reads the batch before printing matches, keeps repeated paths and decodes only selected sources.
 `--source` still requires one input.
 The launcher can also [search directories](search.md#directory-and-data-queries) directly for files, source forms and patch previews.
 It visits each requested directory in argument order, including repeated directories.
 A downstream reader can stop a listing early.
 If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
-For a file list the checkout reuses a command prepared by a previous single-input query and otherwise starts the live reader.
+For other short lists the launcher can reuse a prepared selector once per input or fall back to the live reader.
 Specifying a compiler selects the live reader.
 With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
 The bundled selector can also read a JSON file directly.

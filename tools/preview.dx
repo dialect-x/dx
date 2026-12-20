@@ -1,3 +1,4 @@
+(import source-batch)
 (import std/array)
 (import std/byte-array)
 (import std/cli)
@@ -28,33 +29,24 @@
     ((Ok result) (do (cli/print result) ""))
     ((Err error) (reader/diagnostic label source (get error offset) (get error message)))))
 
-; The host records the cumulative byte count after appending each source.
-; Hold diagnostics until the last boundary agrees with EOF.
-; Exit 4 asks the launcher to retry the original files if framing fails.
-(fn/private checks [(bytes byte-array/T) (args (array/T text/T)) (i i32/T) (start i32/T) (out text/Builder)] unit/T
-  (if (>= (+ i 1) (array/length args))
-    (if (or (!= i (array/length args)) (!= start (byte-array/length bytes))) (cli/exit 4)
-      (let errors (text/of-builder out)
-        (if (text/= errors "") () (do (cli/eprint errors) (cli/exit 1)))))
-    (match (text/parse-i32 (array/get args (+ i 1)))
-      ((Some end) :when (and (>= end start) (<= end (byte-array/length bytes)))
-        (let/* [
-          (label (array/get args i))
-          (message (match (utf8/decode-range bytes start end)
-            ((Ok source) (preview "check" label source))
-            ((Err _) (invalid "check" label))))]
-          (do
-            (if (text/= message "") () (do (text/append out message) (text/append out "\n")))
-            (checks bytes args (+ i 2) end out))))
-      (_ (cli/exit 4)))))
+(fn/private checks [(args (array/T text/T))] unit/T
+  (let/* [
+    (out (text/builder))
+    (_ (array/for-each (source-batch/read args) (lambda [file]
+      (let/* [
+        (label (get file label))
+        (message (match (source-batch/source file)
+          ((Ok source) (preview "check" label source))
+          ((Err _) (invalid "check" label))))]
+        (if (text/= message "") () (do (text/append out message) (text/append out "\n")))))))
+    (errors (text/of-builder out))]
+    (if (text/= errors "") () (do (cli/eprint errors) (cli/exit 1)))))
 
 ; Repairs, formats or checks a source stream without opening files.
 (fn main [] unit/T
   (match (cli/args)
     ((:array "checks" :rest args) :when (>= (array/length args) 2)
-      (match (cli/read-stdin-bytes 524288)
-        ((Ok bytes) (checks bytes args 0 0 (text/builder)))
-        ((Err _) (cli/exit 4))))
+      (checks args))
     ((:array (:as (:or "fix" "fmt" "check" "stage") mode) label)
       (match (cli/read-stdin-text)
         ((Err (InvalidUtf8 _)) (fail mode (invalid mode label)))
