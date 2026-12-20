@@ -207,10 +207,10 @@
   (saved (option/T Known) :default (variant _ None))] unit/T
   (let start (get token start)
     (map/put (get scope aliases) start (list/prepend (new Alias token items saved)
-      (option/value-or (map/get (get scope aliases) start) (list/empty))))))
+      (map/get-or (get scope aliases) start (list/empty))))))
 
 (fn/private local-alias [(scope Scope) (token reader/Form)] (option/T Alias)
-  (let entries (option/value-or (map/get (get scope aliases) (get token start)) (list/empty))
+  (let entries (map/get-or (get scope aliases) (get token start) (list/empty))
     (list/find entries (lambda [entry] (ref/same (get entry token) token)))))
 
 (fn/private lookup [(scope Scope) (token reader/Form)] (option/T Alias)
@@ -536,7 +536,7 @@
   (args (array/T body/Argument)) (stack (Nullable Parent))] (option/T Known)
   (let/* [
     (at (get (get value form) start))
-    (prior (option/value-or (map/get (get scope calls) at) (list/empty)))]
+    (prior (map/get-or (get scope calls) at (list/empty)))]
     (match (list/find prior (lambda [entry] (ref/same (get entry site) value)))
       ((Some entry) (resume-value bindings scope stack (get entry value)))
       (_ (let next (ref/nullable (variant Parent Remember value stack))
@@ -802,7 +802,7 @@
   (let/* [
     (indices (get scope indices))
     (key (get token start))
-    (prior (option/value-or (map/get indices key) (list/empty)))]
+    (prior (map/get-or indices key (list/empty)))]
     (if (list/any prior (lambda [item] (ref/same (get item token) token))) ()
       (map/put indices key (list/prepend (new BoundIndex token value) prior)))))
 
@@ -812,7 +812,7 @@
     ((Int i) (variant _ Some i))
     ((Bool flag) (variant _ Some (if flag 1 0)))
     ((Local token)
-      (let entries (option/value-or (map/get (get scope indices) (get token start)) (list/empty))
+      (let entries (map/get-or (get scope indices) (get token start) (list/empty))
         (match (list/find entries (lambda [item] (ref/same (get item token) token)))
           ((Some item) (variant _ Some (get item value)))
           (_ (match (get scope outer)
@@ -877,7 +877,7 @@
 (fn/private enter-summary [(factory Factories) (key Key) (sig declaration/Function) (expr body/Expr) (args Callbacks)] bool/T
   (let/* [
     (active (get factory active))
-    (prior (option/value-or (map/get active key) (list/empty)))
+    (prior (map/get-or active key (list/empty)))
     (current (search-input sig expr args))]
     (if (match prior
       ((Empty) true)
@@ -1030,7 +1030,7 @@
       (fixed (and (get factory recursive)
         (or (fixed-fields expr args) (and (signature/callable (get sig result)) (list/all args finite-callbacks)))))
       (results (if (or fixed (get view composed)) (get factory closures) (get factory results)))
-      (prior (option/value-or (map/get results bucket) (list/empty)))]
+      (prior (map/get-or results bucket (list/empty)))]
       (match (list/find prior (lambda [entry]
         (same-summary entry expr types args indices)))
         ((Some entry) (resume-value bindings scope stack (get entry value)))
@@ -1532,7 +1532,7 @@
     ((non-null (Restore outer caller key inputs results rest))
       (let/* [
         (factory (get caller factory))
-        (prior (option/value-or (map/get results key) (list/empty)))]
+        (prior (map/get-or results key (list/empty)))]
         (do
           (leave-summary factory (get key first))
           (map/put results key (list/prepend (with inputs {value value}) prior))
@@ -1549,7 +1549,7 @@
       (let/* [
         (at (get (get site form) start))
         (calls (get scope calls))
-        (prior (option/value-or (map/get calls at) (list/empty)))]
+        (prior (map/get-or calls at (list/empty)))]
         (do
           (map/put calls at (list/prepend (new Returned site value) prior))
           (resume-value bindings scope rest value))))
@@ -1775,6 +1775,7 @@
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (Nullable Parent))
   (inside-try bool/T :default false)] (option/T Known)
   (match (get value op)
+    ((Local token) (resume-value bindings scope stack (option/map (lookup scope token) (lambda [entry] (get entry value)))))
     ; An if whose arms both exit cannot contribute an unknown value to a surrounding try.
     ((If _ _ _) :when (signature/exits (get value type))
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
@@ -1864,7 +1865,6 @@
           (payloads bindings scope type item args 0 (list/empty) stack)
           (resume-value bindings scope stack (variant _ Some (variant _ Direct (targets bindings scope value)))))))
     (_ (resume-value bindings scope stack (match (get value op)
-      ((Local token) (option/map (lookup scope token) (lambda [entry] (get entry value))))
       ((Call _ _) (variant _ None))
       (_ :when (tracked value) (variant _ Some (variant _ Direct (targets bindings scope value))))
       (_ (variant _ None)))))))
@@ -2446,7 +2446,7 @@
     (types (instance/key (get origin target) (get origin types)))
     (key (+ (* 31 (+ (* 31 types) (callback-depth args))) (callback-key args)))
     (seen (get search seen))
-    (prior (option/value-or (map/get seen key) (list/empty)))]
+    (prior (map/get-or seen key (list/empty)))]
     (if (list/any prior (lambda [known]
       (and (ref/same (get (get known origin) target) (get origin target))
         (same-method (get known derived) derived)
@@ -2525,7 +2525,7 @@
         ((Direct items) (+ key (capture-code items 0)))
         (_ key)))))
     (seen (get search captures))
-    (prior (option/value-or (map/get seen at) (list/empty)))]
+    (prior (map/get-or seen at (list/empty)))]
     (if (list/any prior (lambda [entry]
       (and (same-target (get entry target) target) (same-indices indices (get entry indices))
         (same-callbacks (get entry args) actual)))) ()
@@ -3845,7 +3845,7 @@
 (fn/private original-input [(copies Copies) (value body/Expr)] body/Expr
   (match (get value op)
     ((Local token)
-      (let entries (option/value-or (map/get copies (get token start)) (list/empty))
+      (let entries (map/get-or copies (get token start) (list/empty))
         (match (list/find entries (lambda [entry] (ref/same token (get entry token))))
           ((Some entry) (get entry value))
           (_ value))))
@@ -3854,7 +3854,7 @@
 (fn/private remember-copy [(copies Copies) (entry body/Binding)] unit/T
   (let/* [
     (start (get (get entry token) start))
-    (prior (option/value-or (map/get copies start) (list/empty)))
+    (prior (map/get-or copies start (list/empty)))
     (copy (with entry {value (original-input copies (get entry value))}))]
     (map/put copies start (list/prepend copy prior))))
 
@@ -3950,11 +3950,11 @@
 (fn/private add-row-alias [(aliases RowAliases) (entry body/Binding) (reads (option/T (set/T i32/T)))] unit/T
   (let/* [
     (start (get (get entry token) start))
-    (prior (option/value-or (map/get aliases start) (list/empty)))]
+    (prior (map/get-or aliases start (list/empty)))]
     (map/put aliases start (list/prepend (new RowAlias entry false reads) prior))))
 
 (fn/private row-alias [(aliases RowAliases) (token reader/Form)] (option/T RowAlias)
-  (let entries (option/value-or (map/get aliases (get token start)) (list/empty))
+  (let entries (map/get-or aliases (get token start) (list/empty))
     (list/find entries (lambda [entry] (ref/same token (get (get entry binding) token))))))
 
 ; Keep only a literal reached through immutable copies inside the returned lambda.
@@ -4969,7 +4969,7 @@
   (types (array/T signature/Type)) (resolve Resolver)] (option/T Row)
   (let/* [
     (key (symbol/result-key item))
-    (prior (option/value-or (map/get schemes key) (list/empty)))]
+    (prior (map/get-or schemes key (list/empty)))]
     (match (list/find prior (lambda [saved] (signature/same-types (get saved types) types)))
       ((Some entry) (get entry row))
       (_

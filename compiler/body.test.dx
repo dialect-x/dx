@@ -10,6 +10,7 @@
 (import std/array)
 (import std/result)
 (import std/text)
+(import std/vector)
 
 (fn/private index-of [(input text/T)] symbol/T
   (match (source/single (source/create "input.dx" input))
@@ -1233,6 +1234,30 @@
               (match (demand/references expr)
                 ((Link {form call op (Function _ (:array {name "i32/T"}))} (Empty)) (ref/same site call))
                 (_ false))))))
+      (_ false))))
+
+(test "structural inspection visits terminal operands once in stack order"
+  (let index (index-of (text/format
+    "(fn id [(n i32/T)] i32/T n) "
+    "(fn f [(x i32/T)] i32/T (+ (+ x 7) (id (text/code-unit-length \"abc\"))))"))
+    (match (body/check index (signature index "f"))
+      ((Ok expr)
+        (let trace (lambda [(defer bool/T)] text/T
+          (let seen ((vector/create text/T))
+            (do
+              (demand/inspect expr (lambda [item]
+                (vector/push seen (match (get item op)
+                  ((Primitive _ _) "op")
+                  ((Call _ _) "call")
+                  ((Function _ _) "function")
+                  ((Text "abc") "text")
+                  ((Int 7) "integer")
+                  ((Local _) "local")
+                  (_ "?"))))
+                :defer-fields defer)
+              (text/join (array/of-vector seen) " "))))
+          (let expected "op call function op text op integer local"
+            (and (text/= (trace false) expected) (text/= (trace true) expected)))))
       (_ false))))
 
 (test "generated bindings sharing a position retain independent reads"

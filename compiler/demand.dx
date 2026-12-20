@@ -216,6 +216,10 @@
         (_ false)))
     (_ false)))
 
+; Pushes every operand so the last one is visited first.
+(fn/private operands [(args (array/T body/Expr)) (rest Steps)] Steps
+  (array/fold args rest (lambda [stack arg] (need arg stack))))
+
 ; A null classifier selects a structural walk and skips the emitter’s demand rules.
 ; Visit the body before its bindings and the bindings in reverse source order.
 ; A dead initializer still needs the operands of any effects or traps.
@@ -223,6 +227,9 @@
   (needed bool/T :default true) (frame i32/T :default 0)] Steps
   (let all (ref/is-null total) (match (fold/control expr (get live command))
     ((Local token) (do (if (and needed (! all)) (record live token) ()) rest))
+    ((Function _ _) rest)
+    ((Int _) rest)
+    ((Text _) rest)
     ((Lambda _ value) (if needed (need value rest) rest))
     ((Let bindings value)
       (variant _ Visit value needed
@@ -242,6 +249,7 @@
             (variant _ Visit yes (and needed (!= keep 1)) rest)))))
     ((Primitive name args) :when (and (! needed) (! all) (apply (ref/require-non-null total) name))
       (array/fold args rest (lambda [stack arg] (variant _ Visit arg false stack))))
+    ((Primitive _ args) (operands args rest))
     ((If {op (Bool flag)} yes no) :when (! all)
       (variant _ Visit (if flag yes no) needed rest))
     ((If test yes no) :when (and (! all) (! needed))
@@ -289,13 +297,13 @@
     ((Leave _ operand) (need (body/leave-value operand) rest))
     ((:or (TestEqual value _) (Cast _ _ _ value) (Descriptor _ value) (Present value) (Rethrow value)
       (Block _ value) (Return value) (GlobalSet _ value)) (need value rest))
-    ((:or (Primitive _ args) (Project _ args) (Method _ _ _ _ _ args)
+    ((:or (Project _ args) (Method _ _ _ _ _ args)
       (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
       (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args)
       (Throw _ args) (Suspend _ args) (ResumeThrow _ args) (Switch _ _ args) (Indirect _ _ args))
-      (array/fold args rest (lambda [stack arg] (need arg stack))))
-    ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _)
-      (Native _ _) (Function _ _) (GlobalGet _) (DropElements _) (Default) (Absent) (Trap)
+      (operands args rest))
+    ((:or (Unit) (Bool _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _)
+      (Native _ _) (GlobalGet _) (DropElements _) (Default) (Absent) (Trap)
       (Break _) (Continue _)) rest))))
 
 ; Suspend the outer work list while visiting a closure so even direct reads count as captures.
@@ -776,6 +784,11 @@
           (apply visit expr)
           (inspect-steps returned live
             (match (get expr op)
+              ; The visitor has already seen these common leaves.
+              ((Local _) rest)
+              ((Function _ _) rest)
+              ((Int _) rest)
+              ((Text _) rest)
               ((:or (Do steps) (Interrupted _ steps)) :when until-exit
                 (array/fold (sequence-prefix steps) rest (lambda [stack step] (need step stack))))
               ((Lambda _ _) :when (or (! nested) (and defer-fields (! ordinary)) (deferred live expr)) rest)
@@ -833,6 +846,8 @@
               ((Primitive (:or "array/literal" "array/repeat") items) :when (and defer-fields (callback-array (get expr type)))
                 (array/fold items rest (lambda [stack item]
                   (match (get item op) ((Lambda _ _) stack) (_ (need item stack))))))
+              ; A delayed select still needs value-steps to separate the test from its operands.
+              ((Primitive _ args) :when ordinary (operands args rest))
               ((NewDescribed items descriptor) :when defer-fields
                 (field-steps items (need descriptor rest)))
               ((New items) :when defer-fields
