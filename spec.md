@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up the [source reader](std/reader.dx) on ordinary dX files.
-Check token ranges, comments and malformed input diagnostics across the UTF-16 range.
+Reduce the cost of widening ASCII input in [file and standard input reads](std/cli.dx).
+Compare compiled size, fuel and elapsed time and keep exact byte offsets for invalid UTF-8 across read boundaries.
 
 ## Bootstrap details
+
+The [source reader](std/reader.dx) checks the common ASCII token boundaries first.
+Cached names must still match every UTF-16 unit, including the middle of a name with matching endpoints.
 
 [Editor checks](.claude/skills/dx-compiler/references/lookup/edits.md) can verify a body edit in isolation when a checked generic standard function has no outgoing specialization edges.
 This lets a command keep a callback effect bound without making every change to its caller recheck the complete graph.
@@ -43,9 +46,6 @@ Call targets use the current declarations and file digests even when the edit mo
 
 The [effect checker](docs/spec/helper-positions.md) checks each input once when identifying a callback helper.
 An input that matches the complete result type can reuse its proof that the type holds only data.
-
-Use [std/command](.claude/skills/dx/references/commands/supplied-arguments.md) to parse supplied words without process imports.
-Typed field constructors and combinations moved there from `std/cli`, which still reads process arguments and handles output.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

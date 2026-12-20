@@ -103,9 +103,9 @@
         (_ (raise (new LiteralError arg "expected a decimal f32/T string literal")))))
     (_ (raise (new LiteralError arg "expected a numeric literal")))))
 
-; No ASCII code above space is Unicode whitespace.
+; Comma is the only separator among ASCII codes 33 through 127.
 (fn/private separator [(c i32/T)] bool/T
-  (or (= c 44) (and (or (<= c 32) (>= c 128)) (character/is-whitespace c))))
+  (or (= c 44) (and (! (i32/less-unsigned (- c 33) 95)) (character/is-whitespace c))))
 
 ; Full reads reject lone surrogates while boundary queries skip their raw units.
 ; Encode a malformed offset as -1 minus the offset so zero is unambiguous.
@@ -114,7 +114,12 @@
     (let c (text/code-unit-at s at)
       (match c
         ((:range 97 122) (atom-limit s (+ at 1) check))
-        ((:or 32 40 41 91 93 123 125 34 59) at)
+        (32 at)
+        (41 at)
+        ; Only the comment marker stops an atom between hyphen and uppercase Z.
+        ((:range 45 90)
+          (if (= c 59) at (atom-limit s (+ at 1) check)))
+        ((:or 40 91 93 123 125 34) at)
         ((:range 55296 57343) :when check
           (if (and (< c 56320) (< (+ at 1) (text/code-unit-length s))
             (i32/less-unsigned (- (text/code-unit-at s (+ at 1)) 56320) 1024))
@@ -198,11 +203,11 @@
     (110 :when (text/= token "null") (variant Value Null))
     (_ (variant Value Symbol token))))
 
-(fn/private same-units [(s text/T) (start i32/T) (name text/T) (n i32/T)] bool/T
-  (or (= n 0)
-    (let i (- n 1)
-      (and (= (text/code-unit-at s (+ start i)) (text/code-unit-at name i))
-        (same-units s start name i)))))
+; The caller already checked both end units while probing the symbol table.
+(fn/private same-middle [(s text/T) (start i32/T) (name text/T) (i i32/T)] bool/T
+  (or (<= i 0)
+    (and (= (text/code-unit-at s (+ start i)) (text/code-unit-at name i))
+      (same-middle s start name (- i 1)))))
 
 ; Checks every unit of a cached symbol before reusing its value.
 (fn/private shared-atom [(names Names) (s text/T) (start i32/T) (end i32/T) (first i32/T)] Value
@@ -211,7 +216,11 @@
     (last (text/code-unit-at s (- end 1)))
     (slot (i32/& (+ n (+ (* 31 first) (i32/<< last 3))) 511))]
     (match (array/get names slot)
-      ((non-null (:as (Symbol name) hit)) :when (and (= (text/code-unit-length name) n) (same-units s start name n)) hit)
+      ((non-null (:as (Symbol name) hit))
+        :when (and (= (text/code-unit-length name) n)
+          (= (text/code-unit-at name 0) first)
+          (= (text/code-unit-at name (- n 1)) last)
+          (same-middle s start name (- n 2))) hit)
       (_ (let value (atom (text/slice-code-units s start end))
         (do (array/set names slot (ref/nullable value)) value))))))
 

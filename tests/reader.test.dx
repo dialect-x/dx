@@ -83,6 +83,26 @@
       (_ false))
     (match (reader/read-roots "a b (]") ((Err (UnexpectedClose 5 93)) true) (_ false))))
 
+(test "a semicolon stops names among contiguous ASCII punctuation and letters"
+  (let source "x-./09:<=>?@AZ; ignored ]\r\n,λ"
+    (and
+      (= (reader/atom-end source 0) 14)
+      (= (reader/atom-end source 14) 14)
+      (match (reader/read-roots source)
+        ((Ok (:array {end 14 value (Symbol "x-./09:<=>?@AZ")} {value (Symbol "λ")})) true)
+        (_ false)))))
+
+(test "shared names distinguish collisions at either end and within odd lengths"
+  (let/* [
+    (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
+    ; These names share a table slot when the first unit differs by 512 or the last by 128.
+    (source (text/format "a a ɡ aa ɡa aA aÁ aaa aba aaa" spaces))]
+    (match (reader/read-roots source :share-symbols true)
+      ((Ok (:array {value (Symbol "a")} {value (Symbol "a")} {value (Symbol "ɡ")}
+        {value (Symbol "aa")} {value (Symbol "ɡa")} {value (Symbol "aA")} {value (Symbol "aÁ")}
+        {value (Symbol "aaa")} {value (Symbol "aba")} {value (Symbol "aaa")})) true)
+      (_ false))))
+
 (test "shared symbols keep their own spans and compare every code unit on a collision"
   (let/* [
     (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
