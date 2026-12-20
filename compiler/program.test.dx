@@ -11484,6 +11484,29 @@
         ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
         (_ false)))))
 
+(test "a private throw forwards its own parameter while keeping earlier calls and uncertain operands"
+  (let/* [
+    (source (lambda [(expr text/T)] (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 3) (type/alias F (-> i32/T)) (struct Job [(body F)]) (tag retry [Job]) "
+      "(fn/private send [(ignored F) (x F)] F (throw retry (new Job x))) "
+      "(fn/private again [(n i32/T)] F (if (= n 0) (throw retry (new Job read)) (again (- n 1)))) "
+      "(fn make [(flag bool/T)] F (let x local (try " expr " (catch retry [{body x}] x)))) "
+      "(fn root [(flag bool/T)] i32/T (apply (make flag)))")))
+    (check-call (lambda [(call text/T)] (check (text/replace (source call) "i32/T (apply" "i32/T :effects [] (apply") "")))
+    (unknown (lambda [(call text/T)] (match (check-call call)
+      ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+      (_ false))))]
+    (and
+      (result/is-ok (check-call "(send read local)"))
+      (match (check-call "(send local read)")
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false))
+      (unknown "(send (if flag (throw retry (new Job read)) local) local)")
+      (unknown "(again 1)")
+      (text/= (report-effects (source "(send (do (tick) local) local)") "root")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"make\" \"tick\"))\n  (unresolved \"indirect call\" (path \"root\")))"))))
+
 (test "a return in a discarded select operand can choose the callback invoked by the caller"
   (let/* [
     (run (lambda [(expr text/T)] (check (text/format

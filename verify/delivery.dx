@@ -350,7 +350,7 @@
       "(fn/private interrupt [] " (if predicate "bool/T" "i32/T") " (throw retry (new Job (ref/func read)) 0))\n"
       "(fn root [(flag bool/T)] i32/T :effects []\n"
       "  (try " body " (" (handler capture "{:work} _") " (work))))"))]
-    (forecast source true 0 (array/literal _ true (and predicate (! nested))))))
+    (forecast source (!= position 2) 0 (array/literal _ true (and predicate (! nested))))))
 
 (fn/private matched [(n i32/T)] Case
   (let/* [
@@ -760,6 +760,69 @@
 
 ; Compares a dead sibling with live returns in earlier operands, payloads and handlers.
 (fn try-siblings [] (array/T Case) (array/init 64 sibling))
+
+; Each direct helper throws the entire callback payload in its own lexical environment.
+(fn/private helper-throw [(i i32/T)] Case
+  (let/* [
+    (native (bit i 2))
+    (kind (variant Returned Callable native false))
+    (mode (i32// i 8))
+    (first (bit i 0))
+    (second (bit i 1))
+    (a (returned kind first))
+    (b (returned kind second))
+    (guarded (< mode 5))
+    (body (match mode
+      (0 (text/format "(if flag (fail) (throw retry (new Job " b ")))"))
+      (1 (text/format "(if flag (fail) " b ")"))
+      (2 "(if flag (fail) (other))")
+      (3 (text/format "(if flag (send " a ") (send " b "))"))
+      (4 (text/format "(send (if flag " a " " b "))"))
+      (5 "(fail)")
+      (6 (text/format "(send " a ")"))
+      (7 (text/format "(forward " b " " a ")"))
+      (8 (text/format "(packed (new Job " a "))"))
+      (_ "(return (fail))")))
+    (handler (match mode
+      (2 "(catch stop [{body h}] h) (catch retry [{body f}] f)")
+      (6 "(catch retry [{body x}] x)")
+      (9 "(catch/ref retry [{body f} ex] f)")
+      (_ "(catch retry [{body f}] f)")))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias F (" (if native "FnRef" "->") " i32/T))\n(struct Job [(body F)])\n(tag retry [Job])\n(tag stop [Job])\n"
+      "(fn/private fail [] F (throw retry (new Job " a ")))\n"
+      "(fn/private other [] F (throw stop (new Job " b ")))\n"
+      "(fn/private send [(x F)] F (throw retry (new Job x)))\n"
+      "(fn/private forward [(ignored F) (x F)] F (throw retry (new Job x)))\n"
+      "(fn/private packed [(job Job)] F (throw retry job))\n"
+      "(fn make [(flag bool/T)] F (let x " b " (try " body " " handler ")))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (let f (make flag) " (if native "(apply f)" "(f)") "))"))]
+    (forecast source false (if first 1 0) (array/literal _ (if guarded second first) first))))
+
+; Compares private callback deliveries with ordinary completion, different tags and sibling throws.
+(fn helper-throws [] (array/T Case) (array/init 80 helper-throw))
+
+; An ignored argument can deliver the host callback before the callee throws its own payload.
+(fn/private earlier-throw [(i i32/T)] Case
+  (let/* [
+    (native (bit i 0))
+    (kind (variant Returned Callable native false))
+    (local (returned kind false))
+    (read (returned kind true))
+    (earlier (if (bit i 1) "(interrupt)" (text/format "(throw retry (new Job " read "))")))
+    (arg (text/format "(if flag " earlier " " local ")"))
+    (body (if (bit i 2) (text/format "(forward " arg " " local ")") (text/format "(last " local " " arg ")")))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias F (" (if native "FnRef" "->") " i32/T))\n(struct Job [(body F)])\n(tag retry [Job])\n"
+      "(fn/private interrupt [] F (throw retry (new Job " read ")))\n"
+      "(fn/private forward [(ignored F) (x F)] F (throw retry (new Job x)))\n"
+      "(fn/private last [(x F) (ignored F)] F (throw retry (new Job x)))\n"
+      "(fn make [(flag bool/T)] F (try " body " (catch retry [{body f}] f)))\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (let f (make flag) " (if native "(apply f)" "(f)") "))"))]
+    (forecast source true 1 (array/literal _ false true))))
+
+; Checks arguments that may throw before a direct private call begins.
+(fn earlier-throws [] (array/T Case) (array/init 8 earlier-throw))
 
 ; All six permutations have the same sum of callback locations.
 (fn/private collision [(first (array/T text/T)) (second (array/T text/T)) (slot i32/T)] Case

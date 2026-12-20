@@ -30,7 +30,11 @@ When `if` or `match` selects a throw, the checker combines possible values at ea
 Distinct imported tags can share one runtime tag, so a handler can rely on an imported payload only when all possible imported throws use its declaration.
 An arm can pass a callback from its pattern to the handler.
 A protected `let` can pass a locally bound callback and the checker includes throws from every initializer and every step of a `do` sequence up to the first definite exit.
-If a predicate, scrutinee, guard, completing branch or operand can itself throw, the handler may receive different callbacks and the target stays unresolved.
+The checker also follows a direct call to a [private helper](../../verify/exceptions.md#private-helper-throws) with no type parameters whose entire body is a single throw.
+It evaluates arguments in the caller and resolves the payload in the helper’s scope.
+The call supplies no ordinary callback result.
+If a predicate, scrutinee, guard, call argument or payload operand can deliver a competing exception, the handler’s callback stays unresolved.
+The same uncertainty applies to calls with unknown behavior.
 For a callback returned directly or inside a record, enum or immutable array, the checker combines the possible results of the protected expression and its handlers.
 A throw or rethrow produces no normal value.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.

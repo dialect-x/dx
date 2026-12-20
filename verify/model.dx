@@ -334,6 +334,10 @@
       (register "delivery" "try-siblings" 64 run
         (change "(lambda [stack step] (need step stack))"
           "(lambda [stack step] (if (signature/exits (get step type)) stack (need step stack)))" :file "demand"))
+      (register "delivery" "helper-throws" 80 run
+        (change "(deliver sent tag payloads (inference/create sig) local)" "()"))
+      (register "delivery" "earlier-throws" 8 run
+        (change "(array/all inputs (lambda [arg] (direct-payloads (list/prepend (get arg value) (list/empty)))))" "true"))
       (register "delivery" "nullable-calls" 104 run
         (change "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))\n      (return (collect-targets bindings scope value pending))"
           "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value)) (list/empty)"))

@@ -34,7 +34,23 @@ The eager cases put the competing throw in the operand whose value is discarded.
 Run `node verify/effect.mjs --model conditionalThrows --model interruptedThrows --mutate` for 108 programs and 216 executions.
 Vary the selected payload position independently of the other callback and return a function, record or case through either kind of tagged handler.
 Check both outcomes of a normal branch and an earlier throw in a predicate, unused operand or completing branch.
+A private helper that throws directly in one branch supplies a known callback.
+The same call in a predicate or payload operand leaves the handler unresolved.
 The mutations drop one possible delivery or trust a predicate that can throw before either branch runs.
+
+## Private helper throws
+
+Run `node verify/effect.mjs --model helperThrows --mutate` for 80 programs and 160 executions.
+Compare direct throws with calls to a private function whose entire checked body throws one tag.
+A helper can construct the callback, forward an argument or deliver a record.
+Resolve each payload in the helper’s own scope before combining alternatives for the same tag.
+Check both kinds of tagged handler, shadowed names and two calls to the same helper with different arguments.
+The mutation omits a helper’s delivery and must admit an executable host call through a competing branch.
+
+Run `node verify/effect.mjs --model earlierThrows --mutate` for eight programs and 16 executions.
+An ignored argument can throw before the helper starts.
+Vary its position and use either a direct throw or a second helper call to deliver a different callback.
+The mutation trusts the outer call alone and must miss the earlier read.
 
 ## Throws in matches, bindings and sequences
 
@@ -46,7 +62,7 @@ The mutations keep only the first arm or trust an expression that delivers an ea
 Run `node verify/effect.mjs --model bindingThrows --model sequenceThrows --mutate` for 96 programs and 192 executions.
 Check the final callback and a competing throw in an unused binding or a discarded step.
 A throw after an unconditional exit must never supply a callback to the handler.
-Calling a helper that can throw in the same position must leave the handler unresolved.
+Calling a helper that can either throw or return in the same position must leave the handler unresolved.
 The mutations visit only the body of a binding or the last step of a sequence.
 
 ## Throws in tags, projections and initializers
@@ -82,7 +98,7 @@ Call a closure or native reference returned from a factory ending in `try`.
 Check the ordinary result and both implicit and explicit returns from `catch`, `catch/ref` and `catch/all`.
 A rethrow can reach a catch-all handler that supplies its own callback.
 A handler that needs a rethrown payload still has an unknown target.
-Keep the same uncertainty for calls that can throw, interrupted payload construction and mutable callback fields.
+Keep the same uncertainty for calls with unknown behavior, interrupted payload construction and mutable callback fields.
 Expect 16 accepted controls, 48 paths naming the host import and 16 unresolved calls with an executable witness.
 The mutation drops the handler result and must expose a forbidden read.
 

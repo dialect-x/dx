@@ -63,7 +63,7 @@
   (matrix (delivery/conditional-throws) 2 24 72 0))
 
 (test "interruptions replace the visible callback from a conditional"
-  (matrix (delivery/interrupted-throws) 2 0 0 12))
+  (matrix (delivery/interrupted-throws) 2 0 4 8))
 
 (test "matched deliveries exercise guarded, unguarded and fallback branches"
   (matrix (delivery/matched-throws) 3 8 56 0))
@@ -155,6 +155,24 @@
           (text/contains code "(throw retry (new Job (if flag (return read) local)))"))
         (_ false))
       (text/contains (get (array/get cases 49) text) "(catch retry [{body f}] (if flag (return read) f))"))))
+
+(test "direct private throws use the actual callback at each call and bind the matching tag"
+  (let cases (delivery/helper-throws)
+    (and
+      (matrix cases 2 30 50 0)
+      (match (array/get cases 25)
+        ({text code runs (:array {result 3} {result 7})}
+          (text/contains code "(if flag (send read) (send local))"))
+        (_ false))
+      (text/contains (get (array/get cases 49) text) "(let x local (try (send read) (catch retry [{body x}] x)))")
+      (text/contains (get (array/get cases 61) text) "(forward (ref/func local) (ref/func read))"))))
+
+(test "a helper argument may throw before the callee forwards its own callback"
+  (let cases (delivery/earlier-throws)
+    (and
+      (matrix cases 2 0 0 8)
+      (text/contains (get (array/get cases 0) text) "(last local (if flag (throw retry (new Job read)) local))")
+      (text/contains (get (array/get cases 6) text) "(forward (if flag (interrupt) local) local)"))))
 
 (test "both callback permutations contribute reads while the second slot supplies the result"
   (let/* [

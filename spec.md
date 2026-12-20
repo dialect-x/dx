@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Trace a direct throw from a [private helper](verify/exceptions.md#aggregate-and-result-handlers) through a callback factory.
-Compare the returned targets with an inline throw and keep any effects of evaluating arguments.
+Check which callbacks can reach an outer [exception handler](verify/exceptions.md#aggregate-and-result-handlers) when an inner handler catches a local throw.
+Keep rethrows, earlier arguments and uncertain tag aliases in the comparison.
 
 ## Bootstrap details
+
+The checker follows a callback through a [private helper](verify/exceptions.md#private-helper-throws) whose entire body throws it.
+A competing throw while evaluating an argument keeps the handler unresolved.
 
 A [mixed search](.claude/skills/dx/references/commands/search.md) can run up to four files and directories through the prepared dX command.
 It streams each file separately and opens only the requested directories in argument order.
@@ -46,9 +49,6 @@ Later returns can no longer add unreachable host calls to the result, and the ch
 
 Appending [custom metadata](docs/spec/emission.md) now keeps the name and payload in packed arrays.
 Both the original module and the payload can change afterward without affecting the result.
-
-The [binary writer](docs/spec/emission.md) packs the code section into the final module directly from its own buffer.
-Length-boundary tests check the first body, following data and module name together.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

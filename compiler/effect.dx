@@ -39,7 +39,7 @@
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
-  (mut eager (option/T demand/Eager)) (mut explicit-returns bool/T)])
+  (mut eager (option/T demand/Eager)) (mut explicit-returns bool/T) (thrown (Nullable body/Expr))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
@@ -667,8 +667,10 @@
 (fn/private named-result [(bindings inference/T) (scope Scope) (item symbol/Definition)
   (types (array/T signature/Type)) (args (array/T body/Argument)) (supplied Callbacks)
   (stack (Nullable Parent))] (option/T Known)
-  (match (option/and-then (apply (get (get scope factory) lookup) item types) factory-body)
+  (match (apply (get (get scope factory) lookup) item types)
+    ((Some {thrown (non-null _)}) (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     ((Some (:as {checked {signature sig body (Some expr)}} view))
+      :when (match (factory-body view) ((Some _) true) (_ false))
       (match (signature/permissions (get sig result))
         ((Some allowed)
           :when (array/all (contracts-of (get sig result)) (lambda [entry] (= (array/length (get (get entry permissions) calls)) 0)))
@@ -1694,7 +1696,16 @@
         ((New items) (direct-payloads (array/fold items rest (lambda [work item] (list/prepend (get item value) work)))))
         (_ false)))))
 
-(struct/private Delivery [(item symbol/Definition) (args (array/T body/Expr))])
+; Only an unconditional throw with direct payloads can describe a complete delivery.
+; Test the original checked body before normalizing returns or simplifying its final value.
+(fn/private direct-throw [(checked body/Function)] (Nullable body/Expr)
+  (match checked
+    ({signature {definition {private true} variables (:array)}
+      body (Some (:as {op (Throw _ payloads)} expr))}
+      :when (direct-payloads (list/of-array payloads)) (ref/nullable expr))
+    (_ (ref/null body/Expr))))
+
+(struct/private Delivery [(item symbol/Definition) (args (array/T body/Expr)) (bindings inference/T) (scope Scope)])
 (type/alias/private Deliveries (map/T (option/T Key) (vector/T Delivery)))
 
 ; Each local declaration creates a fresh tag.
@@ -1703,6 +1714,10 @@
   (match (get (get item form) value)
     ((Group 40 (:array {value (Symbol "tag")} :rest)) (variant _ Some (symbol/result-key item)))
     (_ (variant _ None))))
+
+(fn/private deliver [(sent Deliveries) (tag body/Tag) (args (array/T body/Expr)) (bindings inference/T) (scope Scope)] unit/T
+  (let item (get tag item)
+    (map/push sent (delivery-key item) (new Delivery item args bindings scope))))
 
 ; A scrutinee, guard or completing branch can throw before any visible delivery.
 (fn/private deliveries [(bindings inference/T) (scope Scope) (pending (list/T body/Expr)) (sent Deliveries)] bool/T
@@ -1730,10 +1745,17 @@
         ((Do steps)
           (deliveries bindings scope (array/fold (demand/sequence-prefix steps) rest (lambda [work step] (list/prepend step work))) sent))
         ((Throw tag args) :when (direct-payloads (list/of-array args))
-          (let item (get tag item)
-            (do
-              (map/push sent (delivery-key item) (new Delivery item args))
-              (deliveries bindings scope rest sent))))
+          (do (deliver sent tag args bindings scope) (deliveries bindings scope rest sent)))
+        ; Evaluate arguments in the caller and bind payload expressions in the helper's own scope.
+        ((Call {op (Function (:as {private true} item) (:as (:array) types))} inputs)
+          :when (array/all inputs (lambda [arg] (direct-payloads (list/prepend (get arg value) (list/empty)))))
+          (match (apply (get (get scope factory) lookup) item types)
+            ((Some {checked {signature sig} thrown (non-null {op (Throw tag payloads)})})
+              (let local (environment (get sig body-context) (get scope factory)
+                (get sig parameters) (callbacks bindings scope inputs))
+                (do (deliver sent tag payloads (inference/create sig) local)
+                  (deliveries bindings scope rest sent))))
+            (_ false)))
         ; Both eager choices and the condition can deliver a payload.
         ((Primitive "select" args)
           (deliveries bindings scope (array/fold args rest (lambda [work arg] (list/prepend arg work))) sent))
@@ -1743,21 +1765,23 @@
         (_ :when (direct-payloads (list/prepend value (list/empty))) (deliveries bindings scope rest sent))
         (_ false)))))
 
-; Merge matching positions before binding a pattern and leave the captured exception alone.
-(fn/private bind-deliveries [(bindings inference/T) (scope Scope) (binders (array/T reader/Form))
-  (sent (vector/T Delivery))] unit/T
-  (let/* [
-    (first (get (vector/get sent 0) args))
-    (count (vector/length sent))]
+; Merge each position in source order and stop if a possible delivery cannot be resolved.
+(fn/private delivered-value [(sent (vector/T Delivery)) (count i32/T) (i i32/T) (j i32/T) (prior (option/T Known))]
+  (option/T Known)
+  (if (= j count) prior
+    (let/* [
+      (entry (vector/get sent (- count (+ j 1))))
+      (value (known-value (get entry bindings) (get entry scope) (array/get (get entry args) i)))
+      (combined (try/option (merge-result prior value)))]
+      (delivered-value sent count i (+ j 1) (variant _ Some combined)))))
+
+; Bind the tag arguments and leave the captured exception alone.
+(fn/private bind-deliveries [(scope Scope) (binders (array/T reader/Form)) (sent (vector/T Delivery))] unit/T
+  (let first (get (vector/get sent 0) args)
     (iter/for-each (iter/range 0 (array/length first)) (lambda [i]
-      (let source (if (= count 1)
-        (known-value bindings scope (array/get first i))
-        ; The work list visits the last branch first.
-        (branches bindings scope (array/init count (lambda [j]
-          (array/get (get (vector/get sent (- count (+ j 1))) args) i))) (ref/null Parent)))
-        (match source
-          ((Some known) (bind-pattern scope (array/get binders i) known))
-          (_ ())))))))
+      (match (delivered-value sent (vector/length sent) i 0 (variant _ None))
+        ((Some known) (bind-pattern scope (array/get binders i) known))
+        (_ ()))))))
 
 ; Only trust an imported payload if every possible import uses this declaration.
 (fn/private caught-deliveries [(sent Deliveries) (tag (option/T body/Tag))] (option/T (vector/T Delivery))
@@ -1771,12 +1795,13 @@
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
   (match (get value op)
-    ((:or (Throw _ _) (Return _) (Primitive "select" _) (If _ _ _) (Match _ _) (Let _ _) (Do _))
+    ((:or (Throw _ _) (Return _) (Primitive "select" _) (If _ _ _) (Match _ _) (Let _ _) (Do _)
+      (Call {op (Function {private true} (:array))} _))
       (let sent ((map/create (option/T Key) (vector/T Delivery)))
         (if (deliveries bindings scope (list/prepend value (list/empty)) sent)
           (array/for-each handlers (lambda [arm]
             (match (caught-deliveries sent (get arm tag))
-              ((Some items) (bind-deliveries bindings scope (get arm binders) items))
+              ((Some items) (bind-deliveries scope (get arm binders) items))
               (_ ()))))
           ())))
     (_ ())))
@@ -3993,7 +4018,7 @@
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
             (new View forwards types checked output split (dispatcher checked output)
-              (variant _ None) (list/empty) (map/create) (variant _ None) false)))
+              (variant _ None) (list/empty) (map/create) (variant _ None) false (direct-throw original))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
