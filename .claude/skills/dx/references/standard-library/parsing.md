@@ -177,6 +177,9 @@ The lazy walker itself has no depth limit or cycle detection.
 It returns `(result/T text/T text/T)` with a UTF-16 offset for invalid JSON or a diagnostic if the tree exceeds the depth limit.
 The [JSON command](../../../../../tools/json-sexp.dx) and `dx select` share this conversion.
 
+Use `sexp/markdown-view` to [query a Markdown section](../commands/markdown.md).
+It nests headings by level and returns the rendered text directly.
+
 Use `sexp/csv-view` to inspect [CSV records](markup.md#csv) with the same [selectors](../commands/search.md#inspecting-data-files).
 Each record becomes a row and each field stays text.
 The reader can distinguish a blank row from a row with one empty field.

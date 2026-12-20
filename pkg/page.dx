@@ -49,7 +49,7 @@
           (text/join lines "\n"))))))
 
 (fn/private add-docs [(out (vector/T view/T)) (body text/T) (depth i32/T)] unit/T
-  (array/for-each (markdown/blocks (prose body))
+  (markdown/for-each-block (prose body)
     (lambda [block] (vector/push out (render-block block depth)))))
 
 (fn/private id [(entry declaration/T)] text/T

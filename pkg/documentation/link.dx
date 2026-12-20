@@ -79,9 +79,6 @@
         ((Plain s) (scan cursor s 0 false))
         ((Code s) (scan cursor s 0 true)))))))
 
-(fn/private title [(body (array/T markdown/Inline))] text/T
-  (text/join (array/map body (lambda [span] (match span ((Plain s) s) ((Code s) s)))) ""))
-
 (fn/private slug [(name text/T)] text/T
   (let codes (iter/filter-map (iter/of-text (unicode/lowercase name)) (lambda [c]
     (match c
@@ -113,7 +110,7 @@
     (ids (new Fragments (set/create) (map/create)))]
     (do
       (markdown/for-each-heading source (lambda [line start level body]
-        (let label (title body)
+        (let label (markdown/inline-text body)
           (vector/push out (new Heading line start level label (fragment ids label))))))
       (array/of-vector out))))
 
@@ -171,14 +168,14 @@
     (cursor (new Cursor (path/normalize file) (vector/create) 0 (list/empty)))
     (ids (new Fragments (set/create) (map/create)))]
     (do
-      (array/for-each (markdown/blocks source :keep-breaks true) (lambda [block]
+      (markdown/for-each-block source (lambda [block]
         (match block
           ((Paragraph line body) (collect cursor line body))
           ((Heading line _ body)
             (do
-              (fragment ids (title body))
+              (fragment ids (markdown/inline-text body))
               (collect cursor line body)))
-          (_ ()))))
+          (_ ()))) :keep-breaks true)
       (new Page (get ids used) (array/of-vector (get cursor links))))))
 
 ; Checks a one-based source line fragment such as `L12` against the supplied file contents.

@@ -67,7 +67,7 @@ Writes require one explicit regular source file.
 
 ## Inspecting data files
 
-Name a `.json` or `.csv` file directly or use its exact basename in a directory query.
+Name a `.json`, `.csv` or [`.md` file](markdown.md) directly or use its exact basename in a directory query.
 An unfiltered directory scan skips data files.
 A directory query applies the selector to the converted text, so `(form number)` can match even when the input contains only digits.
 This view is read-only.

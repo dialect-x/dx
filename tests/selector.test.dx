@@ -746,6 +746,23 @@
     (selector/may-match (requirements "(remove (atom absent) :expect 1)") (lambda [_] (trap)))
     (! (selector/may-match (requirements "(file)") (lambda [_] (trap))))))
 
+(test "Markdown queries visit only the fences inside the requested section"
+  (let/* [
+    (source "# Examples\n### Nested\n~~~dx\n(trap)\n~~~\n# Elsewhere\n~~~dx\n(ok)\n~~~")
+    (view (match (selector/try-data-view "guide.md" source) ((Ok s) s) (_ (trap))))
+    (doc (read view))]
+    (and
+      (= 1 (count doc "(inside (form heading \"Examples\") (form fence \"dx\"))"))
+      (= 2 (count doc "(form fence \"dx\")"))
+      (= 0 (count doc "(form trap)")))))
+
+(test "Markdown views include the newline in the UTF-8 budget"
+  (and
+    (match (selector/try-data-view "guide.md" "# 🍋" :limit 36)
+      ((Ok "(markdown (heading \"🍋\" \"1\" \"1\"))") true) (_ false))
+    (match (selector/try-data-view "guide.md" "# 🍋" :limit 35)
+      ((Err "guide.md: Markdown view exceeds output limit") true) (_ false))))
+
 (test "a CSV view shares the byte limit and reports syntax errors before overflow"
   (and
     (match (selector/try-data-view "a.csv" "🍋" :limit 19)
@@ -755,7 +772,7 @@
     (match (selector/try-data-view "a.csv" "🍋\"" :limit 0)
       ((Err "a.csv: invalid CSV at UTF-16 offset 2") true) (_ false))
     (match (selector/try-data-view "a.CSV" "")
-      ((Err "a.CSV: expected a .json or .csv file") true) (_ false))))
+      ((Err "a.CSV: expected a .json, .csv or .md file") true) (_ false))))
 
 (test "the JSON view budget includes a newline and checks input errors first"
   (let fits (lambda [(input text/T) (expected text/T) (bytes i32/T)]

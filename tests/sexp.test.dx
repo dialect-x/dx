@@ -17,6 +17,23 @@
 (fn/private rejects [(input text/T)] bool/T
   (match (sexp/try-read input) ((Err _) true) (_ false)))
 
+(test "Markdown headings contain their sections and keep repeated titles distinct"
+  (let/* [
+    (source "Before `x`!\r\n# Use `dX` ##\r#### Details\n   ~~~dx demo\n   (trap)\r\n   # quoted\n   ~~~\n## Same\nLine one\nline two.\n## Same\n#\n~~~js\nunfinished")
+    (expected (text/format "(markdown (paragraph \"1\" \"Before \" (code \"x\") \"!\") (heading \"Use dX\" \"1\" \"2\""
+      " (heading \"Details\" \"4\" \"3\" (fence \"dx\" \"4\" \"(trap)\\n# quoted\\n\"))"
+      " (heading \"Same\" \"2\" \"8\" (paragraph \"9\" \"Line one line two.\")) (heading \"Same\" \"2\" \"11\"))"
+      " (heading \"\" \"1\" \"12\" (fence \"js\" \"13\" \"unfinished\")))"))
+    (actual (sexp/markdown-view source))]
+    (and (text/= actual expected) (round-trip actual expected))))
+
+(test "Markdown views quote source syntax and do not interpret embedded forms"
+  (let view (sexp/markdown-view "~~~dx\n\"🍋\" )(fn bad)\u0000\n~~~")
+    (and
+      (text/= (sexp/markdown-view "") "(markdown)")
+      (text/= view "(markdown (fence \"dx\" \"1\" \"\\\"🍋\\\" )(fn bad)\\u0000\\n\"))")
+      (round-trip view view))))
+
 (test "CSV views keep blank rows, repeated fields and dX syntax as text"
   (let/* [
     (source "name,note\r\n🍋,\"a\"\"b\"\n\r\nx,(trap),x\n\"red\napple\",")

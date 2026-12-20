@@ -126,10 +126,13 @@
           true)))))
 
 (fn/private projected [(name text/T)] bool/T
-  (or (text/ends-with name ".json") (text/ends-with name ".csv")))
+  (or (text/ends-with name ".json") (text/ends-with name ".csv") (text/ends-with name ".md")))
 
 (fn/private read-only [(name text/T)] unit/T
-  (fail (if (text/ends-with name ".csv") "CSV views are read-only" "JSON views are read-only")))
+  (fail (match name
+    (_ :when (text/ends-with name ".md") "Markdown views are read-only")
+    (_ :when (text/ends-with name ".csv") "CSV views are read-only")
+    (_ "JSON views are read-only"))))
 
 ; Keep the original path on plain listings and label offsets in the generated view.
 (fn/private list-data [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T

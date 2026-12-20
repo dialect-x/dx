@@ -229,6 +229,7 @@ A [manifest](../compiler/manifest.dx) is a `dx.lib` file that describes a librar
 
 A Markdown fence delimits a code block with a run of backticks or tildes.
 [`std/markdown`](../.claude/skills/dx/references/standard-library/markdown.md#fenced-code) reports the original body range for each closed fence.
+Use [Markdown queries](../.claude/skills/dx/references/commands/markdown.md) to select fences inside a section.
 
 ### Model
 

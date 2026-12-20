@@ -4,7 +4,7 @@
 
 Import `std/markdown` to inspect source ranges, extract code or render headings and paragraphs.
 Use `markdown/code-blocks` when the original spelling matters.
-Use `markdown/blocks` for normalized content.
+Use `markdown/blocks` for normalized content or [query a section](../commands/markdown.md) with `dx select`.
 
 ## Fenced code
 
@@ -45,6 +45,8 @@ It leaves nested containers, emphasis, links, backslash escapes and HTML uninter
 ## Markdown blocks
 
 Use `markdown/blocks` to read a guide or the Markdown body of a comment.
+Use `markdown/for-each-block` to process each block as it becomes available without collecting an array.
+Both functions take a complete input string and accept `:keep-breaks true`.
 Each block carries its one-based opening line relative to that input.
 
 - `Paragraph` holds inline content from consecutive prose lines.
@@ -56,6 +58,7 @@ Each block carries its one-based opening line relative to that input.
   It removes up to the opening fence's indentation from each body line, normalizes line endings to LF and preserves a missing final newline in unfinished fences.
 
 Inline content is an array of `Plain` and `Code` spans.
+Use `markdown/inline-text` to join their text without the code delimiters.
 Backtick runs of the same length delimit a code span, so a longer run can quote a shorter one.
 Unmatched runs remain plain text.
 A span with a space at both ends loses one space at each end unless all its contents are spaces.

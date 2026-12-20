@@ -82,6 +82,7 @@ const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--form
 function viewKind(path) {
   if (path.endsWith('.json')) return 'JSON'
   if (path.endsWith('.csv')) return 'CSV'
+  if (path.endsWith('.md')) return 'Markdown'
 }
 
 function document(session, path, raw, skipped, store) {

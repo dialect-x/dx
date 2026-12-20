@@ -2,6 +2,25 @@
 (import std/markdown)
 (import std/text)
 
+(test "a block visit emits pending paragraphs before headings and fences and at EOF"
+  (let/* [
+    (source "One\r\ntwo\n# Hello\n~~~dx\n(x)\n~~~\nEnd")
+    (out (text/builder))]
+    (do
+      (markdown/for-each-block source (lambda [block]
+        (match block
+          ((Paragraph n parts) (text/append out (text/format n (markdown/inline-text parts))))
+          ((Heading n level parts) (text/append out (text/format n "/" level (markdown/inline-text parts))))
+          ((Pre n tag body) (text/append out (text/format n tag body))))) :keep-breaks true)
+      (text/= (text/of-builder out) "1One\ntwo3/1Hello4dx(x)\n7End"))))
+
+(test "the displayed title joins plain text and inline code"
+  (and
+    (text/= (markdown/inline-text (array/literal markdown/Inline)) "")
+    (match (markdown/blocks "# See `x` and `y`")
+      ((:array (Heading _ _ parts)) (text/= (markdown/inline-text parts) "See x and y"))
+      (_ false))))
+
 (test "paragraphs and headings keep their opening line across mixed line endings"
   (match (markdown/blocks "\r\n  One \r two\n# Title\r\n\t \rLast\n")
     ((:array (Paragraph 2 (:array (Plain "One two")))

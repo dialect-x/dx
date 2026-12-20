@@ -111,7 +111,7 @@
     ((Single) (selector/try-select-source plan (get doc label) (get doc source)))
     (_ (selector/try-select-forms plan (try/result (tree doc))))))
 
-; Converts JSON or CSV to a read-only selector document within the UTF-8 output budget.
+; Converts JSON, CSV or Markdown to a read-only selector document within the UTF-8 output budget.
 (fn data-document [(data transfer/TextInput) (name transfer/TextInput) (limit i32/T)] (result/T Document text/T)
   (let/* [
     ({:label :source} (try/result (file data name :project true)))

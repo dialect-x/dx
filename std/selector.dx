@@ -237,14 +237,15 @@
   (let view (try/result rendered :map-error (lambda [message] (text/format label ": " message)))
     (if (fits view limit) (variant _ Ok view) (raise (text/format label ": " kind " view exceeds output limit")))))
 
-; Produces a read-only S-expression for a path ending in lowercase .json or .csv.
+; Produces a read-only S-expression for a path ending in lowercase .json, .csv or .md.
 ; Reports errors against the original label and returns the view without the trailing newline.
 ; @param limit Maximum UTF-8 byte count including one final newline.
 (fn try-data-view [(label text/T) (source text/T) (limit i32/T :default 67108864)] (result/T text/T text/T)
   (match label
     (_ :when (text/ends-with label ".json") (limited label "JSON" (sexp/json-view source) limit))
     (_ :when (text/ends-with label ".csv") (limited label "CSV" (sexp/csv-view source) limit))
-    (_ (raise (text/format label ": expected a .json or .csv file")))))
+    (_ :when (text/ends-with label ".md") (limited label "Markdown" (variant _ Ok (sexp/markdown-view source)) limit))
+    (_ (raise (text/format label ": expected a .json, .csv or .md file")))))
 
 ; Compiles a structural query over written forms.
 (fn try-parse [(source text/T)] (result/T T text/T)

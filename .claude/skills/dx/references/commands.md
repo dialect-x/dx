@@ -23,6 +23,7 @@
 - [Resident analysis, call graphs and binding snapshots](commands/analysis.md)
 - [Structural editing](commands/select.md)
 - [Structural queries and selector sessions](commands/selectors.md)
+- [Finding headings and code in Markdown](commands/markdown.md)
 - [Applying patches and repairing missing closers](commands/patch.md)
 - [Wrapping matches and reusing children in a rewrite](commands/rewrite.md)
 - [Typed tables, data queries and literal search](commands/search.md)

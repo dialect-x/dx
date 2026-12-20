@@ -2,6 +2,7 @@
 (import std/csv)
 (import std/iter)
 (import std/json)
+(import std/markdown)
 (import std/parser :as p)
 (import std/result)
 (import std/text)
@@ -147,6 +148,60 @@
       :map-error (lambda [at] (text/format "invalid CSV at UTF-16 offset " at))))
     (_ (text/append out ")"))]
     (variant _ Ok (text/of-builder out))))
+
+(struct/private Section [(level i32/T) (parent (Nullable Section))])
+
+; Close each heading at the next heading of equal or shallower depth.
+(fn/private close-sections [(out text/Builder) (section (Nullable Section)) (level i32/T)] (Nullable Section)
+  (match section
+    ((non-null current) :when (>= (get current level) level)
+      (do (text/append out ")") (close-sections out (get current parent) level)))
+    (_ section)))
+
+(fn/private append-span [(out text/Builder) (span markdown/Inline)] unit/T
+  (match span
+    ((Plain s) (do (text/append out " ") (text/append out (json/quote s))))
+    ((Code s) (do (text/append out " (code ") (text/append out (json/quote s)) (text/append out ")")))))
+
+(fn/private append-block [(out text/Builder) (section (Nullable Section)) (block markdown/Block)] (Nullable Section)
+  (match block
+    ((Heading line level parts)
+      (let parent (close-sections out section level)
+        (do
+          (text/append out " (heading ")
+          (text/append out (json/quote (markdown/inline-text parts)))
+          (text/append out (text/format " \"" level "\" \"" line "\""))
+          (ref/nullable (new Section level parent)))))
+    ((Paragraph line parts)
+      (do
+        (text/append out (text/format " (paragraph \"" line "\""))
+        (array/for-each parts (lambda [part] (append-span out part)))
+        (text/append out ")")
+        section))
+    ((Pre line language body)
+      (do
+        (text/append out " (fence ")
+        (text/append out (json/quote language))
+        (text/append out (text/format " \"" line "\" "))
+        (text/append out (json/quote body))
+        (text/append out ")")
+        section))))
+
+(struct/private Outline [(mut section (Nullable Section))])
+
+; Renders Markdown blocks as a single S-expression with nested headings.
+; Keeps opening line numbers, quotes all leaves and treats embedded code as text.
+(fn markdown-view [(source text/T)] text/T
+  (let/* [
+    (out (text/builder))
+    (outline (new Outline (ref/null Section)))]
+    (do
+      (text/append out "(markdown")
+      (markdown/for-each-block source (lambda [block]
+        (set outline section (append-block out (get outline section) block))))
+      (close-sections out (get outline section) 0)
+      (text/append out ")")
+      (text/of-builder out))))
 
 (fn/private space [(scalar i32/T)] bool/T
   (match scalar ((:or 9 10 13 32) true) (_ false)))

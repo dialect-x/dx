@@ -2,9 +2,13 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
-The [dX selector](../../tools/select.dx) reads [JSON and CSV files](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files) as read-only S-expressions.
+The [dX selector](../../tools/select.dx) reads [JSON and CSV files](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files) and [Markdown](../../.claude/skills/dx/references/commands/markdown.md) as read-only S-expressions.
 Name the file directly or give its exact basename in a directory query.
 Both the launcher and the [live reader](../../compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-data-view`](../../std/selector.dx).
+
+The Markdown view nests sections under ATX headings and includes each block’s original opening line as a string.
+Paragraphs preserve inline code as a separate node and fences keep their bodies as quoted text.
+Queries use positions in the generated view.
 
 For a CSV view, [table queries](../../.claude/skills/dx/references/commands/search.md#filtering-csv-columns-by-name) treat the first record as a header and select from the remaining rows.
 A structural query such as `(form row)` also includes the header and accepts uneven records.

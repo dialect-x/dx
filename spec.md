@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Expose Markdown headings and code blocks to read-only structural queries.
-Keep embedded text separate from executable forms and check the cost of adding a view to the selector.
+Add a shallow array prepend operation and use it for command-line choices and version flags.
+Check independent slots, shared references and command size with and without these features.
 
 ## Bootstrap details
+
+[Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
+The [Markdown reader](std/markdown.dx) can deliver each block to a callback in source order.
 
 The [source reader](docs/spec/launch-cache.md) signals when formatting or repair can reuse the original input.
 [Transfer tests](tests/source-ranges.mjs) distinguish an unchanged file from a replacement that removes its last character.
@@ -46,9 +49,6 @@ The [index tests](compiler/symbol.test.dx) check the second declaration’s loca
 
 [Formatting](docs/spec/formatting.md) checks short lists of dX and Markdown files with the bundled dX reader.
 The [launcher checks](tests/launcher.mjs) cover mixed diagnostics and single-file Markdown writes without Node on Linux.
-
-[Markdown](.claude/skills/dx/references/standard-library/markdown.md) exposes headings, paragraphs and the original ranges of fenced code through `std/markdown`.
-The [formatter](std/formatter.dx) and [documentation tools](pkg/documentation/README.md) share the reader.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

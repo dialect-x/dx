@@ -147,6 +147,10 @@
 ; Distinguishes ordinary text from the literal contents of an inline code span.
 (enum Inline (Plain text/T) (Code text/T))
 
+; Joins the displayed text of plain and code spans without their delimiters.
+(fn inline-text [(body (array/T Inline))] text/T
+  (text/join (array/map body (lambda [span] (match span ((Plain s) s) ((Code s) s)))) ""))
+
 ; Associates each block with its one-based opening line.
 ; Headings carry a level from one to six and code blocks carry a language and literal body.
 (enum Block
@@ -257,42 +261,46 @@
 
 (struct/private Pending [(mut first i32/T) (mut body text/Builder) (separator text/T)])
 
-(fn/private flush [(pending Pending) (out (vector/T Block))] unit/T
+(fn/private flush [(pending Pending) (visit (-> Block unit/T))] unit/T
   (if (= (get pending first) 0) ()
     (do
-      (vector/push out (variant _ Paragraph (get pending first) (inline (text/of-builder (get pending body)))))
+      (visit (variant _ Paragraph (get pending first) (inline (text/of-builder (get pending body)))))
       (set pending first 0)
       (set pending body (text/builder)))))
 
-(fn/private prose [(pending Pending) (out (vector/T Block)) (number i32/T) (line text/T)] unit/T
+(fn/private prose [(pending Pending) (visit (-> Block unit/T)) (number i32/T) (line text/T)] unit/T
   (let level (heading-level line 0 (text/code-unit-length line))
     (if (> level 0)
       (do
-        (flush pending out)
-        (vector/push out (variant _ Heading number level (heading-spans line level))))
+        (flush pending visit)
+        (visit (variant _ Heading number level (heading-spans line level))))
       (let content (ascii/trim line)
-        (if (= (text/code-unit-length content) 0) (flush pending out)
+        (if (= (text/code-unit-length content) 0) (flush pending visit)
           (do
             (if (= (get pending first) 0)
               (set pending first number)
               (text/append (get pending body) (get pending separator)))
             (text/append (get pending body) content)))))))
 
+; Visits each paragraph, heading and fenced block in source order without collecting them.
+; Set `keep-breaks` to preserve soft breaks as LF for source line diagnostics.
+(fn for-each-block [(source text/T) (visit (-> Block unit/T)) (keep-breaks bool/T :default false)] unit/T
+  (let pending (new Pending 0 (text/builder) (if keep-breaks "\n" " "))
+    (do
+      (scan source
+        (lambda [number start end] (prose pending visit number (text/slice-code-units source start end)))
+        (lambda [open close end]
+          (do
+            (flush pending visit)
+            (visit (variant _ Pre (get open line) (fence-language (get open marker))
+              (literal source open end))))))
+      (flush pending visit))))
+
 ; Groups prose into paragraphs and ATX headings and preserves fenced code with LF line endings.
 ; Soft line breaks become spaces and equal-width backtick runs delimit inline code.
 ; Set `keep-breaks` to preserve each soft break as LF for source line diagnostics.
 (fn blocks [(source text/T) (keep-breaks bool/T :default false)] (array/T Block)
-  (let/* [
-    (out ((vector/create Block)))
-    (pending (new Pending 0 (text/builder) (if keep-breaks "\n" " ")))]
+  (let out ((vector/create Block))
     (do
-      (scan source
-        (lambda [number start end] (prose pending out number (text/slice-code-units source start end)))
-        (lambda [open close end]
-          (let marker (get open marker)
-            (do
-              (flush pending out)
-              (vector/push out (variant _ Pre (get open line) (fence-language marker)
-                (literal source open end)))))))
-      (flush pending out)
+      (for-each-block source (lambda [block] (vector/push out block)) keep-breaks)
       (array/of-vector out))))

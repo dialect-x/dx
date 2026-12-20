@@ -1881,6 +1881,21 @@ function checkDataViews() {
     assert.equal(invoke(['select', '(replace (inside (file "absent.json") (atom x)) y)', 'data'],
       {...auto, status: 1}), '')
     assert.equal(readFileSync(join(app, name), 'utf8'), '{"x":9007199254740993}')
+    const guide = 'data/guide.md'
+    const code = '(inside (form heading "Read this 🍋") (form fence "dx"))'
+    const chapter = '(inside (file "guide.md") ' + code + ')'
+    const example = "(fence \"dx\" \"3\" \"(trap)\\n\")\n"
+    write(guide, "# Read `this` 🍋\r\n### Nested\n~~~dx\n(trap)\n~~~\n# Other\n~~~dx\n(ok)\n~~~")
+    write('data/skipped.md', Buffer.from([0xff]))
+    assert.equal(invoke(['select', '--forms', code, guide], auto), example)
+    assert.equal(invoke(['select', '--forms', chapter, 'data'], auto), example)
+    assert.equal(invoke(['select', '--forms', '(form heading)', 'data'], {...auto, status: 1}), '')
+    assert.equal(invoke(['select', '--forms', '(form trap)', guide], {...auto, status: 1}), '')
+    assert.equal(invoke(['select', '--spans', code, guide], auto), '(span "data/guide.md#sexp" 68 95)\n')
+    assert.equal(JSON.parse(invoke(['select', '--json', code, guide], auto)).path, guide + '#sexp')
+    assert.equal(invoke(['select', '--forms', code, guide, 'data/code.dx', name, guide], auto), example.repeat(2))
+    assert.equal(invoke(['select', '(remove ' + chapter + ')', 'data'], error), 'Markdown views are read-only\n')
+    assert.equal(invoke(['select', '(remove ' + code + ')', guide], error), 'Markdown views are read-only\n')
     const csv = 'data/labels.csv'
     const rows = 'code,label\r\n0012,🍋\n\n"red\napple",'
     const target = '(inside (file "labels.csv") (form row "0012"))'

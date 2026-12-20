@@ -800,6 +800,36 @@ try {
     assert.equal(conversions, 5)
   }
   {
+    const file = join(dir, 'handbook.md')
+    const source = "# Read `this` 🍋\r\n### Nested\n~~~dx\n(trap)\n~~~\n# Other\n~~~dx\n(ok)\n~~~"
+    const view = "(markdown (heading \"Read this 🍋\" \"1\" \"1\" (heading \"Nested\" \"3\" \"2\" (fence \"dx\" \"3\" \"(trap)\\n\"))) (heading \"Other\" \"1\" \"6\" (fence \"dx\" \"7\" \"(ok)\\n\")))"
+    const body = "(fence \"dx\" \"3\" \"(trap)\\n\")"
+    const query = '(inside (form heading "Read this 🍋") (form fence "dx"))'
+    const limit = Buffer.byteLength(view) + 1
+    assert.equal(session.dataDocument(file, source, limit).source, view + '\n')
+    assert.throws(() => session.dataDocument(file, source, limit - 1), /handbook\.md: Markdown view exceeds output limit/)
+    writeFileSync(file, source, {flag: 'wx'})
+    const select = selectionSession(session, [file])
+    const [hit] = select(query)
+    assert.equal(hit.path, file + '#sexp')
+    assert.equal(hit.start, view.indexOf(body))
+    assert.equal(hit.end, hit.start + body.length)
+    assert.equal(hit.text, body)
+    assert.deepEqual(select('(form trap)'), [])
+    assert.equal(command('select', '--forms', query, 'handbook.md').stdout, body + '\n')
+    assert.equal(command('select', '--forms', '(inside (file "handbook.md") ' + query + ')', '.').stdout, body + '\n')
+    for (const flag of ['--write', '--source', '--check']) {
+      assert.throws(() => run([flag, '(remove (form fence))', file], session, assert.fail), /Markdown views are read-only/)
+    }
+    assert.equal(readFileSync(file, 'utf8'), source)
+    writeFileSync(file, source.replace('(trap)', '(next)'))
+    assert.equal(select(query)[0].text, body.replace('(trap)', '(next)'))
+    writeFileSync(file, source.replace('### Nested', '# Nested'))
+    assert.deepEqual(select(query), [])
+    writeFileSync(file, source)
+    assert.equal(select(query)[0].text, body)
+  }
+  {
     const file = join(dir, 'values.csv')
     const source = 'id,name\r\n0012,"a,b"\r\n'
     const view = '(csv (row "id" "name") (row "0012" "a,b"))'

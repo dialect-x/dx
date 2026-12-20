@@ -42,6 +42,7 @@ Preserve any replacement content separately.
 
 Prefer `./dx search TERM [PATH ...]` for literal searches across repository files, including scripts and documentation.
 Use `-l` to list matching paths.
+Use `./dx select --forms '(nth (form heading) 1)' FILE.md` to list titles or [query examples in one section](.claude/skills/dx/references/commands/markdown.md).
 Use another tool for regular expressions or when the dX compiler cannot build.
 
 Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select '(inside (form fn NAME) (atom TOKEN))' FILE` for scoped token searches.
