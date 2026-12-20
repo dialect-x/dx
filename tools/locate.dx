@@ -20,7 +20,8 @@
       (if (or (< digit 0) (> n 134217727)) (variant _ Err s)
         (hex s (+ at 1) (+ (* n 16) digit))))))
 
-(fn/private parse-offset [(s text/T)] (result/T i32/T text/T)
+; Parses a decimal or hexadecimal module offset that fits in a signed 32-bit integer.
+(fn parse-offset [(s text/T)] (result/T i32/T text/T)
   (if (or (text/starts-with s "0x") (text/starts-with s "0X"))
     (hex s 2 0)
     (match (text/parse-i32 s)

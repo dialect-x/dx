@@ -25,6 +25,9 @@ A failed `ref/cast` and a failed `ref/require-non-null` have separate locations 
 A caller frame identifies which call reached the failing function, even for two invocations of the same captured closure.
 A failed `table/call` or `table/call-values` dispatch points to the call itself.
 A successful tail dispatch replaces the caller’s frame.
+The [CLI trace reader](../../tools/trace.dx) forwards stderr byte for byte as the guest runs and inspects only its final 128 KiB for a trap naming the command.
+It runs without directory grants and passes the reported offsets to the mapper in frame order.
+The installation includes a prebuilt reader and the checkout builds it with the selected compiler on demand.
 Both the CLI and embedded runner preserve the guest’s exit status.
 [Run tests](../../tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
 

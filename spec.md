@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the Wasmtime trace reader for `dx run --source-map` into dX.
-Preserve stderr bytes, exit status and frame order and measure the cost in a checkout and an installation.
+Compare the last argument of two type applications in tail position.
+Exercise deep arrays and callback results and preserve left-to-right mismatch detection.
 
 ## Bootstrap details
+
+`dx run --source-map` uses a [dX trace reader](tools/trace.dx) for the Wasmtime CLI.
+It forwards stderr as bytes and keeps the last 128 KiB to locate a trap in the running command.
 
 A function can return a lambda that captures ordinary data alongside callbacks it invokes directly.
 The [callback checks](verify/returned-callbacks.md#sequences-composition-and-choices) separate argument evaluation from calls inside the lambda.
@@ -43,9 +46,6 @@ The next request reads the published record and verifies the test names, source 
 
 [Inferred host effects](docs/spec/row-polymorphism.md) count each imported declaration once in a returned callback.
 Two declarations for the same host field still require separate permissions.
-
-[Text key hashing](std/hash.dx) processes two UTF-16 code units per step and reads the length once.
-[Map tests](tests/map.test.dx) check every slice of a mixed string, including cuts through surrogate pairs.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -1,0 +1,33 @@
+(import trace)
+(import std/text)
+
+(fn/private header [] text/T
+  "Error: failed to run main module `δ #/example.wasm`\nerror while executing at wasm backtrace:\n")
+
+(fn/private trace-text [] text/T
+  (text/format (header)
+    "    0: 0xa - first\n  1:   0x3de - next\r\n 2: 0xa - repeated\n   wasm trap: division by zero"))
+
+(test "Wasmtime offsets preserve the reported frame order and duplicates"
+  (match (trace/offsets "δ #/example.wasm" (trace-text))
+    ((:array 10 990 10) true)
+    (_ false)))
+
+(test "only a complete trap in the last diagnostic of the named command contributes frames"
+  (and
+    (= (array/length (trace/offsets "different.wasm" (trace-text))) 0)
+    (= (array/length (trace/offsets "δ #/example.wasm" (text/format (trace-text) (header)))) 0)
+    (= (array/length (trace/offsets "δ #/example.wasm"
+      (text/format (header) " 0: 0x3 - guest message"))) 0)))
+
+(test "malformed frame prefixes and uppercase offsets do not look like Wasmtime frames"
+  (match (trace/offsets "δ #/example.wasm"
+    (text/format (header) " 1: 0xA - bad\n  2: 0xabcZ - bad\n3: 0x8 - bad\n 4: 0xf - good\nwasm trap: trap"))
+    ((:array 15) true)
+    (_ false)))
+
+(test "an out-of-range offset preserves the position of each later frame"
+  (match (trace/offsets "δ #/example.wasm"
+    (text/format (header) " 0: 0x80000000 - large\r 1: 0x1f - valid\nwasm trap: trap"))
+    ((:array -1 31) true)
+    (_ false)))

@@ -410,6 +410,13 @@ export async function runStandalone(compiler, destination, workspace, entry, out
     const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
     const flags = [needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'),
       imports.some(i => i.module === 'dx_tcp_v1')]
+    if (format === 'trace' && !flags.some(Boolean)) {
+      const tracer = fileURLToPath(new URL('./trace.dx', import.meta.url))
+      const tool = statSync(new URL('./bootstrap.mjs', import.meta.url), {throwIfNoEntry: false})
+        ? cached(compiler, tracer, sourceLayout(tracer), 'build', [], {checkout}).bytes
+        : readFileSync(new URL('../lib/trace.wasm', import.meta.url))
+      writeFileSync(join(dirname(output), 'trace.wasm'), tool, {flag: 'wx'})
+    }
     if (snapshot && (format === 'module' || (format === 'run' && !flags.some(Boolean)))) save(snapshot)
     console.log(...flags)
   }

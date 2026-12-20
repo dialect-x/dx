@@ -1107,6 +1107,8 @@ if [[ $mode == build && $OSTYPE == linux* && $format == wasm && -z $workspace &&
       ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
   compiler_format=run
   if (( ${#module_flags[@]} )); then compiler_format=module; fi
+elif [[ $mode == run && -z $grant_dir && ${#map_flags[@]} != 0 ]]; then
+  compiler_format=trace
 fi
 reuse_wasm() {
   local mode=$compiler_format
@@ -1155,13 +1157,15 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   # Start plain scripts with an 8 MiB GC heap to avoid repeated growth while processing input.
   runtime=(wasmtime run -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
   if (( ${#map_flags[@]} )); then
-    # Preserve stdout on fd 4 while forwarding stderr through the reader.
-    # Collect the engine status even when the calling shell exported pipefail.
+    # Keep guest stdout on fd 4 and route the reader’s byte stream back to guest stderr.
+    # Only decimal frame offsets go to the private file, with no directory grants for the reader.
     {
       set +e
       "${runtime[@]}" "$work/command.wasm" "$@" 2>&1 >&4 4>&- |
-        node "$repo/tools/trace-stderr.mjs" "$work/command.wasm" "$work/frames" 4>&-
-      report_trace "${PIPESTATUS[0]}"
+        "${wasm_runner[@]}" "$work/trace.wasm" "$work/command.wasm" 4>&- >&2 2>"$work/frames"
+      statuses=("${PIPESTATUS[@]}")
+      if (( statuses[1] != 0 )); then exit "${statuses[0]}"; fi
+      report_trace "${statuses[0]}"
     } 4>&1
   else
     "${runtime[@]}" "$run_module" "$@"

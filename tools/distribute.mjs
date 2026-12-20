@@ -22,7 +22,7 @@ const tools = [
   'documentation.mjs', 'eval.mjs', 'eval-runtime.mjs', 'fetch.mjs', 'fix.mjs', 'help.mjs', 'indent-dx.mjs', 'local-compiler.mjs',
   'reader.mjs', 'search.mjs', 'select.mjs', 'source-map.mjs', 'standalone-cache.mjs',
   'standalone-session.mjs', 'standalone.mjs', 'test-compiler.mjs', 'test-runtime.mjs', 'test.mjs',
-  'trace-stderr.mjs', 'transfer.mjs', 'type.mjs', 'wasm-to-dx.mjs',
+  'transfer.mjs', 'type.mjs', 'wasm-to-dx.mjs',
   'host-import.dx', 'locate.dx', 'provider.dx', 'provider-report.dx', 'wit.dx', 'recover.dx', 'recovery.dx', 'repository.dx', 'search.dx', 'source-batch.dx', 'source-map.dx', 'wasm-to-dx.dx',
   'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'command-help.sh', 'stream.sh', 'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
@@ -49,6 +49,8 @@ try {
   writeFileSync(join(destination, 'lib/select.wasm'), select, {flag: 'wx'})
   const search = compileStandalone(compiler, join(root, 'tools/search.dx'), 'build')
   writeFileSync(join(destination, 'lib/search.wasm'), search, {flag: 'wx'})
+  const trace = compileStandalone(compiler, join(root, 'tools/trace.dx'), 'build')
+  writeFileSync(join(destination, 'lib/trace.wasm'), trace, {flag: 'wx'})
 } catch (error) {
   rmSync(destination, {recursive: true, force: true})
   throw error

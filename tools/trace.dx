@@ -1,0 +1,73 @@
+(import locate)
+(import std/array)
+(import std/ascii)
+(import std/byte-array)
+(import std/cli)
+(import std/option)
+(import std/parser :as p)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(fn/private frame [] (p/T text/T)
+  (let/* [
+    (spaces (p/take-while1 "space" (lambda [c] (= c 32))))
+    (index (p/between spaces (p/take-while1 "frame" ascii/is-digit) (p/literal ":")))
+    (digits (p/take-while1 "hex" (lambda [c] (or (ascii/is-digit c) (and (>= c 97) (<= c 102))))))
+    (offset (p/capture (p/right (p/literal "0x") digits)))
+    (description (p/right (p/literal " - ") (p/take-while (lambda [c] true))))]
+    (p/between (p/right index spaces) offset description)))
+
+(fn/private rows [(trace text/T)] (array/T i32/T)
+  (if (! (text/contains trace "wasm trap:")) (array/literal _)
+    (let/* [
+      (row (frame))
+      (lines (text/lines (text/replace (text/replace trace "\u2028" "\n") "\u2029" "\n")))]
+      (array/filter-map lines (lambda [line]
+        (let offset (try/option (option/of-result (p/run row line)))
+          (variant _ Some (option/value-or (option/of-result (locate/parse-offset offset)) -1))))))))
+
+; Extracts ordered byte offsets only from a Wasmtime trap naming the private command.
+; Preserves a frame outside the source map range as an unmapped offset of -1.
+(fn offsets [(path text/T) (source text/T)] (array/T i32/T)
+  (let/* [
+    (parts (text/split source (text/format "Error: failed to run main module `" path "`")))
+    (n (array/length parts))]
+    (if (= n 1) (array/literal _)
+      (let message (array/get parts (- n 1))
+        (match (text/index-of message "error while executing at wasm backtrace:")
+          ((Some at) (rows (text/slice-code-units message at (text/code-unit-length message))))
+          (_ (array/literal _)))))))
+
+; Retain the last 128 KiB even when a diagnostic crosses a read boundary.
+(fn/private mirror [] (result/T byte-array/T i32/T)
+  (let/* [
+    (limit 131072)
+    (ring (byte-array/repeat 0 limit))
+    (out (cli/stdout))
+    (total (try/result (cli/fold-stdin (i64/from-i32 0) (lambda [n bytes]
+      (let/* [
+        (_ (try/result (cli/write-chunk out bytes)))
+        (at (i32/& (i64/low-bits n) (- limit 1)))
+        (size (byte-array/length bytes))
+        (first (if (> (+ at size) limit) (- limit at) size))]
+        (do
+          (byte-array/copy ring at bytes 0 first)
+          (byte-array/copy ring 0 bytes first (- size first))
+          (variant _ Ok (i64/+ n (i64/from-i32 size)))))))))
+    (length (if (i64/< total (i64/from-i32 limit)) (i64/low-bits total) limit))
+    (start (i32/& (- (i64/low-bits total) length) (- limit 1)))
+    (data (byte-array/repeat 0 length))
+    (first (- length start))]
+    (do
+      (byte-array/copy data 0 ring start first)
+      (byte-array/copy data first ring 0 start)
+      (variant _ Ok data))))
+
+; Mirrors the original bytes to stdout and writes decimal frame offsets to stderr.
+(fn main [] unit/T
+  (match (mirror)
+    ((Err _) (cli/exit 1))
+    ((Ok bytes)
+      (let path (array/get (cli/args) 0)
+        (cli/eprint (text/join (array/map (offsets path (utf8/decode-lossy bytes)) text/of-i32) "\n"))))))

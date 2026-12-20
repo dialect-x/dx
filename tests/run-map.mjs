@@ -102,6 +102,21 @@ try {
       }
     }
   }
+  // The mapped reader must mirror arbitrary guest bytes without decoding them.
+  writeFileSync(join(cwd, entry), [
+    '(import std/cli)',
+    '(fn main [] unit/T',
+    '  (do',
+    '    (memory/store-i32 cli/scratch 0 16)',
+    '    (memory/store-i32 cli/scratch 4 2)',
+    '    (memory/store-i32 cli/scratch 16 255)',
+    '    (cli/fd-write 2 0 1 8)',
+    '    (cli/exit 13)))',
+  ].join('\n'))
+  const raw = spawnSync(dx, ['run', '--source-map', entry], {cwd})
+  assert.equal(raw.status, 13, raw.stderr.toString())
+  assert.deepEqual(raw.stdout, Buffer.alloc(0))
+  assert.deepEqual(raw.stderr, Buffer.from([255, 0]))
   assert.deepEqual(readdirSync(cwd).sort(), [entry, 'math.dx'])
 } finally {
   rmSync(cwd, {recursive: true, force: true})
