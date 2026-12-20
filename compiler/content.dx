@@ -24,17 +24,21 @@
     (new reader/Form at (get body end) (variant _ Group 40
       (array/literal reader/Form (token at "fn") name params result body)))))
 
-; Stores a single immutable array and maps its getter back to the entire written key.
-(fn/private store-array [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
-  (slot reader/Form) (item reader/Form) (values reader/Form)] unit/T
+; Stores one immutable value and maps its getter back to the entire written key.
+(fn/private store-value [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
+  (slot reader/Form) (type reader/Form) (values reader/Form)] unit/T
   (let/* [
     (at (get name end))
-    (type (group at (array/literal _ (token at "immutable-array/T") item)))
     (read (with (group at (array/literal _ (token at "global/get") slot)) {start (get name start)}))
     (storage (group at (array/literal _ (token at "global/private") slot type values)))]
     (do
       (array/set roots out (getter name type read))
       (array/set roots (+ 1 out) storage))))
+
+(fn/private store-array [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
+  (slot reader/Form) (item reader/Form) (values reader/Form)] unit/T
+  (let at (get name end)
+    (store-value roots out name slot (group at (array/literal _ (token at "immutable-array/T") item)) values)))
 
 (fn/private scalar [(value json/T) (at i32/T) (end i32/T) (element bool/T :default false)]
   (result/T reader/Form Error)
@@ -47,7 +51,7 @@
         (_ (raise (new Error at "expected a signed 32-bit JSON integer")))))
     (_ (raise (new Error at (if element
       "expected a string, boolean or signed 32-bit JSON integer"
-      "expected a string, boolean, signed 32-bit integer or nonempty array of uniform scalars or objects")))))
+      "expected a string, boolean, signed 32-bit integer, nonempty object or nonempty array")))))
     (variant _ Ok (new reader/Form at end literal))))
 
 (fn/private scalar-type [(value reader/Form)] text/T
@@ -90,10 +94,10 @@
       (store-array roots out name slot item values)
       (variant _ Ok ()))))
 
-; Identifies the declaration and scalar type shared by all uses of one JSON row field.
+; Identifies the declaration and scalar type shared by all uses of one JSON record field.
 (struct Field [(start i32/T) (type text/T)])
 
-; Pairs each written JSON key with its row field or null for a top-level getter.
+; Pairs each written JSON key with its record field or null for a top-level getter.
 (struct/opaque Rows [(written (array/T reader/Form)) (fields (array/T (Nullable Field)))])
 
 ; Keeps the optional field index with the document whose key ranges it describes.
@@ -111,7 +115,7 @@
 ; Slots zero and one of each constructor hold new and the type name.
 ; The first constructor provides one typed literal for each remaining slot.
 (struct/private Schema [(item reader/Form) (fields (array/T json/LocatedMember))
-  (columns (map/T text/T i32/T)) (first (array/T reader/Form)) (rows (Nullable Rows)) (offset i32/T)])
+  (columns (map/T text/T i32/T)) (first (array/T reader/Form)) (rows (Nullable Rows)) (offset i32/T) (label text/T)])
 
 (fn/private key-token [(field json/LocatedMember)] reader/Form
   (new reader/Form (get field start) (get field key-end) (variant _ Symbol (get field key))))
@@ -119,8 +123,8 @@
 (fn/private cell [(field json/LocatedMember)] (result/T reader/Form Error)
   (scalar (get field value) (get field value-start) (get field end) :element true))
 
-(fn/private duplicate [(field json/LocatedMember)] Error
-  (new Error (get field start) (text/format "duplicate JSON row field " (json/quote (get field key)))))
+(fn/private duplicate [(schema Schema) (field json/LocatedMember)] Error
+  (new Error (get field start) (text/format "duplicate JSON " (get schema label) " field " (json/quote (get field key)))))
 
 ; Build field declarations and constructor arguments together so the first row is decoded once.
 (fn/private row-field [(field json/LocatedMember) (name reader/Form) (slot i32/T) (schema Schema)] (result/T reader/Form Error)
@@ -128,8 +132,8 @@
     (key (get field key))
     (at (get field start))
     (_ (if (and (reader/is-symbol key) (= (reader/atom-end key 0) (text/code-unit-length key))) ()
-      (raise (new Error at "expected a JSON row field name that is one dX symbol"))))
-    (_ (if (map/contains (get schema columns) key) (raise (duplicate field)) ()))
+      (raise (new Error at (text/format "expected a JSON " (get schema label) " field name that is one dX symbol")))))
+    (_ (if (map/contains (get schema columns) key) (raise (duplicate schema field)) ()))
     (value (try/result (cell field)))
     (type (scalar-type value))
     (pair (array/literal reader/Form name (token (get field key-end) type)))]
@@ -167,7 +171,7 @@
       (slot (map/get-or (get schema columns) key 0))
       (_ (if (= slot 0)
         (raise (new Error (get field start) (text/format "unexpected JSON row field " (json/quote key)))) ()))
-      (_ (if (ref/same (array/get parts slot) (get schema item)) () (raise (duplicate field))))
+      (_ (if (ref/same (array/get parts slot) (get schema item)) () (raise (duplicate schema field))))
       (value (try/result (cell field)))
       (type (scalar-type (array/get (get schema first) slot)))]
       (if (text/= type (scalar-type value))
@@ -255,20 +259,29 @@
       (array/set roots (+ out 2) data)
       (array/set roots (+ out 3) declaration))))
 
-(fn/private setting-rows [(field json/LocatedMember) (name reader/Form) (first json/LocatedElement)
+; The first object gives either a single setting or a table its nominal record type.
+(fn/private setting-records [(field json/LocatedMember) (name reader/Form) (first json/LocatedElement)
   (settings Settings) (out i32/T) (at i32/T)] (result/T unit/T Error)
   (let/* [
     (rows (get field elements))
+    (table (> (array/length rows) 0))
     (fields (get first members))
     (width (array/length fields))
     (_ (if (= width 0)
-      (raise (new Error (get first start) "expected a nonempty JSON object to infer its row fields")) ()))
+      (raise (new Error (get first start) "expected a nonempty JSON object to infer its fields")) ()))
     (_ (if (> width 10000)
       (raise (new Error (get (array/get fields 10000) start) "record exceeds 10000 fields")) ()))
-    (item (token (get name start) (text/format "Row-" (get field key))))
+    (item (token (get name start) (text/format (if table "Row-" "Record-") (get field key))))
     (parts (array/repeat item (+ width 2)))
-    (schema (new Schema item fields (map/create) parts (get settings rows) at))
+    (schema (new Schema item fields (map/create) parts (get settings rows) at (if table "row" "record")))
     (declaration (try/result (row-type first schema)))
+    (roots (get (get settings document) roots))
+    (_ (if table ()
+      (let slot (token (get name end) (text/format "record-" out))
+        (do
+          (store-value roots out name slot item (row-value first parts))
+          (array/set roots (+ out 2) declaration)
+          (return (variant _ Ok ()))))))
     (count (array/length rows))
     (size (if (> count 10000) 10000 count))
     (values (try/result (array/try-init (+ 1 size) (lambda [i] (result/T reader/Form Error)
@@ -280,7 +293,7 @@
       (raise (new Error (get (array/get rows size) start) "JSON array exceeds 10000 elements")) ()))
     (entries (new reader/Form (get field value-start) (get field end) (variant _ Group 91 values)))]
     (do
-      (store-rows (get (get settings document) roots) out name item declaration entries count)
+      (store-rows roots out name item declaration entries count)
       (variant _ Ok ()))))
 
 ; Count the actual fields before validation so a wide first row followed by empty objects cannot inflate the index.
@@ -299,6 +312,8 @@
         ((Array (:array (Object _) :rest))
           (let total (if locate (array/fold (get field elements) names (lambda [n row] (+ n (array/length (get row members))))) names)
             (layout fields locate next (+ roots 4) total)))
+        ((Object members)
+          (layout fields locate next (+ roots 3) (if locate (+ names (array/length members)) names)))
         ((Array _) (layout fields locate next (+ roots 2) names))
         (_ (layout fields locate next (+ roots 1) names))))))
 
@@ -314,11 +329,17 @@
         ((Array (:array (Object first) :rest))
           (let/* [
             (rows (get field elements))
-            (_ (try/result (setting-rows field name (array/get rows 0) settings out at)))
+            (_ (try/result (setting-records field name (array/get rows 0) settings out at)))
             (size (match (get settings rows)
               ((non-null _) (* (array/length first) (array/length rows)))
               (_ 0)))]
             (settings-at fields settings (+ i 1) (+ out 4) (+ (+ at 1) size))))
+        ((Object members)
+          (let/* [
+            (first (new json/LocatedElement (get field value) (get field value-start) (get field end) (get field members)))
+            (_ (try/result (setting-records field name first settings out at)))
+            (size (if (ref/is-null (get settings rows)) 0 (array/length members)))]
+            (settings-at fields settings (+ i 1) (+ out 3) (+ (+ at 1) size))))
         ((Array _)
           (do
             (try/result (setting-array field name (get doc roots) out))
@@ -330,9 +351,9 @@
               (settings-at fields settings (+ i 1) (+ out 1) (+ at 1)))))))))
 
 ; Maps a JSON object to typed accessors without interpreting its text as dX code.
-; One-shot imports can omit the row field index when they cannot become the query entry.
+; One-shot imports can omit the record field index when they cannot become the query entry.
 (fn settings [(input text/T) (locate bool/T :default true)] (result/T Settings Error)
-  (let fields (try/result (json/read-object input :locate-rows true)
+  (let fields (try/result (json/read-object input :locate-rows true :locate-fields true)
     :map-error (lambda [at] (new Error at "expected a valid JSON object")))
     (settings-at fields (layout fields locate 0 0 0) 0 0 0)))
 

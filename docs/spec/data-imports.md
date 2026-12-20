@@ -43,9 +43,12 @@ This exports **every** key as a function under its decoded name, including unuse
 To expose only selected values, import the file in a dX module and export the functions your host needs.
 A settings file is data and cannot run as a command.
 
+To pass a record or a table from the Wasm build of `settings.json` into another module, compile its dX client with `(import "settings.json" :as cfg)` in the same directory.
+Both builds must agree on the [file identity](../../verify/abi.md#nominal-record-identity) and record declaration.
+
 ## Values and names
 
-The [content mapper](../../compiler/content.dx) turns each member of a top-level JSON object into a public zero-argument function in memory.
+The [content mapper](../../compiler/content.dx) turns each member of a top-level JSON object into a public zero-argument function.
 Each decoded key must be distinct and valid as a public function name in a namespace.
 Use one or more ASCII letters, digits, hyphens or underscores.
 The operators `+`, `-`, `*`, `=` and `!=` are also valid.
@@ -88,6 +91,38 @@ Two distinct keys have separate arrays even when their values compare equal.
 The compiler reports an empty array at the opening bracket and a mismatched element at its original token.
 An array can contain up to 10,000 items, the same limit as a WasmGC fixed array initializer.
 
+## Single records
+
+Group related settings in an object with scalar fields.
+For example, save this as `settings.json`.
+
+```json
+{"server": {"port": 443, "tls": true, "label": "HTTPS"}}
+```
+
+The key `server` declares a getter and the public record type `Record-server`.
+Use the import alias for both.
+
+```dx
+(import "settings.json" :as cfg)
+
+(fn/private secure [(server cfg/Record-server)] bool/T
+  (and (get server tls) (= (get server port) 443)))
+
+(fn ready [] bool/T
+  (secure (cfg/server)))
+```
+
+The getter returns one immutable record shared by all calls and aliases in the same module instance.
+A second key such as `backup` declares its own type `Record-backup`, even if the fields match.
+A definition query on `port` in `(get server port)` takes you to the original quoted field.
+
+A record has 1 to 10,000 distinct fields.
+Each field holds a string, boolean or signed 32-bit integer.
+The decoded name must be one dX symbol such as `port-id`.
+A number, a keyword such as `:port` or a name with a space cannot serve as a field name.
+The compiler treats `"p\u006frt"` and `"port"` as the same name.
+
 ## Arrays of objects
 
 Use an array of objects for a table whose fields have different types.
@@ -117,15 +152,13 @@ The getter `(cfg/servers)` returns an `(immutable-array/T cfg/Row-servers)` in i
 
 This returns `443` even though the second row lists its fields in a different order.
 The compiler matches decoded names, so `"p\u006frt"` and `"port"` name the same field.
-A field name must be one dX symbol, such as `port-id`.
-A number, a keyword such as `:port` or a name with a space cannot serve as a field name.
+The [rules for record fields](#single-records) apply to each row.
 
 Each array key declares a distinct record type named `Row-` followed by the exact key.
 Two imports of the same file share that type and the array for that key.
 The record fields are immutable.
 The first call builds the array from a [private element segment](external.md#private-element-segments) and releases the segment.
 
-The first row must have between one and 10,000 fields, each a string, boolean or signed 32-bit integer.
 Every later row must supply exactly the same fields with the same types.
 A duplicate or unexpected field points to its key, a type mismatch to its value and a missing field to the closing brace.
 A definition query on `port` in `(get server port)` leads to the quoted field in the first row.
@@ -137,7 +170,7 @@ A field named `port` in a different table or a top-level getter with the same na
 
 ## Other values
 
-Objects are supported only as the root and as rows in a top-level array.
+The root object can hold scalars, records and arrays of scalars or records.
 Fractions, exponents, nested arrays and `null` are unsupported.
 Use [`std/json`](json.md) when the shape is dynamic or the program should read the data at runtime.
 

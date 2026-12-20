@@ -330,6 +330,37 @@
           {key "b" value-start 57 end 59 elements (:array)})) true)
         (_ false)))))
 
+(test "JSON object fields preserve decoded duplicates, source spellings and absolute UTF-16 ranges"
+  (let input " \r\n{\"🍋\": { \"\\u0078\" : \"🙂\", \"x\": {\"z\":\"},[\"}, \"a\":[7] \r\n }, \"m\": {}, \"n\":0 } "
+    (match (json/read-object input :locate-fields true :locate-arrays true)
+      ((Ok (:array
+        {key "🍋" value (Object (:array _ {value object} _)) value-start 10 end 59 members (:array
+          {key "x" start 12 key-end 20 value (String "🙂") value-start 23 end 27}
+          {key "x" start 29 key-end 32 value child value-start 34 end 45 members (:array)}
+          {key "a" start 47 key-end 50 value (Array (:array (Number "7"))) value-start 51 end 54 elements (:array)})}
+        {key "m" start 61 value (Object (:array)) value-start 66 end 68 members (:array)}
+        {key "n" start 70 value-start 74 end 75 members (:array)}))
+        (ref/same child object))
+      (_ false))))
+
+(test "object fields and array rows can be located independently and stop after one level"
+  (let input "{\"server\":{\"port\":80},\"rows\":[{\"config\":{\"port\":443}}]}"
+    (and
+      (match (json/read-object input)
+        ((Ok (:array {members (:array)} {elements (:array)})) true)
+        (_ false))
+      (match (json/read-object input :locate-fields true)
+        ((Ok (:array {members (:array {key "port"})} {elements (:array)})) true)
+        (_ false))
+      (match (json/read-object input :locate-rows true)
+        ((Ok (:array {members (:array)} {elements (:array {members (:array {key "config"})})})) true)
+        (_ false))
+      (match (json/read-object input :locate-rows true :locate-fields true)
+        ((Ok (:array
+          {members (:array {key "port"})}
+          {elements (:array {members (:array {key "config" value (Object _) members (:array)})})})) true)
+        (_ false)))))
+
 (test "JSON rows keep duplicate spellings and absolute field ranges without descending into field values"
   (let input "{\"a\":[{\"\\u0078\":\"🍋\", \"x\": [1]  }, { }, true, {\"y\":0, \"x\":-1} ], \"z\":0}"
     (and
@@ -409,6 +440,7 @@
 
 (test "JSON array and object locations preserve syntax errors before checking the root type"
   (array/all (array/literal _ "" "  " "{\"x\"}" "{\"🍋\":}" "{\"x\":1,}" "{\"\\uD800\":0}"
+    "{\"x\":{\"\\uDFFF\":0}}" "{\"x\":{\"a\":true,}}"
     "{\"x\":[0,]}" "{\"x\":1} false" "[3.4e-]" "\"\\uD800\"" "null true")
     (lambda [s]
       (match (json/read s)
@@ -418,5 +450,7 @@
             (match (json/read-object s) ((Err pos) (= pos at)) (_ false))
             (match (json/read-object s :locate-arrays true) ((Err pos) (= pos at)) (_ false))
             (match (json/read-object s :locate-rows true) ((Err pos) (= pos at)) (_ false))
+            (match (json/read-object s :locate-fields true) ((Err pos) (= pos at)) (_ false))
+            (match (json/read-object s :locate-rows true :locate-fields true) ((Err pos) (= pos at)) (_ false))
             (match (json/read-array s :locate-rows true) ((Err pos) (= pos at)) (_ false))))
         (_ false)))))

@@ -76,7 +76,7 @@
       (reject "{\"port\":1e2}" "settings.json:1:9: expected a signed 32-bit")
       (reject "{\"port\":3, \"unused\":null}" "settings.json:1:21: expected a string")
       (reject "{\"port\":[]}" "settings.json:1:9: expected a nonempty JSON array")
-      (reject "{\"port\":{}}" "settings.json:1:9: expected a string")
+      (reject "{\"port\":{}}" "settings.json:1:9: expected a nonempty JSON object")
       (reject "{\r\n\"port\":}" "settings.json:2:8: expected a valid JSON object")
       (reject " [3]" "settings.json:1:2: expected a valid JSON object")
       (reject "{\"port\":false}" "main.dx:2:21: function result expects i32/T, got bool/T")
@@ -165,6 +165,76 @@
     (reject-json "{\"n\":[null]}" "1:7: expected a string")
     (reject-json "{\"n\":[false, [false]]}" "1:14: expected a string")
     (reject-json "{\"n\":[1,]}" "1:9: expected a valid JSON object")))
+
+(test "JSON record errors point at the offending object, key or scalar"
+  (and
+    (reject-json "{\"n\":{}}" "1:6: expected a nonempty JSON object")
+    (reject-json "{\"n\":{\"a\":1,\"\\u0061\":2}}" "1:13: duplicate JSON record field \"a\"")
+    (reject-json "{\"n\":{\"1\":0}}" "1:7: expected a JSON record field name that is one dX symbol")
+    (reject-json "{\"n\":{\"p\":true,\"q\":null}}" "1:20: expected a string")
+    (reject-json "{\"n\":{\"p\":[]}}" "1:11: expected a string")
+    (reject-json "{\"n\":{\"p\":{}}}" "1:11: expected a string")
+    (reject-json "{\"n\":{\"p\":-2147483649}}" "1:11: expected a signed 32-bit JSON integer")))
+
+(test "JSON records keep each field distinct from other records and getters"
+  (let/* [
+    (data "{\"title\":\"🍋\",\r\n \"web\":{\"p\\u006frt\":443},\"api\":{\"port\":80},\"port\":0}")
+    (entry "(import \"settings.json\" :as cfg)\n(fn read [] i32/T (get (cfg/web) port))")
+    (invalid (lambda [body] (result/is-err (result/and-then
+      (prepare (text/format "(import \"settings.json\" :as cfg) " body) data)
+      pipeline/verify))))]
+    (and
+      (match (prepare entry data)
+        ((Ok pass)
+          (and
+            (match (pipeline/query pass 2 34 true) ((Ok "settings.json:2:9") true) (_ false))
+            (match (pipeline/query pass 2 34 false) ((Ok "i32/T") true) (_ false))))
+        (_ false))
+      (match (inspect data)
+        ((Ok pass)
+          (and
+            (match (pipeline/selector-details pass "(atom port)")
+              ((Ok fields) (text/= fields (text/format
+                "[{\"start\":24,\"end\":35,\"type\":\"i32/T\",\"definition\":\"settings.json:2:9\"},"
+                "{\"start\":48,\"end\":54,\"type\":\"i32/T\",\"definition\":\"settings.json:2:33\"},"
+                "{\"start\":59,\"end\":65,\"type\":\"(-> i32/T)\",\"definition\":\"settings.json:2:44\"}]")))
+              (_ false))
+            (equal/same (pipeline/references pass (variant _ Offset 29))
+              (variant _ Ok "[{\"start\":24,\"end\":35,\"definition\":\"settings.json:2:9\"}]"))
+            (match (pipeline/query-selector pass "(any (atom record-1) (atom Record-web))" false)
+              ((Ok "[]") true) (_ false))
+            (result/is-ok (build/prepared pass true))))
+        (_ false))
+      (invalid "(fn wrong [] cfg/Record-api (cfg/web))")
+      (invalid "(fn change [] unit/T (set (cfg/web) port 0))")
+      (invalid "(fn read [] cfg/Record-web (global/get cfg/record-1))"))))
+
+(test "JSON record edits preserve old fields and discard unused record storage"
+  (let/* [
+    (cache (source/cache))
+    (history (pipeline/history))
+    (entry "(import \"settings.json\" :as cfg)\n(fn read [] i32/T (get (cfg/web) port))")
+    (edit (lambda [(json text/T)]
+      (let graph (try/result (files entry json (variant _ Some cache)) :map-error source/format-error)
+        (pipeline/prepare-edit history graph "check" ""))))
+    (next (lambda [(json text/T)] (match (edit json) ((Ok pass) pass) (_ (trap)))))
+    (first (next "{\"web\":{\"port\":80}}"))
+    (bytes (build/prepared first true))
+    (broken (edit "{\"web\":{\"port\":[]}}"))
+    (changed (next "{\"web\":{\"port\":false}}"))
+    (fixed (next "{\"web\":{\n \"tls\":true,\"port\":443}}"))
+    (updated (build/prepared fixed true))
+    (unused (next "{\"api\":{\"port\":0},\"web\":{\"tls\":true,\"port\":443}}"))]
+    (and
+      (result/is-ok bytes)
+      (result/is-err broken)
+      (result/is-err (pipeline/verify changed))
+      (result/is-ok updated)
+      (! (equal/same bytes updated))
+      (equal/same updated (build/prepared unused true))
+      (match (pipeline/query fixed 2 34 true) ((Ok "settings.json:2:13") true) (_ false))
+      (equal/same bytes (build/prepared first true))
+      (match (pipeline/query first 2 34 true) ((Ok "settings.json:1:9") true) (_ false)))))
 
 (test "JSON row errors point at the incompatible key, value or closing brace"
   (and

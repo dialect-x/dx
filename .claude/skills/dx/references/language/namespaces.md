@@ -8,6 +8,8 @@ A Wasm module is the artifact emitted by the compiler.
 
 Use `(import "settings.json" :as cfg)` to read [typed JSON settings](../../../../../docs/spec/data-imports.md) at compile time.
 If the file contains `{"port": 4242}`, call `(cfg/port)` for an `i32/T`.
+With `{"server": {"port": 80}}`, `(cfg/server)` returns a [record](../../../../../docs/spec/data-imports.md#single-records) of type `cfg/Record-server`.
+Read the number with `(get (cfg/server) port)`.
 With `{"ports": [80, 443]}`, `(cfg/ports)` returns a shared `(immutable-array/T i32/T)`.
 A nonempty array can contain scalars of one type or [objects with matching fields](../../../../../docs/spec/data-imports.md#arrays-of-objects).
 For `{"servers": [{"port": 80}]}`, the getter returns an `(immutable-array/T cfg/Row-servers)`.

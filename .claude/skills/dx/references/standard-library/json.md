@@ -80,6 +80,25 @@ Read `(get entry elements)` for the `json/LocatedElement` values in source order
 Offsets are relative to the full object source.
 The array is empty for other values or when the option is off.
 
+Use `(json/read-object source :locate-fields true)` to locate the immediate fields of each object value.
+Read `(get entry members)` for those fields in source order, including duplicate decoded keys.
+Each field has the same absolute ranges as a top-level member.
+Other values and unrequested objects have an empty `members` array.
+This option is independent of `:locate-arrays` and `:locate-rows`.
+A field keeps its complete value without further locations inside it.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "recover the value token of a repeated field"
+  (let source "{\"server\":{\"port\":80,\"p\\u006frt\":4.430e2}}"
+    (match (json/read-object source :locate-fields true)
+      ((Ok (:array {members (:array {key "port"} {key "port" value-start i end j})}))
+        (text/= (text/slice-code-units source i j) "4.430e2"))
+      (_ false))))
+```
+
 Use `(json/read-array source)` for the corresponding array elements.
 It returns `(result/T (array/T json/LocatedElement) i32/T)` in source order.
 Each element has a decoded `value` and a half-open range from `start` to `end` in UTF-16 code units.

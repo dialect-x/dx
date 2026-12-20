@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Expose the immediate fields of an object in a [JSON settings file](docs/spec/data-imports.md) as a typed record.
-Preserve field positions, unused import elimination and the behavior of existing table imports.
+Keep generic calls on nested [type aliases](.claude/skills/dx-compiler/references/typing/specialization.md) from repeatedly expanding the same arguments.
+Check inferred and explicit calls, wide signatures and the locations of rejected arguments.
 
 ## Bootstrap details
+
+A [JSON setting](docs/spec/data-imports.md#single-records) can hold an immutable record with typed scalar fields.
+The [JSON reader](docs/spec/json.md) locates the original fields with `:locate-fields true`.
 
 The [launcher](docs/spec/inspection.md) can inspect files and check edits directly with `--workspace`.
 Library entries keep the workspace grant and loose files keep their own directory.
@@ -43,9 +46,6 @@ Implicit recursion groups with one member keep their type indexes without constr
 
 A returned lambda can pass a captured callback to a helper that [invokes it directly](docs/spec/row-polymorphism.md).
 Calling the helper later accounts for its effects and those of its arguments.
-
-[Type equality](compiler/signature.dx) compares deeply nested callback inputs and results in order.
-The [program tests](compiler/program.test.dx) expand short alias declarations into 16,384 nested inputs.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

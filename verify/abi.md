@@ -51,6 +51,12 @@ Mutually recursive records share a group with a delimiter per source node.
 The test reverses their declaration order in a second compilation and checks typed linking, nullable reference tests and trapping casts.
 Anonymous entry-local declarations still need a cross-module identity design.
 
+A [JSON settings file](../docs/spec/data-imports.md#single-records) keeps its file identity when built directly.
+For example, the owner of `Record-server` in a direct build of `settings.json` is `settings.json:file`.
+A loose client importing `"settings.json"` uses that same owner.
+A subdirectory prefix or a library qualification changes the logical owner.
+The [launcher checks](../tests/launcher.mjs) pass a record and a table between matching builds and reject an identical shape under a different key or file.
+
 
 ## Scalar array identity
 

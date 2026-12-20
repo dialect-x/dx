@@ -23,8 +23,8 @@ It does not follow alternate spellings or search other files.
 
 With a [settings file](../../../../../docs/spec/data-imports.md#check-a-settings-file-directly) as the entry, use `./dx type --with-definition tests/fixtures/settings.json --select '(atom port)'`.
 The selector matches decoded keys and returns spans that include their original quotes.
-Here `port` matches one getter and a field in each of three rows of `Row-servers`.
-Use `./dx references tests/fixtures/settings.json 14 40` for the three fields that share the first row’s declaration.
+Here `port` matches a getter, a field of `Record-preferred` and a field in each of three rows of `Row-servers`.
+Use `./dx references tests/fixtures/settings.json 15 40` for the three fields that share the first row’s declaration.
 The selector `(atom enabled)` also works for references because it matches a single key.
 For a [CSV table](../../../../../docs/spec/csv-imports.md#checking-a-table-directly), `./dx type --with-definition tests/fixtures/columns.csv --select '(atom code)'` locates the quoted header.
 To change either file in a checker session, send `check-source` with the revised document.

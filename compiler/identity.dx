@@ -1,3 +1,4 @@
+(import module)
 (import signature)
 (import variant)
 (import std/array)
@@ -92,9 +93,12 @@
       (_ false))))
 
 ; Distinguishes imported nominal types across Wasm modules.
-; Local types and explicit structural layouts use no package marker.
+; A mapped entry keeps the same file owner as an import from its directory.
+; Ordinary entry declarations and explicit structural layouts use no package marker.
 (fn marker [(entry text/T) (type signature/Type)] (array/T i32/T)
   (if (signature/structural-layout type) (array/literal i32/T)
-    (let out ((vector/create i32/T))
-      (if (encode out entry (signature/underlying type) false)
+    (let/* [
+      (local (if (module/mapped entry) "" entry))
+      (out ((vector/create i32/T)))]
+      (if (encode out local (signature/underlying type) false)
         (array/of-vector out) (array/literal i32/T)))))

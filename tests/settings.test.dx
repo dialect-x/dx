@@ -26,6 +26,15 @@
     (ref/same (cfg/labels) (other/labels))
     (! (ref/same (cfg/flags) (cfg/copy)))))
 
+(fn/private secure [(s cfg/Record-preferred)] bool/T
+  (and (get s tls) (= (get s port) 443)))
+
+(test "a JSON object is one immutable record across aliases"
+  (and
+    (secure (other/preferred))
+    (ref/same (cfg/preferred) (other/preferred))
+    (text/= (get (cfg/preferred) label) "Café 🍋")))
+
 (fn/private port [(server cfg/Row-servers)] i32/T (get server port))
 
 (test "JSON rows retain input order and match fields by decoded name across aliases"

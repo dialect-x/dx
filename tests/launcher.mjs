@@ -2484,7 +2484,7 @@ function checkDataImports() {
   const file = join(root, 'site 🌱.json')
   writeFileSync(entry, '(import "site 🌱.json" :as cfg)\n(fn port [] i32/T (cfg/port))', {flag: 'wx'})
   writeFileSync(file, '{\r\n  "port": null\r\n}', {flag: 'wx'})
-  const diagnostic = file + ':2:11: expected a string, boolean, signed 32-bit integer or nonempty array of uniform scalars or objects'
+  const diagnostic = file + ':2:11: expected a string, boolean, signed 32-bit integer, nonempty object or nonempty array'
   assert.equal(invoke(['check', file], {status: 1}), diagnostic + '\n')
   assert.equal(invoke(['type', entry, '2', '20'], {status: 1}), diagnostic + '\n')
   assert.equal(invoke(['check', entry], {status: 1}), diagnostic + '\n')
@@ -2501,6 +2501,9 @@ function checkDataImports() {
     'check-source ' + JSON.stringify('{"port":true}') + ' type 1 3',
     'check-source ' + JSON.stringify('{"port":true}') + ' type --select (atom port)',
     'check-source ' + JSON.stringify('{"port":[1,2]}') + ' type --select (atom port)',
+    'check-source ' + JSON.stringify('{"port":{"\\u0078":80}}') + ' type --with-definition --select (atom x)',
+    'check-source ' + JSON.stringify('{"port":{"x":false}}') + ' type --select (atom port)',
+    'check-source ' + JSON.stringify('{"port":{"x":0,"\\u0078":1}}'),
     'check-source ' + JSON.stringify('{"port":[{"x":1},{"x":true}]}'),
     'check-source ' + JSON.stringify('{"port":[{"x":1},{"\\u0078":2}]}') + ' type --with-definition --select (atom x)',
     'check-source ' + JSON.stringify('{"port":["🍋", true]}'),
@@ -2514,6 +2517,9 @@ function checkDataImports() {
     {ok: true, type: '(-> bool/T)'},
     {ok: true, matches: [{start: 1, end: 7, type: '(-> bool/T)'}]},
     {ok: true, matches: [{start: 1, end: 7, type: '(-> (immutable-array/T i32/T))'}]},
+    {ok: true, matches: [{start: 9, end: 17, type: 'i32/T', definition: file + ':1:10'}]},
+    {ok: true, matches: [{start: 1, end: 7, type: '(-> Record-port)'}]},
+    {ok: false, diagnostic: file + ':1:16: duplicate JSON record field "x"'},
     {ok: false, diagnostic: file + ':1:23: expected i32/T for JSON row field "x"'},
     {ok: true, matches: [
       {start: 10, end: 13, type: 'i32/T', definition: file + ':1:11'},
@@ -2541,7 +2547,8 @@ function checkDataImports() {
   assert.deepEqual(WebAssembly.Module.exports(arrays).map(e => e.name), ['array-0', 'enabled', 'labels', 'flags'])
   const getters = new WebAssembly.Instance(arrays).exports
   for (const name of ['array-0', 'labels', 'flags']) assert.equal(getters[name](), getters[name]())
-  writeFileSync(file, '{"sites":[{"port":80},{"port":443}],"rows-0":42}')
+  const records = '{"sites":[{"port":80},{"port":443}],"rows-0":42,"server":{"p\\u006frt":443},"spare":{"port":80}}'
+  writeFileSync(file, records)
   const refs = [
     {start: 11, end: 17, definition: file + ':1:12'},
     {start: 23, end: 29, definition: file + ':1:12'},
@@ -2550,11 +2557,27 @@ function checkDataImports() {
   assert.equal(invoke(['definition', file, '--offset', '23']), file + ':1:12\n')
   const rows = build(file)
   assert.deepEqual(WebAssembly.Module.imports(rows), [])
-  assert.deepEqual(WebAssembly.Module.exports(rows).map(e => e.name), ['sites', 'rows-0'])
+  assert.deepEqual(WebAssembly.Module.exports(rows).map(e => e.name), ['sites', 'rows-0', 'server', 'spare'])
   const first = new WebAssembly.Instance(rows).exports
   assert.equal(first['rows-0'](), 42)
   assert.equal(first.sites(), first.sites())
   assert.notEqual(first.sites(), new WebAssembly.Instance(rows).exports.sites())
+  assert.equal(first.server(), first.server())
+  const consumer = join(root, 'read.dx')
+  writeFileSync(consumer, [
+    '(import "site 🌱.json" :as cfg)',
+    '(fn read [(s cfg/Record-server)] i32/T (get s port))',
+    '(fn last [(rows (immutable-array/T cfg/Row-sites))] i32/T (get (immutable-array/get rows 1) port))',
+  ].join('\n'), {flag: 'wx'})
+  const client = new WebAssembly.Instance(build(consumer)).exports
+  assert.equal(client.read(first.server()), 443)
+  assert.equal(client.last(first.sites()), 443)
+  assert.throws(() => client.read(first.spare()), TypeError)
+  const second = join(root, 'second.json')
+  writeFileSync(second, records, {flag: 'wx'})
+  const other = new WebAssembly.Instance(build(second)).exports
+  assert.throws(() => client.read(other.server()), TypeError)
+  assert.throws(() => client.last(other.sites()), TypeError)
   const changed = data.replace('4242', '4343')
   writeFileSync(file, changed)
   assert.equal(new WebAssembly.Instance(build(file)).exports.port(), 4343)
