@@ -62,6 +62,10 @@ The title includes the contents of code spans without their backticks.
 Use `markdown/for-each-heading` to visit the inline spans directly.
 
 Use `link/find-headings` to match a literal substring of a title or fragment under Unicode full case folding.
+Pass `:contains` to require another case-folded substring in the original Markdown, including the heading line, fenced examples and link destinations.
+The first heading starts the first searchable span.
+Each span ends just before the next heading at any level, so a match belongs to one heading.
+A blank filter matches everything.
 The optional `:within` fragment limits the search to one section, including the heading itself.
 The search keeps the original lines and suffixes, so a match for a duplicate heading still points to the right section.
 An unknown section returns `None` and a search with no matches returns `Some` with an empty array.

@@ -23,23 +23,26 @@
   (do (cli/eprintln (text/format "section: unknown heading #" name)) (cli/exit 1)))
 
 (fn/private show [(args argument/T) (source text/T)] unit/T
-  (let name (option/map (argument/value args "fragment") fragment)
-    (match (argument/value args "search")
-      ((Some term)
-        (match (link/find-headings source term :within name)
-          ((Some headings) (list-headings headings))
-          ((None) (missing (option/value-or name "")))))
-      ((None) (match name
+  (let/* [
+    (name (option/map (argument/value args "fragment") fragment))
+    (term (argument/value args "search"))
+    (contains (argument/value args "contains"))]
+    (if (or (option/is-some term) (option/is-some contains))
+      (match (link/find-headings source (option/value-or term "") :within name :contains (option/value-or contains ""))
+        ((Some headings) (list-headings headings))
+        ((None) (missing (option/value-or name ""))))
+      (match name
         ((None) (list-headings (link/outline source)))
         ((Some id) (match (link/section source id)
           ((Some part) (cli/print part))
-          ((None) (missing id)))))))))
+          ((None) (missing id))))))))
 
 ; Prints a heading outline or the original Markdown under a fragment, including its heading.
 (fn main [] unit/T
   (let args (cli/parse "section" "List Markdown headings or print a section from stdin."
     (array/literal _
       (argument/option "search" :label "TERM" :help "Find titles and fragments on the page or in one section, ignoring case.")
+      (argument/option "contains" :label "TEXT" :help "Find headings whose own Markdown contains this text, ignoring case.")
       (argument/optional "fragment" "Heading fragment such as #quick-start.")))
     (match (cli/read-stdin-text)
       ((Ok source) (show args source))

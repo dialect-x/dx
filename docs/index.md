@@ -8,9 +8,11 @@ After moving a page or changing a heading, run the [local link checker](../pkg/R
 ## Read one section
 
 Use the [section reader](../pkg/README.md#reading-one-markdown-section) from the repository root to list the headings on a page.
+If you know a function name or acronym, `--contains` finds the heading above its definition or code example.
 Search part of a title with `--search`, then pass its fragment to read the matching section.
 
 ```sh
+./dx run pkg/section.dx --contains NFKC < docs/glossary.md
 ./dx run pkg/section.dx --search callback < docs/glossary.md
 ./dx run pkg/section.dx callback-row < docs/glossary.md
 ./dx run pkg/section.dx next-small-milestone < spec.md

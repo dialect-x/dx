@@ -90,6 +90,41 @@
         ((None) true)
         (_ false)))))
 
+(test "source matches belong only to the nearest heading and include examples and link targets"
+  (let source "preface\r\n# Parent\r\nintro\n## A\n~~~\n# Straße\n~~~\r\n## A\n[doc](../std/option.dx)\n# Next\nStraße"
+    (and
+      (match (link/find-headings source "" :contains "STRASSE")
+        ((Some (:array {line 4 fragment "a"} {line 10 fragment "next"})) true)
+        (_ false))
+      (match (link/find-headings source "" :within (variant _ Some "parent") :contains "straße")
+        ((Some (:array {fragment "a"})) true)
+        (_ false))
+      (match (link/find-headings source "a-1" :contains "STD/OPTION")
+        ((Some (:array {line 8 fragment "a-1"})) true)
+        (_ false))
+      (match (link/find-headings source "a-1" :contains "Straße")
+        ((Some (:array)) true)
+        (_ false))
+      (match (link/find-headings source "" :contains "preface")
+        ((Some (:array)) true)
+        (_ false)))))
+
+(test "source matching includes heading markup and stops at the next heading even inside a scope"
+  (let source "# Parent\n🙂\n## Child\nlast"
+    (and
+      (match (link/find-headings source "" :contains "🙂\n##")
+        ((Some (:array)) true)
+        (_ false))
+      (match (link/find-headings source "" :contains "## child")
+        ((Some (:array {title "Child"})) true)
+        (_ false))
+      (match (link/find-headings source "" :contains "last" :within (variant _ Some "missing"))
+        ((None) true)
+        (_ false))
+      (match (link/find-headings source "" :contains "")
+        ((Some (:array {title "Parent"} {title "Child"})) true)
+        (_ false)))))
+
 (test "a section preserves indentation, mixed endings, nested headings and fenced examples"
   (let/* [
     (child "#### Child\r\nbody 🪶\r\n\r")

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Find a heading from the text of a definition, example or link in the [section reader](pkg/README.md#reading-one-markdown-section).
-Keep nested matches under the nearest heading and allow combined title and text filters.
+Trace an unused closure through a forwarding helper without charging its body to the caller.
+Check [the effect report](docs/spec/reports.md), the empty bound and the case where the receiving helper actually invokes the closure.
 
 ## Bootstrap details
+
+The [section reader](pkg/README.md#reading-one-markdown-section) accepts `--contains` to find a heading from a definition, link target or code sample.
+Use it with `--search` to narrow the matches by title or fragment.
 
 [Effect reports](docs/spec/reports.md) reuse validated standard function bodies across editor revisions.
 Each query still traces its own root with the current callback arguments and checks changes to dependencies.
@@ -46,9 +49,6 @@ An explicit callback contract failure can still differ from the path reported by
 
 The [tag predicates](.claude/skills/dx/references/standard-library/results.md#checking-a-tag) check presence or success without opening the payload.
 The [option and result laws](verify/laws.md#option-laws) check both cases for each predicate.
-
-The [binary writer](docs/spec/emission.md) copies active and passive bytes directly into their final positions in the module.
-It measures the section before allocation and writes pooled text as UTF-16 code units.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

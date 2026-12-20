@@ -136,10 +136,18 @@
   (option/map (bounds (outline source) name (text/code-unit-length source))
     (lambda [span] (text/slice-code-units source (get span start) (get span end)))))
 
+; Stop at the next heading of any level so a nested match belongs to exactly one heading.
+(fn/private contains-source [(source text/T) (headings (array/T Heading)) (i i32/T) (start i32/T) (needle text/T)] bool/T
+  (let end (if (< (+ i 1) (array/length headings)) (get (array/get headings (+ i 1)) start)
+    (text/code-unit-length source))
+    (text/contains (unicode/fold-case (text/slice-code-units source start end)) needle)))
+
 ; Finds headings by a case-folded substring of the displayed title or the fragment without its hash.
 ; Keeps original lines and fragment suffixes even when searching within one section.
+; The optional contains filter matches the original Markdown from the heading line up to the next heading.
 ; Returns None only if the requested section is missing.
-(fn find-headings [(source text/T) (term text/T) (within (option/T text/T) :default (variant _ None))]
+(fn find-headings [(source text/T) (term text/T) (within (option/T text/T) :default (variant _ None))
+  (contains text/T :default "")]
   (option/T (array/T Heading))
   (let/* [
     (headings (outline source))
@@ -147,12 +155,14 @@
     (range (match within
       ((Some name) (bounds headings name end))
       (_ (variant _ Some (new Span 0 end)))))
-    (key (unicode/fold-case term))]
+    (key (unicode/fold-case term))
+    (needle (unicode/fold-case contains))]
     (option/map range (lambda [span]
-      (array/filter headings (lambda [h]
+      (array/filter-indexed headings (lambda [i h]
         (and (>= (get h start) (get span start)) (< (get h start) (get span end))
           (or (text/= key "") (text/contains (unicode/fold-case (get h title)) key)
-            (text/contains (unicode/fold-case (get h fragment)) key)))))))))
+            (text/contains (unicode/fold-case (get h fragment)) key))
+          (or (text/= needle "") (contains-source source headings i (get h start) needle)))))))))
 
 ; Resolves same-line links against the source path without filesystem access.
 ; Fences and inline code hide link syntax while code in a heading contributes to its text.
