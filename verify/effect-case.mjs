@@ -96,7 +96,7 @@ export async function verify(command, source, {mutation, evidence, worker, execu
     for (const sample of source.cases) {
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
       if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
-      const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, input = 0, denied: forbidden = ['read']} = sample
+      const {text, expected, report = null, reports, unbounded, helperType, queries, replay, input = 0, denied: forbidden = ['read']} = sample
       // Send one revision for adjacent inspections and compare each original reply in order.
       const groups = [], predictions = []
       let current, root, module, check
@@ -118,7 +118,7 @@ export async function verify(command, source, {mutation, evidence, worker, execu
       function effectsFor(name) {
         return checker ? {reply: current.effects(layout.file, name)} : request('effects ' + name)
       }
-      if ((path !== undefined || report !== null) && mutation !== 'bound') {
+      if (report !== null && mutation !== 'bound') {
         select(unbounded ?? text.replace(' :effects []', ''))
         root = effectsFor('root')
         if (helperType) typeAt('3 5', helperType)
@@ -142,16 +142,12 @@ export async function verify(command, source, {mutation, evidence, worker, execu
       }
       if (root) {
         const answer = root.reply
-        const finding = unresolved ? 'unresolved "indirect call"' : 'import/fn "env" "read"'
-        const effects = path
-          ? `(effects\n  (${finding} (path ${path.map(name => JSON.stringify(name)).join(' ')})))`
-          : '(effects)'
-        if (mutation === 'report' && path) {
+        if (mutation === 'report' && report !== '(effects)') {
           assert.deepEqual(answer, {ok: true, effects: '(effects)'}, text)
           console.log('Mutation hid a reachable import from the report:\n' + text)
           return
         }
-        assert.deepEqual(answer, {ok: true, effects: report ?? effects}, text)
+        assert.deepEqual(answer, {ok: true, effects: report}, text)
       }
       for (const [query, prediction] of predictions) assert.deepEqual(query.reply, prediction, text)
       if (runtime) executeProgram(module.reply, sample, runtime)
@@ -179,16 +175,8 @@ export async function verify(command, source, {mutation, evidence, worker, execu
         }
         accepted++
       } else {
-        if (sample.diagnostics !== undefined) {
-          const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
-          assert.ok(sample.diagnostics.includes(body), text + '\n' + diagnostic)
-        } else if (path) {
-          const reason = unresolved ? 'indirect call' : 'env.read'
-          assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),
-            text + '\n' + diagnostic)
-        } else {
-          assert.match(diagnostic, /cannot verify :effects \[\]: root -> .* -> read -> env\.read/, text + '\n' + diagnostic)
-        }
+        const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
+        assert.ok(Array.isArray(sample.diagnostics) && sample.diagnostics.includes(body), text + '\n' + diagnostic)
         denied++
       }
       assert.equal(ok, !expected, text + '\n' + (diagnostic ?? 'unexpected acceptance'))

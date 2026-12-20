@@ -31,7 +31,14 @@ Every effect model generates its programs and predictions in dX.
 The [model table](model.dx) registers each generator with its predicted case count, execution mode and compiler edit.
 The selector follows the generator's exported name, so `generic-results` becomes `genericResults`.
 The host loads the selected generators before checking any program and reuses their output for mutations.
-For a new rejection case, predict the complete message in the generator’s `diagnostics` array.
+For an empty effect bound, a `path` of function names lets the [writer](writer.dx) predict both the root report and the full rejection.
+The path ends at a read by default.
+Set `unresolved` for an indirect call.
+Use a null path for an empty report and omit the field for a check without a root query or a custom `report`.
+The [writer tests](writer.test.dx) cover both forms and escaped names.
+
+For a callback contract or a different bound, predict the complete message in the generator’s `diagnostics` array.
+An explicit array takes precedence when the root of the unbounded program follows a different path.
 Use an empty array for acceptance and list every permitted message when several shortest paths tie.
 The [diagnostic helpers](diagnostic.dx) cover calls from `root` and checks at a callback field, payload or argument.
 For example, use `(diagnostic/call expected "tick" "read" "relay")` when a read through `relay` violates a root that permits only ticks.

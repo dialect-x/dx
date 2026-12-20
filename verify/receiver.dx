@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/option)
@@ -78,7 +79,7 @@
     ((Mismatch label required declared)
       (text/format label " must accept " (helper required) " but declares " (helper declared)))
     ((Valid) (match path
-      ((Some names) (text/format "cannot verify :effects []: " (text/join names " -> ") " -> env.read"))
+      ((Some names) (diagnostic/path names))
       (_ (trap))))))
 
 (fn/private predict [(route Route) (source text/T) (unbounded text/T) (calls i32/T) (result i32/T) (allow bool/T)

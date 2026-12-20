@@ -1,7 +1,10 @@
+(import diagnostic)
 (import model)
+(import std/array)
 (import std/json)
 (import std/text)
 (import std/transfer)
+(import std/vector)
 
 (export "memory" (memory transfer/page)) ; Shares the transfer page.
 (export "text-buffer" transfer/text-buffer) ; Allocates a fixture buffer.
@@ -10,10 +13,56 @@
 (export "units" transfer/unit-count) ; Counts output code units.
 (export "copy-text" transfer/write-text) ; Copies one page of UTF-16 output.
 
-; Writes a verification model and traps on cyclic values or invalid numbers.
-(fn write [(value json/T)] text/T
+(fn/private encode [(value json/T)] text/T
   (match (json/write value)
     ((Ok line) line)
+    (_ (trap))))
+
+(fn/private report [(names (array/T text/T)) (indirect bool/T)] text/T
+  (if (= (array/length names) 0) "(effects)"
+    (text/format "(effects\n  (" (if indirect "unresolved \"indirect call\"" "import/fn \"env\" \"read\"")
+      " (path " (text/join (array/map names json/quote) " ") ")))")))
+
+; Renders the root query and diagnostic from the same predicted path.
+; A null path requests an empty report and a missing path leaves explicit predictions alone.
+(fn/private complete [(item json/T)] json/T
+  (match (json/field item "path")
+    ((None) item)
+    ((Some path)
+      (let/* [
+        (names (match path
+          ((Null) (array/literal text/T))
+          ((Array entries) :when (> (array/length entries) 0)
+            (array/map entries (lambda [entry] (match entry ((String name) name) (_ (trap))))))
+          (_ (trap))))
+        (indirect (match (json/field item "unresolved")
+          ((Some (Bool value)) value)
+          ((None) false)
+          (_ (trap))))
+        (expected (match (json/field item "expected") ((Some (Bool value)) value) (_ (trap))))
+        (fields ((vector/create json/Member)))
+        (put (lambda [(key text/T) (value json/T)] (vector/push fields (new json/Member key value))))]
+        (do
+          (match item
+            ((Object entries) (array/for-each entries (lambda [entry]
+              (match (get entry key)
+                ("path" (put "report" (json/of (report names indirect))))
+                ("unresolved" ())
+                ("report" (trap))
+                (_ (vector/push fields entry))))))
+            (_ (trap)))
+          ; A callback contract can fail even when the unbounded root names a different path.
+          (match (json/field item "diagnostics")
+            ((Some _) ())
+            ((None) (put "diagnostics" (json/of (if expected
+              (array/literal text/T (diagnostic/path names :indirect indirect))
+              (array/literal _))))))
+          (variant _ Object (array/of-vector fields)))))))
+
+; Writes generated cases with complete predictions and traps on malformed model values.
+(fn write [(cases json/T)] text/T
+  (match cases
+    ((Array items) (encode (variant _ Array (array/map items complete))))
     (_ (trap))))
 
 (struct/private Selection [(table model/Table) (indices (array/T i32/T))] :derive [json/Encode])
@@ -28,5 +77,5 @@
       ((non-null input) (text/split (transfer/seal-text input) "\u0000"))
       (_ (array/literal text/T))))]
     (match (model/select table names)
-      ((Ok indices) (write (json/of (new Selection table indices))))
-      ((Err message) (write (json/of message))))))
+      ((Ok indices) (encode (json/of (new Selection table indices))))
+      ((Err message) (encode (json/of message))))))

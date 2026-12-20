@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate [root reports and rejection messages](verify/effects.md#select-models) from the same predicted path in dX.
-Compare every generated case and keep explicit callback failures when the unbounded program takes a different path.
+Keep [data literals](docs/spec/wasm-imports.md) in packed byte arrays while checking text, bare bytes and typed runs.
+Compare active and passive data, diagnostics and repeated edits on both small and large inputs.
 
 ## Bootstrap details
+
+The [effect verifier](verify/effects.md#select-models) builds root reports and expected diagnostics from the same path in dX.
+An explicit callback contract failure can still differ from the path reported by the unbounded program.
 
 The [tag predicates](.claude/skills/dx/references/standard-library/results.md#checking-a-tag) check presence or success without opening the payload.
 The [option and result laws](verify/laws.md#option-laws) check both cases for each predicate.
@@ -46,9 +49,6 @@ If the innermost handler consumes the only possible throw, more layers add no ca
 
 A nested [exception handler](verify/exceptions.md#enclosing-handlers) can finish a local throw without exposing the enclosing handler’s callback.
 The checker still includes earlier calls, rethrows and any competing tag.
-
-The [manifest commands](docs/spec/dependencies.md) share Wasmtime’s compiled code with ordinary project checks.
-The launcher can also reuse a verified checkout compiler for `dx deps` on Linux and still reads the current graph on every request.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -17,6 +17,12 @@
       (text/format "callback " label " " reason ": cannot verify :effects [" bound "]: root -> "
         prefix name " -> env." name)))))
 
+; Predicts a violation of an empty effect bound along a nonempty route to a read or an indirect call.
+(fn path [(names (array/T text/T)) (indirect bool/T :default false)] text/T
+  (if (= (array/length names) 0) (trap)
+    (text/format "cannot verify :effects []: " (text/join names " -> ")
+      (if indirect " -> indirect call" " -> env.read"))))
+
 ; Predicts the rejection of a host call reached directly or through one named helper.
 (fn call [(rejected bool/T) (bound text/T) (name text/T) (via text/T :default "")] (array/T text/T)
   (if rejected

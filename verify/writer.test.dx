@@ -1,0 +1,69 @@
+(import writer)
+(import std/array)
+(import std/json)
+(import std/option)
+(import std/text)
+
+(struct/private Root [(expected bool/T) (unresolved bool/T) (path (option/T (array/T text/T)))] :derive [json/Encode])
+
+(fn/private report [(item json/T) (expected text/T)] bool/T
+  (match (json/field item "report")
+    ((Some (String value)) (text/= value expected))
+    (_ false)))
+
+(test "a null path requests an empty report and a permitted read still has a path"
+  (let samples (array/literal Root
+    (new Root false false (variant _ None))
+    (new Root false false (variant _ Some (array/literal _ "root" "read"))))
+    (match (json/read (writer/write (json/of samples)))
+      ((Ok (Array (:array pure allowed)))
+        (and
+          (report pure "(effects)")
+          (report allowed "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))")
+          (match (json/field allowed "diagnostics") ((Some (Array (:array))) true) (_ false))))
+      (_ false))))
+
+(test "report paths quote names and diagnostics identify the final call"
+  (let samples (array/literal Root
+    (new Root true false (variant _ Some (array/literal _ "root" "a\"b" "read")))
+    (new Root true true (variant _ Some (array/literal _ "root" "run"))))
+    (match (json/read (writer/write (json/of samples)))
+      ((Ok (Array (:array direct indirect)))
+        (and
+          (report direct "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"a\\\"b\" \"read\")))")
+          (report indirect "(effects\n  (unresolved \"indirect call\" (path \"root\" \"run\")))")
+          (match (json/field direct "diagnostics")
+            ((Some (Array (:array (String "cannot verify :effects []: root -> a\"b -> read -> env.read")))) true)
+            (_ false))
+          (match (json/field indirect "diagnostics")
+            ((Some (Array (:array (String "cannot verify :effects []: root -> run -> indirect call")))) true)
+            (_ false))))
+      (_ false))))
+
+(test "omitting the path leaves a custom report and an unqueried case alone"
+  (let/* [
+    (query (variant json/T Object (array/literal _ (new json/Member "report" (json/of "(effects)")))))
+    (check (variant json/T Object (array/literal json/Member)))]
+    (match (json/read (writer/write (json/of (array/literal _ query check))))
+      ((Ok (Array (:array explicit (Object (:array)))))
+        (and
+          (report explicit "(effects)")
+          (match (json/field explicit "diagnostics") ((None) true) (_ false))))
+      (_ false))))
+
+(test "an explicit contract failure survives a separate root prediction"
+  (let/* [
+    (case (variant json/T Object (array/literal _
+      (new json/Member "expected" (json/of true))
+      (new json/Member "path" (variant _ Null))
+      (new json/Member "diagnostics" (json/of (array/literal text/T "callback failed"))))))
+    (samples (variant json/T Array (array/literal _ case)))]
+    (match (json/read (writer/write samples))
+      ((Ok (Array (:array explicit)))
+        (and
+          (report explicit "(effects)")
+          (match (json/field explicit "diagnostics")
+            ((Some (Array (:array (String "callback failed")))) true)
+            (_ false))
+          (match (json/field case "path") ((Some (Null)) true) (_ false))))
+      (_ false))))

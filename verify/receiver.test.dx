@@ -94,11 +94,12 @@
       (and
         (= (array/length items) (array/length cases))
         (= (array/length (array/filter items (lambda [item]
-          (match (json/field item "path") ((Some (Null)) true) (_ false))))) (i32// (array/length cases) 2))
+          (match (json/field item "report") ((Some (String "(effects)")) true) (_ false))))) (i32// (array/length cases) 2))
         (array/all items (lambda [item]
           (and
             (match (json/field item "slot") ((None) true) (_ false))
-            (match (json/field item "path") ((Some _) true) (_ false))
+            (match (json/field item "path") ((None) true) (_ false))
+            (match (json/field item "report") ((Some (String _)) true) (_ false))
             (match (json/field item "diagnostics") ((Some (Array _)) true) (_ false)))))))
     (_ false)))
 
