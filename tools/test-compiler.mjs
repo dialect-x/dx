@@ -42,7 +42,8 @@ async function cached(artifact, entry, compiler, list, source, layout, matchesFi
     }
     // Check inputs first so a filter never hides a new test or a dependency error.
     const skip = list || !suite.tests.some(matchesFilter)
-    const module = skip ? null : await decode(bytes)
+    // A saved suite can reuse decoded code after rechecking all inputs, never its instances.
+    const module = skip ? null : (artifact.module ??= await decode(bytes))
     return {tests: suite.tests, source, module, moduleBytes: bytes.length}
   } catch {
     // Missing inputs need a fresh diagnostic.
@@ -245,7 +246,7 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
         const path = testCachePath(entry, block?.index) + (narrow ? '.selected' : '')
         const heap = testHeap(entry, block, standalone)
         const source = block?.source ?? item.source ?? readFile(file)
-        const record = readArtifact(path)
+        const record = readArtifact(path, standalone.lastSuite)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
         if (record && record.metadata?.selection === selection) {

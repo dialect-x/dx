@@ -61,6 +61,7 @@ if (stdin && paths.length) invalidUsage()
 if (session && (list || stdin || paths.length !== 1 || !paths[0].endsWith('.dx'))) invalidUsage()
 
 if (session) {
+  options.lastSuite = {}
   const {protocolLines} = await import('./standalone-session.mjs')
   for await (const line of protocolLines(process.stdin)) {
     const reply = {status: 0, stdout: '', stderr: ''}

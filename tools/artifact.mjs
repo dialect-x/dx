@@ -14,15 +14,22 @@ export function encodeArtifact(metadata, bytes) {
   return Buffer.concat([digest, header, bytes])
 }
 
-/** Returns the verified metadata and payload or undefined on a missing or damaged cache entry. */
-export function readArtifact(path) {
+/**
+ * Returns verified metadata and payload or undefined on a missing or damaged cache entry.
+ * A private slot can reuse the last byte-identical record.
+ * Treat its metadata and payload as read-only when sharing a slot.
+ */
+export function readArtifact(path, last) {
   try {
     const record = readFileSync(path)
+    if (last?.record?.equals(record)) return last.artifact
     const end = record.indexOf(10, digestSize)
     if (end < 0) return
     const digest = checksum('sha256', record.subarray(digestSize), 'buffer')
     if (!digest.equals(record.subarray(0, digestSize))) return
-    return {metadata: JSON.parse(record.toString('utf8', digestSize, end)), bytes: record.subarray(end + 1)}
+    const artifact = {metadata: JSON.parse(record.toString('utf8', digestSize, end)), bytes: record.subarray(end + 1)}
+    if (last) Object.assign(last, {record, artifact})
+    return artifact
   } catch {
     return undefined
   }

@@ -12,7 +12,8 @@ The [test runner](../../tools/test-compiler.mjs) prepares cached modules in para
 Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
 
 A [test session](../../.claude/skills/dx/references/commands/tests.md#test-sessions) serializes requests for one saved dX file.
-The [runner](../../tools/test.mjs) selects the compiler and validates the suite on each request using the ordinary cache.
+The [runner](../../tools/test.mjs) checks the compiler, workspace and source inputs on every request.
+A session can reuse the last verified record and its decoded Wasm module when the complete cache file is byte-identical.
 It retains no test results or guest instances.
 The [test compiler](../../tools/test-compiler.mjs) routes suites importing WASI to an ordinary child process before inspecting host support or instantiating any tests.
 The child has closed stdin and its two output streams are captured in the reply.

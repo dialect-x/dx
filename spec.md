@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of repeated filtered runs in `dx test --stdio`.
-Keep file changes visible and start every guest with fresh state.
+Reduce repeated work when looking up text keys in compiler maps.
+Measure whole builds and edits and check the hash of every UTF-16 slice against the existing recurrence.
 
 ## Bootstrap details
+
+A [test session](docs/spec/tests.md) can reuse one decoded Wasm module when the full cache record is unchanged.
+Each request rechecks the inputs and every run starts fresh test instances.
 
 [`array/prepend`](std/array.dx) adds a first element to a shallow copy of an array.
 The [array proof](verify/array-law.md) checks freshness, slot order and preservation of the input in emitted Wasm.
@@ -43,9 +46,6 @@ The [Markdown reader](std/markdown.dx) pairs runs of backticks with one array of
 
 The [declaration index](docs/spec/representation.md) allocates a name table only when a scope uses that kind of declaration.
 [Lookup tests](compiler/symbol.test.dx) exercise a single spelling shared by all nine kinds.
-
-The [source reader](docs/spec/launch-cache.md) signals when formatting or repair can reuse the original input.
-[Transfer tests](tests/source-ranges.mjs) distinguish an unchanged file from a replacement that removes its last character.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

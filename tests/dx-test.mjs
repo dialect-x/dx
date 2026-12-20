@@ -82,6 +82,29 @@ async function checkCachedBatch(compiler, entries) {
     WebAssembly.compile = compile
   }
 }
+
+async function checkCachedSession(compiler, entry) {
+  const options = {compiler, lastSuite: {}}
+  async function load(list = false) {
+    const [{result}] = await Array.fromAsync(compileTests([entry], list, 1, options))
+    return result.module
+  }
+  const first = await load()
+  assert.ok(first instanceof WebAssembly.Module)
+  assert.ok((await load(true)) === null, 'a listing must skip the module')
+  assert.ok((await load()) === first, 'a repeated session must reuse its module')
+  // Tampering with the payload leaves the old digest and file size intact.
+  const path = testCachePath(entry.file)
+  const {bytes} = readArtifact(path)
+  const damaged = readFileSync(path)
+  damaged[damaged.length - 1] ^= 1
+  writeFileSync(path, damaged)
+  const rebuilt = await load()
+  assert.ok(rebuilt instanceof WebAssembly.Module)
+  assert.ok(rebuilt !== first, 'a damaged record must force a rebuild')
+  assert.deepEqual(readArtifact(path).bytes, bytes)
+}
+
 function checkInput() {
   const source = `(test "skip" false)
 (test "probe" [seed] (= seed -2))`
@@ -155,12 +178,16 @@ async function checkSession() {
     assert.deepEqual(actual, {status, stdout, stderr})
   }
   try {
-    const source = '(import n/math) (global (mut n) i32/T 0)\n' +
-      '(test "focus λ" (do (global/set n (+ (global/get n) 1)) (= (+ (math/two) (global/get n)) 3)))\n' +
+    const source = '(import n/math) (global (mut n) i32/T 0) (memory heap 1)\n' +
+      '(test "focus λ" (let seen (memory/load-i32 heap 0) ' +
+      '(do (memory/store-i32 heap 0 1) (global/set n (+ (global/get n) 1)) ' +
+      '(and (= seen 0) (= (+ (math/two) (global/get n)) 3)))))\n' +
       '(test "hidden" true)'
     write(file, source)
     await check(0, 'list')
     await check(0)
+    await check(0)
+    await check(0, 'list')
     await check(0)
     edit(2, 3)
     await check(1)
@@ -813,6 +840,7 @@ async function checkBatches() {
       const entries = batch.filter(file => readArtifact(cache(file))).map(file => ({file: join(cwd, file)}))
       await checkTestSnapshot(compiler)
       await checkCachedBatch(compiler, entries.slice(0, 5))
+      await checkCachedSession(compiler, entries[0])
       // Change the shared import while consuming a warm batch with no matching tests.
       // The next batch must still diagnose the change.
       for (const [list, jobs] of [[true, 1], [false, 2]]) {
