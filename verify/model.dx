@@ -133,6 +133,8 @@
           "(variant _ Some (variant _ Direct (single (variant _ Closure))))"))
       (register "result-mapper" "case-mappers" 216 rows invert-case)
       (register "result-mapper" "fallible-mappers" 144 rows invert-case)
+      (register "result-mapper" "mapped-callbacks" 288 rows
+        (change "(collect-exits local selected)" "true"))
       (register "callback-result" "matched-inputs" 160 rows (change "(same-case tag (get entry tag))" "true"))
       (register "delivery" "projected-inputs" 48 rows
         (change "(select-field shape key site (lambda [item] (same-field (get item field) key)))"
@@ -167,7 +169,7 @@
           "(list/prepend (variant _ Propagate operand target (variant _ None)) (get view propagated))"))
       (register "result-split" "intermediate-results" 384 rows drop-success-targets)
       (register "result-split" "split-propagation" 192 rows
-        (change "(ref/nullable (variant Parent Exits (specialize inner (get sig result)) (get (get call view) propagated) next))"
+        (change "(ref/nullable (variant Parent Exits (specialize inner (get sig result)) failures next))"
           "next"))
       (register "result-split" "split-results" 320 rows (exclude-payload "Err"))
       (register "result-split" "optional-split" 640 rows (exclude-payload "Some"))
@@ -179,8 +181,8 @@
         (change "((:or (Function item types) (Native item types))"
           "((Native _ _) (list/empty)) ((Function item types)"))
       (register "result-split" "nested-propagation" 256 rows
-        (change "(get (get call view) propagated) next"
-          "(list/take (get (get call view) propagated) 1) next"))
+        (change "(specialize inner (get sig result)) failures next"
+          "(specialize inner (get sig result)) (list/take failures 1) next"))
       (register "result-failure" "data-failures" 45 rows
         (change "(set view propagated (list/prepend (variant _ Propagate operand operand mapper) (get view propagated)))"
           "()"))
@@ -206,6 +208,8 @@
       (register "enum-callback" "deferred-helpers" 1536 rows
         (change "(variant _ Some argument)" "(variant _ Some (with argument {op (variant _ Trap)}))"))
       (register "enum-callback" "captured-results" 288 rows trap-forwarding)
+      (register "error-exit" "matched-errors" 432 rows
+        (change "(get local propagated)" "(list/take (get local propagated) 1)"))
       (register "error-exit" "saved-fallbacks" 24 rows trap-reason)
       (register "error-exit" "raised-errors" 72 rows
         (change "(array/of-vector early)"

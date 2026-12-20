@@ -5,6 +5,30 @@
 (import std/json)
 (import std/text)
 
+(test "an early error belongs to the selected arm and unknown guards expose both callbacks"
+  (let cases (model/matched-errors)
+    (and
+      (= (array/length cases) 432)
+      (= (array/length (array/filter cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false))))) 252)
+      (match (array/get cases 1)
+        ((Matched {path (None) runs (:array {calls 0 result 3} :rest)}) true)
+        (_ false))
+      (match (array/get cases 14)
+        ((Matched {input 1 path (Some (:array "root" "read"))
+          runs (:array {calls 0} {calls 1 result 7} {calls 0} {calls 1 result 7})}) true)
+        (_ false))
+      (match (array/get cases 18)
+        ((Matched {path (None) runs (:array {calls 0 result 3} :rest)}) true)
+        (_ false))
+      (match (array/get cases 273)
+        ((Matched {text source input 2 runs (:array {calls 0} {calls 0} {calls 1} {calls 1})})
+          (and (text/contains source "try/option") (text/contains source ":map-error")))
+        (_ false))
+      (match (array/get cases 430)
+        ((Matched {runs (:array {result 3} {result 7} {result 3} {result 3})}) true)
+        (_ false)))))
+
 (test "a discarded fallback still reaches eager setup through an alias after shadowing"
   (let cases (model/saved-fallbacks)
     (and

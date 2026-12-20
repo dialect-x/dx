@@ -4,7 +4,7 @@
 (import std/option)
 (import std/text)
 
-; Predicts both eager and conditional reads of a saved fallback.
+; Counts host calls and records the value returned for one input.
 (struct Run [(input i32/T) (calls i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Keeps error construction separate from calling the returned closure.
@@ -18,13 +18,20 @@
 (struct Exit [(text text/T) (replay text/T) (runs (array/T Trace)) (queries (array/T (array/T text/T)))
   (diagnostics (array/T text/T)) (input i32/T) (expected bool/T)] :derive [json/Encode])
 
-; Distinguishes a saved fallback from an error constructed only on absence.
-(enum Case (Saved Binding) (Missing Exit))
+; Selects a concrete input that reaches a forbidden callback when one exists.
+(struct Branch [(text text/T) (runs (array/T Run)) (path (option/T (array/T text/T)))
+  (input i32/T) (expected bool/T)] :derive [json/Encode])
 
-; Encodes the root check, type query and two executions before compiling any mutant.
+; Distinguishes saved fallbacks, missing operands and errors from different match arms.
+(enum Case (Saved Binding) (Missing Exit) (Matched Branch))
+
+; Encodes predictions for the root check, type queries and executions before compiling any mutant.
 (fn encode [(cases (array/T Case))] json/T
   (variant _ Array (array/map cases (lambda [item]
-    (match item ((Saved binding) (json/of binding)) ((Missing exit) (json/of exit)))))))
+    (match item
+      ((Saved binding) (json/of binding))
+      ((Missing exit) (json/of exit))
+      ((Matched branch) (json/of branch)))))))
 
 (fn/private bit [(i i32/T) (slot i32/T)] bool/T (!= (i32/& i (i32/<< 1 slot)) 0))
 
@@ -108,3 +115,50 @@
 ; Raises the error inside a binding before checking the same callback in a tail arm.
 (fn raised-errors [] (array/T Case)
   (array/init 72 (lambda [i] (missing i (if (< i 36) (variant _ Early) (variant _ Tail))))))
+
+; The error carries a host or local callback through a direct result, a fallback or a mapper.
+(fn/private failure [(form i32/T) (host bool/T)] text/T
+  (let callback (target host)
+    (text/format "(variant _ Ok "
+      (match form
+        (0 (text/format "(try/result (step " callback "))"))
+        (1 (text/format "(try/option (variant (option/T i32/T) None) :error " callback ")"))
+        (_ (text/format "(try/result (variant (result/T i32/T i32/T) Err 2) :map-error (lambda [(x i32/T)] " callback "))")))
+      ")")))
+
+; Discard the first result so a cached summary for the other input cannot control the invocation.
+(fn/private matched [(i i32/T)] Case
+  (let/* [
+    (mode (i32/% (i32// i 16) 3))
+    (guard (i32/% (i32// i 4) 4))
+    (first (bit i 1))
+    (other (bit i 0))
+    (left (failure (i32// i 144) first))
+    (right (failure (i32/% (i32// i 48) 3) other))
+    (some "(variant (option/T i32/T) Some 2)")
+    (none "(variant (option/T i32/T) None)")
+    (choice (match mode (0 some) (1 none) (_ (text/format "(if (< n 2) " some " " none ")"))))
+    (test (match guard (0 "") (1 " :when true") (2 " :when false") (_ " :when flag")))
+    (source (text/format "(import std/result) (import std/option)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(fn step [(f (-> i32/T))] (result/T i32/T (-> i32/T)) (variant _ Err f))\n"
+      "(fn make [(v (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T))\n"
+      "  (match v ((Some _)" test " " left ") "
+      (if (= guard 0) "" (text/format "((Some _) " right ") "))
+      "((None) " right ")))\n"
+      "(fn root [(n i32/T)] i32/T :effects []\n"
+      "  (do (make " (if (= mode 1) some none) " false)\n"
+      "    (match (make " choice " (= (i32/% n 2) 1)) ((Ok x) x) ((Err e) (e)))))"))
+    (runs (array/init 4 (lambda [input]
+      (let/* [
+        (present (or (= mode 0) (and (= mode 2) (< input 2))))
+        (accept (or (< guard 2) (and (= guard 3) (bit input 0))))
+        (host (if (and present accept) first other))]
+        (if host (new Run input 1 7) (new Run input 0 3))))))]
+    (match (array/find runs (lambda [run] (> (get run calls) 0)))
+      ((Some run)
+        (variant _ Matched (new Branch source runs (variant _ Some (array/literal _ "root" "read")) (get run input) true)))
+      (_ (variant _ Matched (new Branch source runs (variant _ None) 0 false))))))
+
+; Checks the error targets of independent branches with fixed or runtime inputs and guards.
+(fn matched-errors [] (array/T Case) (array/init 432 matched))

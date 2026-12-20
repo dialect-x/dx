@@ -845,6 +845,21 @@
       ((Some (Link _ (:as (Link _ _) rest))) (map/put active key rest))
       (_ (do (map/remove active key) ())))))
 
+; The cached view describes every branch.
+; Recompute only the exits of a narrower match without changing later calls to the same factory.
+(fn/private reachable-exits [(bindings inference/T) (scope Scope) (call Invocation)] (list/T Exit)
+  (let/* [
+    (view (get call view))
+    (all (get view propagated))
+    (expr (get call expr))]
+    (match all
+      ((Link _ _) :when (match (get expr op) ((Match {op (Local _)} _) true) (_ false))
+        (let selected (reachable-match bindings scope expr)
+          (if (ref/same expr selected) all
+            (let local (with view {propagated (list/empty)})
+              (if (collect-exits local selected) (get local propagated) all)))))
+      (_ all))))
+
 ; Stop cycles by declaration unless the matched type or the known value decreases.
 (fn/private arguments [(bindings inference/T) (scope Scope) (call Invocation) (i i32/T)
   (args Callbacks) (stack (Nullable Parent))] (option/T Known)
@@ -879,9 +894,9 @@
             (next (ref/nullable (variant Parent Restore bindings scope bucket inputs stack)))
             (local (environment (get sig body-context) active (get sig parameters) args
               :project (fallback-view (get call view)) :indices indices))
-            (continuation (match (get (get call view) propagated)
+            (continuation (match (reachable-exits inner local call)
               ((Empty) next)
-              (_ (ref/nullable (variant Parent Exits (specialize inner (get sig result)) (get (get call view) propagated) next)))))]
+              ((:as _ failures) (ref/nullable (variant Parent Exits (specialize inner (get sig result)) failures next)))))]
             ; A return in a computed operand bypasses the operation that would consume it.
             (if (get (get call view) explicit-returns)
               (branches inner local (exits inner local expr :reachable true) continuation)
@@ -4176,6 +4191,14 @@
           (_ ()))) :nested false)
       (! (array/get early 0)))))
 
+(fn/private collect-exits [(view View) (expr body/Expr)] bool/T
+  (let result (get (get (get view checked) signature) result)
+    (single-exit expr :allow-error (and (callable (get view output)) (! (propagation/error-callback result)))
+      ; A generic payload can specialize to data whose caller still observes a propagated None.
+      :collect (if (or (get view split) (signature/callable result)
+        (propagation/is-result result) (optional-callback result))
+        (variant _ Some view) (variant _ None)))))
+
 ; Cache the early-exit check alongside the body it inspected.
 (fn/private factory-body [(view View)] (option/T View)
   (let/* [
@@ -4184,11 +4207,7 @@
       (let ok (match (get item body)
         ((Some expr) (let result (get (get item signature) result)
           (or (signature/bounded result)
-            (single-exit expr :allow-error (and (callable (get view output)) (! (propagation/error-callback result)))
-              ; A generic payload can specialize to data whose caller still observes a propagated None.
-              :collect (if (or (get view split) (signature/callable result)
-                (propagation/is-result result) (optional-callback result))
-                (variant _ Some view) (variant _ None))))))
+            (collect-exits view expr))))
         (_ false))
         (do (set view eligible (variant _ Some ok)) ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))

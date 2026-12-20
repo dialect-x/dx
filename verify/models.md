@@ -125,6 +125,6 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Callbacks returned on failure](result-propagation.md#callbacks-returned-on-failure) | `failureResults`, `genericResults` |
 | [Propagation and chained results](error-handling.md#propagation-and-chained-results) | `propagatedResults`, `chainedResults` |
 | [Inline, library and saved mappers](error-handling.md#inline-library-and-saved-mappers) | `inlineMappers`, `libraryMappers`, `savedMappers`, `savedPropagation`, `mappedResults` |
-| [Callbacks mapped by case](error-handling.md#callbacks-mapped-by-case) | `caseMappers`, `fallibleMappers` |
-| [Raised and forwarded errors](error-handling.md#raised-and-forwarded-errors) | `raisedErrors`, `forwardedErrors` |
+| [Callbacks mapped by case](error-handling.md#callbacks-mapped-by-case) | `caseMappers`, `fallibleMappers`, `mappedCallbacks` |
+| [Raised and forwarded errors](error-handling.md#raised-and-forwarded-errors) | `raisedErrors`, `forwardedErrors`, `matchedErrors` |
 | [Saved and optional fallbacks](error-handling.md#saved-and-optional-fallbacks) | `savedFallbacks`, `optionFallbacks` |

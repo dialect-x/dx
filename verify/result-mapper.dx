@@ -256,3 +256,40 @@
 ; Distinguishes a skipped transformation from one returning either Ok or Err.
 (fn fallible-mappers [] (array/T Case)
   (array/init 144 (lambda [i] (mapping "option/try-map" (i32/% i 72) :failure (>= i 72)))))
+
+; The transformed value and the error carry independent callbacks.
+; A read that constructs the mapper still runs for an absent input.
+(fn/private mapped-callback [(i i32/T)] Case
+  (let/* [
+    (mode (i32// i 96))
+    (style (i32/% (i32// i 32) 3))
+    (setup (bit i 4))
+    (failure (bit i 3))
+    (host (bit i 2))
+    (invoke-error (bit i 1))
+    (invoke-success (bit i 0))
+    (invoke (if failure invoke-error invoke-success))
+    (some "(variant (option/T i32/T) Some 3)")
+    (none "(variant (option/T i32/T) None)")
+    (value (match mode (0 none) (1 some) (_ (text/format "(if flag " none " " some ")"))))
+    (body (text/format "[(x i32/T)] (result/T (-> i32/T) (-> i32/T)) (variant _ "
+      (if failure "Err " "Ok ") (target host) ")"))
+    (mapper (match style (0 "choose") (1 (text/format "(lambda " body ")")) (_ "saved")))
+    (argument (if setup (text/format "(do (read) " mapper ")") mapper))
+    (call (text/format "(option/try-map " value " " argument ")"))
+    (source (text/format "(import std/option)\n" (header)
+      (if (= style 1) "" (text/format "(fn choose " body ")\n"))
+      "(fn root [(flag bool/T)] i32/T :effects []\n  (match "
+      (if (= style 2) (text/format "(let saved choose " call ")") call)
+      " ((Ok (Some f)) " (if invoke-success "(f)" "2") ") ((Ok (None)) 5) ((Err e) "
+      (if invoke-error "(e)" "4") ")))"))
+    (runs (array/init 2 (lambda [input]
+      (let selected (or (= mode 1) (and (= mode 2) (= input 0)))
+        (new Run input (+ (count setup) (count (and selected invoke host)))
+          (if selected (if invoke (if host 7 3) (if failure 4 2)) 5))))))
+    (expected (array/any runs (lambda [run] (> (get run calls) 0))))]
+    (variant _ Converted (new Conversion source runs
+      (if expected (variant _ Some (array/literal _ "root" "read")) (variant _ None)) expected))))
+
+; Checks callbacks returned by fallible option mapping in both result cases.
+(fn mapped-callbacks [] (array/T Case) (array/init 288 mapped-callback))

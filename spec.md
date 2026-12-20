@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Ignore a propagated error callback that belongs only to an unreachable match arm.
-Keep setup effects and possible failures when a guard or unknown input leaves a path open.
+Follow a known option through a local binding before the final match in a fallible helper.
+Keep errors from binding initializers and calls that run before the match.
 
 ## Bootstrap details
+
+For a [match on a known input](docs/spec/result-case-rows.md), only reachable arms and guards can propagate an error callback.
+The [verification programs](verify/error-handling.md#raised-and-forwarded-errors) check separate failure paths, discarded calls and mapper setup against actual host calls.
 
 The [fallible mapping model](verify/error-handling.md#callbacks-mapped-by-case) checks missing, successful and failed transformations against actual host calls.
 The mapper tests also check the arguments used during setup and invocation.
@@ -46,9 +49,6 @@ It still checks explicit edit counts and examines the generated forms of JSON in
 
 The [launcher](docs/spec/launcher.md) can stream up to five explicit files through the dX search and selection commands.
 It preserves argument order and repeated inputs without granting access to a file’s parent directory.
-
-[`option/try-map`](.claude/skills/dx/references/standard-library/results.md#mapping-a-payload) distinguishes a missing input from a transformation error.
-The [log filter](app/log-filter.dx) validates optional bounds this way and the [option laws](verify/laws.md#option-laws) check the three outcomes.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

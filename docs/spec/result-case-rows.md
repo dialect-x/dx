@@ -10,7 +10,12 @@ Keep the declaration conservative when that payload is still unknown.
 When a factory forwards an error unchanged with `try/result`, its caller can track callbacks in the propagated `Err` independently of success row inference.
 Only the failure case flows to the caller through this early exit.
 Even when only success carries a callback, a plain data failure can select an effectful arm of the caller.
-Keep the failure possible unless the operand is known to succeed on every path.
+Keep the failure possible if a reachable operand can fail.
+For a final match on a local value, a known input can exclude early exits in unreachable arms.
+[Different failing branches](../../verify/error-handling.md#raised-and-forwarded-errors) supply only their own callbacks, even after an earlier call to the same helper.
+For example, [mapping a missing option](../../verify/error-handling.md#callbacks-mapped-by-case) cannot return a callback from a mapper error.
+The mapper argument still runs before the call.
+A guard can itself exit early and an unknown guard can leave several branches open.
 Project one `Some` or `Ok` payload for each successful unwrap and preserve known nested cases when an error passes through unchanged.
 If a condition is unknown, the checker can charge both outcomes to the caller.
 For `try/option`, inspect the option operand and any setup in `:error` during construction.

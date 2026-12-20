@@ -56,10 +56,22 @@ The [checks](result-mapper.test.dx) distinguish absence, success and failure wit
 They also compare the inferred callback effects of a general wrapper with the effects of wrappers that always skip or always invoke the callback.
 An error from the first of two independent transformations still permits the second call when the caller discards the first result.
 
+Run `node verify/effect.mjs --model mappedCallbacks --mutate` for 288 programs and 576 executions.
+A named, inline or aliased mapper returns a callback in either the success or the error case.
+Check calls from each case separately and together with inputs that are present, absent or selected at runtime.
+A read during mapper setup still runs on absence.
+Removing every propagated error from the selected branches must allow a forbidden read on a present input.
+
 ## Raised and forwarded errors
 
 The [dX error models](error-exit.dx) compare saved fallback callbacks with those constructed only when an option is missing.
 Their [tests](error-exit.test.dx) distinguish setup from invocation and compare an early raise with a raise in tail position.
+
+Run `node verify/effect.mjs --model matchedErrors --mutate` for 432 [branch combinations](error-exit.dx) and 1,728 executions.
+Each arm returns a callback through `try/result`, `try/option` or an error mapper.
+Discard a previous result before invoking the callback of the selected error.
+Check every combination of a guard and a tag arriving at runtime.
+Keeping only one of two reachable errors must let a forbidden host call execute.
 
 Run `node verify/effect.mjs --model raisedErrors --mutate` for 72 programs raising a callback in a match arm.
 Check both a final match and a match in an initializer with a continuing success arm.

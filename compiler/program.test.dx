@@ -12853,6 +12853,62 @@
         ((Err {message message}) (text/contains message "run -> indirect call"))
         (_ false)))))
 
+(test "match guards retain their own effects and early exits when they rule out the body"
+  (let/* [
+    (none "(variant (option/T i32/T) None)")
+    (some "(variant (option/T i32/T) Some 2)")
+    (guarded (lambda [(value text/T) (guard text/T) (exit text/T)]
+      (check (text/format
+        "(import std/option) (import std/result) "
+        "(import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn step [] (result/T i32/T (-> i32/T)) (variant _ Err read)) "
+        "(fn convert [(x (option/T i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T)) "
+        "  (match x "
+        "    ((Some _) :when " guard " (variant _ Ok " exit ")) "
+        "    ((Some _) (variant _ Ok 4)) ((None) (variant _ Ok 5)))) "
+        "(fn root [(flag bool/T)] i32/T :effects [] "
+        "  (match (convert " value " flag) ((Ok n) n) ((Err e) (e))))") "")))
+    (propagate "(try/result (step))")
+    (fallback (text/format "(try/option " none " :error read)"))]
+    (array/all (array/literal _ propagate fallback) (lambda [exit]
+      (let stop (text/format "(do " exit " false)")
+        (and
+          (result/is-ok (guarded none stop exit))
+          (result/is-ok (guarded some "false" exit))
+          (match (guarded some "flag" exit)
+            ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+            (_ false))
+          (match (guarded some stop "1")
+            ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+            (_ false))
+          (match (guarded some "(do (read) false)" exit)
+            ((Err {message "cannot verify :effects []: root -> convert -> read -> env.read"}) true)
+            (_ false))))))))
+
+(test "a skipped match arm cannot return its propagated error callback"
+  (let/* [
+    (source (lambda [(argument text/T)] (text/format
+      "(import std/result) (import std/option) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn fail [(x i32/T)] (result/T i32/T (-> i32/T)) (variant _ Err read)) "
+      "(fn (transform A B E) [(xs (option/T A)) (f (-> A (result/T B E)))] (result/T (option/T B) E) "
+      "  (match xs "
+      "    ((Some x) (variant _ Ok (variant _ Some (try/result (f x))))) "
+      "    ((None) (variant _ Ok (variant _ None))))) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (match (transform " argument " fail) ((Ok _) 0) ((Err e) (e))))")))
+    (none "(variant (option/T i32/T) None)")
+    (some "(variant (option/T i32/T) Some 1)")
+    (denied (lambda [(arg text/T)]
+      (match (check (source arg) "")
+        ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (check (source none) ""))
+      (result/is-ok (check (source (text/format "(let saved " none " saved)")) ""))
+      (denied some)
+      (denied (text/format "(if flag " some " " none ")")))))
+
 (test "data failures select the caller's error arm even when only success carries a callback"
   (let/* [
     (run (lambda [(value text/T)] (text/format
