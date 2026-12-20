@@ -2439,15 +2439,57 @@
         {composite (Array _)} {composite (Struct _)} {composite (Function _)})}) true)
       (_ false))))
 
+; Doubles the number of nested callbacks with each new alias.
+(fn/private callback-aliases [(depth i32/T) (base text/T)] text/T
+  (let aliases (array/init depth (lambda [i]
+    (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))")))
+    (text/format "(type/alias (L0 A) " base ") " (text/join aliases " "))))
+
+(test "partial alias guides keep the inferred field location after a deeply nested argument"
+  (let input (editor (text/format
+    (callback-aliases 14 "(FnRef A i32/T)") "\n"
+    "(struct (Box A B C) [(x A) (y B) (z C)])\n"
+    "(type/alias (Wrap A B C) (Box A B C))\n"
+    "(fn (accept T U) [(witness T) (w (Wrap (L14 bool/T) T U))] unit/T ())\n"
+    "(fn test [(x (L14 bool/T))] unit/T (accept 1 (new Box x true 3)))"))
+    (match (pipeline/check input)
+      ((Err "sample.dx:5:44: expected i32/T in type argument, got bool/T") true)
+      (_ false))))
+
+(test "discarded inputs and closed aliases share forwarded argument specializations"
+  (let/* [
+    (chain (lambda [(count i32/T) (part (-> i32/T text/T))] (text/join (array/init count part) " ")))
+    (build (lambda [(pattern text/T)]
+      (text/format "(fn (pass T) [(n T) (x " pattern ")] i32/T x) (fn test [] i32/T (pass true 1))")))
+    (expected (output (editor (build "i32/T")) false))
+    (closed (text/format "(type/alias (Id T) T) (type/alias L0 i32/T) "
+      (chain 18 (lambda [i] (text/format "(type/alias L" (+ i 1) " (Id L" i "))"))) " " (build "L18")))
+    (unused (text/format "(type/alias (L0 T) i32/T) "
+      (chain 15 (lambda [i] (text/format "(type/alias (L" (+ i 1) " T) (L" i " (FnRef T T)))"))) " " (build "(L15 T)")))]
+    (and (equal/same (output (editor closed) false) expected)
+      (equal/same (output (editor unused) false) expected))))
+
+(test "generic calls specialize compact callback aliases like written callback types"
+  (let/* [
+    (build (lambda [(pattern text/T) (type text/T)]
+      (text/format "(fn (pass A) [(x " pattern ")] " pattern " x) "
+        "(fn echo [(x " type ")] " type " (pass x))")))
+    (expand (lambda [(type text/T)]
+      (text/format (text/join (array/repeat "(FnRef " 32) "") type (text/join (array/repeat " i32/T)" 32) ""))))
+    (compact (lambda [(item text/T)]
+      (text/format "(type/alias (Pick A B) A) " (callback-aliases 5 item) " "
+        (build "(L5 A)" "(L5 i32/T)"))))
+    (expected (output (editor (build (expand "A") (expand "i32/T"))) false))]
+    (and (equal/same (output (editor (compact "(FnRef A i32/T)")) false) expected)
+      (equal/same (output (editor (compact "(Pick (FnRef A i32/T) A)")) false) expected))))
+
 (test "layout expands callback aliases once per concrete argument"
   (let/* [
-    (aliases (array/init 5 (lambda [i]
-      (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))"))))
     (open (text/join (array/repeat "(FnRef " 32) ""))
     (close (text/join (array/repeat " i32/T)" 32) ""))
     (expanded (text/format open "i32/T" close))
     (echo (lambda [(t text/T)] (text/format "(fn echo [(x " t ")] " t " x)")))
-    (compact (text/format "(type/alias (L0 A) (FnRef A i32/T)) " (text/join aliases " ") " " (echo "(L5 i32/T)")))
+    (compact (text/format (callback-aliases 5 "(FnRef A i32/T)") " " (echo "(L5 i32/T)")))
     (bytes (output (editor compact) false))]
     (and
       (equal/same bytes (output (editor (echo expanded)) false))

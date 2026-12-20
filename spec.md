@@ -30,19 +30,19 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Specialize nested [type aliases](.claude/skills/dx-compiler/references/typing/specialization.md) without repeatedly visiting the same written arguments.
-Keep distinct occurrences in the expanded type so recursive calls still distinguish finite reuse from growth.
+Track unused callback arguments when a function returns a [closure](docs/spec/row-polymorphism.md).
+Account for the effects of selecting a callback immediately and charge its body only when invoked.
 
 ## Bootstrap details
+
+[Generic calls](.claude/skills/dx-compiler/references/typing/specialization.md) reuse work when a type alias passes an argument into another alias.
+The expanded type still keeps repeated occurrences distinct for recursive growth checks.
 
 For [partial calls](.claude/skills/dx-compiler/references/typing/specialization.md), a type mismatch points to the use of an alias that supplied the conflicting part.
 A forwarded argument keeps its own location even when the alias swaps or drops parameters.
 
 A [returned lambda](docs/spec/row-polymorphism.md) can call one captured callback and leave another unused.
 Computing a callback argument still contributes effects immediately, even if the lambda never runs.
-
-[Generic inference](.claude/skills/dx-compiler/references/typing/specialization.md) visits nested callback inputs before their results without using one Wasm stack frame per type.
-A deferred argument or an expected result with 16,384 nested callbacks still leaves the [source diagnostic](compiler/program.test.dx) at the faulty operand.
 
 A [JSON setting](docs/spec/data-imports.md#single-records) can hold an immutable record with typed scalar fields.
 The [JSON reader](docs/spec/json.md) locates the original fields with `:locate-fields true`.

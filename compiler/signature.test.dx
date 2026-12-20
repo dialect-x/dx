@@ -422,6 +422,51 @@
           (signature/same (inference/substitute state projected) fixed))))
     (_ false)))
 
+(test "reordered alias arguments resolve independently when their offsets collide"
+  (match (check (text/format
+    "(type/alias (Flip A B) (FnRef B A)) (type/alias (Forward A B) (Flip A B)) "
+    "(fn (f T) [(n i32/T) (expected (FnRef (array/T bool/T) (array/T i32/T)))] "
+    "(Forward (array/T T) (array/T bool/T)) (trap))"))
+    ((Ok {variables binders parameters (:array {type n} {type expected}) result pattern})
+      (let state (inference/of-arguments binders (array/literal _ n))
+        (signature/same (inference/substitute state pattern) expected)))
+    (_ false)))
+
+(test "repeated alias arguments keep distinct occurrences for growth checks"
+  (match (check (text/format
+    "(type/alias (Keep A) A) (type/alias (Both A) (FnRef A A)) (type/alias (Forward A) (Both A)) "
+    "(fn (f T) [(n i32/T)] (Forward (Keep (array/T T))) (trap))"))
+    ((Ok {variables binders parameters (:array {type n}) result pattern})
+      (let/* [
+        (prior (array/literal _ n))
+        (state (inference/of-arguments binders prior))
+        (result (inference/substitute state pattern))
+        (written (array/get (get result args) 0))
+        (original (array/get (get pattern args) 0))]
+        (match (get (signature/underlying result) args)
+          ((:array input output)
+            (and (ref/same (get written source) (get original source))
+              (ref/same (get written token) (get original token))
+              (signature/same input written) (signature/same output written)
+              (! (ref/same (signature/underlying input) (signature/underlying output)))
+              (signature/expands prior (array/literal _ input))
+              (signature/expands prior (array/literal _ output))))
+          (_ false))))
+    (_ false)))
+
+(test "specialized alias arguments retain the origin of mismatching type arguments"
+  (match (check (text/format
+    "(type/alias (Both A) (FnRef A A)) (type/alias (Forward A) (Both A)) "
+    "(fn (f T) [(n i32/T) (actual (FnRef bool/T bool/T))] (Forward T) (trap))"))
+    ((Ok {variables binders parameters (:array {type n} {type actual}) result pattern})
+      (let/* [
+        (state (inference/of-arguments binders (array/literal _ n)))
+        (result (inference/substitute state pattern))]
+        (match (inference/check-shape state result actual true)
+          ((Err {token site}) (ref/same site (get n token)))
+          (_ false))))
+    (_ false)))
+
 (test "only the forwarded argument counts as growth after substitution"
   (match (check "(fn (f T) [] (-> (array/T T) (array/T i32/T)) (trap))")
     ((Ok {variables binders result (:as {args (:array _ {args (:array item)})} callback)})

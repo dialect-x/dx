@@ -56,6 +56,11 @@ A shared definition token cannot identify which use failed.
 Repeat the check through an outer alias that reorders or drops an argument.
 For a wide alias, edit the source between requests so a cached reply cannot hide repeated argument scans.
 
+When specializing aliases, test an argument used twice and one dropped by a nested alias.
+The written argument can reuse work from the expansion.
+Two expanded occurrences still need distinct identities for recursive growth checks.
+Run `./dx test --filter alias compiler/signature.test.dx compiler/pipeline.test.dx` and compare compact and fully written callback modules.
+
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.
 The binding should still show the declared parameter.
 Check edits with `tests/commands.sh callback-edits`.

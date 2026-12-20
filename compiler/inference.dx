@@ -1,6 +1,7 @@
 (import declaration)
 (import std/reader)
 (import signature)
+(import symbol)
 (import trait)
 (import std/array)
 (import std/iter)
@@ -149,6 +150,107 @@
     ((Some i) (raise (array/get (get state binders) i)))
     (_ (variant _ Ok ()))))
 
+; An alias stores both its written arguments and their occurrences in the expansion.
+; Only written arguments can reuse a substitution.
+; Each occurrence in the resolved type must keep a fresh identity for recursion checks.
+(struct/private Arguments [(parent (Nullable Arguments)) (source (array/T signature/Type)) (values (array/T signature/Type))
+  (entries (array/T i32/T)) (links (array/T i32/T))])
+
+; Forwarding a slot through another alias reuses the inner substitution.
+(fn/private argument-source [(type signature/Type)] signature/Type
+  (match (get type head) ((Substitution bound) bound) (_ type)))
+
+; Offsets only select a bucket because forwarded arguments can share their source offset.
+(fn/private bucket [(entries (array/T i32/T)) (value signature/Type)] i32/T
+  (i32/% (i32/& (get (get value token) start) 2147483647) (array/length entries)))
+
+(fn/private arguments [(items (array/T signature/Type)) (parent (Nullable Arguments))] (Nullable Arguments)
+  (let n (array/length items)
+    (if (= n 0) (ref/null Arguments)
+      (let/* [
+        (entries (array/repeat -1 n))
+        (links (array/init n (lambda [i]
+          (let/* [
+            (at (bucket entries (argument-source (array/get items i))))
+            (prior (array/get entries at))]
+            (do (array/set entries at i) prior)))))]
+        (ref/nullable (new Arguments parent items (array/clone items) entries links))))))
+
+(fn/private find [(args Arguments) (value signature/Type) (i i32/T)] i32/T
+  (if (or (< i 0) (ref/same value (argument-source (array/get (get args source) i)))) i
+    (find args value (array/get (get args links) i))))
+
+; Finish the resolved expansion before its written arguments.
+; Resume pending substitutions and sibling arguments without growing the call stack.
+(enum/private Pending
+  (Expansion signature/Type symbol/Definition (Nullable Arguments) (Nullable Pending))
+  (Forward signature/Type i32/T (Nullable Arguments) (Nullable Pending))
+  (Part signature/Type (array/T signature/Type) i32/T (Nullable Arguments) bool/T (Nullable Pending)))
+
+; A child is pending while its slot still contains the original occurrence.
+; A variable that resolves to itself can be visited again without changing its value.
+(fn/private parts [(state T) (type signature/Type) (out (array/T signature/Type)) (i i32/T)
+  (inputs (Nullable Arguments)) (written bool/T) (rest (Nullable Pending))] signature/Type
+  (if (= i (array/length out)) (resume state (with type {args out}) rest)
+    (let source (array/get (get type args) i)
+      (if (ref/same source (array/get out i))
+        (specialize state source inputs written
+          (ref/nullable (variant Pending Part type out i inputs written rest)))
+        (parts state type out (+ i 1) inputs written rest)))))
+
+(fn/private resume [(state T) (type signature/Type) (rest (Nullable Pending))] signature/Type
+  (match rest
+    (null type)
+    ((non-null (Part parent out i inputs written next))
+      (do (array/set out i type)
+        (parts state parent out (+ i 1) inputs written next)))
+    ((non-null (Forward parent i table next))
+      (do (if (< i 0) () (array/set (get (ref/require-non-null table) values) i type))
+        (resume state (with parent {head (signature/substitution type)}) next)))
+    ((non-null (Expansion parent item saved next))
+      (let result (with parent {head (variant signature/Head Alias item type)})
+        (match saved
+          ((non-null table) (parts state result (get table values) 0 (get table parent) true next))
+          (null (resume state result next)))))))
+
+(fn/private replacement [(state T) (type signature/Type) (token reader/Form)] signature/Type
+  (let i (slot state token 0)
+    (if (< i 0) type (option/value-or (array/get (get state values) i) type))))
+
+(fn/private specialize [(state T) (type signature/Type) (inputs (Nullable Arguments)) (written bool/T)
+  (rest (Nullable Pending))] signature/Type
+  (match (get type head)
+    ((Variable token _) (resume state (replacement state type token) rest))
+    ((Projection index item name)
+      (let receiver (signature/underlying (specialize state (array/get (get type args) 0) inputs written (ref/null Pending)))
+        (resume state (match (get receiver head)
+          ((Variable _ _) (signature/project index item name receiver))
+          (_ (match (trait/concrete-item index item name receiver)
+            ((Some value) value)
+            (_ (with type {args (array/literal signature/Type receiver)}))))) rest)))
+    ((Alias item value)
+      (let nested (arguments (get type args) inputs)
+        (specialize state value nested written
+          (ref/nullable (variant Pending Expansion type item nested rest)))))
+    ((Substitution value)
+      (let/* [
+        (i (match inputs
+          ((non-null table)
+            (let entries (get table entries)
+              (find table value (array/get entries (bucket entries value)))))
+          (null -1)))
+        (step (ref/nullable (variant Pending Forward type i inputs rest)))]
+        (if (< i 0) (specialize state value (ref/null Arguments) written step)
+          (let/* [
+            (table (ref/require-non-null inputs))
+            (source (array/get (get table source) i))
+            (prior (array/get (get table values) i))]
+            (if (and written (! (ref/same source prior))) (resume state prior step)
+              (specialize state source (get table parent) written step))))))
+    (_ (let items (get type args)
+      (if (= (array/length items) 0) (resume state (with type {args items}) rest)
+        (parts state type (array/clone items) 0 inputs written rest))))))
+
 (fn/private substitute-rest [(state T) (source (array/T signature/Type)) (out (array/T signature/Type)) (i i32/T)]
   (array/T signature/Type)
   (if (= i (array/length source)) out
@@ -156,35 +258,22 @@
       (array/set out i (substitute state (array/get source i)))
       (substitute-rest state source out (+ i 1)))))
 
-; Substitute once.
-; A recursive call can bind A to a caller type containing A.
-
 ; Specializes a type.
 ; Replaces each bound variable once and preserves unresolved variables.
+; A recursive call can bind A to a caller type containing A.
 (fn substitute [(state T) (type signature/Type)] signature/Type
+  ; Ordinary signatures do not need alias bookkeeping.
   (match (get type head)
-    ((Variable token _)
-      (let i (slot state token 0)
-        (if (< i 0) type
-          (option/value-or (array/get (get state values) i) type))))
-    ((Projection index item name)
-      (let receiver (signature/underlying (substitute state (array/get (get type args) 0)))
-        (match (get receiver head)
-          ((Variable _ _) (signature/project index item name receiver))
-          (_ (match (trait/concrete-item index item name receiver)
-            ((Some value) value)
-            (_ (with type {args (array/literal signature/Type receiver)})))))))
+    ((Variable token _) (replacement state type token))
+    ((:or (Alias _ _) (Projection _ _ _)) (specialize state type (ref/null Arguments) false (ref/null Pending)))
+    ((Substitution value) (with type {head (signature/substitution (substitute state value))}))
     (_
+      ; Growth checks compare type identities, so share only the empty argument array.
       (let/* [
-        (head (match (get type head)
-          ((Alias item value) (variant signature/Head Alias item (substitute state value)))
-          ((Substitution value) (signature/substitution (substitute state value)))
-          (_ (get type head))))
-        ; Growth checks compare type identities, so share only the empty argument array.
         (items (get type args))
         (args (if (= (array/length items) 0) items
           (substitute-rest state items (array/repeat (substitute state (array/get items 0)) (array/length items)) 1)))]
-        (with type {head head args args})))))
+        (with type {args args})))))
 
 (fn/private known [(state T) (pattern signature/Type)] bool/T
   (! (signature/any-part pattern (lambda [type]
