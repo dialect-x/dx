@@ -72,7 +72,7 @@ stream_files() {
   (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
   for path in "$@"; do
     if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
-      [[ $mode != fmt || $path == *.dx ]] || return 0
+      [[ $mode != fmt || $path == *.dx || $path == *.[mM][dD] ]] || return 0
       kinds+=f
     elif [[ $mode == search && $# -le 5 ]] && stream_directory "$path"; then
       kinds+=d
@@ -244,7 +244,7 @@ stage_edit() {
 }
 edit_file() {
   local work= run_module template= tool=preview failure=1 checked=${3-}
-  [[ $OSTYPE == linux* && ( $mode != fmt || $1 == *.dx ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
+  [[ $OSTYPE == linux* && ( $mode != fmt || $1 == *.dx || $1 == *.[mM][dD] ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
   if [[ $mode == select ]]; then tool=select; failure=2; fi
   if [[ $mode != fmt && $checked != preview && $checked != source ]]; then

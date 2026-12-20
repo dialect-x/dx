@@ -1,6 +1,7 @@
 (import revision)
 (import source-batch)
 (import std/array)
+(import std/ascii)
 (import std/cli)
 (import std/formatter)
 (import std/reader)
@@ -22,6 +23,8 @@
   (match (match mode
     ((:or "fix" "stage-fix") (formatter/try-repair source))
     ("edits" (formatter/try-repair-report label source))
+    ((:or "check" "stage") :when (text/ends-with (ascii/lowercase label) ".md")
+      (variant _ Ok (formatter/format-examples source)))
     (_ (formatter/try-format source)))
     ((Ok result) :when (text/= mode "check") (if (text/= result source) "" label))
     ((Ok result) :when (staged mode) (do (revision/stage source result) ""))

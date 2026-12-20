@@ -4,7 +4,8 @@
 
 Keep source layout in [std/formatter.dx](../../../../../std/formatter.dx).
 The [source reader](../../../../../compiler/span.dx) formats complete files strictly.
-The [documentation reader](../../../../../pkg/catalog.dx) formats closed Markdown examples as fragments without loading the source reader.
+The [preview command](../../../../../tools/preview.dx) and [documentation reader](../../../../../pkg/catalog.dx) call `formatter/format-examples` for closed Markdown examples.
+Keep complete dX files strict and allow fragments inside examples.
 Use the reader’s lexical boundaries and report every diagnostic against the original input.
 Check both output and a second pass with `./dx test tests/formatter.test.dx`.
 Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
@@ -12,8 +13,8 @@ Check several edited files together with `./dx fmt --check FILE...` to amortize 
 Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm instance across the checkout.
 In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
-Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files use the [preview command](../../../../../tools/preview.dx) without directory grants.
-On Linux, `dx fmt FILE.dx` can pass a private snapshot to that same formatter.
+Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` and `.md` files use the preview command without directory grants.
+On Linux, `dx fmt FILE.dx` and `dx fmt GUIDE.md` can pass a private snapshot to that same formatter.
 Check revisions shorter than their source, a removed input and a short final write in the launcher tests.
 Keep the retry on the original descriptor so the host never reformats a partial source or recreates a removed input.
 For multi-file checks, compare a clean last file after a failure and a later file that changes while an earlier one is reported.

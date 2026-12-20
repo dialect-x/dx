@@ -1705,6 +1705,33 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['fmt', '--check', name, 'invalid.dx', './' + name, 'formatted.dx'], invalid),
     name + '\ninvalid.dx: The encoded data was not valid for encoding utf-8\n./' + name + '\n')
   {
+    // Check only closed examples and keep the order of failures in a mixed batch.
+    const guide = 'notes 🙂.mD'
+    const path = join(app, guide)
+    const prose = '\ufeff]\r\n~~~dx demo\r\n(f\r\nx)\r\n~~~\n~~~lisp\n(g\ny)\n~~~\n~~~js\n(h\nz)\n~~~\n~~~dx\n(i\nz)'
+    const formatted = prose.replace('f\r\nx', 'f\r\n  x').replace('g\ny', 'g\n  y')
+    write(guide, prose)
+    write('clean.md', formatted)
+    write('bad.MD', Buffer.from([0xff]))
+    write('repair.md', input)
+    assert.equal(invoke(['fmt', '--check', guide], invalid), guide + '\n')
+    assert.equal(invoke(['fmt', '--check', 'clean.md', 'formatted.dx'], auto), '')
+    assert.equal(invoke(['fmt', '--check', guide, name, 'bad.MD', './' + guide, 'clean.md'], invalid),
+      guide + '\n' + name + '\nbad.MD: The encoded data was not valid for encoding utf-8\n./' + guide + '\n')
+    assert.equal(readFileSync(path, 'utf8'), prose)
+    assert.equal(invoke(['fix', 'repair.md'], auto), fixed)
+    if (process.platform === 'linux' && existsSync('/proc/self/fd')) {
+      const {ino} = lstatSync(path)
+      assert.equal(invoke(['fmt', guide], auto), '')
+      assert.equal(readFileSync(path, 'utf8'), formatted)
+      assert.equal(lstatSync(path).ino, ino)
+      assert.equal(invoke(['fmt', '--check', guide], auto), '')
+      assert.equal(invoke(['fmt', 'bad.MD'], invalid), 'bad.MD: The encoded data was not valid for encoding utf-8\n')
+      assert.deepEqual(readFileSync(join(app, 'bad.MD')), Buffer.from([0xff]))
+    }
+    for (const file of [guide, 'clean.md', 'bad.MD', 'repair.md']) rmSync(join(app, file))
+  }
+  {
     // Adjacent inputs must never complete each other's UTF-8 sequences.
     write('first.dx', Buffer.from([0xf0, 0x9f]))
     write('last.dx', Buffer.from([0x99, 0x82]))

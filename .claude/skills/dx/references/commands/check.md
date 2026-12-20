@@ -20,15 +20,16 @@ An input error leaves the entire batch untouched.
 A filesystem failure during writing can leave earlier files updated.
 
 In a checkout, formatting uses the cached [dX formatter](../standard-library/source.md#source-formatting) built with `lib/dx.wasm`.
-On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a short list of regular `.dx` files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
+On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a short list of regular `.dx` and `.md` files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
 The installed command bundles the same dX formatter.
 Short checks pass the requested files on standard input without granting access to their directories.
-With Bash and Wasmtime, the installed launcher can check up to sixteen readable regular `.dx` files without Node.
+With Bash and Wasmtime, the installed launcher can check up to sixteen readable regular `.dx` and `.md` files without Node.
+The Markdown suffix accepts any combination of uppercase and lowercase letters.
 On Linux the launcher can send several small files to one formatter.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.
-On Linux, `./dx fmt FILE.dx` can also use this formatter for a single regular file.
+On Linux, `./dx fmt FILE.dx` and `./dx fmt GUIDE.md` can also use this formatter for a single regular file.
 The launcher compares the source snapshot with the open file and checks the output byte count before updating the same inode.
-Longer checks, mixed inputs and multi-file writes share a single reader in the host.
+Longer checks, other file extensions and multi-file writes use the host to share readers across inputs.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.

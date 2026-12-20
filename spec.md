@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check Markdown alongside dX files and format a single Markdown file through the standalone preview command.
-Measure mixed checks and keep source diagnostics, fence boundaries and write behavior stable.
+Reduce repeated lookups while collecting declarations.
+Preserve diagnostics for duplicate names and verify that rejected edits leave earlier symbol tables intact.
 
 ## Bootstrap details
+
+[Formatting](docs/spec/formatting.md) checks short lists of dX and Markdown files with the bundled dX reader.
+The [launcher checks](tests/launcher.mjs) cover mixed diagnostics and single-file Markdown writes without Node on Linux.
 
 [Markdown](.claude/skills/dx/references/standard-library/markdown.md) exposes headings, paragraphs and the original ranges of fenced code through `std/markdown`.
 The [formatter](std/formatter.dx) and [documentation tools](pkg/documentation/README.md) share the reader.
@@ -46,9 +49,6 @@ The [reader](std/reader.dx), [formatter](std/formatter.dx) and [documentation sc
 
 [Local reads](compiler/emit.dx) return their fallthrough result directly when emitting an operand or reading a captured cell.
 [Emitter tests](compiler/pipeline.test.dx) check that a different binding at the same offset still produces a diagnostic.
-
-[JSON field queries](docs/spec/data-imports.md#arrays-of-objects) resolve every row key to the field declared in the first row of its table.
-[Editor tests](compiler/content.test.dx) check original spellings, shared declarations and repeated lookups when an imported file becomes the entry.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

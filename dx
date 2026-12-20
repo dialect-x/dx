@@ -304,7 +304,7 @@ if [[ $mode == fix || $mode == fmt ]]; then
   elif [[ $# == 2 && $mode == fix && $1 == --edits ]]; then
     preview=edits
     input=$2
-  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx ) ]]; then
+  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx || $2 == *.[mM][dD] ) ]]; then
     preview=check
     input=$2
   fi

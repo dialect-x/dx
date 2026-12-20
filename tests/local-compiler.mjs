@@ -126,6 +126,11 @@ function checkSourcePreviews(launches) {
   writeFileSync(launches, '')
   assert.equal(run(['fmt', '-'], fixed), fixed)
   assert.equal(run(['fmt', '--check', 'app.dx']), '')
+  const guide = join(app, 'preview.md')
+  writeFileSync(guide, ']\n~~~dx\n(f\n  x)\n~~~', {flag: 'wx'})
+  assert.equal(run(['fmt', '--check', 'preview.md']), '')
+  assert.equal(run(['fmt', '--check', 'app.dx', 'preview.md']), '')
+  rmSync(guide)
   assert.equal(run(['fix', '-'], input), fixed)
   assert.equal(readFileSync(launches, 'utf8'), '')
 

@@ -4,17 +4,19 @@
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](../../.claude/skills/dx/references/standard-library/source.md#source-formatting).
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
-An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` files.
+An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` and `.md` files.
 When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.
 The command verifies the last boundary against the complete stream before reporting any errors.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
 [`std/markdown`](../../std/markdown.dx) locates the closed fences that [`formatter/format-examples`](../../std/formatter.dx) can edit.
-The host reads and writes the surrounding document.
+A `.md` extension selects Markdown formatting regardless of case.
+Stdin and delimiter repair always use the dX reader.
+On Linux the launcher can stage a single regular dX or Markdown file and verify the input and output before updating its original inode.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
 For writes, `dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
 
-When a list of up to sixteen regular dX files cannot use the batch reader and Node is absent, the installed launcher can run the bundled formatter separately for each file.
+When a list of up to sixteen regular dX and Markdown files cannot use the batch reader and Node is absent, the installed launcher can run the bundled formatter separately for each file.
 It preserves diagnostic order and the combined status.
 
 [Batch formatting](../../.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
