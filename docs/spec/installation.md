@@ -26,6 +26,9 @@ Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, 
 Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Both selections use the supplied binary directly.
+Use a compiler from the same revision as the launcher when requesting [source maps](mapping.md) or [Git dependencies](dependencies.md).
+An older compiler can build a plain command yet return a different source map or fetch plan format.
+If the launcher reports an incompatible response, omit `--compiler` and unset `DX_COMPILER`.
 Otherwise a source checkout uses `lib/dx.wasm` as a trusted seed to [build the current compiler](../../tools/local-compiler.mjs).
 The build cache checks the seed and compiler input graph including standard library imports.
 A cached self-build can reuse the seed digest when its bytes match exactly.

@@ -256,9 +256,17 @@ export function toolModule(compiler, entry, names, heap) {
   return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names, {heap}).bytes)
 }
 
+/** Explains a protocol mismatch without silently replacing the caller's chosen compiler. */
+export function incompatibleCompiler(kind) {
+  return new Error(`The selected compiler returned an incompatible ${kind} response. ` +
+    'Omit --compiler and unset DX_COMPILER to use the default compiler.')
+}
+
 /** Decodes each signed frame as a successful binary payload or a UTF-8 diagnostic. */
 export function compilerFrames(bytes, count, kind) {
   if (count === 1) return [bytes]
+  // A JSON object cannot start a signed length and may span the entire output.
+  if (bytes[0] === 0x7b) throw incompatibleCompiler(kind)
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
   let at = 0
   const results = Array.from({length: count}, () => {

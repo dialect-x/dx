@@ -2219,6 +2219,34 @@ async function checkSessions() {
   checkDependencies()
 }
 
+function checkCompilerReplies() {
+  const root = mkdtempSync(join(work, 'compiler replies '))
+  const file = join(root, 'quiet.dx')
+  const wasm = join(root, 'out.wasm')
+  const lock = join(root, 'dx.lock')
+  const command = join(root, 'replies.dx')
+  const selected = join(root, 'replies.wasm')
+  // Reproduce earlier reply shapes without downloading or running another release.
+  const mapping = {wasm: '', positions: []}
+  const plan = {name: 'sample', git: {}, paths: [], allowed: []}
+  const literal = value => JSON.stringify(JSON.stringify(value))
+  writeFileSync(command, '(import std/array) (import std/cli) (import std/text)\n' +
+    '(fn main [] unit/T (cli/println (if (array/any (cli/args) (lambda [arg] (text/= arg "mapped-build"))) ' +
+    literal(mapping) + ' ' + literal(plan) + ')))\n', {flag: 'wx'})
+  writeFileSync(selected, compileStandalone(compiler, command, 'build'), {flag: 'wx'})
+  writeFileSync(file, '(fn main [] unit/T ())', {flag: 'wx'})
+  for (const path of [wasm, wasm + '.map', lock]) writeFileSync(path, 'original', {flag: 'wx'})
+  const hint = 'Omit --compiler and unset DX_COMPILER to use the default compiler.\n'
+  const mapped = 'The selected compiler returned an incompatible mapped build response. ' + hint
+  assert.equal(invoke(['build', '--source-map', file, '-o', wasm], {selected, status: 1}), mapped)
+  assert.equal(invoke(['run', '--compiler', selected, '--source-map', file], {status: 1}), mapped)
+  writeFileSync(join(root, 'dx.lib'), '(library "sample")', {flag: 'wx'})
+  assert.equal(invoke(['fetch', root], {selected, status: 1}),
+    'The selected compiler returned an incompatible fetch plan response. ' + hint)
+  assert.equal(existsSync(join(root, '_build')), false)
+  for (const path of [wasm, wasm + '.map', lock]) assert.equal(readFileSync(path, 'utf8'), 'original')
+}
+
 function checkDataImports() {
   const root = mkdtempSync(join(work, 'settings '))
   const entry = join(root, 'client.dx')
@@ -2286,6 +2314,7 @@ async function checkCommands(split = false) {
   checkWarmBuild()
   await checkTransitiveCache()
   checkDataImports()
+  checkCompilerReplies()
   if (focus === '--cache') {
     console.log('Standalone launcher cache checks passed')
     return

@@ -49,6 +49,10 @@ The cached launcher binary is itself a seed output and can differ from both.
 Rebuild once with the resulting compiler before checking a candidate.
 A candidate must reproduce itself on its first rebuild.
 
+When a compiler response changes, exercise that command with the pinned release as the checkout seed in a fresh cache.
+Leave `DX_COMPILER` unset for this run and repeat with the pinned release selected explicitly.
+The [launcher checks](../../../../../tests/launcher.mjs) expect incompatible fetch plans and source maps to fail before replacing files.
+
 When trying new syntax in a standard library module used by the compiler, preserve its namespace in a temporary checkout with its own launcher and `std/` tree.
 A loose copy can introduce a second nominal type when dependencies import the original module.
 Check the edited module and a consumer with the rebuilt compiler and verify the supported seed can still load them before adopting the syntax there.

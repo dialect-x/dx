@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Diagnose incompatible compiler selections before fetching Git providers or publishing a mapped build.
-Check a fresh checkout from the pinned release and verify that a rejected request preserves existing outputs.
+Avoid counting the body of a callback stored in a nullable reference when its receiver provably ignores it.
+Keep the effects of constructing that argument, enforce explicit contracts and check other uses independently.
 
 ## Bootstrap details
+
+The [launcher](docs/spec/installation.md) diagnoses an incompatible compiler response before writing a source map or fetching a Git provider.
+[Command tests](tests/launcher.mjs) preserve existing outputs and exercise both compiler selection mechanisms.
 
 On Linux [`dx select`](.claude/skills/dx/references/commands/select.md) can process up to sixteen small files in one invocation of the dX selector.
 The [shared reader](tools/source-batch.dx) validates the file boundaries before publishing results and keeps UTF-8 decoding local to each selected file.
@@ -46,9 +49,6 @@ Each group finishes before another edit, cache change or cleanup.
 
 The [signature checker](compiler/signature.dx) formats a type argument count error only when the counts differ.
 [Signature tests](compiler/signature.test.dx) check the displayed namespace, offending token and order of diagnostics.
-
-[`array/fold-right`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) reads slots in descending order and passes each element before the accumulator.
-The [import walker](compiler/library.dx) and [effect checker](compiler/effect.dx) use it to preserve source order and share the remaining work list.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

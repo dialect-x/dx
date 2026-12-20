@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, wr
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
-import {compilerFeatures, projectHeap, sourceLayout, takeCommandCompiler} from './standalone.mjs'
+import {compilerFeatures, incompatibleCompiler, projectHeap, sourceLayout, takeCommandCompiler} from './standalone.mjs'
 
 const args = process.argv.slice(2)
 const usage = 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
@@ -43,6 +43,13 @@ function driver(mode, directory, value) {
   const input = mode === '--fetch-plan' ? value : readFileSync(value)
   return execFileSync('wasmtime', ['run', '-W', compilerFeatures, '-O', projectHeap,
     '--dir', root + '::.', standalone, '--entry', dirname(file), mode.slice(2)], {...options, input})
+}
+
+function fetchPlan(directory, origin) {
+  const plan = JSON.parse(driver('--fetch-plan', directory, origin))
+  // An omitted field could silently leave imported settings out of the snapshot.
+  if (!Array.isArray(plan?.settings)) throw incompatibleCompiler('fetch plan')
+  return plan
 }
 
 function readGit(pin, work) {
@@ -105,7 +112,7 @@ function readGit(pin, work) {
     }
   }
   stage(sources)
-  const plan = JSON.parse(driver('--fetch-plan', snapshot, pin.repository))
+  const plan = fetchPlan(snapshot, pin.repository)
   if (plan.paths.length || plan.allowed.length) throw new Error('Pinned libraries cannot declare editable paths or grant repository access')
   if (plan.settings.length) stage(plan.settings)
   const files = [...hashes.keys()].sort()
@@ -138,7 +145,7 @@ function chain(node) {
 
 function fetchAll() {
   // Only staged providers have a repository origin and need import discovery.
-  const root = JSON.parse(driver('--fetch-plan', project, ''))
+  const root = fetchPlan(project, '')
   const permitted = new Set([...root.allowed, ...Object.values(root.git).map(pin => pin.repository)])
   if (!Object.keys(root.git).length) throw new Error('No direct Git dependencies in dx.lib')
   const old = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')) : null
