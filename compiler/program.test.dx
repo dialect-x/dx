@@ -11507,6 +11507,29 @@
       (text/= (report-effects (source "(send (do (tick) local) local)") "root")
         "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"make\" \"tick\"))\n  (unresolved \"indirect call\" (path \"root\")))"))))
 
+(test "only a locally handled throw can exclude the callback of an enclosing catch"
+  (let/* [
+    (report (lambda [(inner text/T)] (report-effects (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn local [] i32/T 3) (type/alias F (-> i32/T)) (struct Job [(body F)]) "
+      "(tag retry [Job]) (tag stop [Job]) (import/tag external \"env\" \"other\" [Job]) "
+      "(fn/private send [(x F)] F (throw retry (new Job x))) (fn public [(x F)] F (throw retry (new Job x))) "
+      "(fn/private discard [(ignored F) (x F)] F (throw retry (new Job x))) "
+      "(fn root [(flag bool/T)] i32/T (let f (try " inner " (catch/all read)) (f)))") "root")))
+    (read "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))")
+    (unknown (text/format read "\n  (unresolved \"indirect call\" (path \"root\")))"))]
+    (and
+      (text/= (report "(try (send local) (catch retry [{body f}] f))") "(effects)")
+      (text/= (report "(try (if flag (send local) local) (catch/ref retry [j e] (rethrow e)) (catch retry [j] local))")
+        (text/format read ")"))
+      (text/= (report "(try (if flag (discard (throw stop (new Job local)) local) (send local)) (catch retry [{body f}] f))")
+        unknown)
+      (text/= (report "(try (public local) (catch retry [j] local))") unknown)
+      (text/= (report "(try (throw external (new Job local)) (catch external [j] local))")
+        (text/format read "\n  (import/tag \"env\" \"other\" (path \"root\" \"external\")))"))
+      (text/= (report "(try (do (tick) (send local)) (catch retry [j] local))")
+        (text/format read "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))")))))
+
 (test "a return in a discarded select operand can choose the callback invoked by the caller"
   (let/* [
     (run (lambda [(expr text/T)] (check (text/format

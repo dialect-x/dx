@@ -52,6 +52,20 @@ An ignored argument can throw before the helper starts.
 Vary its position and use either a direct throw or a second helper call to deliver a different callback.
 The mutation trusts the outer call alone and must miss the earlier read.
 
+## Enclosing handlers
+
+Run `node verify/effect.mjs --model nestedThrows --mutate` for 72 programs and 144 executions.
+An inner `try` can receive the same local tag from a direct throw, a helper call or either branch of a choice.
+When the first matching handler supplies a direct value, an enclosing handler cannot supply the callback.
+Check closure and native callbacks returned alone or in records.
+Keep the outer callback when an inner handler rethrows or raises a new exception.
+The mutation assumes the selected handler cannot throw and must miss a read reached by a rethrow.
+
+Run `node verify/effect.mjs --model competingThrows --mutate` for 16 programs and 32 executions.
+A second local tag can escape from a branch, another helper or an ignored argument.
+The enclosing callback also stays possible when the inner handler catches a different tag.
+The mutation treats the first matching tag as the only possibility and must allow a forbidden read.
+
 ## Throws in matches, bindings and sequences
 
 Run `node verify/effect.mjs --model matchedThrows --model throwingSubjects --model throwingGuards --mutate` for 72 programs and 208 executions.

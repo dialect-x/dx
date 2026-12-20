@@ -1640,6 +1640,8 @@
         ((Match _ subset) subset)
         (_ arms))
         (branches bindings scope (array/map selected (lambda [arm] (get arm body))) stack)))
+    ((Try input _) :when (handled-locally bindings scope input)
+      (descend bindings scope input stack))
     ((Try input handlers) :when (aggregate-result bindings value)
       (do
         (catch-callbacks bindings scope input handlers)
@@ -1791,6 +1793,30 @@
     (if (vector/all group (lambda [entry] (ref/same item (get entry item))))
       (variant _ Some group)
       (variant _ None))))
+
+; Destructured catch binders lower to one irrefutable arm over a local slot.
+(fn/private direct-handler [(value body/Expr)] bool/T
+  (match (get value op)
+    ((Match {op (Local _)} (:array {guard (None) body result})) (direct-handler result))
+    (_ (direct-payloads (list/prepend value (list/empty))))))
+
+; If every possible throw uses one local tag and its handler cannot throw, no exception escapes.
+; Only narrow the result choices so the ordinary walk still checks all effects and contracts.
+(fn/private handled-locally [(bindings inference/T) (scope Scope) (value body/Expr)] bool/T
+  (match (get value op)
+    ((Try input handlers)
+      (let sent ((map/create (option/T Key) (vector/T Delivery)))
+        (and
+          (deliveries bindings scope (list/prepend input (list/empty)) sent)
+          (= (map/size sent) 1)
+          (! (map/contains sent (variant _ None)))
+          (match (array/find handlers (lambda [arm]
+            (match (get arm tag)
+              ((Some tag) (map/contains sent (delivery-key (get tag item))))
+              (_ true))))
+            ((Some arm) (direct-handler (get arm body)))
+            (_ false)))))
+    (_ false)))
 
 (fn/private catch-callbacks [(bindings inference/T) (scope Scope) (value body/Expr)
   (handlers (array/T (body/Handler body/Expr)))] unit/T
@@ -2021,6 +2047,8 @@
         (_ arms))
         (array/fold selected ((list/empty Target)) (lambda [items arm]
           (union items (targets bindings scope (get arm body)))))))
+    ((Try value _) :when (handled-locally bindings scope value)
+      (return (collect-targets bindings scope value pending)))
     ; Any completing arm can supply the callback even when the protected expression also returns one.
     ((Try value handlers)
       (do

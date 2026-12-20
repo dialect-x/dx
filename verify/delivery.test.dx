@@ -174,6 +174,27 @@
       (text/contains (get (array/get cases 0) text) "(last local (if flag (throw retry (new Job read)) local))")
       (text/contains (get (array/get cases 6) text) "(forward (if flag (interrupt) local) local)"))))
 
+(test "nested handlers distinguish returned callbacks from rethrows and replacement exceptions"
+  (let cases (delivery/nested-throws)
+    (and
+      (matrix cases 2 32 40 0)
+      (text/contains (get (array/get cases 0) text) "(try (try (throw retry (new Job local)) (catch retry [{body f}] f)) (catch/all read))")
+      (text/contains (get (array/get cases 9) text) "(catch/ref retry [{body f} ex] f)")
+      (text/contains (get (array/get cases 27) text) "(get (try (try (if flag (throw retry (new Job (ref/func local))) (new Job (ref/func local)))")
+      (match (array/get cases 65)
+        ({text code runs (:array {result 3} {result 7})}
+          (text/contains code "(catch/ref retry [j ex] (rethrow ex))"))
+        (_ false))
+      (text/contains (get (array/get cases 71) text) "(catch retry [j] (throw stop j))"))))
+
+(test "an unhandled tag can come from an ignored argument or a different helper"
+  (let cases (delivery/competing-throws)
+    (and
+      (matrix cases 2 0 16 0)
+      (text/contains (get (array/get cases 5) text) "(if flag (stopper (ref/func local)) (send (ref/func local)))")
+      (text/contains (get (array/get cases 8) text) "(discard (if flag (throw stop (new Job local)) local) local)")
+      (text/contains (get (array/get cases 14) text) "(catch stop [j] (new Job local))"))))
+
 (test "both callback permutations contribute reads while the second slot supplies the result"
   (let/* [
     (cases (delivery/capture-collisions))

@@ -36,6 +36,9 @@ The call supplies no ordinary callback result.
 If a predicate, scrutinee, guard, call argument or payload operand can deliver a competing exception, the handler’s callback stays unresolved.
 The same uncertainty applies to calls with unknown behavior.
 For a callback returned directly or inside a record, enum or immutable array, the checker combines the possible results of the protected expression and its handlers.
+An [enclosing handler](../../verify/exceptions.md#enclosing-handlers) adds no callback choice when the inner expression can throw only one local tag and its first matching handler supplies a direct value.
+A rethrow, a competing tag or an unknown call keeps the enclosing handler possible.
+The checker still inspects calls and callback bounds in every handler.
 A throw or rethrow produces no normal value.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.
 General row unification and quantification in the type checker remain planned.

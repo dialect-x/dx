@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check which callbacks can reach an outer [exception handler](verify/exceptions.md#aggregate-and-result-handlers) when an inner handler catches a local throw.
-Keep rethrows, earlier arguments and uncertain tag aliases in the comparison.
+Track the callback through several consecutive [protected expressions](verify/exceptions.md#enclosing-handlers) when the innermost handler consumes the only possible throw.
+Check that increasing nesting depth does not repeatedly scan the same branches.
 
 ## Bootstrap details
+
+A nested [exception handler](verify/exceptions.md#enclosing-handlers) can finish a local throw without exposing the enclosing handler’s callback.
+The checker still includes earlier calls, rethrows and any competing tag.
 
 The [manifest commands](docs/spec/dependencies.md) share Wasmtime’s compiled code with ordinary project checks.
 The launcher can also reuse a verified checkout compiler for `dx deps` on Linux and still reads the current graph on every request.
@@ -46,9 +49,6 @@ It streams each file separately and opens only the requested directories in argu
 
 The [section reader](pkg/README.md#reading-one-markdown-section) can search titles and fragments across a page or inside one section.
 Use `./dx run pkg/section.dx --search row < docs/glossary.md` to find the callback and host row definitions.
-
-The [callback checker](verify/exceptions.md#aggregate-and-result-handlers) follows a checked sequence through its first guaranteed exit.
-Later returns can no longer add unreachable host calls to the result, and the checker still enforces their declared contracts.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

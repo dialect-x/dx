@@ -28,6 +28,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Callbacks in caught payloads](exceptions.md#callbacks-in-caught-payloads) | `caughtCallbacks`, `caughtRecords`, `caughtCases`, `caughtOptionFields` |
 | [Throws in expressions and branches](exceptions.md#throws-in-expressions-and-branches) | `scalarThrows`, `choiceThrows`, `leftThrows`, `rightThrows`, `conditionalThrows`, `interruptedThrows` |
 | [Private helper throws](exceptions.md#private-helper-throws) | `helperThrows`, `earlierThrows` |
+| [Enclosing handlers](exceptions.md#enclosing-handlers) | `nestedThrows`, `competingThrows` |
 | [Throws in matches, bindings and sequences](exceptions.md#throws-in-matches-bindings-and-sequences) | `matchedThrows`, `throwingSubjects`, `throwingGuards`, `bindingThrows`, `sequenceThrows` |
 | [Throws in tags, projections and initializers](exceptions.md#throws-in-tags-projections-and-initializers) | `taggedThrows`, `projectedThrows`, `indexedThrows`, `initializedThrows` |
 | [Aggregate and result handlers](exceptions.md#aggregate-and-result-handlers) | `tryAggregates`, `tryResults`, `tryFactories`, `tryReturns`, `trySelections`, `trySiblings` |

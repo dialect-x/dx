@@ -338,6 +338,10 @@
         (change "(deliver sent tag payloads (inference/create sig) local)" "()"))
       (register "delivery" "earlier-throws" 8 run
         (change "(array/all inputs (lambda [arg] (direct-payloads (list/prepend (get arg value) (list/empty)))))" "true"))
+      (register "delivery" "nested-throws" 72 run
+        (change "(direct-handler (get arm body))" "true"))
+      (register "delivery" "competing-throws" 16 run
+        (change "(= (map/size sent) 1)" "true"))
       (register "delivery" "nullable-calls" 104 run
         (change "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))\n      (return (collect-targets bindings scope value pending))"
           "(Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value)) (list/empty)"))

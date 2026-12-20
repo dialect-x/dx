@@ -824,6 +824,59 @@
 ; Checks arguments that may throw before a direct private call begins.
 (fn earlier-throws [] (array/T Case) (array/init 8 earlier-throw))
 
+; Change the enclosing callback independently of direct and forwarded local payloads.
+(fn/private nested-throw [(i i32/T)] Case
+  (let/* [
+    (native (bit i 0))
+    (record (bit i 1))
+    (escape (>= i 64))
+    (mode (if escape (+ 8 (i32// (- i 64) 4)) (i32// i 8)))
+    (live (and (! escape) (bit i 2)))
+    (kind (variant Returned Callable native false))
+    (a (returned kind live))
+    (b (returned kind (! live)))
+    (value (lambda [(target text/T)] (if record (text/format "(new Job " target ")") target)))
+    (output (if record "Job" "F"))
+    (send (text/format "(send " a ")"))
+    (direct (text/format "(throw retry (new Job " a "))"))
+    (other (text/format "(throw stop (new Job " a "))"))
+    (branch (lambda [(left text/T) (right text/T)] (text/format "(if flag " left " " right ")")))
+    (input (match mode
+      (0 direct)
+      ((:or 1 2) send)
+      (3 (branch direct (value a)))
+      (4 (branch send direct))
+      (5 (text/format "(do () " send ")"))
+      (6 (text/format "(let g " a " (send g))"))
+      (7 (text/format "(match flag (true " send ") (false " direct "))"))
+      (10 (branch other send))
+      (11 (branch (text/format "(stopper " a ")") send))
+      (12 (text/format "(discard " (branch other a) " " a ")"))
+      (_ (branch send (value a)))))
+    (arm (match mode
+      (1 (text/format "(catch/ref retry [{body f} ex] " (value "f") ")"))
+      (2 (text/format "(catch/all " (value a) ")"))
+      (8 "(catch/ref retry [j ex] (rethrow ex))")
+      (9 "(catch retry [j] (throw stop j))")
+      (12 (text/format "(catch retry [j] " (value a) ")"))
+      (13 (text/format "(catch stop [j] " (value a) ")"))
+      (_ (text/format "(catch retry [{body f}] " (value "f") ")"))))
+    (body (text/format "(try (try " input " " arm ") (catch/all " (value b) "))"))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias F (" (if native "FnRef" "->") " i32/T))\n(struct Job [(body F)])\n(tag retry [Job])\n(tag stop [Job])\n"
+      "(fn/private send [(x F)] " output " (throw retry (new Job x)))\n"
+      "(fn/private stopper [(x F)] " output " (throw stop (new Job x)))\n"
+      "(fn/private discard [(first F) (x F)] " output " (throw retry (new Job x)))\n"
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (let f " (if record (text/format "(get " body " body)") body) " " (if native "(apply f)" "(f)") "))"))]
+    (forecast source false 1 (array/literal _ live (or live escape)))))
+
+; Compares locally caught callbacks with a rethrow or a replacement exception from the handler.
+(fn nested-throws [] (array/T Case) (array/init 72 nested-throw))
+
+; Keeps the outer handler when another tag or an earlier argument can bypass the inner catch.
+(fn competing-throws [] (array/T Case) (array/init 16 (lambda [i] (nested-throw (+ 72 i)))))
+
 ; All six permutations have the same sum of callback locations.
 (fn/private collision [(first (array/T text/T)) (second (array/T text/T)) (slot i32/T)] Case
   (let/* [
