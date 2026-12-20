@@ -1,0 +1,109 @@
+(import std/array)
+(import std/ascii)
+(import std/json)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Stores a parsed JSON Pointer for repeated lookups in different documents.
+(struct/opaque T [(source text/T) (tokens (array/T text/T))])
+
+; Identifies why a lookup failed and the zero-based position of the failing token.
+; Display messages count tokens from one.
+(enum Error (MissingField i32/T) (DuplicateField i32/T) (InvalidIndex i32/T)
+  (MissingIndex i32/T) (NotContainer i32/T))
+
+(fn/private display-error [(error Error)] text/T
+  (match error
+    ((MissingField at) (text/format "missing field at token " (+ 1 at)))
+    ((DuplicateField at) (text/format "duplicate field at token " (+ 1 at)))
+    ((InvalidIndex at) (text/format "invalid array index at token " (+ 1 at)))
+    ((MissingIndex at) (text/format "missing array element at token " (+ 1 at)))
+    ((NotContainer at) (text/format "expected an object or array at token " (+ 1 at)))))
+
+(impl text/Display Error (display display-error))
+
+(fn/private display [(p T)] text/T (get p source))
+
+(impl text/Display T (display display))
+
+; Each escape consumes two input units and produces one output unit.
+(fn/private unescape [(s text/T) (at i32/T) (out u16-array/T) (i i32/T)] text/T
+  (if (= i (u16-array/length out)) (ref/cast text/T out)
+    (let c (text/code-unit-at s at)
+      (if (= c 126)
+        (do
+          (u16-array/set out i (if (= (text/code-unit-at s (+ at 1)) 48) 126 47))
+          (unescape s (+ at 2) out (+ i 1)))
+        (do
+          (u16-array/set out i c)
+          (unescape s (+ at 1) out (+ i 1)))))))
+
+(fn/private scan [(s text/T) (tokens (vector/T text/T)) (start i32/T) (at i32/T) (escapes i32/T)]
+  (result/T T i32/T)
+  (match (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at))
+    ((:or -1 47)
+      (let token (if (= escapes 0) (text/slice-code-units s start at)
+        (unescape s start (u16-array/repeat 0 (- (- at start) escapes)) 0))
+        (do
+          (vector/push tokens token)
+          (if (= at (text/code-unit-length s))
+            (variant _ Ok (new T s (array/of-vector tokens)))
+            (scan s tokens (+ at 1) (+ at 1) 0)))))
+    (126
+      (if (= (+ at 1) (text/code-unit-length s)) (raise at)
+        (match (text/code-unit-at s (+ at 1))
+          ((:or 48 49) (scan s tokens start (+ at 2) (+ 1 escapes)))
+          (_ (raise at)))))
+    ((:range 55296 57343)
+      (match (text/scalar-at s at)
+        ((Some _) (scan s tokens start (+ at 2) escapes))
+        (_ (raise at))))
+    (_ (scan s tokens start (+ at 1) escapes))))
+
+; Parses the plain string form of an RFC 6901 JSON Pointer.
+; The empty string selects the root and each slash introduces a token.
+; Reports the UTF-16 offset of an invalid prefix, malformed escape or unpaired surrogate.
+(fn try-parse [(s text/T)] (result/T T i32/T)
+  (if (= (text/code-unit-length s) 0) (variant _ Ok (new T s (array/literal text/T)))
+    (if (= (text/code-unit-at s 0) 47) (scan s (vector/create) 1 1 0) (raise 0))))
+
+; An object lookup must distinguish an absent field from an ambiguous one.
+(fn/private member [(fields (array/T json/Member)) (key text/T) (token i32/T) (i i32/T) (found i32/T)]
+  (result/T json/T Error)
+  (if (= i (array/length fields))
+    (if (< found 0) (raise (variant _ MissingField token))
+      (variant _ Ok (get (array/get fields found) value)))
+    (if (text/= key (get (array/get fields i) key))
+      (if (>= found 0) (raise (variant _ DuplicateField token))
+        (member fields key token (+ i 1) i))
+      (member fields key token (+ i 1) found))))
+
+(fn/private digits [(s text/T) (i i32/T)] bool/T
+  (or (= i (text/code-unit-length s))
+    (and (ascii/is-digit (text/code-unit-at s i)) (digits s (+ i 1)))))
+
+; A decimal index can be well formed even when it is larger than any dX array.
+(fn/private element [(items (array/T json/T)) (key text/T) (token i32/T)] (result/T json/T Error)
+  (if (text/= key "-") (raise (variant _ MissingIndex token))
+    (let size (text/code-unit-length key)
+      (if (or (= size 0) (and (> size 1) (= (text/code-unit-at key 0) 48)) (! (digits key 0)))
+        (raise (variant _ InvalidIndex token))
+        (match (text/parse-i32 key)
+          ((Some i) (if (< i (array/length items)) (variant _ Ok (array/get items i))
+            (raise (variant _ MissingIndex token))))
+          (_ (raise (variant _ MissingIndex token))))))))
+
+(fn/private walk [(tokens (array/T text/T)) (i i32/T) (value json/T)] (result/T json/T Error)
+  (if (= i (array/length tokens)) (variant _ Ok value)
+    (let next (try/result (match value
+      ((Object fields) (member fields (array/get tokens i) i 0 -1))
+      ((Array items) (element items (array/get tokens i) i))
+      (_ (raise (variant _ NotContainer i)))))
+      (walk tokens (+ 1 i) next))))
+
+; Resolves a pointer using exact object keys and zero-based decimal array indices.
+; Duplicate matches fail, leading zeros invalidate an array index and `-` names no existing element.
+; A selected JSON null is a successful result.
+(fn resolve [(pointer T) (value json/T)] (result/T json/T Error)
+  (walk (get pointer tokens) 0 value))

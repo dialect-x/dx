@@ -131,8 +131,11 @@ Substring search uses a prefix table and takes linear time in the combined input
 
 Import `std/text` and use `(text/format "line " line ", column " column)` to assemble one text value.
 The form evaluates each argument once, left to right, and renders it before evaluating the next one.
-Text passes through directly.
+A single text argument passes through directly.
 Other values must implement `text/Display`.
+With several fragments the compiler validates the combined UTF-16 text and traps on an unpaired surrogate.
+A pair split between two fragments is valid.
+Use `text/join` or a builder to preserve malformed input while testing a parser.
 A missing implementation points at the offending argument.
 There is no implicit separator or newline.
 `(text/format)` returns empty text.

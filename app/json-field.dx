@@ -1,30 +1,42 @@
 (import std/cli)
 (import std/json)
+(import std/json-pointer :as pointer)
+(import std/option)
 (import std/result)
 
-(enum/private Problem (Syntax json/LinePosition) (Encoding i64/T))
+(enum/private Selection (Key text/T) (Pointer pointer/T))
+(enum/private Problem (Syntax json/LinePosition) (Encoding i64/T) (Lookup i64/T pointer/Error))
 
-(fn/private emit-field [(key text/T) (previous i64/T) (line text/T)] (result/T i64/T Problem)
-  (let number (i64/+ previous (i64/literal "1"))
-    (match (json/read line)
-      ((Err at) (variant _ Err (variant _ Syntax (json/line-position number line at))))
-      ((Ok value)
-        (match (json/field value key)
-          ((None) (variant _ Ok number))
-          ((Some field)
-            (match (json/write field)
-              ((Ok output) (do (cli/println output) (variant _ Ok number)))
-              ((Err _) (variant _ Err (variant _ Encoding number))))))))))
+(fn/private emit-field [(selection Selection) (previous i64/T) (line text/T)] (result/T i64/T Problem)
+  (let/* [
+    (number (i64/+ previous (i64/literal "1")))
+    (value (try/result (json/read line) :map-error (lambda [at]
+      (variant Problem Syntax (json/line-position number line at)))))
+    (field (match selection
+      ((Key name) (json/field value name))
+      ((Pointer path)
+        (match (pointer/resolve path value)
+          ((Ok item) (variant option/T Some item))
+          ((Err (:or (MissingField _) (MissingIndex _) (NotContainer _))) (variant _ None))
+          ((Err error) (raise (variant _ Lookup number error)))))))]
+    (match field
+      ((None) (variant _ Ok number))
+      ((Some item)
+        (match (json/write item)
+          ((Ok output) (do (cli/println output) (variant _ Ok number)))
+          ((Err _) (raise (variant _ Encoding number))))))))
 
-(fn/private run [(key text/T)] unit/T
+(fn/private run [(selection Selection)] unit/T
   (match (cli/fold-stdin-lines (i64/literal "0")
-    (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field key n line)))
+    (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field selection n line)))
     ((Ok _) ())
     ((Err error)
       (do
         (match error
           ((Consumer (Syntax at))
             (do (cli/eprint at) (cli/eprintln ": invalid JSON")))
+          ((Consumer (Lookup line error))
+            (do (cli/eprint "line ") (cli/eprint line) (cli/eprint ": ") (cli/eprintln error)))
           ((Consumer (Encoding line))
             (do (cli/eprint "could not encode field on line ") (cli/eprintln line)))
           ((InvalidUtf8 at)
@@ -32,8 +44,22 @@
           ((Io _) (cli/eprintln "could not read stdin")))
         (cli/exit 1)))))
 
-; Extracts a named field from a stream of objects.
-; Reads one JSON object per line and prints the selected value.
+(fn/private choose [(pointer bool/T) (key text/T)] unit/T
+  (if pointer
+    (match (pointer/try-parse key)
+      ((Ok path) (run (variant _ Pointer path)))
+      ((Err at)
+        (do
+          (cli/eprint "invalid JSON Pointer at UTF-16 offset ")
+          (cli/eprintln at)
+          (cli/exit 2))))
+    (run (variant _ Key key))))
+
+; Selects a field or follows a JSON Pointer in each JSON value on stdin.
+; Skips missing values and stops on malformed input or an ambiguous path.
 (fn main [] unit/T
-  (run (cli/parse-as "json-field" "Print a field from each JSON object on stdin."
-    (cli/required "key" "Object key to select."))))
+  (cli/parse-as "json-field" "Print one value from each matching JSON line."
+    (cli/combine
+      (cli/flag "pointer" :help "Interpret the key as a JSON Pointer such as /servers/0/host.")
+      (cli/required "key" "Object key to select.")
+      choose)))

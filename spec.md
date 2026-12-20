@@ -35,6 +35,9 @@ Preserve diagnostics, retries for delayed arguments and callback constraints.
 
 ## Bootstrap details
 
+The [JSON Lines filter](docs/guide/filters.md#stream-json-lines-and-csv) follows nested keys and indices with `--pointer`.
+[JSON Pointer tests](tests/json-pointer.test.dx) exercise exact key matching, escaped separators and large indices.
+
 The [type checker](compiler/body.dx) records local references without allocating a call target for every read.
 [Local binding tests](compiler/body.test.dx) check the identity of each occurrence, delayed types and bounded callbacks.
 
@@ -46,9 +49,6 @@ The [type checker](compiler/body.dx) records local references without allocating
 
 `json/read-array` returns each decoded element with its [original source range](docs/spec/json.md).
 [Reader tests](tests/json-decode.test.dx) cover escaped text, deep nesting, malformed input and repeated values.
-
-On Linux the [launcher](docs/spec/launcher.md) can reuse checks and builds for loose scripts that import nested dX, JSON or CSV files.
-[Cache tests](tests/local-compiler.mjs) cover transitive changes, backdated edits and missing files.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

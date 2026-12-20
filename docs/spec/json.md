@@ -23,6 +23,9 @@ The [settings mapper](data-imports.md) uses these ranges to diagnose incompatibl
 Both functions locate tokens only after `json/read` validates the whole document.
 A valid root of the wrong kind fails at its first token and syntax errors retain their original offsets.
 
+The [JSON Pointer resolver](../../std/json-pointer.dx) looks up the plain string form of [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.html) on a decoded value.
+The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds and deep traversal.
+
 [`json/try-format`](../../.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
 [format-json](../../app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.
 Each replacement is independent and requires an explicit write flag.

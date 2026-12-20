@@ -315,15 +315,19 @@
 
 (impl Encode (map/T text/T V) :params [V] (encode encode-map))
 
+(fn/private first-field [(members (array/T Member)) (key text/T) (i i32/T)] (option/T T)
+  (if (= i (array/length members)) (variant _ None)
+    (let item (array/get members i)
+      (if (text/= (get item key) key)
+        (variant _ Some (get item value))
+        (first-field members key (+ i 1))))))
+
 ; Inspects an optional object property.
 ; @returns the first matching value or `None` for an absent key or a non-object.
 (fn field [(value T) (key text/T)] (option/T T)
   (match value
-    ((Object members)
-      (option/map
-        (array/find members (lambda [member] (text/= (get member key) key)))
-        (lambda [member] (get member value))))
-    (_ (variant option/T None))))
+    ((Object members) (first-field members key 0))
+    (_ (variant _ None))))
 
 (enum/private Frames
   (Root)

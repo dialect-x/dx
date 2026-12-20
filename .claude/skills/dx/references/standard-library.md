@@ -27,6 +27,7 @@
 - [POSIX paths and patterns](standard-library/paths.md)
 - [CSV and XML](standard-library/markup.md)
 - [JSON and typed encoding](standard-library/json.md)
+- [JSON Pointer lookups](standard-library/json-pointer.md)
 - [Typed JSON decoding, maps and enums](standard-library/decoding.md)
 - [Custom JSON decoders](standard-library/decoders.md)
 - [Typed validation and structured diagnostics](standard-library/validation.md)

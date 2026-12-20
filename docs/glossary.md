@@ -194,6 +194,11 @@ A Wasm instance is a loaded module with its own runtime state.
 An [iterator](../.claude/skills/dx/references/standard-library/iterators.md) produces successive values on demand.
 Use [`std/iter`](../std/iter.dx) to compose steps or collect a result.
 
+### JSON Pointer
+
+A [JSON Pointer](../.claude/skills/dx/references/standard-library/json-pointer.md) identifies a value by a sequence of object keys or array indices.
+The [resolver](../std/json-pointer.dx) interprets `/servers/0/port` by following `servers`, then `0` and then `port`.
+
 ### Lambda
 
 A [lambda](../.claude/skills/dx/references/types/lambdas.md) is an anonymous function expression such as `(lambda [n] (+ n 1))`.

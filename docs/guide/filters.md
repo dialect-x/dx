@@ -152,6 +152,18 @@ This prints `42` and `null` on separate lines.
 Missing fields are skipped.
 For duplicate keys the first match wins.
 
+Pass `--pointer` to follow a [JSON Pointer](../../.claude/skills/dx/references/standard-library/json-pointer.md) through objects and arrays.
+
+```sh
+printf '%s\n' '{"servers":[{"port":443}]}' '{"servers":[]}' | ./dx run app/json-field.dx --pointer /servers/0/port
+```
+
+This prints `443`.
+The command parses the pointer once before reading stdin.
+An empty pointer selects the entire line's JSON value.
+Missing keys, out-of-range indices and paths through scalars produce no output for that line.
+A duplicate match or invalid array index stops processing and reports the line and token numbers.
+
 To write a CSV table, give the [JSON Lines to CSV filter](../../app/json-csv.dx) the keys in column order.
 
 ```sh

@@ -122,6 +122,27 @@
       ((:array (Ok 1) (Err (Input line 7))) (i64/= line (i64/literal "2")))
       (_ false))))
 
+(test "JSON field lookup returns the first matching value without copying it"
+  (let/* [
+    (child (variant json/T Array (array/literal json/T (json/of 42))))
+    (first (new json/Member "🍋" child))
+    (second (new json/Member "🍋" (variant _ Null)))
+    (fields (array/repeat (new json/Member "" (variant _ Null)) 4096))
+    (value (variant json/T Object fields))]
+    (do
+      (array/set fields 4095 first)
+      (and
+        (match (json/field value "🍋")
+          ((Some found) (ref/same found child))
+          (_ false))
+        (result/is-ok (json/decode-field value "🍋" (json/decode-array json/decode-i32)))
+        (match (json/field value "") ((Some (Null)) true) (_ false))
+        (option/is-none (json/field value "absent"))
+        (option/is-none (json/field child "0"))
+        (do
+          (array/set fields 4094 second)
+          (match (json/field value "🍋") ((Some (Null)) true) (_ false)))))))
+
 (test "field selection preserves key order and distinguishes missing from null"
   (let decode (json/decode-fields (array/literal _ "b" "a" "b") (json/decode-nullable json/decode-i32))
     (and

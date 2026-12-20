@@ -1,0 +1,83 @@
+(import std/array)
+(import std/json)
+(import std/json-pointer :as pointer)
+(import std/result)
+(import std/text)
+
+(fn/private parse [(s text/T)] pointer/T
+  (match (pointer/try-parse s) ((Ok pointer) pointer) (_ (trap))))
+
+(fn/private document [(s text/T)] json/T
+  (match (json/read s) ((Ok value) value) (_ (trap))))
+
+(test "a JSON Pointer selects the original root, member or element including null"
+  (let/* [
+    (input (document "{\"a/b\":{\"~\":[true,null]},\"\":{\"\":-0},\"~1\":\"/\"}"))
+    (key (parse "/a~1b/~0/1"))]
+    (and
+      (match (pointer/resolve (parse "") input)
+        ((Ok same) (ref/same same input))
+        (_ false))
+      (text/= (text/of key) "/a~1b/~0/1")
+      (match (pointer/resolve key input) ((Ok (Null)) true) (_ false))
+      (match (pointer/resolve key (document "{\"a/b\":{\"~\":[0,42]}}"))
+        ((Ok (Number "42")) true)
+        (_ false))
+      (match (pointer/resolve (parse "//") input) ((Ok (Number "-0")) true) (_ false))
+      (match (pointer/resolve (parse "/~01") input) ((Ok (String "/")) true) (_ false)))))
+
+(test "JSON Pointer member names use exact Unicode, escaped characters and embedded zeros"
+  (let/* [
+    (value (document "{\"🍋\":{\"é\":1,\"e\\u0301\":2},\"\\u0000\":3,\"%2F\":4,\"~//~\":5}"))
+    (read (lambda [(s text/T)] (pointer/resolve (parse s) value)))]
+    (and
+      (match (read "/🍋/é") ((Ok (Number "1")) true) (_ false))
+      (match (read "/🍋/e\u0301") ((Ok (Number "2")) true) (_ false))
+      (match (read "/\u0000") ((Ok (Number "3")) true) (_ false))
+      (match (read "/%2F") ((Ok (Number "4")) true) (_ false))
+      (match (read "/~0~1~1~0") ((Ok (Number "5")) true) (_ false)))))
+
+(test "malformed JSON Pointer text reports the first failing UTF-16 unit"
+  (let rejects (lambda [(s text/T) (at i32/T)]
+    (match (pointer/try-parse s) ((Err i) (= i at)) (_ false)))
+    (and
+      (rejects "a/b" 0)
+      (rejects "#/a" 0)
+      (rejects "/~" 1)
+      (rejects "/~/bad" 1)
+      (rejects "/🍋/~2" 4)
+      (rejects "/a~1x~0~~1" 7)
+      (rejects (text/slice-code-units "/🍋" 0 2) 1)
+      (rejects (ref/cast text/T (u16-array/literal 47 56320)) 1))))
+
+(test "duplicate names fail only when a JSON Pointer selects the ambiguous field"
+  (let value (document "{\"a\":{\"k\":1,\"\\u006b\":2,\"b\":true}}")
+    (and
+      (match (pointer/resolve (parse "/a/k") value) ((Err (DuplicateField 1)) true) (_ false))
+      (match (pointer/resolve (parse "/a/b") value) ((Ok (Bool true)) true) (_ false))
+      (match (pointer/resolve (parse "/a/c") value) ((Err (MissingField 1)) true) (_ false))
+      (match (pointer/resolve (parse "/a/b/x") value) ((Err (NotContainer 2)) true) (_ false)))))
+
+(test "array indices use unsigned decimal syntax only inside arrays"
+  (let/* [
+    (array (document "[[\"ok\"]]"))
+    (index (lambda [(key text/T)] (pointer/resolve (parse (text/format "/0/" key)) array)))
+    (object (document "{\"00\":1,\"-\":false,\"\":null}"))]
+    (and
+      (match (index "0") ((Ok (String "ok")) true) (_ false))
+      (array/all (array/literal _ "" "00" "01" "+0" "-0" "-1" " 0" "０" "1.0" "2e3" "21474836489a")
+        (lambda [s] (match (index s) ((Err (InvalidIndex 1)) true) (_ false))))
+      (array/all (array/literal _ "1" "-" "2147483647" "2147483648" "4294967296" "18446744073709551616")
+        (lambda [s] (match (index s) ((Err (MissingIndex 1)) true) (_ false))))
+      (match (pointer/resolve (parse "/00") object) ((Ok (Number "1")) true) (_ false))
+      (match (pointer/resolve (parse "/-") object) ((Ok (Bool false)) true) (_ false))
+      (match (pointer/resolve (parse "/") object) ((Ok (Null)) true) (_ false)))))
+
+(test "a JSON Pointer traverses thousands of arrays without using the call stack"
+  (let/* [
+    (n 4096)
+    (key (parse (text/join (array/repeat "/0" n) "")))
+    (input (text/format (text/join (array/repeat "[" n) "") "12" (text/join (array/repeat "]" n) "")))]
+    (match (pointer/resolve key (document input))
+      ((Ok (Number "12")) true)
+      (_ false))))

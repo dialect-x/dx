@@ -61,6 +61,7 @@ Matching is case-sensitive.
 A member with JSON null yields `Some` containing `Null`.
 A missing key or a non-object yields `None`.
 The [JSON Lines example](../../../../../app/json-field.dx) writes matching values one per line and stops at the first malformed input record.
+Use a [JSON Pointer](json-pointer.md) to follow nested keys and array indices.
 
 Read a member with `(get member key)` and `(get member value)`.
 Keys follow the same escape and surrogate rules as string values.
