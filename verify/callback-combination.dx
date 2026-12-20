@@ -246,6 +246,40 @@
 ; Compares constructing a closed lambda with invoking it through ordinary and native callbacks.
 (fn closed-factories [] (array/T Case) (array/init 64 closed))
 
+(fn/private captured [(i i32/T)] Case
+  (let/* [
+    (kind (i32// i 32))
+    (left (bit i 4))
+    (right (bit i 3))
+    (alias (bit i 2))
+    (mode (i32/% i 4))
+    (type (match kind (0 "i32/T") (1 "Box") (_ "(immutable-array/T i32/T)")))
+    (value (match kind (0 "(tick)") (1 "(new Box (tick))") (_ "(immutable-array/literal i32/T (tick))")))
+    (read (match kind (0 "x") (1 "(get x n)") (_ "(immutable-array/get x 0)")))
+    (use (match mode (0 "0") (1 "(h)") (2 "(+ (h) (h))") (_ "(run h)")))
+    (create (text/format "(" (if alias "via" "make") " " value " " (target left) ")"))
+    (source (text/format (header)
+      "(struct Box [(n i32/T)])\n"
+      "(fn make [(x " type ") (f (-> i32/T))] (-> i32/T) :effects []\n"
+      "  (lambda [] (+ " read " (+ (f) (invoke " (target right) ")))))\n"
+      "(fn invoke [(k (-> i32/T))] i32/T (k))\n"
+      "(fn run [(k (-> i32/T))] i32/T (k))\n"
+      "(fn root [] i32/T :effects [tick] (let h "
+      (if alias (text/format "(let via make " create ")") create) " " use "))"))
+    (times (match mode (0 0) (2 2) (_ 1)))
+    (reads (+ (if left 1 0) (if right 1 0)))
+    (run (new Invocation (* times reads) 1 (* times (+ 17 (* 4 reads)))))
+    (denied (> (get run calls) 0))
+    (row (text/format "(-> " type " (-> i32/T :effects [(row 1)]) (-> i32/T :effects ["
+      (if right "read " "") "(row 1)]) :effects [])"))
+    (queries (array/literal _ (array/literal _ "5 5" row)))
+    (via (if (= mode 3) (if left "run" "run -> invoke") (if left "" "invoke")))]
+    (variant _ Repeated (new Sequence source denied (text/replace source " :effects [tick]" "")
+      queries (array/literal _ run) (diagnostic/call denied "tick" "read" via)))))
+
+; Checks scalar, record and array captures alongside a callback and independent helper calls.
+(fn captured-data [] (array/T Case) (array/init 96 captured))
+
 (fn/private sequence [(i i32/T)] Case
   (let/* [
     (left (bit i 6))

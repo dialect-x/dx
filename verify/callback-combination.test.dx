@@ -72,6 +72,20 @@
         ((Repeated {expected true runs (:array {calls 1 ticks 1 result 10})}) true)
         (_ false)))))
 
+(test "capturing data preserves argument evaluation and the callback row at each use"
+  (let cases (model/captured-data)
+    (and
+      (matrix cases 96 54)
+      (match (array/get cases 92)
+        ((Repeated {expected false runs (:array {calls 0 ticks 1 result 0})}) true)
+        (_ false))
+      (match (array/get cases 62)
+        ((Repeated {expected true runs (:array {calls 4 ticks 1 result 50})}) true)
+        (_ false))
+      (match (array/get cases 9)
+        ((Repeated {expected true runs (:array {calls 1 ticks 1 result 21})}) true)
+        (_ false)))))
+
 (test "saving a repeated sequence preserves all six calls while invoking a helper runs it once"
   (let cases (model/result-sequences)
     (and

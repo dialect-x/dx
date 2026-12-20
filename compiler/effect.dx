@@ -2727,6 +2727,9 @@
       (let/* [
         (sig (get checked signature))
         (inputs (get sig parameters))
+        ; A relay only carries callback targets, so retain the full environment for data.
+        (_ (if (array/all inputs (lambda [input] (signature/callable (get input type))))
+          () (return (variant _ Full))))
         (kind (array/literal Passing (variant _ Same)))]
         (do
           (demand/inspect body (lambda [node]
@@ -2770,20 +2773,22 @@
     (let kept (match kind ((Same) calls) (_ (union (list/empty) (list/map calls dependency))))
       (variant _ Direct (single (variant _ CheckedHelper kept (list/empty)))))))
 
-; A lambda with no captures can also wait until invocation.
-; Only direct calls can consume captures of a composition that returns data.
+; A lambda returning data can capture data and callbacks it uses only by direct invocation.
+; Check its body against the actual inputs when it runs.
 ; Reuse the proof across invocations of the same checked function.
 (fn/private composes [(checked body/Function)] bool/T
   (match (get checked body)
     ((Some {op (Lambda _ body)})
-      (match (signature/underlying (get (get checked signature) result))
-        ({head (Builtin) name "->" permissions null}
-          (let inputs (get (get checked signature) parameters)
-            (and (array/all inputs (lambda [input]
-              (and (signature/callable (get input type))
-                (match (parameter-uses body (get input token)) ((DirectCalls) true) (_ false)))))
-              (function/row-data (get (get checked signature) body-context) (get body type)))))
-        (_ false)))
+      (let sig (get checked signature)
+        (match (signature/underlying (get sig result))
+          ({head (Builtin) name "->" permissions null}
+            (let ctx (get sig body-context)
+              (and (array/all (get sig parameters) (lambda [input]
+                (if (signature/callable (get input type))
+                  (match (parameter-uses body (get input token)) ((DirectCalls) true) (_ false))
+                  (function/row-data ctx (get input type)))))
+                (function/row-data ctx (get body type)))))
+          (_ false))))
     (_ false)))
 
 (fn/private classify-input [(checked body/Function) (slot i32/T)] InputUse

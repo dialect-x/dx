@@ -12481,6 +12481,32 @@
       (reject "(saved task)" "(unused (tick)) (saved task)" "delay -> tick -> env.tick")
       (reject "(saved task)" "(saved (do (tick) task))" "delay -> tick -> env.tick"))))
 
+(test "a data capture charges its argument immediately and its callback at each use"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct Box [(n i32/T)]) (fn local [] i32/T 1) "
+      "(fn invoke [(k (-> i32/T))] i32/T (k)) "
+      "(fn wait [(box Box)] (-> i32/T) :effects [] (lambda [] (+ (get box n) (invoke read)))) "
+      "(fn make [(box Box) (f (-> i32/T))] (-> i32/T) :effects [] "
+      "  (lambda [] (+ (get box n) (f)))) "))
+    (root (text/format prefix
+      "(fn root [] i32/T :effects [tick] "
+      "  (let/* [(later (wait (new Box 2))) (unused (make (new Box 0) read)) "
+      "    (saved (make (new Box (tick)) local))] (saved)))"))
+    (reject (lambda [(code text/T) (path text/T)] bool/T
+      (match (check code "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check root ""))
+      (text/= (report-effects root "root") "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\")))")
+      (reject (text/replace root "(saved)" "(later)") "root -> invoke -> read -> env.read")
+      (reject (text/replace root "(saved)" "(unused)") "root -> read -> env.read")
+      (reject (text/replace root "(new Box 0)" "(new Box (read))") "root -> read -> env.read")
+      (reject (text/replace root "(new Box (tick)) local" "(new Box (tick)) read") "root -> read -> env.read")
+      (reject (text/replace root ":effects [tick]" ":effects []") "root -> tick -> env.tick"))))
+
 (test "closed factories account for calls through helpers at invocation"
   (let/* [
     (dep "(fn invoke [(k (-> i32/T))] i32/T (k))")

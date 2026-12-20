@@ -30,16 +30,16 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track host effects in returned lambdas that capture ordinary data.
-Keep the effects of evaluating arguments at the call site and account for every host call when the lambda runs.
+Move the Wasmtime trace reader for `dx run --source-map` into dX.
+Preserve stderr bytes, exit status and frame order and measure the cost in a checkout and an installation.
 
 ## Bootstrap details
 
+A function can return a lambda that captures ordinary data alongside callbacks it invokes directly.
+The [callback checks](verify/returned-callbacks.md#sequences-composition-and-choices) separate argument evaluation from calls inside the lambda.
+
 A [saved test session](docs/spec/tests.md) can reuse the module it just compiled.
 The next request reads the published record and verifies the test names, source inputs and module bytes.
-
-A function with no arguments can directly return a lambda that calls a helper without charging that call to construction.
-The [callback checks](verify/returned-callbacks.md#sequences-composition-and-choices) compare inferred types and host reads on both sides of that boundary.
 
 [Inferred host effects](docs/spec/row-polymorphism.md) count each imported declaration once in a returned callback.
 Two declarations for the same host field still require separate permissions.
