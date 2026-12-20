@@ -13,6 +13,7 @@
 (import signature)
 (import source)
 (import symbol)
+(import staging)
 (import trait)
 (import variant)
 (import std/array)
@@ -83,7 +84,7 @@
     ([owner name] (symbol/result-key item))
     (_ (match (symbol/callee index owner name)
       ((Some prior) :when (ref/same item (get prior definition))
-        (return (variant _ Ok (with prior {contracts false helpers false generic-targets 0}))))
+        (return (variant _ Ok (with prior {contracts false helpers false generic-targets 0 staged false}))))
       (_ ())))
     (before (symbol/report-count index))
     (sig (try/result (body/resolve index item)))]
@@ -91,18 +92,13 @@
       ; Synthetic entry points must never become callable names.
       (match (symbol/lookup index owner (variant _ Function) name)
         ((Ok target) :when (ref/same target item)
-          (symbol/remember-callee index owner name (with sig {contracts false helpers false generic-targets 0}) before))
+          (symbol/remember-callee index owner name (with sig {contracts false helpers false generic-targets 0 staged false}) before))
         (_ ()))
       (variant _ Ok sig))))
 
 ; Proof searches can revisit the caller without starting another proof of the same argument.
 (fn/private resolve-body [(index symbol/T) (item symbol/Definition)] (result/T body/Function signature/Error)
-  (let/* [
-    (sig (try/result (body-signature index item)))
-    (body (match (get sig body)
-      ((None) (variant (option/T body/Expr) None))
-      ((Some _) (variant _ Some (try/result (body/check index sig))))))]
-    (variant _ Ok (new body/Function sig body))))
+  (body/checked index (try/result (body-signature index item))))
 
 ; Retains checked dependencies for effects, emission and optional editor specialization roots.
 (struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)
@@ -167,7 +163,7 @@
 (enum Initializer (Global cell/T) (Table body/Table) (Passive body/Passive))
 
 ; Carries the checked functions, optional expression entry and module bindings into lowering.
-(struct Checked [(rec-groups record/Groups) (entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements)) (initializers (array/T Initializer))])
+(struct Checked [(input source/Program) (computations (array/T body/Function)) (rec-groups record/Groups) (entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements)) (initializers (array/T Initializer))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition)) (command-main (option/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -308,8 +304,46 @@
           ((None) (trap))))) 0 -1))
       (variant _ Ok out))))
 
-; Standard imports supply declarations.
-; The emitter checks imported standard bodies as it reaches them.
+; Append checked helpers without retaining them as user-visible functions.
+(fn/private joined [(first (array/T body/Function)) (second (array/T body/Function))] (array/T body/Function)
+  (if (= (array/length second) 0) first
+    (match (array/concat (array/literal _ first second)) ((Some items) items) (_ (trap)))))
+
+(fn/private verify [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
+  (dependencies (option/T Dependencies))] (result/T (array/T body/Function) signature/Error)
+  (let/* [
+    (resolve (match dependencies
+      ((None) check-definition)
+      ((Some cache) (lambda [symbols item] (dependency cache symbols item)))))
+    (computations (try/result (staging/plan index items resolve)))
+    (all (joined items computations))]
+    (do
+      (try/result (array/try-for-each computations (lambda [helper] (effect/contracts index helper resolve-body))))
+      (try/result (instance/check index all (roots dependencies)))
+      (try/result (effect/check index all previous resolve))
+      (variant _ Ok computations))))
+
+; Validates test computations with all callable declarations before any test module can execute them.
+(fn with-tests [(index symbol/T) (checked Checked) (tests (array/T body/Function))] (result/T Checked signature/Error)
+  (let/* [
+    (items (joined (get checked functions) tests))
+    (computations (if (array/any tests (lambda [item] (get (get item signature) staged)))
+      (try/result (verify index items (array/literal _) (variant _ None)))
+      (get checked computations)))]
+    (variant _ Ok (with checked {functions items computations computations}))))
+
+; Imported standard bodies stay lazy unless their effect contract or a compile expression requires checking.
+(fn/private syntax-compile [(items (array/T reader/Form)) (i i32/T)
+  (parents (list/T (pair/T (array/T reader/Form) i32/T)))] bool/T
+  (if (= i (array/length items))
+    (match parents
+      ((Empty) false)
+      ((Link previous rest) (syntax-compile (get previous first) (get previous second) rest)))
+    (match (get (array/get items i) value)
+      ((Group 40 (:array {value (Symbol "compile")} :rest)) true)
+      ((Group _ group)
+        (syntax-compile group 0 (list/prepend (pair/make items (+ i 1)) parents)))
+      (_ (syntax-compile items (+ i 1) parents)))))
 
 ; Validates functions across a local graph.
 ; Checks local definitions and retains host signatures without executable bodies.
@@ -345,14 +379,17 @@
           (imports (get group imports))
           (_ (map/put groups owner group))]
           (if (and (text/starts-with owner "std/") (! (text/= owner (get input entry))))
-            (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
-              (match (get form value)
-                ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Keyword "effects")} :rest))
-                  (variant _ Ok (vector/push out (try/result (check-one index unit form previous (+ delta (vector/length out)))))))
-                ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
-                  (let item (try/result (check-one index unit form previous (+ delta (vector/length out))))
-                    (variant _ Ok (vector/push imports (variant _ Host (get item signature))))))
-                (_ (variant _ Ok ())))))
+            (let possible (get (get unit source) may-stage)
+              (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
+                (match (get form value)
+                  ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} :rest) fields))
+                    :when (or (match fields ((:array _ _ _ _ {value (Keyword "effects")} :rest) true) (_ false))
+                      (and possible (syntax-compile fields 1 (list/empty))))
+                    (variant _ Ok (vector/push out (try/result (check-one index unit form previous (+ delta (vector/length out)))))))
+                  ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
+                    (let item (try/result (check-one index unit form previous (+ delta (vector/length out))))
+                      (variant _ Ok (vector/push imports (variant _ Host (get item signature))))))
+                  (_ (variant _ Ok ()))))))
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
@@ -437,11 +474,8 @@
         (ordered (try/result (ordered-declarations (get input units) groups)))
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))
-        (_ (try/result (instance/check index items (roots dependencies))))
-        (_ (try/result (effect/check index items previous (match dependencies
-          ((None) check-definition)
-          ((Some cache) (lambda [symbols item] (dependency cache symbols item)))))))]
-        (variant _ Ok (new Checked rec-groups (array/get (get input units) 0) items
+        (computations (try/result (verify index items previous dependencies)))]
+        (variant _ Ok (new Checked input computations rec-groups (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
           (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))
           (array/of-vector (get ordered elements)) (array/of-vector (get ordered initializers))))))))

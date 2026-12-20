@@ -20,8 +20,9 @@
 (type/alias Loader (-> text/T (result/T text/T text/T)))
 ; Retains a source file for diagnostics.
 ; Associates the original text with its path and any mapped row fields from the same snapshot.
+; A false may-stage flag rules out the compile form in every namespace of this file.
 (struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T)) (mut digest (option/T text/T))
-  (rows (Nullable content/Rows))])
+  (rows (Nullable content/Rows)) (may-stage bool/T)])
 ; Inspects a loaded namespace.
 ; Shares the reader's top-level forms with every namespace from the same file.
 (struct Unit [(source Source) (body module/T) (roots (array/T reader/Form))])
@@ -37,7 +38,7 @@
 
 ; Creates a source snapshot without scanning its text for line boundaries.
 (fn create [(path text/T) (input text/T)] Source
-  (new Source path input (variant _ None) (variant _ None) (ref/null content/Rows)))
+  (new Source path input (variant _ None) (variant _ None) (ref/null content/Rows) true))
 
 ; Shares the line index across diagnostics, editor queries and source maps for this snapshot.
 (fn lines [(source Source)] line-index/T
@@ -141,11 +142,20 @@
         (let/* [
           (prior (option/and-then saved (lambda [file] (get file snapshot))))
           (fresh (try/result (reader/snapshot text :previous prior :share-symbols true) :map-error error))]
-          (collect resolver owner input (reader/document fresh) (variant _ Some fresh))))
-      (_ (let doc (if (> (vector/length (get state units)) 0)
-        (new reader/Document (try/result (reader/read-roots text :share-symbols true) :map-error error) (array/literal reader/Form))
-        (try/result (reader/read text) :map-error error))
-        (collect resolver owner input doc (variant _ None)))))))
+          (let doc (reader/document fresh)
+            (collect resolver owner (if (text/starts-with owner "std/")
+              (with input {may-stage (array/any (get doc written) (lambda [item]
+                (match (get item value) ((Symbol "compile") true) (_ false))))}) input)
+              doc (variant _ Some fresh)))))
+      (_ :when (= (vector/length (get state units)) 0)
+        (collect resolver owner input (try/result (reader/read text) :map-error error) (variant _ None)))
+      ; An ordinary standard dependency needs roots and just one fact about its bodies.
+      (_ :when (text/starts-with owner "std/")
+        (let parsed (try/result (reader/read-for-symbol text "compile") :map-error error)
+          (collect resolver owner (with input {may-stage (get parsed found)})
+            (new reader/Document (get parsed roots) (array/literal reader/Form)) (variant _ None))))
+      (_ (let roots (try/result (reader/read-roots text :share-symbols true) :map-error error)
+        (collect resolver owner input (new reader/Document roots (array/literal reader/Form)) (variant _ None)))))))
 
 (fn/private document [(state State) (input Source) (owner text/T)] (result/T Registered Error)
   (let/* [

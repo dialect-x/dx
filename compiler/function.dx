@@ -1139,7 +1139,7 @@
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new declaration/Parameter token type (variant _ Required) (variant _ None))))))))]
           (let sig (try/result (bind-native ctx (new declaration/Function (array/literal signature/Bound) item (array/literal reader/Form)
-            inputs output (variant _ None) ctx false false 0 priority (variant _ None)) native))
+            inputs output (variant _ None) ctx false false 0 false priority (variant _ None)) native))
             (match native
               ((Some token) :when (! (bool/= (native-values sig)
                 (or (imports-values item) (text/= (get (signature/underlying output) name) "unit/T"))))
@@ -1170,7 +1170,7 @@
             (_ (try/result (result-alias ctx result inputs (and (get item private)
               (match resolve ((Some _) true) (_ false))))))))
           (sig (new declaration/Function (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body)
-            (signature/for-body ctx) false false 0 priority (variant _ None)))
+            (signature/for-body ctx) false false 0 false priority (variant _ None)))
           (resolved (match resolve
             ((Some infer) :when (> (array/length (get plan variables)) 0)
               (with sig {result (try/result (apply infer sig plan))}))

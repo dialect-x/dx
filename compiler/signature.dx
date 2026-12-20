@@ -74,7 +74,7 @@
 ; Tracks visibility, display scope and in-scope type variables.
 (struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
   (variables (map/T text/T (Nullable Type))) (aliases (list/T symbol/Definition)) (public-interface bool/T) (can-project bool/T)
-  (ambiguous (array/T text/T))])
+  (ambiguous (array/T text/T)) (closed bool/T)])
 
 ; Resolves an alias body where the caller can enforce a callback contract.
 ; Ordinary annotations and nested type arguments cannot acquire permissions implicitly.
@@ -86,12 +86,16 @@
 ; @param can-project Enables `type/of` in a function, method or test scope.
 (fn context [(index symbol/T) (item symbol/Definition) (display text/T)
   (can-project bool/T :default false)] Context
-  (new Context index display item (map/create) (list/empty) (! (get item private)) can-project (array/literal _)))
+  (new Context index display item (map/create) (list/empty) (! (get item private)) can-project (array/literal _) false))
 
 ; Resolves types inside an implementation.
 ; Relaxes public interface checks for local annotations.
 (fn for-body [(ctx Context)] Context
   (with ctx {public-interface false}))
+
+; Preserves shadowing when a build-time expression crosses a type parameter scope.
+(fn for-compile [(ctx Context) (item symbol/Definition)] Context
+  (with ctx {item item public-interface false closed true}))
 
 ; Locates the current declaration.
 ; @returns the source associated with the active context.
@@ -134,7 +138,7 @@
 (fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
   (args (array/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)]
   (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface false (array/literal _))
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface false (array/literal _) false)
     (do
       (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
         (let name (try/result (parameter-name child (array/get params (+ i 1))))
@@ -458,6 +462,8 @@
     (match (if (= (map/size vars) 0) (ref/null Type) (map/get-or vars name (ref/null Type)))
       ((non-null bound)
         (do
+          (if (get ctx closed)
+            (raise (error ctx token (text/format "compile cannot capture type parameter '" name "'"))) ())
           (if (array/any (get ctx ambiguous) (lambda [label] (text/= label name)))
             (raise (error ctx token (text/format "ambiguous associated type '" name "'"))) ())
           (if (= count 0) () (raise (arity-error ctx token name 0 count)))
@@ -778,7 +784,7 @@
 ; Creates a child scope with its own type variables and visibility rules.
 (fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface false (array/literal _))
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface false (array/literal _) false)
     (do (try/result (variables child head (variant _ None)))
       (variant _ Ok child))))
 
@@ -812,7 +818,7 @@
     (match (get (get item form) value)
       ((Group 40 (:array _ head :rest))
         (let/* [
-          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false false (array/literal _)))
+          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false false (array/literal _) false))
           (vars (try/result (variables child head (variant _ None))))
           (bare (= (array/length written) 0))
           (wanted (array/length vars))

@@ -260,7 +260,7 @@
   (let/* [
     (checked (try/result (graph/check input index) :map-error signature/format-error))
     (_ (try/result (check-exports input index)))
-    (tests (try/result (test-case/check input index) :map-error signature/format-error))]
+    (tests (try/result (test-case/check input index checked) :map-error signature/format-error))]
     (variant _ Ok (new position/Checked index (get checked functions) tests (variant _ None) (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
 ; Editor requests replay cursors separately, so validation depends only on the prepared graph.

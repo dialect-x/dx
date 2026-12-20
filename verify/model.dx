@@ -600,7 +600,7 @@
         :probe (variant _ Report))
       (register "recursion" "methods" 786 check
         (change "(signature/same-types (get (get known origin) types) (get origin types))" "true"))
-      (register "bound" "derived" 112 check (change "(same-method (get known derived) derived)" "true"))
+      (register "bound" "derived" 112 check (change "(derivation/same-method (get known derived) derived)" "true"))
       (register "bound" "choices" 324 check skip-alternative)
       (register "bound" "matches" 108 check
         (change "(union items (targets bindings scope (get arm body)))"
@@ -629,7 +629,7 @@
       (register "grant" "delegation" 144 check merge-delegates)
       (register "bound" "defaults" 36 check
         (change "(body/default-record (get item decl) receiver fields)"
-          "(body/default-record (get item decl) receiver (array/literal declaration/Field))")))))
+          "(body/default-record (get item decl) receiver (array/literal declaration/Field))" :file "derivation")))))
 
 ; Returns the canonical selection order and every mutation site, including on focused runs.
 (fn table [] Table

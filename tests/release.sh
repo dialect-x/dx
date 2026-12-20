@@ -112,6 +112,15 @@ expect 42 node -e '
 dx recover answer.wasm value > recovered.dx
 dx build --module recovered.dx
 cmp answer.wasm recovered.wasm
+# Check that the installed tool bundle carries the evaluator and the isolated host can run it.
+dx build --module - > constant.wasm <<'DX'
+(fn/private compute [] i32/T (* 6 7))
+(fn value [] i32/T (compile (compute)))
+DX
+dx build --module - > literal.wasm <<'DX'
+(fn value [] i32/T 42)
+DX
+cmp constant.wasm literal.wasm
 dx test
 expect 42 dx run main.dx
 expect main.dx dx search -l 'answer/value' main.dx

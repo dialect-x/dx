@@ -49,7 +49,7 @@ async function verify() {
   const bin = join(work, 'bin')
   const guides = '.claude/skills/dx/references'
   const hostChecks = new Set([
-    'application', 'editor', 'frontend', 'propagation', 'in-memory', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
+    'application', 'editor', 'frontend', 'propagation', 'in-memory', 'compile-snapshot', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
@@ -221,6 +221,7 @@ async function verify() {
     ['tools', 'node', 'tests/compiler-tools.mjs', next, compiler],
     ['propagation', 'node', 'tests/propagation.mjs', next, compiler],
     ['editor', 'node', 'tests/editor.mjs', adapter, compiler],
+    ['compile-snapshot', 'node', 'tests/compile-snapshot.mjs', adapter],
     ['frontend', 'node', 'tests/frontend.mjs', next],
   ]
   // Overlap Wasm only when it has at least as many slots as the portable suites.

@@ -21,6 +21,12 @@ Each occurrence keeps its own form and source span.
 The compiler also enables symbol sharing on a first snapshot, which indexes written occurrences for editor queries.
 The table expires after that parse.
 Subsequent edits can still reuse complete forms from the previous snapshot.
+
+For a standard import, `reader/read-for-symbol` can detect the written symbol `compile` while collecting the roots.
+The [source loader](../../compiler/source.dx) uses this result to skip searching the syntax of files that have no [build-time expressions](compile.md).
+A cache collision cannot supply or erase a hit.
+The [reader tests](../../tests/reader.test.dx) cover colliding names, synthetic field labels and malformed input after a match.
+
 The [reader](../../std/reader.dx) scans past an already checked initial character while retaining full validation for UTF-16 surrogate pairs.
 [Source tests](../../compiler/source.test.dx) check entry positions and promotion of a cached dependency to the entry file.
 

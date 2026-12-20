@@ -1,4 +1,6 @@
 (import build)
+(import compile-request)
+(import symbol)
 (import pipeline)
 (import rename :as edit)
 (import revision)
@@ -24,7 +26,65 @@
 (struct/opaque Files [(texts (map/T text/T text/T)) (cache source/Cache) (history pipeline/History) (builds Modules)])
 
 ; Pairs the source loader with a syntax cache and separate baselines for editor queries and module builds.
-(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds Modules)])
+(struct Workspace [(read source/Loader) (cache source/Cache) (history pipeline/History) (builds Modules)
+  (mut exchange (option/T Exchange))])
+
+; Collects answers for one build across repeated calls over identical source files.
+(struct/opaque Exchange [(mut pending (option/T compile-request/Request)) (mut snapshot (option/T text/T))
+  (mut requested bool/T) (answers (map/T text/T (result/T text/T text/T)))])
+
+; Starts a fresh exchange for an embedding host that can evaluate isolated modules.
+(fn begin-evaluation [(workspace Workspace)] unit/T
+  (set workspace exchange (variant _ Some (new Exchange (variant _ None) (variant _ None) false (map/create)))))
+
+; Returns a pending request as a JSON header or an empty string after an ordinary error.
+(fn evaluation-request [(workspace Workspace)] text/T
+  (match (get workspace exchange)
+    ((Some {pending (Some request)}) (compile-request/metadata request))
+    (_ "")))
+
+; Retrieves the pending module before answering its request.
+(fn evaluation-wasm [(workspace Workspace)] byte-array/T
+  (match (get workspace exchange)
+    ((Some {pending (Some request)}) (get request wasm))
+    (_ (trap))))
+
+; Accepts one reply for the matching computation and consumes the pending request.
+(fn supply-evaluation [(workspace Workspace) (id text/T) (success bool/T) (reply text/T)] bool/T
+  (match (get workspace exchange)
+    ((Some (:as {pending (Some request)} exchange)) :when (text/= id (get request id))
+      (do
+        (map/put (get exchange answers) id (if success (variant _ Ok reply)
+          (variant _ Err (if (text/= reply "") "compile-time evaluation failed" reply))))
+        (set exchange pending (variant _ None))
+        true))
+    (_ false)))
+
+(fn/private evaluator [(workspace Workspace)] (option/T compile-request/Evaluator)
+  (let exchange (try/option (get workspace exchange))
+    (do
+      (set exchange pending (variant _ None))
+      (set exchange requested false)
+      (variant _ Some (lambda [(request compile-request/Request)] (result/T text/T text/T)
+        (do
+          (match (get exchange snapshot)
+            ((None) (set exchange snapshot (variant _ Some (get request snapshot))))
+            ((Some prior) :when (! (text/= prior (get request snapshot)))
+              (raise "compile inputs changed during evaluation"))
+            (_ ()))
+          (set exchange requested true)
+          (match (map/get (get exchange answers) (get request id))
+            ((Some answer) answer)
+            (_ (do
+              (set exchange pending (variant _ Some request))
+              (raise "compile requires a build-time evaluator"))))))))))
+
+; If an edit removes every request, no evaluator call can check the previous snapshot.
+(fn/private checked-output [(workspace Workspace) (output (result/T byte-array/T text/T))] (result/T byte-array/T text/T)
+  (match (get workspace exchange)
+    ((Some {snapshot (Some _) requested false}) :when (result/is-ok output)
+      (raise "compile inputs changed during evaluation"))
+    (_ output)))
 
 (fn/private program [(entry text/T) (loader Workspace) (standard bool/T)] (result/T source/Program text/T)
   (result/map-error (source/load-entry entry (get loader read) standard
@@ -129,37 +189,48 @@
 
 ; Compiles public functions from an in-memory source graph.
 ; @returns WasmGC bytes or a diagnostic for the requested functions.
-(fn compile [(entry text/T) (loader Workspace) (names (array/T text/T)) (standard bool/T :default false)]
+(fn compile-selected [(entry text/T) (loader Workspace) (names (array/T text/T)) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let/* [
+    (run (evaluator loader))
     (_ (if (= (array/length names) 0) (raise "expected at least one name") ()))
     (prepared (try/result (prepare entry loader standard (array/get names 0))))
     (input (get prepared graph))]
-    (build/selected input (get prepared index) (get input entry) names)))
+    (do
+      (symbol/set-evaluator (get prepared index) run)
+      (checked-output loader (build/selected input (get prepared index) (get input entry) names)))))
 
 ; Compiles a plain module with the exports declared in its source.
 ; Each successful call returns an independent mutable byte array.
 (fn compile-module [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let/* [
+    (run (evaluator loader))
     ; Read the entire graph first so every hit still validates paths, imports and source bytes.
     (input (try/result (program entry loader standard)))
     (builds (get loader builds))
     (_ (match (get builds output)
       ((Some old) :when (revision/unchanged (get old input) input)
-        (return (variant _ Ok (byte-array/clone (get old bytes)))))
+        (return (checked-output loader (variant _ Ok (byte-array/clone (get old bytes))))))
       (_ ())))
-    (bytes (try/result (build/module (get builds cache) input)))]
+    (bytes (try/result (checked-output loader (build/module (get builds cache) input run))))]
     ; The caller can mutate any reply, including the first one.
     (do
-      (set builds output (variant _ Some (new Image input (byte-array/clone bytes))))
+      ; A host answer is local to this build, even for an unchanged source snapshot.
+      (match (get loader exchange)
+        ((Some {snapshot (Some _)}) ())
+        (_ (set builds output (variant _ Some (new Image input (byte-array/clone bytes))))))
       (variant _ Ok bytes))))
 
 ; Builds a WASI command without executing it or granting it host access.
 (fn build-command [(entry text/T) (loader Workspace) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
-  (let prepared (try/result (prepare entry loader standard ""))
-    (build/command (get prepared graph) (get prepared index))))
+  (let/* [
+    (run (evaluator loader))
+    (prepared (try/result (prepare entry loader standard "")))]
+    (do
+      (symbol/set-evaluator (get prepared index) run)
+      (checked-output loader (build/command (get prepared graph) (get prepared index))))))
 
 ; Begins a compilation request.
 ; Creates an empty table of source files.
@@ -206,7 +277,7 @@
 
 ; Opens a workspace that can reuse unchanged syntax during checks and builds.
 (fn loader [(files Files) (library Files)] Workspace
-  (new Workspace (read-files files library) (get files cache) (get files history) (get files builds)))
+  (new Workspace (read-files files library) (get files cache) (get files history) (get files builds) (variant _ None)))
 
 ; Requests multiple exports from a host.
 ; Allocates an array of empty names.

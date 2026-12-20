@@ -2,7 +2,7 @@
 (import body)
 (import default)
 (import demand)
-(import derive)
+(import derivation)
 (import function)
 (import inference)
 (import instance)
@@ -93,9 +93,7 @@
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (indices (map/T i32/T (list/T BoundIndex))) (outer (option/T Scope))
   (project (option/T (-> body/Expr body/Expr))) (key i32/T)])
-(struct/private Derivation [(decl symbol/Definition) (name text/T) (receiver signature/Type)
-  (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
-(struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T Derivation))
+(struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T derivation/T))
   (closures (list/T body/Expr))])
 (type/alias/private Visits (map/T i32/T (list/T Work)))
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
@@ -2430,18 +2428,10 @@
       (list/any b (lambda [y]
         (and (= (get x slot) (get y slot)) (same-known (get x value) (get y value) seen))))))))
 
-; The same concrete type can have separate equality, ordering and hashing implementations.
-(fn/private same-method [(a (option/T Derivation)) (b (option/T Derivation))] bool/T
-  (match a
-    ((None) (match b ((None) true) (_ false)))
-    ((Some x) (match b
-      ((Some y) (and (ref/same (get x decl) (get y decl)) (text/= (get x name) (get y name))))
-      (_ false)))))
-
 ; Group visits by specialization, callback depth and case shape.
 ; The exact method, specialization and callback comparison still decides whether to enqueue a visit.
 (fn/private enqueue [(search Search) (origin instance/T) (args Callbacks)
-  (indices Indices :default (variant _ Empty)) (derived (option/T Derivation) :default (variant _ None))] unit/T
+  (indices Indices :default (variant _ Empty)) (derived (option/T derivation/T) :default (variant _ None))] unit/T
   (let/* [
     (types (instance/key (get origin target) (get origin types)))
     (key (+ (* 31 (+ (* 31 types) (callback-depth args))) (callback-key args)))
@@ -2449,7 +2439,7 @@
     (prior (map/get-or seen key (list/empty)))]
     (if (list/any prior (lambda [known]
       (and (ref/same (get (get known origin) target) (get origin target))
-        (same-method (get known derived) derived)
+        (derivation/same-method (get known derived) derived)
         (same-indices (get known indices) indices)
         (signature/same-types (get (get known origin) types) (get origin types))
         (same-callbacks (get known callbacks) args)))) ()
@@ -2500,7 +2490,7 @@
     (_ false)))
 
 (fn/private follow [(search Search) (work Work) (item symbol/Definition)
-  (types (array/T signature/Type)) (args Callbacks) (derived (option/T Derivation) :default (variant _ None))
+  (types (array/T signature/Type)) (args Callbacks) (derived (option/T derivation/T) :default (variant _ None))
   (indices Indices :default (variant _ Empty))] unit/T
   (let origin (get work origin)
     (if (and (> (array/length types) 0) (instance/expanding origin item types))
@@ -3011,47 +3001,23 @@
           (match (get receiver head)
             ((Named item)
               (follow search work item (get receiver args) (list/empty)
-                (variant _ Some (new Derivation decl name receiver output inputs dispatch))))
+                (variant _ Some (new derivation/T decl name receiver output inputs dispatch))))
             (_ (unresolved))))
         (_ (unresolved)))
       (unresolved))))
 
-; Inspect the same specialized expression that emission lowers for defaults, display and JSON.
-; The generated input is a value, so there are no callback bindings to seed.
-(fn/private inspect-generated [(index symbol/T) (search Search) (work Work) (item Derivation)]
+; Generated values introduce no callback bindings of their own.
+(fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item derivation/T)]
   (result/T unit/T signature/Error)
-  (let/* [
-    (receiver (get item receiver))
-    (target (get (get work origin) target))
-    (owner (get target owner))
-    (ctx (signature/context index target owner))
-    (enum? (variant/is-enum receiver))
-    (fields (if enum? (array/literal declaration/Field)
-      (try/result (record/fields ctx owner receiver (get target source) (get target token)))))
-    (expr (match (get item dispatch)
-      ((DefaultRecord) (body/default-record (get item decl) receiver fields))
-      ((Generate kind)
-        (let cases (if enum? (try/result (variant/cases ctx receiver (get target source) (get target token)))
-          (array/literal declaration/Case))
-          (try/result (body/derive-method index (array/get (get item inputs) 0) receiver
-            (get item output) fields cases kind))))
-      (_ (trap))))
-    (bindings (inference/of-binders (array/literal reader/Form)))]
-    (variant _ Ok (inspect-body index search work bindings ctx expr (array/literal declaration/Parameter)))))
-
-; Queue nested derivations so recursive data types use the ordinary specialization guard.
-(fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item Derivation)]
-  (result/T unit/T signature/Error)
-  (match (get item dispatch)
-    ((:or (DefaultRecord) (Generate _)) (inspect-generated index search work item))
-    ; Mirror the emitter's derived-fields calls, including every possible enum payload.
-    ((:or (Equality) (Hash) (Ordering))
-      (let fields (try/result (derive/field-types index (get (get work origin) target) (get item receiver)))
-        (variant _ Ok (array/for-each fields (lambda [field]
-          (method-call index search work (get item decl) (get item name) (signature/underlying field)
-            (array/repeat field (array/length (get item inputs))) (get item output)
-            (array/literal signature/Type) (list/empty)))))))
-    (_ (trap))))
+  (match (try/result (derivation/work index (get (get work origin) target) item))
+    ((Expression ctx expr)
+      (let bindings (inference/of-binders (array/literal reader/Form))
+        (variant _ Ok (inspect-body index search work bindings ctx expr (array/literal declaration/Parameter)))))
+    ((Fields fields)
+      (variant _ Ok (array/for-each fields (lambda [field]
+        (method-call index search work (get item decl) (get item name) (signature/underlying field)
+          (array/repeat field (array/length (get item inputs))) (get item output)
+          (array/literal signature/Type) (list/empty))))))))
 
 ; A later mismatch can rule out the whole pattern even when an earlier part is unknown.
 ; Missing payload slots never establish a positive match.
@@ -5250,7 +5216,7 @@
 ; Identifies a body whose validity can depend on the effects of other bodies.
 (fn requires-proof [(item body/Function)] bool/T
   (let sig (get item signature)
-    (or (callback-proof sig) (match (annotation (get sig definition)) ((Some _) true) (_ false)))))
+    (or (get sig staged) (callback-proof sig) (match (annotation (get sig definition)) ((Some _) true) (_ false)))))
 
 ; An inserted or removed helper can shift independent effect roots.
 ; Match checked bodies in order and scan each earlier function at most once.

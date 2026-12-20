@@ -125,11 +125,19 @@ function compile({compiler}, group) {
   if (group[0].selection) names.unshift('--filter', group[0].selection)
   if (!list) names.unshift('--table')
   if (names.length) names.unshift('--')
-  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block, heap})
+  const scalar = list ? undefined : group.length === 1 ? 'once' : 'defer'
+  const args = compilerArgs(compiler, layout, list ? 'test-list' : 'tests', names, {block, heap, scalar})
   return new Promise((resolve, reject) => {
     const child = execFile('wasmtime', args, {encoding: 'buffer', maxBuffer: 256 * 1024 * 1024},
       (error, stdout, stderr) => {
         if (error) {
+          if (error.code === 4 && scalar === 'defer' && stderr.equals(Buffer.from('DXSCALAR1\n'))) return resolve(null)
+          if (error.code === 4 && scalar === 'once' && stdout.length) {
+            try {
+              resolve(compileStandalone(compiler, group[0].entry, 'tests', {layout, names, block, heap, pending: stdout}))
+            } catch (error) { reject(error) }
+            return
+          }
           const message = stderr.toString().trimEnd() || error.message
           if (!list && error.code === 1 && !stdout.length && message === 'tests takes no names or --from') {
             reject(new Error('Unsupported test runner. Rebuild the standalone compiler from this checkout.'))
@@ -145,6 +153,10 @@ async function compileGroup(standalone, group) {
   let results
   try {
     const bytes = await compile(standalone, group)
+    if (bytes === null) {
+      for (const job of group) await compileGroup(standalone, [job])
+      return
+    }
     results = compilerFrames(bytes, group.length, 'test')
   } catch (error) {
     for (const job of group) job.finish({error: error.message})

@@ -1,0 +1,53 @@
+(import adapter)
+(import program)
+(import signature)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn/private positions [(code text/T)] (result/T (array/T i32/T) text/T)
+  (let/* [
+    (files (adapter/files))
+    (library (adapter/files))
+    (_ (adapter/put files "app.dx" code))
+    (_ (adapter/put library "std/equal.dx" (text/format
+      "(trait Eq (equal [Self Self] bool/T)) "
+      "(fn (same (A Eq)) [(a A) (b A)] bool/T (method Eq equal a b))")))
+    (_ (adapter/put library "std/default.dx" (text/format
+      "(trait T (value [] Self :static)) "
+      "(fn (value (A T)) [] A (method/static T value A))")))
+    (input (try/result (adapter/open "app.dx" (adapter/loader files library) true)))
+    (checked (try/result (program/check (get input graph) (get input index)) :map-error signature/format-error))]
+    (variant _ Ok (array/map (get checked computations) (lambda [item]
+      (get (get (get (get item signature) definition) token) start))))))
+
+(test "compile orders both generated methods of one receiver before their caller"
+  (match (positions (text/format
+    "(import std/equal) (import std/default) "
+    "(struct Leaf [(n i32/T)]) (struct Box [(leaf Leaf)] :derive [equal/Eq default/T]) "
+    "(impl equal/Eq Leaf (equal same)) (impl default/T Leaf (value make)) "
+    "(fn value [] bool/T (compile (equal/same ((default/value Box)) ((default/value Box))))) "
+    "(fn same [(a Leaf) (b Leaf)] bool/T (compile true)) "
+    "(fn make [] Leaf (new Leaf (compile 42)))"))
+    ((Ok (:array first second outer)) (and (> first outer) (> second outer) (!= first second)))
+    (_ false)))
+
+(fn/private recursive [(body text/T)] (result/T (array/T i32/T) text/T)
+  (positions (text/format
+    "(import std/equal) (global (mut g) bool/T true) "
+    "(struct Leaf [(n i32/T)]) (enum Chain (End) (Link Leaf Chain) :derive [equal/Eq]) "
+    "(impl equal/Eq Leaf (equal same)) "
+    "(fn value [] bool/T (compile (equal/same (variant Chain End) (variant Chain End)))) "
+    "(fn same [(a Leaf) (b Leaf)] bool/T " body ")")))
+
+(test "compile follows every payload of recursive derived equality"
+  (and
+    (match (recursive "(compile true)")
+      ((Ok (:array inner outer)) (> inner outer))
+      (_ false))
+    (match (recursive "(value)")
+      ((Err error) (text/contains error "cycle between compile expressions"))
+      (_ false))
+    (match (recursive "(global/get g)")
+      ((Err error) (text/contains error "compile cannot depend on runtime globals"))
+      (_ false))))

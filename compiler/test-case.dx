@@ -65,7 +65,14 @@
           (_ (variant _ Ok ())))))))]
     (variant _ Ok (array/of-vector out))))
 
+; Resolves test declarations using their original export identities.
+(fn bodies [(tests (array/T T)) (index symbol/T)] (result/T (array/T body/Function) signature/Error)
+  (array/try-map tests (lambda [test] (program/check-definition index (get test target)))))
+
 ; Checks entry-file tests without emitting code or adding test names to the callable functions.
-(fn check [(input source/Program) (index symbol/T)] (result/T (array/T body/Function) signature/Error)
-  (array/try-map (try/result (declarations input))
-    (lambda [test] (program/check-definition index (get test target)))))
+(fn check [(input source/Program) (index symbol/T) (checked program/Checked)] (result/T (array/T body/Function) signature/Error)
+  (let tests (try/result (bodies (try/result (declarations input)) index))
+    (do
+      (if (array/any tests (lambda [item] (get (get item signature) staged)))
+        (do (try/result (program/with-tests index checked tests)) ()) ())
+      (variant _ Ok tests))))

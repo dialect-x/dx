@@ -1,0 +1,60 @@
+(import source)
+(import std/array)
+(import std/byte-array)
+(import std/json)
+(import std/line-index)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+; Binds one isolated scalar computation to its source snapshot, location and Wasm module.
+(struct Request [(id text/T) (snapshot text/T) (path text/T) (line i32/T) (column i32/T) (kind text/T) (wasm byte-array/T)])
+
+; Produces a canonical signed decimal result or reports why the computation failed.
+(type/alias Evaluator (-> Request (result/T text/T text/T)))
+
+(fn/private hash [(value text/T)] (result/T text/T text/T)
+  (variant _ Ok (sha256/hex (try/result (utf8/encode value) :map-error (lambda [_] "invalid compile request")))))
+
+; Includes every loaded namespace and its exact file contents in the identity for a retry.
+(fn snapshot [(input source/Program)] (result/T text/T text/T)
+  (let parts (try/result (array/try-map (get input units) (lambda [(unit source/Unit)] (result/T text/T text/T)
+    (let file (get unit source)
+      (variant _ Ok (text/format (json/quote (get (get unit body) owner)) "," (json/quote (get file path))
+        "," (try/result (source/digest file))))))))
+    (hash (text/format (json/quote (get input entry)) "\n" (text/join parts "\n")))))
+
+; Identifies the typed module as well as the place that requested it.
+(fn create [(snapshot text/T) (file source/Source) (at i32/T) (kind text/T) (wasm byte-array/T)]
+  (result/T Request text/T)
+  (let/* [
+    (_ (if (> (byte-array/length wasm) 1048576) (raise "expected at most 1 MiB of compile-time Wasm") ()))
+    (pos (line-index/position (source/lines file) at))
+    (id (try/result (hash (text/format snapshot "," (json/quote (get file path)) "," at "," kind "," (sha256/hex wasm)))))]
+    (variant _ Ok (new Request id snapshot (get file path) (get pos line) (get pos column) kind wasm))))
+
+; Encodes a request header for a host that receives the Wasm bytes separately.
+(fn metadata [(request Request)] text/T
+  (text/format "{\"id\":" (json/quote (get request id)) ",\"snapshot\":" (json/quote (get request snapshot))
+    ",\"path\":" (json/quote (get request path)) ",\"line\":" (get request line) ",\"column\":" (get request column)
+    ",\"kind\":" (json/quote (get request kind)) "}"))
+
+; Holds one value that the emitter can insert as a primitive literal.
+(enum Scalar (Int i32/T) (Wide i64/T) (Bool bool/T))
+
+; Accepts just the canonical decimal spelling for the exact scalar type.
+(fn decode [(kind text/T) (reply text/T)] (result/T Scalar text/T)
+  (let invalid "invalid compile-time result"
+    (match kind
+      ("bool" (match reply
+        ("0" (variant _ Ok (variant _ Bool false)))
+        ("1" (variant _ Ok (variant _ Bool true)))
+        (_ (raise invalid))))
+      ("i32" (match (text/parse-i32 reply)
+        ((Some n) :when (text/= reply (text/of-i32 n)) (variant _ Ok (variant _ Int n)))
+        (_ (raise invalid))))
+      ("i64" (match (text/parse-i64 reply)
+        ((Some n) :when (text/= reply (text/of-i64 n)) (variant _ Ok (variant _ Wide n)))
+        (_ (raise invalid))))
+      (_ (raise invalid)))))

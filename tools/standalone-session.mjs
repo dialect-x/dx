@@ -3,7 +3,7 @@ import {readFileSync, statSync} from 'node:fs'
 import {hash} from './artifact.mjs'
 import {cachedCompilation, stageCompiler} from './standalone-cache.mjs'
 import {dirname, resolve} from 'node:path'
-import {checkGrants, compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
+import {answerScalar, checkGrants, compilerFeatures, compilerArgs, definitionPath, sourceDiagnostic, sourceLayout, standard, workerHeap} from './standalone.mjs'
 
 /** Reads UTF-8 requests and replies separated only by LF, CRLF or CR. */
 export async function* protocolLines(input) {
@@ -113,6 +113,7 @@ export function displaySessionReply(line, reply, layout) {
 /** Keeps a compiler alive while the entry and its WASI directory grants stay the same. */
 export function standaloneSession(compiler, entry, workspace, {checker = false, builder = false} = {}) {
   let worker
+  let ready = Promise.resolve()
   function close() {
     worker?.close()
     worker = undefined
@@ -125,7 +126,15 @@ export function standaloneSession(compiler, entry, workspace, {checker = false, 
     build(module) { return request(module ? 'module' : 'build') },
   }
 
-  async function request(line, encoded = false) {
+  // A build can exchange several private replies before the next public request.
+  function request(line, encoded = false) {
+    if (checker) return run(line, encoded)
+    const result = ready.then(() => run(line, encoded))
+    ready = result.then(() => {}, () => {})
+    return result
+  }
+
+  async function run(line, encoded) {
     let reply
     try {
       const layout = sourceLayout(entry, workspace)
@@ -138,11 +147,18 @@ export function standaloneSession(compiler, entry, workspace, {checker = false, 
       if (worker?.key !== key) {
         close()
         const names = checker ? ['check', layout.root, dirname(standard)] : []
-        const options = checker ? {inputBytes: Buffer.byteLength(line)} : {builder}
+        const options = checker ? {inputBytes: Buffer.byteLength(line)} : {builder, scalar: 'session'}
         const args = compilerArgs(compiler, layout, 'session', names, options)
         worker = {key, ...compilerSession(args)}
       }
-      const value = await worker.exchange(line)
+      let value = await worker.exchange(line)
+      if (!checker && (line === 'build' || line === 'module') && value.startsWith('DXSCALAR1 ')) {
+        const answers = []
+        do {
+          const {answer} = answerScalar(value, answers)
+          value = await worker.exchange(JSON.stringify(answer))
+        } while (value.startsWith('DXSCALAR1 '))
+      }
       // Successful check replies already contain display paths and can pass through unchanged.
       if (checker && encoded && value.startsWith('{"ok":true')) return value
       reply = displaySessionReply(line, JSON.parse(value), layout)

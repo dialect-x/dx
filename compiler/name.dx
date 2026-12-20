@@ -152,7 +152,7 @@
       "module/name" "struct/opaque" "struct/private" "trait/private" "type/alias" "type/alias/private"
       "wasm/rec")
       (variant _ Reserved name "a module declaration"))
-    ((:or "and" "apply" "as" "block" "break" "catch" "continue" "do" "get" "if" "lambda" "leave" "let" "match"
+    ((:or "and" "apply" "as" "block" "break" "catch" "compile" "continue" "do" "get" "if" "lambda" "leave" "let" "match"
       "method" "new" "or" "raise" "rethrow" "return" "set" "throw" "try" "variant" "while" "with" "catch/all"
       "catch/ref" "if/let" "if/likely" "if/unlikely" "method/bind" "method/ref" "method/static" "try/option"
       "try/result" "variant/fn" "while/let")

@@ -209,18 +209,28 @@
     (and (= (text/code-unit-at s (+ start i)) (text/code-unit-at name i))
       (same-middle s start name (- i 1)))))
 
+(fn/private symbol-slot [(n i32/T) (first i32/T) (last i32/T)] i32/T
+  (i32/& (+ n (+ (* 31 first) (i32/<< last 3))) 511))
+
 ; Checks every unit of a cached symbol before reusing its value.
 (fn/private shared-atom [(names Names) (s text/T) (start i32/T) (end i32/T) (first i32/T)] Value
   (let/* [
     (n (- end start))
     (last (text/code-unit-at s (- end 1)))
-    (slot (i32/& (+ n (+ (* 31 first) (i32/<< last 3))) 511))]
+    (slot (symbol-slot n first last))]
     (match (array/get names slot)
       ((non-null (:as (Symbol name) hit))
         :when (and (= (text/code-unit-length name) n)
           (= (text/code-unit-at name 0) first)
           (= (text/code-unit-at name (- n 1)) last)
           (same-middle s start name (- n 2))) hit)
+      ((non-null (Keyword target))
+        (let value (atom (text/slice-code-units s start end))
+          (do
+            (match value
+              ((Symbol name) :when (text/= name target) (array/set names slot (ref/nullable value)))
+              (_ ()))
+            value)))
       (_ (let value (atom (text/slice-code-units s start end))
         (do (array/set names slot (ref/nullable value)) value))))))
 
@@ -392,14 +402,14 @@
               (match mode ((Roots) ()) (_ (finish mode items frame out item)))
               (scan s (get item end) items frame out mode))))))))
 
-(fn/private parse [(source text/T) (mode Mode) (share-symbols bool/T :default false)] (result/T Document Error)
-  (let/* [
-    (limit (text/code-unit-length source))
-    (names (if (and share-symbols (>= limit 1024))
-      (ref/nullable (array/repeat (ref/null Value) 512))
-      (ref/null Names)))
-    (items (new Pending (array/literal Form) 0 (ref/null Frame) limit names))]
+(fn/private parse-with [(source text/T) (mode Mode) (names (Nullable Names))] (result/T Document Error)
+  (let items (new Pending (array/literal Form) 0 (ref/null Frame) (text/code-unit-length source) names)
     (scan source (source-start source) items (new Frame (ref/null Frame) 0 0 0 false) ((vector/create Form)) mode)))
+
+(fn/private parse [(source text/T) (mode Mode) (share-symbols bool/T :default false)] (result/T Document Error)
+  (parse-with source mode (if (and share-symbols (>= (text/code-unit-length source) 1024))
+    (ref/nullable (array/repeat (ref/null Value) 512))
+    (ref/null Names))))
 
 ; Parses dX source.
 ; Rejects unpaired UTF-16 units in atoms and uses JSON decoding for quoted strings.
@@ -496,6 +506,31 @@
 ; Returns the complete document of a snapshot.
 ; Treat its arrays and nested forms as read-only because other revisions can share them.
 (fn document [(snapshot Snapshot)] Document (get snapshot document))
+
+; Retains every root and reports whether a symbol occurs in the written source.
+(struct SymbolScan [(roots (array/T Form)) (found bool/T)])
+
+(fn/private mentions [(form Form) (name text/T)] bool/T
+  (match (get form value) ((Symbol atom) (text/= atom name)) (_ false)))
+
+; Reads all roots and tests for an exact symbol among the written occurrences.
+; Excludes strings, keywords, comments and implicit names such as the list head of a bracket group.
+; Returns the same nested forms, spans and first error as `read-roots`.
+(fn read-for-symbol [(source text/T) (name text/T)] (result/T SymbolScan Error)
+  (let/* [
+    (n (text/code-unit-length name))
+    (_ (if (or (= n 0) (> n 32) (<= (text/code-unit-at name 0) 58) (< (text/code-unit-length source) 1024))
+      (let doc (try/result (read source))
+        (return (variant _ Ok (new SymbolScan (get doc roots)
+          (array/any (get doc written) (lambda [form] (mentions form name))))))) ()))
+    (slot (symbol-slot n (text/code-unit-at name 0) (text/code-unit-at name (- n 1))))
+    (names (array/repeat (ref/null Value) 512))
+    ; Keywords never enter the symbol cache during scanning.
+    ; This slot stays reserved until an exact match replaces its marker.
+    (_ (array/set names slot (ref/nullable (variant Value Keyword name))))
+    (doc (try/result (parse-with source (variant _ Roots) (ref/nullable names))))]
+    (variant _ Ok (new SymbolScan (get doc roots)
+      (match (array/get names slot) ((non-null (Keyword _)) false) (_ true))))))
 
 ; Reads all top-level forms without indexing every occurrence.
 ; Preserves the nested forms, spans and first error of `read`.

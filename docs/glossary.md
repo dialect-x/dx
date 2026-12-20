@@ -84,6 +84,11 @@ A named command target in `dx.lib` selects the source file to build or run.
 A [command parser](../.claude/skills/dx/references/commands/supplied-arguments.md) combines argument declarations with a function that turns validated input into a typed value.
 [std/command](../std/command.dx) parses supplied words and [std/cli](../std/cli.dx) reads process arguments.
 
+### Compile expression
+
+A [compile expression](spec/compile.md) asks the compiler to evaluate a closed computation when building the program.
+The result becomes a typed constant and code needed only for that computation can disappear from the final module.
+
 ### Component
 
 A [component](../.claude/skills/dx/references/wasm-interop/components.md) exposes a typed interface to a host through the WebAssembly Component Model.

@@ -1,4 +1,6 @@
 (import body)
+(import compile-host)
+(import std/iter)
 (import session-request)
 (import binary)
 (import function)
@@ -116,7 +118,7 @@
       (let data (try/result (read false path))
         (do (record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T)])
+(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (host (option/T compile-host/T))])
 
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
@@ -133,7 +135,7 @@
         (standard (get input standard))
         (block (match example
           ((None) :when (get input block)
-            (variant option/T Some (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read documentation block"))))
+            (variant option/T Some (try/result (compile-host/source (get input host)) :map-error (lambda [_] "cannot read documentation block"))))
           (_ example)))
         (resolver (if (get input library)
           (let libraries (try/result (libraries (path/parent path) files))
@@ -143,7 +145,7 @@
     ((None)
       (if (get input library) (raise "--library requires --entry")
         (if (and (get input standard) (! (get input separate))) (raise "--std requires --entry")
-          (match (cli/read-stdin-text)
+          (match (compile-host/source (get input host))
             ((Err (InvalidUtf8 at)) (raise (text/format "<stdin>: invalid UTF-8 at byte " at)))
             ((Err _) (raise "cannot read source"))
             ((Ok "") :when (get input separate) (raise "<stdin>: empty source stream"))
@@ -382,6 +384,7 @@
     (prepared (match locate ((Some show) (with base {locate show})) (_ base)))
     (input (get prepared graph))
     (index (get prepared index))
+    (_ (symbol/set-evaluator index (compile-host/evaluator (get request host))))
     (start (option/value-or owner (get input entry)))]
     (match query
       ((References)
@@ -445,7 +448,7 @@
             (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}"))))))
       ((Tests)
         (let/* [
-          (bytes (try/result (suite/compile input index (get request table) test-filter) :map-error signature/format-error))
+          (bytes (try/result (suite/build input index (get request table) test-filter) :map-error signature/format-error))
           (inputs (try/result (utf8/encode (try/result (source-inputs original files)))
             :map-error (lambda [_] "invalid test input metadata")))]
           (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
@@ -610,7 +613,7 @@
   (inspect cache overlay (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) ""
     (lambda [prepared files]
       (let/* [
-        (bytes (try/result (build/prepared prepared plain)))
+        (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host)))))
         (paths (array/map files json/quote))]
         (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
           "\",\"sources\":[" (text/join paths ",") "]}"))))))
@@ -826,17 +829,18 @@
     (locate (match names
       ((:array "check" root standard) (locations root standard false))
       (_ (lambda [(answer text/T)] answer))))]
-    (match (cli/fold-stdin-lines (fresh-session entry locate)
-      (lambda [(cache SessionCache) (line text/T)] (result/T SessionCache text/T)
-        (match (session-request/batch-entry batch line)
-          ((Some file)
-            (let next (fresh-session (with entry {entry (variant _ Some file)}) locate)
-              (do (cli/println "{\"ok\":true}") (variant _ Ok next))))
-          ((None)
-            (do
-              (cli/write-bytes (session-answer (reply cache line checker batched)))
-              (cli/print "\n")
-              (variant _ Ok cache))))))
+    (match (iter/try-fold (compile-host/lines (get entry host)) (fresh-session entry locate)
+      (lambda [(cache SessionCache) (part (result/T text/T cli/TextReadError))] (result/T SessionCache text/T)
+        (let line (try/result part :map-error (lambda [_] "cannot read session input"))
+          (match (session-request/batch-entry batch line)
+            ((Some file)
+              (let next (fresh-session (with entry {entry (variant _ Some file)}) locate)
+                (do (cli/println "{\"ok\":true}") (variant _ Ok next))))
+            ((None)
+              (do
+                (cli/write-bytes (session-answer (reply cache line checker batched)))
+                (cli/print "\n")
+                (variant _ Ok cache)))))))
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read session input") (cli/exit 1))))))
 
@@ -923,11 +927,16 @@
         :locate (locations root standard (match (get entry entry) ((None) true) (_ false)))))
     (_ (batch entry owner query names))))
 
-(fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
-  (match names
-    ((:array "--table" :rest rest) :when (match query ((Tests) true) (_ false))
-      (dispatch (with entry {table true}) owner query rest))
-    (_ (dispatch entry owner query names))))
+(fn/private run [(input Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
+  (let entry (match query
+    ((:or (Tests) (Build) (Mapped) (Plain) (Emit) (BuildInputs) (ModuleInputs) (ComponentInputs) (EmitInputs))
+      (with input {host (compile-host/open false)}))
+    ((Session) :when (= (array/length names) 0) (with input {host (compile-host/open true)}))
+    (_ input))
+    (match names
+      ((:array "--table" :rest rest) :when (match query ((Tests) true) (_ false))
+        (dispatch (with entry {table true}) owner query rest))
+      (_ (dispatch entry owner query names)))))
 
 ; A missing result names the file exactly as the caller wrote it.
 ; Exit 3 keeps the host from expanding the path in this diagnostic.
@@ -1001,7 +1010,7 @@
         (match names ((:or (:array) (:array "check") (:array "check" _ _) (:array "--batch" _ :rest)) true) (_ false)))
         (session entry names)
         (do (cli/eprintln "session [check [ROOT STANDARD] | -- --batch FILE ...] requires --entry without --from or --test-block") (cli/exit 1))))
-    (_ (match (one-shot entry owner query names)
+    (_ (match (compile-host/finish (get entry host) (one-shot entry owner query names))
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Module data)) (cli/write-bytes data))
       ((Ok (Mapping data mapping))
@@ -1029,7 +1038,7 @@
           (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
           (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
           (command/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
-          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false)))
+          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false (variant _ None))))
         (command/flag "library" :help "Resolve imports through dx.lib beside the entry.")
         (lambda [input enabled] (with input {library enabled})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")

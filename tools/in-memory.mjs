@@ -6,13 +6,14 @@
  * A snapshot keeps the same operations with its source files fixed at creation.
  * @param {WebAssembly.Module} module Built from compiler/adapter.dx.
  * @param {Record<string, string>} [standardLibrary] Library sources keyed by std/...dx paths.
+ * @param {{evaluateScalar?: Function}} [options] Optional synchronous host for isolated build-time values.
  * @returns A compiler that returns {bytes} on success or {error} for a source diagnostic.
  */
-export function createCompiler(module, standardLibrary) {
-  return instantiate(module, standardLibrary)
+export function createCompiler(module, standardLibrary, {evaluateScalar} = {}) {
+  return instantiate(module, standardLibrary, undefined, evaluateScalar)
 }
 
-function instantiate(module, standardLibrary, prepared) {
+function instantiate(module, standardLibrary, prepared, evaluateScalar) {
   const host = new WebAssembly.Instance(module).exports
 
   if (!host.memory || !host.offsets) throw new TypeError('Rebuild compiler/adapter.dx with --module for the in-memory transfer page')
@@ -77,14 +78,17 @@ function instantiate(module, standardLibrary, prepared) {
   function output(result) {
     const error = unpack(host.message(result))
     if (error) return {error}
-    const data = host.bytes(result)
+    return {bytes: copyBytes(host.bytes(result))}
+  }
+
+  function copyBytes(data) {
     const bytes = new Uint8Array(host.size(data))
     for (let offset = 0; offset < bytes.length; offset += page.length) {
       const count = Math.min(bytes.length - offset, page.length)
       host['copy-bytes'](data, offset, count)
       bytes.set(page.subarray(0, count), offset)
     }
-    return {bytes}
+    return bytes
   }
 
   function reply(result, field) {
@@ -146,6 +150,31 @@ function instantiate(module, standardLibrary, prepared) {
 
   function fromFiles(files) {
     const loader = standard => host.loader(files, standard ? library : empty)
+    // Keep pending modules separate from ordinary diagnostics and from cached source queries.
+    function build(standard, compile) {
+      const workspace = loader(standard)
+      if (!evaluateScalar || !host['begin-evaluation']) return output(compile(workspace))
+      host['begin-evaluation'](workspace)
+      for (;;) {
+        const result = output(compile(workspace))
+        if (!result.error) return result
+        const header = unpack(host['evaluation-request'](workspace))
+        if (!header) return result
+        const request = JSON.parse(header)
+        const bytes = copyBytes(host['evaluation-wasm'](workspace))
+        let reply
+        try {
+          reply = evaluateScalar(request.kind, bytes, Object.freeze(request))
+        } catch {
+          reply = {error: 'compile-time evaluator failed'}
+        }
+        const success = typeof reply?.value === 'string' && reply.error === undefined
+        const text = success ? reply.value : reply?.error
+        const valid = typeof text === 'string' && text.length <= 1024 && text.isWellFormed()
+        if (!host['supply-evaluation'](workspace, pack(request.id), Number(success && valid),
+          pack(valid ? text : 'invalid compile-time result'))) return result
+      }
+    }
     // The tables never change within this snapshot, but cursor positions are unbounded.
     let answers
     // Keep at most one full source preview while the user tries different names.
@@ -264,12 +293,12 @@ function instantiate(module, standardLibrary, prepared) {
         return query('rename', path, standard, selector, name)
       },
       compile(path, names, standard = standardLibrary !== undefined) {
-        return output(names === undefined
-          ? host['compile-module'](pack(path), loader(standard), Number(standard))
-          : host.compile(pack(path), loader(standard), packNames(names), Number(standard)))
+        return build(standard, workspace => names === undefined
+          ? host['compile-module'](pack(path), workspace, Number(standard))
+          : host['compile-selected'](pack(path), workspace, packNames(names), Number(standard)))
       },
       buildCommand(path, standard = standardLibrary !== undefined) {
-        return output(host['build-command'](pack(path), loader(standard), Number(standard)))
+        return build(standard, workspace => host['build-command'](pack(path), workspace, Number(standard)))
       },
     }
   }
@@ -280,7 +309,7 @@ function instantiate(module, standardLibrary, prepared) {
     snapshot,
     /** Instantiates another trusted dX adapter sharing only sealed standard library texts. */
     withAdapter(module) {
-      return instantiate(module, standardLibrary, texts)
+      return instantiate(module, standardLibrary, texts, evaluateScalar)
     },
     check(sources, path, standard) {
       return snapshot(sources).check(path, standard)

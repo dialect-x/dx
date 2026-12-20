@@ -45,7 +45,7 @@ Both queries report half-open UTF-16 ranges and accept `--test-block`.
 Keep the listing path independent of Wasm emission and compare names and positions against the production runner.
 Keep test declaration parsing in `test-case.dx` so position queries can check test bodies without importing the emitter.
 Run `./dx test compiler/position.test.dx` to verify seed references and helper calls.
-Follow `suite/compile` for test exports, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
+Follow `suite/build` for test exports, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
 
 Use `--entry a.test.dx tests -- --batch b.test.dx c.test.dx` to compile sibling suites within one set of directory grants.
 Use `test-list` instead of `tests` to batch listings.

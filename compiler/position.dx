@@ -4,6 +4,7 @@
 (import demand)
 (import effect)
 (import std/line-index)
+(import std/list)
 (import std/map)
 (import std/set)
 (import function)
@@ -392,12 +393,19 @@
     (_ (or (text/starts-with op "i32/") (text/starts-with op "i64/")
       (text/starts-with op "f32/") (text/starts-with op "f64/")))))
 
+; Checked operands can retain a use site after an earlier operand exits.
+(fn/private visit-body [(q Query) (item body/Function)] unit/T
+  (do
+    (match (get item body) ((Some expr) (visit q expr)) (_ ()))
+    (list/for-each (get item omitted) (lambda [expr] (visit q expr)))))
+
 (fn/private visit [(q Query) (expr body/Expr)] unit/T
   (let/* [
     (form (get expr form))
     (type (get expr type))
     (child (lambda [(value body/Expr)] unit/T (visit q value)))]
     (match (get expr op)
+      ((Compile helper) (visit-body q helper))
       ((Local binder)
         (if (hit q form)
           (do (set q binder (get binder start)) (reference q (get q source) binder type (origin q binder))) ()))
@@ -734,7 +742,7 @@
           (let message (signature/format-error issue)
             (do (set state recording (variant _ Rejected message)) message)))))
       (_ (try/result (validate state index exports)))
-      (tests (try/result (test-case/check input index) :map-error signature/format-error))
+      (tests (try/result (test-case/check input index checked) :map-error signature/format-error))
       (pass (new Checked index (get checked functions) tests deps (variant _ None) (variant _ None) (ref/null (array/T body/Function))))]
       (do
         (symbol/finish-recording index)
@@ -747,8 +755,9 @@
   (dependencies (option/T program/Dependencies))]
   (result/T Checked signature/Error)
   (let/* [
-    (items (get (try/result (program/check input index :previous previous :dependencies dependencies)) functions))
-    (tests (try/result (test-case/check input index)))]
+    (checked (try/result (program/check input index :previous previous :dependencies dependencies)))
+    (items (get checked functions))
+    (tests (try/result (test-case/check input index checked)))]
     (variant _ Ok (new Checked index items tests dependencies (variant _ None) (variant _ None) (ref/null (array/T body/Function))))))
 
 ; Tests whether an editor recording belongs to this exact graph and symbol index.
@@ -956,7 +965,7 @@
           (if (contains q (get (get sig definition) form))
             (do
               (if definition () (parameters q (get sig parameters)))
-              (match (get test body) ((Some expr) (visit q expr)) (_ ()))) ()))))
+              (visit-body q test)) ()))))
       (array/for-each local (lambda [item]
         (let/* [
           (sig (get item signature))
@@ -968,7 +977,7 @@
               (if (hit q token)
                 (function-site q sig)
                 (do (parameters q (get sig parameters))
-                  (match (get item body) ((Some expr) (visit q expr)) (_ ()))))) ()))))
+                  (visit-body q item)))) ()))))
       (match (get cursor helper)
         ((Some {first item second type}) (reference q file (get item token) type (variant _ Some (new Target item (array/literal _)))))
         (_ ()))

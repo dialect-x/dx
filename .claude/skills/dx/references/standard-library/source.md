@@ -39,6 +39,8 @@ The [lookup benchmark](../../../../../bench/workloads.md#stored-prefix-lookup) c
 ## Reading source revisions
 
 Use [`reader/read`](../../../../../std/reader.dx) for a single parse.
+Use `(reader/read-for-symbol source "name")` for the roots and a `found` flag when one written symbol determines whether to inspect a file further.
+A keyword, comment, quoted string or implicit group head does not count as a symbol.
 Use `reader/snapshot` when editing the same source repeatedly.
 Pass `:share-symbols true` on the first snapshot to allow repeated symbols to share values without merging written occurrences.
 Pass the last successful snapshot to the next call and inspect the result with `reader/document`.

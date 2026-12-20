@@ -795,6 +795,14 @@
       (at code 7 53 "i32/T" false)
       (at code 7 72 "i32/T" false))))
 
+(test "an interrupted call retains the inferred type of its checked callee"
+  (let code (text/format
+    "(fn (keep A) [(x A)] A x)\n"
+    "(fn stop [(n i32/T)] i32/T (keep (keep (as i32/T (return n)))))")
+    (and
+      (at code 2 35 "sample.dx:1:6")
+      (at code 2 35 "(-> i32/T i32/T)" false))))
+
 (test "both array exits retain the captured type or the type supplied by a sibling"
   (let/* [
     (local (text/format

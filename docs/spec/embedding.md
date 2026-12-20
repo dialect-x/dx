@@ -67,3 +67,20 @@ A resident checker reuses the index with the parsed document while the path and 
 The same index supplies one-based Unicode scalar positions for diagnostics and zero-based UTF-16 positions for source maps.
 The index checks neighboring entries before falling back to binary search for distant positions.
 The [definition benchmark](../../bench/locations.md#batched-definition-locations) checks repeated lookups after a long comment prefix.
+
+## Build-time exchange
+
+An embedding host can enable [build-time scalar evaluation](compile.md) by calling `begin-evaluation` on a workspace before starting a build.
+Use `compile-module`, `compile-selected` or `build-command` on the same workspace for every pass.
+A failed pass with an empty `evaluation-request` has an ordinary diagnostic.
+A nonempty response contains a JSON header for a pending computation.
+
+Copy the module from `evaluation-wasm`, evaluate it in isolation and pass the header's ID, a success flag and the result or diagnostic to `supply-evaluation`.
+A mismatched or repeated ID returns false.
+After an accepted answer, repeat the build.
+The [request ID](../../compiler/compile-request.dx) covers the source snapshot, file, offset, scalar type and module digest.
+A changed input invalidates the exchange.
+Begin a new exchange for a separate build, including a retry after a reported failure.
+
+The [JavaScript binding](../../tools/in-memory.mjs) handles these steps for an [evaluator callback](../guide/embedding.md#evaluate-build-time-values).
+The [exchange tests](../../compiler/compile-exchange.test.dx) cover invalid edits, early errors and plain module cache hits.

@@ -115,7 +115,7 @@
       (graph (get prepared graph))
       (index (get prepared index))
       (tests (match (suite/list graph index) ((Ok rows) rows) (_ (trap))))
-      (bytes (match (suite/compile graph index :table true) ((Ok data) data) (_ (trap))))]
+      (bytes (match (suite/build graph index :table true) ((Ok data) data) (_ (trap))))]
       (match (wasm/custom-sections bytes "dx.test-list")
         ((Ok (:array data)) (match (utf8/decode data)
           ((Ok rows) (text/= rows (suite/listing tests)))
@@ -154,27 +154,27 @@
 
 (test "a filtered suite retains only selected roots and checks excluded bodies"
   (let/* [
-    (compile (lambda [(last text/T) (filter text/T)]
+    (emit-source (lambda [(last text/T) (filter text/T)]
       (let prepared (editor (text/format
         "(import/fn pulse \"demo\" \"pulse\" [i32/T] i32/T)"
         "(test \"one pure\" (= 5 (+ 2 3)))"
         "(test \"one attached\" " last ")"))
-        (suite/compile (get prepared graph) (get prepared index) :filter filter))))
+        (suite/build (get prepared graph) (get prepared index) :filter filter))))
     (call "(= (pulse 2) 3)")]
     (and
-      (match (compile call "pure")
+      (match (emit-source call "pure")
         ((Ok bytes)
           (and
             (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false))
             (match (wasm/exports bytes) ((Ok (Link {name "dx.test:one pure"} _)) true) (_ false))))
         (_ false))
-      (match (compile call "attached")
+      (match (emit-source call "attached")
         ((Ok bytes) (match (wasm/imports bytes) ((Ok (Link {module "demo" name "pulse"} (Empty))) true) (_ false)))
         (_ false))
-      (match (compile call "dx.test:")
+      (match (emit-source call "dx.test:")
         ((Ok bytes) (match (wasm/exports bytes) ((Ok (Empty)) true) (_ false)))
         (_ false))
-      (match (compile "42" "pure") ((Err _) true) (_ false)))))
+      (match (emit-source "42" "pure") ((Err _) true) (_ false)))))
 
 (test "only comparisons that decide a conjunction add failure readers"
   (let prepared (editor (text/format
@@ -182,7 +182,7 @@
     " (or (text/= \"x\" \"y\") true)"
     " (! (f32/= (f32/literal \"1\") (f32/literal \"2\")))"
     " (do () (and true (i64/= (i64/literal \"3\") (i64/literal \"4\")))))))"))
-    (match (suite/compile (get prepared graph) (get prepared index))
+    (match (suite/build (get prepared graph) (get prepared index))
       ((Ok bytes)
         (match (wasm/exports bytes)
           ((Ok exports)
@@ -199,13 +199,13 @@
     (graph (get prepared graph))
     (index (get prepared index))]
     (and
-      (match (suite/compile graph index)
+      (match (suite/build graph index)
         ((Ok bytes)
           (match (wasm/exports bytes)
             ((Ok (Link {name "dx.test:case 0" kind (Function)} rest)) (= 31 (list/length rest)))
             (_ false)))
         (_ false))
-      (match (suite/compile graph index :table true)
+      (match (suite/build graph index :table true)
         ((Ok bytes)
           (match (wasm/exports bytes)
             ((Ok (Link {name "dx.test:case 0" kind (Table) index 1} (Empty))) true)
@@ -225,7 +225,7 @@
     (and
       (match (build/plain graph index) ((Ok bytes) (has-global bytes)) (_ false))
       (array/all (array/literal bool/T false true) (lambda [table]
-        (match (suite/compile graph index :table table)
+        (match (suite/build graph index :table table)
           ((Ok bytes) (! (has-global bytes)))
           (_ false)))))))
 
@@ -248,7 +248,7 @@
     (index (get prepared index))]
     (and
       (match (build/plain graph index) ((Ok bytes) (= (data-count bytes) count)) (_ false))
-      (match (suite/compile graph index) ((Ok bytes) (= (data-count bytes) segments)) (_ false)))))
+      (match (suite/build graph index) ((Ok bytes) (= (data-count bytes) segments)) (_ false)))))
 
 (test "only large test pools combine single-use text literals into one data segment"
   (and (text-pool 31 1 31) (text-pool 32 1 1)))
@@ -328,7 +328,7 @@
       (load broken false 1)
       (load fixed true 0)
       (load updated true 1)
-      (result/is-ok (adapter/compile "app.dx" workspace (array/literal text/T "read")))
+      (result/is-ok (adapter/compile-selected "app.dx" workspace (array/literal text/T "read")))
       (= (source/parse-count (get workspace cache)) 0)
       (load short true 1)
       (load updated true 2)
@@ -349,28 +349,28 @@
     (invalid (load (adapter/copy-files files) "x"))
     (missing (with first {read (lambda [(path text/T)] (result/T text/T text/T)
       (if (text/= path "dep.dx") (raise "unavailable") (variant _ Ok entry)))}))
-    (compile (lambda [(workspace adapter/Workspace)] (adapter/compile-module "app.dx" workspace)))
-    (expected (compile (load (adapter/files) "1")))
-    (edited (compile (load (adapter/files) "2")))
-    (error (compile (load (adapter/files) "x")))
+    (emit-source (lambda [(workspace adapter/Workspace)] (adapter/compile-module "app.dx" workspace)))
+    (expected (emit-source (load (adapter/files) "1")))
+    (edited (emit-source (load (adapter/files) "2")))
+    (error (emit-source (load (adapter/files) "x")))
     (mutate (lambda [(reply (result/T byte-array/T text/T))]
       (match reply
         ((Ok bytes) (do (byte-array/set bytes 0 255) true))
         (_ false))))]
     (and
-      (mutate (compile first))
-      (equal/same (compile first) expected)
-      (mutate (compile first))
-      (equal/same (compile first) expected)
-      (text/contains (adapter/message (compile missing)) "unavailable")
+      (mutate (emit-source first))
+      (equal/same (emit-source first) expected)
+      (mutate (emit-source first))
+      (equal/same (emit-source first) expected)
+      (text/contains (adapter/message (emit-source missing)) "unavailable")
       (! (equal/same expected edited))
-      (equal/same (compile second) edited)
-      (mutate (compile second))
-      (equal/same (compile second) edited)
+      (equal/same (emit-source second) edited)
+      (mutate (emit-source second))
+      (equal/same (emit-source second) edited)
       (! (result/is-ok error))
-      (equal/same (compile invalid) error)
-      (equal/same (compile second) edited)
-      (equal/same (compile first) expected))))
+      (equal/same (emit-source invalid) error)
+      (equal/same (emit-source second) edited)
+      (equal/same (emit-source first) expected))))
 
 (test "snapshot checks share independent bodies across body and signature edits"
   (let/* [
@@ -1799,36 +1799,36 @@
 (test "known conditions skip host calls, dead captures and false loop bodies in commands"
   (let/* [
     (empty (output (editor "(fn main [] unit/T ())") true))
-    (compile (lambda [(body text/T)]
+    (emit-source (lambda [(body text/T)]
       (output (editor (text/format "(import/fn missing \"host\" \"missing\" [] bool/T) (fn main [] unit/T " body ")")) true)))]
     (and
-      (equal/same empty (compile "(if (and false (missing)) (trap) ())"))
-      (equal/same empty (compile "(if (or (= 1 1) (missing)) () (trap))"))
-      (equal/same empty (compile "(while (and (< 2 1) (missing)) (trap))"))
-      (equal/same empty (compile "(let f missing (if (and false (f)) (trap) ()))")))))
+      (equal/same empty (emit-source "(if (and false (missing)) (trap) ())"))
+      (equal/same empty (emit-source "(if (or (= 1 1) (missing)) () (trap))"))
+      (equal/same empty (emit-source "(while (and (< 2 1) (missing)) (trap))"))
+      (equal/same empty (emit-source "(let f missing (if (and false (f)) (trap) ()))")))))
 
 (test "a known if emits its test and the selected arm without the other arm's captures"
   (let/* [
-    (compile (lambda [code] (output (editor (text/format
+    (emit-source (lambda [code] (output (editor (text/format
       "(import/fn tick \"env\" \"tick\" [] i32/T) "
       "(import/fn missing \"absent\" \"missing\" [] unit/T) "
       "(fn main [] unit/T " code ")")) true)))
-    (short (compile "(do (tick) (tick) ())"))]
+    (short (emit-source "(do (tick) (tick) ())"))]
     (and
-      (equal/same short (compile "(if/likely (do (tick) false) (missing) (do (tick) ()))"))
-      (equal/same short (compile "(if (! (do (tick) false)) (do (tick) ()) (missing))"))
-      (equal/same short (compile "(let run missing (if (let n (tick) true) (do (tick) ()) (run)))")))))
+      (equal/same short (emit-source "(if/likely (do (tick) false) (missing) (do (tick) ()))"))
+      (equal/same short (emit-source "(if (! (do (tick) false)) (do (tick) ()) (missing))"))
+      (equal/same short (emit-source "(let run missing (if (let n (tick) true) (do (tick) ()) (run)))")))))
 
 (test "discarded conditionals keep the test setup and only the selected arm"
   (let/* [
-    (compile (lambda [code] (output (editor (text/format
+    (emit-source (lambda [code] (output (editor (text/format
       "(import/fn tick \"env\" \"tick\" [] i32/T) "
       "(import/fn missing \"absent\" \"missing\" [] i32/T) "
       "(fn main [] unit/T (do " code " ()))")) true)))
-    (short (compile "(do (tick) (tick))"))]
+    (short (emit-source "(do (tick) (tick))"))]
     (and
-      (equal/same short (compile "(if (do (tick) true) (tick) (missing))"))
-      (equal/same short (compile "(if (do (tick) false) (missing) (tick))")))))
+      (equal/same short (emit-source "(if (do (tick) true) (tick) (missing))"))
+      (equal/same short (emit-source "(if (do (tick) false) (missing) (tick))")))))
 
 (test "commands omit a discarded callback without removing eager selection effects"
   (let/* [
@@ -1838,14 +1838,14 @@
       "(fn local [] i32/T 7) "
       "(fn choose [] (-> i32/T) " code ") "
       "(fn main [] unit/T (do (apply (choose)) ()))"))))
-    (compile (lambda [code] (output (source code) true)))
-    (short (compile "local"))
-    (tick (compile "(do (tick) local)"))]
+    (emit-source (lambda [code] (output (source code) true)))
+    (short (emit-source "local"))
+    (tick (emit-source "(do (tick) local)"))]
     (and
-      (equal/same short (compile "(select local missing true)"))
-      (equal/same short (compile "(select missing local (< 2 1))"))
-      (equal/same short (compile "(let f missing (select local f (! false)))"))
-      (equal/same tick (compile "(select (do (tick) missing) local false)"))
+      (equal/same short (emit-source "(select local missing true)"))
+      (equal/same short (emit-source "(select missing local (< 2 1))"))
+      (equal/same short (emit-source "(let f missing (select local f (! false)))"))
+      (equal/same tick (emit-source "(select (do (tick) missing) local false)"))
       (! (equal/same short tick))
       (match (wasm/imports (output (source "(select local missing true)") false))
         ((Ok (Link {module "absent"} _)) true)
@@ -1853,30 +1853,30 @@
 
 (test "a repeated local call retains only the captures needed by a folded select"
   (let/* [
-    (compile (lambda [choice] (output (editor (text/format
+    (emit-source (lambda [choice] (output (editor (text/format
       "(import/fn mark \"host\" \"mark\" [i32/T] i32/T) "
       "(fn run [(x i32/T)] i32/T "
       "  (let/* [(a (mark 1)) (b (mark 2)) (f (lambda [(n i32/T)] " choice "))] "
       "    (+ (f x) (f (+ x 1))))) "
       "(export \"run\" run) (fn main [] unit/T ())")) true)))
-    (first (compile "a"))]
+    (first (emit-source "a"))]
     (and
-      (equal/same first (compile "(select a b true)"))
-      (equal/same first (compile "(select (+ n b) a false)"))
-      (equal/same (compile "n") (compile "(select n (select a b (= n 0)) true)"))
-      (! (equal/same first (compile "(select a (i32// b n) true)"))))))
+      (equal/same first (emit-source "(select a b true)"))
+      (equal/same first (emit-source "(select (+ n b) a false)"))
+      (equal/same (emit-source "n") (emit-source "(select n (select a b (= n 0)) true)"))
+      (! (equal/same first (emit-source "(select a (i32// b n) true)"))))))
 
 (test "a false loop with setup emits only the condition's observable work"
   (let/* [
-    (compile (lambda [code] (output (editor (text/format
+    (emit-source (lambda [code] (output (editor (text/format
       "(import/fn tick \"env\" \"tick\" [] i32/T) "
       "(import/fn missing \"absent\" \"missing\" [] unit/T) "
       "(fn main [] unit/T " code ")")) true)))
-    (short (compile "(do (tick) ())"))]
+    (short (emit-source "(do (tick) ())"))]
     (and
-      (equal/same short (compile "(while (do (tick) false) (missing))"))
-      (equal/same short (compile "(while :frequency 8 (! (let n (tick) true)) (missing))"))
-      (equal/same short (compile "(let run missing (while (do (tick) false) (run)))")))))
+      (equal/same short (emit-source "(while (do (tick) false) (missing))"))
+      (equal/same short (emit-source "(while :frequency 8 (! (let n (tick) true)) (missing))"))
+      (equal/same short (emit-source "(let run missing (while (do (tick) false) (run)))")))))
 
 (test "folded booleans keep source bindings without retaining extra command globals"
   (let/* [
@@ -1931,14 +1931,14 @@
       (_ false))))
 
 (test "integer equality with a literal zero emits the unary zero test at both widths"
-  (let compile (lambda [(expressions text/T)]
+  (let emit-source (lambda [(expressions text/T)]
     (output (editor (text/format "(fn f [(x i32/T) (y i64/T)] bool/T " expressions ")")) false))
     (and
-      (equal/same (compile "(= (+ x 1) 0)") (compile "(i32/is-zero (+ x 1))"))
-      (equal/same (compile "(i64/= y (i64/literal \"0\"))") (compile "(i64/is-zero y)"))
+      (equal/same (emit-source "(= (+ x 1) 0)") (emit-source "(i32/is-zero (+ x 1))"))
+      (equal/same (emit-source "(i64/= y (i64/literal \"0\"))") (emit-source "(i64/is-zero y)"))
       (equal/same
-        (compile "(and (i32/= x 0) (i64/= y (i64/literal \"0\")))")
-        (compile "(and (i32/is-zero x) (i64/is-zero y))")))))
+        (emit-source "(and (i32/= x 0) (i64/= y (i64/literal \"0\")))")
+        (emit-source "(and (i32/is-zero x) (i64/is-zero y))")))))
 
 (test "empty arrays and zero literals use zero tests inside patterns"
   (let check (lambda [(pattern text/T) (kind text/T) (wide bool/T)]
@@ -2110,10 +2110,10 @@
 
 (test "instruction frequencies distinguish labels and named arguments from annotations"
   (let/* [
-    (compile (lambda [(body text/T)] (output (editor (text/format
+    (emit-source (lambda [(body text/T)] (output (editor (text/format
       "(fn/private add [(frequency i32/T) (right i32/T)] i32/T (+ frequency right))\n"
       "(fn run [(p bool/T)] i32/T " body ")")) false)))
-    (frequency (lambda [(body text/T)] (wasm/custom-sections (compile body) "metadata.code.instr_freq")))
+    (frequency (lambda [(body text/T)] (wasm/custom-sections (emit-source body) "metadata.code.instr_freq")))
     (annotated (lambda [(body text/T)] (match (frequency body) ((Ok (:array _)) true) (_ false))))]
     (and
       (match (frequency "(do (while :frequency true (break :frequency)) (add :frequency 40 :right 2))")
@@ -2276,11 +2276,11 @@
 (test "immutable copies and calls reuse callback and argument slots"
   (let check (lambda [(kind text/T)]
     (let/* [
-      (compile (lambda [(body text/T)]
+      (emit-source (lambda [(body text/T)]
         (output (editor (text/format
           "(fn forward [(f (" kind " i32/T i32/T i32/T)) (x i32/T) (y i32/T)] i32/T " body ")")) false)))
-      (direct (compile "(apply f x y)"))
-      (copies (compile "(let/* [(saved f) (a x) (b y)] (let f saved (apply f a b)))"))]
+      (direct (emit-source "(apply f x y)"))
+      (copies (emit-source "(let/* [(saved f) (a x) (b y)] (let f saved (apply f a b)))"))]
       (and (equal/same direct copies)
         (match (wasm/defined-functions copies)
           ((Ok (:array item))
@@ -2291,11 +2291,11 @@
     (and (check "->") (check "FnRef"))))
 
 (test "a nested closure captures each immutable input slot once"
-  (let compile (lambda [(body text/T)]
+  (let emit-source (lambda [(body text/T)]
     (output (editor (text/format "(fn save [(f (-> i32/T)) (g (-> i32/T))] (-> (-> i32/T)) " body ")")) false))
     (equal/same
-      (compile "(lambda [] (lambda [] (+ (f) (- (f) (g)))))")
-      (compile "(let run f (lambda [] (lambda [] (+ (run) (- (f) (g))))))"))))
+      (emit-source "(lambda [] (lambda [] (+ (f) (- (f) (g)))))")
+      (emit-source "(let run f (lambda [] (lambda [] (+ (run) (- (f) (g))))))"))))
 
 (test "equivalent signatures share a type and adjacent locals follow the two parameters"
   (let bytes (output (editor (text/format
@@ -3086,14 +3086,14 @@
 
 (test "recursive array layouts reuse aliases and preserve reference order across visibility changes"
   (let/* [
-    (compile (lambda [(suffix text/T)]
+    (emit-source (lambda [(suffix text/T)]
       (output (editor (text/format
         "(struct" suffix " Node [(a A) (b B) (c C) (d D) (again A2)]) "
         "(type/alias" suffix " D (array/T B)) (type/alias" suffix " C (array/T (Nullable A))) "
         "(type/alias" suffix " B (array/T (Nullable Node))) (type/alias" suffix " A (array/T Node)) "
         "(type/alias" suffix " A2 (array/T Node)) (fn run [] i32/T (array/length (array/literal Node)))")) false)))
-    (bytes (compile ""))]
-    (and (equal/same bytes (compile "/private"))
+    (bytes (emit-source ""))]
+    (and (equal/same bytes (emit-source "/private"))
       (match (wasm/type-section bytes)
         ((Ok {groups (:array {explicit true count 5} _) types (:array {composite (Struct _)}
           {composite (Array {storage (Value (Reference {nullable false heap (TypeIndex 0)}))})}
@@ -3412,13 +3412,13 @@
       (_ false))))
 
 (test "diamond inheritance and a direct ancestor call emit the same module"
-  (let compile (lambda [(owner text/T)]
+  (let emit-source (lambda [(owner text/T)]
     (output (editor (text/format
       "(trait Root (read [Self] i32/T)) (trait Left :extends Root) (trait Right :extends Root)\n"
       "(trait Both :extends Left Right) (impl Both i32/T) (impl Right i32/T) (impl Left i32/T)\n"
       "(impl Root i32/T (read value)) (fn/private value [(x i32/T)] i32/T x)\n"
       "(fn run [] i32/T (method " owner " read 42))")) false))
-    (equal/same (compile "Root") (compile "Both"))))
+    (equal/same (emit-source "Root") (emit-source "Both"))))
 
 (test "named callbacks share one adapter per specialized target"
   (let/* [

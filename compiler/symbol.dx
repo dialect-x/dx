@@ -1,3 +1,4 @@
+(import compile-request)
 (import declaration)
 (import name)
 (import source)
@@ -52,7 +53,7 @@
 
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
-(struct/opaque T [(root text/T) (scopes (map/T text/T (Nullable Scope))) (instances (map/T i32/T (vector/T Implementation)))
+(struct/opaque T [(root text/T) (mut evaluator (option/T compile-request/Evaluator)) (constants (option/T Constants)) (scopes (map/T text/T (Nullable Scope))) (instances (map/T i32/T (vector/T Implementation)))
   (resolver signature/Resolver) (projections (array/T reader/Form)) (recording (option/T Recording)) (cursors (array/T Cursor))
   (direct (option/T Direct)) (mut checked-storage bool/T)
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey CheckedMembers))
@@ -60,6 +61,24 @@
   (results (map/T (pair/T text/T text/T) signature/Type))
   (ordinary (map/T text/T text/T))
   (targets (map/T (pair/T text/T i32/T) (array/T Prediction)))])
+
+; Identifies one closed expression within its namespace.
+(type/alias Constants (map/T (pair/T text/T i32/T) compile-request/Scalar))
+
+; Gives the host control over execution for a single build.
+(fn set-evaluator [(index T) (evaluator (option/T compile-request/Evaluator))] unit/T
+  (set index evaluator evaluator))
+
+; Retrieves the host evaluator configured for this build.
+(fn evaluator [(index T)] (option/T compile-request/Evaluator) (get index evaluator))
+
+; Isolates materialized constants from editor checks and other requests.
+(fn with-constants [(index T) (constants Constants)] T
+  (with (for-pass index) {constants (variant _ Some constants) evaluator (variant _ None)}))
+
+; Returns a validated build-time result only while rebuilding a checked body.
+(fn constant [(index T) (owner text/T) (site reader/Form)] (option/T compile-request/Scalar)
+  (map/get (try/option (get index constants)) (pair/make owner (get site start))))
 
 ; Associates a predicted callee with its native result convention and percentage.
 (struct Prediction [(definition Definition) (multiple bool/T) (percent i32/T)])
@@ -515,7 +534,7 @@
 ; @param previous Supplies declaration identities for units shared by reference under the same entry.
 (fn collect [(program source/Program) (resolve-item signature/Resolver)
   (previous (option/T T) :default (variant _ None))] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (map/create) resolve-item (array/literal reader/Form)
+  (let index (new T (get program entry) (variant _ None) (variant _ None) (map/create) (map/create) resolve-item (array/literal reader/Form)
     (variant _ None) (array/literal Cursor) (variant _ None) false (map/create) (map/create) (map/create) (map/create) (map/create) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit]

@@ -1,0 +1,198 @@
+(import body)
+(import demand)
+(import derivation)
+(import inference)
+(import instance)
+(import signature)
+(import symbol)
+(import trait)
+(import std/array)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(type/alias/private Key (pair/T text/T text/T))
+; Resolves an unchecked library body against the active compiler snapshot.
+(type/alias Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
+(struct/private Graph [(index symbol/T) (resolve Resolver) (items (map/T Key body/Function))
+  (complete (map/T Key bool/T)) (ordered (vector/T body/Function))])
+(struct/private Pending [(origin instance/T) (derived (option/T derivation/T))])
+(struct/private Walk [(graph Graph) (root symbol/Definition) (seen (map/T i32/T (list/T Pending)))
+  (queue (vector/T Pending)) (required (vector/T body/Function))])
+
+(fn/private problem [(root symbol/Definition) (message text/T)] signature/Error
+  (signature/problem (get root source) (get root token) message))
+
+; Resolve an ordinary edge at its use site so the first diagnostic follows the inspection order.
+(fn/private require-body [(walk Walk) (target symbol/Definition)] (result/T unit/T signature/Error)
+  (let/* [
+    (graph (get walk graph))
+    (key (symbol/result-key target))
+    (checked (match (map/get (get graph items) key)
+      ((Some item) item)
+      (_ (let item (try/result (apply (get graph resolve) (get graph index) target))
+        (do (map/put (get graph items) key item) item)))))]
+    (match (get checked body)
+      ((None) (raise (problem (get walk root) "compile cannot depend on a host import")))
+      ((Some _) (variant _ Ok ())))))
+
+; A call back to the same specialization is ordinary recursion.
+; Generated methods share a receiver declaration but can reach different functions.
+(fn/private follow [(walk Walk) (origin instance/T) (target symbol/Definition) (args (array/T signature/Type))
+  (derived (option/T derivation/T) :default (variant _ None))] (result/T unit/T signature/Error)
+  (let/* [
+    (code (instance/key target args))
+    (seen (map/get-or (get walk seen) code (list/empty)))
+    (_ (if (instance/expanding origin target args)
+      (raise (problem (get walk root) "compile cannot use an expanding specialization")) ()))
+    (_ (if (list/any seen (lambda [item]
+      (let prior (get item origin)
+        (and (ref/same (get prior target) target)
+          (derivation/same-method (get item derived) derived)
+          (signature/same-types (get prior types) args)))))
+      (return (variant _ Ok ())) ()))
+    (_ (match derived ((None) (try/result (require-body walk target))) (_ ())))
+    (next (new Pending (new instance/T target args (variant _ Some origin)) derived))]
+    (do
+      (map/put (get walk seen) code (list/prepend next seen))
+      (variant _ Ok (vector/push (get walk queue) next)))))
+
+(fn/private method-call [(walk Walk) (origin instance/T) (decl symbol/Definition) (name text/T)
+  (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
+  (extra (array/T signature/Type))] (result/T unit/T signature/Error)
+  (if (instance/closed receiver)
+    (match (try/result (trait/resolve-method (get (get walk graph) index) decl name receiver inputs output extra body/resolve))
+      ((Direct target args) (follow walk origin target args))
+      ; Payload-free enum values require no calls.
+      ((Values) (variant _ Ok ()))
+      ((:as (:or (Equality) (Hash) (Ordering) (DefaultRecord) (Generate _)) dispatch)
+        (match (get receiver head)
+          ((Named target)
+            (follow walk origin target (get receiver args)
+              (variant _ Some (new derivation/T decl name receiver output inputs dispatch))))
+          (_ (raise (problem (get walk root) "compile requires a known method target"))))))
+    (raise (problem (get walk root) "compile requires a known method target"))))
+
+(fn/private imported-tag [(tag body/Tag)] bool/T
+  (match (get (get (get tag item) form) value)
+    ((Group 40 (:array {value (Symbol "import/tag")} :rest)) true)
+    (_ false)))
+
+(fn/private imported-transfer [(op body/Op)] bool/T
+  (match op
+    ((:or (Throw tag _) (Suspend tag _) (Switch tag _ _) (ResumeThrow (Some tag) _))
+      (imported-tag tag))
+    ((Resume _ clauses)
+      (array/any clauses (lambda [clause]
+        (match clause ((:or (Handle {tag tag}) (Switch tag)) (imported-tag tag))))))
+    ((Try _ handlers)
+      (array/any handlers (lambda [handler]
+        (match (get handler tag) ((Some tag) (imported-tag tag)) (_ false)))))
+    (_ false)))
+
+(fn/private edge [(walk Walk) (origin instance/T) (specialize (-> signature/Type signature/Type)) (expr body/Expr)]
+  (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((Compile next) (variant _ Ok (vector/push (get walk required) next)))
+    ((:or (Function target types) (Native target types)) (follow walk origin target (array/map types specialize)))
+    ((Method decl name receiver extra params _)
+      (method-call walk origin decl name (specialize receiver) (array/map params specialize)
+        (specialize (get expr type)) (array/map extra specialize)))
+    ((:or (GlobalGet _) (GlobalSet _ _) (Memory _ _ _) (Bulk _ _) (ArraySegment _ _ _)
+      (Indirect _ _ _) (TableAccess _ _ _) (TableCopy _ _ _) (TableInit _ _ _) (DropElements _))
+      (raise (problem (get walk root) "compile cannot depend on runtime globals, memory or tables")))
+    (_ :when (imported-transfer (get expr op))
+      (raise (problem (get walk root) "compile cannot depend on an imported tag")))
+    (_ (variant _ Ok ()))))
+
+; The checked tree includes dead branches, deferred closures and unevaluated arguments.
+(fn/private inspect [(walk Walk) (origin instance/T) (specialize (-> signature/Type signature/Type)) (expr body/Expr)]
+  (result/T unit/T signature/Error)
+  (let errors ((vector/create signature/Error))
+    (do
+      (demand/inspect expr (lambda [value]
+        (if (= (vector/length errors) 0)
+          (match (edge walk origin specialize value)
+            ((Err error) (vector/push errors error))
+            (_ ())) ())))
+      (match (vector/maybe-get errors 0)
+        ((Some error) (raise error))
+        (_ (variant _ Ok ()))))))
+
+(fn/private visit [(walk Walk) (origin instance/T) (derived (option/T derivation/T))] (result/T unit/T signature/Error)
+  (let/* [
+    (graph (get walk graph))
+    (target (get origin target))]
+    (match derived
+      ((Some item)
+        (match (try/result (derivation/work (get graph index) target item))
+          ((Expression _ expr) (inspect walk origin signature/underlying expr))
+          ((Fields fields)
+            (array/try-for-each fields (lambda [field]
+              (method-call walk origin (get item decl) (get item name) (signature/underlying field)
+                (array/repeat field (array/length (get item inputs))) (get item output) (array/literal _)))))))
+      ((None)
+        (match (map/get (get graph items) (symbol/result-key target))
+          ((Some {signature {variables vars} body (Some expr) omitted omitted})
+            (let/* [
+              (bindings (inference/of-arguments vars (get origin types)))
+              (specialize (lambda [(type signature/Type)] (signature/underlying (inference/substitute bindings type))))]
+              (do
+                (try/result (inspect walk origin specialize expr))
+                (list/try-for-each omitted (lambda [value] (inspect walk origin specialize value))))))
+          (_ (trap)))))))
+
+(fn/private scan [(walk Walk) (i i32/T)] (result/T unit/T signature/Error)
+  (match (vector/maybe-get (get walk queue) i)
+    ((None) (variant _ Ok ()))
+    ((Some {origin origin derived derived})
+      (do
+        (try/result (visit walk origin derived))
+        (scan walk (+ i 1))))))
+
+(fn/private order [(graph Graph) (helper body/Function)] (result/T unit/T signature/Error)
+  (let/* [
+    (root (get (get helper signature) definition))
+    (key (symbol/result-key root))
+    (complete (get graph complete))]
+    (match (map/get complete key)
+      ((Some true) (variant _ Ok ()))
+      ((Some false) (raise (problem root "cycle between compile expressions")))
+      (_ (let/* [
+        (_ (if (>= (map/size complete) 128) (raise (problem root "expected at most 128 compile expressions")) ()))
+        (walk (new Walk graph root (map/create) (vector/create) (vector/create)))]
+        (do
+          (map/put complete key false)
+          (map/put (get graph items) key helper)
+          (vector/push (get walk queue) (new Pending (new instance/T root (array/literal _) (variant _ None)) (variant _ None)))
+          (try/result (scan walk 0))
+          (try/result (array/try-for-each (array/of-vector (get walk required)) (lambda [item] (order graph item))))
+          (map/put complete key true)
+          (variant _ Ok (vector/push (get graph ordered) helper))))))))
+
+; Orders closed scalar computations before their dependents without evaluating either.
+(fn plan [(index symbol/T) (items (array/T body/Function)) (resolve Resolver)]
+  (result/T (array/T body/Function) signature/Error)
+  (if (! (array/any items (lambda [item] (get (get item signature) staged))))
+    (variant _ Ok (array/literal _))
+    (let/* [
+      (roots ((vector/create body/Function)))
+      (graph (new Graph index resolve (map/create) (map/create) (vector/create)))]
+      (do
+        (array/for-each items (lambda [item]
+          (do
+            (map/put (get graph items) (symbol/result-key (get (get item signature) definition)) item)
+            (match item
+              ({signature {staged true} body (Some expr) omitted omitted}
+                (let collect (lambda [(value body/Expr)]
+                  (match (get value op) ((Compile helper) (vector/push roots helper)) (_ ())))
+                  (do
+                    (demand/inspect expr collect)
+                    (list/for-each omitted (lambda [value] (demand/inspect value collect))))))
+              (_ ())))))
+        (try/result (array/try-for-each (array/of-vector roots) (lambda [item] (order graph item))))
+        (variant _ Ok (array/of-vector (get graph ordered)))))))

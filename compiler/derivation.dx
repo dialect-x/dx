@@ -1,0 +1,50 @@
+(import body)
+(import declaration)
+(import derive)
+(import record)
+(import signature)
+(import symbol)
+(import trait)
+(import variant)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; Describes a specialized method synthesized by the compiler.
+(struct T [(decl symbol/Definition) (name text/T) (receiver signature/Type)
+  (output signature/Type) (inputs (array/T signature/Type)) (dispatch trait/Dispatch)])
+
+; Distinguishes equality, ordering and other generated methods of the same concrete type.
+(fn same-method [(a (option/T T)) (b (option/T T))] bool/T
+  (match a
+    ((None) (match b ((None) true) (_ false)))
+    ((Some x) (match b
+      ((Some y) (and (ref/same (get x decl) (get y decl)) (text/= (get x name) (get y name))))
+      (_ false)))))
+
+; Distinguishes field dispatch from generated code with its own checking context.
+(enum Work (Fields (array/T signature/Type)) (Expression signature/Context body/Expr))
+
+; Follows every possible enum payload and the same specialized expressions as emission.
+(fn work [(index symbol/T) (target symbol/Definition) (item T)] (result/T Work signature/Error)
+  (let/* [
+    (receiver (get item receiver))
+    (_ (match (get item dispatch)
+      ((:or (Equality) (Hash) (Ordering))
+        (return (variant _ Ok (variant _ Fields (try/result (derive/field-types index target receiver))))))
+      (_ ())))
+    (owner (get target owner))
+    (ctx (signature/context index target owner))
+    (enum? (variant/is-enum receiver))
+    (fields (if enum? (array/literal declaration/Field)
+      (try/result (record/fields ctx owner receiver (get target source) (get target token)))))
+    (expr (match (get item dispatch)
+      ((DefaultRecord) (body/default-record (get item decl) receiver fields))
+      ((Generate kind)
+        (let cases (if enum? (try/result (variant/cases ctx receiver (get target source) (get target token)))
+          (array/literal declaration/Case))
+          (try/result (body/derive-method index (array/get (get item inputs) 0) receiver
+            (get item output) fields cases kind))))
+      (_ (trap))))]
+    (variant _ Ok (variant _ Expression ctx expr))))

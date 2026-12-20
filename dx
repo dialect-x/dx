@@ -963,6 +963,7 @@ refresh_file() (
   if large_inspection "$entry" 2>/dev/null; then
     args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
+  if [[ $mode != check ]]; then args+=(--env DX_SCALAR_HOST=defer); fi
   if "${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
     --entry "$name" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>"$work/error" >"$work/$result"; then
     if [[ $mode != check ]]; then
@@ -1016,8 +1017,14 @@ prepare_stdin() {
 }
 query_stdin() {
   local prefix
-  local -a args=("${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen "$1")
-  if "${args[@]}" >"$2" 2>"$work/error"; then return 0; fi
+  local -a args=("${plain_compiler[@]}")
+  if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi
+  args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen "$1")
+  if "${args[@]}" >"$2" 2>"$work/error"; then return 0
+  elif [[ $? == 4 && $1 != check && -s $2 ]]; then
+    node "$repo/tools/standalone.mjs" --scalar-stdin "$standalone" "$root" "$1" "$2" </dev/null
+    return
+  fi
   if IFS= read -r -n 8 prefix < "$work/error" && [[ $prefix == '<stdin>:' ]]; then
     cat "$work/error" >&2
   else

@@ -1,0 +1,271 @@
+(import adapter)
+(import build)
+(import compile-request)
+(import pipeline)
+(import source)
+(import suite)
+(import symbol)
+(import std/array)
+(import std/byte-array)
+(import std/equal)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(fn/private workspace [(code text/T) (worker text/T :default "")] adapter/Workspace
+  (let files (adapter/files)
+    (do
+      (adapter/put files "app.dx" code)
+      (adapter/put files "worker.dx" worker)
+      (adapter/loader files (adapter/files)))))
+
+(fn/private check [(code text/T) (worker text/T :default "")] (result/T text/T text/T)
+  (adapter/check (adapter/open "app.dx" (workspace code worker) false)))
+
+(fn/private fails [(code text/T) (message text/T) (worker text/T :default "")] bool/T
+  (match (check code worker)
+    ((Err error) (and (text/starts-with error "app.dx:") (text/contains error message)))
+    (_ false)))
+
+(test "compile checks closed computations and permits ordinary recursion without executing code"
+  (and
+    (result/is-ok (check "(fn loop [] i32/T (loop)) (fn n [] i32/T (compile (loop)))"))
+    (result/is-ok (check "(fn n [] i32/T (compile (i32/div 1 0)))"))
+    (result/is-ok (check "(fn n [(x i32/T)] bool/T (compile (let x true x)))"))
+    (result/is-ok (check "(fn n [] i64/T (compile (i64/literal \"-9223372036854775808\")))"))
+    (result/is-ok (check "(fn n [] i32/T (compile (let xs (array/literal i32/T 42) (array/get xs 0))))"))
+    (result/is-ok (check "(fn (give A) [] A (trap)) (fn f [] i32/T (compile (give)))"))
+    (result/is-ok (check "(fn (id A) [(n A)] A n) (fn n [] i32/T (compile (id 42)))"))))
+
+(test "compile rejects outer bindings even through a closure or a name shadowing a declaration"
+  (and
+    (equal/same (check "(fn f [(x i32/T)] i32/T (compile x))")
+      (variant _ Err "app.dx:1:34: compile cannot capture runtime binding 'x'"))
+    (fails "(fn f [(x i32/T)] i32/T (compile (if false x 42)))" "capture runtime binding 'x'")
+    (fails "(fn f [] i32/T (let x 42 (compile (apply (lambda [] x)))))" "capture runtime binding 'x'")
+    (fails "(fn f [(g (-> i32/T))] i32/T (compile (g)))" "capture runtime binding 'g'")
+    (fails "(fn g [] i32/T 1) (fn f [(g i32/T)] i32/T (compile (g)))" "capture runtime binding 'g'")
+    (fails "(fn (f A) [] i32/T (compile (array/length (array/literal A))))" "compile cannot capture type parameter 'A'")
+    (fails "(type/alias T i32/T) (fn (id T) [(x T)] i32/T (compile (as T 42)))" "capture type parameter 'T'")))
+
+(test "compile distinguishes a built-in form from a local callback"
+  (and
+    (fails "(fn f [] i32/T (let compile (lambda [(x i32/T)] (+ x 1)) (compile 41)))" "use 'apply' to call the local binding")
+    (fails "(fn f [(compile (-> i32/T i32/T))] i32/T (compile 41))" "use 'apply' to call the local binding")
+    (result/is-ok (check "(fn f [] i32/T (let compile (lambda [(x i32/T)] (+ x 1)) (apply compile 41)))"))))
+
+(test "compile requires exactly one operand with a supported scalar result"
+  (and
+    (fails "(fn compile [] i32/T 1)" "'compile' is reserved for a built-in form")
+    (fails "(global n i32/T (compile 42))" "compile requires a function body")
+    (fails "(fn n [] i32/T (compile))" "'compile' expects 1 argument")
+    (fails "(fn n [] i32/T (compile 1 2))" "'compile' expects 1 argument")
+    (fails "(fn n [] text/T (compile \"hello\"))" "compile expects i32/T, i64/T or bool/T")
+    (fails "(fn n [] unit/T (compile ()))" "compile expects i32/T, i64/T or bool/T")
+    (fails "(fn n [] i32/T (compile true))" "expects i32/T, got bool/T")))
+
+(test "compile rejects host or runtime state reached through checked definitions"
+  (let host "(import/fn read \"host\" \"read\" [] i32/T) (fn run [] i32/T (read))"
+    (and
+      (fails "(import worker) (fn n [] i32/T (compile (worker/run)))" "compile cannot depend on a host import" host)
+      (fails (text/format host " (fn n [] i32/T (compile (if false (read) 1)))") "host import")
+      (fails (text/format host " (fn n [] i32/T :effects [read] (compile (run)))") "host import")
+      (fails "(global g i32/T 42) (fn n [] i32/T (compile (global/get g)))" "runtime globals")
+      (fails "(global g i32/T 42) (fn k [] i32/T (global/get g)) (fn n [] i32/T (compile (k)))" "runtime globals")
+      (fails (text/format host " (test \"bad\" (compile (= 42 (run))))") "host import")
+      (result/is-ok (check (text/format host " (fn n [] i32/T (compile 1))"))))))
+
+(test "compile checks operands discarded after an earlier exit"
+  (let/* [
+    (host "(import/fn host \"sys\" \"get\" [] i32/T) (import/fn send \"sys\" \"send\" [i32/T] i32/T) ")
+    (rejected (lambda [(body text/T)]
+      (fails (text/format host "(fn answer [] i32/T " body ")") "compile cannot depend on a host import")))]
+    (and
+      (array/all (array/literal text/T
+        "(if (return 1) (compile (host)) 2)"
+        "(let n (return 1) (compile (host)))"
+        "(let/* [(x (return 1)) (y (compile (host)))] y)"
+        "(compile (if true 42 (let n (trap) (host))))"
+        "(compile (if true 42 (if (trap) (host) 0)))"
+        "(compile (if true 42 (send (trap))))"
+        "(compile (if true 42 (do (while (trap) (do (host) ())) 2)))"
+        "(compile (if true 42 (do (and (trap) true (= (host) 0)) 2)))"
+        "(compile (if true 42 (do (or (trap) false (= (host) 0)) 2)))") rejected)
+      (fails (text/format host
+        "(fn work [] i32/T (let n (return 42) (host))) (fn answer [] i32/T (compile (work)))")
+        "compile cannot depend on a host import")
+      (fails "(fn f [] i32/T (if (return 1) (compile (f)) 2))" "cycle between compile expressions")
+      (result/is-ok (check (text/format host "(fn answer [] i32/T :effects [] (if (return 1) (host) 2))"))))))
+
+(test "compile resolves closed associated types and rejects outer generic receivers"
+  (let trait "(trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
+    (and
+      (result/is-ok (check (text/format trait "(fn f [] i32/T (compile (as (type/of Read Item i32/T) 42)))")))
+      (fails (text/format trait "(fn (f (A Read)) [(n A)] i32/T (compile (as (type/of Read Item A) 42)))")
+        "capture type parameter 'A'"))))
+
+(test "compile keeps a namespace member callable only through an explicit reference"
+  (let/* [
+    (worker "(fn compile [(n i32/T)] i32/T (+ n 1)) ")
+    (call "(import worker) (fn answer [] i32/T (worker/run))")]
+    (and
+      (result/is-ok (check "(import worker) (fn answer [] i32/T (worker/compile 41))" worker))
+      (result/is-ok (check call (text/format worker "(fn run [] i32/T (apply compile 41))")))
+      (match (check call (text/format worker "(fn run [] i32/T (compile 41))"))
+        ((Err message) (and (text/starts-with message "worker.dx:") (text/contains message "use 'apply'")))
+        (_ false)))))
+
+(test "compile checks imported tags even in a dead branch or unused handler"
+  (let host "(import/tag stop \"host\" \"stop\" [i32/T]) "
+    (and
+      (fails (text/format host "(fn n [] i32/T (compile (if true 42 (throw stop 1))))") "imported tag")
+      (fails (text/format host "(fn n [] i32/T (compile (try 42 (catch stop [n] n))))") "imported tag")
+      (fails (text/format host "(fn fail [] i32/T (throw stop 1)) (fn n [] i32/T (compile (let f fail 42)))") "imported tag")
+      (result/is-ok (check "(tag stop [i32/T]) (fn n [] i32/T (compile (try 42 (catch stop [n] n))))")))))
+
+(test "compile diagnoses value cycles through functions and nested computations"
+  (and
+    (equal/same (check "(fn f [] i32/T (compile (f)))")
+      (variant _ Err "app.dx:1:17: cycle between compile expressions"))
+    (fails "(fn f [] i32/T (compile (g))) (fn g [] i32/T (f))" "cycle between compile expressions")
+    (fails "(fn f [] i32/T (compile (g))) (fn g [] i32/T (compile (f)))" "cycle between compile expressions")
+    (fails "(fn f [] i32/T (compile (compile (f))))" "cycle between compile expressions")
+    (result/is-ok (check "(fn f [] i32/T (compile (+ (g) (g)))) (fn g [] i32/T (compile 21))"))))
+
+(test "compile handles the full signed integer ranges without floating point conversions"
+  (and
+    (match (compile-request/decode "i64" "-9223372036854775808")
+      ((Ok (Wide n)) (i64/= n (i64/literal "-9223372036854775808"))) (_ false))
+    (match (compile-request/decode "i64" "9223372036854775807")
+      ((Ok (Wide n)) (i64/= n (i64/literal "9223372036854775807"))) (_ false))
+    (match (compile-request/decode "i32" "-2147483648") ((Ok (Int n)) (= n -2147483648)) (_ false))
+    (match (compile-request/decode "bool" "0") ((Ok (Bool false)) true) (_ false))
+    (match (compile-request/decode "bool" "1") ((Ok (Bool true)) true) (_ false))))
+
+(test "compile bounds each request before encoding its module"
+  (let file (source/create "app.dx" "(compile 42)")
+    (match (compile-request/create "" file 1 "i32" (byte-array/create 1048577))
+      ((Err message) (text/= message "expected at most 1 MiB of compile-time Wasm"))
+      (_ false))))
+
+(test "compile rejects malformed or out-of-range scalar replies"
+  (let bad (lambda [(kind text/T) (data text/T)] (! (result/is-ok (compile-request/decode kind data))))
+    (and
+      (array/all (array/literal text/T "" "-0" " 1" "1\n" "+1" "001" "0x7" "1.0" "1e0")
+        (lambda [s] (and (bad "i32" s) (bad "i64" s) (bad "bool" s))))
+      (bad "i64" "-9223372036854775809")
+      (bad "i64" "9223372036854775808")
+      (bad "i32" "2147483648")
+      (bad "i32" "-2147483649")
+      (bad "bool" "2")
+      (bad "bool" "true")
+      (bad "text" "42"))))
+
+(fn/private prepare [(code text/T)] pipeline/Prepared
+  (match (adapter/open "app.dx" (workspace code) false)
+    ((Ok input) input)
+    (_ (trap))))
+
+(fn/private emit-module [(input pipeline/Prepared)] (result/T byte-array/T text/T)
+  (build/plain (get input graph) (get input index)))
+
+(test "compile orders nested requests and keeps answers out of the checked source tree"
+  (let/* [
+    (input (prepare "(fn answer [] i32/T (compile (+ (compile 2) 40)))"))
+    (calls ((vector/create text/T)))
+    (expected (emit-module (prepare "(fn answer [] i32/T 42)")))
+    (evaluator (lambda [(request compile-request/Request)] (result/T text/T text/T)
+      (do
+        (vector/push calls (get request id))
+        (variant _ Ok (if (= (vector/length calls) 1) "2" "42")))))]
+    (do
+      (symbol/set-evaluator (get input index) (variant _ Some evaluator))
+      (and
+        (result/is-ok (pipeline/verify input))
+        (= (vector/length calls) 0)
+        (result/is-ok expected)
+        (equal/same (emit-module input) expected)
+        (= (vector/length calls) 2)
+        (! (text/= (vector/get calls 0) (vector/get calls 1)))
+        (do
+          (symbol/set-evaluator (get input index) (variant _ None))
+          (equal/same (emit-module input)
+            (variant _ Err "app.dx:1:34: compile requires a build-time evaluator")))))))
+
+(test "compile exchanges consume only the pending request and reject changed inputs"
+  (let/* [
+    (files (adapter/files))
+    (_ (adapter/put files "app.dx" "(fn answer [] i32/T (compile 42))"))
+    (session (adapter/loader files (adapter/files)))
+    (_ (adapter/begin-evaluation session))
+    (build (lambda [] (adapter/compile-module "app.dx" session)))
+    (pending (build))
+    (header (adapter/evaluation-request session))]
+    (match (json/read header)
+      ((Ok request)
+        (match (json/field request "id")
+          ((Some (String id))
+            (and
+              (text/contains (adapter/message pending) "compile requires a build-time evaluator")
+              (> (byte-array/length (adapter/evaluation-wasm session)) 8)
+              (! (adapter/supply-evaluation session "other" true "7"))
+              (text/= header (adapter/evaluation-request session))
+              (adapter/supply-evaluation session id true "42")
+              (text/= (adapter/evaluation-request session) "")
+              (! (adapter/supply-evaluation session id true "7"))
+              (equal/same (build) (adapter/compile-module "app.dx" (workspace "(fn answer [] i32/T 42)")))
+              (do
+                (adapter/put files "app.dx" "(fn answer [] i32/T (compile 43))")
+                (text/contains (adapter/message (build)) "compile inputs changed during evaluation"))
+              (do
+                (adapter/begin-evaluation session)
+                (text/contains (adapter/message (build)) "compile requires a build-time evaluator"))
+              (! (adapter/supply-evaluation session id true "42"))))
+          (_ false)))
+      (_ false))))
+
+(fn/private standard-library [(code text/T) (call text/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (files (adapter/files))
+    (library (adapter/files))
+    (_ (adapter/put files "app.dx" (text/format "(import std/probe) (fn answer [] i32/T " call ")")))
+    (_ (adapter/put library "std/probe.dx" code))
+    (session (adapter/loader files library))
+    (input (try/result (adapter/open "app.dx" session true)))
+    (_ (try/result (adapter/check (variant _ Ok input))))
+    (_ (symbol/set-evaluator (get input index)
+      (variant _ Some (lambda [item] (if (text/= (get item kind) "i32") (variant _ Ok "42") (variant _ Err "expected i32"))))))]
+    (emit-module input)))
+
+(test "compile checks unannotated standard bodies before requesting their values"
+  (let/* [
+    (decl "(fn (read A) [(x A)] i32/T ( ; grouped\n compile 42))")
+    (expected "(fn (read A) [(x A)] i32/T 42)")
+    (call "(probe/read true)")
+    (plain (standard-library expected call))]
+    (and
+      (result/is-ok plain)
+      (equal/same (standard-library decl call) plain)
+      (equal/same (standard-library decl "(compile (probe/read true))")
+        (adapter/compile-module "app.dx" (workspace "(fn answer [] i32/T 42)")))
+      (match (standard-library "(fn read [(x i32/T)] i32/T (compile x))" "(probe/read 42)")
+        ((Err message) (and (text/starts-with message "std/probe.dx:") (text/contains message "capture runtime binding 'x'")))
+        (_ false)))))
+
+(test "compile in a test is checked by listing and evaluated only by a build"
+  (let/* [
+    (input (prepare "(test \"value\" (compile true))"))
+    (index (get input index))
+    (seen ((vector/create text/T)))]
+    (do
+      (symbol/set-evaluator index (variant _ Some (lambda [request]
+        (do
+          (vector/push seen (get request kind))
+          (variant _ Ok "1")))))
+      (and
+        (result/is-ok (suite/list (get input graph) index))
+        (= (vector/length seen) 0)
+        (result/is-ok (suite/build (get input graph) index))
+        (equal/same (array/of-vector seen) (array/literal text/T "bool"))))))

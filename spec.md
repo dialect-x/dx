@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check a closed `(compile expr)` in a function body without running it during editor queries.
-Require a scalar result, reject captures and host effects at the source expression and reserve evaluation for a build.
+Batch independent build-time values so a command can request several results in a single compiler pass.
+Keep each evaluation isolated and reject replies from an earlier source revision.
 
 ## Bootstrap details
+
+[Build-time expressions](docs/spec/compile.md) can evaluate closed scalar computations in isolated Wasm instances during a build.
+The command and [in-memory compiler](docs/guide/embedding.md#evaluate-build-time-values) check dependencies without running the expressions during editor queries.
 
 On Linux the [launcher](docs/spec/launcher.md) can check a new loose file without starting Node after verifying its compiler and import root.
 The dX command can display a nested source error for both direct checks and staged edits.
@@ -43,9 +46,6 @@ The [streaming tests](tests/stdin-lines.mjs) cover short reads and invalid UTF-8
 
 The [source reader](std/reader.dx) checks the common ASCII token boundaries first.
 Cached names must still match every UTF-16 unit, including the middle of a name with matching endpoints.
-
-[Editor checks](.claude/skills/dx-compiler/references/lookup/edits.md) can verify a body edit in isolation when a checked generic standard function has no outgoing specialization edges.
-This lets a command keep a callback effect bound without making every change to its caller recheck the complete graph.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

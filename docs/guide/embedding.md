@@ -34,6 +34,39 @@ Use `compiler.buildCommand(files, 'app.dx')` for a WASI command with a `main` fu
 The compiler returns bytes without running the command or granting it access to any host resources.
 The runtime supplies the command’s arguments, imports and permissions.
 
+## Evaluate build-time values
+
+By default the compiler checks [`(compile expr)`](../spec/compile.md) and reports a missing evaluator if a build needs a value.
+Pass a synchronous `evaluateScalar` function to opt in.
+The bundled Node binding can run a separate Wasmtime process for each value.
+
+```js
+import {readFileSync} from 'node:fs'
+import {createCompiler} from './tools/in-memory.mjs'
+import {evaluateScalar} from './tools/compile-evaluator.mjs'
+
+const module = new WebAssembly.Module(readFileSync('compiler.wasm'))
+const compiler = createCompiler(module, undefined, {evaluateScalar})
+const project = compiler.snapshot({'value.dx': '(fn value [] i32/T (compile (* 6 7)))'})
+const {bytes, error} = project.compile('value.dx')
+if (error) throw new Error(error)
+const {instance} = await WebAssembly.instantiate(bytes)
+console.log(instance.exports.value())
+```
+
+A custom callback receives `(kind, bytes, request)`.
+The bytes are a private copy of a module with one export named `value`.
+The request includes an opaque `id`, a `snapshot` digest, the source `path`, one-based `line` and `column` and the expected `kind`.
+Return `{value: "42"}` for an integer or `{error: "evaluation cancelled"}` for a failure.
+Use canonical signed decimal strings for `i32` and `i64`, including values outside JavaScript’s safe integer range.
+For `bool`, supply `"0"` or `"1"`.
+A custom host is responsible for isolation, resource limits and returning the result of the requested computation.
+
+Each build starts a new exchange.
+The binding retries against the same source snapshot and supplies each answer only for its matching request.
+A plain module built with host answers stays out of the shared output cache.
+See [raw request handling](../spec/embedding.md#build-time-exchange) for the Wasm interface.
+
 ## Keep a project in memory
 
 For repeated builds, `const project = compiler.snapshot(files)` keeps a fixed copy of the sources.

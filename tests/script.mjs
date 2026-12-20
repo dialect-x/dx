@@ -714,7 +714,7 @@ ${useLink}
   checkPositions('nested.dx', [
     [nestedSource.lastIndexOf('value'), 'unit/T', '1:20'],
     [nestedSource.indexOf(generic) + generic.lastIndexOf('n'), 'i32/T', '4:12'],
-    [nestedSource.lastIndexOf('keep'), null, '2:6'],
+    [nestedSource.lastIndexOf('keep'), '(-> i32/T i32/T)', '2:6'],
   ])
   const forwarded = '(keep '.repeat(4000) + 'f' + ')'.repeat(4000)
   write('forwarded.dx', `(fn (keep A) [(x A)] A x)

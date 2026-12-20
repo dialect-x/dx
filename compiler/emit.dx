@@ -1,3 +1,4 @@
+(import compile-request)
 (import declaration)
 (import array-type)
 (import binary)
@@ -3319,6 +3320,7 @@
       (_ input)))
     (out (get state out))]
     (let (emitted (result/T unit/T signature/Error)) (match (fold/control expr (get (get state plan) command))
+      ((Compile _) (raise (signature/problem (get state source) (get expr form) "compile requires a build-time evaluator")))
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
       ((:as (:or (Let _ _) (Do _) (Interrupted _ _)) op)
@@ -4433,6 +4435,62 @@
         (variant _ Local (array/literal i32/T 208 112)))
       (array/init (+ count 1) (lambda [i] (if (= i count) segment (array/get active i)))))))
 
+; Recheck only bodies containing compile forms with the answers for this snapshot.
+; Reusing the immutable editor tree here would let a previous build change a later check.
+(fn/private substitute [(index symbol/T) (item body/Function)] (result/T body/Function signature/Error)
+  (let sig (get item signature)
+    (if (get sig staged)
+      (body/checked index (with sig {contracts false helpers false generic-targets 0 staged false}))
+      (variant _ Ok item))))
+
+(fn/private materialized [(index symbol/T) (graph program/Checked)] (result/T program/Checked signature/Error)
+  (let functions (try/result (array/try-map (get graph functions) (lambda [item] (substitute index item))))
+    (variant _ Ok (with graph {functions functions computations (array/literal _)}))))
+
+; Use the regular selected-export emitter without any runtime initialization roots.
+(fn/private compute [(entry text/T) (index symbol/T) (graph program/Checked) (helper body/Function)
+  (constants symbol/Constants) (snapshot text/T) (evaluate compile-request/Evaluator)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (pass (symbol/with-constants index constants))
+    (item (try/result (substitute pass helper)))
+    (sig (get item signature))
+    (target (get sig definition))
+    (source (get target source))
+    (site (get target token))
+    (error (lambda [(message text/T)] (signature/problem source site message)))
+    (kind (match (get (signature/underlying (get sig result)) name)
+      ("i32/T" "i32") ("i64/T" "i64") ("bool/T" "bool") (_ (trap))))
+    (checked (try/result (materialized pass graph)))
+    (functions (array/prepend item (get checked functions)))
+    (isolated (with checked {functions functions startup (variant _ None) imports (array/literal _)
+      segments (array/literal _) elements (array/literal _) initializers (array/literal _)}))
+    (exports (array/literal program/Export (new program/Export "value" target false)))
+    (bytes (try/result (lower-module entry pass isolated exports (variant _ Selected) (array/literal _)
+      (variant _ None) (array/literal _) (variant _ None)) :map-error (lambda [problem] (error (get problem message)))))
+    (request (try/result (compile-request/create snapshot source (get site start) kind bytes) :map-error error))
+    (reply (try/result (apply evaluate request) :map-error error))
+    (value (try/result (compile-request/decode kind reply) :map-error error))]
+    (do
+      (map/put constants (pair/make (get target owner) (get (get target form) start)) value)
+      (variant _ Ok ()))))
+
+(fn/private materialize [(entry text/T) (index symbol/T) (graph program/Checked)] (result/T program/Checked signature/Error)
+  (match (get graph computations)
+    ((:array) (variant _ Ok graph))
+    ((:as (:array first :rest) helpers)
+      (let/* [
+        (root (get (get first signature) definition))
+        (error (lambda [(message text/T)] (signature/problem (get root source) (get root token) message)))
+        (run (match (symbol/evaluator index)
+          ((Some evaluate) evaluate)
+          (_ (raise (error "compile requires a build-time evaluator")))))
+        (snapshot (try/result (compile-request/snapshot (get graph input)) :map-error error))
+        (constants ((map/create (pair/T text/T i32/T) compile-request/Scalar)))]
+        (do
+          (try/result (array/try-for-each helpers (lambda [item] (compute entry index graph item constants snapshot run))))
+          (materialized (symbol/with-constants index constants) graph))))))
+
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 ; @param dependencies Supplies the same validated standard bodies used for this check.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
@@ -4441,7 +4499,7 @@
   (mapping (option/T line-map/T) :default (variant _ None))
   (dependencies (option/T program/Dependencies) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
-  (lower-module entry index checked-graph exports mode externals mapping (array/literal _) dependencies))
+  (lower-module entry index (try/result (materialize entry index checked-graph)) exports mode externals mapping (array/literal _) dependencies))
 
 (fn/private lower-module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
   (exports (array/T program/Export)) (mode Mode) (externals (array/T program/External)) (mapping (option/T line-map/T)) (first (array/T signature/Type))

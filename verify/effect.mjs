@@ -29,7 +29,7 @@ if (shared !== undefined && (!compiler || !mutate || !statSync(shared, {throwIfN
 }
 
 const effectFile = 'compiler/effect.dx'
-const originals = new Map([effectFile, 'compiler/demand.dx', 'compiler/body.dx', 'compiler/fold.dx'].map(file => [file, readFileSync(file, 'utf8')]))
+const originals = new Map([effectFile, 'compiler/demand.dx', 'compiler/body.dx', 'compiler/fold.dx', 'compiler/derivation.dx'].map(file => [file, readFileSync(file, 'utf8')]))
 const original = originals.get(effectFile)
 const fixtures = {}
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'dx effects ')))

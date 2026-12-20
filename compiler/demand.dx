@@ -303,7 +303,7 @@
       (Throw _ args) (Suspend _ args) (ResumeThrow _ args) (Switch _ _ args) (Indirect _ _ args))
       (operands args rest))
     ((:or (Unit) (Bool _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _)
-      (Native _ _) (GlobalGet _) (DropElements _) (Default) (Absent) (Trap)
+      (Compile _) (Native _ _) (GlobalGet _) (DropElements _) (Default) (Absent) (Trap)
       (Break _) (Continue _)) rest))))
 
 ; Suspend the outer work list while visiting a closure so even direct reads count as captures.

@@ -30,17 +30,15 @@
             (+ at 16)))))
       data)))
 
-; Checks every test body even when only a subset will be emitted.
-(fn/private check-tests [(index symbol/T) (tests (array/T test-case/T))] (result/T unit/T signature/Error)
-  (array/try-for-each tests (lambda [(test test-case/T)] (result/T unit/T signature/Error)
-    (do (try/result (program/check-definition index (get test target)))
-      (variant _ Ok ())))))
+(fn/private checked [(input source/Program) (index symbol/T) (tests (array/T test-case/T))]
+  (result/T program/Checked signature/Error)
+  (let items (try/result (program/check input index))
+    (program/with-tests index items (try/result (test-case/bodies tests index)))))
 
 ; Checks the module and each entry-file test without lowering any Wasm instructions.
 (fn list [(input source/Program) (index symbol/T)] (result/T (array/T test-case/T) signature/Error)
   (let tests (try/result (test-case/declarations input))
-    (do (try/result (program/check input index))
-      (try/result (check-tests index tests))
+    (do (try/result (checked input index tests))
       (variant _ Ok tests))))
 
 ; Lists export names and source locations in test declaration order.
@@ -57,15 +55,13 @@
 ; Each boolean check takes no arguments or one signed 32-bit seed.
 ; When requested, nonempty suites share a table in the same order as a listing.
 ; @param filter Limits emitted roots to tests whose source names contain this text.
-(fn compile [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")]
+(fn build [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")]
   (result/T byte-array/T signature/Error)
   (let/* [
     (all (try/result (test-case/declarations input)))
-    (items (try/result (program/check input index)))
+    (items (try/result (checked input index all)))
     (tests (if (text/= filter "") all
-      (do
-        (try/result (check-tests index all))
-        (array/filter all (lambda [test] (text/contains (get test label) filter))))))
+      (array/filter all (lambda [test] (text/contains (get test label) filter)))))
     (compact (and table (> (array/length tests) 0)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))

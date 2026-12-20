@@ -1,0 +1,117 @@
+(import adapter)
+(import std/array)
+(import std/byte-array)
+(import std/equal)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn/private staged [] text/T
+  "(fn value [] i32/T (compile 42)) (fn main [] unit/T (do (value) ()))")
+
+(fn/private ordinary [] text/T
+  "(fn value [] i32/T 42) (fn main [] unit/T (do (value) ()))")
+
+(fn/private build [(mode text/T) (session adapter/Workspace)] (result/T byte-array/T text/T)
+  (match mode
+    ("module" (adapter/compile-module "app.dx" session))
+    ("selected" (adapter/compile-selected "app.dx" session (array/literal text/T "value")))
+    ("command" (adapter/build-command "app.dx" session))
+    (_ (trap))))
+
+(fn/private pending-id [(session adapter/Workspace)] text/T
+  (match (json/read (adapter/evaluation-request session))
+    ((Ok request) (match (json/field request "id") ((Some (String id)) id) (_ (trap))))
+    (_ (trap))))
+
+(fn/private for-builds [(check (-> text/T bool/T))] bool/T
+  (array/all (array/literal text/T "module" "selected" "command") check))
+
+(test "a failed source load clears an earlier compile request before a retry"
+  (for-builds (lambda [mode]
+    (let/* [
+      (files (adapter/files))
+      (session (adapter/loader files (adapter/files)))
+      (_ (adapter/put files "app.dx" (staged)))
+      (_ (adapter/begin-evaluation session))
+      (_ (build mode session))
+      (id (pending-id session))
+      (_ (adapter/put files "app.dx" "("))
+      (bad (build mode session))]
+      (and
+        (text/contains (adapter/message bad) "unclosed delimiter")
+        (text/= (adapter/evaluation-request session) "")
+        (! (adapter/supply-evaluation session id true "41"))
+        (do
+          (adapter/put files "app.dx" (staged))
+          (build mode session)
+          (text/= (pending-id session) id))
+        (adapter/supply-evaluation session id true "42")
+        (result/is-ok (build mode session)))))))
+
+(test "a rejected export selection clears an earlier compile request"
+  (let/* [
+    (files (adapter/files))
+    (session (adapter/loader files (adapter/files)))
+    (_ (adapter/put files "app.dx" (staged)))
+    (_ (adapter/begin-evaluation session))
+    (_ (build "selected" session))
+    (id (pending-id session))
+    (bad (adapter/compile-selected "app.dx" session (array/literal text/T)))]
+    (and
+      (text/= (adapter/message bad) "expected at least one name")
+      (text/= (adapter/evaluation-request session) "")
+      (! (adapter/supply-evaluation session id true "42")))))
+
+(test "a compile retry rejects removed requests even on an ordinary module cache hit"
+  (for-builds (lambda [mode]
+    (let/* [
+      (files (adapter/files))
+      (session (adapter/loader files (adapter/files)))
+      (_ (adapter/put files "app.dx" (ordinary)))
+      (old (build mode session))
+      (_ (adapter/put files "app.dx" (staged)))
+      (_ (adapter/begin-evaluation session))
+      (_ (build mode session))
+      (id (pending-id session))]
+      (and
+        (result/is-ok old)
+        (adapter/supply-evaluation session id true "42")
+        (do
+          (adapter/put files "app.dx" (ordinary))
+          (text/contains (adapter/message (build mode session)) "compile inputs changed during evaluation"))
+        (text/= (adapter/evaluation-request session) "")
+        (do
+          (adapter/put files "app.dx" (staged))
+          (equal/same (build mode session) old))
+        (do
+          (adapter/put files "app.dx" (ordinary))
+          (adapter/begin-evaluation session)
+          (equal/same (build mode session) old)))))))
+
+(fn/private hashed [(session adapter/Workspace)] bool/T
+  (match (adapter/open "app.dx" session false)
+    ((Ok prepared)
+      (let file (get (array/get (get (get prepared graph) units) 0) source)
+        (match (get file digest) ((Some _) true) (_ false))))
+    (_ (trap))))
+
+(test "an exchange hashes sources only when a compile request needs their digest"
+  (for-builds (lambda [mode]
+    (let/* [
+      (files (adapter/files))
+      (session (adapter/loader files (adapter/files)))
+      (_ (adapter/begin-evaluation session))
+      (_ (adapter/put files "app.dx" (ordinary)))]
+      (and
+        (result/is-ok (build mode session))
+        (! (hashed session))
+        (do
+          (adapter/put files "app.dx" (staged))
+          (build mode session)
+          (hashed session))
+        (do
+          (adapter/put files "app.dx" (text/format (ordinary) "\n"))
+          (text/contains (adapter/message (build mode session)) "compile inputs changed during evaluation"))
+        (! (hashed session))
+        (text/= (adapter/evaluation-request session) ""))))))

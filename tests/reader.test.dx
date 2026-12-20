@@ -92,6 +92,45 @@
         ((Ok (:array {end 14 value (Symbol "x-./09:<=>?@AZ")} {value (Symbol "λ")})) true)
         (_ false)))))
 
+(fn/private found [(source text/T) (name text/T)] bool/T
+  (match (reader/read-for-symbol source name)
+    ((Ok {found value}) value)
+    (_ (trap))))
+
+(test "symbol scans skip comments, keyword shorthands, strings and synthetic heads"
+  (array/all (array/literal text/T "" (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (lambda [padding]
+      (let input (text/format "#!compile\n(never \"compile\" :compile) [x] (new T {:compile}) ; compile\n" padding)
+        (and (! (found input "compile")) (! (found input "list")) (! (found input "fields"))
+          (found input "never") (found input "T") (found input "x"))))))
+
+(test "symbol scans distinguish collisions before and after a hit and report later syntax errors"
+  (let/* [
+    (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (prefix (text/format spaces "capture compare combine "))
+    (source (text/format prefix "(compile 42) compare capture"))]
+    (and
+      (! (found prefix "compile"))
+      (match (reader/read-for-symbol source "compile")
+        ((Ok {found true roots (:array {value (Symbol "capture")} _ _
+          {value (Group 40 (:array {value (Symbol "compile")} _))}
+          {value (Symbol "compare")} {value (Symbol "capture")})}) true)
+        (_ false))
+      (match (reader/read-for-symbol (text/format source "(]") "compile")
+        ((Err (UnexpectedClose at 93)) (= at (+ (text/code-unit-length source) 1)))
+        (_ false)))))
+
+(test "symbol scans match written symbols across the shared name length and character limits"
+  (let/* [
+    (padding (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (wide "abcdefghijklmnopqrstuvwxyz123456")
+    (long (text/format wide "7"))
+    (source (text/format padding "x🙂x + -10 01 false true null λ " long " " wide))]
+    (and
+      (array/all (array/literal text/T "x🙂x" "+" "01" "λ" wide long) (lambda [name] (found source name)))
+      (array/all (array/literal text/T "" "x🥐x" "-10" "false" "true" "null" ":λ")
+        (lambda [name] (! (found source name)))))))
+
 (test "shared names distinguish collisions at either end and within odd lengths"
   (let/* [
     (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))

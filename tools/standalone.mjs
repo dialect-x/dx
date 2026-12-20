@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {cachedCompilation, saveProof} from './standalone-cache.mjs'
+import {evaluateScalar} from './compile-evaluator.mjs'
 
 export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
@@ -209,20 +210,62 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
   const initial = heap ?? (bootstrap ? bootstrapSize : tests ? testHeap(entry, block, options)
     : queryHeap(entry, query, names, options, layout.stdin))
   return ['run', '-W', compilerFeatures, '-O', initial,
+    ...(options.scalar ? ['--env', 'DX_SCALAR_HOST=' + options.scalar] : []),
     '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
     '--std-preopen', ...(layout.stdin ? [] : ['--entry', file]), ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
+}
+
+const digest = /^[0-9a-f]{64}$/
+const scalarPrefix = 'DXSCALAR1 '
+
+/** Accepts one private compiler request and binds its answer to the current source snapshot. */
+export function answerScalar(line, answers, stream = false) {
+  if (!line.startsWith(scalarPrefix) || /[\r\n]/.test(line)) throw incompatibleCompiler('compile-time')
+  const frame = JSON.parse(line.slice(scalarPrefix.length))
+  const {request, wasm, source} = frame
+  const {id, snapshot, path, line: row, column, kind} = request
+  if (Object.keys(frame).length !== 3 || Object.keys(request).length !== 6 ||
+      typeof id !== 'string' || !digest.test(id) || typeof snapshot !== 'string' || !digest.test(snapshot) ||
+      typeof path !== 'string' || !path || !Number.isInteger(row) || row < 1 || !Number.isInteger(column) || column < 1 ||
+      !['i32', 'i64', 'bool'].includes(kind) || typeof wasm !== 'string' ||
+      (stream ? typeof source !== 'string' : source !== null)) throw incompatibleCompiler('compile-time')
+  const bytes = Buffer.from(wasm, 'base64')
+  if (bytes.toString('base64') !== wasm || answers.length >= 128 ||
+      answers.some(reply => reply.error || reply.snapshot !== snapshot || reply.id === id)) {
+    throw incompatibleCompiler('compile-time')
+  }
+  const answer = {id, snapshot, ...evaluateScalar(kind, bytes)}
+  answers.push(answer)
+  return {answer, source}
 }
 
 /**
  * Runs a trusted compiler with independent source and standard library directories.
  * @returns The compiler output, consuming stdin only for an explicit source stream.
  */
-export function compileStandalone(compiler, entry, query, {block, source, names = [], layout = sourceLayout(entry), heap} = {}) {
-  try {
-    return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, {block, heap}),
-      {input: source ?? block?.source, stdio: layout.stdin && source === undefined ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
-  } catch (error) {
-    throw new Error(error.stderr?.toString().trimEnd() || error.message)
+export function compileStandalone(compiler, entry, query, {block, source, names = [], layout = sourceLayout(entry), heap, pending} = {}) {
+  let scalar = builds.has(query) || query === 'tests' ? 'once' : undefined
+  let input = source ?? block?.source
+  let captured = null
+  const answers = []
+  for (;;) {
+    if (pending) {
+      const line = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(pending)
+      if (!scalar || !line.endsWith('\n')) throw incompatibleCompiler('compile-time')
+      const response = answerScalar(line.slice(0, -1), answers, !answers.length && (layout.stdin || block))
+      captured ??= response.source
+      input = JSON.stringify({answers, source: captured})
+      scalar = 'replay'
+    }
+    try {
+      return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, {block, heap, scalar}),
+        {input, stdio: layout.stdin && input === undefined ? ['inherit', 'pipe', 'pipe'] : 'pipe', maxBuffer: 256 * 1024 * 1024})
+    } catch (error) {
+      if (!scalar || error.status !== 4 || error.stdout?.toString('utf8', 0, scalarPrefix.length) !== scalarPrefix) {
+        throw new Error(error.stderr?.toString().trimEnd() || error.message)
+      }
+      pending = error.stdout
+    }
   }
 }
 
@@ -435,6 +478,16 @@ if (import.meta.main) {
       if (!WebAssembly.validate(bytes)) validateWithWasmtime(args[1], bytes)
     } catch (error) {
       console.error(error.stderr?.toString().trimEnd() || error.message)
+      process.exitCode = 1
+    }
+  } else if (args.length === 5 && args[0] === '--scalar-stdin') {
+    const [, compiler, root, query, path] = args
+    const layout = {stdin: true, root, file: '<stdin>'}
+    try {
+      const bytes = compileStandalone(compiler, '-', query, {layout, pending: readFileSync(path)})
+      writeFileSync(path, bytes)
+    } catch (error) {
+      console.error(sourceDiagnostic(error.message, layout))
       process.exitCode = 1
     }
   } else if (args.length === 4 && args[0] === '--source-error') {
