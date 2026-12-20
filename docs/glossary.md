@@ -42,6 +42,11 @@ The [selector](../.claude/skills/dx/references/commands/select.md) `(atom total)
 A [binding](../compiler/binding.dx) associates a name with a declaration or local value in a particular scope.
 Two uses with the same spelling can refer to different bindings.
 
+### Bitset
+
+A [bitset](../std/bitset.dx) stores membership for a fixed range of nonnegative indices using one bit per index.
+Use [`iter/of-bitset`](../.claude/skills/dx/references/standard-library/maps.md#bit-sets-and-equality) to visit the present indices in ascending order.
+
 ### Bootstrap
 
 A [bootstrap](../.claude/skills/dx-compiler/references/migration/bootstrap.md) uses an existing compiler to build the compiler from source.

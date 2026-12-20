@@ -1,4 +1,5 @@
 (import std/array)
+(import std/bitset)
 (import std/hash)
 (import std/list)
 (import std/map)
@@ -132,6 +133,20 @@
             (do
               (set cursor index (+ index 1))
               (vector/maybe-get items index))))))))
+
+; Visits the current members of a bitset in ascending order without copying them.
+; Each pull sees changes above the last returned index until the first `None`.
+; The cursor stays exhausted after that.
+(fn of-bitset [(items bitset/T)] (T i32/T)
+  (let cursor (new IndexCursor 0)
+    (new T
+      (lambda []
+        (let found (bitset/first-at-or-after items (get cursor index))
+          (do
+            (set cursor index (match found
+              ((Some member) (+ member 1))
+              ((None) (bitset/capacity items))))
+            found))))))
 
 ; Traverses a snapshot of a map.
 ; Yields key and value pairs in unspecified order.

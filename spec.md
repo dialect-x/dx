@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Traverse the members of a [bitset](std/bitset.dx) in ascending order without expanding the set into an array.
-Check iteration across storage words, edits between pulls and calls after exhaustion.
+Show [bitsets](std/bitset.dx) in evaluator previews with ascending indices and an exact member count.
+Bound work on sparse inputs and preserve the shared budget for nested values.
 
 ## Bootstrap details
+
+[Bitset iterators](.claude/skills/dx/references/standard-library/maps.md#bit-sets-and-equality) visit members in ascending order without copying them.
+A cursor sees changes ahead of it and stays exhausted after the first miss.
 
 The [benchmark index](bench/README.md) groups commands by workload.
 [Resident query samples](bench/queries.md#recorded-linux-query-timings) record the compiler, machine, input sizes and sample counts.
@@ -46,9 +49,6 @@ A later change to a forwarded callback restores indirect calls.
 
 The [README](README.md) keeps setup, the first program and two named tests together.
 Nine [walkthroughs](docs/index.md#walkthroughs) cover scripts, services, tools, integration and compiler builds.
-
-The [test runner](docs/spec/tests.md) uses the dX compiler's listing format for suites of every size.
-It keeps source ranges in the cache and reads failed expressions from the revision the compiler checked.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

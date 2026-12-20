@@ -1,0 +1,92 @@
+(import std/array)
+(import std/bitset)
+(import std/bool)
+(import std/gen)
+(import std/iter)
+(import std/option)
+
+(fn/private empty [(capacity i32/T)] bitset/T
+  (match (bitset/create capacity)
+    ((Some bits) bits)
+    ((None) (trap))))
+
+(test "an empty bitset has no current or future members"
+  (let bits (empty 0)
+    (and
+      (match (bitset/create -1) ((None) true) (_ false))
+      (! (bitset/insert bits 0))
+      (match (bitset/first-at-or-after bits -2147483648) ((None) true) (_ false))
+      (match (iter/next (iter/of-bitset bits)) ((None) true) (_ false)))))
+
+(test "inclusive bitset searches skip empty words and stop at a partial final word"
+  (let bits (empty 130)
+    (and
+      (bitset/insert bits 129)
+      (bitset/insert bits 32)
+      (bitset/insert bits 31)
+      (bitset/insert bits 0)
+      (! (bitset/insert bits 130))
+      (! (bitset/insert bits -1))
+      (match (bitset/first-at-or-after bits -2147483648) ((Some 0) true) (_ false))
+      (match (bitset/first-at-or-after bits 1) ((Some 31) true) (_ false))
+      (match (bitset/first-at-or-after bits 31) ((Some 31) true) (_ false))
+      (match (bitset/first-at-or-after bits 32) ((Some 32) true) (_ false))
+      (match (bitset/first-at-or-after bits 33) ((Some 129) true) (_ false))
+      (match (bitset/first-at-or-after bits 130) ((None) true) (_ false))
+      (match (bitset/first-at-or-after bits 2147483647) ((None) true) (_ false))
+      (match (array/of-iter (iter/of-bitset bits)) ((:array 0 31 32 129) true) (_ false)))))
+
+(test "dense bitsets visit every position exactly once across full words"
+  (let/* [
+    (bits (empty 96))
+    (_ (iter/for-each (iter/range 0 96) (lambda [i] (do (bitset/insert bits i) ()))))
+    (items (iter/of-bitset bits))]
+    (and
+      (= (bitset/count bits) 96)
+      (iter/all (iter/range 0 96) (lambda [i] (= i (option/value-or (iter/next items) -1))))
+      (match (iter/next items) ((None) true) (_ false)))))
+
+(test "bitset cursors see changes ahead and stay exhausted after the first miss"
+  (let/* [
+    (bits (empty 97))
+    (items (iter/of-bitset bits))]
+    (and
+      (bitset/insert bits 28)
+      (bitset/insert bits 29)
+      (match (iter/next items) ((Some 28) true) (_ false))
+      (bitset/remove bits 28)
+      (bitset/insert bits 28)
+      (bitset/insert bits 3)
+      (bitset/remove bits 29)
+      (bitset/insert bits 31)
+      (match (iter/next items) ((Some 31) true) (_ false))
+      (match (iter/next items) ((None) true) (_ false))
+      (bitset/insert bits 96)
+      (match (iter/next items) ((None) true) (_ false))
+      (match (array/of-iter (iter/of-bitset bits)) ((:array 3 28 31 96) true) (_ false)))))
+
+(test "bitset queries after mixed updates agree with an independent array scan" [seed]
+  (let/* [
+    ([capacity edits] (gen/sample (gen/both (gen/integer 0 130) (gen/array (gen/integer -133 132) 80)) seed))
+    (bits (empty capacity))
+    (present (array/repeat false capacity))
+    (updates (array/all edits (lambda [code]
+      (let/* [
+        (insert (>= code 0))
+        (i (if insert code (- -1 code)))
+        (changed (if insert (bitset/insert bits i) (bitset/remove bits i)))]
+        (if (>= i capacity) (! changed)
+          (let old (array/get present i)
+            (do
+              (array/set present i insert)
+              (bool/= changed (! (bool/= old insert))))))))))
+    (expected (array/of-iter (iter/filter (iter/range 0 capacity) (lambda [i] (array/get present i)))))
+    (actual (iter/of-bitset bits))]
+    (and updates
+      (= (bitset/capacity bits) capacity)
+      (= (bitset/count bits) (array/length expected))
+      (array/all expected (lambda [i] (= i (option/value-or (iter/next actual) -1))))
+      (match (iter/next actual) ((None) true) (_ false))
+      (iter/all (iter/range -1 (+ capacity 1)) (lambda [start]
+        (= (option/value-or (bitset/first-at-or-after bits start) -1)
+          (option/value-or (array/find expected (lambda [i] (>= i start))) -1)))))))

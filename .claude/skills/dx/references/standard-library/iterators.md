@@ -85,6 +85,11 @@ Two cursors created from the same list advance independently.
 Passing an existing cursor to another function shares its position.
 
 Use `(iter/of-queue q)` for an independent cursor over a persistent queue in FIFO order.
+Use `(iter/of-bitset bits)` to visit [set bits](maps.md#bit-sets-and-equality) from lowest to highest.
+Each pull reads current membership above the last index it returned.
+An insertion behind the cursor stays unseen, and after the first `None` even later insertions leave the cursor exhausted.
+Create a new cursor to start over.
+
 To build a pull iterator from state, use `(iter/unfold initial step)`.
 Each pull invokes `step` with the current state.
 Returning `Some (pair/make item next-state)` yields one item and saves the next state.

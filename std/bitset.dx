@@ -27,6 +27,21 @@
 (fn/private in-range [(set T) (index i32/T)] bool/T
   (i32/less-unsigned index (get set capacity)))
 
+(fn/private scan [(words (array/T i32/T)) (slot i32/T) (mask i32/T)] (option/T i32/T)
+  (if (= slot (array/length words)) (variant _ None)
+    (let word (i32/& (array/get words slot) mask)
+      (if (= word 0) (scan words (+ slot 1) -1)
+        (variant _ Some (+ (i32/<< slot 5) (i32/count-trailing-zeros word)))))))
+
+; Finds the smallest member greater than or equal to `start`, skipping empty words.
+; A negative start includes every member.
+; @returns `None` when no such member exists.
+(fn first-at-or-after [(set T) (start i32/T)] (option/T i32/T)
+  (let from (if (< start 0) 0 start)
+    (if (>= from (get set capacity)) (variant _ None)
+      ; The shift uses the low five bits to mask earlier members of the first word.
+      (scan (get set words) (i32/>> from 5) (i32/<< -1 from)))))
+
 ; Checks whether an index is present.
 ; @returns `false` for out-of-range indices.
 (fn contains [(set T) (index i32/T)] bool/T
@@ -36,19 +51,19 @@
 
 (fn/private update [(set T) (index i32/T) (insert bool/T)] bool/T
   (if (in-range set index)
-    (let/*
-      [
-        (words (get set words))
-        (slot (i32/>> index 5))
-        (word (array/get words slot))
-        (mask (i32/<< 1 index))
-        (next (if insert (i32/| word mask) (i32/& word (i32/^ mask -1))))]
+    (let/* [
+      (words (get set words))
+      (slot (i32/>> index 5))
+      (word (array/get words slot))
+      (mask (i32/<< 1 index))
+      (next (if insert (i32/| word mask) (i32/& word (i32/^ mask -1))))]
       (if (= next word) false (do (array/set words slot next) true)))
     false))
 
 ; Marks an index as present.
 ; @returns `true` only when an in-range bit changes from zero to one.
 (fn insert [(set T) (index i32/T)] bool/T (update set index true))
+
 ; Clears an index after processing it.
 ; @returns `true` only when a set bit changes to zero.
 (fn remove [(set T) (index i32/T)] bool/T (update set index false))

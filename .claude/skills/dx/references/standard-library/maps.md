@@ -246,7 +246,29 @@ All three operations return false for out-of-range indices.
 `bitset/count` returns the current number of members as i32.
 It scans one word per 32 capacity slots.
 Values sharing the same set see its updates.
-[dX implementation](../../../../../std/bitset.dx)
+
+Use `(bitset/first-at-or-after bits start)` to find the least member at or above a signed index.
+A negative start includes all members and a start at or above the capacity returns `None`.
+The [search](../../../../../std/bitset.dx) skips empty words and finds the next set bit by counting trailing zeros.
+Use [`iter/of-bitset`](iterators.md) to visit members in ascending order without allocating an array of indices.
+
+```dx
+(import std/array)
+(import std/bitset)
+(import std/iter)
+
+(test "redraw the first two marked lines in order"
+  (match (bitset/create 100)
+    ((Some lines)
+      (do
+        (bitset/insert lines 95)
+        (bitset/insert lines 32)
+        (bitset/insert lines 7)
+        (match (array/of-iter (iter/take (iter/of-bitset lines) 2))
+          ((:array 7 32) true)
+          (_ false))))
+    (_ false)))
+```
 
 Import `std/equal` to compare values with `(equal/same left right)`.
 Implement `equal/Eq` for a custom type by supplying an `equal` method of type `[Self Self] -> bool/T`.
