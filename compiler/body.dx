@@ -1565,21 +1565,24 @@
     (do (symbol/remember-callee index owner name sig before)
       (variant _ Ok (variant _ Declared sig)))))
 
-(fn/private local-target [(scope Scope) (token reader/Form) (entry Local)] Target
-  (do (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token) :local true)
-    (let type (match (get entry type)
-      ((Alias sig) (return (variant _ Declared sig)))
-      ((Known type) type)
-      ((Await pending)
-        (match (get pending value)
-          ((Some value) (get value type))
-          (_ (return (variant _ DelayedLocal (get entry token) pending))))))
-      (variant _ Bound (new Expr token type (variant Op Local (get entry token)))))))
+; Revisit delayed bindings because an earlier use may have fixed the type.
+; Each read gets a fresh expression, but only target resolution needs a Bound wrapper.
+(fn/private resolve-local [(scope Scope) (token reader/Form) (entry Local)] LocalType
+  (do
+    (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token) :local true)
+    (match (get entry type)
+      ((Await {value (Some value)}) (variant _ Known (get value type)))
+      ((:as _ kind) kind))))
 
 (fn/private target [(scope Scope) (token reader/Form) (name text/T)
   (declared-only bool/T :default false)] (result/T Target signature/Error)
   (match (if declared-only (ref/null Local) (local scope name))
-    ((non-null entry) (variant _ Ok (local-target scope token entry)))
+    ((non-null entry)
+      (variant _ Ok
+        (match (resolve-local scope token entry)
+          ((Known type) (variant _ Bound (new Expr token type (variant Op Local (get entry token)))))
+          ((Alias sig) (variant _ Declared sig))
+          ((Await pending) (variant _ DelayedLocal (get entry token) pending)))))
     (null (declared-target scope token name))))
 
 (fn/private arity [(scope Scope) (token reader/Form) (name text/T) (count i32/T) (given i32/T)]
@@ -6580,13 +6583,19 @@
   (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (match (get form value)
     ((Symbol name)
-      (match (match (local scope name)
-        ((non-null entry) (local-target scope form entry))
-        (null (try/result (declared-target scope form name))))
-        ((DelayedLocal token pending) (delayed-reference form token pending receiver expected context guide recipient))
-        ((Bound expr) (local-reference scope form expr recipient))
-        ((Declared sig) (reference scope form name sig expected guide :recipient recipient))
-        ((Missing) (raise (unbound-local scope form name (variant _ Value))))))
+      (let sig (match (local scope name)
+        ((non-null entry)
+          (match (resolve-local scope form entry)
+            ((Known type)
+              (return (local-reference scope form
+                (new Expr form type (variant Op Local (get entry token))) recipient)))
+            ((Await pending)
+              (return (delayed-reference form (get entry token) pending receiver expected context guide recipient)))
+            ((Alias sig) sig)))
+        (null (match (try/result (declared-target scope form name))
+          ((Declared sig) sig)
+          (_ (raise (unbound-local scope form name (variant _ Value)))))))
+        (reference scope form name sig expected guide :recipient recipient)))
     ((Boolean b) (variant _ Ok (literal scope form "bool/T" (variant Op Bool b))))
     ((Text s) (variant _ Ok (literal scope form "text/T" (variant Op Text s))))
     ((Number _ _)

@@ -307,6 +307,37 @@
       ((Err {message "unbound name 'i64/low-bits'"}) true)
       (_ false))))
 
+(test "repeated local reads keep distinct occurrences of the same binding"
+  (let/* [
+    (index (index-of "(fn f [(x i32/T)] i32/T (+ x x))"))
+    (sig (signature index "f"))
+    (param (array/get (get sig parameters) 0))]
+    (match (body/check index sig)
+      ((Ok {op (Primitive "+" (:array (:as {op (Local a)} left) (:as {op (Local b)} right)))})
+        (and
+          (ref/same a (get param token)) (ref/same b (get param token))
+          (ref/same (get left type) (get param type)) (ref/same (get right type) (get param type))
+          (! (ref/same left right)) (! (ref/same (get left op) (get right op)))
+          (< (get (get left form) start) (get (get right form) start))))
+      (_ false))))
+
+(test "a constrained local requires an actual receiving parameter"
+  (let/* [
+    (callee "(fn use [(cb (-> (-> i32/T :effects []) i32/T))] i32/T (cb (lambda [] 1))) ")
+    (caller "(fn f [(helper (-> (-> i32/T :effects []) i32/T))] i32/T (use helper))")
+    (index (index-of (text/format callee caller)))]
+    (and
+      (result/is-ok (body/check index (signature index "f")))
+      (reports (text/format (text/replace callee " :effects []" "") caller)
+        "input.dx:1:126: a helper requiring a bounded callback must be called directly or passed to a matching helper parameter" true))))
+
+(test "a later use sees a previously fixed delayed type"
+  (and
+    (reports "(fn f [] i32/T (let step (lambda [n] (+ n 1)) (do (step 1) (step false))))"
+      "input.dx:1:66: argument 1 of 'step' expects i32/T, got bool/T" true)
+    (reports "(fn f [] i32/T (let step (lambda [n] (+ n 1)) (do (step 1) (let g step (g false)))))"
+      "input.dx:1:75: argument 1 of 'g' expects i32/T, got bool/T" true)))
+
 (test "local values keep delayed and declared callbacks through repeated uses"
   (let/* [
     (code (text/format

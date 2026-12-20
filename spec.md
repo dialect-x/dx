@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid temporary wrappers for direct reads of local values during type checking.
-Keep reference locations, callback constraints and the types of delayed bindings intact.
+Reuse the checked operand after argument validation.
+Preserve diagnostics, retries for delayed arguments and callback constraints.
 
 ## Bootstrap details
+
+The [type checker](compiler/body.dx) records local references without allocating a call target for every read.
+[Local binding tests](compiler/body.test.dx) check the identity of each occurrence, delayed types and bounded callbacks.
 
 [JSON settings](docs/spec/data-imports.md) expose nonempty arrays of strings, booleans or signed 32-bit integers as shared immutable arrays.
 [Mapper tests](compiler/content.test.dx) check incompatible elements at their original positions, edits and unused arrays.
@@ -46,9 +49,6 @@ Keep reference locations, callback constraints and the types of delayed bindings
 
 On Linux the [launcher](docs/spec/launcher.md) can reuse checks and builds for loose scripts that import nested dX, JSON or CSV files.
 [Cache tests](tests/local-compiler.mjs) cover transitive changes, backdated edits and missing files.
-
-The [effect checker](docs/spec/factory-rows.md) separates constructing a comparator from invoking it.
-[Comparison tests](verify/returned-callbacks.md#sequences-composition-and-choices) cover projected keys, tie breakers and recursive wrappers.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
