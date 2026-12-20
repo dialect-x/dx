@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx]`.
+Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]`.
 With no paths the runner searches the working directory.
 It walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
 An explicit source file can have any name.
@@ -28,6 +28,8 @@ printf '%s\n' '(test "sum" (= (+ 20 21) 42))' |
   ./dx select --source '(replace (atom 21) 22 :expect 1)' - |
   ./dx test --stdin-file sum.test.dx
 ```
+
+For [repeated runs](#test-sessions), use `./dx test --stdio --filter TEXT FILE.dx` and send `test` after each save.
 
 Put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
 Changing the granted workspace, a manifest, the lockfile or a verified Git snapshot invalidates the affected library suites.
@@ -153,6 +155,28 @@ Changing the filter replaces only that selection.
 A cache hit checks the compiler, entry file, transitive file imports and saved record by content.
 Every selected test executes again.
 See [runner checks](../../../../../tests/dx-test.mjs).
+
+## Test sessions
+
+Keep one saved `.dx` file open while editing it or its imports.
+Start `./dx test --stdio --filter TEXT FILE.dx` once and send `test` or `list` on its own line after each edit.
+Omit `--filter TEXT` to select the whole suite.
+The filter, seed, case count and workspace stay fixed until stdin closes.
+Use `list` as a request in place of the `--list` flag.
+
+```sh
+printf 'list\ntest\n' | ./dx test --stdio --filter 'UTF-8 sizing' tests/utf8-stream.test.dx
+```
+
+Each request returns one JSON object with the numeric `status` and the text of `stdout` and `stderr`.
+Read a reply before making the next edit.
+A failed test or invalid source leaves the session ready for another request.
+An unknown request returns status 2.
+Close stdin to end the session.
+
+The [command test](../../../../../tests/dx-test.mjs) shows how a client can change a library with `dx select --write`, rerun the same filter and repair the edit.
+The runner still validates every input and creates fresh test instances.
+A suite with WASI imports runs in a separate process with closed stdin so its output stays inside the reply.
 
 ## Testing source examples
 

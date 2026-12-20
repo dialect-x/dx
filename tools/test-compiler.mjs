@@ -273,6 +273,12 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
     try {
       for (const item of batch) {
         const result = await item.result
+        // Do not open a WASI host on the session streams, even while checking a filtered selection.
+        if (standalone.isolateWasi && result?.module &&
+            WebAssembly.Module.imports(result.module).some(item => item.module === 'wasi_snapshot_preview1')) {
+          yield {file: item.file, requiresWasi: true}
+          continue
+        }
         // Keep the full suite reusable across filters and narrow only an otherwise uninstantiable selection.
         if (!narrow && filter && result?.module && result.tests.some(matchesFilter) && !result.tests.every(matchesFilter) &&
             await missingTestImport(WebAssembly.Module.imports(result.module))) {

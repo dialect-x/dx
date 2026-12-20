@@ -65,6 +65,7 @@ From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. -
   Compare fresh and resident builds with `node bench/build-session.mjs 7` before attributing a delay to code generation.
 - Format related files together with `./dx fmt FILE...` or check the whole checkout with `node tools/indent-dx.mjs --check`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
+  For [repeated tests](commands/tests.md#test-sessions), send `test` or `list` to `./dx test --stdio --filter TEXT FILE` after each edit.
   Pipe a quick test into `./dx test -` or [test an unsaved revision](commands/tests.md) with `./dx test --workspace . --stdin-file PATH.test.dx`.
 - For repository work follow [AGENTS.md](../../../../AGENTS.md).
   Use [pkg/](../../../../pkg) and a separate `dx.lib` for libraries that can move to another checkout.

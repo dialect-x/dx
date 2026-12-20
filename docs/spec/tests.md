@@ -11,6 +11,13 @@ The [worker tests](../../tests/bootstrap-worker.test.mjs) check that a failed ch
 The [test runner](../../tools/test-compiler.mjs) prepares cached modules in parallel up to the job limit.
 Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
 
+A [test session](../../.claude/skills/dx/references/commands/tests.md#test-sessions) serializes requests for one saved dX file.
+The [runner](../../tools/test.mjs) selects the compiler and validates the suite on each request using the ordinary cache.
+It retains no test results or guest instances.
+The [test compiler](../../tools/test-compiler.mjs) routes suites importing WASI to an ordinary child process before inspecting host support or instantiating any tests.
+The child has closed stdin and its two output streams are captured in the reply.
+The [session checks](../../tests/dx-test.mjs) cover backdated edits to a local library, hidden test errors, repairs and a guest reading while another request is pending.
+
 The [test runner](../../tools/test-runtime.mjs) shares workers across ready suites that have no Wasm imports.
 The [command tests](../../tests/dx-test.mjs) compare ordered results across a missing host import, repeated test names and a property with a wrapping seed.
 

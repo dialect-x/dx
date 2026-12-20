@@ -1,11 +1,12 @@
 import {encodeArtifact, readArtifact} from '../tools/artifact.mjs'
 import {compileTests, testCachePath} from '../tools/test-compiler.mjs'
-import {withToolModules} from '../tools/standalone-session.mjs'
+import {protocolLines, withToolModules} from '../tools/standalone-session.mjs'
 import {compileStandalone, workerHeap} from '../tools/standalone.mjs'
 import {bootstrapJobs, runWorkerCheck} from './bootstrap-worker.mjs'
 import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
+import {once} from 'node:events'
 import {createHash} from 'node:crypto'
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -125,6 +126,68 @@ function checkInput() {
   assert.ok(invalid.stderr.startsWith(join(cwd, path) + ':3:20: unbound name'), invalid.stderr)
   assert.equal(readFileSync(join(cwd, path), 'utf8'), saved)
   assert.equal(statSync(cache(path)).mtimeMs, 100000)
+}
+// Reuse the saved library from checkInput with a separate cache for the session.
+async function checkSession() {
+  const file = '.input/app/probe.test.dx'
+  const helper = '.input/provider/math.dx'
+  const flags = ['--workspace', '.input', '--filter', 'focus']
+  for (const args of [[], ['-'], ['--list', file], [file, file], ['--stdin-file', file]]) {
+    assert.match(run(2, '--stdio', ...args).stderr, /Usage: dx test/)
+  }
+  const env = {...process.env, DX_CACHE_DIR: join(cwd, '.session')}
+  const child = spawn(launcher, ['test', ...flags, '--stdio', file], {cwd, env, timeout: 30000})
+  const replies = protocolLines(child.stdout)
+  const closed = once(child, 'close')
+  let errors = ''
+  child.stderr.setEncoding('utf8').on('data', text => { errors += text })
+  const next = async () => JSON.parse((await replies.next()).value)
+  function edit(from, to) {
+    const patch = `(replace (atom ${from}) ${to} :expect 1)`
+    const result = spawnSync(launcher, ['select', '--write', patch, helper], {cwd, env, encoding: 'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    utimesSync(join(cwd, helper), 1, 1)
+  }
+  async function check(status, command = 'test') {
+    child.stdin.write(command + '\n')
+    const actual = await next()
+    const {stdout, stderr} = run(status, ...flags, ...(command === 'list' ? ['--list'] : []), file)
+    assert.deepEqual(actual, {status, stdout, stderr})
+  }
+  try {
+    const source = '(import n/math) (global (mut n) i32/T 0)\n' +
+      '(test "focus λ" (do (global/set n (+ (global/get n) 1)) (= (+ (math/two) (global/get n)) 3)))\n' +
+      '(test "hidden" true)'
+    write(file, source)
+    await check(0, 'list')
+    await check(0)
+    await check(0)
+    edit(2, 3)
+    await check(1)
+    edit(3, 2)
+    write(file, source.replace('true', 'missing'))
+    await check(1, 'list')
+    await check(1)
+    write(file, source)
+    await check(0)
+    child.stdin.write('other\r\n')
+    assert.deepEqual(await next(), {status: 2, stdout: '', stderr: 'expected test or list\n'})
+    // A filtered WASI guest sees EOF even while the next request is pending.
+    write(file, '(import std/cli) (import std/text)\n' +
+      '(test "focus" (do (cli/println "test") (cli/eprintln "guest") ' +
+      '(match (cli/read-stdin-text) ((Ok text) (text/= text "")) (_ false))))\n(test "other" true)')
+    child.stdin.write('test\nlist\n')
+    const guest = await next()
+    assert.equal(guest.status, 0)
+    assert.equal(guest.stdout, 'test\nok ' + file + ' · focus\n1 passed, 0 failed, 0 file errors\n')
+    assert.match(guest.stderr, /(^|\n)guest\n/)
+    assert.deepEqual(await next(), {status: 0, stdout: file + ':2:15 focus\n', stderr: ''})
+  } finally {
+    child.stdin.end()
+    assert.deepEqual(await closed, [0, null], errors)
+  }
+  assert.equal(errors, '')
+  assert.equal((await replies.next()).done, true)
 }
 function checkHostFilter() {
   const file = '.input/mixed.test.dx'
@@ -779,6 +842,7 @@ try {
     assert.match(run(1).stderr, /No tests found/)
     assert.match(run(2, '--filter').stderr, /Usage: dx test/)
     checkInput()
+    await checkSession()
     if (bootstrapJobs() === 1) {
       checkSuites()
       await checkBatches()

@@ -7,7 +7,7 @@ command_forms() {
     'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
-    'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx]'
+    'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]'
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx locate [--compiler FILE.wasm] OFFSET... < FILE.map'
     'dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]'
@@ -108,7 +108,8 @@ Nullable integers, text and arrays display null when absent."
 describe test 'Discover and run tests and documentation examples.' \
 "Use - to read one test suite from stdin.\
  Use --workspace DIR for local imports.
-Use --stdin-file FILE.dx to resolve imports as if the suite were saved at that path."
+Use --stdin-file FILE.dx to resolve imports as if the suite were saved at that path.
+Use --stdio FILE.dx to send test or list on separate lines and read one JSON reply per request."
 describe deps 'List dependencies.'
 describe fetch 'Fetch dependencies and check the lockfile.'
 describe fmt 'Format or check dX files and Markdown examples.' \

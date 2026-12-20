@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep a test command open for repeated runs and listings of a single file after edits.
-Check that requests observe changed imports and that guest input and output stay separate from the session protocol.
+Share a versioned viewport interface between the native component host and a browser core-module adapter.
+Test the same widget with both providers and require an explicit width grant.
 
 ## Bootstrap details
+
+The [test command](.claude/skills/dx/references/commands/tests.md#test-sessions) accepts `test` and `list` requests for one saved dX file through `--stdio`.
+[Session checks](tests/dx-test.mjs) compare results after guest execution, invalid edits and repairs.
 
 The [integer proofs](verify/arithmetic.md) interpret widening and two-word arithmetic in dX and use an optional [solver interface](wit/README.md#bit-vector-solver).
 The [driver](verify/integer.mjs) replays counterexamples against the original and altered binaries.
@@ -46,9 +49,6 @@ The [argument checker](compiler/body.dx) reuses the successful inference result 
 
 The [JSON Lines filter](docs/guide/filters.md#stream-json-lines-and-csv) follows nested keys and indices with `--pointer`.
 [JSON Pointer tests](tests/json-pointer.test.dx) exercise exact key matching, escaped separators and large indices.
-
-The [type checker](compiler/body.dx) records local references without allocating a call target for every read.
-[Local binding tests](compiler/body.test.dx) check the identity of each occurrence, delayed types and bounded callbacks.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
