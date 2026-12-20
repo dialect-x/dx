@@ -24,6 +24,11 @@ Packed integer loads sign-extend or zero-extend to i32 or i64 and packed stores 
 The static offset is an unsigned 32-bit integer and the alignment is a power of two in bytes up to the access width.
 An effective address beyond the end of memory traps even if wrapping the sum to 32 bits would produce a valid address.
 Re-exporting a qualified memory preserves the provider’s memory and aliases observe growth.
+Data declarations group adjacent bare bytes and encode each typed run in little-endian order.
+[Text in these declarations](../../compiler/pipeline.test.dx) contributes its UTF-8 bytes.
+An empty string adds no bytes.
+The compiler keeps a single run directly and joins multiple runs once in source order.
+The [text literal pool](runtime.md) uses UTF-16 code units separately.
 Active segments keep their target memory and offset dependencies live.
 Named active segments have length zero after instantiation.
 A passive segment retains its bytes until the instance runs `data/drop`.

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep [data literals](docs/spec/wasm-imports.md) in packed byte arrays while checking text, bare bytes and typed runs.
-Compare active and passive data, diagnostics and repeated edits on both small and large inputs.
+Reuse validated function bodies in [effect reports](.claude/skills/dx/references/commands/grants.md#querying-host-access) after a source edit.
+Check that changed dependencies, invalid contracts and recovery still produce the same results as fresh checks.
 
 ## Bootstrap details
+
+The [data declaration reader](docs/spec/wasm-imports.md) packs adjacent bytes together, writes typed lanes in place and keeps a single UTF-8 run directly.
+A mixed declaration joins the runs once in source order.
 
 The [effect verifier](verify/effects.md#select-models) builds root reports and expected diagnostics from the same path in dX.
 An explicit callback contract failure can still differ from the path reported by the unbounded program.
@@ -46,9 +49,6 @@ It measures the section before allocation and writes pooled text as UTF-16 code 
 
 The checker examines consecutive [protected expressions](verify/exceptions.md#enclosing-handlers) once when identifying the callbacks their handlers can return.
 If the innermost handler consumes the only possible throw, more layers add no callback choice.
-
-A nested [exception handler](verify/exceptions.md#enclosing-handlers) can finish a local throw without exposing the enclosing handler’s callback.
-The checker still includes earlier calls, rethrows and any competing tag.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

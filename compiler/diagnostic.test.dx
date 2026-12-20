@@ -2282,6 +2282,12 @@
     (rejects "(passive-data seed [(:f64 \"1.0\")])" 27 "invalid floating-point data literal")
     (rejects "(passive-data seed [(:f32x4 1 2 3 4)])" 29 "invalid floating-point data literal")))
 
+(test "mixed data reports the first invalid run at its original source column"
+  (and
+    (rejects "(passive-data seed [\"λ\" 0 1 256 3 (:other 4)])" 29 "expected a byte in 0 through 255")
+    (rejects "(passive-data seed [0 1 \"🙂\" (:i32x4 x) 256])" 29 "wrong lane count for typed data")
+    (rejects "(passive-data seed [(:i32) \"\" 0 1 2 -1 3])" 37 "expected a byte in 0 through 255")))
+
 (test "shaped data requires a known lane type and exactly sixteen bytes"
   (and
     (rejects "(passive-data seed [(:i32x4)])" 21 "wrong lane count for typed data")

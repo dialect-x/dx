@@ -14,6 +14,10 @@ For the [binary writer](../../../../../compiler/binary.dx), check payload length
 Use [the boundary tests](../../../../../compiler/binary.test.dx) for code followed by data and names, multibyte custom names and independent copies of mutable inputs.
 Vary each segment length independently of the enclosing data section length across 127 and 16,383 bytes.
 Check active memory indices zero and one, empty passive segments and raw little-endian UTF-16 units in the literal pool.
+For [data declarations](../../../../../compiler/memory.dx), compare one UTF-8 literal, adjacent literals and long bare byte runs interrupted by text or typed lanes.
+Include an empty string between runs and check the first invalid token after an astral character.
+The diagnostic column counts that character once even though it occupies two UTF-16 code units.
+Use [the pipeline cases](../../../../../compiler/pipeline.test.dx) to compare active and passive payloads with the separate UTF-16 pool.
 Use repeated references to the same buffer to exercise overflowing total sizes without allocating gigabytes of input.
 Compare plain modules, mapped commands and test metadata byte for byte before timing.
 Measure peak memory at both the checkout and smaller project heap sizes because collection can hide or expose a temporary copy.

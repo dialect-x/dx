@@ -378,21 +378,24 @@
       ((Some value) (variant _ Ok value))
       (_ (raise (signature/problem file form "invalid floating-point data literal"))))))
 
-(fn/private little-endian [(out (vector/T i32/T)) (bits i64/T) (width i32/T)] unit/T
+(fn/private little-endian [(out byte-array/T) (at i32/T) (bits i64/T) (width i32/T)] unit/T
   (if (= width 0) ()
-    (do (vector/push out (i32/& (i64/low-bits bits) 255))
-      (little-endian out (i64/>>> bits (i64/literal "8")) (- width 1)))))
+    (do (byte-array/set out at (i64/low-bits bits))
+      (little-endian out (+ at 1) (i64/>>> bits (i64/literal "8")) (- width 1)))))
 
-; Both lists and typed runs start with a head before their literal values.
-(fn/private values [(items (array/T reader/Form)) (visit (-> reader/Form (result/T unit/T signature/Error)))
-  (at i32/T :default 1)] (result/T unit/T signature/Error)
-  (if (>= at (array/length items)) (variant _ Ok ())
-    (do (try/result (apply visit (array/get items at)))
-      (values items visit (+ at 1)))))
+(fn/private lanes [(out byte-array/T) (items (array/T reader/Form)) (at i32/T) (width i32/T)
+  (read (-> reader/Form (result/T i64/T signature/Error))) (pos i32/T :default 0)]
+  (result/T byte-array/T signature/Error)
+  (if (= pos (byte-array/length out)) (variant _ Ok out)
+    (let bits (try/result (apply read (array/get items at)))
+      (do
+        (little-endian out pos bits width)
+        (lanes out items (+ at 1) width read (+ pos width))))))
 
-(fn/private typed-run [(out (vector/T i32/T)) (file source/Source) (form reader/Form)
-  (kind text/T) (items (array/T reader/Form))] (result/T unit/T signature/Error)
+(fn/private typed-run [(file source/Source) (form reader/Form) (kind text/T) (items (array/T reader/Form))]
+  (result/T byte-array/T signature/Error)
   (let/* [
+    (count (- (array/length items) 1))
     (width (match kind
       ((:or "i8" "i8x16") 1)
       ((:or "i16" "i16x8") 2)
@@ -401,31 +404,51 @@
       (_ (raise (signature/problem file form "unsupported data run")))))
     (_ (match kind
       ((:or "i8" "i16" "i32" "i64" "f32" "f64") ())
-      (_ (if (= (* width (- (array/length items) 1)) 16) ()
+      (_ (if (= count (i32// 16 width)) ()
         (raise (signature/problem file form "wrong lane count for typed data"))))))]
     (let read (if (text/starts-with kind "f") float-bits integer-bits)
-      (values items (lambda [(item reader/Form)] (result/T unit/T signature/Error)
-        (variant _ Ok (little-endian out (try/result (apply read file item width)) width)))))))
+      (if (> count (i32// 2147483647 width)) (trap)
+        (lanes (byte-array/create (* width count)) items 1 width
+          (lambda [item] (apply read file item width)))))))
 
-(fn/private append [(out (vector/T i32/T)) (file source/Source) (item reader/Form)] (result/T unit/T signature/Error)
+(fn/private data-byte [(file source/Source) (item reader/Form)] (result/T i64/T signature/Error)
+  (match (reader/maybe-i32-literal item)
+    ((Some b) :when (i32/less-unsigned b 256) (variant _ Ok (i64/from-i32 b)))
+    (_ (raise (signature/problem file item "expected a byte in 0 through 255")))))
+
+; Collect adjacent bare bytes as one run to avoid an allocation for every literal.
+(fn/private byte-end [(items (array/T reader/Form)) (at i32/T)] i32/T
+  (if (= at (array/length items)) at
+    (match (get (array/get items at) value)
+      ((Number _ _) (byte-end items (+ at 1)))
+      (_ at))))
+
+(fn/private chunk [(file source/Source) (item reader/Form)] (result/T byte-array/T signature/Error)
   (match (get item value)
     ((Group 40 (:as (:array {value (Keyword kind)} :rest) items))
-      (typed-run out file item kind items))
-    ((Number _ _)
-      (match (reader/maybe-i32-literal item)
-        ((Some b) :when (and (>= b 0) (<= b 255)) (variant _ Ok (vector/push out b)))
-        (_ (raise (signature/problem file item "expected a byte in 0 through 255")))))
+      (typed-run file item kind items))
     ((Text value)
-      (match (utf8/encode value)
-        ((Ok bytes) (variant _ Ok (iter/for-each (iter/of-byte-array bytes) (lambda [b] (vector/push out b)))))
-        (_ (raise (signature/problem file item "invalid UTF-8 data")))))
+      (result/map-error (utf8/encode value) (lambda [_] (signature/problem file item "invalid UTF-8 data"))))
     (_ (raise (signature/problem file item "expected a byte, text literal or typed data run")))))
 
+(fn/private parts [(file source/Source) (items (array/T reader/Form)) (at i32/T)
+  (chunks (vector/T byte-array/T))] (result/T byte-array/T signature/Error)
+  (if (>= at (array/length items))
+    (match (byte-array/concat (array/of-vector chunks))
+      ((Some bytes) (variant _ Ok bytes))
+      (_ (trap)))
+    (let/* [
+      (end (byte-end items at))
+      (next (if (= end at) (+ at 1) end))
+      (bytes (try/result (if (= end at) (chunk file (array/get items at))
+        (lanes (byte-array/create (- end at)) items at 1 (lambda [item] (data-byte file item))))))]
+      (if (and (= at 1) (= next (array/length items))) (variant _ Ok bytes)
+        (do
+          (vector/push chunks bytes)
+          (parts file items next chunks))))))
+
 (fn/private contents [(file source/Source) (items (array/T reader/Form))] (result/T byte-array/T signature/Error)
-  (let bytes ((vector/create i32/T))
-    (do
-      (try/result (values items (lambda [token] (append bytes file token))))
-      (variant _ Ok (byte-array/of-array (array/of-vector bytes))))))
+  (parts file items 1 (vector/create)))
 
 (fn/private active [(symbols symbol/T) (owner text/T) (file source/Source) (token (option/T reader/Form))
   (target reader/Form) (address reader/Form) (items (array/T reader/Form))] (result/T Segment signature/Error)
