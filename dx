@@ -587,9 +587,10 @@ stream_files() {
   [[ $kinds == *f* ]] || return 0
   if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
     if [[ -n $batch ]]; then
-      # Keep source bytes out of the command arguments and the environment.
+      # Expand the source array as bytes without changing the reader's locale.
       status=0
-      builtin printf '%s' "${sources[@]}" | "${plain_compiler[@]}" "$run_module" checks "${files[@]}" || status=$?
+      { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
+        "${plain_compiler[@]}" "$run_module" checks "${files[@]}" || status=$?
       if [[ $status != 4 ]]; then exit "$status"; fi
     fi
     # Keep any failure for format checks and any match for queries.

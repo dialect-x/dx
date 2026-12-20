@@ -42,6 +42,7 @@ The [flow checker](pkg/analysis/README.md) follows a checked alias for the whole
 [Body tests](compiler/body.test.dx) check shadowing and declaration-only references at the same name.
 
 The [formatter](docs/spec/formatting.md) can check several small dX files in one process on Linux.
+The launcher streams their bytes directly and leaves decoding to dX.
 [Launcher tests](tests/launcher.mjs) keep UTF-8 validation and diagnostics separate for each file.
 
 [Name resolution](docs/spec/representation.md) scans for the first namespace separator without allocating an optional offset.
