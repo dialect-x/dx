@@ -1330,6 +1330,10 @@ function checkCommandCache() {
   const records = readdirSync(cache)
   assert.equal(records.length, 1)
   const record = join(cache, records[0])
+  // A case-insensitive volume can resolve a different spelling of the same entry.
+  const alternate = ['build', 'MAIN.dx', '-o', 'alternate.wasm']
+  const insensitive = existsSync(join(app, 'MAIN.dx'))
+  if (insensitive) invoke(alternate)
   const engine = join(bin, 'wasmtime')
   env.REAL_ENGINE = realpathSync(engine)
   rmSync(engine)
@@ -1348,6 +1352,13 @@ function checkCommandCache() {
   assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')), ['gc-heap-initial-size=' + 8 * 2 ** 20])
   invoke(['build', 'main.dx', '-o', 'warm.wasm'])
   assert.deepEqual(readFileSync(join(app, 'warm.wasm')), bytes)
+  if (insensitive) {
+    const saved = readFileSync(join(app, 'alternate.wasm'))
+    rmSync(join(app, 'alternate.wasm'))
+    invoke(alternate)
+    assert.deepEqual(readFileSync(join(app, 'alternate.wasm')), saved)
+    rmSync(join(app, 'alternate.wasm'))
+  }
   rmSync(join(app, 'plain.wasm'))
   invoke(plain)
   assert.deepEqual(readFileSync(join(app, 'plain.wasm')), module)

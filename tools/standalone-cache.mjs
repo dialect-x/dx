@@ -17,8 +17,12 @@ function current(inputs, entry, library, locate) {
     // A new symlink could leave the directory the compiler was allowed to read.
     if (digest === null) {
       if (lstatSync(path, {throwIfNoEntry: false})) return false
-    } else if (realpathSync.native(path) !== path || !lstatSync(path).isFile() || hash(readFileSync(path)) !== digest) {
-      return false
+    } else {
+      // The volume can preserve a different spelling of the final filename.
+      // Require a canonical parent and reject links at the leaf before reading it.
+      const resolved = realpathSync.native(path)
+      if (resolved !== path && dirname(resolved) !== dirname(path)) return false
+      if (!lstatSync(path).isFile() || hash(readFileSync(path)) !== digest) return false
     }
   }
   if (!files.get(entry)) return false
