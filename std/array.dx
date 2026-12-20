@@ -372,11 +372,10 @@
 ; Snapshots the current contents of a vector.
 ; Copies its elements into a fresh array in insertion order.
 (fn (of-vector Item) [(xs (vector/T Item))] (array/T Item)
-  (match (vector/maybe-get xs 0)
-    ((None) (array/literal Item))
-    ((Some first)
-      (let out (array/repeat first (vector/length xs))
-        (do (vector/copy-into xs out 0) out)))))
+  (let length (vector/length xs)
+    (if (= length 0) (array/literal Item)
+      (let copy (array/repeat (vector/get xs 0) length)
+        (do (vector/copy-into xs copy 0) copy)))))
 
 ; Collects a finite iterator for indexed access.
 ; Consumes all remaining elements in order.

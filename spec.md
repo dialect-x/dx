@@ -35,6 +35,9 @@ Check construction separately from invocation, including tie breaking, stored co
 
 ## Bootstrap details
 
+[`array/of-vector`](std/array.dx) reads the first element only after checking the length, avoiding an intermediate option on nonempty inputs.
+[Snapshot tests](tests/array-traversal.test.dx) check leading nulls, independent slots, shared references and growth during traversal.
+
 On Linux, [`dx select --write`](docs/spec/selector.md) and [`dx fix --write`](docs/spec/formatting.md) can apply edits with the same dX programs used for previews.
 The [launcher](tools/stream.sh) checks the staged file and any match listing before replacing a source.
 
@@ -46,9 +49,6 @@ The [source editing commands](docs/spec/formatting.md) preserve read, write and 
 
 [Source validation](std/reader.dx) skips consecutive matching closers and recognizes common field names without slicing each keyword.
 The [reader tests](tests/reader.test.dx) check the original positions of mismatches, unfinished groups, reserved words and unpaired surrogates.
-
-On Linux, [checks of loose files](docs/spec/launcher.md) can reuse verified imports such as `data/labels.csv` and `config/local/settings.json`.
-The [launcher tests](tests/local-compiler.mjs) exercise backdated changes, linked directories and names that require the host cache.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -1,8 +1,44 @@
 (import std/array)
+(import std/iter)
 (import std/list)
 (import std/option)
 (import std/result :as r)
 (import std/text)
+(import std/vector)
+
+(test "vector snapshots preserve leading nulls and copy only the occupied slots"
+  (let/* [
+    (items ((vector/create (Nullable (array/T i32/T)))))
+    (empty (array/of-vector items))
+    (other (array/of-vector items))
+    (row (array/literal _ 42))
+    (none (ref/null (array/T i32/T)))
+    (_ (vector/push items none))
+    (_ (vector/push items (ref/nullable row)))
+    (_ (vector/push items none))
+    (out (array/of-vector items))]
+    (and
+      (= (array/length empty) 0)
+      (! (ref/same empty other))
+      (= (array/length out) 3)
+      (ref/is-null (array/get out 0))
+      (ref/same row (ref/require-non-null (array/get out 1)))
+      (ref/is-null (array/get out 2))
+      (do (array/set out 1 none)
+        (ref/same row (ref/require-non-null (vector/get items 1)))))))
+
+(test "array collection keeps the remaining cursor bounds while its source vector grows"
+  (let/* [
+    (items (vector/of-iter (iter/range 1 4)))
+    (cursor (iter/of-vector items))
+    (_ (iter/next cursor))
+    (remaining (iter/map cursor (lambda [n]
+      (do (if (< n 10) (vector/push items (+ n 10)) ()) n))))
+    (out (array/of-iter remaining))]
+    (and
+      (match out ((:array 2 3) true) (_ false))
+      (match (array/of-vector items) ((:array 1 2 3 12 13) true) (_ false))
+      (= (array/length (array/of-iter cursor)) 0))))
 
 (test "list copies preserve row aliases without sharing array slots"
   (let/* [
