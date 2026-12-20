@@ -29,6 +29,8 @@
 ; Keeps the root forms and the written occurrences in closing order.
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
 
+(type/alias/private Names (array/T (Nullable Value)))
+
 ; Open groups share a stack of completed children.
 (struct/private Pending [(mut data (array/T Form)) (mut size i32/T) (mut spare (Nullable Frame)) (limit i32/T)])
 
@@ -203,6 +205,23 @@
     (110 :when (text/= token "null") (variant Value Null))
     (_ (variant Value Symbol token))))
 
+(fn/private same-units [(s text/T) (start i32/T) (name text/T) (n i32/T)] bool/T
+  (or (= n 0)
+    (let i (- n 1)
+      (and (= (text/code-unit-at s (+ start i)) (text/code-unit-at name i))
+        (same-units s start name i)))))
+
+; Checks every unit of a cached symbol before reusing its value.
+(fn/private shared-atom [(names Names) (s text/T) (start i32/T) (end i32/T) (first i32/T)] Value
+  (let/* [
+    (n (- end start))
+    (last (text/code-unit-at s (- end 1)))
+    (slot (i32/& (+ n (+ (* 31 first) (i32/<< last 3))) 511))]
+    (match (array/get names slot)
+      ((non-null (:as (Symbol name) hit)) :when (and (= (text/code-unit-length name) n) (same-units s start name n)) hit)
+      (_ (let value (atom (text/slice-code-units s start end))
+        (do (array/set names slot (ref/nullable value)) value))))))
+
 ; Shorthand fields already have nonempty, well-formed keyword names.
 (fn/private symbol-name [(token text/T)] bool/T
   (and (!= (text/code-unit-at token 0) 58) (match (atom token) ((Symbol _) true) (_ false))))
@@ -295,7 +314,7 @@
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
 ; A filtered read can drop completed roots that contain no selected forms.
-(enum/private Mode (All) (Single) (Filter (-> Form bool/T)) (Roots))
+(enum/private Mode (All) (Single) (Filter (-> Form bool/T)) (Roots (Nullable Names)))
 
 (fn/private finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
   (match mode
@@ -340,7 +359,7 @@
                   (set frame parent (get items spare))
                   (set items spare (ref/nullable frame))
                   (push items item)
-                  (match mode ((Roots) ()) (_ (finish mode items parent out item)))
+                  (match mode ((Roots _) ()) (_ (finish mode items parent out item)))
                   (scan s (+ at 1) items parent out mode))))
             (_ (raise (variant Error UnexpectedClose at c)))))
         (_
@@ -356,14 +375,18 @@
                 (keyword (= c 58))
                 (start (if keyword (+ at 1) at))
                 (_ (if (= start end) (raise (variant Error InvalidKeyword at)) ()))
-                (token (text/slice-code-units s start end))]
-                (new Form at end (if keyword (variant Value Keyword token) (atom token)))))
+                (value (match mode
+                  ((Roots (non-null names)) :when (and (> c 58) (<= (- end start) 32))
+                    (shared-atom names s start end c))
+                  (_ (let token (text/slice-code-units s start end)
+                    (if keyword (variant Value Keyword token) (atom token))))))]
+                (new Form at end value)))
             (do
               (match (get item value)
                 ((Keyword name) :when (field-label items frame)
                   (if (symbol-name name) (add-field items item name) (raise (variant Error InvalidKeyword at))))
                 (_ (push items item)))
-              (match mode ((Roots) ()) (_ (finish mode items frame out item)))
+              (match mode ((Roots _) ()) (_ (finish mode items frame out item)))
               (scan s (get item end) items frame out mode))))))))
 
 (fn/private parse [(source text/T) (mode Mode)] (result/T Document Error)
@@ -466,8 +489,12 @@
 
 ; Reads all top-level forms without indexing every occurrence.
 ; Preserves the nested forms, spans and first error of `read`.
-(fn read-roots [(source text/T)] (result/T (array/T Form) Error)
-  (variant _ Ok (get (try/result (parse source (variant _ Roots))) roots)))
+; @param share-symbols Allows equal symbols in this read to share values without merging forms or spans.
+(fn read-roots [(source text/T) (share-symbols bool/T :default false)] (result/T (array/T Form) Error)
+  (let names (if (and share-symbols (>= (text/code-unit-length source) 1024))
+    (ref/nullable (array/repeat (ref/null Value) 512))
+    (ref/null Names))
+    (variant _ Ok (get (try/result (parse source (variant _ Roots names))) roots))))
 
 ; Keeps selected written forms in closing order without retaining every root.
 ; The predicate sees each completed form, including those before a later reader error.

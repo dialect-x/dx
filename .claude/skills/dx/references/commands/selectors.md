@@ -54,6 +54,7 @@ Run `./dx run tools/select-span.dx '(form fn)' < app/hello.dx` to print one `sta
 For lower-level syntax access, [`reader/read`](../../../../../std/reader.dx) exposes parsed roots and written forms in closing order.
 Use the written forms for source tools so bracket sugar introduces no extra tokens.
 Use `(reader/read-roots source)` to walk the same top-level forms and their children without storing a second array of written occurrences.
+For large sources with repeated names, `:share-symbols true` allows equal symbols to share storage while each occurrence keeps its own form and span.
 Use `(reader/read-filtered source keep)` to retain only the written forms that satisfy a predicate.
 The predicate sees each completed form in closing order, even if a later form fails to parse.
 Treat forms and their nested arrays as read-only.

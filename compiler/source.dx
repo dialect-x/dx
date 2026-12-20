@@ -125,7 +125,7 @@
           (fresh (try/result (reader/snapshot text :previous prior) :map-error error))]
           (collect resolver owner input (reader/document fresh) (variant _ Some fresh))))
       (_ (let doc (if (> (vector/length (get state units)) 0)
-        (new reader/Document (try/result (reader/read-roots text) :map-error error) (array/literal reader/Form))
+        (new reader/Document (try/result (reader/read-roots text :share-symbols true) :map-error error) (array/literal reader/Form))
         (try/result (reader/read text) :map-error error))
         (collect resolver owner input doc (variant _ None)))))))
 

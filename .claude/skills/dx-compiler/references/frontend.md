@@ -6,7 +6,8 @@
 
 The reader in [std/reader.dx](../../../../std/reader.dx) preserves the written forms and their source spans.
 Keep the full written occurrence list for the entry file and every document that can become an entry on a later load.
-For one-shot imports use `reader/read-roots` and check that malformed dependencies still report the first error at its original offset.
+For one-shot imports use `(reader/read-roots text :share-symbols true)` and check that malformed dependencies still report the first error at its original offset.
+Compare names by text and identify occurrences by their forms, since repeated symbol values can share storage within a single read.
 [Source tests](../../../../compiler/source.test.dx) promote a cached dependency without parsing it again.
 For token rules, bindings, conditionals, source diagnostics and package names, read [dX syntax, expressions and source modules](../../dx/references/language.md).
 

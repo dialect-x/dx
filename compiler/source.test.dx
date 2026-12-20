@@ -36,6 +36,21 @@
       ((Err (Read {path "dep.dx"} (UnexpectedClose 22 93))) true)
       (_ false))))
 
+(test "dependency reads keep repeated symbols at their own positions"
+  (let/* [
+    (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (match path
+        ("main.dx" (variant _ Ok "(import dep)"))
+        ("dep.dx" (variant _ Ok (text/format "(fn x [] i32/T x)" spaces)))
+        (_ (raise path)))))]
+    (match (source/load "main.dx" load)
+      ((Ok {units (:array _ {roots (:array {value (Group 40 (:array _
+        (:as {start 4 end 5 value (Symbol "x")} name) _ _
+        (:as {start 15 end 16 value (Symbol "x")} body)))})})})
+        (! (ref/same name body)))
+      (_ false))))
+
 (test "an entry overlay keeps the module owner and reads only its dependencies"
   (let/* [
     (code "(import dep) (fn answer [] i32/T (dep/value))")

@@ -82,6 +82,36 @@
       (_ false))
     (match (reader/read-roots "a b (]") ((Err (UnexpectedClose 5 93)) true) (_ false))))
 
+(test "shared symbols keep their own spans and compare every code unit on a collision"
+  (let/* [
+    (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (words "x🙂x x🙂x x🥐x x🙂x :x🙂x \"x🙂x\"")
+    (source (text/format words spaces))]
+    (and
+      (match (reader/read-roots source :share-symbols true)
+        ((Ok (:array (:as {start 0 end 4 value (Symbol "x🙂x")} first)
+          (:as {start 5 end 9 value (Symbol "x🙂x")} second)
+          {value (Symbol "x🥐x")} {value (Symbol "x🙂x")}
+          {value (Keyword "x🙂x")} {value (Text "x🙂x")}))
+          (and (! (ref/same first second))
+            (ref/same (get first value) (get second value))))
+        (_ false))
+      (match (reader/read-roots (text/format "x x" spaces "(]") :share-symbols true)
+        ((Err (UnexpectedClose 1028 93)) true)
+        (_ false)))))
+
+(test "shared root reads keep shorthand field occurrences distinct"
+  (let/* [
+    (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (source (text/format "x x (new C {:x})" spaces))]
+    (match (reader/read-roots source :share-symbols true)
+      ((Ok (:array _ _ {value (Group 40 (:array _ _
+        {value (Group 123 (:array {value (Keyword "fields")}
+          (:as {start 12 end 14 value (Symbol "x")} label)
+          (:as {start 12 end 14 value (Symbol "x")} value)))}))}))
+        (! (ref/same label value)))
+      (_ false))))
+
 (test "filtered reads keep written identity and closing order across roots"
   (match (reader/read-filtered "a b c (f x) [x] x" (lambda [form]
     (match (get form value) ((:or (Symbol "x") (Group 40 _)) true) (_ false))))

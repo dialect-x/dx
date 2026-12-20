@@ -35,6 +35,9 @@ Use it to report the first bad JSON array element and JSON-RPC response without 
 
 ## Bootstrap details
 
+The [reader](docs/spec/reader.md) can share the values of repeated symbols when loading dependencies.
+Each occurrence retains its own form and source position.
+
 A [saved option](docs/spec/result-case-rows.md) keeps its known cases through `let`, `let/*` and `do` before a final match.
 The checker still includes calls and error callbacks from the [earlier steps](verify/error-handling.md#raised-and-forwarded-errors).
 
@@ -46,9 +49,6 @@ The mapper tests also check the arguments used during setup and invocation.
 
 The [Wasm writer](docs/spec/emission.md) stores each completed function body in a byte array before processing the next one.
 [`vector/pack-into`](std/vector.dx) checks that the entire vector fits before writing any bytes.
-
-The [selector](docs/spec/selector.md) validates a source stream without building matches when required words are missing.
-It still checks explicit edit counts and examines the generated forms of JSON inputs.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

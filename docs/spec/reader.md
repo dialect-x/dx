@@ -15,6 +15,9 @@ The [source reader](../../std/reader.dx) reuses closed group frames during a par
 The [reader tests](../../tests/reader.test.dx) cover field labels, mismatched closers and source positions after indentation.
 
 The [source loader](../../compiler/source.dx) skips the occurrence index for dependencies in one-shot builds.
+For a large dependency it keeps a bounded table of short symbol values for the duration of the read.
+A match requires the same spelling in every UTF-16 unit.
+Each occurrence keeps its own form and source span.
 The [reader](../../std/reader.dx) scans past an already checked initial character while retaining full validation for UTF-16 surrogate pairs.
 [Source tests](../../compiler/source.test.dx) check entry positions and promotion of a cached dependency to the entry file.
 
