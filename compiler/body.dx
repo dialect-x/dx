@@ -2715,7 +2715,7 @@
     (site (array/get items 1))
     (callback (match (get site value)
       ((Group 40 (:array {value (Symbol op)} inner))
-        :when (match (symbol/scalar (get scope index) (get scope owner) op) ((Some "cont/new") true) (_ false)) inner)
+        :when (match (symbol/scalar (get scope index) (get scope owner) op) ((non-null "cont/new") true) (_ false)) inner)
       (_ (return (variant _ Ok (variant _ None))))))
     (source (match (get callback value)
       ((Group 40 (:array {value (Symbol "ref/nullable")} inner)) inner)
@@ -3032,7 +3032,7 @@
               ((Missing) (variant (option/T text/T) Some written))
               (_ (variant _ None))))
           (_ (match (symbol/scalar (get scope index) (get scope owner) written)
-            ((Some resolved)
+            ((non-null resolved)
               (let op (scalar-name resolved)
                 (match (maybe-binary-type op)
                   ((Some family) :when (text/= family (get type name)) (variant _ Some op))
@@ -3219,7 +3219,7 @@
     (match args
       ((:array {value (Symbol name)} :rest rest)
         (match (symbol/scalar index (get item owner) name)
-          ((Some (:as (:or "i32/T" "i64/T") width))
+          ((non-null (:as (:or "i32/T" "i64/T") width))
             (table-fields ctx form source (text/= width "i64/T") rest))
           (_ (table-fields ctx form source false args))))
       (_ (table-fields ctx form source false args)))))
@@ -4602,7 +4602,7 @@
       (site (match (get original value)
         ((Group 40 (:array {value (Symbol "ref/nullable")} inner))
           :when (match (symbol/scalar (get scope index) (get scope owner) "ref/nullable")
-            ((Some "ref/nullable") true) (_ false)) inner)
+            ((non-null "ref/nullable") true) (_ false)) inner)
         (_ original)))]
       (match (get site value)
         ((Group 40 (:as (:array {value (Symbol "new")} _ :rest) items))
@@ -5767,7 +5767,7 @@
       (symbol/ordinary-call (get scope index) (get scope owner) written))
       (return (ordinary-call scope form items written expected guide)) ()))
     (resolved (match (symbol/scalar (get scope index) (get scope owner) written)
-      ((Some value) value)
+      ((non-null value) value)
       (_ (return (ordinary-call scope form items written expected guide)))))
     (name (scalar-name resolved))]
     (match name
@@ -6347,7 +6347,7 @@
 ; Intrinsics must keep their dedicated argument rules even when a local spelling coincides.
 (fn/private ordinary-stage [(scope Scope) (name text/T)] bool/T
   (match (symbol/scalar (get scope index) (get scope owner) name)
-    ((Some op) (and (! (text/= op "get")) (! (pipeline-intrinsic op))
+    ((non-null op) (and (! (text/= op "get")) (! (pipeline-intrinsic op))
       (match (maybe-binary-type (scalar-name op)) ((Some _) false) (_ true))
       (match (simd/maybe-find op) ((Some _) false) (_ true))))
     (_ true)))

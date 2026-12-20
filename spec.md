@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocation when resolving scalar aliases.
-Compare qualified names, shadowing, editor positions and compiler output with the current resolver.
+Make editor selectors resolve JSON setting keys to the same types and definitions as position queries.
+Keep their original quoted spans and exclude synthetic getter syntax.
 
 ## Bootstrap details
+
+The [scalar resolver](compiler/symbol.dx) reuses qualified spellings when the imported name already matches.
+[Lookup tests](compiler/symbol.test.dx) cover shadowed names, abbreviated aliases and supplementary characters.
 
 The [effect checker](docs/spec/helper-positions.md) can defer a nullable closure passed to a provably unread parameter.
 [Generated programs](verify/optional-callbacks.md#calls-through-nullable-references) check argument setup separately from callback invocation.
@@ -46,9 +49,6 @@ The [shared reader](tools/source-batch.dx) validates the file boundaries before 
 
 [JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) work as direct entries for checking, key lookups and explicit Wasm module builds.
 [Compiler tests](compiler/content.test.dx) ensure a direct entry accepts the same keys as an imported file and retains the original key positions.
-
-The [checkout tests](tests/local-compiler.mjs) run independent commands against the same broken compiler in parallel.
-Each group finishes before another edit, cache change or cleanup.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -161,12 +161,35 @@
       (! (symbol/imports table "" "fmt/nested/format" "std/text" "format"))
       (! (symbol/imports table "" "fmt/xormat" "std/text" "format"))
       (! (symbol/imports table "" "m/format" "std/text" "format"))
-      (match (symbol/scalar table "" "whole//") ((Some "i32//") true) (_ false))
+      (match (symbol/scalar table "" "whole//") ((non-null "i32//") true) (_ false))
       (result/is-ok (symbol/lookup table "" (variant _ Function) "m/format"))
       (match (symbol/lookup table "" (variant _ Function) "m/nested/format")
         ((Err (Unknown "nested/format")) true) (_ false))
       (match (symbol/lookup table "" (variant _ Function) "missing/format")
         ((Err (Unknown "missing/format")) true) (_ false)))))
+
+(test "scalar aliases compare the full standard name after its path prefix"
+  (let/* [
+    (table (index (text/format
+      "(import std/array :as ray) (import std/i32 :as num) "
+      "(import std/text) (import std/bool :as bit)")))
+    (written (text/format "text/" "T"))]
+    (and
+      (match (symbol/scalar table "" written) ((non-null name) (ref/same name written)) (_ false))
+      (match (symbol/scalar table "" "ray/T") ((non-null "array/T") true) (_ false))
+      (match (symbol/scalar table "" "num//") ((non-null "i32//") true) (_ false))
+      (match (symbol/scalar table "" "bit/!") ((non-null "bool/!") true) (_ false)))))
+
+(test "scalar lookup distinguishes empty names from shadowed built-ins"
+  (let table (index (text/format
+    "(namespace model :as i32 (struct T [])) "
+    "(namespace data :as text (fn size [] bool/T true))"))
+    (and
+      (match (symbol/scalar table "" "") ((non-null "") true) (_ false))
+      (match (symbol/scalar table "" "i32/T") (null true) (_ false))
+      (match (symbol/scalar table "" "i32/+") (null true) (_ false))
+      (match (symbol/scalar table "" "text/format") (null true) (_ false))
+      (match (symbol/scalar table "" "text/T") ((non-null "text/T") true) (_ false)))))
 
 (test "qualified names keep UTF-16 alias boundaries and preserve an absent separator"
   (let table (index (text/format
@@ -175,8 +198,8 @@
     (and
       (symbol/imports table "" "𐐀//" "std/i32" "/")
       (! (symbol/imports table "" "𐐀" "std/i32" ""))
-      (match (symbol/scalar table "" "𐐀") ((Some "𐐀") true) (_ false))
-      (match (symbol/scalar table "" "𐐀//") ((Some "i32//") true) (_ false))
+      (match (symbol/scalar table "" "𐐀") ((non-null "𐐀") true) (_ false))
+      (match (symbol/scalar table "" "𐐀//") ((non-null "i32//") true) (_ false))
       (match (symbol/lookup table "" (variant _ Function) "take")
         ((Ok local)
           (match (symbol/lookup table "" (variant _ Function) "文/take")

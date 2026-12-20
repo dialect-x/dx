@@ -486,10 +486,10 @@
   (let/* [
     (resolved (if (text/ends-with written "/T")
       (symbol/scalar (get ctx index) (owner ctx) written)
-      (variant _ Some written)))
-    (name (option/value-or resolved written))
+      (ref/nullable written)))
+    (name (match resolved ((non-null value) value) (null written)))
     (head (match resolved
-      ((None) (try/result (named ctx token written args contract)))
+      (null (try/result (named ctx token written args contract)))
       (_ (try/result (resolve ctx token name args contract)))))
     (display (match head
       ((Named item) (symbol/spelling (get ctx index) (get ctx display-owner) item))

@@ -125,7 +125,7 @@
   (and (text/ends-with name "/literal")
     (let ctx (get (get scope subject) ctx)
       (match (symbol/scalar (signature/index ctx) (signature/owner ctx) name)
-        ((Some "i64/literal") true)
+        ((non-null "i64/literal") true)
         (_ false)))))
 
 (fn/private endpoint [(scope Scope) (form reader/Form) (wide bool/T)] (result/T i64/T signature/Error)

@@ -567,10 +567,10 @@
   (text/slice-code-units spelling (+ slash 1) (text/code-unit-length spelling)))
 
 ; Resolves built-in types and operations through standard namespace aliases.
-; @returns `None` when an ordinary import owns a built-in prefix.
-(fn scalar [(index T) (owner text/T) (written text/T)] (option/T text/T)
+; @returns `null` when an ordinary import owns a built-in prefix.
+(fn scalar [(index T) (owner text/T) (written text/T)] (Nullable text/T)
   (let slash (prefix-end written 0)
-    (if (= slash (text/code-unit-length written)) (variant _ Some written)
+    (if (= slash (text/code-unit-length written)) (ref/nullable written)
       (let/* [
         (prefix (text/slice-code-units written 0 slash))
         (is-type (and (= (+ slash 2) (text/code-unit-length written)) (text/ends-with written "T")))
@@ -586,17 +586,18 @@
               (match path
                 ((:or "std/i8x16" "std/i16x8" "std/i32x4" "std/i64x2" "std/f32x4" "std/f64x2") true)
                 (_ false))))
-            (let base (text/slice path 4 (text/code-unit-length path))
-              (variant _ Some (if (text/= base prefix) written (text/format base "/" (member-name written slash))))))
+            (ref/nullable
+              (if (and (= (text/code-unit-length path) (+ slash 4)) (text/ends-with path prefix)) written
+                (text/format (text/slice path 4 (text/code-unit-length path)) "/" (member-name written slash)))))
           ((Some "std/bool") :when (match (member-name written slash) ((:or "T" "!" "&&" "||") true) (_ false))
-            (variant _ Some (text/format "bool/" (member-name written slash))))
+            (ref/nullable (text/format "bool/" (member-name written slash))))
           ; A local namespace can supply its own T without hiding a built-in type it never declares.
           ((Some _) :when (and is-type
             (match prefix ((:or "array" "byte-array" "text") true) (_ false))
             (match (lookup index owner (variant _ Type) written) ((Err (Unknown _)) true) (_ false)))
-            (variant _ Some written))
-          ((Some _) :when (match prefix ((:or "array" "byte-array" "text" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "immutable-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "bool" "i32" "i64" "f32" "f64" "v128" "i8x16" "i16x8" "i32x4" "i64x2" "f32x4" "f64x2") true) (_ false)) (variant _ None))
-          (_ (variant _ Some written)))))))
+            (ref/nullable written))
+          ((Some _) :when (match prefix ((:or "array" "byte-array" "text" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "immutable-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "bool" "i32" "i64" "f32" "f64" "v128" "i8x16" "i16x8" "i32x4" "i64x2" "f32x4" "f64x2") true) (_ false)) (ref/null text/T))
+          (_ (ref/nullable written)))))))
 
 ; Recognizes a qualified standard member.
 ; Requires the entire suffix after the first slash before looking up the alias.
