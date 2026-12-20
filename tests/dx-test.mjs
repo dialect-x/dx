@@ -338,7 +338,7 @@ function checkSuites() {
   const record = cache('a.test.dx')
   assert.equal(readArtifact(record).bytes.length, 0)
   utimesSync(record, 100, 100)
-  assert.equal(run(0, '--list', '.', 'a.test.dx').stdout, list.stdout)
+  assert.equal(run(0, '--jobs', '1', '--list', '.', 'a.test.dx').stdout, list.stdout)
   assert.equal(statSync(record).mtimeMs, 100000)
   const pass = run(0, '--filter', 'state')
   assert(WebAssembly.validate(readArtifact(record).bytes))
@@ -752,18 +752,22 @@ async function checkBatches() {
       await checkCachedBatch(compiler, entries.slice(0, 5))
       // Change the shared import while consuming a warm batch with no matching tests.
       // The next batch must still diagnose the change.
-      const results = []
-      for await (const {result} of compileTests(entries, false, 2, {compiler}, 'absent')) {
-        if (!results.length) {
-          write('batch/shared.dx', '(fn ok [] bool/T 1234)')
-          write(batch[2], '(import shared) (test "case 2" other)')
+      for (const [list, jobs] of [[true, 1], [false, 2]]) {
+        const results = []
+        for await (const {result} of compileTests(entries, list, jobs, {compiler}, 'absent')) {
+          if (!results.length) {
+            write('batch/shared.dx', '(fn ok [] bool/T 1234)')
+            write(batch[2], '(import shared) (test "case 2" other)')
+          }
+          results.push(result)
         }
-        results.push(result)
+        assert.equal(results.length, 33)
+        assert.equal(results[0].tests[0][0], 'case 0')
+        assert.equal(results[1].source, '(import shared) (test "case 2" false)')
+        assert.match(results.at(-1).error, /shared\.dx/)
+        write('batch/shared.dx', '(fn ok [] bool/T true)')
+        write(batch[2], results[1].source)
       }
-      assert.equal(results.length, 33)
-      assert.equal(results[0].tests[0][0], 'case 0')
-      assert.equal(results[1].source, '(import shared) (test "case 2" false)')
-      assert.match(results.at(-1).error, /shared\.dx/)
     }
   } finally {
     for (const file of batch) rmSync(cache(file), {force: true})

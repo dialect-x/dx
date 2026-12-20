@@ -640,6 +640,14 @@ function checkExplicit() {
     for (const call of limited) assert.equal(heap(call), 32)
     if (limited.length === 3) assert.match(limited[0], / --help$/)
 
+    // One job can validate adjacent listings together but still compiles each miss separately.
+    writeFileSync(log, '')
+    writeFileSync(dependency, '(fn ready [] bool/T true)')
+    assert.equal(run({list: true, jobs: 1}), listing)
+    const serial = readFileSync(log, 'utf8').trim().split('\n')
+    assert.equal(serial.length, 2)
+    for (const call of serial) assert.match(call, / test-list$/)
+
     // A cold documentation test builds the catalog and its example with the same engine configuration.
     copyForEdits(join(repo, 'pkg'), join(root, 'pkg'))
     writeFileSync(join(app, 'notes.md'), '```dx\n(test "example" true)\n```\n', {flag: 'wx'})

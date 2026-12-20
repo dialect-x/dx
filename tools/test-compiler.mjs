@@ -174,7 +174,7 @@ function* batches(entries, size) {
 // Keep the large compiler suites independent so a single batch cannot hold up the queue.
 // Keep documentation inputs separate from files read directly under the same grants.
 function groups(queue, jobs) {
-  const limit = Math.min(4, Math.ceil(queue.length / jobs))
+  const limit = jobs === 1 ? 1 : Math.min(4, Math.ceil(queue.length / jobs))
   const pending = []
   let previous
   for (const job of queue) {
@@ -219,7 +219,9 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
   const compiler = standalone.digest ?? hash(readFileSync(standalone.compiler))
   standalone = {...standalone, digest: compiler}
   const ready = new Set()
-  for (const inputs of batches(entries, jobs === 1 ? 1 : 32)) {
+  // A listing shares validation work without loading modules or running any tests.
+  const size = jobs === 1 && (!list || standalone.lowMemory) ? 1 : 32
+  for (const inputs of batches(entries, size)) {
     // Results and read errors belong to this pass even when callers reuse entries.
     const batch = inputs.map(({file, block, source, error}) => ({file, block, source, error}))
     // Share import digests only during synchronous validation of this batch.

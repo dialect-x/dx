@@ -84,7 +84,7 @@ async function run(file, {module, tests, moduleBytes, source}, workers) {
   const matches = tests.filter(matchesFilter)
   if (!matches.length) return
   if (list) {
-    for (const [name, , line, column] of matches) console.log(`${file}:${line}:${column} ${name}`)
+    console.log(matches.map(([name, , line, column]) => `${file}:${line}:${column} ${name}`).join('\n'))
     selected += matches.length
     return
   }

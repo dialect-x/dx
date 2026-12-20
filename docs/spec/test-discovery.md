@@ -45,6 +45,8 @@ The runner caches compiled suites and checked listings.
 The compiler hashes each source snapshot before returning the suite.
 The runner verifies the compiler bytes and every input hash before reuse and runs each selected case again.
 Suites in one synchronous validation batch share hashes of imported dX files.
+Even with `--jobs 1`, a listing can validate up to 32 suites together and report the names from each suite in order.
+It still compiles each miss separately with one job.
 Every record still checks the canonical path and its own expected digest.
 Entries, documentation blocks, manifests and lockfiles are checked independently.
 Each Markdown block has its own record keyed by document path and block number.

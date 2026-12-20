@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten warm test listings for full discovery and filtered runs.
-Preserve ordered names, diagnostics and cache invalidation when a dependency changes.
+Reduce temporary allocations while resolving type aliases in the compiler.
+Keep the permissions of checked aliases separate from ordinary annotations and nested type arguments.
 
 ## Bootstrap details
+
+The [test runner](docs/spec/test-discovery.md) shares dependency checks across adjacent listings even with one worker.
+[Command tests](tests/dx-test.mjs) change a shared import and check discovery order across batches.
 
 The [effect checker](docs/spec/helper-positions.md) keeps separate fixed callback bounds in either result case beside a variable row.
 [Generated helper tests](verify/helper-rows.md) compare imported permissions, optional wrappers, native references and closures.
@@ -46,9 +49,6 @@ The [emitter](docs/spec/specialization.md) reuses closed types for known layouts
 
 The [scalar evaluator](compiler/fold.dx) returns a nullable result and looks up captured values by binder identity.
 [Direct tests](compiler/body.test.dx) distinguish zero and negative values from unknown results.
-
-[Binding analysis](compiler/demand.dx) looks up generated locals by the identity of their source forms.
-[Body tests](compiler/body.test.dx) check distinct values at the same source offset in both declaration orders.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
