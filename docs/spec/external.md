@@ -68,6 +68,14 @@ The [table tests](../../tests/command-exports.mjs) inspect the emitted limits wi
 The checker validates segment types even for empty ranges and runtime checks cover bounds, dropped segments and shared references.
 Each instance allocates inline segment elements once and repeated reads create fresh parents sharing the same child.
 
+## Private element segments
+
+Use `(passive-elements/private seed Row [(new Row 42)])` to keep a segment in its declaring namespace.
+The owner can use a private element type and initialize tables or arrays from the segment.
+Other namespaces can call a public function that reads the entries but cannot access or drop the segment directly.
+Public and private segments share one set of names within each namespace.
+The [execution tests](../../tests/passive-elements.mjs) check that dropping a private segment affects only the current instance.
+
 ## Table diagnostics
 
 [Typed table calls](../../.claude/skills/dx/references/wasm-interop/indirect-calls.md) report signature mismatches at the parameter list, individual parameter or result annotation.

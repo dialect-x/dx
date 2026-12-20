@@ -59,6 +59,7 @@ A typed table or typed passive segment supplies the signature for generic entrie
 Imports and private functions visible in the declaring module can be used.
 An empty list at the table’s end is valid.
 To install entries later, declare `(passive-elements handlers [first second])` and use `(table/init callbacks handlers dst src count)`.
+Use [`passive-elements/private`](../../../../../docs/spec/external.md#private-element-segments) when only the declaring namespace should be able to read or drop the segment.
 The compiler can reuse the segment to fill tables and arrays.
 For example, `(array/from-elements funcref handlers 0 2)` copies two entries into a fresh array that also accepts nulls.
 Omitting the element type preserves the segment’s declared or inferred element type.

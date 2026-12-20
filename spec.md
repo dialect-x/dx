@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep passive element segments private to their declaring module when requested.
-Use private storage to map arrays of uniform JSON objects to typed immutable rows without exposing a segment that callers could drop.
+Map nonempty arrays of uniform JSON objects to typed immutable rows.
+Match fields by name, share values across aliases and retain the original field locations for diagnostics and editor queries.
 
 ## Bootstrap details
+
+[Private element segments](docs/spec/external.md#private-element-segments) keep stored references inside the declaring namespace.
+[Execution checks](tests/passive-elements.mjs) exercise per-instance reads and drops with both public and private segments.
 
 [Structural walks](compiler/demand.dx) inspect checked expressions without allocating a dummy callback for each node.
 [Demand tests](compiler/body.test.dx) distinguish these complete walks from emission, which skips dead operands.
@@ -46,9 +49,6 @@ Use private storage to map arrays of uniform JSON objects to typed immutable row
 
 [Command emission](compiler/emit.dx) discards the result of a folded branch without scheduling the original conditional again.
 [Execution checks](tests/known-branch.mjs) cover setup effects, the selected arm and an early return.
-
-The [provider support matrix](host/README.md#provider-support-matrix) is generated in dX from the same manifests used for resolution.
-[Command checks](tests/provider.mjs) compare the documented table with fresh output.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

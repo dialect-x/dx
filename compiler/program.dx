@@ -385,11 +385,11 @@
                   (raise (signature/problem (get unit source) form "invalid tag or table import")))
                 ((Group 40 (:array {value (Symbol "tag")} token :rest))
                   (do (try/result (body/resolve-tag index owner (get unit source) token)) (variant _ Ok ())))
-                ((Group 40 (:array {value (Symbol "passive-elements")} token :rest))
+                ((Group 40 (:array {value (Symbol (:or "passive-elements" "passive-elements/private"))} token :rest))
                   (let segment (try/result (body/resolve-elements index owner (get unit source) token))
                     (variant _ Ok (if (array/any (get segment entries) trapping)
                       (vector/push (get group initializers) (variant _ Passive segment)) ()))))
-                ((Group 40 (:array {value (Symbol "passive-elements")}))
+                ((Group 40 (:array {value (Symbol (:or "passive-elements" "passive-elements/private"))}))
                   (raise (signature/problem (get unit source) form "expected an element segment name")))
                 ((Group 40 (:or
                   (:array {value (Symbol "elements")} token offset {value (Group 91 items)})

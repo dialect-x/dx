@@ -146,7 +146,7 @@
 (fn/private reservation [(name text/T)] Status
   (match name
     ((:or "data" "elements" "enum" "export" "fn" "global" "impl" "import" "memory" "namespace" "passive-data"
-      "passive-elements" "start" "struct" "table" "tag" "trait" "array/type" "array/type/private"
+      "passive-elements" "passive-elements/private" "start" "struct" "table" "tag" "trait" "array/type" "array/type/private"
       "enum/opaque" "enum/private" "export/values" "fn/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "import/fn"
       "import/global" "import/memory" "import/table" "import/tag" "import/values" "module/exports"
       "module/name" "struct/opaque" "struct/private" "trait/private" "type/alias" "type/alias/private"

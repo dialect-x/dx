@@ -354,7 +354,7 @@
     ((:or "trait" "trait/private") (variant _ Some (variant Kind Trait)))
     ((:or "tag" "import/tag") (variant _ Some (variant Kind Tag)))
     ((:or "table" "import/table") (variant _ Some (variant Kind Table)))
-    ("passive-elements" (variant _ Some (variant Kind Elements)))
+    ((:or "passive-elements" "passive-elements/private") (variant _ Some (variant Kind Elements)))
     ((:or "passive-data" "data") (variant _ Some (variant Kind Data)))
     ((:or "memory" "import/memory") (variant _ Some (variant Kind Memory)))
     ((:or "global" "global/private" "import/global") (variant _ Some (variant Kind Global)))

@@ -6,7 +6,7 @@ export function checkPassiveElements(compile) {
 (import app/hooks :as h)
 (table slots funcref 3)
 (elements slots 1 [h/second])
-(passive-elements entries [h/second])
+(passive-elements/private entries [h/second])
 (fn install [(dst i32/T) (src i32/T) (n i32/T)] unit/T (table/init slots h/entries dst src n))
 (fn local [] unit/T (table/init slots entries 0 0 1))
 (fn stop [] i32/T (table/init slots h/entries (return 19) (trap) (trap)))
@@ -16,13 +16,24 @@ export function checkPassiveElements(compile) {
 (fn patch [(a (array/T funcref)) (to i32/T) (from i32/T) (n i32/T)] unit/T
   (array/init-elements h/entries a to from n))
 (fn drop [] unit/T (elements/drop h/entries))
+(export "row" h/row)
+(export "discard" h/discard)
 (export "first" h/first)
 (export "second" h/second)`, new Map([['app/hooks', `
+(struct/private Row [(id i32/T)])
+(passive-elements/private seed Row [(new Row 42)])
+(fn row [] i32/T
+  (let rows (immutable-array/from-elements Row seed 0 1)
+    (get (immutable-array/get rows 0) id)))
+(fn discard [] unit/T (elements/drop seed))
 (fn first [] i32/T 42)
 (fn second [] i32/T 7)
 (passive-elements entries [first (ref/null-func) second])`]]),
     ['make', 'read', 'patch', 'drop', 'install', 'local', 'stop']))
   const callbacks = new WebAssembly.Instance(module).exports
+  assert.equal(callbacks.row(), 42)
+  callbacks.discard()
+  assert.throws(() => callbacks.row(), WebAssembly.RuntimeError)
   const contents = () => [0, 1, 2].map(i => callbacks.slots.get(i))
   assert.deepEqual(contents(), [null, callbacks.second, null])
   assert.equal(callbacks.stop(), 19)
@@ -57,6 +68,7 @@ export function checkPassiveElements(compile) {
   callbacks.local()
   assert.equal(callbacks.slots.get(0), callbacks.second)
   const fresh = new WebAssembly.Instance(module).exports
+  assert.equal(fresh.row(), 42)
   fresh.install(0, 0, 1)
   assert.equal(fresh.slots.get(0)(), 42)
   assert.equal(callbacks.read(otherHooks, 0)(), 42)

@@ -2205,6 +2205,24 @@
       79 "argument 2 of 'table/init' expects i32/T, got bool/T")
     (rejects "(table/init t s 0 0)" 2 "'table/init' expects 5 arguments, got 4")))
 
+(test "private element segments reject outside copies and drops"
+  (let scope "(namespace store (passive-elements/private seed funcref [])) "
+    (array/all (array/literal _
+      "(fn f [] unit/T (elements/drop |store/seed))"
+      "(table t funcref 0) (fn f [] unit/T (table/init t |store/seed 0 0 0))"
+      "(fn f [] (array/T funcref) (array/from-elements |store/seed 0 0))"
+      "(fn f [] (immutable-array/T funcref) (immutable-array/from-elements funcref |store/seed 0 0))"
+      "(fn f [(xs (array/T funcref))] unit/T (array/init-elements |store/seed xs 0 0 0))")
+      (lambda [source] (marked scope source "unknown element segment store/seed")))))
+
+(test "private element segments check names and entries even when unused"
+  (and
+    (marked "" "|(passive-elements/private)" "expected an element segment name")
+    (marked "" "(passive-elements/private seed [|missing])" "unbound name 'missing'")
+    (marked "" "(passive-elements/private seed |i32/T [])" "expected a reference table element type")
+    (marked "" "(passive-elements/private seed []) (passive-elements |seed [])" "duplicate name seed")
+    (marked "" "(fn |passive-elements/private [] unit/T ())" "'passive-elements/private' is reserved for a module declaration")))
+
 (test "active elements check the table, offset and every entry"
   (and
     (rejects "(elements missing 0 [])" 11 "unknown table missing")
