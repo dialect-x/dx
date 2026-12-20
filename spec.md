@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Map nonempty arrays of uniform JSON objects to typed immutable rows.
-Match fields by name, share values across aliases and retain the original field locations for diagnostics and editor queries.
+Resolve field names in every row of a JSON table to the declaration in its first row.
+Keep the original spans in type and reference results and distinguish identical field names in different tables.
 
 ## Bootstrap details
+
+[Arrays of JSON objects](docs/spec/data-imports.md#arrays-of-objects) expose a distinct immutable row type for each table.
+[Import tests](tests/settings.test.dx) check reordered fields, shared arrays, escaped names and typed access through multiple aliases.
 
 [Private element segments](docs/spec/external.md#private-element-segments) keep stored references inside the declaring namespace.
 [Execution checks](tests/passive-elements.mjs) exercise per-instance reads and drops with both public and private segments.
@@ -46,9 +49,6 @@ Match fields by name, share values across aliases and retain the original field 
 
 [JSON readers](std/json.dx) can locate the fields of object rows with `:locate-rows true`.
 [Range checks](tests/json-decode.test.dx) cover both root kinds, duplicate keys, escaped spellings and nested field values.
-
-[Command emission](compiler/emit.dx) discards the result of a folded branch without scheduling the original conditional again.
-[Execution checks](tests/known-branch.mjs) cover setup effects, the selected arm and an early return.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

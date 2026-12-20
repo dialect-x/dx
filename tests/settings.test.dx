@@ -25,3 +25,22 @@
     (ref/same (cfg/flags) (other/flags))
     (ref/same (cfg/labels) (other/labels))
     (! (ref/same (cfg/flags) (cfg/copy)))))
+
+(fn/private port [(server cfg/Row-servers)] i32/T (get server port))
+
+(test "JSON rows retain input order and match fields by decoded name across aliases"
+  (let/* [
+    (rows (cfg/servers))
+    (first (immutable-array/get rows 0))
+    (secure (immutable-array/get (other/servers) 1))
+    (last (immutable-array/get rows 2))]
+    (and
+      (= (immutable-array/length rows) 3)
+      (ref/same rows (other/servers))
+      (= (port first) 80)
+      (! (get first tls))
+      (= (port secure) 443)
+      (get secure tls)
+      (text/= (get secure label) "Café 🍋")
+      (= (port last) -2147483648)
+      (text/= (get last label) "(trap)"))))

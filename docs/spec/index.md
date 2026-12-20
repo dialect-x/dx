@@ -22,7 +22,7 @@ Use the [language guides](../index.md#write-a-program) for examples and [verific
 - [Installation, native packages and upgrades](installation.md)
 - [Command entry points, builds and imports](commands.md)
 - [Libraries, names and dependency resolution](dependencies.md)
-- [Import JSON settings](data-imports.md)
+- [Import JSON settings](data-imports.md) and [typed rows](data-imports.md#arrays-of-objects)
 - [Import CSV columns](csv-imports.md)
 - [Component worlds and named targets](components.md)
 - [Local host providers](providers.md)

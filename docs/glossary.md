@@ -87,6 +87,7 @@ A [named component target](../.claude/skills/dx/references/commands/targets.md#n
 
 A content mapper turns a file into typed declarations while retaining locations in the original text.
 The [built-in mappers](../compiler/content.dx) expose [JSON settings](spec/data-imports.md) and [CSV columns](spec/csv-imports.md) through zero-argument functions.
+For a JSON [array of objects](spec/data-imports.md#arrays-of-objects), the first object also declares a record type.
 
 ### Continuation
 

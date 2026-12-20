@@ -8,5 +8,10 @@
   "numbers": [-2147483648, -0, 2147483647],
   "flags": [false, true],
   "copy": [false, true],
-  "labels": ["0012", "\ud83c\udf4b\n(trap)", ""]
+  "labels": ["0012", "\ud83c\udf4b\n(trap)", ""],
+  "servers": [
+    {"p\u006frt": 80, "label": "http", "tls": false},
+    {"tls": true, "label": "Café 🍋", "port": 443},
+    {"label": "(trap)", "port": -2147483648, "tls": false}
+  ]
 }

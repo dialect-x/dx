@@ -88,7 +88,53 @@ Two distinct keys have separate arrays even when their values compare equal.
 The compiler reports an empty array at the opening bracket and a mismatched element at its original token.
 An array can contain up to 10,000 items, the same limit as a WasmGC fixed array initializer.
 
-Fractions, exponents, nested arrays, nested objects and `null` are unsupported.
+## Arrays of objects
+
+Use an array of objects for a table whose fields have different types.
+For example, save these two rows as `settings.json`.
+
+```json
+{
+  "servers": [
+    {"label": "HTTP", "port": 80, "tls": false},
+    {"tls": true, "label": "HTTPS", "port": 443}
+  ]
+}
+```
+
+The first row declares the fields of `cfg/Row-servers`.
+The getter `(cfg/servers)` returns an `(immutable-array/T cfg/Row-servers)` in input order.
+
+```dx
+(import "settings.json" :as cfg)
+
+(fn/private port [(server cfg/Row-servers)] i32/T
+  (get server port))
+
+(fn secure-port [] i32/T
+  (port (immutable-array/get (cfg/servers) 1)))
+```
+
+This returns `443` even though the second row lists its fields in a different order.
+The compiler matches decoded names, so `"p\u006frt"` and `"port"` name the same field.
+A field name must be one dX symbol, such as `port-id`.
+A number, a keyword such as `:port` or a name with a space cannot serve as a field name.
+
+Each array key declares a distinct record type named `Row-` followed by the exact key.
+Two imports of the same file share that type and the array for that key.
+The record fields are immutable.
+The first call builds the array from a [private element segment](external.md#private-element-segments) and releases the segment.
+
+The first row must have between one and 10,000 fields, each a string, boolean or signed 32-bit integer.
+Every later row must supply exactly the same fields with the same types.
+A duplicate or unexpected field points to its key, a type mismatch to its value and a missing field to the closing brace.
+A definition query on `port` in `(get server port)` leads to the quoted field in the first row.
+In the JSON file, semantic selectors match the top-level keys and the field declarations in the first row of each table.
+
+## Other values
+
+Objects are supported only as the root and as rows in a top-level array.
+Fractions, exponents, nested arrays and `null` are unsupported.
 Use [`std/json`](json.md) when the shape is dynamic or the program should read the data at runtime.
 
 The compiler treats string contents as literal text.
