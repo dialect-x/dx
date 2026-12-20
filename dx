@@ -142,49 +142,238 @@ fi
 if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
-dependencies() {
-  # A failing command can unwind the function before the EXIT trap cleans up.
-  work=
-  if [[ ( $# == 1 && ( $1 == --help || $1 == -h ) ) || ( $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ) ]]; then
-    echo 'Usage: dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
-    echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
-    exit 0
-  fi
-  if [[ -n $local_seed ]]; then
-    if [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
-      checkout_for_query
-    else
-      compiler=$(node "$repo/tools/local-compiler.mjs")
-    fi
-  else
-    [[ -n ${2-} ]] || { usage; exit 2; }
-    case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
-    shift 2
-  fi
-  workspace=
-  if [[ ${1-} == --workspace ]]; then
-    [[ -n ${2-} ]] || { usage; exit 2; }
-    workspace=$2
-    shift 2
-  fi
-  query=deps
-  if [[ ${1-} == --json ]]; then query=deps-json; shift; fi
-  [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
-  # Resolve explicit grants from the caller without searching CDPATH.
-  unset CDPATH
-  dir=$(cd -P -- "${1-.}" && pwd -P)
-  root=$(cd -P -- "${workspace:-$dir}" && pwd -P)
-  if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
-    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
-    exit 1
-  fi
-  entry=.
-  if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
-  if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
-  "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
-  exit
-}
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
+wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
+plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
+# wasm-tools also validates text and components, so check the core binary prefix first.
+core_binary() {
+  local LC_ALL=C prefix
+  IFS= read -r -n 1 -d '' prefix && [[ -z $prefix ]] &&
+    IFS= read -r -n 5 -d '' prefix && [[ $prefix == $'asm\1' ]]
+}
+validate_core() {
+  core_binary < "$1" &&
+    wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$1" </dev/null >/dev/null 2>&1
+}
+# Verify the same ordered inputs used by saveProof before skipping Node.
+verify_inputs() {
+  local proof=$1 actual
+  shift
+  actual=$(set -o pipefail; sha256sum - "$@" | sha256sum) || return 1
+  [[ ${actual%% *} == "$proof" ]]
+}
+# The standard namespace requires the exact installation path even with nocasematch.
+proof_directory() {
+  [[ ! $1 -ef $repo/std ]] && return 0
+  # Linked host tools can resolve the standard preopen in another installation.
+  [ "$1" = "$repo/std" ] && [ "${entry##*.}" = dx ] && [[ $mode == check &&
+    ! -L $repo/tools && ! -L $repo/tools/standalone.mjs &&
+    ( -z $local_seed || ! -L $repo/tools/local-compiler.mjs ) ]]
+}
+cached_inputs() {
+  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
+  local selected=$standalone reject_newer=
+  if [[ $mode == check || ${1-} == --check-times ]]; then reject_newer=1; fi
+  case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
+  local -a files=("$selected" "$entry")
+  [[ $cache == /* && -d $cache && ! -L $repo/std &&
+     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] && proof_directory "$dir" || return 1
+  # An entry edited since the last proof was published can skip this lookup.
+  # Timestamps only reject candidates and never validate one.
+  if [[ -n $reject_newer && $entry -nt $cache ]]; then return 1; fi
+  key=$(printf '%s' "$entry" | sha256sum) || return 1
+  base=$cache/${key%% *}
+  if [[ -n $local_seed ]]; then
+    [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
+    base+=.local
+  fi
+  [[ -f $base.inputs && ! -L $base.inputs && ( -z $reject_newer || ! $entry -nt $base.inputs ) ]] || return 1
+  # A cache hit still needs the standard preopen, even without standard imports.
+  [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
+  if [[ $mode != check ]]; then
+    [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
+  fi
+  # Read the path list once and check each basename with the same ASCII grammar as saveProof.
+  local -a inputs
+  local LC_ALL=C leaf
+  builtin mapfile -t inputs < "$base.inputs" || return 1
+  proof=${inputs[0]-}
+  [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
+  for name in "${inputs[@]:1}"; do
+    case $name in
+      std/*|compiler/*) file=$repo/$name; leaf=${name#*/} ;;
+      *) file=$dir/$name; leaf=$name ;;
+    esac
+    case ${leaf%.dx} in ''|*[!a-zA-Z0-9_-]*) return 1 ;; esac
+    [[ -f $file && ! -L $file && ( -z $reject_newer || ! $file -nt $base.inputs ) ]] || return 1
+    files+=("$file")
+  done
+  if [[ $mode == check ]]; then
+    # Check physical paths only after rejecting missing or newer inputs.
+    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&
+      cd -P -- "$repo" && [[ $PWD == "$repo" ]]) || return 1
+    verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
+  else
+    # Verify the private copy so a concurrent publication cannot change what executes.
+    cp -- "$base.wasm" "$run_module" && core_binary < "$run_module" || return 1
+    if [[ ${2-} == --capture ]]; then
+      local actual
+      snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
+      actual=$(sha256sum <<< "$snapshot") || return 1
+      [[ ${actual%% *} == "$proof" ]] || return 1
+      # The first line covers the private copy, which the seed and checkout inputs already identify.
+      snapshot=${snapshot#*$'\n'}
+    else
+      verify_inputs "$proof" "${files[@]}" < "$run_module"
+    fi
+  fi
+}
+stream_work() {
+  work=$(mktemp -d "${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX" 2>/dev/null) || return 1
+  trap 'rm -rf -- "$work"' EXIT
+}
+# Resolve a bundled tool or verify a private build against all its inputs.
+prepare_stream_tool() {
+  local mode=run entry=$repo/tools/$1.dx standalone=$repo/lib/dx.wasm local_seed=
+  run_module=$repo/lib/$1.wasm
+  if [[ ! -f $repo/tools/bootstrap.mjs ]]; then
+    [[ -f $run_module ]]
+    return
+  fi
+  [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 1
+  stream_work || return 1
+  run_module=$work/$1.wasm
+  # Repairs use the seed even when the checkout compiler is broken.
+  local -a runner=("$repo/tools/standalone.mjs" "$standalone")
+  if [[ $1 == select || $1 == search ]]; then
+    local_seed=$standalone
+    runner=("$repo/tools/local-compiler.mjs" --invoke)
+  fi
+  if cached_inputs 2>/dev/null; then return 0; fi
+  # A cold list query can build its shared matcher and report compiler errors in one host.
+  if [[ ${2-} == --cached ]]; then return 1; fi
+  # Verify fresh builds too and keep stdin untouched for a possible fallback.
+  node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 &&
+    cached_inputs 2>/dev/null
+}
+release_stream_tool() {
+  if [[ -n $work ]]; then
+    rm -rf -- "$work"
+    trap - EXIT
+  fi
+}
+# Stream individual files without granting access to their parent directories.
+stream_tool() {
+  local tool=$1 input=$2 status=0 work= run_module
+  shift 2
+  if prepare_stream_tool "$tool"; then
+    if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
+    if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
+    else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
+    fi
+    exit "$status"
+  fi
+  release_stream_tool
+}
+if [[ $mode == fix || $mode == fmt ]]; then
+  input=
+  if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
+    preview=$mode
+    input=$1
+  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx ) ]]; then
+    preview=check
+    input=$2
+  fi
+  if [[ $input == - || ( $input != --* && -f $input && -r $input ) ]]; then
+    label=$input
+    if [[ $input == - ]]; then label='<stdin>'; fi
+    stream_tool preview "$input" "$preview" "$label"
+  fi
+fi
+if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
+# Only directory queries, multiple files and staged writes need the remaining stream helpers.
+# Keep the host fallback if the installation lacks them.
+load_stream_tools() {
+  [[ -f $repo/tools/stream.sh && -r $repo/tools/stream.sh ]] && source "$repo/tools/stream.sh"
+}
+# A file that changes under a running query may need the original host flags.
+if [[ $mode == search || $mode == select ]]; then request=("$@"); fi
+if [[ $mode == search ]]; then
+  # Resolve flags locally so a fallback can still receive the original arguments.
+  search_stream() {
+    local fold= list=
+    while [[ $# != 0 ]]; do
+      case $1 in
+        -i|--ignore-case) fold=i ;;
+        -l) list=l ;;
+        --) shift; break ;;
+        *) break ;;
+      esac
+      shift
+    done
+    [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || return 0
+    if (( $# > 2 )); then
+      load_stream_tools || return 0
+      stream_files "$fold$list" "$@"
+      stream_directories "$fold$list" "$1" directory "${@:2}"
+      return
+    fi
+    stream_arguments "$1" "${2-}" || return 0
+    if [[ $# == 2 && ( ( $2 == - && ! -d /dev/stdin ) || ( $2 != - && -f $2 && ! -L $2 && -r $2 ) ) ]]; then
+      stream_tool search "$2" "$fold$list" "$1" "$2"
+      return
+    fi
+    load_stream_tools || return 0
+    if [[ $# == 1 ]]; then
+      # The implicit skills tree must stay inside the same directory grant.
+      stream_directory . && [[ ! -L .claude && ! -L .claude/skills ]] || return 0
+      if [[ ! -e .claude/skills ]]; then
+        stream_directories "$fold$list" "$1" directory .
+      elif stream_directory .claude/skills; then
+        stream_directories "$fold$list" "$1" skills .
+      fi
+    else
+      stream_directories "$fold$list" "$1" directory "$2"
+    fi
+  }
+  after=
+  if [[ $1 != --compiler && ${DX_SEARCH_PROFILE-} != 1 ]]; then search_stream "$@"; fi
+  exec node "$repo/tools/search.mjs" "$after" "${request[@]}"
+fi
+if [[ $mode == select ]]; then
+  select_stream() {
+    local view=list
+    case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
+    [[ $# -ge 2 && $1 != --* ]] || return 0
+    if [[ $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]]; then
+      stream_tool select "$2" "$view" "$1" "$2"
+    elif [[ $view != source ]] && load_stream_tools; then
+      if (( $# > 2 )); then stream_files "$view" "$@"; fi
+      stream_directories "$view" "$1" directory "${@:2}"
+    fi
+  }
+  after=
+  select_stream "$@"
+  exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
+fi
+if [[ $mode == fmt ]]; then
+  # Bash 3.2 treats empty arrays as unset under nounset, so guard optional argument lists.
+  flags=()
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} ]] || { usage; exit 2; }
+    flags+=(--compiler "$2")
+    shift 2
+  fi
+  if [[ ${1-} == --check ]]; then flags+=(--check); shift; fi
+  # Only the repository helper may default to formatting the entire checkout.
+  [[ $# -gt 0 ]] || { usage; exit 2; }
+  for path in "$@"; do
+    [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
+  done
+  if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then stream_files "$@"; fi
+  if [[ -z ${flags[0]-} && $# == 1 ]] && load_stream_tools; then format_file "$1"; fi
+  exec node "$repo/tools/indent-dx.mjs" ${flags[@]+"${flags[@]}"} "$@"
+fi
 # Select the standalone heap for large Linux inspections only when every visible group is unlimited.
 # Keep the smaller heap if any of the memory limits are unknown.
 large_inspection() {
@@ -217,8 +406,6 @@ large_inspection() {
   done < "$proc/meminfo"
   return 1
 }
-wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
-plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
 # Give piped source only the requested workspace or an empty directory.
 stdin_workspace() {
   local requested=$1 tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
@@ -318,89 +505,6 @@ inspect_source() {
   node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]-$label}" "Standalone compiler exited with $status" <<< "$message"
   exit 1
 }
-# wasm-tools also validates text and components, so check the core binary prefix first.
-core_binary() {
-  local LC_ALL=C prefix
-  IFS= read -r -n 1 -d '' prefix && [[ -z $prefix ]] &&
-    IFS= read -r -n 5 -d '' prefix && [[ $prefix == $'asm\1' ]]
-}
-validate_core() {
-  core_binary < "$1" &&
-    wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$1" </dev/null >/dev/null 2>&1
-}
-# Verify the same ordered inputs used by saveProof before skipping Node.
-verify_inputs() {
-  local proof=$1 actual
-  shift
-  actual=$(set -o pipefail; sha256sum - "$@" | sha256sum) || return 1
-  [[ ${actual%% *} == "$proof" ]]
-}
-# The standard namespace requires the exact installation path even with nocasematch.
-proof_directory() {
-  [[ ! $1 -ef $repo/std ]] && return 0
-  # Linked host tools can resolve the standard preopen in another installation.
-  [ "$1" = "$repo/std" ] && [ "${entry##*.}" = dx ] && [[ $mode == check &&
-    ! -L $repo/tools && ! -L $repo/tools/standalone.mjs &&
-    ( -z $local_seed || ! -L $repo/tools/local-compiler.mjs ) ]]
-}
-cached_inputs() {
-  local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
-  local selected=$standalone reject_newer=
-  if [[ $mode == check || ${1-} == --check-times ]]; then reject_newer=1; fi
-  case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
-  local -a files=("$selected" "$entry")
-  [[ $cache == /* && -d $cache && ! -L $repo/std &&
-     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] && proof_directory "$dir" || return 1
-  # An entry edited since the last proof was published can skip this lookup.
-  # Timestamps only reject candidates and never validate one.
-  if [[ -n $reject_newer && $entry -nt $cache ]]; then return 1; fi
-  key=$(printf '%s' "$entry" | sha256sum) || return 1
-  base=$cache/${key%% *}
-  if [[ -n $local_seed ]]; then
-    [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
-    base+=.local
-  fi
-  [[ -f $base.inputs && ! -L $base.inputs && ( -z $reject_newer || ! $entry -nt $base.inputs ) ]] || return 1
-  # A cache hit still needs the standard preopen, even without standard imports.
-  [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
-  if [[ $mode != check ]]; then
-    [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
-  fi
-  # Read the path list once and check each basename with the same ASCII grammar as saveProof.
-  local -a inputs
-  local LC_ALL=C leaf
-  builtin mapfile -t inputs < "$base.inputs" || return 1
-  proof=${inputs[0]-}
-  [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
-  for name in "${inputs[@]:1}"; do
-    case $name in
-      std/*|compiler/*) file=$repo/$name; leaf=${name#*/} ;;
-      *) file=$dir/$name; leaf=$name ;;
-    esac
-    case ${leaf%.dx} in ''|*[!a-zA-Z0-9_-]*) return 1 ;; esac
-    [[ -f $file && ! -L $file && ( -z $reject_newer || ! $file -nt $base.inputs ) ]] || return 1
-    files+=("$file")
-  done
-  if [[ $mode == check ]]; then
-    # Check physical paths only after rejecting missing or newer inputs.
-    (cd -P -- "$dir" && [[ $PWD == "$dir" ]] &&
-      cd -P -- "$repo" && [[ $PWD == "$repo" ]]) || return 1
-    verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
-  else
-    # Verify the private copy so a concurrent publication cannot change what executes.
-    cp -- "$base.wasm" "$run_module" && core_binary < "$run_module" || return 1
-    if [[ ${2-} == --capture ]]; then
-      local actual
-      snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
-      actual=$(sha256sum <<< "$snapshot") || return 1
-      [[ ${actual%% *} == "$proof" ]] || return 1
-      # The first line covers the private copy, which the seed and checkout inputs already identify.
-      snapshot=${snapshot#*$'\n'}
-    else
-      verify_inputs "$proof" "${files[@]}" < "$run_module"
-    fi
-  fi
-}
 # Copy a verified checkout compiler before consuming any source on stdin.
 cached_checkout() {
   local mode=run local_seed= entry=$repo/compiler/lookup.dx run_module=$1 standalone=$repo/lib/dx.wasm
@@ -414,6 +518,15 @@ checkout_for_query() {
     compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
   fi
 }
+if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
+  if [[ -n $local_seed && $OSTYPE == linux* ]]; then
+    inspect_source --compiler "$local_seed" "$@"
+  else
+    inspect_source "$@"
+  fi
+  inspection_forms "$mode"
+  exec node "$repo/tools/type.mjs" "$mode" "${forms[@]}" "$@"
+fi
 # Only complete type requests can bypass the session host.
 expression_type() {
   local compiler type= status=0 work LC_ALL=C
@@ -460,335 +573,49 @@ if [[ $mode == eval ]]; then
   expression_type "$@"
   exec node "$repo/tools/eval.mjs" "$@"
 fi
-if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
-  if [[ -n $local_seed && $OSTYPE == linux* ]]; then
-    inspect_source --compiler "$local_seed" "$@"
-  else
-    inspect_source "$@"
+dependencies() {
+  # A failing command can unwind the function before the EXIT trap cleans up.
+  work=
+  if [[ ( $# == 1 && ( $1 == --help || $1 == -h ) ) || ( $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ) ]]; then
+    echo 'Usage: dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
+    echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
+    exit 0
   fi
-  inspection_forms "$mode"
-  exec node "$repo/tools/type.mjs" "$mode" "${forms[@]}" "$@"
-fi
-stream_work() {
-  work=$(mktemp -d "${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX" 2>/dev/null) || return 1
-  trap 'rm -rf -- "$work"' EXIT
+  if [[ -n $local_seed ]]; then
+    if [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
+      checkout_for_query
+    else
+      compiler=$(node "$repo/tools/local-compiler.mjs")
+    fi
+  else
+    [[ -n ${2-} ]] || { usage; exit 2; }
+    case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
+    shift 2
+  fi
+  workspace=
+  if [[ ${1-} == --workspace ]]; then
+    [[ -n ${2-} ]] || { usage; exit 2; }
+    workspace=$2
+    shift 2
+  fi
+  query=deps
+  if [[ ${1-} == --json ]]; then query=deps-json; shift; fi
+  [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+  # Resolve explicit grants from the caller without searching CDPATH.
+  unset CDPATH
+  dir=$(cd -P -- "${1-.}" && pwd -P)
+  root=$(cd -P -- "${workspace:-$dir}" && pwd -P)
+  if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
+    echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+    exit 1
+  fi
+  entry=.
+  if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+  if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
+  "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
+  exit
 }
 if [[ $mode == deps ]]; then dependencies "$@"; fi
-# Resolve a bundled tool or verify a private build against all its inputs.
-prepare_stream_tool() {
-  local mode=run entry=$repo/tools/$1.dx standalone=$repo/lib/dx.wasm local_seed=
-  run_module=$repo/lib/$1.wasm
-  if [[ ! -f $repo/tools/bootstrap.mjs ]]; then
-    [[ -f $run_module ]]
-    return
-  fi
-  [[ $OSTYPE == linux* && -f $entry && -f $standalone ]] && type -P sha256sum >/dev/null || return 1
-  stream_work || return 1
-  run_module=$work/$1.wasm
-  # Repairs use the seed even when the checkout compiler is broken.
-  local -a runner=("$repo/tools/standalone.mjs" "$standalone")
-  if [[ $1 == select || $1 == search ]]; then
-    local_seed=$standalone
-    runner=("$repo/tools/local-compiler.mjs" --invoke)
-  fi
-  if cached_inputs 2>/dev/null; then return 0; fi
-  # A cold list query can build its shared matcher and report compiler errors in one host.
-  if [[ ${2-} == --cached ]]; then return 1; fi
-  # Verify fresh builds too and keep stdin untouched for a possible fallback.
-  node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 &&
-    cached_inputs 2>/dev/null
-}
-# Exclude ambiguous preopen arguments, parent components and links at the root.
-stream_directory() {
-  [[ $1 != - && $1 != *::* && /$1/ != */../* && -d $1 && ! -L $1 && -r $1 && -x $1 ]]
-}
-# Reserve stderr for a diagnostic or a resume position while publishing rows directly.
-run_directories() {
-  local count=$1 status message
-  shift
-  if { message=$("${plain_compiler[@]}" "$@" </dev/null 2>&1 >&3 3>&-); } 3>&1; then
-    return 0
-  else status=$?
-  fi
-  if [[ $status == 3 ]]; then
-    skip=0
-    if [[ -n $message ]]; then
-      skip=${message%% *}
-      after=${message#* }
-      [[ $skip =~ ^(0|[1-9][0-9]*)$ ]] && (( skip < count )) || exit 2
-    fi
-  elif [[ -n $message ]]; then printf '%s\n' "$message" >&2
-  fi
-  return "$status"
-}
-# Check up to sixteen 64 KiB files in one preview without granting their directories.
-read_format_inputs() {
-  local path size sizes total=0 status=0 i=0 LC_ALL=C
-  local -a lengths
-  [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
-    builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || return 1
-  for size in "${lengths[@]}"; do
-    [[ $size =~ ^(0|[1-9][0-9]{0,4})$ && $size -le 65536 ]] || return 1
-    total=$((total + size))
-  done
-  (( total <= 524288 )) || return 1
-  total=0
-  for path in "$@"; do
-    size=${lengths[i]}
-    [[ -f $path && ! -L $path ]] || return 1
-    # Only EOF at the expected byte count is complete.
-    # A NUL or an extra byte makes read succeed and sends the list back to the ordinary reader.
-    { exec 3< "$path"; } 2>/dev/null || return 1
-    status=0
-    IFS= read -r -d '' -n "$((size + 1))" 'sources[i]' <&3 2>/dev/null || status=$?
-    exec 3<&-
-    [[ $status == 1 && ${#sources[i]} == "$size" ]] || return 1
-    i=$((i + 1))
-    total=$((total + size))
-    files+=("$path" "$total")
-  done
-}
-# Short lists share one verified command and grant only explicitly named directories.
-# Longer lists share the session host's startup across all inputs.
-stream_files() {
-  local path status work= run_module limit=5 initial=1 kinds= skip after=
-  local -a tool options host files=() sources=()
-  local batch=
-  if [[ $mode == fmt ]]; then
-    tool=(preview)
-    options=(check)
-    host=("$repo/tools/indent-dx.mjs" --check)
-    initial=0
-    limit=16
-  else
-    tool=("$mode" --cached)
-    options=("$1" "$2")
-    shift 2
-    local prefix=$((${#request[@]} - $#))
-    host=("$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}")
-  fi
-  (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
-  for path in "$@"; do
-    if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
-      [[ $mode != fmt || $path == *.dx ]] || return 0
-      kinds+=f
-    elif [[ $mode == search ]] && stream_directory "$path"; then
-      kinds+=d
-    else return 0
-    fi
-  done
-  # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
-  if [[ $mode == fmt && $# -ge 4 ]]; then
-    if read_format_inputs "$@"; then batch=1
-    elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]] && type -P node >/dev/null; then
-      return 0
-    fi
-  fi
-  # A list of directories already shares one matcher and process.
-  [[ $kinds == *f* ]] || return 0
-  if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
-    if [[ -n $batch ]]; then
-      # Expand the source array as bytes without changing the reader's locale.
-      status=0
-      { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
-        "${plain_compiler[@]}" "$run_module" checks "${files[@]}" || status=$?
-      if [[ $status != 4 ]]; then exit "$status"; fi
-    fi
-    # Keep any failure for format checks and any match for queries.
-    local result=$initial resume=0
-    while (( $# )); do
-      status=0
-      if [[ $kinds == d* ]] && stream_directory "$1"; then
-        run_directories 1 "--dir=$1::0" "$run_module" "${options[@]}" directory "$1" || status=$?
-        if [[ $status == 3 ]]; then host[1]=$after; resume=1; fi
-      elif [[ $kinds == f* && -f $1 && ! -L $1 ]] && { exec 3< "$1"; } 2>/dev/null; then
-        "${plain_compiler[@]}" "$run_module" "${options[@]}" "$1" <&3 3<&- || status=$?
-        exec 3<&-
-      else
-        # A later path may have changed while processing the previous file.
-        resume=1
-      fi
-      if (( resume )); then
-        status=0
-        node "${host[@]}" "$@" || status=$?
-        set --
-      else
-        kinds=${kinds#?}
-        shift
-      fi
-      case $status in
-        "$initial") ;;
-        0|1) result=$status ;;
-        *) exit "$status" ;;
-      esac
-    done
-    exit "$result"
-  fi
-  release_stream_tool
-}
-release_stream_tool() {
-  if [[ -n $work ]]; then
-    rm -rf -- "$work"
-    trap - EXIT
-  fi
-}
-# Stream individual files without granting access to their parent directories.
-stream_tool() {
-  local tool=$1 input=$2 status=0 work= run_module
-  shift 2
-  if prepare_stream_tool "$tool"; then
-    if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
-    if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
-    else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
-    fi
-    exit "$status"
-  fi
-  release_stream_tool
-}
-# Bind one preopen per requested directory in argument order, including repeated roots.
-stream_directories() {
-  local flags=$1 query=$2 kind=$3 path work= run_module status skip prefix
-  local -a grants=()
-  shift 3
-  stream_arguments "$flags" "$query" "$@" || return 0
-  for path in "$@"; do
-    stream_directory "$path" || return 0
-    grants+=("--dir=$path::${#grants[@]}")
-  done
-  if type -P wasmtime >/dev/null && prepare_stream_tool "$mode"; then
-    if run_directories "$#" "${grants[@]}" "$run_module" "$flags" "$query" "$kind" "$@"; then
-      exit 0
-    else status=$?
-    fi
-    if [[ $status != 3 ]]; then exit "$status"; fi
-    if (( skip )); then
-      prefix=$((${#request[@]} - $#))
-      request=("${request[@]:0:prefix}" "${@:skip+1}")
-    fi
-  fi
-  release_stream_tool
-}
-# A file that changes under a running query may need the original host flags.
-if [[ $mode == search || $mode == select ]]; then request=("$@"); fi
-if [[ $mode == search ]]; then
-  # Resolve flags locally so a fallback can still receive the original arguments.
-  search_stream() {
-    local fold= list=
-    while [[ $# != 0 ]]; do
-      case $1 in
-        -i|--ignore-case) fold=i ;;
-        -l) list=l ;;
-        --) shift; break ;;
-        *) break ;;
-      esac
-      shift
-    done
-    [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || return 0
-    if (( $# > 2 )); then
-      stream_files "$fold$list" "$@"
-      stream_directories "$fold$list" "$1" directory "${@:2}"
-      return
-    fi
-    stream_arguments "$1" "${2-}" || return 0
-    if [[ $# == 1 ]]; then
-      # The implicit skills tree must stay inside the same directory grant.
-      stream_directory . && [[ ! -L .claude && ! -L .claude/skills ]] || return 0
-      if [[ ! -e .claude/skills ]]; then
-        stream_directories "$fold$list" "$1" directory .
-      elif stream_directory .claude/skills; then
-        stream_directories "$fold$list" "$1" skills .
-      fi
-    elif [[ ( $2 == - && ! -d /dev/stdin ) || ( $2 != - && -f $2 && ! -L $2 && -r $2 ) ]]; then
-      stream_tool search "$2" "$fold$list" "$1" "$2"
-    else
-      stream_directories "$fold$list" "$1" directory "$2"
-    fi
-  }
-  after=
-  if [[ $1 != --compiler && ${DX_SEARCH_PROFILE-} != 1 ]]; then search_stream "$@"; fi
-  exec node "$repo/tools/search.mjs" "$after" "${request[@]}"
-fi
-if [[ $mode == select ]]; then
-  select_stream() {
-    local view=list
-    case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
-    [[ $# -ge 2 && $1 != --* ]] || return 0
-    if [[ $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]]; then
-      stream_tool select "$2" "$view" "$1" "$2"
-    elif [[ $view != source ]]; then
-      if (( $# > 2 )); then stream_files "$view" "$@"; fi
-      stream_directories "$view" "$1" directory "${@:2}"
-    fi
-  }
-  after=
-  select_stream "$@"
-  exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
-fi
-# Recheck the snapshot and the revision length before truncating the original inode.
-stage_format() {
-  local bytes actual status=0
-  cat <&3 3<&- > "$work/source" 2>/dev/null || return 0
-  bytes=$("${plain_compiler[@]}" "$run_module" stage "$1" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
-  if [[ $status == 3 && -n $bytes ]]; then printf '%s\n' "$bytes" >&2; exit 1; fi
-  if [[ $status != 0 ]]; then return 0; fi
-  if [[ $bytes == unchanged && ! -s $work/result ]]; then exit 0; fi
-  [[ $bytes == "formatted "* ]] && actual=$(wc -c < "$work/result") &&
-    [[ $bytes == "formatted $actual" ]] || return 0
-  cmp -s "$work/source" /proc/self/fd/3 &&
-    [[ -f $1 && ! -L $1 && -w $1 && $1 -ef /proc/self/fd/3 ]] || return 0
-  # A short write needs the complete revision again, never a read of the partial source.
-  if ! { cat < "$work/result" > /proc/self/fd/3 3<&-; } 2>/dev/null; then
-    node "$repo/tools/indent-dx.mjs" --retry-write "$1" "$actual" < "$work/result"
-  fi
-  exit 0
-}
-format_file() {
-  local work= run_module
-  [[ $OSTYPE == linux* && $1 == *.dx && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
-    stream_arguments "$1" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
-  if prepare_stream_tool preview; then
-    if [[ -z $work ]]; then stream_work || return 0; fi
-    if { exec 3< "$1"; } 2>/dev/null; then
-      stage_format "$1"
-      exec 3<&-
-    fi
-  fi
-  release_stream_tool
-}
-if [[ $mode == fix || $mode == fmt ]]; then
-  input=
-  if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
-    preview=$mode
-    input=$1
-  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx ) ]]; then
-    preview=check
-    input=$2
-  fi
-  if [[ $input == - || ( $input != --* && -f $input && -r $input ) ]]; then
-    label=$input
-    if [[ $input == - ]]; then label='<stdin>'; fi
-    stream_tool preview "$input" "$preview" "$label"
-  fi
-fi
-if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
-if [[ $mode == fmt ]]; then
-  # Bash 3.2 treats empty arrays as unset under nounset, so guard optional argument lists.
-  flags=()
-  if [[ ${1-} == --compiler ]]; then
-    [[ -n ${2-} ]] || { usage; exit 2; }
-    flags+=(--compiler "$2")
-    shift 2
-  fi
-  if [[ ${1-} == --check ]]; then flags+=(--check); shift; fi
-  # Only the repository helper may default to formatting the entire checkout.
-  [[ $# -gt 0 ]] || { usage; exit 2; }
-  for path in "$@"; do
-    [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
-  done
-  if [[ ${flags[0]-} == --check && $# -gt 1 ]]; then stream_files "$@"; fi
-  if [[ -z ${flags[0]-} && $# == 1 ]]; then format_file "$1"; fi
-  exec node "$repo/tools/indent-dx.mjs" ${flags[@]+"${flags[@]}"} "$@"
-fi
 standalone=
 workspace=
 if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compiler ]]; then

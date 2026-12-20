@@ -8,6 +8,10 @@ It validates the staged binary before writing an output and [retries validation]
 The [launcher](../../dx) accepts command source on stdin with `dx build -`.
 [Command tests](../../tests/launcher.mjs) check the entry point, local import grants, unused host imports and output preservation.
 
+The [launcher](../../dx) runs single-source previews before reading the helper functions for project inspection.
+It loads the [stream helpers](../../tools/stream.sh) for directory queries, multiple files and staged format writes.
+The [distribution checks](../../tests/launcher.mjs) exercise single-source commands with those helpers blocked.
+
 The [launcher](../../dx) can search or select across several directories in one dX process with a separate grant for each path.
 The [directory traversal](../../tools/repository.dx) keeps repeated paths and remembers the last published file for a host retry.
 

@@ -25,7 +25,7 @@ const tools = [
   'trace-stderr.mjs', 'transfer.mjs', 'type.mjs', 'wasm-to-dx.mjs',
   'host-import.dx', 'locate.dx', 'recover.dx', 'recovery.dx', 'repository.dx', 'search.dx', 'source-map.dx', 'wasm-to-dx.dx',
   'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
-  'command-help.sh', 'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
+  'command-help.sh', 'stream.sh', 'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
 ]
 for (const entry of readdirSync(join(root, 'tools/builtin'), {withFileTypes: true})) {
   if (entry.isFile() && entry.name.endsWith('.dx')) tools.push(join('builtin', entry.name))

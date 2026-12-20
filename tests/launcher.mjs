@@ -1650,6 +1650,25 @@ function checkCatalog() {
   assert.equal(invoke(help, {selected: missing}), expected)
 }
 
+// A single stream must not depend on the directory and batch helpers.
+function checkStreamLoading() {
+  const path = join(checkout, 'tools/stream.sh')
+  const saved = path + '.saved'
+  const input = '(fn one [] i32/T 1)'
+  const options = {selected: '', input}
+  renameSync(path, saved)
+  try {
+    writeFileSync(path, 'exit 91\n', {flag: 'wx'})
+    assert.equal(invoke(['fix', '-'], options), input)
+    assert.equal(invoke(['fmt', '--check', '-'], options), '')
+    assert.equal(invoke(['search', '-l', 'one', '-'], options), '-\n')
+    assert.equal(invoke(['select', '--forms', '(atom one)', '-'], options), 'one\n')
+    assert.equal(invoke(['search', 'one', '.'], {...options, status: 91}), '')
+  } finally {
+    renameSync(saved, path)
+  }
+}
+
 // Run before Node joins the path so a fallback cannot hide a missing preview.
 async function checkSourcePreviews() {
   const auto = {selected: ''}
@@ -2130,6 +2149,7 @@ async function checkLauncher() {
 }
 
 async function checkDirect() {
+  checkStreamLoading()
   await checkSourcePreviews()
   checkJsonViews()
   checkDirectoryListings()
