@@ -390,6 +390,12 @@ function checkExplicit() {
       check(91, /unexpected Node check/, direct, [], builtin)
       rmSync(runner)
       renameSync(saved, runner)
+      const tools = join(root, 'tools')
+      renameSync(tools, saved)
+      symlinkSync(join(repo, 'tools'), tools, 'dir')
+      check(91, /unexpected Node check/, direct, [], 'checked/main.dx')
+      rmSync(tools)
+      renameSync(saved, tools)
       const revise = n => {
         writeFileSync(file, valid.replace('42', n))
         utimesSync(file, 1, 1)
@@ -431,6 +437,33 @@ function checkExplicit() {
       const before = readFileSync(log)
       check(91, /unexpected Node check/, {...direct, BASHOPTS: 'nocasematch'}, [], upper)
       assert.deepEqual(readFileSync(log), before)
+      // A settings file contributes its exact bytes both as an entry and through an import.
+      const settings = join(dir, 'settings.json')
+      const client = join(dir, 'configured.dx')
+      writeFileSync(settings, '{"read":42}', {flag: 'wx'})
+      writeFileSync(client, '(import "settings.json" :as config) (fn read [] i32/T (config/read))', {flag: 'wx'})
+      for (const path of [settings, client]) {
+        check(0, /^$/, options, [], path)
+        check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], path)
+      }
+      writeFileSync(settings, '{"read":[]}')
+      utimesSync(settings, 1, 1)
+      for (const path of [settings, client]) {
+        check(1, /settings\.json:1:9: expected a string, boolean or signed 32-bit JSON integer/, direct, [], path)
+      }
+      writeFileSync(settings, '{"read":44}')
+      // A new path outside the launcher's grammar must still use the host cache.
+      const nested = join(dir, 'nested')
+      mkdirSync(nested)
+      writeFileSync(join(nested, 'settings.json'), '{"read":44}', {flag: 'wx'})
+      const configured = readFileSync(client, 'utf8')
+      writeFileSync(client, configured.replace('settings.json', 'nested/settings.json'))
+      check(0, /^$/, direct, [], client)
+      check(0, /^$/, options, [], client)
+      const loaded = readFileSync(log)
+      check(0, /^$/, options, [], client)
+      assert.deepEqual(readFileSync(log), loaded)
+      writeFileSync(client, configured)
       if (spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0) {
         const entry = join(dir, 'run.dx')
         const code = '(import unused) (import std/cli) (import std/clock)\n' +
@@ -480,10 +513,21 @@ function checkExplicit() {
         const source = join(dir, 'module.dx')
         const value = '(import unused) (fn read [] i32/T (+ (unused/unused) 0))'
         writeFileSync(source, value, {flag: 'wx'})
-        const build = (extra, expected) => {
-          const bytes = execFileSync(dx, ['build', '--module', source, '-o', '-'], {cwd: app, env: {...env, ...extra}})
+        const build = (extra, expected, path = source) => {
+          const bytes = execFileSync(dx, ['build', '--module', path, '-o', '-'], {cwd: app, env: {...env, ...extra}})
           const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes))
           assert.equal(instance.exports.read(), expected)
+        }
+        writeFileSync(entry, code.replace('(import unused)', '(import "settings.json" :as config)')
+          .replace('(unused/unused)', '(config/read)'))
+        run(options, '44')
+        for (const path of [settings, client]) build(options, 44, path)
+        writeFileSync(settings, '{"read":45}')
+        utimesSync(settings, 1, 1)
+        run(direct, '45')
+        for (const path of [settings, client]) {
+          build(direct, 45, path)
+          build({...options, DX_CACHE_DIR: cold}, 45, path)
         }
         build(options, 44)
         writeFileSync(source, value.replace(' 0)', ' 1)'))

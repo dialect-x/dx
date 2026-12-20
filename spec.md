@@ -35,6 +35,9 @@ Preserve text such as leading zeros, reject malformed rows at source positions a
 
 ## Bootstrap details
 
+The [launcher](docs/spec/launcher.md) reuses successful checks and builds that read simple [JSON settings](docs/spec/data-imports.md) files.
+[Cache tests](tests/local-compiler.mjs) change the contents while backdating the file and compare the results with a cold build.
+
 A [private global](docs/spec/globals.md#private-globals) keeps a typed cell inside its declaring namespace.
 The [label component](app/label/label.dx) uses `global/private` to track a pending result across host calls.
 
@@ -46,9 +49,6 @@ The [generated checks](verify/returned-callbacks.md) distinguish setup and live 
 
 On Linux [`dx search`](.claude/skills/dx/references/commands/search.md) can process four to sixteen small files with a single matcher.
 It shares the [batch reader](tools/source-batch.dx) with `dx select` and `dx fmt --check` and starts each file at line one.
-
-[JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) support checking, editor queries and direct Wasm module builds.
-The [editor tests](compiler/content.test.dx) match decoded keys with selectors such as `(atom port)` and retain the original quoted spans.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

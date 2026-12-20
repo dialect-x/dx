@@ -128,8 +128,10 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   const base = join(cacheDir, 'dx-' + mode + '-v1', hash(entry) + (checkout ? '.local' : ''))
   // The first sha256sum input is either the private command or the standard directory here-string.
   let sums = hash(mode === 'check' ? layout.standard + '\n' : bytes) + '  -\n' + compilerHash + '  ' + resolve(compiler) + '\n'
+  const source = /^(?:(?:std|compiler)\/)?[a-zA-Z0-9_-]+(?:\.dx)?$/
+  const settings = /^[a-zA-Z0-9_-]+\.json$/
   for (const [name, digest] of paths) {
-    if (!digest || (name !== layout.file && !/^(?:(?:std|compiler)\/)?[a-zA-Z0-9_-]+(?:\.dx)?$/.test(name))) return
+    if (!digest || (name !== layout.file && !source.test(name) && !settings.test(name))) return
     sums += digest + '  ' + locate(name) + '\n'
   }
   const index = [hash(sums), ...Array.from(paths.keys()).slice(1)].join('\n') + '\n'

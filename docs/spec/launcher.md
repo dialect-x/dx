@@ -53,6 +53,11 @@ A [loose file check](../../.claude/skills/dx/references/commands/check.md) can r
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 
+The same checks cover [JSON settings](data-imports.md) imported by a loose file for checking, running or building.
+For direct reuse, save the settings beside the entry with a name like `settings.json` using ASCII letters, digits, hyphens or underscores before the suffix.
+If an edit introduces a nested path or a more complex name, the host cache can still reuse the result.
+The launcher can also refresh a settings file checked directly or built with `--module`.
+
 On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector or four to sixteen files to one search command without a directory grant.
 Both commands and the formatter share a [bounded input reader](../../tools/source-batch.dx) for files up to 64 KiB each and 512 KiB in total.
 They validate the byte boundaries before publishing any output.

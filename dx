@@ -164,11 +164,11 @@ verify_inputs() {
 }
 # The standard namespace requires the exact installation path even with nocasematch.
 proof_directory() {
-  [[ ! $1 -ef $repo/std ]] && return 0
   # Linked host tools can resolve the standard preopen in another installation.
-  [ "$1" = "$repo/std" ] && [ "${entry##*.}" = dx ] && [[ $mode == check &&
-    ! -L $repo/tools && ! -L $repo/tools/standalone.mjs &&
-    ( -z $local_seed || ! -L $repo/tools/local-compiler.mjs ) ]]
+  [[ ! -L $repo/tools && ! -L $repo/tools/standalone.mjs &&
+     ( -z $local_seed || ! -L $repo/tools/local-compiler.mjs ) ]] || return 1
+  [[ ! $1 -ef $repo/std ]] && return 0
+  [ "$1" = "$repo/std" ] && [ "${entry##*.}" = dx ] && [[ $mode == check ]]
 }
 cached_inputs() {
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
@@ -201,10 +201,12 @@ cached_inputs() {
   [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
   for name in "${inputs[@]:1}"; do
     case $name in
-      std/*|compiler/*) file=$repo/$name; leaf=${name#*/} ;;
-      *) file=$dir/$name; leaf=$name ;;
+      std/*|compiler/*) file=$repo/$name; leaf=${name#*/}; leaf=${leaf%.dx} ;;
+      *.json) file=$dir/$name; leaf=${name%.json} ;;
+      *) file=$dir/$name; leaf=${name%.dx} ;;
     esac
-    case ${leaf%.dx} in ''|*[!a-zA-Z0-9_-]*) return 1 ;; esac
+    # A new import can require the host cache even after a successful direct build.
+    case $leaf in ''|*[!a-zA-Z0-9_-]*) return 2 ;; esac
     [[ -f $file && ! -L $file && ( -z $reject_newer || ! $file -nt $base.inputs ) ]] || return 1
     files+=("$file")
   done
@@ -780,9 +782,9 @@ refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local work query=check-inputs result=inputs name=${entry##*/}
   local -a args=("${plain_compiler[@]}")
-  [[ $entry == *.dx && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* && -d $cache &&
+  [[ ( $entry == *.dx || $entry == *.json ) && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* && -d $cache &&
      $dir != *::* && $repo != *::* && ! -L $repo/std &&
-     ! -L $repo/tools/standalone.mjs && ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
+     ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
      $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] && proof_directory "$dir" || exit 2
   if [ "$dir" = "$repo/std" ]; then name=std/$name; fi
   key=$(printf '%s' "$entry" | sha256sum) || exit 2
@@ -837,23 +839,26 @@ refresh_file() (
     status=$?
   fi
   if [[ $status == 1 && $message != *[[:space:]] ]]; then
-    if [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.dx:[0-9]+:[0-9]+:\  ]]; then
+    if [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json):[0-9]+:[0-9]+:\  ]]; then
       if [[ $message == std/* ]]; then dir=$repo; fi
       printf '%s/%s\n' "$dir" "$message" >&2
       exit 1
-    elif [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.dx:\  ]]; then
+    elif [[ $message =~ ^(std/)?[a-zA-Z0-9_-]+\.(dx|json):\  ]]; then
       printf '%s\n' "$message" >&2
       exit 1
     fi
   fi
-  if [[ $status == 1 && $message == *.dx:* && $message != "lookup: "* ]]; then
+  if [[ $status == 1 && ( $message == *.dx:* || $message == *.json:* ) && $message != "lookup: "* ]]; then
     node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" <<< "$message"
     exit 1
   fi
   exit 2
 )
 reuse_file() {
-  if cached_inputs --check-times 2>/dev/null || refresh_file; then return 0
+  if cached_inputs --check-times 2>/dev/null; then return 0
+  elif [[ $? == 2 ]]; then return 1
+  fi
+  if refresh_file; then return 0
   elif [[ $? == 1 ]]; then exit 1
   fi
   return 1
