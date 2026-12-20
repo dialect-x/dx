@@ -22,8 +22,15 @@
 (struct T [(entry text/T) (name text/T) (module text/T) (count i32/T) (mode Mode) (probe Probe)
   (edit Edit) (library text/T) (fixture text/T) (support (option/T Support))] :derive [json/Encode])
 
+; Names a checker edit independently of the model that exercises it.
+(struct Site [(name text/T) (edit Edit)] :derive [json/Encode])
+
 ; Groups the ordered models with independent edits for the cross-checks.
-(struct Table [(models (array/T T)) (reporting Edit) (shapeKey Edit) (specialization Edit) (rows Edit)] :derive [json/Encode])
+(struct Table [(models (array/T T)) (reporting Site) (shapeKey Site) (specialization Site) (rows Site)] :derive [json/Encode])
+
+; Lists the independent cross-checks in diagnostic order.
+(fn probes [(table Table)] (array/T Site)
+  (array/literal _ (get table reporting) (get table shapeKey) (get table specialization) (get table rows)))
 
 (fn/private selector [(entry text/T)] text/T
   (let parts (text/split entry "-")
@@ -598,10 +605,10 @@
 ; Returns the canonical selection order and every mutation site, including on focused runs.
 (fn table [] Table
   (new Table (all)
-    (change "(record-finding report work kind (array/literal _ module field))" "()")
-    (change "(i32/^ mixed (i32/>>> mixed 16))" "0")
-    (change "(signature/same-types (get view types) types)" "true")
-    (change "(discharged index cache search work resolve)" "false")))
+    (new Site "reporting" (change "(record-finding report work kind (array/literal _ module field))" "()"))
+    (new Site "shape key" (change "(i32/^ mixed (i32/>>> mixed 16))" "0"))
+    (new Site "genericResults" (change "(signature/same-types (get view types) types)" "true"))
+    (new Site "row substitution" (change "(discharged index cache search work resolve)" "false"))))
 
 ; Resolves selectors once in table order and reports unknown names in argument order.
 (fn select [(table Table) (names (array/T text/T))] (result/T (array/T i32/T) text/T)

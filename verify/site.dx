@@ -1,0 +1,106 @@
+(import model)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/json)
+(import std/line-index)
+(import std/map)
+(import std/option)
+(import std/radix-trie)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Finds model and probe sites by name, compiler path or original text in diagnostic order.
+(fn matching [(table model/Table) (term text/T)] (array/T model/Site)
+  (let/* [
+    (out ((vector/create model/Site)))
+    (visit (lambda [(site model/Site)]
+      (let edit (get site edit)
+        (if (or (text/contains (get site name) term) (text/contains (get edit file) term)
+          (text/contains (get edit before) term))
+          (vector/push out site) ()))))]
+    (do
+      (array/for-each (get table models) (lambda [item] (visit (new model/Site (get item name) (get item edit)))))
+      (array/for-each (model/probes table) visit)
+      (array/of-vector out))))
+
+(struct/private Hit [(mut at i32/T) (mut count i32/T)])
+(struct/private Index [(lines line-index/T) (hits (map/T text/T Hit))])
+
+; Skips impossible first units and only allocates a prefix array when a key matches.
+; Counts nonoverlapping matches independently for each literal.
+(fn/private scan [(tree radix-trie/T) (starts byte-array/T) (hits (map/T text/T Hit)) (source text/T) (at i32/T)] unit/T
+  (if (= at (text/code-unit-length source)) ()
+    (do
+      (if (and (!= (byte-array/get starts (text/code-unit-at source at)) 0)
+        (option/is-some (radix-trie/maybe-shortest-prefix tree source at)))
+        (array/for-each (radix-trie/prefixes tree source at) (lambda [key]
+          (match (map/get hits key)
+            ((None) (map/put hits key (new Hit at 1)))
+            ((Some hit) :when (>= at (+ (get hit at) (text/code-unit-length key)))
+              (do (set hit at at) (set hit count (+ (get hit count) 1))))
+            (_ ())))) ())
+      (scan tree starts hits source (+ at 1)))))
+
+(fn/private build [(sites (array/T model/Site)) (file text/T) (source text/T)] Index
+  (let/* [
+    (tree (radix-trie/create))
+    (starts (byte-array/create 65536))
+    (hits ((map/create text/T Hit)))
+    (_ (array/for-each sites (lambda [site]
+      (let edit (get site edit)
+        (if (and (text/= (get edit file) file) (! (text/= (get edit before) "")))
+          (do
+            (byte-array/set starts (text/code-unit-at (get edit before) 0) 1)
+            (radix-trie/insert tree (get edit before))
+            ())
+          ())))))
+    (_ (scan tree starts hits source 0))]
+    (new Index (line-index/create source) hits)))
+
+; Reads each selected file once and checks sites in diagnostic order.
+(fn check [(sites (array/T model/Site)) (read (-> text/T text/T))] (array/T (result/T text/T text/T))
+  (let files ((map/create text/T Index))
+    (array/map sites (lambda [site]
+      (let/* [
+        (name (get site name))
+        (edit (get site edit))
+        (file (get edit file))
+        (before (get edit before))
+        (index (option/value-or-else (map/get files file) (lambda []
+          (let built (build sites file (read file)) (do (map/put files file built) built)))))
+        (hit (map/get-or (get index hits) before (new Hit 0 0)))]
+        (if (= (get hit count) 1)
+          (let at (line-index/position (get index lines) (get hit at))
+            (variant _ Ok (text/format file ":" (get at line) ":" (get at column) ": " name " " (json/quote before))))
+          (variant _ Err (text/format name " in " file " matched " (get hit count) " sites for " before))))))))
+
+(fn/private fail [(message text/T)] text/T
+  (do (cli/eprintln message) (cli/exit 2) (trap)))
+
+(fn/private load [(file text/T)] text/T
+  (let path (match (text/split-once file "/") ((Some ["compiler" local]) local) (_ (trap)))
+    (match (cli/read-file-text path)
+      ((Err (Io code)) (fail (text/format file ": cannot read file (errno " code ")")))
+      ((Err (InvalidUtf8 at)) (fail (text/format file ": invalid UTF-8 at byte " at)))
+      ((Ok source) source))))
+
+(fn/private run [(quiet bool/T) (term text/T)] unit/T
+  (let/* [
+    (sites (matching (model/table) term))
+    (ok (array/fold (check sites load) true (lambda [valid result]
+      (match result
+        ((Ok line) (do (if quiet () (cli/println line)) valid))
+        ((Err message) (do (cli/eprintln message) false))))))]
+    (if (= (array/length sites) 0)
+      (do (cli/eprintln (text/format "No mutation sites matching " (json/quote term))) (cli/exit 1))
+      (if ok () (cli/exit 1)))))
+
+; Lists effect checker mutation sites under a read-only grant to compiler.
+(fn main [] unit/T
+  (cli/parse-as "site" "Find effect mutation sites with --read-dir compiler."
+    (cli/combine
+      (cli/flag "check" "c" "Only report missing or ambiguous sites.")
+      (cli/optional-or "term" "" "Literal substring of the model name, compiler path or original text.")
+      run)))

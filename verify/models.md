@@ -3,6 +3,7 @@
 [Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
 
 Find a check by topic or search this page for a selector from the [model table](model.dx).
+To start from checker code, [find mutation sites](mutations.md#find-mutation-sites) by compiler path or literal text.
 
 Run `node verify/effect.mjs --model nestedPropagation` from the repository root.
 Repeat `--model` to combine checks and add `--mutate` to [test a deliberate compiler error](mutations.md).

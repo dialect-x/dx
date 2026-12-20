@@ -4,6 +4,19 @@
 
 [Select a model](effects.md#select-models) or follow a [counterexample](recursion.md#replay-a-counterexample) from an incorrect verdict to a forbidden host call.
 
+## Find mutation sites
+
+Run `./dx run --read-dir compiler verify/site.dx --check` to find stale edits without building any model programs.
+When editing a broken checker, add `--compiler lib/dx.wasm` after `run` to use a trusted command.
+Omit `--check` to list each location with its selector or cross-check name and the original text quoted as JSON.
+
+Use `./dx run --read-dir compiler verify/site.dx ':delay'` to see which models share the same edit.
+The optional argument matches a case-sensitive substring of the name, compiler path or original text.
+Try `forwardedInputs` or `compiler/demand.dx`.
+A filtered search checks only matching sites and reads each selected file once.
+A missing or repeated literal reports its nonoverlapping count.
+An empty selection or stale edit exits with status 1 and an unreadable source exits with status 2.
+
 ## Run mutation checks
 
 Run `node verify/effect.mjs --mutate` to repeat each comparison with its own deliberate bug in a temporary copy of the compiler.

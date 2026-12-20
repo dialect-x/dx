@@ -40,19 +40,14 @@ async function prepareDeliveries(load) {
   const {inputText, readText} = transfer(writer)
   const selection = JSON.parse(readText(writer.models(model ? inputText(model.join('\0')) : null)))
   if (typeof selection === 'string') throw new Error(selection)
-  const {models, reporting, shapeKey, specialization, rows} = selection.table
+  const {models, ...probes} = selection.table
   const chosen = selection.indices.map(i => models[i])
   // A checker refactor can leave a mutation stale even when all programs still pass.
   const staleSites = []
-  function checkSite(name, {file, before}) {
+  for (const {name, edit: {file, before}} of [...models, ...Object.values(probes)]) {
     const count = originals.get(file).split(before).length - 1
     if (count !== 1) staleSites.push(name + ' in ' + file + ' matched ' + count + ' sites for ' + before)
   }
-  for (const source of models) checkSite(source.name, source.edit)
-  checkSite('reporting', reporting)
-  checkSite('shape key', shapeKey)
-  checkSite('genericResults', specialization)
-  checkSite('row substitution', rows)
   if (staleSites.length) throw new Error('Expected one match for each mutation site\n' + staleSites.join('\n'))
   for (const source of chosen) source.path = join(work, source.name + '.dx')
   const support = new Map(chosen.filter(source => source.support).map(({support}) => [support.file, support.fixture]))
@@ -73,7 +68,11 @@ async function prepareDeliveries(load) {
       assert.equal(distinct.size, model.cases.length, 'Duplicate source in ' + model.name)
     }
   }
-  return {chosen, reporting, shapeKey, specialization, rows}
+  return {chosen, ...probes}
+}
+
+function edited({edit}, source = original) {
+  return source.replace(edit.before, edit.after)
 }
 
 async function checkModels(models, run) {
@@ -184,13 +183,13 @@ try {
     const genericResults = chosen.find(source => source.probe === 'Cache')
     if (callbacks) {
       // A report can lose an import even if the checker still enforces the bound.
-      const missing = original.replace(reporting.before, reporting.after)
+      const missing = edited(reporting)
       assert.notEqual(missing, original)
       await verify(compile.checker(missing), callbacks, {mutation: 'report', fixtures})
     }
     if (genericResults) {
       // Sharing one view across type arguments can now reject safe code even when propagation retains the error.
-      const stale = compile.checker(original.replace(specialization.before, specialization.after))()
+      const stale = compile.checker(edited(specialization))()
       const file = sourceLayout(genericResults.path).file
       const probe = genericResults.cases.find(item => item.cacheProbe)
       assert.ok(!probe.expected && probe.runs.every(run => run.calls === 0))
@@ -201,7 +200,7 @@ try {
     }
     if (substituted.size) {
       const concrete = join(work, 'concrete.wasm')
-      compile.command(original.replace(rows.before, rows.after), concrete)
+      compile.command(edited(rows), concrete)
       await checkModels(chosen.filter(source => substituted.has(source)), async (source, active) => {
         const baseline = substituted.get(source)
         const evidence = {modules: [], replies: []}
@@ -212,7 +211,7 @@ try {
       })
     }
     // Check the same answers with constant shape keys before testing the exact comparisons.
-    const collisions = original.replace(shapeKey.before, shapeKey.after)
+    const collisions = edited(shapeKey)
     const probes = chosen.filter(source => source.mode === 'Collision')
     if (probes.length) {
       const checker = compile.checker(collisions)
@@ -222,8 +221,7 @@ try {
     const edits = []
     for (const [file, models] of Map.groupBy(chosen, source => source.edit.file)) {
       const content = originals.get(file)
-      const groups = Map.groupBy(models, ({mode, edit}) =>
-        (mode === 'Collision' ? collisions : content).replace(edit.before, edit.after))
+      const groups = Map.groupBy(models, source => edited(source, source.mode === 'Collision' ? collisions : content))
       for (const [mutant, members] of groups) {
         assert.notEqual(mutant, content, 'Unchanged mutation for ' + members.map(source => source.name).join(', '))
         edits.push({file, text: mutant, members})

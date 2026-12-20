@@ -1,0 +1,62 @@
+(import model)
+(import site)
+(import std/array)
+(import std/text)
+(import std/vector)
+
+(fn/private probe [(before text/T)] model/Site
+  (new model/Site "sample" (new model/Edit "compiler/test.dx" before "replacement")))
+
+(test "site lookup includes independent probes with model names or matching text"
+  (let table (model/table)
+    (and
+      (= (array/length (site/matching table "")) (+ (array/length (get table models)) 4))
+      (match (site/matching table "genericResults")
+        ((:array {name "genericResults"} {name "genericResults" :edit})
+          (text/= (get edit before) (get (get (get table specialization) edit) before)))
+        (_ false))
+      (array/any (site/matching table "shape key") (lambda [site] (text/= (get site name) "shape key"))))))
+
+(test "site lookup filters by compiler path or the literal before a replacement"
+  (let/* [
+    (base (model/table))
+    (sample (array/get (get base models) 0))
+    (first (with sample {name "A" edit (get (probe "shared") edit)}))
+    (table (with base {models (array/literal _ first (with first {name "B"}))}))]
+    (and
+      (match (site/matching table "compiler/test.dx") ((:array {name "A"} {name "B"}) true) (_ false))
+      (match (site/matching table "shared") ((:array {name "A"} {name "B"}) true) (_ false))
+      (= (array/length (site/matching table "replacement")) 0))))
+
+(test "site locations count scalar columns and quote multiline literals on one line"
+  (match (site/check (array/literal _ (probe "a\nb")) (lambda [_] "start\r\n😀 a\nb"))
+    ((:array (Ok line)) (text/= line "compiler/test.dx:2:3: sample \"a\\nb\""))
+    (_ false)))
+
+(test "site diagnostics count nonoverlapping matches independently for nested literals"
+  (let sites (array/literal _ (probe "aa") (probe "aaaaa") (probe "missing"))
+    (match (site/check sites (lambda [_] "aaaaa"))
+      ((:array (Err repeated) (Ok single) (Err absent))
+        (and
+          (text/= repeated "sample in compiler/test.dx matched 2 sites for aa")
+          (text/= single "compiler/test.dx:1:1: sample \"aaaaa\"")
+          (text/= absent "sample in compiler/test.dx matched 0 sites for missing")))
+      (_ false))))
+
+(test "site checks reuse file snapshots and preserve order across shared edits"
+  (let/* [
+    (reads ((vector/create text/T)))
+    (a (probe "😀"))
+    (b (new model/Site "other" (new model/Edit "compiler/other.dx" "😀" "")))
+    (sites (array/literal _ a b a))
+    (results (site/check sites (lambda [file]
+      (do (vector/push reads file) (if (text/= file "compiler/other.dx") "xy😀" "😀")))))]
+    (and
+      (match (array/of-vector reads) ((:array "compiler/test.dx" "compiler/other.dx") true) (_ false))
+      (match results
+        ((:array (Ok first) (Ok second) (Ok last))
+          (and
+            (text/= first "compiler/test.dx:1:1: sample \"😀\"")
+            (text/= second "compiler/other.dx:1:3: other \"😀\"")
+            (text/= first last)))
+        (_ false)))))

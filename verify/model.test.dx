@@ -47,13 +47,13 @@
 (test "every edit changes its target and collision probes share the effect checker"
   (let table (model/table)
     (and
-      (array/all (array/literal model/Edit
-        (get table reporting) (get table shapeKey) (get table specialization) (get table rows)) (lambda [edit]
-          (and (changes edit) (text/= (get edit file) "compiler/effect.dx"))))
+      (array/all (model/probes table) (lambda [site]
+        (let edit (get site edit)
+          (and (changes edit) (text/= (get edit file) "compiler/effect.dx")))))
       (array/all (get table models) (lambda [item]
         (and (changes (get item edit))
           (match (get item mode)
-            ((Collision) (text/= (get (get item edit) file) (get (get table shapeKey) file)))
+            ((Collision) (text/= (get (get item edit) file) (get (get (get table shapeKey) edit) file)))
             (_ true))))))))
 
 (test "report and cache mutations have distinct witnesses with the expected replay modes"
