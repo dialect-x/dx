@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Add a compact preview for `dx fix` that lists only the missing closers and their original locations.
-Check the listed insertions against full repairs, including multiline files, supplementary characters and incomplete bindings.
+Track a returned callback through an explicit non-null assertion in a factory.
+Check that a missing value still traps during construction and that later invocation requires its own host permissions.
 
 ## Bootstrap details
+
+`dx fix --edits` lists [missing delimiters](.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) at their original lines and columns.
+The [formatter](std/formatter.dx) also returns validated insertions with UTF-16 offsets to dX callers.
 
 [Delimiter repair](docs/spec/formatting.md) validates the original source and the proposed edit without retaining a syntax tree.
 [Formatter tests](tests/formatter.test.dx) check quoted text and field shorthand before and after the repair.
@@ -46,9 +49,6 @@ A [callback factory](docs/spec/factory-rows.md) can return a closure matched thr
 
 [CSV table queries](.claude/skills/dx/references/commands/search.md#filtering-csv-columns-by-name) can filter and project fields by name using `(rows csv)`.
 The [selector checks](tests/selector.test.dx) cover reordered headers, quoted names and malformed rows outside a filter.
-
-The [selector](.claude/skills/dx/references/commands/search.md#inspecting-data-files) reads CSV records as `(row ...)` forms with quoted fields.
-Use `./dx select --forms '(form row "0012")' tests/fixtures/columns.csv` to find a record by its first field.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

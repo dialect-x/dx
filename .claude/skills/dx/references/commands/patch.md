@@ -176,6 +176,16 @@ All clauses in a patch must agree on the file filter.
 
 ## Repairing missing closers
 
+Use `./dx fix --edits FILE` for a short list of proposed insertions.
+The line and Unicode scalar column refer to the original file.
+An empty list means the source already parses.
+If the repair fails, the command reports the error without printing partial edits.
+
+```sh
+printf '%s' '(+ 1 (* 2 3 ; total' | ./dx fix --edits -
+```
+
+The result is `<stdin>:1:12: insert '))'`.
 `./dx fix FILE` prints the proposed source from [formatter/try-repair](../standard-library/source.md#source-formatting).
 The installed command previews regular files and stdin with a bundled dX tool.
 A checkout uses the seed by default so a broken compiler entry can itself be repaired.

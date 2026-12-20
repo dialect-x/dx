@@ -56,7 +56,8 @@ Every selector sees the original file and overlapping matches reject the whole p
 Use `./dx select '(rewrite (form old) (new (:use 1)))' FILE` to [reuse the written first argument](.claude/skills/dx/references/commands/rewrite.md) of each call.
 Use `./dx select --check --write QUERY FILE` to type-check a single-file source patch before applying it.
 Use `./dx select --source QUERY FILE | ./dx fmt -` to inspect formatted revisions without writing scratch files.
-If a missing closer blocks formatting, inspect `./dx fix FILE` before applying repairs.
+If a missing closer blocks formatting, use `./dx fix --edits FILE` to locate each insertion.
+Inspect `./dx fix FILE` for the full proposal before writing it.
 
 When changing dX syntax, migrate the compiler, libraries, examples and documentation together.
 When renaming a namespace, search for both literal and regex-escaped slashes in generated-source checks.

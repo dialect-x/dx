@@ -21,6 +21,10 @@ The [editing checks](../../tests/select.mjs) cover failed batches and the [packa
 
 [Delimiter repair](../../.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
 The reader checks both the original and the proposed source.
+`dx fix --edits FILE` and `dx fix --edits -` list only validated insertions at their original one-based lines and Unicode scalar columns.
+The full preview, the list and `--write` use the same scanner and original source offsets.
+An invalid proposal produces a diagnostic without a partial list.
+A readable source produces an empty list.
 The [launcher regression](../../tests/local-compiler.mjs) repairs the compiler entry itself using the installed seed.
 
 [Source formatting](../../.claude/skills/dx/references/commands/check.md) now uses dX for source files and documentation fragments.

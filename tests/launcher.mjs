@@ -1683,6 +1683,9 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['search', '-i', '�', '-'], {...auto, input: Buffer.from([0xf0, 0x90])}), '-:1:�\n')
   assert.equal(invoke(['search', '-l', 'x', '-'], {...auto, input: 'x\n\0', status: 1}), '')
   assert.equal(invoke(['fix', name], auto), fixed)
+  assert.equal(invoke(['fix', '--edits', name], auto), name + ":1:18: insert ')'\n")
+  assert.equal(invoke(['fix', '--edits', '-'], {...auto, input}), "<stdin>:1:18: insert ')'\n")
+  assert.equal(invoke(['fix', '--edits', '-'], {...auto, input: fixed}), '')
   assert.equal(readFileSync(join(app, name), 'utf8'), input)
   assert.equal(invoke(['fix', '-'], {...auto, input}), fixed)
   assert.equal(invoke(['fmt', '-'], {...auto, input: '\ufeff(fn f [] i32/T\n1)\r\n'}), '\ufeff(fn f [] i32/T\n  1)\r\n')
@@ -1739,6 +1742,8 @@ async function checkSourcePreviews() {
   writeFileSync(join(app, name), '#!dx\r\n(🙂]')
   assert.match(invoke(['fmt', '--check', name], invalid), /^source 🙂\.dx:2:3: expected/)
   assert.match(invoke(['fix', name], invalid), /^source 🙂\.dx:2:3: expected/)
+  assert.equal(invoke(['fix', '--edits', name], invalid), invoke(['fix', name], invalid))
+  assert.match(invoke(['fix', '--edits', '-'], {...invalid, input: Buffer.from([0xc0])}), /not valid for encoding utf-8/)
   for (const mode of ['fix', 'fmt']) {
     assert.match(invoke([mode, '-'], {...invalid, input: Buffer.from([0xc0, 0xaf])}), /not valid for encoding utf-8/)
     assert.match(invoke([mode, '-'], {...invalid, input: '(f [x)'}), /^<stdin>:1:6: expected/)

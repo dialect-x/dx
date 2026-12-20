@@ -11,7 +11,7 @@ command_forms() {
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx locate [--compiler FILE.wasm] OFFSET... < FILE.map'
     'dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]'
-    'dx fix [--compiler FILE.wasm] ([--write] FILE | -)'
+    'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
     'dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
     'dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
   )
@@ -120,7 +120,8 @@ Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (pat
 Require a match count per file with (replace QUERY FORM :expect N) or (remove QUERY :expect N).
 Use --source to print the complete revised file or pass - to read source from stdin.
 Use --check to type-check the patch before printing it or applying it with --write.'
-describe fix 'Preview or apply delimiter repairs.'
+describe fix 'Preview or apply delimiter repairs.' \
+'Use --edits to list missing closers at their original lines and columns.'
 describe type 'Inspect the type at a source location.' "$source_note" \
 'Use --with-definition to get type and definition together for each offset or selected atom.
 Use --sexp with --select to query written names, spans, types and function results.'

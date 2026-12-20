@@ -1,16 +1,22 @@
+(import std/array)
+(import std/line-index)
 (import std/list)
 (import std/reader)
 (import std/result)
 (import std/text)
+(import std/vector)
 
 ; Identifies the offending delimiter or quote by its original UTF-16 offset.
 (struct Error [(offset i32/T) (message text/T)])
+
+; Describes one run of missing closing delimiters at an original UTF-16 offset.
+(struct Insertion [(offset i32/T) (closers text/T)])
 
 (enum/private Role (Head) (Sequential) (Bindings) (Body) (Ordinary))
 (struct/private Frame [(start i32/T) (close i32/T) (margin i32/T) (mut role Role) (mut children i32/T)])
 (struct/private State [(source text/T) (out text/Builder) (mut from i32/T)
   (mut frames (list/T Frame)) (mut margin i32/T) (mut first i32/T) (newline text/T) (strict bool/T)
-  (repair bool/T) (mut last-code i32/T)])
+  (repair bool/T) (mut last-code i32/T) (edits (Nullable (vector/T Insertion)))])
 
 (fn/private char [(c i32/T)] text/T
   (text/from-code-units (array/literal i32/T c) 0 1))
@@ -50,15 +56,26 @@
           (_ 0)))
       (_ aligned))))
 
+(fn/private insert [(state State) (at i32/T) (closers text/T)] unit/T
+  (do
+    (replace state at at closers)
+    (match (get state edits)
+      ((non-null edits) (vector/push edits (new Insertion at closers)))
+      (_ ()))))
+
+(fn/private closers [(frames (list/T Frame)) (out text/Builder)] text/T
+  (match frames
+    ((Empty) (text/of-builder out))
+    ((Link top rest)
+      (do (text/append out (char (get top close))) (closers rest out)))))
+
 ; Flush pending closers ahead of trailing separators and comments.
 (fn/private finish [(state State)] unit/T
   (match (get state frames)
     ((Empty) ())
-    ((Link top rest)
-      (do
-        (replace state (get state last-code) (get state last-code) (char (get top close)))
-        (set state frames rest)
-        (finish state)))))
+    ((:as _ frames) (do
+      (insert state (get state last-code) (closers frames (text/builder)))
+      (set state frames (list/empty))))))
 
 (fn/private declaration [(s text/T) (at i32/T)] bool/T
   (and (= (text/code-unit-at s at) 40)
@@ -156,7 +173,7 @@
       :when (and (get state repair) (= c 93) (= (get top close) 41) (= (get top children) 2)
         (match rest ((Link bindings _) (match (get bindings role) ((Bindings) true) (_ false))) (_ false)))
       (do
-        (replace state at at ")")
+        (insert state at ")")
         (set state frames rest)
         (close state at c)))
     ((Link top rest)
@@ -210,23 +227,48 @@
           (if (= end at) next (do (child state at end c) end))))))]
       (scan state s end))))
 
-(fn/private run [(source text/T) (strict bool/T) (repair bool/T)] (result/T text/T Error)
-  (let state (new State source (text/builder) 0 (list/empty) 0 0 (first-newline source 0) strict repair 0)
+(fn/private run [(source text/T) (strict bool/T) (repair bool/T)
+  (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
+  (let state (new State source (text/builder) 0 (list/empty) 0 0 (first-newline source 0) strict repair 0 edits)
     (scan state source (if (text/starts-with source "#!") (reader/comment-end source 2) (try/result (line state 0))))))
 
 ; Formats dX source with two-space continuation lines and one binding per line.
 ; Preserves line endings and reports delimiter errors against the original text.
 ; @param strict Set to false for documentation fragments with incomplete forms.
 (fn try-format [(source text/T) (strict bool/T :default true)] (result/T text/T Error)
-  (run source strict false))
+  (run source strict false (ref/null (vector/T Insertion))))
+
+(fn/private repair [(source text/T) (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
+  (match (reader/try-validate source)
+    ((Ok _) (variant _ Ok source))
+    ((Err original)
+      (let fixed (try/result (run source true true edits))
+        (match (reader/try-validate fixed)
+          ((Ok _) (variant _ Ok fixed))
+          (_ (raise (new Error (reader/error-offset original) (reader/error-message original)))))))))
 
 ; Inserts missing closing delimiters only when the resulting source parses.
 ; Preserves readable input exactly and reports errors against the original text.
 (fn try-repair [(source text/T)] (result/T text/T Error)
-  (match (reader/try-validate source)
-    ((Ok _) (variant _ Ok source))
-    ((Err original)
-      (let fixed (try/result (run source true true))
-        (match (reader/try-validate fixed)
-          ((Ok _) (variant _ Ok fixed))
-          (_ (raise (new Error (reader/error-offset original) (reader/error-message original)))))))))
+  (repair source (ref/null (vector/T Insertion))))
+
+; Lists validated insertions in source order with one run per original UTF-16 offset.
+; Returns an empty array for readable input and no partial edits when validation fails.
+(fn try-repair-edits [(source text/T)] (result/T (array/T Insertion) Error)
+  (let edits ((vector/create Insertion))
+    (do
+      (try/result (repair source (ref/nullable edits)))
+      (variant _ Ok (array/of-vector edits)))))
+
+; Renders missing delimiters at one-based lines and Unicode scalar columns in the original source.
+; Returns one newline-terminated diagnostic per insertion or an empty string for readable input.
+(fn try-repair-report [(label text/T) (source text/T)] (result/T text/T Error)
+  (let edits (try/result (try-repair-edits source))
+    (if (= 0 (array/length edits)) (variant _ Ok "")
+      (let/* [
+        (index (line-index/create source))
+        (out (text/builder))
+        (_ (array/for-each edits (lambda [edit]
+          (let {:line :column} (line-index/position index (get edit offset))
+            (text/append out (text/format label ":" line ":" column ": insert '" (get edit closers) "'\n"))))))]
+        (variant _ Ok (text/of-builder out))))))

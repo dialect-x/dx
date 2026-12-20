@@ -73,6 +73,9 @@ It keeps shebangs, comments, strings and existing line endings.
 Inserted lines use the first line ending in the source or LF when the source has none.
 
 Use `formatter/try-repair` to insert missing closing delimiters without reformatting.
+Use `formatter/try-repair-edits` to get a source-ordered array of `formatter/Insertion` values.
+Each value groups the `closers` proposed at one original UTF-16 `offset`.
+Use `formatter/try-repair-report` for the text shown by `dx fix --edits`.
 Readable input passes through unchanged.
 The reader verifies the proposed text before returning it.
 Review the [repair rules](../commands/patch.md#repairing-missing-closers) before applying a change.
@@ -85,6 +88,11 @@ Review the [repair rules](../commands/patch.md#repairing-missing-closers) before
 (test "close an expression before its comment"
   (match (formatter/try-repair "(+ 1 2 ; sum")
     ((Ok source) (text/= source "(+ 1 2) ; sum"))
+    (_ false)))
+
+(test "list missing delimiters before a comment"
+  (match (formatter/try-repair-edits "(+ 1 (* 2 3 ; total")
+    ((Ok (:array {offset 11 closers "))"})) true)
     (_ false)))
 
 (test "format a compact sequential binding"

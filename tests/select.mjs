@@ -1002,6 +1002,13 @@ try {
   const streamFix = (...args) => spawnSync(dx, ['fix', ...flags, ...args, '-'],
     {cwd: dir, input: broken, encoding: 'utf8'})
   assert.equal(streamFix().stdout, fixed)
+  const edits = "code.dx:2:9: insert '))'\ncode.dx:4:22: insert ')'\n"
+  assert.equal(session.repair('code.dx', broken, true), edits)
+  assert.equal(streamFix('--edits').stdout, edits.replaceAll('code.dx', '<stdin>'))
+  assert.equal(command('fix', '--edits', 'code.dx').stdout, edits)
+  assert.equal(command('fix', '--edits', '--write', 'code.dx').status, 1)
+  assert.equal(command('fix', '--write', '--edits', 'code.dx').status, 1)
+  assert.equal(read(), broken)
   // A downstream reader can finish before it consumes the complete source.
   for (const mode of ['fix', 'fmt']) {
     const child = spawn(dx, [mode, ...flags, '-'], {cwd: dir})
@@ -1030,6 +1037,7 @@ try {
   assert.throws(() => repair('(f [x)'), /expected/)
   const missingPair = '(fn f [] i32/T\n  (let/* [(x 1) (answer (+ x 2)] ; ]\n    answer))'
   writeFileSync(path, missingPair)
+  assert.equal(command('fix', '--edits', 'code.dx').stdout, "code.dx:2:32: insert ')'\n")
   const pairPreview = command('fix', 'code.dx')
   assert.equal(pairPreview.status, 0, pairPreview.stderr)
   assert.equal(pairPreview.stdout, missingPair.replace('2)]', '2))]'))
@@ -1044,7 +1052,11 @@ try {
   assert.throws(() => repair('(f "open'), /unterminated/)
   assert.throws(() => repair('#!dx\r\n(🙂]'), /code\.dx:2:3: expected/)
   writeFileSync(path, '(f :')
+  const invalidList = command('fix', '--edits', 'code.dx')
   const invalid = command('fix', '--write', 'code.dx')
+  assert.equal(invalidList.status, 1)
+  assert.equal(invalidList.stdout, '')
+  assert.equal(invalidList.stderr, invalid.stderr)
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /code\.dx:1:4: expected a name/)
   assert.equal(read(), '(f :')

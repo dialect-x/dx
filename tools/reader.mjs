@@ -78,8 +78,8 @@ export function standaloneReader(compiler) {
     format(label, source) {
       return edit(api.format, label, source)
     },
-    repair(label, source) {
-      return edit(api.repair, label, source)
+    repair(label, source, edits = false) {
+      return edit(edits ? api['repair-edits'] : api.repair, label, source)
     },
     dataDocument(label, source, maxBytes = 64 * 1024 * 1024) {
       const roots = api['data-document'](load(source), load(label), maxBytes)

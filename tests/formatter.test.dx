@@ -84,6 +84,37 @@
       "#!dx\r\n(fn f [] text/T \"🙂;)\") ; )\r; gap\n(fn/private g [] i32/T 2)")
     (repairs "(trait/view&private T" "(trait/view&private T)")))
 
+(test "repair edits group closers and use original offsets and scalar columns"
+  (let source "(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T \"🙂;)\""
+    (and
+      (match (formatter/try-repair-edits source)
+        ((Ok (:array {offset 24 closers "))"} {offset 60 closers ")"})) true)
+        (_ false))
+      (match (formatter/try-repair-report "code.dx" source)
+        ((Ok "code.dx:2:9: insert '))'\ncode.dx:4:22: insert ')'\n") true)
+        (_ false))
+      (match (formatter/try-repair-edits "(let/* [(a (f 1 2)] a")
+        ((Ok (:array {offset 18 closers ")"} {offset 21 closers ")"})) true)
+        (_ false))
+      (match (formatter/try-repair-edits "(f [{x 1")
+        ((Ok (:array {offset 8 closers "}])"})) true)
+        (_ false))
+      (match (formatter/try-repair-edits "(f)") ((Ok (:array)) true) (_ false))
+      (match (formatter/try-repair-report "code.dx" "(f)") ((Ok "") true) (_ false)))))
+
+(test "repair edits never expose early insertions when a later form fails"
+  (let source "(fn a [] i32/T 1\n(fn b [] [)"
+    (match (formatter/try-repair source)
+      ((Err error)
+        (and
+          (match (formatter/try-repair-edits source)
+            ((Err other) (and (= (get error offset) (get other offset)) (text/= (get error message) (get other message))))
+            (_ false))
+          (match (formatter/try-repair-report "a" source)
+            ((Err other) (and (= (get error offset) (get other offset)) (text/= (get error message) (get other message))))
+            (_ false))))
+      (_ false))))
+
 (test "repair closes an unfinished form before a named test at column one"
   (and
     (repairs "(test \"one\"\n  (and true true)\n\n(test \"two\" true)\n"

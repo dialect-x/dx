@@ -386,6 +386,12 @@
     (result/map-error (formatter/try-repair source) (lambda [error]
       (reader/diagnostic label source (get error offset) (get error message))))))
 
+; Lists missing closing delimiters with positions in the original source.
+(fn repair-edits [(data transfer/TextInput) (name transfer/TextInput)] (result/T text/T text/T)
+  (let {:label :source} (try/result (file data name))
+    (result/map-error (formatter/try-repair-report label source) (lambda [error]
+      (reader/diagnostic label source (get error offset) (get error message))))))
+
 ; Returns the editing diagnostic or an empty string on success.
 (fn edit-error [(value (result/T text/T text/T))] text/T
   (match value ((Err error) error) (_ "")))

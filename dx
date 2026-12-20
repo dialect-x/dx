@@ -45,6 +45,7 @@ if [[ ${1-} == upgrade ]]; then
     exit 2
   fi
 fi
+if [[ $# == 2 && $1 == fix && ( $2 == -h || $2 == --help ) ]]; then set -- help fix; fi
 if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
   case ${1-} in
@@ -282,6 +283,9 @@ if [[ $mode == fix || $mode == fmt ]]; then
   if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
     preview=$mode
     input=$1
+  elif [[ $# == 2 && $mode == fix && $1 == --edits ]]; then
+    preview=edits
+    input=$2
   elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx ) ]]; then
     preview=check
     input=$2

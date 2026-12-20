@@ -20,10 +20,13 @@
 
 (fn/private invalid [(mode text/T) (label text/T)] text/T
   (let message "The encoded data was not valid for encoding utf-8"
-    (if (text/= mode "fix") message (text/format label ": " message))))
+    (if (or (text/= mode "fix") (text/= mode "edits")) message (text/format label ": " message))))
 
 (fn/private preview [(mode text/T) (label text/T) (source text/T)] text/T
-  (match (if (text/= mode "fix") (formatter/try-repair source) (formatter/try-format source))
+  (match (match mode
+    ("fix" (formatter/try-repair source))
+    ("edits" (formatter/try-repair-report label source))
+    (_ (formatter/try-format source)))
     ((Ok result) :when (text/= mode "check") (if (text/= result source) "" label))
     ((Ok result) :when (text/= mode "stage") (do (stage source result) ""))
     ((Ok result) (do (cli/print result) ""))
@@ -47,11 +50,11 @@
   (match (cli/args)
     ((:array "checks" :rest args) :when (>= (array/length args) 2)
       (checks args))
-    ((:array (:as (:or "fix" "fmt" "check" "stage") mode) label)
+    ((:array (:as (:or "fix" "edits" "fmt" "check" "stage") mode) label)
       (match (cli/read-stdin-text)
         ((Err (InvalidUtf8 _)) (fail mode (invalid mode label)))
         ((Err _) (fail mode "cannot read source"))
         ((Ok source)
           (let message (preview mode label source)
             (if (text/= message "") () (fail mode message))))))
-    (_ (fail "" "Expected fix, fmt, check or stage and a source label"))))
+    (_ (fail "" "Expected fix, edits, fmt, check or stage and a source label"))))

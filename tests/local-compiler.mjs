@@ -625,6 +625,11 @@ function checkExplicit() {
     assert.equal(result.stdout, '')
     assert.match(result.stderr, /node tools\/seed\.mjs/)
   }
+  const fixHelp = execFileSync(dx, ['help', 'fix'], {cwd: app, encoding: 'utf8', env})
+  assert.match(fixHelp, /--edits/)
+  for (const flag of ['--help', '-h']) {
+    assert.equal(execFileSync(dx, ['fix', flag], {cwd: app, encoding: 'utf8', env}), fixHelp)
+  }
   for (const command of ['test', 'deps', 'fetch', 'eval', 'type', 'recover']) {
     const result = spawnSync(dx, [command, '--help'], {cwd: app, encoding: 'utf8', env})
     assert.equal(result.status, 0, result.stderr)
