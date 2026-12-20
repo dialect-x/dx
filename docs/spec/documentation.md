@@ -27,6 +27,7 @@ The module imports no host functions.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.
 Offline help in a fresh checkout loads a [JavaScript fallback](../../tools/checkout-catalog.mjs) only for declaration queries so help works before the first compiler download.
 The distribution omits this fallback.
+Both help paths work without a compiler or a configured cache.
 The [launcher checks](../../tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.
 
 Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.

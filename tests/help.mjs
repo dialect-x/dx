@@ -7,9 +7,10 @@ import {pathToFileURL} from 'node:url'
 
 const root = resolve(process.argv[2] || '.')
 function run(args, status = 0, input = '') {
-  const result = spawnSync(join(root, 'dx'), args, {
-    encoding: 'utf8', input, env: {...process.env, DX_COMPILER: '/missing/compiler.wasm'},
-  })
+  const env = {...process.env, DX_COMPILER: '/missing/compiler.wasm'}
+  // Offline help must ignore compiler cache configuration even for declaration queries.
+  if (args[0] === 'help') env.DX_CACHE_DIR = 'relative'
+  const result = spawnSync(join(root, 'dx'), args, {encoding: 'utf8', input, env})
   assert.equal(result.status, status, result.stderr)
   assert.equal(status ? result.stdout : result.stderr, '')
   return status ? result.stderr : result.stdout
