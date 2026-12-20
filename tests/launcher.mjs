@@ -1246,7 +1246,10 @@ function checkWarmBuild() {
 }
 
 function checkWarmRecovery(expected) {
-  withScriptCache(blockNode => {
+  withScriptCache((blockNode, cache) => {
+    // Reuse the compiled recovery reader but generate the launcher proof in a fresh cache.
+    const binaries = 'dx-standalone-v2'
+    cpSync(join(checkout, '_build', binaries), join(cache, binaries), {recursive: true, errorOnExist: true, force: false})
     const input = readFileSync(join(app, 'answer.wasm'))
     const args = ['recover', 'answer.wasm', 'answer']
     assert.equal(invoke(['recover', '-', 'answer'], {input}), expected)

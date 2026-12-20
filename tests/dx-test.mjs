@@ -2,6 +2,7 @@ import {encodeArtifact, readArtifact} from '../tools/artifact.mjs'
 import {compileTests, testCachePath} from '../tools/test-compiler.mjs'
 import {withToolModules} from '../tools/standalone-session.mjs'
 import {compileStandalone, workerHeap} from '../tools/standalone.mjs'
+import {bootstrapJobs, runWorkerCheck} from './bootstrap-worker.mjs'
 import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
@@ -10,6 +11,7 @@ import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, stat
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {workerData} from 'node:worker_threads'
 
 const launcher = fileURLToPath(new URL('../dx', import.meta.url))
 // Test cache entries use the physical source directory even if TMPDIR names a link.
@@ -310,10 +312,7 @@ function changingImport(compiler, module) {
   const output = fixtureCommand(module, cwd, join(cwd, file), 'tests', names, {written})
   assert.deepEqual(output, Buffer.concat(expected))
 }
-try {
-  assert.match(run(1).stderr, /No tests found/)
-  assert.match(run(2, '--filter').stderr, /Usage: dx test/)
-  checkInput()
+function checkSuites() {
   mkdirSync(join(cwd, 'nested'))
   for (const dir of ['.local', 'node_modules', '_build']) {
     mkdirSync(join(cwd, dir))
@@ -679,6 +678,8 @@ ${many.join('\n')}`)
   assert.match(trace.stderr, /case 1 of 100, replay with --seed 37 --cases 1/)
   assert.equal(run(1, '--seed', '37', '--cases', '1', 'a.test.dx').stderr,
     trace.stderr.replace('case 1 of 100', 'case 1 of 1'))
+}
+async function checkBatches() {
   if (process.env.DX_COMPILER) {
     const compiler = resolve(process.env.DX_COMPILER)
     const module = new WebAssembly.Module(readFileSync(compiler))
@@ -766,6 +767,21 @@ ${many.join('\n')}`)
     }
   } finally {
     for (const file of batch) rmSync(cache(file), {force: true})
+  }
+}
+try {
+  if (workerData?.batches) await checkBatches()
+  else {
+    assert.match(run(1).stderr, /No tests found/)
+    assert.match(run(2, '--filter').stderr, /Usage: dx test/)
+    checkInput()
+    if (bootstrapJobs() === 1) {
+      checkSuites()
+      await checkBatches()
+    } else {
+      // Start after the first compiler queries and keep batch files out of suite discovery.
+      await runWorkerCheck(import.meta.url, {batches: true}, checkSuites)
+    }
   }
 } finally {
   for (const file of ['a.test.dx', 'nested/b.test.dx', 'helper.dx', 'ordinary_test.dx']) rmSync(cache(file), {force: true})

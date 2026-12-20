@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
 import {hash} from '../tools/artifact.mjs'
 import {bootstrapHeap, compilerArgs, compilerHeaps, largeTest} from '../tools/standalone.mjs'
-import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
+import {bootstrapJobs, engineCache, linkEngineCache, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
 const [, , flag, seed] = process.argv
@@ -206,13 +206,14 @@ fi
 exec "$ENGINE" "$@"`)
   if (workerData) checkExplicit()
   else {
-    if (bootstrapJobs() === 1) {
+    const jobs = bootstrapJobs()
+    if (jobs === 1) {
       checkExplicit()
-      checkCheckout(shim)
+      await checkCheckout(shim, 1)
     } else {
       // Explicit checks need an unseeded copy while the checkout edits its compiler and library.
       const separate = mkdtempSync(join(work, 'explicit '))
-      await runWorkerCheck(import.meta.url, {home, work: separate, engine: env.ENGINE}, () => checkCheckout(shim))
+      await runWorkerCheck(import.meta.url, {home, work: separate, engine: env.ENGINE}, () => checkCheckout(shim, jobs - 1))
     }
     console.log('Local compiler selection and rebuild checks passed')
   }
@@ -672,7 +673,7 @@ function checkExplicit() {
   }
 }
 
-function checkCheckout(shim) {
+async function checkCheckout(shim, jobs) {
   // Exercise a linked compiler even when the caller supplied a regular file.
   const selected = join(work, 'selected.wasm')
   symlinkSync(resolve(seed), selected)
@@ -946,30 +947,49 @@ function checkCheckout(shim) {
       ['type', '--with-definition', '--sexp', file, '--select', '(atom id)'],
     ])
     const scratch = mkdtempSync(join(work, 'inspection '))
-    const inspect = (input, ...args) => spawnSync(dx, args,
-      {cwd: app, env: {...env, TMPDIR: scratch}, input, encoding: 'utf8'})
-    const lookup = ([mode, ...args], ...flags) => inspect(source, mode, ...flags, ...args)
-    const compare = (query, expected) => {
-      const actual = lookup(query)
+    const options = {cwd: app, env: {...env, TMPDIR: scratch}, encoding: 'utf8'}
+    const inspect = (input, ...args) => spawnSync(dx, args, {...options, input})
+    const command = ([mode, ...args], flags) => [mode, ...flags, ...args]
+    const lookup = (query, ...flags) => inspect(source, ...command(query, flags))
+    // Finish each group of read-only inspections before the next proof or workspace change.
+    async function batch(queries, ...flags) {
+      const replies = []
+      await runPool([...queries.keys()], Math.ceil(jobs / 2), i => new Promise((resolve, reject) => {
+        let writeError
+        const child = execFile(dx, command(queries[i], flags), options, (error, stdout, stderr) => {
+          if (error && !Number.isInteger(error.code)) return reject(error)
+          if (writeError) return reject(writeError)
+          replies[i] = {status: error?.code ?? 0, stdout, stderr}
+          resolve()
+        })
+        // A usage error can close the pipe before reading.
+        child.stdin?.on('error', error => { if (error.code !== 'EPIPE') writeError = error })
+        child.stdin?.end(source)
+      }))
+      return replies
+    }
+    const compare = (actual, expected) => {
       assert.equal(actual.status, expected.status, actual.stderr)
       assert.equal(actual.stdout, expected.stdout)
       assert.equal(actual.stderr, expected.stderr)
     }
     // The relative path keeps the reference replies on the layout helper.
-    const reference = query => lookup(query, '--compiler', relative(app, local), '--workspace', '.')
-    const expected = queries.map(reference)
+    const reference = ['--compiler', relative(app, local), '--workspace', '.']
+    const expected = await batch(queries, ...reference)
     for (const reply of expected) assert.equal(reply.status, 0, reply.stderr)
     const rejectedQueries = [sample, '-'].flatMap(file => [
       ['type', file, '--offset', '-0'], ['type', '--with-definition', file, '--offsets'],
       ['type', '--with-definition', '--sexp', file, '--offsets', '0'], ['calls', '--bindings', file, 'extra'],
     ])
-    const rejectedReplies = rejectedQueries.map(reference)
+    const rejectedReplies = await batch(rejectedQueries, ...reference)
     for (const reply of rejectedReplies) assert.equal(reply.status, 2, reply.stderr)
     // The first piped query saves the rebuilt command without consuming its input.
-    compare(queries[0], expected[0])
+    compare(lookup(queries[0]), expected[0])
     writeFileSync(launches, '')
-    queries.forEach((query, i) => compare(query, expected[i]))
-    rejectedQueries.forEach((query, i) => compare(query, rejectedReplies[i]))
+    const warmReplies = await batch(queries)
+    warmReplies.forEach((reply, i) => compare(reply, expected[i]))
+    const warmRejections = await batch(rejectedQueries)
+    warmRejections.forEach((reply, i) => compare(reply, rejectedReplies[i]))
     const expressionType = () => inspect('', 'eval', '--type', '(i32// 1 0)')
     const type = expressionType()
     assert.equal(type.status, 0, type.stderr)
@@ -1031,7 +1051,8 @@ function checkCheckout(shim) {
     assert.equal(lstatSync(join(app, 'linked inputs.old')).isSymbolicLink(), true)
     for (const file of [sample, '-']) {
       const missing = ['type', file, '1', '1']
-      compare(missing, reference(missing))
+      const reply = lookup(missing, ...reference)
+      compare(lookup(missing), reply)
     }
     // A relative compiler path still exercises cleanup in the workspace helper.
     const usage = lookup(['type', '-', '--offset', '-0'], '--compiler', relative(app, local))

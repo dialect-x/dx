@@ -61,6 +61,8 @@ Check that `--list` works without a seed and that both default inventories match
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
 For Linux check or script startup changes, also run `tests/commands.sh local-compiler` to exercise the checkout path.
 Verify a fast hit with Node blocked and verify fallback with a backdated edit of the same size.
+When reusing compiled binaries, start with an empty launcher cache and let the command create its own proof.
+Check which binary actually ran by recording its digest at launch.
 Measure changed entries, changed dependencies and the first repeat separately because the cost of rejecting a cached check differs for each.
 For a timing comparison, alternate the launchers with `node bench/warm-run.mjs --runs-only --streams 11 /path/to/previous/dx` using one compiler and separate tool directories.
 To test concurrent publication, hold both launchers after a cache miss and verify both outputs against a fresh build.
@@ -122,7 +124,7 @@ Use `--timings` to report each group’s output and duration as soon as it finis
 Group durations overlap in parallel runs.
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
 Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
-The launcher and local compiler groups can still run independent checks inside separate copies of the checkout.
+The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
 When a worker fails, wait for its exit and the other check to finish before removing either copy.
 Use `node --test tests/bootstrap-worker.test.mjs` to check failure order and cleanup.
 Without `--timings`, results print in the order requested.
