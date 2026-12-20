@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce allocation during local reads in the Wasm emitter.
-Check fallthrough, nullable slots and captured variables and compare emitted modules byte for byte.
+Run direct JSON and CSV type, definition and reference queries through the self-hosted inspector.
+Compare cold and warm launches, source positions and diagnostics with the current path.
 
 ## Bootstrap details
+
+[Local reads](compiler/emit.dx) return their fallthrough result directly when emitting an operand or reading a captured cell.
+[Emitter tests](compiler/pipeline.test.dx) check that a different binding at the same offset still produces a diagnostic.
 
 [JSON field queries](docs/spec/data-imports.md#arrays-of-objects) resolve every row key to the field declared in the first row of its table.
 [Editor tests](compiler/content.test.dx) check original spellings, shared declarations and repeated lookups when an imported file becomes the entry.
@@ -46,9 +49,6 @@ Check fallthrough, nullable slots and captured variables and compare emitted mod
 
 [Structural walks](compiler/demand.dx) inspect checked expressions without allocating a dummy callback for each node.
 [Demand tests](compiler/body.test.dx) distinguish these complete walks from emission, which skips dead operands.
-
-[Record declarations](docs/spec/record-types.md) report the first field beyond the 10,000-field WasmGC limit.
-[Enum cases](docs/spec/enums.md) reserve one field for the tag and allow up to 9,999 payload fields.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

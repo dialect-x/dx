@@ -1,9 +1,11 @@
 (import adapter)
 (import line-map)
 (import build)
+(import emit)
 (import evaluation)
 (import pipeline)
 (import position)
+(import program)
 (import source)
 (import suite)
 (import symbol)
@@ -1903,6 +1905,30 @@
   (match (wasm/body-instructions bytes (get item body))
     ((Ok items) (array/of-list items))
     (_ (trap))))
+
+(test "emitting a local read reaches the next operand and rejects a different binder at the same offset"
+  (let/* [
+    (prepared (editor "(fn read [(x i32/T)] i32/T (+ x x))"))
+    (input (get prepared graph))
+    (index (get prepared index))]
+    (match (program/check input index)
+      ((Ok (:as {functions (:array (:as {signature {definition target}
+        body (Some (:as {op (Primitive "+" (:array first (:as {op (Local token)} read)))} sum))} item))} checked))
+        (let/* [
+          (exports (array/literal program/Export (new program/Export "read" target false)))
+          (copy (with token {start (get token start)}))
+          (other (with read {op (variant _ Local copy)}))
+          (changed (with sum {op (variant _ Primitive "+" (array/literal _ first other))}))
+          (bad (with item {body (variant _ Some changed)}))
+          (invalid (with checked {functions (array/literal _ bad)}))
+          (emit-read (lambda [graph] (emit/module (get input entry) index graph exports)))]
+          (and
+            (result/is-ok (emit-read checked))
+            (match (emit-read invalid)
+              ((Err {token site message "missing local binder"}) (ref/same site copy))
+              (_ false))
+            (result/is-ok (emit-read checked)))))
+      (_ false))))
 
 (test "integer equality with a literal zero emits the unary zero test at both widths"
   (let compile (lambda [(expressions text/T)]

@@ -815,12 +815,14 @@
     ({head (Builtin) name (:or "Nullable" "funcref")} true)
     (_ false)))
 
-(fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
+; A successful local read always falls through to the next instruction.
+(fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T bool/T signature/Error)
   (let index (try/result (slot state token type))
     (do (load (get state out) index)
-      (variant _ Ok (if (and (conditional-slot state index) (! (accepts-null state type)))
+      (if (and (conditional-slot state index) (! (accepts-null state type)))
         (vector/push (get state out) 212)
-        ())))))
+        ())
+      (variant _ Ok false))))
 
 ; A direct binding captures the field before the guard without changing the accumulated test.
 ; The first predicate provides the test result directly.
@@ -3086,9 +3088,7 @@
 
 (fn/private emit-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (match (get expr op)
-    ((Local token)
-      (do (try/result (read-binding state token (get expr type)))
-        (variant (result/T bool/T signature/Error) Ok false)))
+    ((Local token) (read-binding state token (get expr type)))
     (_ :when (get (get state plan) command)
       (match (fold/scalar expr)
         ((non-null {value n}) (do (constant (get state out) n) (variant _ Ok false)))
@@ -3407,7 +3407,7 @@
           (variant _ Ok (word out (i64/high-bits bits)))))
       ((Int64 n) (do (vector/push out 66) (variant _ Ok (binary/signed64 out n))))
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
-      ((Local token) (read-binding state token (get expr type)))
+      ((Local token) (return (read-binding state token (get expr type))))
       ((Unit) (variant _ Ok (binary/unit out)))
       ((Indirect target callback args) (indirect state (get expr form) target callback args (get expr type) tail))
       ((DropElements segment)
@@ -3524,7 +3524,7 @@
       ((Primitive (:as (:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units") name) args)
         (text-operation state expr name args tail))
       ((Primitive "array/get" (:array {op (Local token)} {op (Int 0)})) :when (local-cell state token)
-        (read-binding state token (get expr type)))
+        (return (read-binding state token (get expr type))))
       ((Primitive "array/set" (:array {op (Local token)} {op (Int 0)} value)) :when (local-cell state token)
         (let index (try/result (slot state token (get value type)))
           (do (try/result (expression state value false))
