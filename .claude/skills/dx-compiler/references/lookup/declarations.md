@@ -86,6 +86,7 @@ Pass no names or `--from`.
 The first command prints `f (-> i32/T)`.
 The second checks the lookup command and its local dependencies, including unused private functions and inline namespaces.
 It prints qualified names and arrow types in loader and declaration order only after the graph passes.
+For [JSON imports](../../../../../docs/spec/data-imports.md) the listing and Wasm debug names use the quoted path as the qualifier, as in `"settings.json"/port`.
 
 When a caller masks a broken import, follow `program/check-units` and `postorder`.
 After a failure the checker visits unchecked dependencies before reporting a caller error.

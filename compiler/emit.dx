@@ -10,6 +10,7 @@
 (import inference)
 (import instance :as specialization)
 (import memory)
+(import module)
 (import pattern)
 (import program)
 (import std/reader)
@@ -4194,7 +4195,7 @@
   (let/* [
     (owner (get target owner))
     (name (match (get (get target token) value) ((Symbol name) name) (_ "anonymous")))
-    (qualified (if (text/= owner entry) name (text/format owner "/" name)))]
+    (qualified (if (text/= owner entry) name (text/format (module/display owner) "/" name)))]
     (if (= (array/length types) 0) qualified
       (text/format qualified "<" (text/join (array/map types signature/render-type) ",") ">"))))
 

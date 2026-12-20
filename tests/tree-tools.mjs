@@ -137,6 +137,23 @@ try {
     assert.equal(result.stdout, '')
     assert.match(result.stderr, args.length ? /unknown namespace missing/ : /namespace/)
   }
+  const resources = mkdtempSync(join(dir, 'data '))
+  const consumer = join(resources, 'main.dx')
+  writeFileSync(consumer, '(import "site.json" :as a) (import site.json :as b) (import "site.json" :as c) ' +
+    '(fn main [] unit/T (if (= (a/port) (b/port)) () (trap)))', {flag: 'wx'})
+  writeFileSync(join(resources, 'site.json.dx'), '(fn port [] i32/T 42)', {flag: 'wx'})
+  // The report traces written imports even before the file exists.
+  assert.deepEqual(report(resources, '-d', 'main'), ['"site.json"', 'site.json'])
+  assert.deepEqual(report(resources, '-r', '"site.json"'), ['"site.json"', 'main'])
+  assert.deepEqual(report(resources, '-r', 'site.json'), ['site.json', 'main'])
+  writeFileSync(join(resources, 'site.json'), '{"port":42}', {flag: 'wx'})
+  assert.equal(compileStandalone(compiler, consumer, 'check').toString(),
+    'main/main (-> unit/T)\n"site.json"/port (-> i32/T)\nsite.json/port (-> i32/T)\n')
+  const output = join(resources, 'out.wasm')
+  cmd(['build', '--source-map', consumer, '-o', output])
+  const [labels] = WebAssembly.Module.customSections(new WebAssembly.Module(readFileSync(output)), 'name')
+  assert.ok(Buffer.from(labels).includes('"site.json"/port'))
+  assert.ok(Buffer.from(labels).includes('site.json/port'))
   const named = '(module/name "entry") (namespace n (module/name "inner") ' +
     '(module/exports explicit) (import std/text)) (fn ok [] i32/T 1)'
   const mod = compile(named)

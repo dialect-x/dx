@@ -13,7 +13,7 @@
   (let owner (get body owner)
     (do (digraph/add-node g owner)
       (array/for-each (get body imports) (lambda [binding]
-        (do (digraph/connect g owner (get binding target)) ()))))))
+        (do (digraph/connect g owner (module/display (get binding target))) ()))))))
 
 (fn/private file [(g (digraph/T text/T)) (prefix text/T) (file text/T)] (result/T unit/T text/T)
   (let/* [
@@ -86,5 +86,5 @@
         (cli/flag "component" "c" "Keep only namespaces mutually reachable with a start.")
         (lambda [backward direct component] (new View backward direct component)))
       (cli/option-or "prefix" "" "p" "PATH" "Namespace prefix for the directory, e.g. std.")
-      (cli/rest "namespace" "One or more starting namespaces, e.g. std/json std/text." :required true)
+      (cli/rest "namespace" "One or more namespaces or quoted data paths, e.g. std/json std/text." :required true)
       run)))

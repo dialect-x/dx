@@ -4,6 +4,7 @@
 (import function)
 (import library)
 (import manifest)
+(import module)
 (import signature)
 (import source)
 (import std/map)
@@ -173,7 +174,7 @@
     (item (get sig definition))
     (owner (get item owner))
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
-    (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (function/render sig))))
+    (text/format (if (text/= owner "") "" (text/format (module/display owner) "/")) name " " (function/render sig))))
 
 (enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (WithProof byte-array/T text/T)
   (Mapping byte-array/T line-map/T))

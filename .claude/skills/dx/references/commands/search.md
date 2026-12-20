@@ -45,6 +45,7 @@ Use `./dx check tools/test-group.dx` to validate the table and `./dx run tools/t
 ./dx run --read-dir std compiler/dependency.dx --prefix std std/digraph
 ./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json std/csv
 ./dx run --read-dir compiler compiler/dependency.dx --component signature
+./dx run --read-dir tests compiler/dependency.dx --reverse '"fixtures/settings.json"'
 ./dx select '(inside (file "package.json") (form field "name"))' .
 ```
 
@@ -79,11 +80,13 @@ It skips links, hidden entries, `_build` and `node_modules`.
 File IDs are relative paths without the extension.
 The optional `--prefix` prepends a namespace to file IDs, so a grant for `std` can be limited to that directory.
 Targets keep their source paths.
+A [JSON import](../../../../../docs/spec/data-imports.md) contributes a quoted path without opening the data file.
+Pass the quotes through the shell when using a reported data path as a start.
 No manifest resolution or type checking occurs.
 
 A file imports its inline namespaces.
 Each namespace owns the imports in its body.
-Supply one or more starting namespaces.
+Supply one or more starting namespaces or quoted paths.
 The report visits the distinct starts in argument order and then traverses breadth first, printing each namespace once.
 Use `--reverse` to find namespaces that depend on any of the starts.
 Use `--direct` to list only immediate neighbors in either direction, preserving the first occurrence across all starts.

@@ -1,4 +1,5 @@
 (import build)
+(import module)
 (import pipeline)
 (import source)
 (import std/array)
@@ -41,6 +42,19 @@
             (match (pipeline/query pass 2 23 true) ((Ok "settings.json:2:16") true) (_ false))
             (match (pipeline/query pass 2 23 false) ((Ok "(-> i32/T)") true) (_ false))))
         (_ false)))))
+
+(test "data paths keep a distinct quoted display name in namespace reports"
+  (let entry "(import \"dir/a\\\"b.json\" :as cfg) (import settings.json :as mod)"
+    (match (source/load "main.dx" (lambda [path]
+      (variant _ Ok (match path
+        ("main.dx" entry)
+        ("dir/a\"b.json" "{}")
+        ("settings.json.dx" "")
+        (_ (trap))))))
+      ((Ok {units (:array {body {imports (:array {target data} {target code})}} _ _)})
+        (and (text/= (module/display data) "\"dir/a\\\"b.json\"")
+          (text/= (module/display code) "settings.json")))
+      (_ false))))
 
 (test "one JSON file can have two aliases beside a dX module named with the same suffix"
   (let entry (text/format "(import settings.json :as m) (import \"settings.json\" :as data) "

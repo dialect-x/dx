@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep imported data paths distinct from ordinary namespaces in developer tools.
-Check forward and reverse dependency reports alongside same-named dX modules.
+Check fixed permissions on nullable callbacks alongside a delegated helper row.
+Verify direct references and optional inputs across presence, absence and null.
 
 ## Bootstrap details
+
+The [dependency report](docs/guide/inspection.md#exploring-dependencies-and-data) accepts quoted data paths in either direction.
+[Tool tests](tests/tree-tools.mjs) distinguish data files from namespaces with the same spelling in reports, signatures and debug names.
 
 The [source mapper](docs/spec/mapping.md) transfers a command, its path table and its instruction markers in three frames.
 [Mapping tests](tools/source-map.test.dx) cover repeated paths, coincident instructions and positions that span several bytes.
@@ -46,9 +49,6 @@ The [JSON reader](docs/spec/json.md) can report the original key and value range
 
 The [signature checker](compiler/signature.dx) passes its alias resolver as a nullable native function reference.
 [Signature tests](compiler/signature.test.dx) distinguish a checked callback parameter from an ordinary type argument along the same alias chain.
-
-The [test runner](docs/spec/test-discovery.md) shares dependency checks across adjacent listings even with one worker.
-[Command tests](tests/dx-test.mjs) change a shared import and check discovery order across batches.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

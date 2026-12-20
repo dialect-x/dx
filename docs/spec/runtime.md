@@ -59,7 +59,8 @@ Alternative bindings follow the first matching choice, even when later choices b
 The comparison suite emits the private `separator` predicate directly from [the reader](../../std/reader.dx) and checks every UTF-16 code unit and signed boundary cases.
 It also compares `atom-end` and `comment-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.
 
-The [dependency report](../../compiler/dependency.dx) validates all starting namespaces before writing output.
+The [dependency report](../../compiler/dependency.dx) validates all starting namespaces and data paths before writing output.
+It prints [JSON import paths](data-imports.md) in quotes and keeps unquoted namespace names distinct.
 It follows imports or reverse imports from all starts in one breadth-first traversal.
 Direct reports list each immediate neighbor once in first-seen order.
 The `--component` filter keeps nodes mutually reachable with at least one start in the selected report order.

@@ -1,5 +1,6 @@
 (import std/reader)
 (import std/array)
+(import std/json)
 (import std/map)
 (import std/option)
 (import std/path)
@@ -55,6 +56,10 @@
 (fn source-path [(target text/T)] text/T
   (if (mapped target) (text/slice-code-units target 0 (- (text/code-unit-length target) 5))
     (text/format target ".dx")))
+
+; Displays a namespace name or a quoted data path in reports and debug names.
+(fn display [(target text/T)] text/T
+  (if (mapped target) (json/quote (source-path target)) target))
 
 (fn/private valid [(name text/T) (inline bool/T)] bool/T
   (and (valid-path name)
