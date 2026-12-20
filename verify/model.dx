@@ -328,7 +328,7 @@
       (register "delivery" "try-factories" 80 run drop-handlers)
       (register "delivery" "try-returns" 48 run
         (change "(deliveries bindings scope (list/prepend result rest) sent)" "(deliveries bindings scope rest sent)"))
-      (register "delivery" "try-selections" 64 run
+      (register "delivery" "try-selections" 128 run
         (change "(array/fold args rest (lambda [work arg] (list/prepend arg work)))"
           "(list/prepend (array/get args 0) (list/prepend (array/get args 1) rest))"))
       (register "delivery" "nullable-calls" 104 run

@@ -91,7 +91,9 @@ Give each input a separate callback through a throw, an explicit return or norma
 The return operand can itself throw the same tag before the function exits.
 The mutation skips that operand and must admit a forbidden read through the handler.
 
-Run `node verify/effect.mjs --model trySelections --mutate` for 64 programs and 192 executions.
+Run `node verify/effect.mjs --model trySelections --mutate` for 128 programs and 384 executions.
 A protected `select` evaluates both choices and its condition.
 Vary which operand throws and which returns a callback before selection completes.
+A guaranteed exit leaves the remaining operands in the checked sequence.
+The condition at the end of that sequence cannot supply a normal callback.
 The mutation ignores a throw from the condition and must admit a forbidden read.

@@ -11435,6 +11435,21 @@
         ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
         (_ false)))))
 
+(test "a select condition cannot supply a callback after a protected operand exits"
+  (let/* [
+    (run (lambda [(caught text/T) (returned text/T)] (check (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Job [(body (-> i32/T))]) (tag retry [Job]) "
+      "(fn make [(flag bool/T)] (-> i32/T) "
+      "  (try (select (if flag (throw retry (new Job " caught ")) local) (return " returned ") true) "
+      "    (catch retry [{body f}] f))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (apply (make flag)))") "")))
+    (denied (lambda [(caught text/T) (returned text/T)]
+      (match (run caught returned)
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false))))]
+    (and (result/is-ok (run "local" "local")) (denied "read" "local") (denied "local" "read"))))
+
 (test "a return in a discarded select operand can choose the callback invoked by the caller"
   (let/* [
     (run (lambda [(expr text/T)] (check (text/format

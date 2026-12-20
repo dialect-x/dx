@@ -132,12 +132,14 @@
 (test "either eager operand or the final condition can supply the handler callback"
   (let cases (delivery/try-selections)
     (and
-      (matrix cases 3 8 56 0)
+      (matrix cases 3 16 112 0)
       (match (array/get cases 10)
         ({text code input 1 runs (:array {calls 0} {calls 1} {calls 0})}
           (text/contains code "(if (= n 1) (throw retry (new Job (ref/func read))) true)"))
         (_ false))
-      (text/contains (get (array/get cases 34) text) "(select (if (= n 1) (return read)"))))
+      (text/contains (get (array/get cases 34) text) "(select (if (= n 1) (return read)")
+      (text/contains (get (array/get cases 66) text) "(return (if (= n 1) read local)) true)")
+      (text/contains (get (array/get cases 113) text) "(select (throw retry (new Job (if (= n 0) read"))))
 
 (test "both callback permutations contribute reads while the second slot supplies the result"
   (let/* [

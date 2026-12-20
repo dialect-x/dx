@@ -706,7 +706,12 @@
       (3 (text/format "(select " left " " normal " (if (= n 1) " (send early) " true))"))
       (4 (text/format "(select " left " " right " true)"))
       (5 (text/format "(select " right " " left " false)"))
-      (_ (text/format "(select " left " " normal " (if (= n 1) (return " early ") true))"))))
+      (6 (text/format "(select " left " " normal " (if (= n 1) (return " early ") true))"))
+      (7 (text/format "(select " left " (return (if (= n 1) " early " " normal ")) true)"))
+      (8 (text/format "(select " right " " (send (text/format "(if (= n 0) " (returned kind first) " " normal ")")) " false)"))
+      (9 (text/format "(select (return " (branch early) ") " normal " true)"))
+      (_ (let choice (text/format "(if (= n 0) " (returned kind first) " (if (= n 1) " early " " normal "))")
+        (text/format "(select " (send choice) " (return " normal ") true)")))))
     (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
       "(type/alias F (" (if native "FnRef" "->") " i32/T))\n(struct Job [(body F)])\n(tag retry [Job])\n"
       "(fn make [(n i32/T)] F (try " body " (catch retry [{body f}] f)))\n"
@@ -717,7 +722,7 @@
 (fn try-returns [] (array/T Case) (array/init 48 (lambda [i] (protected-choice i 0))))
 
 ; Checks throws and returns from both operands of select and from its condition.
-(fn try-selections [] (array/T Case) (array/init 64 (lambda [i] (protected-choice i 3))))
+(fn try-selections [] (array/T Case) (array/init 128 (lambda [i] (protected-choice i 3))))
 
 ; All six permutations have the same sum of callback locations.
 (fn/private collision [(first (array/T text/T)) (second (array/T text/T)) (slot i32/T)] Case

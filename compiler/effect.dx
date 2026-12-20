@@ -2009,8 +2009,10 @@
     ((Try value handlers)
       (do
         (catch-callbacks bindings scope value handlers)
-        (array/fold handlers (targets bindings scope value) (lambda [items handler]
-          (union items (targets bindings scope (get handler body)))))))
+        ; A strict operation can retain checked operands after an unconditional exit.
+        (array/fold handlers
+          (if (signature/exits (get value type)) (list/empty) (targets bindings scope value))
+          (lambda [items handler] (union items (targets bindings scope (get handler body)))))))
     ((Let entries value) (do (learn bindings scope entries) (return (collect-targets bindings scope value pending))))
     ((Do steps) :when (> (array/length steps) 0)
       (return (collect-targets bindings scope (array/get steps (- (array/length steps) 1)) pending)))

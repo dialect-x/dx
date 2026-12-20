@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recognize a protected expression that [always exits](verify/exceptions.md#aggregate-and-result-handlers) through a throw or a return.
-Keep the handler and explicit returns in the callback set without requiring an ordinary result.
+Prove that a [builder prefix](.claude/skills/dx/references/standard-library/text.md) is as long as the UTF-16 budget permits.
+Check the copy bounds and progress through fragments, including a high surrogate in one fragment and a low surrogate in the next.
 
 ## Bootstrap details
+
+A protected expression with a [guaranteed exit](verify/exceptions.md#aggregate-and-result-handlers) has no ordinary callback result.
+The checker retains explicit returns and the handlers even when the last operand has a different type.
 
 The [effect checker](verify/exceptions.md#aggregate-and-result-handlers) follows exceptions thrown while computing a return value or any operand of an eager `select`.
 The handler can supply a callback even when evaluation never reaches the return or the selection.
@@ -46,9 +49,6 @@ For a nested builder it takes a [bounded prefix](.claude/skills/dx/references/st
 
 A [callback factory ending in `try`](verify/exceptions.md#aggregate-and-result-handlers) can now return a callback through a typed handler or a catch-all.
 When a handler reads a mutable field or an unknown payload, the checker keeps the call unresolved.
-
-[Callback factories](verify/optional-callbacks.md#returns-inside-computed-operands) combine explicit returns inside computed operands with the ordinary result.
-The checker reports the reachable host calls by name and keeps returns from nested lambdas separate.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
