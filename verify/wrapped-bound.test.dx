@@ -73,6 +73,21 @@
       (text/contains (get write text) "(mut run (Maybe i32/T))")
       (text/ends-with (get write replay) "(type/alias (Hook A) (FnRef A))\n(type/alias (Maybe A) (Nullable (Hook A)))"))))
 
+(test "null defaults omit missing callbacks and still check overrides and writes"
+  (let cases (bound/null-defaults)
+    (and
+      (groups cases 192 72)
+      (text/contains (get (array/get cases 2) text) "(Maybe i32/T) :default (ref/null _)")
+      (text/contains (get (array/get cases 9) text) "(helper)")
+      (text/contains (get (array/get cases 33) text) "(new Hooks {})")
+      (text/contains (get (array/get cases 36) text) "(set h run (if flag (ref/nullable local) (ref/null _)))")
+      (match (array/get cases 3)
+        ({expected true denied (:array "read") trace (Nullable (:array {calls 0 result 0} {calls 1 result 7}) _)} true)
+        (_ false))
+      (match (array/get cases 95)
+        ({expected false trace (Nullable (:array {calls 0 result 0} {calls 0 result 0}) (Field _))} true)
+        (_ false)))))
+
 (test "a rejected nullable parameter keeps the helper report and omits the root report and query"
   (let/* [
     (cases (bound/nullable-bounds))

@@ -7804,6 +7804,51 @@
       (bad "(variant _ None)" "(variant _ Some)" "requires a payload")
       (bad "(variant _ None)" "(variant _ Some read)" "default"))))
 
+(test "null defaults require a declared nullable reference even in unused declarations"
+  (let bad (lambda [source reason]
+    (match (check source "")
+      ((Err {message message}) (text/contains message reason))
+      (_ false)))
+    (and
+      (bad "(fn/private unused [(x text/T :default (ref/null _))] text/T x)" "null default for 'x' needs a nullable reference type")
+      (bad "(struct Bad [(n i32/T :default (ref/null _))])" "null default for 'n' needs a nullable reference type")
+      (bad "(struct/private (Bad A) [(item A :default (ref/null _))])" "null default for 'item' needs a nullable reference type")
+      (bad "(fn f [(x (Nullable text/T) :optional)] unit/T ())" "expects (option/T Item)")
+      (bad "(fn f [] bool/T (ref/is-null (ref/null _)))" "ref/null _ needs an expected nullable reference type")
+      (bad "(fn f [] text/T (ref/null _))" "ref/null _ needs an expected nullable reference type")
+      (bad "(fn f [] unit/T (let x (if true (ref/null _) (ref/null _)) ()))" "ref/null _ needs an expected nullable reference type"))))
+
+(test "null defaults contribute no row and supplied callbacks retain their invocation effects"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn run [(f (Nullable (-> i32/T)) :default (ref/null _))] i32/T\n"
+      "  (match f ((non-null g) (g)) (null 0)))\n"
+      "(fn hold [(f (Nullable (FnRef i32/T)) :default (ref/null _))] (-> i32/T :effects [(call f)]) :effects []\n"
+      "  (lambda [] (match f ((non-null g) (apply g)) (null 0))))\n"
+      "(fn use [] i32/T :effects [] (+ (run) (apply (hold))))\n"))
+    (reject (lambda [site replacement path]
+      (match (check (text/replace code site replacement) "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject "(run)" "(run (ref/nullable read))" "use -> run -> read -> env.read")
+      (reject "(hold)" "(hold :f (ref/func read))" "use -> read -> env.read"))))
+
+(test "a null default preserves the imported callback bound for explicit overrides"
+  (let/* [
+    (dep (text/format "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Task (Nullable (-> i32/T :effects [read]))) "
+      "(fn run [(f Task :default (ref/null _))] i32/T :effects [read] (match f (null 0) ((non-null g) (g))))"))
+    (code (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T (do (dep/run) (dep/run (ref/null _)) (dep/run :f (ref/nullable dep/read))))"))]
+    (and
+      (result/is-ok (check code dep))
+      (match (check (text/replace code "dep/read" "read") dep)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false)))))
+
 (test "nullable callback aliases keep imported bounds through forwarding and omission"
   (let/* [
     (dep (text/format "(import/fn read \"env\" \"read\" [] i32/T) "

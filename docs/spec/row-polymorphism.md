@@ -33,6 +33,9 @@ A nullable callback can supply a named row or a dependency written as `(call f)`
 A dependency can also select an immutable field that holds the nullable callback.
 Each enclosing standard option stays visible in the inferred type.
 A null reference contributes no callback target.
+The [default checker](../../compiler/default.dx) accepts `(ref/null _)` only for a declared nullable type after alias expansion.
+An [omitted argument or field](../../tests/nullable-defaults.test.dx) produces a null of the specialized type.
+An explicit override still needs to satisfy the [callback bound](../../verify/optional-callbacks.md#nullable-and-optional-bounds).
 `None` and `Some null` can select different fallback expressions.
 The checker still verifies fixed host imports in the fallback branch and effects of evaluating the argument.
 An unknown nullable callback keeps an indirect call unresolved even when another branch has a known target.

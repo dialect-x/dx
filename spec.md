@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Infer the reference type for `(ref/null _)` in a nullable context.
-Allow null defaults on parameters and record fields while preserving callback checks.
+Separate the effects of creating a closure from the effects of invoking a nullable callback it captures.
+Check inferred rows against explicit rows and keep setup effects visible.
 
 ## Bootstrap details
+
+[Nullable references](.claude/skills/dx/references/types/nullable.md) accept `(ref/null _)` when the context supplies the reference type.
+[Defaults](.claude/skills/dx/references/language/arguments.md#parameter-defaults) on parameters and fields can supply null, and [explicit callbacks](verify/optional-callbacks.md#nullable-and-optional-bounds) still need to satisfy the declared bound.
 
 [Directory listing](app/list-directory.dx) declares its path and default once with [`cli/optional-or`](.claude/skills/dx/references/commands/cli.md).
 The generated help shows the same default and an explicit empty argument still reaches the directory API.
@@ -47,9 +50,6 @@ They share the enclosing preview budget and never traverse edges.
 
 A [single flag](docs/spec/match-effects.md) can choose an option constructor and decide the guard on its payload.
 The [paired error tests](verify/error-handling.md#raised-and-forwarded-errors) distinguish the same local, its negation, a separate input and a shadowed binding.
-
-The [effect checker](docs/spec/match-effects.md) can use a boolean argument to select an error callback through an immutable alias or a negation.
-[Repeated calls](verify/error-handling.md#raised-and-forwarded-errors) keep their decisions separate and a guard still contributes earlier calls and exits.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

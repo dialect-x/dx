@@ -728,10 +728,10 @@
   (result/T unit/T signature/Error)
   (if (! (signature/restricted-input type)) (variant _ Ok ())
     (match mode
-      ((Required) (variant _ Ok ()))
+      ((:or (Required) (NullDefault _)) (variant _ Ok ()))
       ((:or (Optional _) (CaseDefault _ _ {name "None"}))
         :when (match (default/payload type) ((Some _) true) (_ false)) (variant _ Ok ()))
-      (_ (raise (signature/error ctx site "a bounded callback can only default to an absent standard option"))))))
+      (_ (raise (signature/error ctx site "a bounded callback can only default to null or an absent standard option"))))))
 
 ; Checks input permissions at every arrow and reverses the comparison on descent.
 ; Paths count arguments from zero and exclude the result at every level.

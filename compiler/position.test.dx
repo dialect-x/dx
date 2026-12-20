@@ -1221,6 +1221,20 @@
       (at code 5 34 item false)
       (at code 6 23 item false))))
 
+(test "null reference holes show the inner type in declarations and inferred branches"
+  (let code (text/format
+    "(type/alias T (Nullable text/T))\n"
+    "(struct Row [(value T :default (ref/null _))])\n"
+    "(fn fallback [(x (Nullable Row) :default (ref/null _))] (Nullable Row) x)\n"
+    "(fn run [] T (ref/null _))\n"
+    "(fn run2 [] T (let x (if true (ref/null _) (ref/nullable \"ok\")) x))")
+    (and
+      (at code 2 42 "text/T" false)
+      (at code 3 52 "Row" false)
+      (at code 4 24 "text/T" false)
+      (at code 5 41 "text/T" false)
+      (at code 2 42 ""))))
+
 (test "inference preserves the written annotation positions"
   (let code "(fn (id A) [(x A)] A x)\n(fn/private value [] _ ((id _) 42))\n(fn items [] (array/T i32/T) (array/literal _ (value)))\n(fn run [] i32/T (let (x _) (value) x))\n(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))"
     (and (at code 2 22 "i32/T" false)
@@ -1854,6 +1868,12 @@
     (and
       (text/= (query 3 5) "(-> Box i32/T :effects [(row (get 0 task))])")
       (text/= (query 4 5) "(-> i32/T (o/T (Nullable (-> i32/T :effects [(row 1)]))) (-> i32/T :effects [(row 1)]) :effects [])"))))
+
+(test "a defaulted nullable parameter retains the row of an explicit override"
+  (let query (wrapper-query (text/format
+    "(fn run [(n i32/T) (f (Nullable (-> i32/T)) :default (ref/null _))] i32/T\n"
+    "  (match f ((non-null g) (g)) (null n)))"))
+    (text/= (query 1 5) "(-> i32/T (Nullable (-> i32/T :effects [(row 1)])) i32/T :effects [(row 1)])")))
 
 (test "nullable callback signatures keep fixed imports separate from inferred rows"
   (let query (wrapper-query (text/format

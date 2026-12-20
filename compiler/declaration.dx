@@ -11,9 +11,9 @@
   (index i32/T) (payload (array/T signature/Type)) (checked (array/T bool/T))])
 
 ; Distinguishes required inputs from omittable ones.
-; Describes a default expression, default enum case or optional payload.
+; Keeps the resolved default or marks a standard option that wraps supplied values.
 (enum Presence (Required) (Default reader/Form) (Wide reader/Form reader/Wide)
-  (CaseDefault reader/Form reader/Form Case) (Optional reader/Form))
+  (CaseDefault reader/Form reader/Form Case) (NullDefault reader/Form) (Optional reader/Form))
 
 ; Identifies a resolved record field.
 ; Keeps the declaring record, field index, type, mutability, omission rule and packed width.

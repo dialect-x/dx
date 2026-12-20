@@ -1,0 +1,61 @@
+(import std/default)
+
+(type/alias (Values T) (Nullable (array/T T)))
+(struct (Holder T) [(mut items (Values T) :default (ref/null _))] :derive [default/T])
+(struct Link [(value i32/T) (mut next (Nullable Link) :default (ref/null _))])
+
+(fn/private (values T) [(items (Values T) :default (ref/null _))] (Values T) items)
+(fn/private length [(items (Values i32/T) :default (ref/null _))] i32/T
+  (match items (null 0) ((non-null xs) (array/length xs))))
+
+(test "null fields and omitted arguments carry the specialized reference type"
+  (let/* [
+    (xs (array/literal i32/T 1 2))
+    (a (new (Holder i32/T) {}))
+    (b (new (Holder i32/T) {items (ref/nullable xs)}))]
+    (and
+      (ref/is-null (get a items))
+      (ref/same (get b items) (ref/nullable xs))
+      (ref/is-null ((values text/T)))
+      (= (length) 0)
+      (= (length (ref/null _)) 0)
+      (= (length :items (ref/nullable xs)) 2))))
+
+(test "record defaults distinguish an omitted successor from an explicit reference"
+  (let/* [
+    (last (new Link {value 9}))
+    (head (new Link {value 2 next (ref/nullable last)}))]
+    (do
+      (set last next (ref/nullable head))
+      (set head next (ref/null _))
+      (and (ref/same (get last next) (ref/nullable head))
+        (ref/is-null (get head next))))))
+
+(test "deriving a null field default places no constraint on the array element"
+  (ref/is-null (get ((default/value (Holder Link))) items)))
+
+(fn/private none [] (Nullable Link) (ref/null _))
+(fn/private one [] i32/T 1)
+(fn/private run [(f (Nullable (-> i32/T :effects [])) :default (ref/null _))] i32/T :effects []
+  (match f (null 0) ((non-null cb) (cb))))
+
+(test "omitting a bounded callback supplies no target"
+  (and (ref/is-null (none))
+    (= (run) 0)
+    (= (run (ref/null _)) 0)
+    (= (run :f (ref/nullable one)) 1)))
+
+(fn/private native [(fallback i32/T) (f (Nullable (FnRef i32/T :effects [])) :default (ref/null _))] i32/T :effects []
+  (match f (null fallback) ((non-null cb) (apply cb))))
+
+(test "native references share the null default without changing explicit results"
+  (and (= (native 5) 5) (= (native 7 :f (ref/nullable (ref/func one))) 1)))
+
+(test "a nullable sibling guides an inferred branch and an array prefix"
+  (let/* [
+    (tail (ref/nullable (new Link {value 8})))
+    (items (array/literal _ (ref/null _) tail))
+    (left (if true (ref/null _) tail))
+    (right (if false tail (ref/null _)))]
+    (and (ref/is-null left) (ref/is-null right)
+      (ref/is-null (array/get items 0)) (ref/same (array/get items 1) tail))))

@@ -93,6 +93,11 @@
         (raise (signature/problem source marker
           (text/format label " expects " (signature/render-type expected) ", got " actual))))))]
     (match (get value value)
+      ((Group 40 (:array _ (:as {value (Symbol "_")} token))) :when (text/= op "ref/null")
+        (match expected
+          ({head (Builtin) name "Nullable" args (:array inner)}
+            (do (signature/report ctx token inner) (variant _ Ok (variant _ NullDefault value))))
+          (_ (raise (signature/problem source marker (text/format "null " label " needs a nullable reference type"))))))
       ((Group 40 (:array _ {value (Symbol "_")})) :when (text/= op "array/literal")
         (if (text/= (get expected name) "array/T") (variant _ Ok plain)
           (raise (signature/problem source marker (text/format "empty array " label " needs an array type")))))

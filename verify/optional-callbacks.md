@@ -149,7 +149,7 @@ Removing argument checks must allow a forbidden import to run.
 
 ## Nullable and optional bounds
 
-The [dX models for wrapped callbacks](wrapped-bound.dx) generate the next two sets of programs in groups of three.
+The [dX models for wrapped callbacks](wrapped-bound.dx) generate the next three sets of programs in groups of three.
 Each group uses an inline declaration, a callback alias and an alias of the entire wrapper.
 The [model tests](wrapped-bound.test.dx) compare host calls, helper signatures and the declarations that survive replay.
 
@@ -161,6 +161,11 @@ Check the exact helper signatures and effect reports of accepted programs.
 A field read retains its declared bound even when a direct call with the same value has fewer effects.
 Replay rejected programs without the bound and compare module bytes within each group.
 Skipping argument checks must allow a forbidden host call.
+
+Run `node verify/effect.mjs --model nullDefaults --mutate` for the same 64 groups with `:default (ref/null _)` on each nullable parameter or field.
+Omit the missing argument or field and start every mutable field at null before writing it.
+Check both flag values for an explicit override and infer the null branch from the declared type.
+Skipping the proof for a supplied argument with a null default must allow a forbidden host call.
 
 Run `node verify/effect.mjs --model optionalBounds --mutate` for 192 groups of three programs with a bounded callback in a standard option.
 Compare inline bounds, generic payload aliases and aliases of the whole option.

@@ -140,7 +140,7 @@
 (fn/private report [(path text/T) (read bool/T)] text/T
   (if read (text/format "(effects\n  (import/fn \"env\" \"read\" (path " path " \"read\")))") "(effects)"))
 
-(fn/private nullable-case [(i i32/T)] Case
+(fn/private nullable-case [(i i32/T) (defaulted bool/T)] Case
   (let/* [
     (group (i32// i 3))
     (read (>= group 32))
@@ -151,25 +151,30 @@
     (field (match site ((:or (Field) (Write)) true) (_ false)))
     (callee (target group))
     (fallback (if (and read (match callee ((Tick) true) (_ false))) (variant Target Read) (variant _ Missing)))
-    (absent (text/format "(ref/null (" (arrow contract) " i32/T))"))
+    (omit (and defaulted (match callee ((Missing) true) (_ false))))
+    (suffix (if defaulted " :default (ref/null _)" ""))
+    (absent (if defaulted "(ref/null _)" (text/format "(ref/null (" (arrow contract) " i32/T))")))
     (ref (lambda [(item Target)] (match item
       ((Missing) absent)
       (_ (text/format "(ref/nullable " (reference contract item) ")")))))
     (value (match callee ((Missing) absent) (_ (text/format "(if flag " (ref callee) " " (ref fallback) ")"))))
     (invoke (text/format "(match " (if field "(get h run)" "f") " ((non-null g) (apply g)) (null 0))"))
     (body (match site
-      ((Write) (text/format "(let h (new Hooks " absent ") (do (set h run " value ") " invoke "))"))
-      ((Field) (text/format "(let h (new Hooks " value ") " invoke ")"))
-      (_ (text/format "(helper " value ")"))))
+      ((Write) (text/format "(let h (new Hooks " (if defaulted "{}" absent) ") (do (set h run " value ") " invoke "))"))
+      ((Field) (text/format "(let h (new Hooks " (if omit "{}" value) ") " invoke ")"))
+      (_ (if omit "(helper)" (text/format "(helper " value ")")))))
     (runs (array/literal _ (branch 0 fallback used) (branch 1 callee used)))
     (reports (if field (variant Site Field (report "\"root\"" read))
       (variant _ Parameter (report "\"root\" \"helper\"" (and used (match callee ((Read) true) (_ false))))
         (report "\"helper\"" (and used read)) (text/format "(-> " (expanded contract) " i32/T)"))))]
     (sample i contract callee (variant _ Nullable runs reports) (lambda [type]
       (text/format (imports)
-        (if field (text/format "(struct Hooks [(" (match site ((Write) "mut ") (_ "")) "run " type ")])")
-          (text/format "(fn/private helper [(f " type ")] i32/T " (if used invoke "0") ")"))
+        (if field (text/format "(struct Hooks [(" (match site ((Write) "mut ") (_ "")) "run " type suffix ")])")
+          (text/format "(fn/private helper [(f " type suffix ")] i32/T " (if used invoke "0") ")"))
         "\n(fn root [(flag bool/T)] i32/T " body ")")))))
 
 ; Checks nullable arguments, field construction and assignment with both flag values.
-(fn nullable-bounds [] (array/T Case) (array/init 192 nullable-case))
+(fn nullable-bounds [] (array/T Case) (array/init 192 (lambda [i] (nullable-case i false))))
+
+; Checks that an omitted null callback and explicit overrides retain the same declared bound.
+(fn null-defaults [] (array/T Case) (array/init 192 (lambda [i] (nullable-case i true))))

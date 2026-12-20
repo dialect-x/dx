@@ -2,6 +2,12 @@
 
 [Documentation](../../../../../docs/index.md) · [Types, patterns and polymorphism](../types.md) · [Glossary](../../../../../docs/glossary.md)
 
+Use `(ref/null text/T)` to construct a null reference of type `(Nullable text/T)`.
+Write `(ref/null _)` when a parameter, field, result or sibling branch supplies the nullable type.
+For example, `(if ready (ref/nullable name) (ref/null _))` can infer the reference type from `name`.
+Use an explicit type when both branches are null and the result has no annotation.
+See [parameter defaults](../language/arguments.md#parameter-defaults) for omission at direct calls.
+
 Use `(non-null pattern)` to match the contents of a typed nullable reference.
 Supply exactly one child pattern, using `_` if you only need the presence test.
 When the subject is an enum, `non-null` can instead name one of its constructors.

@@ -2808,7 +2808,12 @@
     (arg (array/get items 1))
     (_ (if (text/= name "ref/null")
       (let/* [
-        (inner (try/result (signature/annotation (get scope context) arg)))
+        (inner (match (get arg value)
+          ((Symbol "_")
+            (match (option/and-then expected nullable-inner)
+              ((Some item) (do (signature/report (get scope context) arg item) item))
+              (_ (raise (unresolved scope (variant _ Sibling) arg "ref/null _ needs an expected nullable reference type")))))
+          (_ (try/result (signature/annotation (get scope context) arg)))))
         (type (try/result (signature/nullable (get scope source) arg inner)))]
         (return (variant _ Ok (new Expr form type (variant Op Primitive name (array/literal Expr))))))
       ()))
@@ -4180,6 +4185,7 @@
   (match mode
     ((CaseDefault form token item)
       (new Expr form type (variant Op Variant token item (array/literal Expr))))
+    ((NullDefault form) (new Expr form type (variant Op Primitive "ref/null" (array/literal Expr))))
     ((Default form) (new Expr form type (variant Op Default)))
     ((Wide form value) (new Expr form type (wide-op value)))
     ((Optional marker) (new Expr marker type (variant Op Absent)))

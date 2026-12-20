@@ -173,6 +173,8 @@ A default may appear before a required field.
 Scalar defaults require concrete types.
 For an array field such as `(items (array/T A) :default (array/literal _))`, each named construction that omits the field creates a fresh array.
 A `with` update retains the existing array unless you replace it.
+For a recursive field such as `(next (Nullable Link) :default (ref/null _))`, omission ends the chain.
+Use `(new Link {})` if all the other fields also have defaults.
 The compiler checks [defaults](../language/arguments.md#parameter-defaults) at declaration time, even for unused records in imported modules.
 Each instance has its own mutable fields.
 See the [executable cases](../../../../../tests/fields.test.dx) and [positional option builder](../../../../../std/argument.dx).

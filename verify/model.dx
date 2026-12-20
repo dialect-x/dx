@@ -413,6 +413,9 @@
       (register "imported-bound" "nested-bounds" 120 run skip-argument-proof
         :library "guard")
       (register "wrapped-bound" "nullable-bounds" 192 run skip-argument-proof)
+      (register "wrapped-bound" "null-defaults" 192 run
+        (change "(vector/push pending (argument-proof (get arg value) param))"
+          "(match (get param presence) ((NullDefault _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))"))
       (register "wrapped-bound" "optional-bounds" 576 run
         (change "(vector/push pending (argument-proof (get arg value) param))"
           "(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))"))

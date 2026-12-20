@@ -4575,7 +4575,7 @@
 ; A shared result slot must support substitution for both possible callbacks.
 (fn/private wrapped-row-input [(sig declaration/Function) (param declaration/Parameter) (bindings inference/T)] bool/T
   (match param
-    ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
+    ({presence (:or (Required) (Optional _) (NullDefault _) (CaseDefault _ _ {name "None"})) :type}
       (let ctx (get sig body-context)
         (and (or (propagation/is-result type) (optional-callback type) (function/option-result type))
           (function/row-callback ctx type (lambda [arg] (function/row-data ctx (specialize bindings arg)))))))
@@ -4604,7 +4604,7 @@
       (if (and (get out complete)
         (array/all slots (lambda [slot]
           (match (array/get params slot)
-            ({presence (:or (Required) (Optional _) (CaseDefault _ _ {name "None"})) :type}
+            ({presence (:or (Required) (Optional _) (NullDefault _) (CaseDefault _ _ {name "None"})) :type}
               :when (match invocation ((Some _) true) (_ false)) (row-parameter sig type))
             ((:as _ param) :when (and
               (or (function/row-data (get sig body-context) (specialize bindings (get sig result))) (callback-parameter (get sig result)))

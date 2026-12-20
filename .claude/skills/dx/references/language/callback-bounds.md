@@ -67,7 +67,7 @@ The alias can name the callback or the whole nullable type.
 ```dx
 (type/alias Pure (-> i32/T :effects []))
 
-(fn/private run [(f (Nullable Pure))] i32/T :effects []
+(fn/private run [(f (Nullable Pure) :default (ref/null _))] i32/T :effects []
   (match f
     ((non-null task) (task))
     (null 0)))
@@ -76,12 +76,14 @@ The alias can name the callback or the whole nullable type.
 
 (test "a nullable callback with a fixed bound accepts a local function or null"
   (and (= (run (ref/nullable answer)) 42)
-    (= (run (ref/null (-> i32/T))) 0)))
+    (= (run (ref/null _)) 0)
+    (= (run) 0)))
 ```
 
 Use `ref/nullable` to wrap a closure.
 A matching native reference can also pass directly to a nullable `FnRef` parameter.
 A null value contributes no callback effects.
+A [null default](arguments.md#parameter-defaults) keeps the bound on every supplied callback.
 An argument expression that constructs the value still needs its own permissions.
 
 For a callback that can be absent, put the bound on the callback inside the standard option.

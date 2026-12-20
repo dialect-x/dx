@@ -77,7 +77,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Nested options and delayed results](optional-callbacks.md#nested-options-and-delayed-results) | `nestedOptions`, `omittedResultRows`, `delayedResultRows` |
 | [Nested fallback rows](optional-callbacks.md#nested-fallback-rows) | `nestedFallbackRows` |
 | [Result and nested bounds](optional-callbacks.md#result-and-nested-bounds) | `resultBounds`, `nestedBounds` |
-| [Nullable and optional bounds](optional-callbacks.md#nullable-and-optional-bounds) | `nullableBounds`, `optionalBounds` |
+| [Nullable and optional bounds](optional-callbacks.md#nullable-and-optional-bounds) | `nullableBounds`, `nullDefaults`, `optionalBounds` |
 
 ## Stored callbacks and collections
 

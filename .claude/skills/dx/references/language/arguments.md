@@ -106,6 +106,23 @@ If other arguments and the expected result leave it unknown, supply the type exp
 Passing an array preserves its identity.
 See the [array default tests](../../../../../tests/array-defaults.test.dx).
 
+Use `(ref/null _)` for a [nullable reference](../types/nullable.md) or an alias of one.
+The declared type supplies the reference type.
+Omission and an explicit null have the same meaning here.
+
+```dx
+(fn size [(items (Nullable (array/T i32/T)) :default (ref/null _))] i32/T
+  (match items (null 0) ((non-null xs) (array/length xs))))
+
+(test "a null default leaves the array absent"
+  (and (= (size) 0)
+    (= (size (ref/null _)) 0)
+    (= (size :items (ref/nullable (array/literal _ 2 4))) 2)))
+```
+
+Like an empty array, a null default supplies no evidence for a generic type argument.
+See the [nullable default tests](../../../../../tests/nullable-defaults.test.dx).
+
 The compiler inserts defaults at direct calls.
 Imports and explicit generic calls work the same way.
 Function values, callbacks and Wasm exports retain the full parameter list.
