@@ -2274,6 +2274,13 @@
         (at code 6 41 row false)
         (at code 5 5 "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])" false)))))
 
+(test "a returned lambda keeps only the invoked callback row in its original slot"
+  (let code (text/format
+    "(fn invoke [(k (-> i32/T))] i32/T (k))\n"
+    "(fn make [(unused (-> i32/T)) (f (-> i32/T))] (-> i32/T)\n"
+    "  (lambda [] (let/* [(k unused) (unused f)] (+ (invoke unused) 1))))")
+    (at code 2 5 "(-> (-> i32/T) (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 1)]) :effects [])" false)))
+
 (test "a returned lambda retains its data and callback inputs across a helper call"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

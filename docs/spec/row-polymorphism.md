@@ -31,6 +31,7 @@ It can [capture data and callbacks](../../verify/returned-callbacks.md#sequences
 Such a helper must take the callback first and pass all remaining arguments through in order.
 A chain of these helpers must end in a call to the original callback.
 Calling through an immutable local copy keeps the original callback’s effects even after a new binding shadows its name.
+An unused callback or an unused local copy contributes no invocation effects.
 Evaluating the arguments still contributes to the caller’s effects even if it discards the lambda.
 
 Higher-order helper types can select one callback by name or by position and case.

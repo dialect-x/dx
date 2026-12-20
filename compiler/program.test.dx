@@ -12619,6 +12619,43 @@
               ((Err {message msg}) (text/contains msg "step -> env.step"))
               (_ false)))))))))
 
+(test "a returned lambda ignores an unused callback even when another capture shadows its name"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn local [] i32/T 1)\n"
+      "(fn invoke [(k (-> i32/T))] i32/T (k))\n"
+      "(fn make [(unused (-> i32/T)) (f (-> i32/T))] (-> i32/T) :effects []\n"
+      "  (lambda [] (let/* [(k unused) (unused f)] (+ (invoke unused) 1))))\n"
+      "(fn root [] i32/T :effects []\n"
+      "  (let/* [(pending (make read read)) (ready (make (lambda [] (read)) local))] (ready)))"))
+    (reject (lambda [(before text/T) (after text/T) (diagnostic text/T)]
+      (match (check (text/replace input before after) "")
+        ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" diagnostic)))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (reject "(ready)" "(pending)" "7:19: cannot verify :effects []: root -> invoke -> read -> env.read")
+      (reject "(unused f)" "(unused k)" "7:19: cannot verify :effects []: root -> invoke -> read -> env.read")
+      (reject "(make read read)" "(make (do (tick) read) read)" "7:19: cannot verify :effects []: root -> tick -> env.tick")
+      (reject "(k))" "(do (tick) (k)))" "5:58: cannot verify :effects []: make -> invoke -> tick -> env.tick")
+      (reject "(unused (-> i32/T))" "(unused (-> i32/T :effects []))"
+        "8:26: callback argument 'unused' must be host-independent: cannot verify :effects []: root -> read -> env.read"))))
+
+(test "a callback relay with an enum argument skips the unused target"
+  (let input (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (enum Flag (Left) (Right)) "
+    "(fn local [(x Flag)] i32/T 1) (fn use [(x Flag)] i32/T (read)) "
+    "(fn make [(f (-> Flag i32/T)) (g (-> Flag i32/T))] (-> i32/T) :effects [] "
+    "  (lambda [] (f (variant _ Left)))) "
+    "(fn root [] i32/T :effects [] (apply (make local use)))")
+    (and
+      (result/is-ok (check input ""))
+      (match (check (text/replace input "(make local use)" "(make use local)") "")
+        ((Err {message message}) (text/contains message "root -> use -> read -> env.read"))
+        (_ false)))))
+
 (test "a data capture charges its argument immediately and its callback at each use"
   (let/* [
     (prefix (text/format

@@ -35,6 +35,9 @@ Preserve the source of type errors when an alias reorders or ignores arguments a
 
 ## Bootstrap details
 
+A [returned lambda](docs/spec/row-polymorphism.md) can call one captured callback and leave another unused.
+Computing a callback argument still contributes effects immediately, even if the lambda never runs.
+
 On Linux, `check`, `build` and `run` with `--target` can [reuse the checkout compiler](docs/spec/launch-cache.md).
 Manifest selection and compilation use the same verified command.
 
@@ -43,9 +46,6 @@ A deferred argument or an expected result with 16,384 nested callbacks still lea
 
 A [JSON setting](docs/spec/data-imports.md#single-records) can hold an immutable record with typed scalar fields.
 The [JSON reader](docs/spec/json.md) locates the original fields with `:locate-fields true`.
-
-The [launcher](docs/spec/inspection.md) can inspect files and check edits directly with `--workspace`.
-Library entries keep the workspace grant and loose files keep their own directory.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
