@@ -1242,6 +1242,34 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
         (_ false)))))
 
+(test "recursive data shifts leave argument effects at the caller"
+  (let/* [
+    (prepared (editor (text/format
+      "(enum Tag (A) (B) (C) (D)) "
+      "(fn scan [(n i32/T) (a Tag) (b Tag) (c Tag) (d Tag) (e Tag) (f Tag)] i32/T "
+      "  (match n (0 (scan n (variant _ A) a b c d e)) (1 (scan n (variant _ B) a b c d e)) "
+      "    (2 (scan n (variant _ C) a b c d e)) (3 (scan n (variant _ D) a b c d e)) (_ 1))) "
+      "(fn run [(next (-> i32/T))] i32/T (let x (variant Tag A) (scan (next) x x x x x x)))")))
+    (owner (get (get prepared graph) entry))]
+    (match (pipeline/effects prepared owner (array/literal _ "run"))
+      ((Ok "(effects\n  (callback \"next\" (path \"run\")))") true)
+      (_ false))))
+
+(test "a host call beyond a mutual back edge keeps its exact path and argument order"
+  (let/* [
+    (prepared (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn write \"env\" \"write\" [] i32/T) "
+      "(enum Phase (First) (Second) (Done) (Other)) "
+      "(fn visit [(p Phase) (q Phase)] i32/T "
+      "  (match p ((First) (relay :q q :p (variant _ Second))) ((Second) (relay :p q :q (variant _ Done))) "
+      "    ((Done) (read)) ((Other) (write)))) "
+      "(fn relay [(p Phase) (q Phase)] i32/T (visit :q q :p p)) "
+      "(fn run [] i32/T (visit (variant _ First) (variant _ Done)))")))
+    (owner (get (get prepared graph) entry))]
+    (match (pipeline/effects prepared owner (array/literal _ "run"))
+      ((Ok "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"visit\" \"relay\" \"visit\" \"relay\" \"visit\" \"read\")))") true)
+      (_ false))))
+
 (test "recursive visits distinguish callbacks at the same case depth"
   (let/* [
     (program (lambda [(bound text/T)] (editor (text/format

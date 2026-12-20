@@ -103,8 +103,10 @@
 (type/alias/private Imports (array/T symbol/Definition))
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (seen Visits)])
+(enum/private CycleResult (EmptyCycle) (Unproven) (Retry i32/T))
+(enum/private CycleCheck (Cycles (map/T Key CycleResult)) (Probing instance/T i32/T))
 (struct/private Report [(index symbol/T) (owner text/T) (params (array/T declaration/Parameter))
-  (found (set/T text/T)) (rows (set/T text/T))])
+  (found (set/T text/T)) (rows (set/T text/T)) (cycles CycleCheck)])
 ; Describes a helper’s host requirements as fixed imports plus the rows of invoked arguments.
 ; Slots are zero-based positions in this signature and have no identity outside it.
 (struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
@@ -4620,6 +4622,49 @@
     (_ (enqueue search (new instance/T root types (variant _ None)) calls))]
     (finish index cache root search resolve)))
 
+; A cycle through a monomorphic function on data cannot introduce a callback through its arguments.
+; Check every exit with unknown inputs, treating further edges to the same function as back edges.
+; Keep the original ancestry so re-entry still visits nested closures conservatively.
+(fn/private prove-cycle [(index symbol/T) (cache Bodies) (resolve Resolver) (origin instance/T) (limit i32/T)] CycleResult
+  (let/* [
+    (item (get origin target))
+    (sig (match (map/get cache (symbol/result-key item))
+      ((Some {original {signature sig}}) sig)
+      (_ (return (variant _ Unproven)))))
+    (_ (if (and (ref/same (get sig definition) item) (= (array/length (get sig variables)) 0)
+      (function/row-data (get sig body-context) (get sig result))
+      (array/all (get sig parameters) (lambda [p] (function/row-data (get sig body-context) (get p type)))))
+      () (return (variant _ Unproven))))
+    (out (new Report index (get item owner) (get sig parameters) (set/create) (set/create) (variant _ Probing origin limit)))
+    (probe (new Search (factories index cache resolve) (map/create) (list/empty) (variant _ Collect out)
+      (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
+    (_ (enqueue probe origin (list/empty)))]
+    (match (finish index cache item probe resolve)
+      ((Ok _) :when (= (set/size (get out rows)) 0)
+        ; Retry an unfinished proof only after the concrete queue has at least doubled.
+        (if (> (vector/length (get probe queue)) limit) (variant _ Retry (* 2 limit)) (variant _ EmptyCycle)))
+      (_ (variant _ Unproven)))))
+
+; Cache a successful proof only after the separate walk has checked every branch.
+(fn/private empty-cycle [(index symbol/T) (cache Bodies) (resolve Resolver) (work Work) (report Report) (search Search)] bool/T
+  (let/* [
+    (origin (get work origin))
+    (item (get origin target))]
+    (match (get report cycles)
+      ((Probing first _) (and (ref/same item (get first target)) (! (ref/same first origin))))
+      ((Cycles checks)
+        (and (= (array/length (get origin types)) 0) (match (get work callbacks) ((Empty) false) (_ true))
+          (reentered origin item)
+          (let/* [
+            (key (symbol/result-key item))
+            (limit (vector/length (get search queue)))]
+            (match (map/get checks key)
+              ((Some (EmptyCycle)) true)
+              ((Some (Unproven)) false)
+              ((Some (Retry next)) :when (< limit next) false)
+              (_ (let answer (prove-cycle index cache resolve origin limit)
+                (do (map/put checks key answer) (match answer ((EmptyCycle) true) (_ false))))))))))))
+
 (fn/private finish [(index symbol/T) (cache Bodies) (root symbol/Definition) (search Search) (resolve Resolver)]
   (result/T unit/T signature/Error)
   (let/* [
@@ -4629,8 +4674,12 @@
     (pending (iter/unfold 0 (lambda [i]
       (match mode
         ; Once a display row is unknown, further calls cannot make it complete.
-        ; Enforcement and reporting still inspect every reachable call.
         ((Infer {compose true complete false}) (variant _ None))
+        ; A finding rejects the speculative proof and leaves the ordinary report unchanged.
+        ; Unknown inputs can reach large subgraphs that the original calls never visit.
+        ; Stop when the probe schedules more named calls than the report already has.
+        ((Collect {cycles (Probing _ limit) rows out})
+          :when (or (> (set/size out) 0) (> (vector/length (get search queue)) limit)) (variant _ None))
         (_ (match (queue/pop (get search local))
           ((Some {first job second rest})
             (do (set search local rest) (variant _ Some (pair/make job i))))
@@ -4981,7 +5030,7 @@
   (let/* [
     (mode (get search mode))
     (_ (match mode
-      ((Collect _) (return false))
+      ((Collect report) (return (empty-cycle index cache resolve work report search)))
       ((Infer {compose false}) (return false))
       ; A general row joins all arms and cannot specialize a known enum input.
       ((Infer _) :when (list/any (get work callbacks) (lambda [arg]
@@ -5023,7 +5072,8 @@
   (result/T text/T signature/Error)
   (let/* [
     (checked (get (try/result (checked-body index cache root resolve (array/literal _))) checked))
-    (out (new Report index owner (get (get checked signature) parameters) (set/create) (set/create)))
+    (out (new Report index owner (get (get checked signature) parameters) (set/create) (set/create)
+      (variant _ Cycles (map/create))))
     (_ (try/result (walk index cache (map/create) root (variant _ Collect out)
       (inputs (get checked signature) owner (variant _ TraceCases)) resolve)))
     (rows (set/values (get out rows)))]

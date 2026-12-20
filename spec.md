@@ -35,6 +35,9 @@ Include the source of each declaration so a transitive requirement can be traced
 
 ## Bootstrap details
 
+[Effect reports](compiler/effect.dx) can skip repeated recursive calls on data after a separate walk with unknown arguments finds no host operations.
+[Pipeline checks](compiler/pipeline.test.dx) preserve the original paths through mutual recursion and effects from argument evaluation.
+
 The [viewport hosts](host/README.md#viewport) supply one versioned width interface to the same dX widget in a native component or a browser core module.
 [Shared checks](tests/component-host.mjs) cover grants, signatures and interface versions.
 
@@ -46,9 +49,6 @@ The [test command](.claude/skills/dx/references/commands/tests.md#test-sessions)
 
 The [integer proofs](verify/arithmetic.md) interpret widening and two-word arithmetic in dX and use an optional [solver interface](wit/README.md#bit-vector-solver).
 The [driver](verify/integer.mjs) replays counterexamples against the original and altered binaries.
-
-[Typed JSON errors](docs/spec/json.md) can report the source range of a rejected value or the position of a missing field.
-[Location tests](tests/json-location.test.dx) cover escaped keys, duplicate map entries and nested array elements.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
