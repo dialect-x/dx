@@ -35,6 +35,9 @@ Distinguish missing, incompatible and ambiguous providers from a matching provid
 
 ## Bootstrap details
 
+The [body checker](compiler/body.dx) locates the first argument that transfers control without allocating an option for each search.
+[Tests](compiler/body.test.dx) preserve evaluation order and later diagnostics for named arguments.
+
 [`dx deps --target NAME`](.claude/skills/dx/references/commands/dependencies.md#component-host-functions) checks the component and lists its host functions with source locations.
 The [emitter](compiler/emit.dx) marks the declarations retained by the core module, including imports from other libraries.
 
@@ -46,9 +49,6 @@ The [viewport hosts](host/README.md#viewport) supply one versioned width interfa
 
 A [component build](docs/spec/components.md) drops unused host functions and can publish the validated core module with `dx build --module --target NAME`.
 [Component tests](tests/component.mjs) check direct calls, typed references and missing interfaces after a dependency edit.
-
-The [test command](.claude/skills/dx/references/commands/tests.md#test-sessions) accepts `test` and `list` requests for one saved dX file through `--stdio`.
-[Session checks](tests/dx-test.mjs) compare results after guest execution, invalid edits and repairs.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

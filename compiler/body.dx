@@ -458,13 +458,20 @@
 (fn/private strict [(form reader/Form) (type signature/Type) (name text/T) (args (array/T Expr))] Expr
   (strict-operation form type (variant Op Primitive name args) args))
 
+; Keep the first exit in evaluation order even when named arguments use different parameter slots.
+(fn/private first-exit [(args (array/T Expr)) (i i32/T)] (Nullable signature/Type)
+  (if (= i (array/length args)) (ref/null signature/Type)
+    (let type (get (array/get args i) type)
+      (if (signature/exits type) (ref/nullable type)
+        (first-exit args (+ i 1))))))
+
 ; An exiting operand skips later arguments and the instruction itself.
 (fn/private strict-operation [(form reader/Form) (type signature/Type) (op Op) (args (array/T Expr))] Expr
-  (match (array/find args (lambda [arg] (signature/exits (get arg type))))
-    ((Some exit)
-      (let result (with (get exit type) {head (variant _ Exit type)})
+  (match (first-exit args 0)
+    ((non-null exit)
+      (let result (with exit {head (variant _ Exit type)})
         (new Expr form result (variant Op Do args))))
-    (_ (new Expr form type op))))
+    (null (new Expr form type op))))
 
 ; Preserve a common native signature when possible and erase only incompatible signatures.
 (fn/private join-result [(scope Scope) (form reader/Form) (prior signature/Type) (next Expr) (label text/T)]
@@ -2073,9 +2080,9 @@
         (let slot (array/get (get plan omitted) (- i (array/length written)))
           (new Argument slot true (ref/null reader/Form)
             (default-value (array/get resolved slot) (get (array/get params slot) presence)) (ref/null declaration/Parameter)))))))]
-    (match (array/find written (lambda [arg] (signature/exits (get arg type))))
-      ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
-      (_ (new Expr form (array/get resolved size) (variant Op Call callee args))))))
+    (match (first-exit written 0)
+      ((non-null exit) (new Expr form exit (variant Op Interrupted (array/get resolved size) written)))
+      (null (new Expr form (array/get resolved size) (variant Op Call callee args))))))
 
 (fn/private retry-operands [(out (array/T Expr)) (pending (list/T i32/T))
   (check (-> i32/T (result/T Expr signature/Error)))] (result/T (array/T Expr) signature/Error)

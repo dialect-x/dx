@@ -1065,6 +1065,30 @@
           (signature/bounded bound))
         (_ false)))))
 
+(test "strict operations and named calls keep the first exit in written order"
+  (let/* [
+    (code (lambda [(value text/T)] (text/format
+      "(fn pair [(x i32/T) (y i32/T) (z i32/T :default 0)] i32/T (+ x y))\n"
+      "(fn f [] i32/T " value ")")))
+    (check (lambda [(value text/T)]
+      (let index (index-of (code value))
+        (body/check index (signature index "f")))))]
+    (and
+      (match (check "(< (return 1) (return 2))")
+        ((Ok {type result op (Do (:array {type left} {type right}))})
+          (and (ref/same (get result token) (get left token))
+            (! (ref/same (get result token) (get right token)))
+            (match (get result head) ((Exit {name "bool/T"}) true) (_ false))))
+        (_ false))
+      (match (check "(pair :y (return 1) :x (return 2))")
+        ((Ok {type result op (Interrupted {name "i32/T"} (:array {type first} {type second}))})
+          (and (ref/same result first) (! (ref/same result second))))
+        (_ false))
+      (match (check "(pair :y 0 :x (return 3))")
+        ((Ok {type result op (Interrupted _ (:array _ {type second}))}) (ref/same result second))
+        (_ false))
+      (reports (code "(pair :y (return 1) :x false)") "argument :x of 'pair' expects i32/T, got bool/T"))))
+
 (test "call arguments keep written order and point to the declared default"
   (let/* [
     (index (index-of "(fn g [(x i32/T) (y bool/T :default true) (z i32/T :default 0)] i32/T x) (fn f [] i32/T (g :z 3 :x 1))"))
