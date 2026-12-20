@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up repeated [checks](docs/spec/launch-cache.md) of individual standard library modules.
-Verify that edits, aliases and files outside the installation still use the correct dependencies.
+Distinguish a known absent callback from a possibly present callback in [effect checks](docs/spec/helpers.md).
+Exercise guarded matches, fallback calls and nested results.
 
 ## Bootstrap details
+
+Repeated [standard library checks](docs/spec/launch-cache.md) can reuse a validated result for a regular module in the installation.
+Checks after edits retain its `std/` namespace and validate the compiler and its dependencies.
 
 The [effect checker](docs/spec/helpers.md) tracks whether a generic helper returns `Some` or `None` after specialization.
 It accounts for [early returns](verify/optional-callbacks.md#propagated-absence) through `try/option` before ruling out a caller’s fallback.
@@ -46,9 +49,6 @@ A cursor sees changes ahead of it and stays exhausted after the first miss.
 
 The [benchmark index](bench/README.md) groups commands by workload.
 [Resident query samples](bench/queries.md#recorded-linux-query-timings) record the compiler, machine, input sizes and sample counts.
-
-[Structural rewrites](.claude/skills/dx/references/commands/rewrite.md) can reorder or repeat several parts of each match.
-The CLI, resident checker and JSON-RPC editor preserve the spelling of every captured form.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -35,7 +35,8 @@ Use `dx check` for full syntax and type checking.
 
 Use `./dx check FILE` to validate a library or script and its imports.
 It is silent on success and reports file compilation errors on stderr.
-The compiler checks all reachable module declarations, including unused function bodies, and skips function and module WAT rendering.
+The compiler checks every function body in the entry and reachable project modules without rendering WAT.
+[Standard imports](../../../../../docs/spec/lowering.md) supply declarations and signatures, so check a standard module directly to validate its bodies.
 Checking never invokes the script.
 
 A successful file check can be reused while the compiler, directory grants and all recorded source hashes still match.
@@ -44,11 +45,12 @@ On Linux with `sha256sum`, a previously checked loose file can go straight to th
 The next check verifies the contents that the compiler actually read.
 Errors and piped inputs are checked afresh.
 
-When the last two path components name a registered source file such as `std/map.dx`, `check`, `type` and `definition` read that file in its standard library namespace.
+For a loose file in this installation’s standard directory, `check`, `type` and `definition` preserve its standard library namespace.
+For example, `std/map.dx` belongs to `std/map` in the installation, while a project’s own `std/map.dx` remains a project source.
 You can query the local declaration of `get` and still use `(get table size)` for field access.
 Local type names stay unqualified.
 An importing file sees them through its import alias.
-Checking an edited source does not replace the embedded copy used by other files.
+[Cached standard checks](../../../../../docs/spec/launch-cache.md) keep the same namespace after an edit.
 
 An unbound local can include a spelling suggestion.
 For example, `(let count 3 coutn)` reports `unbound name 'coutn'. Did you mean 'count'?` at the misspelled token.

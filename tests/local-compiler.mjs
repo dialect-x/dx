@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
+import {hash} from '../tools/artifact.mjs'
 import {bootstrapHeap, compilerArgs, compilerHeaps, largeTest} from '../tools/standalone.mjs'
 import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
@@ -366,6 +367,17 @@ function checkExplicit() {
       writeFileSync(join(withoutNode, 'node'), '#!/bin/bash\necho "unexpected Node check" >&2\nexit 91\n',
         {flag: 'wx', mode: 0o755})
       const direct = {...options, PATH: withoutNode + ':' + env.PATH}
+      // A linked runner can grant the standard directory of another installation.
+      const builtin = join(root, 'std/bool.dx')
+      check(0, /^$/, options, [], builtin)
+      check(0, /^$/, {...direct, STOP_COMPILER: '1'}, [], builtin)
+      const runner = join(root, 'tools/standalone.mjs')
+      const saved = join(work, 'saved runner')
+      renameSync(runner, saved)
+      symlinkSync(join(repo, 'tools/standalone.mjs'), runner)
+      check(91, /unexpected Node check/, direct, [], builtin)
+      rmSync(runner)
+      renameSync(saved, runner)
       const revise = n => {
         writeFileSync(file, valid.replace('42', n))
         utimesSync(file, 1, 1)
@@ -399,6 +411,14 @@ function checkExplicit() {
       const other = join(cold, 'dx-check-v1')
       const [name] = readdirSync(other)
       assert.deepEqual(readFileSync(join(records, name)), readFileSync(join(other, name)))
+      // Even a misplaced record must leave extension validation to the host.
+      const upper = join(root, 'std/Upper.DX')
+      const record = path => join(records, hash(path) + '.inputs')
+      writeFileSync(upper, '#!/usr/bin/env dx\n' + valid, {flag: 'wx'})
+      writeFileSync(record(upper), readFileSync(record(builtin)), {flag: 'wx'})
+      const before = readFileSync(log)
+      check(91, /unexpected Node check/, {...direct, BASHOPTS: 'nocasematch'}, [], upper)
+      assert.deepEqual(readFileSync(log), before)
       if (spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0) {
         const entry = join(dir, 'run.dx')
         const code = '(import unused) (import std/cli) (import std/clock)\n' +
@@ -893,6 +913,9 @@ function checkCheckout(shim) {
     const piped = (source = input) => spawnSync(dx, ['check', '-'], {cwd: app, env, input: source, encoding: 'utf8'})
     checkListing()
     check(0, /^$/)
+    // The standard entry shares a dependency with the compiler that checks it.
+    writeFileSync(standard, '(import std/bool)', {flag: 'wx'})
+    check(0, /^$/, {}, [], standard)
     const sample = 'inspection.dx'
     const source = `(fn id [(x i32/T)] i32/T x)
 (fn main [] unit/T (do (id 1) ()))`
@@ -943,6 +966,14 @@ function checkCheckout(shim) {
     assert.equal(execFileSync(dx, ['select', '--forms', '(form fn app)', directory],
       {cwd: app, env, encoding: 'utf8'}), input + '\n')
     check(0, /^$/)
+    check(0, /^$/, {STOP_COMPILER: '1'}, [], standard)
+    // Even a backdated edit must be read under the original standard namespace.
+    writeFileSync(standard, Buffer.from([255]))
+    utimesSync(standard, originalTime, originalTime)
+    check(1, /^std\/fixture\.dx: invalid UTF-8 at byte 0\n$/, {}, [], standard)
+    writeFileSync(standard, '(import std/bool) (fn answer [] i32/T 42)')
+    check(0, /^$/, {}, [], standard)
+    check(0, /^$/, {STOP_COMPILER: '1'}, [], standard)
     assert.equal(piped().status, 0)
     const diagnostic = piped('(fn app [] unit/T false)')
     assert.equal(diagnostic.status, 1)

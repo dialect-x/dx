@@ -332,14 +332,22 @@ verify_inputs() {
   actual=$(set -o pipefail; sha256sum - "$@" | sha256sum) || return 1
   [[ ${actual%% *} == "$proof" ]]
 }
+# The standard namespace requires the exact installation path even with nocasematch.
+proof_directory() {
+  [[ ! $1 -ef $repo/std ]] && return 0
+  # Linked host tools can resolve the standard preopen in another installation.
+  [ "$1" = "$repo/std" ] && [ "${entry##*.}" = dx ] && [[ $mode == check &&
+    ! -L $repo/tools && ! -L $repo/tools/standalone.mjs &&
+    ( -z $local_seed || ! -L $repo/tools/local-compiler.mjs ) ]]
+}
 cached_inputs() {
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base proof name file
   local selected=$standalone reject_newer=
   if [[ $mode == check || ${1-} == --check-times ]]; then reject_newer=1; fi
   case $selected in /*) ;; *) selected=$PWD/${selected#./} ;; esac
   local -a files=("$selected" "$entry")
-  [[ $cache == /* && -d $cache && ! $dir -ef $repo/std && ! -L $repo/std &&
-     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] || return 1
+  [[ $cache == /* && -d $cache && ! -L $repo/std &&
+     ! -e $dir/dx.lib && ! -L $dir/dx.lib && -f $entry && ! -L $entry ]] && proof_directory "$dir" || return 1
   # An entry edited since the last proof was published can skip this lookup.
   # Timestamps only reject candidates and never validate one.
   if [[ -n $reject_newer && $entry -nt $cache ]]; then return 1; fi
@@ -871,12 +879,13 @@ fi
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
-  local work query=check-inputs result=inputs
+  local work query=check-inputs result=inputs name=${entry##*/}
   local -a args=("${plain_compiler[@]}")
   [[ $entry == *.dx && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* && -d $cache &&
-     $dir != *::* && $repo != *::* && ! $dir -ef $repo/std && ! -L $repo/std &&
+     $dir != *::* && $repo != *::* && ! -L $repo/std &&
      ! -L $repo/tools/standalone.mjs && ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
-     $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] || exit 2
+     $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] && proof_directory "$dir" || exit 2
+  if [ "$dir" = "$repo/std" ]; then name=std/$name; fi
   key=$(printf '%s' "$entry" | sha256sum) || exit 2
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
@@ -913,7 +922,7 @@ refresh_file() (
     args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
   if message=$("${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
-    --entry "${entry##*/}" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>&1 >"$work/$result"); then
+    --entry "$name" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>&1 >"$work/$result"); then
     if [[ $mode != check ]]; then
       # A command requiring a custom host has no run proof.
       [[ $message == "dx-$mode-v1 "* ]] &&
@@ -939,7 +948,7 @@ refresh_file() (
     fi
   fi
   if [[ $status == 1 && $message == *.dx:* && $message != "lookup: "* ]]; then
-    node "$repo/tools/standalone.mjs" --source-error "$dir" "${entry##*/}" "Standalone compiler exited with $status" <<< "$message"
+    node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" <<< "$message"
     exit 1
   fi
   exit 2

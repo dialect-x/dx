@@ -104,7 +104,9 @@ export function stageCompiler(compiler, binary) {
 
 /** Publishes the ordered SHA-256 checks for a successful loose check, command or module on Linux. */
 export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs}, checkout, locate) {
-  if (layout.library || layout.file.includes('/') || inputs[0]?.[0] !== layout.file) return
+  if (layout.library || inputs[0]?.[0] !== layout.file) return
+  if (layout.file.includes('/') &&
+      (mode !== 'check' || layout.root !== layout.standard || !/^std\/[^/]+\.dx$/.test(layout.file))) return
   if (inputs.some(([name]) => name.includes('/') && !name.startsWith('std/'))) return
   const entry = locate(layout.file)
   const paths = new Map(inputs)
