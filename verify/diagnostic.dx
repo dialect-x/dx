@@ -1,0 +1,18 @@
+(import std/array)
+(import std/text)
+
+; Identifies where a generated program must prove a callback's host permissions.
+(enum Site (Argument text/T) (Field text/T) (Payload text/T i32/T))
+
+; Predicts the complete rejection for each forbidden call at the root.
+; An imported target has a qualified source name and an unqualified host name.
+(fn callback [(site Site) (bound text/T) (denied (array/T text/T)) (prefix text/T :default "")] (array/T text/T)
+  (array/map denied (lambda [name]
+    (let/* [
+      (label (match site
+        ((Argument parameter) (text/format "argument '" parameter "'"))
+        ((Field field) (text/format "field '" field "'"))
+        ((Payload tag index) (text/format "payload '" tag "[" index "]'"))))
+      (reason (if (text/= bound "") "must be host-independent" "exceeds its permitted effects"))]
+      (text/format "callback " label " " reason ": cannot verify :effects [" bound "]: root -> "
+        prefix name " -> env." name)))))

@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/text)
@@ -6,9 +7,8 @@
 (struct Run [(calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Pairs a storage check with its runnable source and the forbidden import for a mutation.
-; Only an enum payload has a positive slot number.
-(struct Case [(text text/T) (replay text/T) (expected bool/T) (bound (array/T text/T))
-  (denied (array/T text/T)) (slot i32/T) (runs (array/T Run)) (sameAsPrevious bool/T)] :derive [json/Encode])
+(struct Case [(text text/T) (replay text/T) (expected bool/T) (diagnostics (array/T text/T))
+  (denied (array/T text/T)) (runs (array/T Run)) (sameAsPrevious bool/T)] :derive [json/Encode])
 
 ; Encodes each inline declaration followed by its equivalent generic alias.
 (fn encode [(cases (array/T Case))] json/T (json/of cases))
@@ -49,13 +49,14 @@
   (let/* [
     (named (get spec alias))
     (kind (if (get spec native) "FnRef" "->"))
-    (bound (if (get spec read) (array/literal text/T "read") (array/literal text/T)))
-    (clause (text/format " :effects [" (text/join bound " ") "]"))
+    (bound (if (get spec read) "read" ""))
+    (clause (text/format " :effects [" bound "]"))
     (expected (match target ("read" (! (get spec read))) ("tick" true) (_ false)))
-    (denied (match site
-      ((Constructor) (array/literal text/T "tick"))
-      (_ (if expected (array/literal _ target) (array/literal _)))))
-    (slot (match site ((Payload n) n) (_ 0)))
+    (denied (if expected (array/literal text/T target) (array/literal _)))
+    (slot (match site
+      ((Constructor) (variant diagnostic/Site Argument "alias"))
+      ((Payload n) (variant _ Payload "Run" n))
+      (_ (variant _ Field "run"))))
     (maybe (match site ((OptionalField) true) (_ false)))
     (prelude (text/format (match site
       ((Field) "")
@@ -76,7 +77,7 @@
         (text/format prelude (declare type) aliases helper "\n(fn root [] i32/T"
           (if checked " :effects [read tick]" "") root ")"))))
     (program (source named true))]
-    (new Case program (if expected (source false false) program) expected bound denied slot
+    (new Case program (if expected (source false false) program) expected (diagnostic/callback slot bound denied) denied
       (array/literal _ (outcome target used)) named)))
 
 ; Vary permission and representation outside the site choices and put the alias last in every pair.

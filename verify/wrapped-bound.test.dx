@@ -45,7 +45,8 @@
       (match (array/get cases 84)
         ({expected true denied (:array "tick") trace (Optional {ticks 0 result 0})} true) (_ false))
       (match (array/get cases 345)
-        ({expected false bound (:array "read") trace (Optional {calls 1 result 7})} true) (_ false)))))
+        ({expected false diagnostics (:array) text source trace (Optional {calls 1 result 7})}
+          (text/contains source ":effects [read]")) (_ false)))))
 
 (test "a nullable field keeps its read bound when a direct call with the same local value is pure"
   (let/* [
@@ -65,7 +66,8 @@
           (text/contains report "(path \"root\" \"read\")"))
         (_ false))
       (match write
-        ({expected true bound (:array "read") denied (:array "tick")
+        ({expected true denied (:array "tick")
+          diagnostics (:array "callback field 'run' exceeds its permitted effects: cannot verify :effects [read]: root -> tick -> env.tick")
           trace (Nullable (:array {input 0 calls 1 result 7} {input 1 ticks 1 result 11}) (Field _))} true)
         (_ false))
       (text/contains (get write text) "(mut run (Maybe i32/T))")
@@ -85,6 +87,8 @@
           (match (json/field rejected "queries") ((None) true) (_ false))
           (match (json/field field "report") ((Some (String _)) true) (_ false))
           (match (json/field field "reports") ((None) true) (_ false))
-          (match (json/field write "slot") ((Some (String "run")) true) (_ false))
+          (match (json/field write "diagnostics")
+            ((Some (Array (:array (String "callback field 'run' exceeds its permitted effects: cannot verify :effects [read]: root -> tick -> env.tick")))) true)
+            (_ false))
           (match (json/field write "report") ((None) true) (_ false))))
       (_ false))))

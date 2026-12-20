@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/text)
@@ -9,11 +10,11 @@
 (struct Branch [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
 ; Stores both result branches and the flag that reaches the forbidden callback.
-(struct ResultCase [(text text/T) (expected bool/T) (bound (array/T text/T)) (denied (array/T text/T))
+(struct ResultCase [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (denied (array/T text/T))
   (runs (array/T Branch)) (input i32/T) (sameAsPrevious bool/T) (replay text/T)] :derive [json/Encode])
 
 ; Keeps a single execution for the optional argument with two layers of presence.
-(struct GuardCase [(text text/T) (expected bool/T) (bound (array/T text/T)) (denied (array/T text/T))
+(struct GuardCase [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (denied (array/T text/T))
   (runs (array/T Run)) (replay text/T) (sameAsPrevious bool/T)] :derive [json/Encode])
 
 ; Distinguishes result arguments from optional arguments to the imported helpers.
@@ -112,8 +113,10 @@
         " (task/" (get spec base) suffix " " value "))")))
     (code (source (if alias "-alias" "") " :effects [task/read tick]"))
     (replay (if denied (source "-unchecked" "") code))
-    (runs (array/init 2 (lambda [flag] (branch flag mode callee (get spec used)))))]
-    (variant _ Result (new ResultCase code denied (array/literal _ "task/read") (array/literal _ "tick") runs 1 alias replay))))
+    (runs (array/init 2 (lambda [flag] (branch flag mode callee (get spec used)))))
+    (targets (if denied (array/literal text/T "tick") (array/literal _)))
+    (messages (diagnostic/callback (variant _ Argument "f") "task/read" targets))]
+    (variant _ Result (new ResultCase code denied messages targets runs 1 alias replay))))
 
 ; Pairs inline and aliased result bounds for conditional, present and absent callbacks.
 (fn result-bounds [] (array/T Case) (array/init 144 result-case))
@@ -183,8 +186,10 @@
     (run (match input
       ((Given callee) (invoke callee (match (get spec action) ((Ignore) false) (_ true))))
       (_ (new Run 0 0 0))))
-    (runs (array/literal _ (if setup (with run {ticks (+ 1 (get run ticks))}) run)))]
-    (variant _ Guard (new GuardCase code denied (array/literal _ "guard/read") (array/literal _ "tick") runs replay alias))))
+    (runs (array/literal _ (if setup (with run {ticks (+ 1 (get run ticks))}) run)))
+    (targets (if denied (array/literal text/T "tick") (array/literal _)))
+    (messages (diagnostic/callback (variant _ Argument "f") "guard/read" targets))]
+    (variant _ Guard (new GuardCase code denied messages targets runs replay alias))))
 
 ; Pairs inline and aliased bounds for direct and applied calls with both option layers.
 (fn nested-bounds [] (array/T Case) (array/init 120 guard-case))

@@ -10,7 +10,7 @@
 (enum Mode (Check) (Run) (Rows) (Collision) :derive [json/Encode])
 
 ; Chooses the expected diagnostic for a rejected program.
-(enum Rule (Normal) (Field) (Nullable) (Storage) (Alias) (Argument) (Payload) (Sequence) (Direct) :derive [json/Encode])
+(enum Rule (Normal) (Sequence) (Direct) :derive [json/Encode])
 
 ; Identifies models with a separate report or specialization witness.
 (enum Probe (None) (Report) (Cache) :derive [json/Encode])
@@ -370,35 +370,33 @@
       (register "producer" "producers" 288 run skip-verification)
       (register "storage" "constructor-aliases" 192 run
         (change "(vector/push pending (argument-proof (get arg value) param))"
-          "(match (get (get param token) value) ((Symbol \"alias\") ()) (_ (vector/push pending (argument-proof (get arg value) param))))")
-        :rule (variant _ Alias))
-      (register "result-storage" "result-payloads" 192 run skip-payload-proof :rule (variant _ Payload)
+          "(match (get (get param token) value) ((Symbol \"alias\") ()) (_ (vector/push pending (argument-proof (get arg value) param))))"))
+      (register "result-storage" "result-payloads" 192 run skip-payload-proof
         :library "store")
-      (register "storage" "payload-bounds" 448 run skip-payload-proof :rule (variant _ Payload))
-      (register "result-storage" "paired-storage" 80 run skip-field-proof :rule (variant _ Storage)
+      (register "storage" "payload-bounds" 448 run skip-payload-proof)
+      (register "result-storage" "paired-storage" 80 run skip-field-proof
         :library "store")
       (register "result-storage" "optional-result-storage" 80 run
-        (change "(optional-result-targets shape name)" "(list/empty)") :rule (variant _ Storage)
+        (change "(optional-result-targets shape name)" "(list/empty)")
         :library "store")
-      (register "result-storage" "result-writes" 144 run skip-field-proof :rule (variant _ Field)
+      (register "result-storage" "result-writes" 144 run skip-field-proof
         :library "store")
-      (register "storage" "field-writes" 336 run skip-field-proof :rule (variant _ Field))
-      (register "storage" "optional-fields" 576 run skip-input-proof :rule (variant _ Field))
+      (register "storage" "field-writes" 336 run skip-field-proof)
+      (register "storage" "optional-fields" 576 run skip-input-proof)
       (register "pattern" "storage-setup" 210 run
         (change "(variant _ Visit (get arm body) ordinary\n          (match (get arm guard) ((Some guard) (need guard stack)) (_ stack)))"
           "(variant _ Visit (get arm body) ordinary stack)" :file "demand"))
-      (register "result-storage" "result-fields" 288 run skip-input-proof :rule (variant _ Field)
+      (register "result-storage" "result-fields" 288 run skip-input-proof
         :library "store")
-      (register "storage" "field-bounds" 288 run skip-input-proof :rule (variant _ Field))
-      (register "imported-bound" "result-bounds" 144 run skip-argument-proof :rule (variant _ Argument)
+      (register "storage" "field-bounds" 288 run skip-input-proof)
+      (register "imported-bound" "result-bounds" 144 run skip-argument-proof
         :library "task")
-      (register "imported-bound" "nested-bounds" 120 run skip-argument-proof :rule (variant _ Argument)
+      (register "imported-bound" "nested-bounds" 120 run skip-argument-proof
         :library "guard")
-      (register "wrapped-bound" "nullable-bounds" 192 run skip-argument-proof :rule (variant _ Nullable))
+      (register "wrapped-bound" "nullable-bounds" 192 run skip-argument-proof)
       (register "wrapped-bound" "optional-bounds" 576 run
         (change "(vector/push pending (argument-proof (get arg value) param))"
-          "(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))")
-        :rule (variant _ Argument))
+          "(match (get param presence) ((CaseDefault _ _ _) ()) (_ (vector/push pending (argument-proof (get arg value) param))))"))
       (register "row" "native" 144 run
         (change "((:or (Function item types) (Native item types))"
           "((Native _ _) (single (variant _ Closure)))\n    ((Function item types)"))

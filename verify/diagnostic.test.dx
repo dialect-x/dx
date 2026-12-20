@@ -1,0 +1,14 @@
+(import diagnostic)
+(import std/array)
+
+(test "an empty callback bound can reject more than one direct host call"
+  (let site (variant diagnostic/Site Argument "run")
+    (and
+      (match (diagnostic/callback site "" (array/literal text/T))
+        ((:array) true)
+        (_ false))
+      (match (diagnostic/callback site "" (array/literal _ "read" "tick") :prefix "task/")
+        ((:array
+          "callback argument 'run' must be host-independent: cannot verify :effects []: root -> task/read -> env.read"
+          "callback argument 'run' must be host-independent: cannot verify :effects []: root -> task/tick -> env.tick") true)
+        (_ false)))))

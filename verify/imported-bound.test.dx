@@ -33,7 +33,8 @@
       (paired cases 144)
       (= (array/length (array/filter items (lambda [item] (get item expected)))) 32)
       (match first
-        ({expected true input 1 bound (:array "task/read") denied (:array "tick")
+        ({expected true input 1 denied (:array "tick")
+          diagnostics (:array "callback argument 'f' exceeds its permitted effects: cannot verify :effects [task/read]: root -> tick -> env.tick")
           runs (:array {input 0 ticks 0 result 5} {input 1 ticks 1 result 11})} true)
         (_ false))
       (text/contains (get first replay) "(task/invoke-ok-closure-unchecked ")
@@ -60,7 +61,8 @@
       (match omitted ({runs (:array {ticks 0 result 0})} true) (_ false))
       (match (array/get items 84) ({runs (:array {calls 1 ticks 1 result 7})} true) (_ false))
       (match ignored
-        ({expected true bound (:array "guard/read") denied (:array "tick") runs (:array {calls 0 ticks 0 result 0})} true)
+        ({expected true denied (:array "tick") runs (:array {calls 0 ticks 0 result 0})
+          diagnostics (:array "callback argument 'f' exceeds its permitted effects: cannot verify :effects [guard/read]: root -> tick -> env.tick")} true)
         (_ false))
       (match (json/field (json/of ignored) "input") ((None) true) (_ false))
       (text/contains (get ignored replay) "(guard/ignore-native-unchecked :f ")

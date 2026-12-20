@@ -7,7 +7,8 @@
 The [dX result storage models](result-storage.dx) generate a single `store.dx` library for any selection of the five models.
 Its paired declarations give the success and failure callbacks different bounds.
 Its forwarding declarations let `resultFields`, `resultWrites` and `resultPayloads` vary the signature while keeping the stored type fixed.
-The [model tests](result-storage.test.dx) check both input values, alias order and the diagnostic slot for each kind of write.
+The [model tests](result-storage.test.dx) check both input values, alias order and the diagnostic for each kind of write.
+The [callback predictions](diagnostic.dx) distinguish the source name `store/tick` from its host name `env.tick` and identify the field, argument or payload that requires the proof.
 
 Run `node verify/effect.mjs --model pairedStorage --mutate` for 80 writes of a closure or native reference to imported storage.
 Compare construction, replacement, mutation through an alias and direct or indirect enum construction.

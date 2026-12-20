@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/text)
@@ -16,7 +17,7 @@
 (enum Trace (Optional Run) (Nullable (array/T Branch) Site))
 
 ; Compares three spellings of a bounded callback and preserves the selected aliases for replay.
-(struct Case [(text text/T) (expected bool/T) (bound (array/T text/T)) (denied (array/T text/T))
+(struct Case [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (denied (array/T text/T))
   (trace Trace) (replay text/T) (sameAsPrevious bool/T)])
 
 (struct/private Reports [(helper text/T)] :derive [json/Encode])
@@ -26,24 +27,20 @@
   (let/* [
     (members (vector/single (new json/Member "text" (json/of (get item text)))))
     (add (lambda [(key text/T) (value json/T)] (vector/push members (new json/Member key value))))
-    (bounds (lambda [] (do (add "bound" (json/of (get item bound))) (add "denied" (json/of (get item denied))))))
     (rejected (get item expected))
     (root (lambda [(report text/T)] (if rejected () (add "report" (json/of report)))))]
     (do
+      (add "expected" (json/of rejected))
+      (add "diagnostics" (json/of (get item diagnostics)))
+      (add "denied" (json/of (get item denied)))
       (match (get item trace)
-        ((Optional run) (do
-          (bounds)
-          (add "expected" (json/of rejected))
-          (add "runs" (json/of (array/literal _ run)))))
+        ((Optional run) (add "runs" (json/of (array/literal _ run))))
         ((Nullable runs site) (do
-          (add "expected" (json/of rejected))
-          (bounds)
           (add "runs" (json/of runs))
           (add "input" (json/of 1))
           (match site
-            ((Field report) (do (add "slot" (json/of "run")) (root report)))
+            ((Field report) (root report))
             ((Parameter report helper query) (do
-              (add "slot" (json/of "f"))
               (root report)
               (add "reports" (json/of (new Reports helper)))
               (if rejected () (add "queries" (json/of (array/literal _ (array/literal _ "4 13" query)))))))))))
@@ -99,10 +96,12 @@
       (if whole (text/format "\n(type/alias (Maybe A) (" wrapper " (Hook A)))") "")))
     (read (get contract read))
     (rejected (match callee ((Read) (! read)) ((Tick) true) (_ false)))
-    (bound (if read (array/literal text/T "read") (array/literal _)))
+    (site (match trace
+      ((Nullable _ (Field _)) (variant diagnostic/Site Field "run"))
+      (_ (variant _ Argument "f"))))
     (denied (if rejected (array/literal text/T (name callee)) (array/literal _)))
     (replay (if rejected (text/replace code (clause contract) "") code))]
-    (new Case code rejected bound denied trace replay named)))
+    (new Case code rejected (diagnostic/callback site (if read "read" "") denied) denied trace replay named)))
 
 (enum/private Mode (Required) (Optional) (Defaulted))
 

@@ -96,7 +96,7 @@ export async function verify(command, source, {mutation, evidence, worker, execu
     for (const sample of source.cases) {
       // Reject a mistaken selection before compiling a module that could loop indefinitely.
       if (execute !== undefined) assert.equal(execute, sample.runs !== undefined || sample.calls !== undefined, source.name)
-      const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, slot = 'f', input = 0, denied: forbidden = ['read'], bound, via: route} = sample
+      const {text, expected, path, unresolved, report = null, reports, unbounded, helperType, queries, replay, slot, input = 0, denied: forbidden = ['read'], bound, via: route} = sample
       // Send one revision for adjacent inspections and compare each original reply in order.
       const groups = [], predictions = []
       let current, root, module, check
@@ -179,21 +179,9 @@ export async function verify(command, source, {mutation, evidence, worker, execu
         }
         accepted++
       } else {
-        const field = source.rule === 'Field' || (source.rule === 'Nullable' && slot === 'run')
         if (sample.diagnostics !== undefined) {
           const body = diagnostic.startsWith(file) && diagnostic.slice(file.length).match(/^:\d+:\d+: (.+)$/s)?.[1]
           assert.ok(sample.diagnostics.includes(body), text + '\n' + diagnostic)
-        } else if (source.rule === 'Storage') {
-          const [name] = forbidden
-          const prefix = `${slot} exceeds its permitted effects: cannot verify :effects [${bound[0]}]: root -> `
-          assert.ok(diagnostic.endsWith(prefix + `store/${name} -> env.${name}`), text + '\n' + diagnostic)
-        } else if (field || ['Alias', 'Payload', 'Argument', 'Nullable'].includes(source.rule)) {
-          const reason = bound.length ? 'exceeds its permitted effects' : 'must be host-independent'
-          const label = source.rule === 'Alias' ? "callback argument 'alias'"
-            : source.rule === 'Payload' ? `callback payload 'Run[${slot}]'`
-            : field ? "callback field 'run'" : "callback argument 'f'"
-          const prefix = `${label} ${reason}: cannot verify :effects [${bound.join(' ')}]: root -> `
-          assert.ok(forbidden.some(name => diagnostic.endsWith(prefix + name + ' -> env.' + name)), text + '\n' + diagnostic)
         } else if (path) {
           const reason = unresolved ? 'indirect call' : 'env.read'
           assert.ok(diagnostic.endsWith('cannot verify :effects []: ' + [...path, reason].join(' -> ')),

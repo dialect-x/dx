@@ -31,6 +31,9 @@ Every effect model generates its programs and predictions in dX.
 The [model table](model.dx) registers each generator with its predicted case count, execution mode, diagnostic rule and compiler edit.
 The selector follows the generator's exported name, so `generic-results` becomes `genericResults`.
 The host loads the selected generators before checking any program and reuses their output for mutations.
+For a new rejection case, predict the complete message in the generator’s `diagnostics` array.
+Use an empty array for acceptance and list every permitted message when several shortest paths tie.
+The [callback checks](diagnostic.dx) show how to keep the proof site and import names in the prediction.
 
 Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
 The verifier loads the table from the [writer](writer.dx) and rejects unknown names before loading any generator.

@@ -12,6 +12,7 @@
 (fn/private matrix [(cases (array/T storage/Case)) (size i32/T) (rejections i32/T) (calls i32/T) (ticks i32/T)] bool/T
   (and
     (= (array/length cases) size)
+    (array/all cases (lambda [item] (= (array/length (get item diagnostics)) (if (get item expected) 1 0))))
     (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejections)
     (= (total cases (lambda [run] (get run calls))) calls)
     (= (total cases (lambda [run] (get run ticks))) ticks)
@@ -24,8 +25,8 @@
       (plain (array/get cases (* 2 i)))
       (named (array/get cases (+ (* 2 i) 1)))]
       (and
-        (match (get plain site) ((Forwarded false) true) (_ false))
-        (match (get named site) ((Forwarded true) true) (_ false))
+        (! (get plain sameAsPrevious))
+        (get named sameAsPrevious)
         (! (text/contains (get plain text) "(store/Task"))
         (text/contains (get named text) "(store/Task")
         (if (get plain expected)
@@ -47,7 +48,7 @@
       (matrix payloads 192 64 32 32) (forwarded payloads)
       (text/contains (get (array/get writes 24) text) "(let alias b (set alias run ")
       (match (array/get writes 24)
-        ({expected true denied "tick" runs (:array {calls 0 ticks 0 result 0} {calls 0 ticks 0 result 0})} true)
+        ({expected true denied (:array "tick") runs (:array {calls 0 ticks 0 result 0} {calls 0 ticks 0 result 0})} true)
         (_ false))
       (text/contains (get (array/get payloads 171) text) "(apply (variant/fn store/AliasEventErrNative Run)")
       (match (array/get payloads 171)
@@ -70,9 +71,11 @@
       (text/contains (get (array/get wrapped 1) text) "(Some (Some (Ok f)))")
       (text/contains (get (array/get wrapped 1) replay) "store/PlainPairedOption")
       (match (array/get wrapped 1)
-        ({expected true input 1 bound "store/read" denied "tick"} true) (_ false))
+        ({expected true input 1 denied (:array "tick")
+          diagnostics (:array "callback field 'run' exceeds its permitted effects: cannot verify :effects [store/read]: root -> store/tick -> env.tick")} true) (_ false))
       (match (array/get paired 48)
-        ({expected true input 0 bound "store/tick" denied "read"} true) (_ false)))))
+        ({expected true input 0 denied (:array "read")
+          diagnostics (:array "callback payload 'Run[1]' exceeds its permitted effects: cannot verify :effects [store/tick]: root -> store/read -> env.read")} true) (_ false)))))
 
 (test "only a forwarding alias requests byte comparison and each diagnostic keeps its slot"
   (let/* [
@@ -82,11 +85,13 @@
     (match (storage/encode cases)
       ((Array (:array plain named field payload))
         (and
-          (match (json/field plain "sameAsPrevious") ((None) true) (_ false))
+          (match (json/field plain "sameAsPrevious") ((Some (Bool false)) true) (_ false))
           (match (json/field named "sameAsPrevious") ((Some (Bool true)) true) (_ false))
-          (match (json/field plain "slot") ((Some (Number "1")) true) (_ false))
-          (match (json/field field "slot") ((Some (String "callback field 'run'")) true) (_ false))
-          (match (json/field payload "slot") ((Some (String "callback payload 'Run[1]'")) true) (_ false))))
+          (match (json/field plain "diagnostics")
+            ((Some (Array (:array (String "callback field 'run' exceeds its permitted effects: cannot verify :effects [store/read]: root -> tick -> env.tick")))) true)
+            (_ false))
+          (match (json/field field "sameAsPrevious") ((Some (Bool false)) true) (_ false))
+          (match (json/field payload "sameAsPrevious") ((Some (Bool false)) true) (_ false))))
       (_ false))))
 
 (test "the shared storage library declares both bounds and their unchecked counterparts"

@@ -1,3 +1,4 @@
+(import diagnostic)
 (import std/array)
 (import std/json)
 (import std/text)
@@ -5,35 +6,13 @@
 ; Predicts the host calls and result for one branch of the stored result.
 (struct Run [(input i32/T) (calls i32/T) (ticks i32/T) (result i32/T)] :derive [json/Encode])
 
-; Distinguishes a forwarded result and its alias from the two paired storage diagnostics.
-(enum Site (Forwarded bool/T) (Field) (Payload))
-
 ; Predicts storage validation, both executions and the forbidden call exposed by a mutation.
 (struct Case [(text text/T) (replay text/T) (expected bool/T) (runs (array/T Run))
-  (input i32/T) (site Site) (bound text/T) (denied text/T)])
-
-; The single-callback models use a numeric slot and only the alias requests byte comparison.
-(fn/private encode-case [(item Case)] json/T
-  (let/* [
-    (source (new json/Member "text" (json/of (get item text))))
-    (replay (new json/Member "replay" (json/of (get item replay))))
-    (expected (new json/Member "expected" (json/of (get item expected))))
-    (runs (new json/Member "runs" (json/of (get item runs))))
-    (input (new json/Member "input" (json/of (get item input))))
-    (bound (new json/Member "bound" (json/of (array/literal _ (get item bound)))))
-    (denied (new json/Member "denied" (json/of (array/literal _ (get item denied)))))
-    (slot (new json/Member "slot" (match (get item site)
-      ((Forwarded _) (json/of 1))
-      ((Field) (json/of "callback field 'run'"))
-      ((Payload) (json/of "callback payload 'Run[1]'")))))]
-    (variant _ Object (match (get item site)
-      ((Forwarded true) (array/literal _ source replay expected runs input slot bound denied
-        (new json/Member "sameAsPrevious" (json/of true))))
-      ((Forwarded false) (array/literal _ source replay expected runs input slot bound denied))
-      (_ (array/literal _ source expected runs input denied slot bound replay))))))
+  (input i32/T) (diagnostics (array/T text/T)) (denied (array/T text/T)) (sameAsPrevious bool/T)]
+  :derive [json/Encode])
 
 ; Encodes the selected cases before compiling any mutant.
-(fn encode [(cases (array/T Case))] json/T (variant _ Array (array/map cases encode-case)))
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (struct/private Shape [(ok bool/T) (native bool/T)])
 (enum/private Write (New) (Copy) (Set) (Variant) (Apply))
@@ -99,6 +78,16 @@
       (_ (trap)))
       (new Run input 0 ticks 0))))
 
+; A paired result uses an import from the storage module for both branches.
+(fn/private predict [(code text/T) (replay text/T) (rejected bool/T) (runs (array/T Run)) (input i32/T)
+  (write Write) (bound text/T) (target text/T) (alias bool/T :default false) (prefix text/T :default "")] Case
+  (let/* [
+    (site (match write
+      ((:or (Variant) (Apply)) (variant diagnostic/Site Payload "Run" 1))
+      (_ (variant _ Field "run"))))
+    (denied (if rejected (array/literal text/T target) (array/literal _)))]
+    (new Case code replay rejected runs input (diagnostic/callback site bound denied :prefix prefix) denied alias)))
+
 ; The true branch stores the callback and the false branch stores the integer five.
 ; Vary the forwarding signature while holding the nominal storage type fixed.
 (fn/private forward [(spec Shape) (write Write) (direct bool/T) (used bool/T) (target text/T)
@@ -126,7 +115,7 @@
     (code (source (if alias "Alias" "Inline") type (text/format " :effects [" grants "]")))
     (replay (if denied (source "Plain" (result-type spec "i32/T" "") "") code))
     (runs (array/literal _ (new Run 0 0 0 (if used 5 0)) (run 1 used target)))]
-    (new Case code replay denied runs 1 (variant _ Forwarded named) "store/read" "tick")))
+    (predict code replay denied runs 1 write "store/read" "tick" :alias named)))
 
 ; Each target crosses the storage spelling with the forwarding spelling, with the latter varying first.
 (fn/private forwarded [(writes (array/T Write)) (modes i32/T)] (array/T Case)
@@ -186,8 +175,8 @@
         (replay (if denied (text/replace code "store/Paired" "store/PlainPaired") code))
         (runs (array/literal _ (run 0 failure no :setup setup) (run 1 success yes :setup setup)))
         (bad-success (text/= yes "tick"))]
-        (new Case code replay denied runs (if bad-success 1 0) (if event (variant _ Payload) (variant _ Field))
-          (if bad-success "store/read" "store/tick") yes))))))
+        (predict code replay denied runs (if bad-success 1 0) write
+          (if bad-success "store/read" "store/tick") yes :prefix "store/"))))))
 
 ; Stores independently bounded success and failure callbacks.
 (fn paired-storage [] (array/T Case) (paired false))
