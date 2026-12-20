@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check [fallible option mapping](std/option.dx) against actual host calls for absent and present inputs.
-Compare inferred callback effects with eager argument setup, a returned error and recursive forwarding.
+Ignore a propagated error callback that belongs only to an unreachable match arm.
+Keep setup effects and possible failures when a guard or unknown input leaves a path open.
 
 ## Bootstrap details
+
+The [fallible mapping model](verify/error-handling.md#callbacks-mapped-by-case) checks missing, successful and failed transformations against actual host calls.
+The mapper tests also check the arguments used during setup and invocation.
 
 The [Wasm writer](docs/spec/emission.md) stores each completed function body in a byte array before processing the next one.
 [`vector/pack-into`](std/vector.dx) checks that the entire vector fits before writing any bytes.
@@ -46,9 +49,6 @@ It preserves argument order and repeated inputs without granting access to a fil
 
 [`option/try-map`](.claude/skills/dx/references/standard-library/results.md#mapping-a-payload) distinguishes a missing input from a transformation error.
 The [log filter](app/log-filter.dx) validates optional bounds this way and the [option laws](verify/laws.md#option-laws) check the three outcomes.
-
-The [callback checker](docs/spec/helpers.md) recognizes an unused chain of local copies in a receiving function.
-The original parameter and every alias still count when invoked, returned or captured.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

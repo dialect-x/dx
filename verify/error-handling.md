@@ -46,8 +46,15 @@ Exercise `result/map`, `result/map-error` and `option/map` directly and through 
 Compare the general row with calls that always invoke the callback or always skip it.
 Forward a captured callback through a recursive helper that copies it and calls the wrapper twice with different argument orders.
 Require one setup call when supplied and two callback calls only for the active case.
-Check the import path and call count when constructing either argument reads from the host.
+Check the import path, call count and ordered arguments when constructing either argument reads from the host.
+Setup passes zero and the callback receives the payload three.
 The mutation inverts case selection and must let a forbidden call reach the host.
+
+Run `node verify/effect.mjs --model fallibleMappers --mutate` for 144 [fallible mapping programs](result-mapper.dx) and 288 executions.
+Each `option/try-map` callback can return either an `Ok` or an `Err`.
+The [checks](result-mapper.test.dx) distinguish absence, success and failure with different return values.
+They also compare the inferred callback effects of a general wrapper with the effects of wrappers that always skip or always invoke the callback.
+An error from the first of two independent transformations still permits the second call when the caller discards the first result.
 
 ## Raised and forwarded errors
 

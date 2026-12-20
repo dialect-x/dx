@@ -132,6 +132,7 @@
         (change "(stored-target scope bindings (get item value))"
           "(variant _ Some (variant _ Direct (single (variant _ Closure))))"))
       (register "result-mapper" "case-mappers" 216 rows invert-case)
+      (register "result-mapper" "fallible-mappers" 144 rows invert-case)
       (register "callback-result" "matched-inputs" 160 rows (change "(same-case tag (get entry tag))" "true"))
       (register "delivery" "projected-inputs" 48 rows
         (change "(select-field shape key site (lambda [item] (same-field (get item field) key)))"
