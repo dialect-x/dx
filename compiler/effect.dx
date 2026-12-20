@@ -224,14 +224,14 @@
 
 (fn/private optional-callback [(type signature/Type)] bool/T
   (match (default/row-payload type)
-    ((Some inner) (callable (default/row-leaf inner)))
+    ((non-null inner) (callable (default/row-leaf inner)))
     (_ false)))
 
 ; Keep the constructor separate from the targets that a call can reach.
 ; A present null and an absent option have the same targets but take different match arms.
 (fn/private tagged-option [(type signature/Type)] bool/T
   (match (default/payload type)
-    ((Some inner)
+    ((non-null inner)
       (match (signature/underlying inner)
         ({head (Builtin) name "Nullable"} (optional-callback inner))
         (_ (or (signature/callable inner) (function/callback-arms inner) (tagged-option inner)))))
@@ -3329,7 +3329,7 @@
   (let/* [
     (cases (try/result (variant/cases ctx type (get type source) (get type token))))
     (child (match (default/payload type)
-      ((Some inner) (variant (option/T Known) Some (try/result (result-input ctx inner select))))
+      ((non-null inner) (variant (option/T Known) Some (try/result (result-input ctx inner select))))
       (_ (variant _ None))))
     (entries (array/map cases (lambda [item]
       (let slots (match child
@@ -4104,7 +4104,7 @@
     ((Some {success success failure failure}) :when (! (signature/bounded type))
       (let wrapped (lambda [(item signature/Type)] bool/T
         (match (default/payload item)
-          ((Some child) (function/closure-input child))
+          ((non-null child) (function/closure-input child))
           (_ false)))
         (or (wrapped success) (wrapped failure))))
     (_ false)))

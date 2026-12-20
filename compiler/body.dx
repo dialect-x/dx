@@ -1565,19 +1565,21 @@
     (do (symbol/remember-callee index owner name sig before)
       (variant _ Ok (variant _ Declared sig)))))
 
+(fn/private local-target [(scope Scope) (token reader/Form) (entry Local)] Target
+  (do (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token) :local true)
+    (let type (match (get entry type)
+      ((Alias sig) (return (variant _ Declared sig)))
+      ((Known type) type)
+      ((Await pending)
+        (match (get pending value)
+          ((Some value) (get value type))
+          (_ (return (variant _ DelayedLocal (get entry token) pending))))))
+      (variant _ Bound (new Expr token type (variant Op Local (get entry token)))))))
+
 (fn/private target [(scope Scope) (token reader/Form) (name text/T)
   (declared-only bool/T :default false)] (result/T Target signature/Error)
   (match (if declared-only (ref/null Local) (local scope name))
-    ((non-null entry)
-      (do (symbol/refer (get scope index) (get scope source) token (get scope source) (get entry token) :local true)
-        (let type (match (get entry type)
-          ((Alias sig) (return (variant _ Ok (variant _ Declared sig))))
-          ((Known type) type)
-          ((Await pending)
-            (match (get pending value)
-              ((Some value) (get value type))
-              (_ (return (variant _ Ok (variant _ DelayedLocal (get entry token) pending)))))))
-          (variant _ Ok (variant _ Bound (new Expr token type (variant Op Local (get entry token))))))))
+    ((non-null entry) (variant _ Ok (local-target scope token entry)))
     (null (declared-target scope token name))))
 
 (fn/private arity [(scope Scope) (token reader/Form) (name text/T) (count i32/T) (given i32/T)]
@@ -4124,7 +4126,7 @@
 ; Only named construction accepts an optional field's payload.
 ; Copies and positional calls replace the stored option itself.
 (fn/private input-type [(type signature/Type) (wrap bool/T)] signature/Type
-  (if wrap (match (default/payload type) ((Some payload) payload) (_ (trap))) type))
+  (if wrap (ref/require-non-null (default/payload type)) type))
 
 (fn/private wraps [(input record/Input) (copy bool/T)] bool/T
   (and (! copy) (match input
@@ -4733,8 +4735,8 @@
     (input (array/get items 1))
     (value (try/result (infer scope input (option-hint scope input expected))))
     (item (match (default/payload (get value type))
-      ((Some type) type)
-      ((None) (raise (error scope input (text/format "argument 1 of 'try/option' expects "
+      ((non-null type) type)
+      (null (raise (error scope input (text/format "argument 1 of 'try/option' expects "
         (standard-label scope "std/option" "option/T") ", got " (signature/render-type (get value type))))))))]
     (match (get scope probe)
       ((Some probe)
@@ -4755,8 +4757,8 @@
             ((None) (raise (error scope head "cannot infer lambda result for 'try/option'")))
             ((Some target)
               (match (default/payload target)
-                ((Some _) (variant _ Ok (new Expr form item (variant Op TryOption target value (variant _ None)))))
-                ((None) (raise (error scope head (text/format "'try/option' requires a function or lambda returning "
+                ((non-null _) (variant _ Ok (new Expr form item (variant Op TryOption target value (variant _ None)))))
+                (null (raise (error scope head (text/format "'try/option' requires a function or lambda returning "
                   (standard-label scope "std/option" "option/T") ", got " (signature/render-type target))))))))))))))
 
 ; Error payloads share evidence separately from the successful return values.
@@ -6578,7 +6580,9 @@
   (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (match (get form value)
     ((Symbol name)
-      (match (try/result (target scope form name))
+      (match (match (local scope name)
+        ((non-null entry) (local-target scope form entry))
+        (null (try/result (declared-target scope form name))))
         ((DelayedLocal token pending) (delayed-reference form token pending receiver expected context guide recipient))
         ((Bound expr) (local-reference scope form expr recipient))
         ((Declared sig) (reference scope form name sig expected guide :recipient recipient))

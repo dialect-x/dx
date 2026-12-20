@@ -307,6 +307,20 @@
       ((Err {message "unbound name 'i64/low-bits'"}) true)
       (_ false))))
 
+(test "local values keep delayed and declared callbacks through repeated uses"
+  (let/* [
+    (code (text/format
+      "(fn (id A) [(v A)] A v) (fn step [] i32/T 0)\n"
+      "(fn use [(f (-> i32/T i32/T)) (v i32/T)] i32/T (f v))\n"
+      "(fn f [(v i32/T)] i32/T\n"
+      "  (let/* [(alias id) (step (lambda [x] (alias x))) (first (use step (use alias v)))]\n"
+      "    (use step first)))"))
+    (index (index-of code))]
+    (and
+      (result/is-ok (body/check index (signature index "f")))
+      (reports (text/replace code "(use step first)" "(use step false)")
+        "input.dx:5:15: argument 2 of 'use' expects i32/T, got bool/T" true))))
+
 (test "each shadowing initializer refers to the previous binder"
   (let/* [
     (index (index-of "(fn f [(x i32/T)] i32/T (let/* [(x x) (x x)] x))"))

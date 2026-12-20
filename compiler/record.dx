@@ -358,7 +358,7 @@
                 (type (try/result (if data-only (signature/annotation ctx written) (function/storage-type ctx written))))
                 (checked (signature/bounded type))
                 (_ (if (and checked (!= (array/length parts) (+ at 2))
-                  (match (default/row-payload type) ((None) true) (_ false)))
+                  (ref/is-null (default/row-payload type)))
                   (raise (signature/error ctx token "a checked callback field requires an explicit initializer")) ()))
                 (declared (if (or checked (= (array/length parts) (+ at 2))) type
                   (try/result (signature/annotation declaration (array/get parts (+ at 1))))))

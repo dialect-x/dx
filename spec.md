@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce allocations when the checker resolves local references and follows optional callback types.
-Measure full commands and repeated editor queries while keeping diagnostics and definitions stable.
+Keep failed editor inspections in dX when the compiler can render the complete diagnostic.
+Compare results and startup costs with the host fallback across ordinary sources and imported data.
 
 ## Bootstrap details
+
+The [body checker](compiler/body.dx) skips an intermediate `Ok` allocation when it resolves a local value.
+[Callback checks](compiler/default.dx) reuse the type argument under an option while preserving the original aliases.
 
 The Linux [launcher](docs/spec/launcher.md) can reuse verified checks, runs and builds with simple JSON or CSV imports.
 [Cache tests](tests/local-compiler.mjs) backdate changes to the data and compare the results with cold builds.
@@ -46,9 +49,6 @@ The [label component](app/label/label.dx) uses `global/private` to track a pendi
 
 [`csv/read`](.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) retains the original row and field ranges in a complete document.
 [Tests](tests/csv.test.dx) compare decoded values and UTF-16 errors with the streaming parser.
-
-A [factory](docs/spec/factory-rows.md) can return a forwarding closure in a nullable reference without invoking its callback.
-The [generated checks](verify/returned-callbacks.md) distinguish setup and live calls and enforce explicit return bounds.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

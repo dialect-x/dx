@@ -5,36 +5,38 @@
 (import symbol)
 (import variant)
 (import std/array)
-(import std/option)
 (import std/result)
 (import std/text)
 
-; Recognizes an optional input.
-; @returns the type inside a standard option after alias expansion.
-(fn payload [(type signature/Type)] (option/T signature/Type)
-  (match (signature/underlying type)
+(fn/private option-item [(type signature/Type)] (Nullable signature/Type)
+  (match type
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
-      (variant _ Some item))
-    (_ (variant _ None))))
+      (ref/nullable item))
+    (_ (ref/null signature/Type))))
+
+; Recognizes an optional input.
+; @returns the type inside a standard option after alias expansion or null for other types.
+(fn payload [(type signature/Type)] (Nullable signature/Type)
+  (option-item (signature/underlying type)))
 
 ; Finds the next option payload or a directly callable non-null reference.
 ; Other nullable types do not expose their fields as callback dependencies.
-(fn row-payload [(type signature/Type)] (option/T signature/Type)
+(fn row-payload [(type signature/Type)] (Nullable signature/Type)
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)}
-      (if (signature/callable inner) (variant _ Some inner) (variant _ None)))
-    (_ (payload type))))
+      (if (signature/callable inner) (ref/nullable inner) (ref/null signature/Type)))
+    ((:as _ base) (option-item base))))
 
 ; Finds the callback candidate beneath options and an optional nullable reference.
 (fn row-leaf [(type signature/Type)] signature/Type
   (match (row-payload type)
-    ((Some inner) (row-leaf inner))
+    ((non-null inner) (row-leaf inner))
     (_ type)))
 
 ; Rebuilds the wrappers around the callback carrying its row annotation.
 (fn with-row-leaf [(type signature/Type) (leaf signature/Type)] signature/Type
   (match (row-payload type)
-    ((Some inner) (with (signature/underlying type) {args (array/literal _ (with-row-leaf inner leaf))}))
+    ((non-null inner) (with (signature/underlying type) {args (array/literal _ (with-row-leaf inner leaf))}))
     (_ leaf)))
 
 ; Validates a default at its declaration.
@@ -55,8 +57,8 @@
               (_ (check ctx source name type marker value)))))
         ((Keyword "optional") :when (= remaining 1)
           (match (payload type)
-            ((Some _) (variant _ Ok (variant _ Optional marker)))
-            ((None) (raise (signature/problem source marker
+            ((non-null _) (variant _ Ok (variant _ Optional marker)))
+            (null (raise (signature/problem source marker
               (text/format "optional " (if field "field" "parameter") " '" name "' expects (option/T Item)"))))))
         (_ (raise (signature/problem source marker (if field "unsupported field modifier" "unsupported parameter declaration"))))))))
 

@@ -148,7 +148,7 @@
 ; Recognizes a result with callbacks beneath one or more standard options.
 (fn option-result [(type signature/Type)] bool/T
   (match (default/payload type)
-    ((Some inner) (propagation/callback-result (default/row-leaf inner)))
+    ((non-null inner) (propagation/callback-result (default/row-leaf inner)))
     (_ false)))
 
 ; Resolves the representative callback for a parameter's row.
@@ -749,7 +749,7 @@
     (match mode
       ((:or (Required) (NullDefault _)) (variant _ Ok ()))
       ((:or (Optional _) (CaseDefault _ _ {name "None"}))
-        :when (match (default/payload type) ((Some _) true) (_ false)) (variant _ Ok ()))
+        :when (! (ref/is-null (default/payload type))) (variant _ Ok ()))
       (_ (raise (signature/error ctx site "a bounded callback can only default to null or an absent standard option"))))))
 
 ; Checks input permissions at every arrow and reverses the comparison on descent.

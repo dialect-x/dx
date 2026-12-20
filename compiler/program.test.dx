@@ -1,5 +1,6 @@
 (import body)
 (import call-site)
+(import default)
 (import effect)
 (import function)
 (import program)
@@ -1294,6 +1295,28 @@
                 (_ false))))
           (_ false)))))]
     (and (verify true) (verify false))))
+
+(test "row payloads follow aliases but only standard options supply an omitted argument"
+  (match (check (text/format
+    "(import std/option :as o) (import dep :as other) "
+    "(type/alias Step (-> i32/T)) (type/alias Slot (Nullable Step)) "
+    "(type/alias Task (o/T Slot)) (struct Item []) "
+    "(fn f [(job Task) (plain (Nullable Item)) (outer (Nullable Task)) (fake (other/T Slot))] i32/T 0)")
+    "(enum (T A) (None) (Some A))")
+    ((Ok (:array {signature {parameters (:array {type job} {type plain} {type outer} {type fake})}}))
+      (match (default/payload job)
+        ((non-null slot)
+          (and
+            (ref/same slot (array/get (get (signature/underlying job) args) 0))
+            (ref/is-null (default/payload slot))
+            (match (default/row-payload slot)
+              ((non-null step) (and (signature/callable step) (ref/same step (default/row-leaf job))))
+              (_ false))
+            (ref/is-null (default/row-payload plain))
+            (ref/is-null (default/row-payload outer))
+            (ref/is-null (default/payload fake))))
+        (_ false)))
+    (_ false)))
 
 (test "helper checks distinguish callback parameters from callback results"
   (let code (text/format
