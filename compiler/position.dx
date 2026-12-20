@@ -1,3 +1,4 @@
+(import content)
 (import declaration)
 (import body)
 (import demand)
@@ -879,9 +880,17 @@
       ((Some {recording (Recorded prior) rows saved}) :when (and (! definition) (ref/same prior pass))
         (variant (option/T RowCache) Some saved))
       (_ (variant _ None))))]
-    (array/try-map requests (lambda [cursor]
-      (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor :rows rows))
-        (variant _ Ok (get hit answer)))))))
+    (array/try-map requests (lambda [cursor] (result/T text/T signature/Error)
+      (do
+        (match (get file rows)
+          ((non-null fields)
+            (match (content/field-at fields (get cursor at))
+              ((non-null field)
+                (return (variant _ Ok (if definition (source/location file (get field start)) (get field type)))))
+              (_ ())))
+          (_ ()))
+        (let hit (try/result (resolve input (symbol/focus (get pass index) cursor) items local (get pass tests) cursor :rows rows))
+          (variant _ Ok (get hit answer))))))))
 
 ; Keep the declaration order and avoid allocating a result for every miss.
 (fn/private declarations [(q Query) (owner text/T) (forms (array/T reader/Form)) (i i32/T)] (result/T unit/T signature/Error)

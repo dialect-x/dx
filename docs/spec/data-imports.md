@@ -129,7 +129,11 @@ The first row must have between one and 10,000 fields, each a string, boolean or
 Every later row must supply exactly the same fields with the same types.
 A duplicate or unexpected field points to its key, a type mismatch to its value and a missing field to the closing brace.
 A definition query on `port` in `(get server port)` leads to the quoted field in the first row.
-In the JSON file, semantic selectors match the top-level keys and the field declarations in the first row of each table.
+In the JSON file, semantic selectors match the top-level keys and the field names in every row.
+For the example above, `./dx type --with-definition settings.json --select '(atom port)'` lists both occurrences with type `i32/T`.
+Each occurrence keeps its own quoted range and points to `settings.json:3:23`.
+Use `./dx references settings.json 4 37` on the second row to list both keys.
+A field named `port` in a different table or a top-level getter with the same name has its own definition.
 
 ## Other values
 

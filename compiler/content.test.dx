@@ -242,6 +242,7 @@
               ((Ok rows) (text/= rows (text/format
                 "[{\"start\":1,\"end\":7,\"type\":\"(-> i32/T)\",\"definition\":\"settings.json:1:2\"},"
                 "{\"start\":22,\"end\":33,\"type\":\"i32/T\",\"definition\":\"settings.json:1:23\"},"
+                "{\"start\":62,\"end\":68,\"type\":\"i32/T\",\"definition\":\"settings.json:1:23\"},"
                 "{\"start\":84,\"end\":90,\"type\":\"text/T\",\"definition\":\"settings.json:1:85\"}]")))
               (_ false))
             (match (pipeline/query-selector pass "(any (atom rows-1) (atom Row-servers) (atom cached) (atom array-1))" false)
@@ -252,6 +253,36 @@
       (invalid "(fn wrong [] cfg/Row-copy (immutable-array/get (cfg/servers) 0))")
       (invalid "(fn drop [] unit/T (elements/drop cfg/rows-1))")
       (invalid "(fn read [] (Nullable (immutable-array/T cfg/Row-servers)) (global/get cfg/array-1))"))))
+
+(test "JSON row references follow decoded names within a single table after a cached import"
+  (let/* [
+    (cache (source/cache))
+    (data "{\r\n \"port\":0,\"servers\":[{\"tag\":\"🍋\",\"port\":1},\r\n {\"p\\u006frt\":2,\"tag\":\"ok\"}],\"copy\":[{\"port\":false},{\"port\":true}]}")
+    (client "(import \"settings.json\" :as cfg)")
+    (refs "[{\"start\":36,\"end\":42,\"definition\":\"settings.json:2:33\"},{\"start\":50,\"end\":61,\"definition\":\"settings.json:2:33\"}]")
+    (copy "[{\"start\":86,\"end\":92,\"definition\":\"settings.json:3:39\"},{\"start\":101,\"end\":107,\"definition\":\"settings.json:3:39\"}]")]
+    (and
+      (result/is-ok (files client data (variant _ Some cache)))
+      (match (source/load-entry "settings.json" (lambda [_] (trap)) false (variant _ None) (variant _ None)
+        :reuse (variant _ Some cache) :overlay (variant _ Some data))
+        ((Ok graph)
+          (and
+            (= (source/parse-count cache) 0)
+            (match (pipeline/prepare graph "check" "" :editor true)
+              ((Ok pass)
+                (and
+                  (equal/same (pipeline/references pass (variant _ Offset 54)) (variant _ Ok refs))
+                  (equal/same (pipeline/references pass (variant _ Coordinates 2 34)) (variant _ Ok refs))
+                  (equal/same (pipeline/references pass (variant _ Offset 104)) (variant _ Ok copy))
+                  (equal/same (pipeline/references pass (variant _ Selector "(atom tag)"))
+                    (variant _ Err "expected exactly one reference anchor"))
+                  (result/is-err (pipeline/references pass (variant _ Offset 61)))
+                  (equal/same (pipeline/query-offsets pass (array/literal i32/T 101 52 61 52 66 4) false)
+                    (variant _ Ok "[\"bool/T\",\"i32/T\",null,\"i32/T\",\"text/T\",\"(-> i32/T)\"]"))
+                  (equal/same (pipeline/query-offsets pass (array/literal i32/T 66 56 101 10) true)
+                    (variant _ Ok "[\"settings.json:2:23\",\"settings.json:2:33\",\"settings.json:3:39\",null]"))))
+              (_ false))))
+        (_ false)))))
 
 (test "JSON row edits preserve old snapshots and omit unused rows from a client"
   (let/* [

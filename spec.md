@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Resolve field names in every row of a JSON table to the declaration in its first row.
-Keep the original spans in type and reference results and distinguish identical field names in different tables.
+Reduce allocation during local reads in the Wasm emitter.
+Check fallthrough, nullable slots and captured variables and compare emitted modules byte for byte.
 
 ## Bootstrap details
+
+[JSON field queries](docs/spec/data-imports.md#arrays-of-objects) resolve every row key to the field declared in the first row of its table.
+[Editor tests](compiler/content.test.dx) check original spellings, shared declarations and repeated lookups when an imported file becomes the entry.
 
 [Arrays of JSON objects](docs/spec/data-imports.md#arrays-of-objects) expose a distinct immutable row type for each table.
 [Import tests](tests/settings.test.dx) check reordered fields, shared arrays, escaped names and typed access through multiple aliases.
@@ -46,9 +49,6 @@ Keep the original spans in type and reference results and distinguish identical 
 
 [Record declarations](docs/spec/record-types.md) report the first field beyond the 10,000-field WasmGC limit.
 [Enum cases](docs/spec/enums.md) reserve one field for the tag and allow up to 9,999 payload fields.
-
-[JSON readers](std/json.dx) can locate the fields of object rows with `:locate-rows true`.
-[Range checks](tests/json-decode.test.dx) cover both root kinds, duplicate keys, escaped spellings and nested field values.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -19,8 +19,9 @@
 ; Maps a requested path to its contents or a read error.
 (type/alias Loader (-> text/T (result/T text/T text/T)))
 ; Retains a source file for diagnostics.
-; Associates the original text with its path.
-(struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T)) (mut digest (option/T text/T))])
+; Associates the original text with its path and any mapped row fields from the same snapshot.
+(struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T)) (mut digest (option/T text/T))
+  (rows (Nullable content/Rows))])
 ; Inspects a loaded namespace.
 ; Shares the reader's top-level forms with every namespace from the same file.
 (struct Unit [(source Source) (body module/T) (roots (array/T reader/Form))])
@@ -36,7 +37,7 @@
 
 ; Creates a source snapshot without scanning its text for line boundaries.
 (fn create [(path text/T) (input text/T)] Source
-  (new Source path input (variant _ None) (variant _ None)))
+  (new Source path input (variant _ None) (variant _ None) (ref/null content/Rows)))
 
 ; Shares the line index across diagnostics, editor queries and source maps for this snapshot.
 (fn lines [(source Source)] line-index/T
@@ -125,9 +126,17 @@
       (_ ())))]
     (match (get state revision)
       (_ :when (module/mapped owner)
-        (let doc (try/result (if (module/csv-file owner) (content/columns text) (content/settings text))
-          :map-error (lambda [e] (variant Error Content input e)))
-          (collect resolver owner input doc (variant _ None))))
+        (let failed (lambda [(e content/Error)] (variant Error Content input e))
+          (if (module/csv-file owner)
+            (let doc (try/result (content/columns text) :map-error failed)
+              (collect resolver owner input doc (variant _ None)))
+            (let/* [
+              (locate (or (= (vector/length (get state units)) 0) (match (get state revision) ((Some _) true) (_ false))))
+              (settings (try/result (content/settings text :locate locate) :map-error failed))
+              (source (match (get settings rows)
+                ((non-null _) (with input {rows (get settings rows)}))
+                (_ input)))]
+              (collect resolver owner source (get settings document) (variant _ None))))))
       ((Some _)
         (let/* [
           (prior (option/and-then saved (lambda [file] (get file snapshot))))
