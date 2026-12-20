@@ -21,5 +21,9 @@ DTDs and undeclared entities are rejected.
 The [CSV cursor](../../std/csv.dx) attaches a one-based record and field to syntax and input failures on a fallible stream.
 The [column filter](../../app/csv-columns.dx) and [tape reader](../../pkg/technical-analysis/tape.dx) keep the original offset or cause alongside that position.
 
+The [complete CSV reader](../../.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) returns decoded fields with half-open UTF-16 ranges for each field and record.
+It uses the streaming parser for syntax and keeps blank records distinct from empty fields.
+The [CSV tests](../../tests/csv.test.dx) compare field values and error offsets with the stream and recover the original field spellings.
+
 The [streaming benchmark](../../bench/launch.md#streaming-selectors) checks the [CSV column selector](../../app/csv-columns.dx) and [JSON Lines field selector](../../app/json-field.dx) on 1,024 records each.
 The [format checks](../../tests/commands/formats.sh) cover empty input, split UTF-8 sequences and partial output before an error in both script and compiled modes.

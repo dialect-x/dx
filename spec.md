@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Retain the original field ranges when reading a CSV document for source inspection.
-Compare the decoded fields and syntax errors with the streaming reader and measure its standalone size and speed.
+Let a namespace hide immutable and mutable globals behind its exported functions.
+Check visibility in reads, writes, exports and initializers and exercise the label component's transfer buffer.
 
 ## Bootstrap details
+
+[`csv/read`](.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) retains the original row and field ranges in a complete document.
+[Tests](tests/csv.test.dx) compare decoded values and UTF-16 errors with the streaming parser.
 
 A [factory](docs/spec/factory-rows.md) can return a forwarding closure in a nullable reference without invoking its callback.
 The [generated checks](verify/returned-callbacks.md) distinguish setup and live calls and enforce explicit return bounds.
@@ -46,9 +49,6 @@ The [editor tests](compiler/content.test.dx) match decoded keys with selectors s
 
 The [scalar resolver](compiler/symbol.dx) reuses qualified spellings when the imported name already matches.
 [Lookup tests](compiler/symbol.test.dx) cover shadowed names, abbreviated aliases and supplementary characters.
-
-The [effect checker](docs/spec/helper-positions.md) can defer a nullable closure passed to a provably unread parameter.
-[Generated programs](verify/optional-callbacks.md#calls-through-nullable-references) check argument setup separately from callback invocation.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

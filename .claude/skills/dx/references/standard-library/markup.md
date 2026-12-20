@@ -13,7 +13,7 @@ See [csv-row.dx](../../../../../app/csv-row.dx).
 
 `(csv/rows chunks)` consumes an `(iter/T text/T)` and returns an `(iter/T (result/T csv/Row i64/T))`.
 Each input chunk must be valid Unicode text.
-For a complete document use `(csv/rows (iter/of-array (array/literal text/T document)))`.
+For complete input with [source ranges](#csv-source-ranges), use `csv/read`.
 
 Use `(csv/try-rows (cli/stdin-chunks))` to stream CSV from stdin.
 Given a cursor of `(result/T text/T E)`, `csv/try-rows` yields `(result/T csv/Row (csv/ReadError E))`.
@@ -42,6 +42,38 @@ After a closing quote the reader accepts a doubled quote, comma, record terminat
 The first malformed record yields one `Err` with the zero-based UTF-16 offset across all chunks.
 An unterminated quote reports the end offset.
 Previously yielded rows remain available and later pulls return `None`.
+
+### CSV source ranges
+
+Use `(csv/read input)` for a complete document.
+It returns `(result/T (array/T csv/LocatedRow) i32/T)` and treats every record alike, including a header if present.
+A syntax error returns the zero-based UTF-16 offset of the first invalid code unit or the input length for an unterminated quote.
+
+Each row has a `fields` array of `csv/LocatedField` values.
+Rows and fields use zero-based UTF-16 offsets from the start of the input.
+The half-open range `[start, end)` of a row includes its commas and excludes its record terminator.
+A field's range excludes separators and preserves its original spelling, including enclosing quotes, doubled quotes and embedded newlines.
+Its `value` contains the decoded text.
+An unquoted empty field has an empty range and a quoted empty field spans both quotes.
+
+```dx
+(import std/csv)
+(import std/text)
+
+(test "a quoted CSV field keeps its original spelling"
+  (let input "name,kind\r\n\"a\"\"b\",x\n"
+    (match (csv/read input)
+      ((Ok (:array _ {fields (:array name _)}))
+        (and
+          (text/= (get name value) "a\"b")
+          (text/= (text/slice-code-units input (get name start) (get name end)) "\"a\"\"b\"")))
+      (_ false))))
+
+(test "a missing CSV field can be reported at the end of a short or blank row"
+  (match (csv/read "name,note\r\nAda\r\n\r\n")
+    ((Ok (:array _ {fields (:array _) end 14} {fields (:array) start 16 end 16})) true)
+    (_ false)))
+```
 
 ## XML
 

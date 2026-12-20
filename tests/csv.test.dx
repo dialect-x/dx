@@ -3,6 +3,7 @@
 (import std/csv)
 (import std/iter)
 (import std/result)
+(import std/text)
 (import std/utf8)
 
 (fn/private parse [(chunks (array/T text/T))] (array/T (result/T csv/Row (csv/ReadError unit/T)))
@@ -57,3 +58,58 @@
           ((:array (Ok (:array "h")) (Err (Input {record n field 2} (InvalidUtf8 at))))
             (and (i64/= n (i64/from-i32 2)) (i64/= at (i64/from-i32 4))))
           (_ false)))))))
+
+(test "CSV ranges include the spelling of a quoted field and exclude record terminators"
+  (match (csv/read "a,\"🙂,\"\"b\"\r\n\r\n,\n\"\"\r")
+    ((Ok (:array
+      {start 0 end 10 fields (:array {value "a" start 0 end 1} {value "🙂,\"b" start 2 end 10})}
+      {start 12 end 12 fields (:array)}
+      {start 14 end 15 fields (:array {value "" start 14 end 14} {value "" start 15 end 15})}
+      {start 16 end 18 fields (:array {value "" start 16 end 18})})) true)
+    (_ false)))
+
+(test "CSV ranges distinguish empty input, blank lines and a trailing empty field at EOF"
+  (and
+    (match (csv/read "") ((Ok (:array)) true) (_ false))
+    (match (csv/read "\r\n\n\r🙂,")
+      ((Ok (:array
+        {fields (:array) start 0 end 0}
+        {fields (:array) start 2 end 2}
+        {fields (:array) start 3 end 3}
+        {fields (:array {value "🙂" start 4 end 6} {value "" start 7 end 7}) start 4 end 7})) true)
+      (_ false))))
+
+(test "CSV field ranges recover the original spelling while decoded values agree with the chunked reader"
+  (let tokens (array/literal text/T "" " " "a" "🙂" "\"\"" "\"a\"" "\"a,\"\"🙂\"" "\"a\r\nb\"" "\"\"\"\"")
+    (array/all tokens (lambda [left]
+      (array/all tokens (lambda [right]
+        (let/* [
+          (source (text/format left "," right))
+          (middle (text/code-unit-length left))
+          (length (text/code-unit-length source))]
+          (match (csv/read source)
+            ((Ok (:array {fields (:array a b) start 0 end last}))
+              (and
+                (= last length)
+                (= (get a start) 0)
+                (= (get a end) middle)
+                (= (get b start) (+ middle 1))
+                (= (get b end) last)
+                (text/= (text/slice-code-units source (get a start) (get a end)) left)
+                (text/= (text/slice-code-units source (get b start) (get b end)) right)
+                (match (parse (array/literal _ left "," right))
+                  ((:array (Ok (:array x y))) (and (text/= (get a value) x) (text/= (get b value) y)))
+                  (_ false))))
+            (_ false)))))))))
+
+(test "complete CSV input reports the first streaming syntax error in UTF-16 units"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (low (ref/cast text/T (u16-array/literal 56898)))
+    (invalid (array/literal text/T "a\"b" "\"x\" " "\"\"\"" "ok\r\n🙂,\"bad" "\"🙂\"x\r\n\"" "a,b\nc,\"d\re\n"
+      (text/join (array/literal _ "ok,🙂\n" "\"") high) (text/join (array/literal _ "\"" "\"") low)))]
+    (array/all invalid (lambda [source]
+      (match (array/try-of-iter (csv/rows (iter/of-array (array/literal _ source))))
+        ((Err offset)
+          (match (csv/read source) ((Err at) (i64/= (i64/from-i32 at) offset)) (_ false)))
+        (_ false))))))

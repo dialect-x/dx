@@ -157,3 +157,61 @@
 ; Reports the current record and field on input or syntax errors and stops after the first failure.
 (fn (try-rows E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T Row (ReadError E)))
   (read-rows chunks (variant/fn (ReadError E) Input) (variant/fn (ReadError E) Syntax)))
+
+; Pairs a decoded field with its half-open UTF-16 range in the input.
+; The range includes any enclosing and doubled quotes and excludes separators.
+(struct LocatedField [(value text/T) (start i32/T) (end i32/T)])
+
+; Locates a complete record before its terminator using half-open UTF-16 offsets.
+; A blank record has no fields and an empty range.
+(struct LocatedRow [(fields (array/T LocatedField)) (start i32/T) (end i32/T)])
+
+; Each decoded quote occupies one extra code unit in the quoted source.
+(fn/private quoted-end [(value text/T) (at i32/T) (end i32/T)] i32/T
+  (if (= at (text/code-unit-length value)) end
+    (quoted-end value (+ at 1) (if (= (text/code-unit-at value at) 34) (+ end 1) end))))
+
+; Only inspect fields the streaming parser has validated.
+(fn/private locate [(input text/T) (start i32/T) (value text/T)] LocatedField
+  (let/* [
+    (after (+ start (text/code-unit-length value)))
+    (end (if (and (< start (text/code-unit-length input)) (= (text/code-unit-at input start) 34))
+      (quoted-end value 0 (+ after 2)) after))]
+    (new LocatedField value start end)))
+
+(fn/private fill-fields [(input text/T) (row Row) (fields (array/T LocatedField)) (i i32/T) (end i32/T)] i32/T
+  (if (= i (array/length row)) end
+    (let field (locate input (+ end 1) (array/get row i))
+      (do (array/set fields i field)
+        (fill-fields input row fields (+ i 1) (get field end))))))
+
+(fn/private locate-row [(input text/T) (start i32/T) (row Row)] LocatedRow
+  (if (= 0 (array/length row)) (new LocatedRow (array/literal _) start start)
+    (let/* [
+      (first (locate input start (array/get row 0)))
+      (fields (array/repeat first (array/length row)))
+      (end (fill-fields input row fields 1 (get first end)))]
+      (new LocatedRow fields start end))))
+
+(fn/private after-row [(input text/T) (end i32/T)] i32/T
+  (if (= end (text/code-unit-length input)) end
+    (if (and (= (text/code-unit-at input end) 13) (< (+ end 1) (text/code-unit-length input))
+      (= (text/code-unit-at input (+ end 1)) 10))
+      (+ end 2) (+ end 1))))
+
+(fn/private collect [(input text/T) (source (iter/T (result/T Row i64/T)))
+  (start i32/T) (out (vector/T LocatedRow))] (result/T (array/T LocatedRow) i32/T)
+  (match (iter/next source)
+    ((None) (variant _ Ok (array/of-vector out)))
+    ; A single input string bounds every streaming offset by its i32 length.
+    ((Some (Err at)) (variant _ Err (i64/low-bits at)))
+    ((Some (Ok row))
+      (let item (locate-row input start row)
+        (do (vector/push out item)
+          (collect input source (after-row input (get item end)) out))))))
+
+; Reads a complete CSV document with source ranges for each record and field.
+; Reports the first syntax error's zero-based UTF-16 offset, using the input length for an unterminated quote.
+(fn read [(input text/T)] (result/T (array/T LocatedRow) i32/T)
+  (let chunks (iter/of-array (array/literal (result/T text/T i64/T) (variant _ Ok input)))
+    (collect input (read-rows chunks offset offset) 0 (vector/create))))
