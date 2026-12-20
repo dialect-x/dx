@@ -61,6 +61,11 @@ Each entry carries its one-based line, zero-based UTF-16 start, level, title and
 The title includes the contents of code spans without their backticks.
 Use `markdown/for-each-heading` to visit the inline spans directly.
 
+Use `link/find-headings` to match a literal substring of a title or fragment under Unicode full case folding.
+The optional `:within` fragment limits the search to one section, including the heading itself.
+The search keeps the original lines and suffixes, so a match for a duplicate heading still points to the right section.
+An unknown section returns `None` and a search with no matches returns `Some` with an empty array.
+
 Pass a source string and a fragment to `link/section` to read the [original Markdown](../README.md#reading-one-markdown-section).
 The result starts at the beginning of the heading line and stops before the next heading at the same level or closer to the root.
 It includes intervening blank lines and preserves a missing final newline.

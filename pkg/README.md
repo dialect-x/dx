@@ -45,16 +45,20 @@ Use `./dx check FILE` for language diagnostics and `tools/check-docs.sh` to chec
 
 The [section command](section.dx) reads UTF-8 Markdown from standard input.
 Without arguments it lists the one-based line, heading level, fragment and title on each row, separated by tabs.
-Copy the fragment with or without the leading `#`.
+Use `--search TERM` to list headings whose titles or fragments contain the term after Unicode case folding.
+Give a fragment as well to search just that heading and its subsections.
+A search with no matches prints nothing and succeeds.
+Copy a fragment with or without the leading `#`.
 Quote a leading `#` in the shell so it reaches the command.
 
 ```sh
 ./dx run pkg/section.dx < docs/index.md
 ./dx run pkg/section.dx '#work-on-the-compiler' < docs/index.md
+./dx run pkg/section.dx --search row a-to-c < docs/glossary.md
 ./dx run pkg/section.dx callback-row < docs/glossary.md
 ```
 
-The output includes the heading line and all subsections with their original line endings.
+A fragment on its own prints the heading line and all subsections with their original line endings.
 The reader skips headings inside fenced examples and assigns repeated headings the same [numeric suffixes](documentation/README.md#local-links) as the link checker.
 An unknown fragment or invalid UTF-8 produces a diagnostic on standard error and exits with status 1.
 

@@ -123,17 +123,36 @@
       (if (<= (get heading level) level) (get heading start)
         (section-end headings (+ i 1) level end)))))
 
+(struct/private Span [(start i32/T) (end i32/T)])
+
+(fn/private bounds [(headings (array/T Heading)) (name text/T) (end i32/T)] (option/T Span)
+  (option/map (array/find-index headings (lambda [h] (text/= (get h fragment) name))) (lambda [i]
+    (let h (array/get headings i)
+      (new Span (get h start) (section-end headings (+ i 1) (get h level) end))))))
+
 ; Returns a heading and its subsections up to the next heading of equal or lower numeric level.
 ; Accepts a fragment without its hash and preserves all source text and line endings in that range.
 (fn section [(source text/T) (name text/T)] (option/T text/T)
-  (let headings (outline source)
-    (match (array/find-index headings (lambda [h] (text/= (get h fragment) name)))
-      ((None) (variant _ None))
-      ((Some index)
-        (let/* [
-          (heading (array/get headings index))
-          (end (section-end headings (+ index 1) (get heading level) (text/code-unit-length source)))]
-          (variant _ Some (text/slice-code-units source (get heading start) end)))))))
+  (option/map (bounds (outline source) name (text/code-unit-length source))
+    (lambda [span] (text/slice-code-units source (get span start) (get span end)))))
+
+; Finds headings by a case-folded substring of the displayed title or the fragment without its hash.
+; Keeps original lines and fragment suffixes even when searching within one section.
+; Returns None only if the requested section is missing.
+(fn find-headings [(source text/T) (term text/T) (within (option/T text/T) :default (variant _ None))]
+  (option/T (array/T Heading))
+  (let/* [
+    (headings (outline source))
+    (end (text/code-unit-length source))
+    (range (match within
+      ((Some name) (bounds headings name end))
+      (_ (variant _ Some (new Span 0 end)))))
+    (key (unicode/fold-case term))]
+    (option/map range (lambda [span]
+      (array/filter headings (lambda [h]
+        (and (>= (get h start) (get span start)) (< (get h start) (get span end))
+          (or (text/= key "") (text/contains (unicode/fold-case (get h title)) key)
+            (text/contains (unicode/fold-case (get h fragment)) key)))))))))
 
 ; Resolves same-line links against the source path without filesystem access.
 ; Fences and inline code hide link syntax while code in a heading contributes to its text.

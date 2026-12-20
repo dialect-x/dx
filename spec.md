@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Find a [documentation heading](pkg/README.md#reading-one-markdown-section) by a case-insensitive part of its title or fragment.
-Keep the original line numbers and fragment suffixes when searching inside one section.
+Trace a direct throw from a [private helper](verify/exceptions.md#aggregate-and-result-handlers) through a callback factory.
+Compare the returned targets with an inline throw and keep any effects of evaluating arguments.
 
 ## Bootstrap details
+
+The [section reader](pkg/README.md#reading-one-markdown-section) can search titles and fragments across a page or inside one section.
+Use `./dx run pkg/section.dx --search row < docs/glossary.md` to find the callback and host row definitions.
 
 The [callback checker](verify/exceptions.md#aggregate-and-result-handlers) follows a checked sequence through its first guaranteed exit.
 Later returns can no longer add unreachable host calls to the result, and the checker still enforces their declared contracts.
@@ -46,9 +49,6 @@ Length-boundary tests check the first body, following data and module name toget
 
 The [builder prefix proof](verify/builder-prefix.md) checks the fragment copies and the final UTF-16 cut against the complete input.
 Its Wasm controls split a surrogate pair across appends and detect both missed units and reads past the final fragment.
-
-A protected expression with a [guaranteed exit](verify/exceptions.md#aggregate-and-result-handlers) has no ordinary callback result.
-The checker retains explicit returns and the handlers even when the last operand has a different type.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -12,7 +12,8 @@ Use `./dx` in this checkout for the development commands below.
 Start with the source being changed and one similar use in `std/`, `app/` or `tests/`.
 Open the [documentation index](../../../docs/index.md) for a task or the [glossary](../../../docs/glossary.md) for an unfamiliar term.
 Read only the topic needed for the change.
-Use the [section reader](../../../docs/index.md#read-one-section) to list headings or fetch a definition with `./dx run pkg/section.dx callback-row < docs/glossary.md`.
+Use the [section reader](../../../docs/index.md#read-one-section) to find a term with `./dx run pkg/section.dx --search callback < docs/glossary.md`.
+Read one definition with `./dx run pkg/section.dx callback-row < docs/glossary.md`.
 For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).
 
 ## Choose a reference

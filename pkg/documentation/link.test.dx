@@ -61,6 +61,35 @@
       (= (set/size (get page headings)) (array/length headings))
       (array/all headings (lambda [h] (set/contains (get page headings) (get h fragment)))))))
 
+(test "heading searches fold the title and the globally assigned fragment"
+  (let source "# Straße!\n## A `B`\n# Straße\n# a-b\n"
+    (and
+      (match (link/find-headings source "STRASSE")
+        ((Some (:array {line 1 title "Straße!"} {line 3 fragment "straße-1"})) true)
+        (_ false))
+      (match (link/find-headings source "a b")
+        ((Some (:array {line 2 fragment "a-b"})) true)
+        (_ false))
+      (match (link/find-headings source "A-B-1")
+        ((Some (:array {line 4 title "a-b"})) true)
+        (_ false)))))
+
+(test "a scoped search keeps global suffixes and stops at the next sibling"
+  (let source "## A\n# Parent\n## A\n### A\n# Next\n## A"
+    (and
+      (match (link/find-headings source "a" :within (variant _ Some "parent"))
+        ((Some (:array {line 2 fragment "parent"} {line 3 fragment "a-1"} {line 4 fragment "a-2"})) true)
+        (_ false))
+      (match (link/find-headings source "" :within (variant _ Some "a-1"))
+        ((Some (:array {line 3 fragment "a-1"} {line 4 fragment "a-2"})) true)
+        (_ false))
+      (match (link/find-headings source "next" :within (variant _ Some "parent"))
+        ((Some (:array)) true)
+        (_ false))
+      (match (link/find-headings source "a" :within (variant _ Some "missing"))
+        ((None) true)
+        (_ false)))))
+
 (test "a section preserves indentation, mixed endings, nested headings and fenced examples"
   (let/* [
     (child "#### Child\r\nbody 🪶\r\n\r")
