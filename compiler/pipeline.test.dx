@@ -2439,6 +2439,35 @@
         {composite (Array _)} {composite (Struct _)} {composite (Function _)})}) true)
       (_ false))))
 
+(test "layout expands callback aliases once per concrete argument"
+  (let/* [
+    (aliases (array/init 5 (lambda [i]
+      (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))"))))
+    (open (text/join (array/repeat "(FnRef " 32) ""))
+    (close (text/join (array/repeat " i32/T)" 32) ""))
+    (expanded (text/format open "i32/T" close))
+    (echo (lambda [(t text/T)] (text/format "(fn echo [(x " t ")] " t " x)")))
+    (compact (text/format "(type/alias (L0 A) (FnRef A i32/T)) " (text/join aliases " ") " " (echo "(L5 i32/T)")))
+    (bytes (output (editor compact) false))]
+    (and
+      (equal/same bytes (output (editor (echo expanded)) false))
+      (match (wasm/type-section bytes)
+        ((Ok {:types}) (= (array/length types) 33))
+        (_ false)))))
+
+(test "a callback alias keeps the record and enum in the same recursive layout"
+  (let/* [
+    (code (text/format
+      "(struct (Box T) [(call (Step T))]) "
+      "(enum (Tree T) (End) (Next (Box T))) "
+      "(fn echo [(x (Box i32/T))] (Box i32/T) x)"))
+    (bytes (output (editor (text/format "(type/alias (Step T) (FnRef (Tree T) i32/T)) " code)) false))]
+    (and
+      (equal/same bytes (output (editor (text/replace code "(Step T)" "(FnRef (Tree T) i32/T)")) false))
+      (match (wasm/type-section bytes)
+        ((Ok {groups (:array {explicit true count 5} {explicit false count 1})}) true)
+        (_ false)))))
+
 (test "deep record layouts assign every dependency before its user without recursive groups"
   (let/* [
     (depth 3000)

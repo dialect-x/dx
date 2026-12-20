@@ -2,7 +2,6 @@
 (import array-type)
 (import binary)
 (import identity)
-(import inference)
 (import name)
 (import record)
 (import signature)
@@ -31,12 +30,12 @@
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
-  (nodes (map/T i32/T (Nullable Node))) (fresh inference/T) (mut count i32/T) (mut stack (list/T Node))])
+  (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
-  (new T groups entry symbols heap (map/create) (inference/of-binders (array/literal _)) 0 (list/empty)))
+  (new T groups entry symbols heap (map/create) 0 (list/empty)))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
@@ -297,15 +296,15 @@
   (let/* [
     (type (try/result (signature/native-shape (get state symbols) input)))
     (shape (try/result (describe state type)))
-    (_ (match (list/find path (lambda [parent]
-      (and (signature/same-head type parent) (signature/expands (get parent args) (get type args)))))
-      ((Some _)
-        (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported")))
-      (_ ())))
-    (next (match shape
-      ((Array _) path)
-      (_ :when (= (array/length (get type args)) 0) path)
-      (_ (list/prepend type path))))
+    ; Only a generic declaration can introduce a new specialization while following its fields.
+    ; Anonymous callbacks and arrays pass the path through to types in their slots.
+    (next (match (get type head)
+      ((Named _) :when (> (array/length (get type args)) 0)
+        (if (list/any path (lambda [parent]
+          (and (signature/same-head type parent) (signature/expands (get parent args) (get type args)))))
+          (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported"))
+          (list/prepend type path)))
+      (_ path)))
     (order (get state count))
     (marker (match shape
       ((:or (Array _) (Continuation _ _)) (array/literal i32/T))
@@ -361,6 +360,14 @@
                   (let child (try/result (enter state type (get frame path)))
                     (walk state (list/prepend child frames))))))))))))
 
+; Layout needs distinct occurrences for growth checks.
+; Copy only the resolved type because an alias can also retain its arguments in the expansion.
+(fn/private fresh [(input signature/Type)] signature/Type
+  (let/* [
+    (base (signature/underlying input))
+    (args (get base args))]
+    (with base {args (if (= 0 (array/length args)) args (array/map args fresh))})))
+
 (fn/private resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
   (match (known state type)
     ((non-null node) (variant _ Ok node))
@@ -368,7 +375,7 @@
       ; One expression can reuse a type in a slot and inside a different slot.
       ; Give each occurrence its own identity before following recursive dependencies.
       (let/* [
-        (input (if (= 0 (array/length (get type args))) type (inference/substitute (get state fresh) type)))
+        (input (if (= 0 (array/length (get type args))) type (fresh type)))
         (root (try/result (enter state input (list/empty))))]
         (do (try/result (walk state (list/prepend root (list/empty))))
           (variant _ Ok (get root node)))))))

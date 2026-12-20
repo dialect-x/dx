@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid repeatedly expanding shared type aliases when building a Wasm module.
-Compare the emitted bytes for equivalent written types and aliases and retain checks for expanding generic layouts.
+Reduce the cost of registering deeply nested function types in a Wasm module.
+Keep the type order and bytes stable for singletons, linked modules and mutually recursive groups.
 
 ## Bootstrap details
+
+[Wasm layout](compiler/layout.dx) follows the resolved arguments of an alias once per occurrence.
+The [pipeline tests](compiler/pipeline.test.dx) compare the emitted bytes of nested aliases and written callback types.
 
 A returned lambda can pass a captured callback to a helper that [invokes it directly](docs/spec/row-polymorphism.md).
 Calling the helper later accounts for its effects and those of its arguments.
@@ -43,9 +46,6 @@ The [program tests](compiler/program.test.dx) expand short alias declarations in
 
 The [type printer](compiler/signature.dx) keeps unfinished arguments on the heap.
 Deep callback types retain their full text in diagnostics and position queries.
-
-`dx run --source-map` uses a [dX trace reader](tools/trace.dx) for the Wasmtime CLI.
-It forwards stderr as bytes and keeps the last 128 KiB to locate a trap in the running command.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

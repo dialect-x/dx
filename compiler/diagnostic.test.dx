@@ -353,6 +353,11 @@
       (rejects (text/format prefix "(enum (Safe T) (X (End (Option T)))) (enum (End T) (Z T)) (enum (First T) (X (Second (Option T)))) (enum (Second T) (Y (First (Option T))))")
         113 "expanding generic layout for 'Second'"))))
 
+(test "a callback alias exposes an expanding layout across a record and enum"
+  (marked "(type/alias (Step T) (FnRef (Tree T) i32/T)) (struct (Box T) [(call (Step T))]) "
+    "(enum (Tree T) (End) (Next (|Box (array/T T))))"
+    "expanding generic layout for 'Box'"))
+
 (test "leaf wrappers before expanding layouts preserve the first cycle location"
   (let prefix (text/format
     "(enum (Wrap A) (Box A)) (enum (Leaf A) (End A)) "
