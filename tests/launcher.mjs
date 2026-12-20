@@ -109,7 +109,7 @@ async function checkPreviews() {
 async function checkOpaquePreviews() {
   const duration = '(duration/of-milliseconds 1500)'
   assert.equal(invoke(['eval', '--import', 'std/duration', duration]), '"1.5 s" : duration/T\n')
-  const names = ['std/duration', 'std/datetime', 'std/timestamp', 'std/uuid', 'std/semver', 'std/zoned', 'std/tzif']
+  const names = ['std/duration', 'std/datetime', 'std/timestamp', 'std/uuid', 'std/semver', 'std/zoned', 'std/tzif', 'std/text']
   // Use two TZif blocks with one UTC offset and no transitions.
   const block = Array(51).fill(0)
   block.splice(0, 5, 84, 90, 105, 102, 50)
@@ -124,8 +124,15 @@ async function checkOpaquePreviews() {
   const long = zone(prefix + '🙂/Long')
   const version = '1.2.3-rc.1+linux.42'
   const date = '(datetime/try-parse "0000-02-29T15:01:03.001090")'
+  const joined = n => '(let b (text/builder) (do (text/append b "' + 'x'.repeat(n) +
+    '") (text/append b (ref/cast text/T (u16-array/literal 55357))) ' +
+    '(text/append b (ref/cast text/T (u16-array/literal 56898))) b))'
   const nullable = '(Nullable duration/T)'
   const input = [
+    joined(127), '(array/literal _ (ref/null text/Builder) (ref/nullable ' + joined(127) + '))',
+    '(array/literal _ ' + joined(128) + ')',
+    '(let b (text/builder) (array/literal _ (do (text/append b "a") b) (do (text/append b "b") b)))',
+    '(array/repeat (text/builder) 17)',
     '(duration/of-nanoseconds (i64/literal "-9223372036854775808"))',
     '(ref/null duration/T)', '(ref/nullable ' + duration + ')',
     '(array/literal _ (ref/null duration/T) (ref/nullable ' + duration + '))',
@@ -139,6 +146,11 @@ async function checkOpaquePreviews() {
   const lines = invoke(['eval', ...names.flatMap(name => ['--import', name]), '--stdio'], {input})
   const result = (name, value) => ({ok: true, type: '(std/result/T ' + name + '/T ' + name + '/Error)', value, truncated: false})
   assert.deepEqual(lines.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, type: 'text/Builder', value: '"' + 'x'.repeat(127) + '🙂"'},
+    {ok: true, type: '(array/T (Nullable text/Builder))', length: 2, value: '[null "' + 'x'.repeat(127) + '"…]', truncated: true},
+    {ok: true, type: '(array/T text/Builder)', length: 1, value: '["' + 'x'.repeat(128) + '"…]', truncated: true},
+    {ok: true, type: '(array/T text/Builder)', length: 2, value: '["ab" "ab"]', truncated: false},
+    {ok: true, type: '(array/T text/Builder)', length: 17, value: '[' + '"" '.repeat(16) + '… 1 more]', truncated: true},
     {ok: true, type: 'duration/T', value: '"-9223372036.854775808 s"'},
     {ok: true, type: nullable, value: 'null'},
     {ok: true, type: nullable, value: '"1.5 s"'},

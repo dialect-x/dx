@@ -16,6 +16,8 @@ Its worst-case running time grows with the product of the input lengths.
 Import `std/text` for `text/Builder`.
 Create one with `(text/builder)`, append fragments with `(text/append out fragment)` and call `(text/of-builder out)` for the accumulated immutable text.
 Use `(text/builder-length out)` for the UTF-16 code-unit count without taking a snapshot.
+Use `(text/builder-prefix out limit)` for a bounded snapshot without joining the full text.
+It follows `text/prefix-code-units` across fragment boundaries, including a surrogate pair split between appends.
 A snapshot preserves every UTF-16 unit, including an unpaired surrogate at a fragment boundary.
 Later appends leave previous snapshots unchanged.
 An append that would exceed 2,147,483,647 code units traps before modifying the builder.

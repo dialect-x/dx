@@ -18,6 +18,15 @@ $ ./dx eval --import std/semver '(semver/try-parse "1.2.3-rc.1+linux.42")'
 (Ok "1.2.3-rc.1+linux.42") : (std/result/T semver/T semver/Error)
 ```
 
+A [text builder](../standard-library/text.md) shows the text assembled when the expression finishes.
+An outer builder shows the entire string.
+A nested builder uses one slot and the same 128-unit limit as nested text, even when a surrogate pair spans two fragments.
+
+```console
+$ ./dx eval --import std/text '(let b (text/builder) (do (text/append b "hello") b))'
+"hello" : text/Builder
+```
+
 ## Scalars and references
 
 Results can be `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T`, `text/T`, `v128/T`, packed arrays or nested arrays of these types.

@@ -25,6 +25,11 @@ For a nested zoned timestamp the [prefix formatter](../../std/zoned.dx) copies o
 The [runtime](../../tools/eval-runtime.mjs) uses the compiler's text limit and one unit of lookahead to preserve an isolated high surrogate at the boundary.
 [Compiler tests](../../compiler/pipeline.test.dx) check formatter effects and reject unrelated opaque types even when they implement `text/Display`.
 
+A [text builder](../../std/text.dx) displays its current contents after the expression finishes, with the original `text/Builder` type.
+The outermost builder uses `text/of-builder`.
+A nested builder consumes one slot and uses `text/builder-prefix` to read only a bounded prefix with enough lookahead for a surrogate pair.
+The preview never clears a builder or changes the order of appends.
+
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
 The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.

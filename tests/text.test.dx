@@ -97,6 +97,37 @@
       (text/= (text/replace "🙂" low "") high)
       (text/= (text/join (array/literal text/T "" low) high) "🙂"))))
 
+(test "bounded builder snapshots match text prefixes across every split and limit"
+  (let/* [
+    (source (ref/cast text/T (units/literal 56320 65 55357 56898 55296 98 55296)))
+    (size (text/code-unit-length source))]
+    (iter/all (iter/range 0 (+ size 1)) (lambda [split]
+      (let/* [
+        (out (text/builder))
+        (_ (text/append out (text/slice-code-units source 0 split)))
+        (_ (text/append out ""))
+        (_ (text/append out (text/slice-code-units source split size)))]
+        (and
+          (text/= (text/builder-prefix out -2147483648) "")
+          (text/= (text/builder-prefix out 2147483647) source)
+          (iter/all (iter/range 0 (+ size 2)) (lambda [limit]
+            (text/= (text/builder-prefix out limit) (text/prefix-code-units source limit))))
+          (text/= (text/of-builder out) source)))))))
+
+(test "bounded builder snapshots preserve isolated high units until a low unit is appended"
+  (let/* [
+    (out (text/builder))
+    (empty (text/builder-prefix out 1))
+    (_ (iter/for-each (iter/range 0 130) (lambda [_] (text/append out "x"))))
+    (_ (text/append out (ref/cast text/T (units/literal 55357))))
+    (before (text/builder-prefix out 131))
+    (_ (text/append out (ref/cast text/T (units/literal 56898))))]
+    (and (text/= empty "")
+      (= (text/code-unit-length before) 131)
+      (= (text/code-unit-at before 130) 55357)
+      (= (text/code-unit-length (text/builder-prefix out 131)) 130)
+      (= (text/builder-length out) 132))))
+
 (test "builder snapshots preserve a trailing high surrogate across later appends"
   (let/* [
     (b (text/builder))

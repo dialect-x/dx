@@ -71,6 +71,8 @@ Plan the second field one slot deeper than the first because the host always vis
 Check the remaining budget again after visiting the first subtree.
 Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
+For `std/text/Builder`, snapshot the complete result with `std/text/of-builder` and nested values with `std/text/builder-prefix`.
+Request two extra UTF-16 units for a nested builder so a pair just beyond the visible text still indicates truncation.
 For standard calendar, duration, UUID and semantic version values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.
 The semantic version formatter returns its stored text.
 Use `std/zoned/format-prefix` for a nested zoned timestamp with two extra units so the host can detect clipping even at a surrogate pair.

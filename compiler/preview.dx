@@ -73,15 +73,22 @@
 (fn/private formatted [(layer signature/Type)] bool/T
   (match layer
     ({head (Builtin) name "Nullable" args (:array inner)} (formatted (signature/underlying inner)))
-    ({head (Named {owner (:or "std/date" "std/datetime" "std/duration" "std/semver" "std/timestamp" "std/uuid" "std/zoned")
-      token {value (Symbol "T")} private false form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}})
-      args (:array)} true)
+    ({head (Named {owner path token {value (Symbol name)} private false
+      form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}}) args (:array)}
+      (match path
+        ("std/text" (text/= name "Builder"))
+        ((:or "std/date" "std/datetime" "std/duration" "std/semver" "std/timestamp" "std/uuid" "std/zoned")
+          (text/= name "T"))
+        (_ false)))
     (_ false)))
 
-; A zone name can be arbitrarily long.
+; A builder or zone name can be arbitrarily long.
 ; Read one extra scalar so the host can distinguish a complete value from a clipped prefix.
 (fn/private display [(layer signature/Type) (read text/T) (outer bool/T)] text/T
   (match (get layer head)
+    ((Named {owner "std/text"})
+      (if outer (text/format "(std/text/of-builder " read ")")
+        (text/format "(std/text/builder-prefix " read " " (+ (text-limit) 2) ")")))
     ((Named {owner "std/zoned"}) :when (! outer)
       (text/format "(std/zoned/format-prefix " read " " (+ (text-limit) 2) ")"))
     (_ (text/format "(std/text/of " read ")"))))

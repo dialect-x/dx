@@ -109,6 +109,7 @@ export function checkTextFields(compile, work) {
     (fn append [(out text/Builder) (part text/T)] unit/T (text/append out part))
     (fn units [(out text/Builder)] i32/T (text/builder-length out))
     (fn snapshot [(out text/Builder)] text/T (text/of-builder out))
+    (fn bounded [(out text/Builder)] bool/T (text/= (text/builder-prefix out 2) "AA"))
     (fn full-builder [] text/Builder
       (let/* [(out (text/builder))
         (block (text/from-code-units (array/repeat 65 65536) 0 65536))]
@@ -181,6 +182,7 @@ export function checkTextFields(compile, work) {
   const full = api['full-builder']()
   api.append(full, literal(''))
   assert.equal(api.units(full), 2147483647)
+  assert.equal(api.bounded(full), 1)
   assert.throws(() => api.append(full, literal('x')), WebAssembly.RuntimeError)
   assert.equal(api.units(full), 2147483647)
   for (const [s, expected] of wordCases) {

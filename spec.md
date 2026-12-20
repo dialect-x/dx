@@ -35,6 +35,9 @@ Check the ordinary result, the handler and an earlier return against three separ
 
 ## Bootstrap details
 
+The [evaluator](docs/spec/evaluator.md) displays a text builder after the expression finishes.
+For a nested builder it takes a [bounded prefix](.claude/skills/dx/references/standard-library/text.md) without joining the whole result or splitting a surrogate pair.
+
 A [callback factory ending in `try`](verify/exceptions.md#aggregate-and-result-handlers) can now return a callback through a typed handler or a catch-all.
 When a handler reads a mutable field or an unknown payload, the checker keeps the call unresolved.
 
@@ -46,9 +49,6 @@ It checks a guarded `Some` arm only when the callback may be present and keeps t
 
 [Host-effect checks](docs/spec/host-effects.md) keep early returns inside constructor payloads and both operands of `select`.
 Even an operand whose value is discarded can return a different callback to the caller.
-
-[Rewrite templates](.claude/skills/dx/references/commands/rewrite.md#keep-a-run-of-arguments) can copy a range of children with `(:use 1 .. -1)`.
-This lets one patch update calls of different lengths while preserving comments between arguments.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
