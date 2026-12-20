@@ -133,6 +133,15 @@
           (! (signature/same left (nest-result x flag 20000))))))
     (_ false)))
 
+(test "type rendering preserves each argument and closing delimiter in a deep callback"
+  (match (check "(fn f [(x i32/T)] unit/T ())")
+    ((Ok {parameters (:array {type x})})
+      (let depth 20000
+        (text/= (signature/render-type (nest-result x x depth))
+          (text/format (text/join (array/repeat "(FnRef i32/T " depth) "") "i32/T"
+            (text/join (array/repeat ")" depth) "")))))
+    (_ false)))
+
 (test "native callbacks preserve declaration identity through aliases and compare anonymous slots"
   (match (check (text/format
     "(fn/type First (FnRef i32/T)) (fn/type Second (FnRef i32/T)) (type/alias Alias First) "

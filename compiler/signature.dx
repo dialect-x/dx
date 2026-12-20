@@ -1228,14 +1228,14 @@
         ((Index i) (text/format "(immutable-array/get " parent " " i ")"))))))]
     (text/format "(row " path (if (text/= tag "") "" (text/format " " tag)) ")")))
 
-(fn/private suffix [(type Type) (display (option/T (-> symbol/Definition text/T)) :default (variant _ None))] text/T
+(fn/private suffix [(type Type) (index (Nullable symbol/T)) (owner text/T)] text/T
   (match (get type permissions)
     (null ")")
     ((non-null {:imports :slots :calls :projections})
       (let names (array/map imports (lambda [item]
-        (match display
-          ((Some show) (apply show item))
-          (_ (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
+        (match index
+          ((non-null scope) (symbol/spelling scope owner item))
+          (null (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
         (if (= (array/length calls) 0)
           (text/format " :effects [" (effect-labels names slots projections) "])")
           (let/* [
@@ -1256,37 +1256,72 @@
   (if (and (text/= (get type name) "cont/T") (! (named-continuation type)))
     (text/format "continuation of " name) name))
 
+; Named native types stop expansion even when the declaration carries its complete signature.
+(fn/private atomic-name [(type Type)] bool/T
+  (or (! (ref/is-null (get type native-id)))
+    (and (= (array/length (get type args)) 0) (! (text/= (get type name) "[values]")))))
+
+(fn/private display-head [(index (Nullable symbol/T)) (owner text/T) (type Type)] text/T
+  (match (get type native-id)
+    ((non-null item)
+      (native-name type (match index
+        ((non-null scope) (symbol/display-name scope owner item))
+        (null (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
+    (null
+      (match index
+        (null (get type name))
+        ((non-null scope)
+          (match (get type head)
+            ((Named item) (symbol/display-name scope owner item))
+            ; View expansion uses binder names that cannot appear in source.
+            ((Variable _ _) :when (text/= (get type name) "[concrete]") "Self")
+            ((Variable _ _) :when (text/starts-with (get type name) "[type]")
+              (text/slice (get type name) 6 (text/code-unit-length (get type name))))
+            ((Projection _ trait label) (text/format "type/of " (symbol/spelling scope owner trait) " " label))
+            (_ (get type name))))))))
+
+; Each open application keeps its next argument and closing text until its children finish.
+(struct/private DisplayFrame [(args (array/T Type)) (mut next i32/T) (close text/T) (outer (Nullable DisplayFrame))])
+
+(fn/private open-display [(index (Nullable symbol/T)) (owner text/T) (out (vector/T text/T))
+  (type Type) (outer (Nullable DisplayFrame))] DisplayFrame
+  (let values (text/= (get type name) "[values]")
+    (do
+      (if values (vector/push out "[")
+        (do (vector/push out "(") (vector/push out (display-head index owner type)) (vector/push out " ")))
+      (new DisplayFrame (get type args) 0 (if values "]" (suffix type index owner)) outer))))
+
+(fn/private render-arguments [(index (Nullable symbol/T)) (owner text/T) (out (vector/T text/T))
+  (frame DisplayFrame)] text/T
+  (let i (get frame next)
+    (if (= i (array/length (get frame args)))
+      (do
+        (vector/push out (get frame close))
+        (match (get frame outer)
+          (null (text/join (array/of-vector out) ""))
+          ((non-null parent) (render-arguments index owner out parent))))
+      (let arg (underlying (array/get (get frame args) i))
+        (do
+          (if (= i 0) () (vector/push out " "))
+          (set frame next (+ i 1))
+          (render-arguments index owner out (if (atomic-name arg)
+            (do (vector/push out (display-head index owner arg)) frame)
+            (open-display index owner out arg (ref/nullable frame)))))))))
+
+(fn/private display-type [(index (Nullable symbol/T)) (owner text/T) (type Type)] text/T
+  (let base (underlying type)
+    (if (atomic-name base) (display-head index owner base)
+      (let out ((vector/create text/T))
+        (render-arguments index owner out (open-display index owner out base (ref/null DisplayFrame)))))))
+
 ; Shows a resolved type in diagnostics.
 ; Formats its expanded name and ordered arguments.
 (fn render-type [(type Type)] text/T
-  (match type
-    ({native-id (non-null {token {value (Symbol name)}})} (native-name type name))
-    ({head (Builtin) name "[values]"}
-      (text/format "[" (text/join (array/map (get type args) render-type) " ") "]"))
-    ({head (:or (Alias _ value) (Substitution value))} (render-type value))
-    (_ (if (= (array/length (get type args)) 0) (get type name)
-      (text/format "(" (get type name) " " (text/join (array/map (get type args) render-type) " ") (suffix type))))))
+  (display-type (ref/null symbol/T) "" type))
 
 ; Formats a type with the import names visible in the querying namespace.
 (fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
-  (match type
-    ({native-id (non-null item)} (native-name type (symbol/display-name index owner item)))
-    ({head (:or (Substitution value) (Alias _ value))} (render-in index owner value))
-    (_
-      (let/* [
-        (name (match (get type head)
-          ((Named item) (symbol/display-name index owner item))
-          ; View expansion protects binders from capture with names that cannot appear in source.
-          ((Variable _ _) :when (text/= (get type name) "[concrete]") "Self")
-          ((Variable _ _) :when (text/starts-with (get type name) "[type]")
-            (text/slice (get type name) 6 (text/code-unit-length (get type name))))
-          ((Projection _ trait label) (text/format "type/of " (symbol/spelling index owner trait) " " label))
-          (_ (get type name))))
-        (args (get type args))]
-        (if (and (= (array/length args) 0) (! (text/= name "[values]"))) name
-          (let parts (text/join (array/map args (lambda [arg] (render-in index owner arg))) " ")
-            (if (text/= name "[values]") (text/format "[" parts "]")
-              (text/format "(" name " " parts (suffix type (variant _ Some (lambda [item] (symbol/spelling index owner item))))))))))))
+  (display-type (ref/nullable index) owner type))
 
 ; Records an inferred type before checking erases its written placeholder.
 (fn report [(ctx Context) (token reader/Form) (type Type)] unit/T

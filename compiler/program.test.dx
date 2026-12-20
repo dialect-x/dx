@@ -45,6 +45,20 @@
     "(fn compute [] i32/T (let point (new Item 17 25) "
     "  (+ (api/start (get point data)) (api/data (get point start)))))") "")))
 
+(fn/private nested-callback [(result text/T)] text/T
+  (let aliases (array/init 14 (lambda [i]
+    (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))")))
+    (text/format "(type/alias (L0 A) (FnRef A i32/T))\n" (text/join aliases "\n") "\n"
+      "(fn echo [(x (L14 i32/T))] " result " x)")))
+
+(test "type rendering diagnoses a deeply nested callback input at its use"
+  (match (check (nested-callback "bool/T") "")
+    ((Err problem)
+      (text/= (signature/format-error problem) (text/format
+        "app.dx:16:35: function result expects bool/T, got "
+        (text/join (array/repeat "(FnRef " 16384) "") "i32/T" (text/join (array/repeat " i32/T)" 16384) ""))))
+    (_ false)))
+
 (test "records accept 10000 fields and report the first excess field at its declaration"
   (let fields (text/join (array/init 10000 (lambda [i] (text/format "(f" i " i32/T)"))) "")
     (and

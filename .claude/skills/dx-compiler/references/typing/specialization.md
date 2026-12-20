@@ -40,6 +40,12 @@ Check unequal lengths first and stop at the first mismatched argument before tra
 Compare deeply nested callback results as well as callback inputs.
 Only the final slot can use a tail call because earlier slots may leave comparisons pending.
 
+For deep type tests, double the nesting at each alias as in `nested-callback` in [program.test.dx](../../../../../compiler/program.test.dx).
+This keeps the input shallow enough to isolate the checker from the reader.
+Try `dx check FILE`, `dx check -` and `dx type` on the final use.
+Compare a successful check with a result mismatch because only some paths print the expanded type.
+Run `./dx test --filter "type rendering" compiler/signature.test.dx compiler/program.test.dx`.
+
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.
 The binding should still show the declared parameter.
 Check edits with `tests/commands.sh callback-edits`.

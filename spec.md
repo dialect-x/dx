@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid exhausting the compiler stack on deeply nested callback input types.
-Check type aliases through `dx check` and preserve the order of comparison for ordinary programs.
+Compare deeply nested callback inputs without exhausting the compiler stack.
+Use short source files with expanding aliases to check both matching and mismatched inputs.
 
 ## Bootstrap details
+
+The [type printer](compiler/signature.dx) keeps unfinished arguments on the heap.
+Deep callback types retain their full text in diagnostics and position queries.
 
 A returned lambda can call a captured callback through [local copies](docs/spec/row-polymorphism.md).
 Shadowing the old name leaves the earlier copies tied to the original callback.
@@ -43,9 +46,6 @@ The [regression tests](compiler/signature.test.dx) exercise equal and unequal ca
 
 `dx run --source-map` uses a [dX trace reader](tools/trace.dx) for the Wasmtime CLI.
 It forwards stderr as bytes and keeps the last 128 KiB to locate a trap in the running command.
-
-A function can return a lambda that captures ordinary data alongside callbacks it invokes directly.
-The [callback checks](verify/returned-callbacks.md#sequences-composition-and-choices) separate argument evaluation from calls inside the lambda.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
