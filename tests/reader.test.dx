@@ -157,6 +157,37 @@
     (match (reader/try-validate "[:true :null :1 ::x :]") ((Err (InvalidKeyword 20)) true) (_ false))
     (match (reader/try-validate "    : ; later\n  )") ((Err (InvalidKeyword 4)) true) (_ false))))
 
+(test "validation keeps the first error and the innermost unfinished opener after closed siblings"
+  (let/* [
+    (same (lambda [(source text/T)]
+      (match (reader/read source)
+        ((Ok _) (result/is-ok (reader/try-validate source)))
+        ((Err first)
+          (match (reader/try-validate source)
+            ((Err next) (and (= (reader/error-offset first) (reader/error-offset next))
+              (text/= (reader/error-message first) (reader/error-message next))))
+            (_ false))))))
+    (prefix "#!dx 🙂\r\n; ]\n(😀 \"[\" {a 1} [")
+    (sibling "([\"}\"] ; )\r\n {name :key})")]
+    (and
+      (iter/all (iter/range 0 70) (lambda [n]
+        (let/* [
+          (head (text/format prefix (text/join (array/repeat "({" n) "")))
+          (expected (- (text/code-unit-length head) 1))
+          (before (text/format head sibling sibling))]
+          (and
+            (match (reader/try-validate before)
+              ((Err (Unclosed at c)) (and (= at expected) (= c (if (= n 0) 93 125))))
+              (_ false))
+            (same (text/format before ")"))
+            (same (text/format before "\"bad\\q\" )"))
+            (same (text/format before ": )"))
+            (same (text/format before (text/join (array/repeat "})" n) "") "])"))))))
+      (same "(new T {:true} ]")
+      (same "{:true :9} [b }")
+      (same "|> v (with {:9}) ]")
+      (same "(\"missing quote ]"))))
+
 (test "validation distinguishes ordinary keywords from invalid field shorthands"
   (and
     (match (reader/try-validate "(new T {:x :y}) {:true :9} ::alias") ((Ok _) true) (_ false))

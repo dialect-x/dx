@@ -281,8 +281,9 @@
 (fn/private field-label [(items Pending) (frame Frame)] bool/T
   (and (get frame fields) (= (i32/& (- (get items size) (get frame base)) 1) 1)))
 
+; In ASCII the two parentheses are adjacent while bracket and brace pairs differ by two.
 (fn/private closer [(c i32/T)] i32/T
-  (match c (40 41) (91 93) (_ 125)))
+  (+ c (if (= c 40) 1 2)))
 
 ; Synthetic heads are anchored to the opener and absent from written ranges.
 (fn/private open-group [(items Pending) (parent Frame) (at i32/T) (c i32/T)] Frame
@@ -506,47 +507,50 @@
 (fn read-filtered [(source text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
   (variant _ Ok (get (try/result (parse source (variant _ Filter keep))) written)))
 
-; The stack stores one expected closer per level and reuses each slot for later siblings.
-; Leave ambiguous keywords inside braces and the first error location to the ordinary reader.
-(fn/private balanced [(s text/T) (at i32/T) (stack byte-array/T) (depth i32/T)] bool/T
-  (if (= at (text/code-unit-length s)) (= depth 0)
+; Keep each open delimiter's original offset so failures can reuse the first scan.
+; Once a group closes, its next sibling reuses the same slot.
+(fn/private validate [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)] (result/T unit/T Error)
+  (if (= at (text/code-unit-length s))
+    (if (= depth 0) (variant _ Ok ())
+      (let start (array/get stack (- depth 1))
+        (raise (variant Error Unclosed start (closer (text/code-unit-at s start))))))
     (let c (text/code-unit-at s at)
       (match c
-        (59 (balanced s (comment-end s (+ at 1)) stack depth))
-        ((:or 32 10) (balanced s (after-indent s (+ at 1)) stack depth))
+        (59 (validate s (comment-end s (+ at 1)) stack depth))
+        ((:or 32 10) (validate s (after-indent s (+ at 1)) stack depth))
         (34 (match (json/try-skip-string-at s at)
-          ((Ok end) (balanced s end stack depth))
-          (_ false)))
+          ((Ok end) (validate s end stack depth))
+          ((Err offset) (raise (string-error s at offset)))))
         ((:or 40 91 123)
-          ; All three closers fit in one byte and every opener takes a source unit.
-          (let next (if (< depth (byte-array/length stack)) stack
+          (let next (if (< depth (array/length stack)) stack
             (let/* [
               (limit (text/code-unit-length s))
               (capacity (if (> depth (- limit depth)) limit (* depth 2)))
-              (out (byte-array/repeat 0 capacity))]
-              (do (byte-array/copy out 0 stack 0 depth) out)))
+              (out (array/repeat 0 capacity))]
+              (do (array/copy out 0 stack 0 depth) out)))
             (do
-              (byte-array/set next depth (closer c))
-              (balanced s (+ at 1) next (+ depth 1)))))
+              (array/set next depth at)
+              (validate s (+ at 1) next (+ depth 1)))))
         ((:or 41 93 125)
-          (and (> depth 0) (= c (byte-array/get stack (- depth 1))) (balanced s (+ at 1) stack (- depth 1))))
-        (_ (if (separator c) (balanced s (+ at 1) stack depth)
-          (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
-            (and (> end at)
-              (or (!= c 58)
-                ; Only a keyword directly inside braces can become field shorthand.
-                (and (> end (+ at 1))
-                  (or (= depth 0) (!= (byte-array/get stack (- depth 1)) 125)
-                    (symbol-name (text/slice-code-units s (+ at 1) end)))))
-              (balanced s end stack depth)))))))))
+          (if (and (> depth 0) (= c (closer (text/code-unit-at s (array/get stack (- depth 1))))))
+            (validate s (+ at 1) stack (- depth 1))
+            (raise (variant Error UnexpectedClose at c))))
+        (_ :when (separator c) (validate s (+ at 1) stack depth))
+        (_ (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
+          (match end
+            (_ :when (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end))))
+            (_ :when (and (= c 58) (= end (+ at 1))) (raise (variant Error InvalidKeyword at)))
+            ; Only the parser knows whether a keyword in braces is a field shorthand.
+            (_ :when (and (= c 58) (> depth 0) (= (text/code-unit-at s (array/get stack (- depth 1))) 123)
+              (! (symbol-name (text/slice-code-units s (+ at 1) end))))
+              (do
+                (try/result (read-filtered s (lambda [_] false)))
+                (variant _ Ok ())))
+            (_ (validate s end stack depth)))))))))
 
 ; Checks the same syntax as `read` without retaining a document.
 (fn try-validate [(source text/T)] (result/T unit/T Error)
-  (if (balanced source (source-start source) (byte-array/repeat 0 32) 0)
-    (variant _ Ok ())
-    (do
-      (try/result (read-filtered source (lambda [_] false)))
-      (variant _ Ok ()))))
+  (validate source (source-start source) (array/repeat 0 32) 0))
 
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.

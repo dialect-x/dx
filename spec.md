@@ -35,6 +35,9 @@ Compare new entries, edits, invalid input and warm repeats with the host path an
 
 ## Bootstrap details
 
+[Syntax validation](std/reader.dx) remembers the source offsets of unmatched openers and reports delimiter errors during the first scan.
+The [reader tests](tests/reader.test.dx) compare diagnostics with full parses across nested groups and ambiguous field shorthand.
+
 A factory can [assert that a saved callback is present](docs/spec/factory-rows.md) while keeping its invocation effects on the result.
 The [checker tests](compiler/program.test.dx) retain the assertion and the surrounding setup even when the result is discarded.
 
@@ -46,9 +49,6 @@ The [formatter](std/formatter.dx) also returns validated insertions with UTF-16 
 
 The [signature checker](compiler/signature.dx) checks arity before comparing names when looking up a callback’s host permissions.
 [Tests](compiler/program.test.dx) exercise nested options and the priority of the two payloads in a result.
-
-A [callback factory](docs/spec/factory-rows.md) can return a closure matched through a saved option or nullable reference without invoking it.
-[Generated programs](verify/returned-callbacks.md#result-rows-and-identity-functions) check the effects of constructing, discarding and invoking the result separately.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
