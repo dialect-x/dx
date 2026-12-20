@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Validate the input and output of `dx fix` without retaining two syntax trees.
-Compare diagnostics and suggested repairs with the original reader across real and generated source files.
+Add a compact preview for `dx fix` that lists only the missing closers and their original locations.
+Check the listed insertions against full repairs, including multiline files, supplementary characters and incomplete bindings.
 
 ## Bootstrap details
+
+[Delimiter repair](docs/spec/formatting.md) validates the original source and the proposed edit without retaining a syntax tree.
+[Formatter tests](tests/formatter.test.dx) check quoted text and field shorthand before and after the repair.
 
 The [signature checker](compiler/signature.dx) checks arity before comparing names when looking up a callback’s host permissions.
 [Tests](compiler/program.test.dx) exercise nested options and the priority of the two payloads in a result.
@@ -46,9 +49,6 @@ The [selector checks](tests/selector.test.dx) cover reordered headers, quoted na
 
 The [selector](.claude/skills/dx/references/commands/search.md#inspecting-data-files) reads CSV records as `(row ...)` forms with quoted fields.
 Use `./dx select --forms '(form row "0012")' tests/fixtures/columns.csv` to find a record by its first field.
-
-The compiler [renders diagnostics](compiler/session-request.dx) for common inspection failures directly in dX.
-The [launcher checks](tests/local-compiler.mjs) exercise malformed queries and source errors with Node unavailable.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

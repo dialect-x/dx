@@ -69,6 +69,14 @@
   (let source " \t(trait/view&private T)\n(let/* [(x 1)]\n x)"
     (repairs source source)))
 
+(test "repair validates field shorthand and quoted text before and after inserting closers"
+  (and
+    (repairs "(new T {:x :y}) {:true :9}" "(new T {:x :y}) {:true :9}")
+    (repairs "(new T {:x :y" "(new T {:x :y})")
+    (refuses "(new T {:true" "x:1:9: expected a name after ':'")
+    (refuses "(new T {:true})" "x:1:9: expected a name after ':'")
+    (refuses "(\"\\q\"" "x:1:4: invalid string literal")))
+
 (test "repair closes before comments and declarations without reformatting"
   (and
     (repairs "(f [{x 1, ; end\r" "(f [{x 1}]), ; end\r")

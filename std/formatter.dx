@@ -223,10 +223,10 @@
 ; Inserts missing closing delimiters only when the resulting source parses.
 ; Preserves readable input exactly and reports errors against the original text.
 (fn try-repair [(source text/T)] (result/T text/T Error)
-  (match (reader/read source)
+  (match (reader/try-validate source)
     ((Ok _) (variant _ Ok source))
     ((Err original)
       (let fixed (try/result (run source true true))
-        (match (reader/read fixed)
+        (match (reader/try-validate fixed)
           ((Ok _) (variant _ Ok fixed))
           (_ (raise (new Error (reader/error-offset original) (reader/error-message original)))))))))
