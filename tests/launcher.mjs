@@ -1667,6 +1667,8 @@ async function checkSourcePreviews() {
   const stream = {...auto, input: '(x b  x)'}
   assert.equal(invoke(['select', edit, '-'], stream), '-:1:2: x => y\n-:1:4: b => <removed>\n-:1:7: x => y\n')
   assert.equal(invoke(['select', '--source', edit, '-'], stream), '(y   y)')
+  assert.equal(invoke(['select', '--source', '(rewrite (form old) (new x (:use 1 .. -1)))', '-'],
+    {...auto, input: '(old a) (old b ; preserve\r\n c)'}), '(new x a) (new x b ; preserve\r\n c)')
   const rewrite = '(rewrite (form old) (! (new (:use 1))) :expect 2)'
   assert.equal(invoke(['select', '--source', rewrite, '-'], {...auto, input: '(old x) (old (f   y))'}),
     '(! (new x)) (! (new (f   y)))')

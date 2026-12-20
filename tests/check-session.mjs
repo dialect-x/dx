@@ -208,6 +208,8 @@ async function checkOverlay() {
     ['(rewrite (form +) (* 2 (:use)))', 0],
     ['(rewrite (form +) (:use 1))', 0],
     ['(rewrite (form +) (- (:use 2) (:use 1)))', 0],
+    ['(rewrite (form +) (- (:use 1 .. -1)))', 0],
+    ['(rewrite (form +) (- (:use 2 .. 1)))', 2],
     ['(rewrite (form +) (- (:use 1) (:use 3)))', 2],
     ['(rewrite (form +) (= 0 (:use)))', 2],
     ['(rewrite (form +) (:use 3))', 2],

@@ -846,10 +846,11 @@
         (variant _ Ok (spelling replacement form)))
       (_ (raise "Expected one replacement form")))))
 
-; Each path is evaluated against the original match.
-(struct/private Capture [(before text/T) (indices (array/T i32/T))])
+; A range has two paths to children of the same group.
+; Both paths are compiled once and evaluated against the original match.
+(struct/private Capture [(before text/T) (indices (array/T i32/T)) (through (option/T (array/T i32/T)))])
 
-; Keeps the written text around each `(:use INDEX ...)` in a rewrite.
+; Keeps the written text around each child or range placeholder in a rewrite.
 (struct/opaque Template [(captures (array/T Capture)) (after text/T)])
 
 ; Removes a match, supplies a literal form or fills a template from the match.
@@ -874,6 +875,20 @@
       ((Some n) :when (! (text/starts-with digits "-")) (variant _ Ok (variant _ Some n)))
       (_ (raise "Expected a nonnegative decimal i32 after :expect")))))
 
+(fn/private capture [(raw text/T) (offset i32/T) (start i32/T) (steps (array/T reader/Form))] (result/T Capture text/T)
+  (let/* [
+    (count (array/length steps))
+    (range (and (>= count 3) (text/= (token raw (array/get steps (- count 2))) "..")))
+    (size (if range (- count 2) count))
+    (indices (try/result (array/try-init size (lambda [i] (child-index raw (array/get steps i))))))
+    (through (if range
+      (let last (try/result (child-index raw (array/get steps (- count 1))))
+        (variant (option/T (array/T i32/T)) Some
+          (array/init size (lambda [i] (if (= i (- size 1)) last (array/get indices i))))))
+      (variant _ None)))]
+    ; A nested placeholder ends after this one starts, so validate both endpoints before slicing.
+    (variant _ Ok (new Capture (text/slice-code-units raw offset start) indices through))))
+
 (fn/private replacement [(source text/T) (op text/T) (form reader/Form)] (result/T Replacement text/T)
   (if (text/= op "replace") (variant _ Ok (variant Replacement Literal (spelling source form)))
     (let/* [
@@ -883,9 +898,9 @@
       (end (try/result (array/try-fold (get doc written) 0 (lambda [offset item]
         (match (get item value)
           ((Group 40 (:array {value (Keyword "use")} :rest steps))
-            (let indices (try/result (array/try-map steps (lambda [step] (child-index raw step))))
+            (let part (try/result (capture raw offset (get item start) steps))
               (do
-                (vector/push captures (new Capture (text/slice-code-units raw offset (get item start)) indices))
+                (vector/push captures part)
                 (variant _ Ok (get item end)))))
           (_ (variant _ Ok offset)))))))]
       (if (= end 0) (raise "Expected at least one (:use INDEX ...) in a rewrite")
@@ -1012,7 +1027,31 @@
 (struct/private Cursor [(before i32/T) (after i32/T) (index i32/T)])
 
 ; Keep references until the entire replacement fits the UTF-16 budget.
-(struct/private Fragment [(before text/T) (item reader/Form)])
+(struct/private Fragment [(before text/T) (first reader/Form) (last reader/Form)])
+
+(fn/private fragment [(doc Document) (form reader/Form) (part Capture)] (option/T Fragment)
+  (let/* [
+    (first (try/option (nth form (get part indices) 0 (get doc source) (variant _ Some doc))))
+    (last (match (get part through)
+      ((Some indices) (try/option (nth form indices 0 (get doc source) (variant _ Some doc))))
+      (_ first)))]
+    (variant _ Some (new Fragment (get part before) first last))))
+
+(fn/private append-fragment [(out text/Builder) (source text/T) (part Fragment) (spans (vector/T Span)) (start i32/T)] unit/T
+  (let/* [
+    ({:before :first :last} part)
+    (_ (text/append out before))
+    (at (+ start (text/builder-length out)))
+    (_ (text/append out (text/slice-code-units source (get first start) (get last end))))
+    (end (+ start (text/builder-length out)))]
+    ; A bare placeholder already has the span of the complete edit.
+    (if (= at start) ()
+      (if (= (get first start) (get last start))
+        (vector/push spans (new Span at end))
+        ; The text between siblings stays intact, so only the two outer boundaries can merge.
+        (do
+          (vector/push spans (new Span at (+ at (- (get first end) (get first start)))))
+          (vector/push spans (new Span (- end (- (get last end) (get last start))) end)))))))
 
 (fn/private expand [(doc Document) (form reader/Form) (value Template)
   (spans (vector/T Span)) (start i32/T) (room i32/T)] (result/T text/T text/T)
@@ -1023,28 +1062,21 @@
     (_ (if (< budget 0) (raise "Replacement result too large") ()))
     (parts ((vector/create Fragment)))
     (_ (try/result (array/try-fold captures budget (lambda [remaining capture]
-      (match (nth form (get capture indices) 0 source (variant _ Some doc))
+      (match (fragment doc form capture)
         ((None) (raise (text/format (get doc label) ": missing child in rewrite at " (get form start))))
-        ((Some item)
+        ((Some {:first :last}) :when (> (get first start) (get last start))
+          (raise (text/format (get doc label) ": reversed child range in rewrite at " (get form start))))
+        ((Some part)
           (let/* [
-            (before (get capture before))
-            (left (- remaining (text/code-unit-length before)))
-            (width (- (get item end) (get item start)))]
+            (left (- remaining (text/code-unit-length (get part before))))
+            (width (- (get (get part last) end) (get (get part first) start)))]
             (if (> width left) (raise "Replacement result too large")
               (do
-                (vector/push parts (new Fragment before item))
+                (vector/push parts part)
                 (variant _ Ok (- left width)))))))))))]
     (let out (text/builder)
       (do
-        (vector/fold parts () (lambda [_ part]
-          (do
-            (text/append out (get part before))
-            (let at (+ start (text/builder-length out))
-              (do
-                (text/append out (spelling source (get part item)))
-                ; A bare placeholder already has the span of the complete edit.
-                (if (= at start) ()
-                  (vector/push spans (new Span at (+ start (text/builder-length out))))))))))
+        (vector/fold parts () (lambda [_ part] (append-fragment out source part spans start)))
         (text/append out after)
         (variant _ Ok (text/of-builder out))))))
 

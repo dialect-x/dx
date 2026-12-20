@@ -7,6 +7,10 @@ The outer `name` selector accepts queries that return groups, including enclosin
 It shares name extraction with named form matches and the CLI’s structural metadata.
 [Unsaved checker queries](../../tests/check-session.mjs) preserve the original atom offsets and checked patches change only the selected tokens.
 
+A [rewrite range](../../.claude/skills/dx/references/commands/rewrite.md#keep-a-run-of-arguments) copies the original spelling from the first selected child through the last.
+The [selector](../../std/selector.dx) resolves both paths against the same parent and checks the copied boundaries in the revised document.
+The [editing tests](../../tests/select.mjs) compare single-file and JSON-RPC results for variadic calls.
+
 Resident sessions accept `patch` with one or more `replace`, `rewrite` or `remove` clauses on disk or after `check-source JSON`.
 Each preview reuses the indexed entry for selection and checks all edits together with the original library resolver.
 A preview shares validated source text and parsed imports and uses a separate incremental checking pass.

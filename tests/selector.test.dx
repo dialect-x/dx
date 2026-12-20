@@ -799,6 +799,54 @@
     ((Ok {source "[(get {:name k 2} \"x\") ; (:use)\n :name {:name k 2} \"x\"]"}) true)
     (_ false)))
 
+(test "rewrite ranges keep the text between written children of each match"
+  (match (patch "(rewrite (form call) (apply (:use 1) [(:use 2 .. -1)]) :expect 2)"
+    "(call f a ; π\r\n  (h   🙂) \"\\u0062\") (call g x)")
+    ((Ok {source "(apply f [a ; π\r\n  (h   🙂) \"\\u0062\"]) (apply g [x])"}) true)
+    (_ false)))
+
+(test "rewrite ranges reproduce arbitrary argument lists without interpreting captured syntax" [seed]
+  (let/* [
+    (arg (gen/choose (array/literal _ "🙂" "\"\\u0061\"" "(:use 1 .. 2)" "(f   value)" "{:x}" "[a b]")))
+    (extra (gen/sample (gen/array arg 24) seed))
+    (args (if (= (array/length extra) 0) "a"
+      (text/format "a ; keep\r\n  " (text/join extra ",  "))))]
+    (match (patch "(rewrite (form log) (emit context (:use 1 .. -1)))" (text/format "(log " args ")"))
+      ((Ok {:source}) (text/= source (text/format "(emit context " args ")")))
+      (_ false))))
+
+(test "rewrite ranges follow nested paths through brackets and shorthand fields"
+  (and
+    (match (patch "(rewrite (form call) [(:use -1 0 .. -1) (:use -1 -2 .. 2)])" "(call [x  y z])")
+      ((Ok {source "[x  y z y z]"}) true) (_ false))
+    (match (patch "(rewrite (form get) (take (:use 1 -3 .. -1)))" "(get {:x :y z 2})")
+      ((Ok {source "(take :y z 2)"}) true) (_ false))
+    (match (patch "(rewrite (form get) (take (:use 1 0 .. 1)))" "(get {:x :y z 2})")
+      ((Ok {source "(take :x :y)"}) true) (_ false))))
+
+(test "rewrite ranges reject missing and reversed endpoints in any match"
+  (and
+    (match (patch "(rewrite (form f) [(:use 1 .. 2)])" "(f a b) (f x)")
+      ((Err "sample.dx: missing child in rewrite at 8") true) (_ false))
+    (match (patch "(rewrite (form f) [(:use -2 .. 1)])" "(f a b) (f x y z)")
+      ((Err "sample.dx: reversed child range in rewrite at 8") true) (_ false))
+    (match (patch "(rewrite (form f) [(:use 1 0 .. -1)])" "(f [])")
+      ((Err "sample.dx: missing child in rewrite at 0") true) (_ false))))
+
+(test "rewrite ranges must keep both boundaries and one replacement form"
+  (array/all (array/literal text/T "[z(:use 1 .. -1)]" "[(:use 1 .. -1)z]" "(:use 1 .. -1)")
+    (lambda [template]
+      (match (patch (text/format "(rewrite (form f) " template ")") "(f a b c)")
+        ((Err "Replacement would merge with adjacent syntax") true) (_ false)))))
+
+(test "rewrite ranges count the UTF-16 width of comments between arguments"
+  (let edit "(rewrite (form f) [(:use 1 .. -1)])"
+    (and
+      (match (patch edit "(f a;🙂\r\nb)" :limit 9)
+        ((Ok {source "[a;🙂\r\nb]"}) true) (_ false))
+      (match (patch edit "(f a;🙂\r\nb)" :limit 8)
+        ((Err "Replacement result too large") true) (_ false)))))
+
 (test "all captures must exist and remain distinct written forms"
   (and
     (match (patch "(rewrite (form f) (g (:use 1) (:use 2)))" "(f a b) (f x)")
@@ -822,7 +870,8 @@
 
 (test "rewrites validate the template even without matches"
   (array/all (array/literal text/T "value" "\"(:use)\"" "(pair (:use) (:use a))" "(:use (:use 0))"
-    "(:use -)" "(:use 2147483648)" "(:use [1])" "(:use 0.5)")
+    "(:use -)" "(:use 2147483648)" "(:use [1])" "(:use 0.5)" "[(:use .. 1)]" "[(:use 1 ..)]"
+    "[(:use 1 .. 2 .. 3)]" "[(:use 1 .. 2147483648)]" "[(:use 1 .. (:use 0))]")
     (lambda [form]
       (let clause (text/format "(rewrite (form absent) " form ")")
         (and

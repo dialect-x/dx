@@ -296,6 +296,7 @@ Queries that refer to the same offsets need the same revision.
 
 A [rewrite](../.claude/skills/dx/references/commands/rewrite.md) copies the original match or selected children into a replacement form.
 For example, `(rewrite (form pair) (pair (:use 2) (:use 1)))` swaps the first two arguments of a two-argument call.
+The [range](../.claude/skills/dx/references/commands/rewrite.md#keep-a-run-of-arguments) `(:use 1 .. -1)` copies the arguments of a call that takes at least one, preserving the text between them.
 
 ### S-expression
 

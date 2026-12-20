@@ -35,6 +35,9 @@ Exercise guarded matches, fallback calls and nested results.
 
 ## Bootstrap details
 
+[Rewrite templates](.claude/skills/dx/references/commands/rewrite.md#keep-a-run-of-arguments) can copy a range of children with `(:use 1 .. -1)`.
+This lets one patch update calls of different lengths while preserving comments between arguments.
+
 Repeated [standard library checks](docs/spec/launch-cache.md) can reuse a validated result for a regular module in the installation.
 Checks after edits retain its `std/` namespace and validate the compiler and its dependencies.
 
@@ -46,9 +49,6 @@ The [evaluator](.claude/skills/dx/references/commands/previews.md) shares the sa
 
 [Bitset iterators](.claude/skills/dx/references/standard-library/maps.md#bit-sets-and-equality) visit members in ascending order without copying them.
 A cursor sees changes ahead of it and stays exhausted after the first miss.
-
-The [benchmark index](bench/README.md) groups commands by workload.
-[Resident query samples](bench/queries.md#recorded-linux-query-timings) record the compiler, machine, input sizes and sample counts.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

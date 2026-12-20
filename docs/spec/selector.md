@@ -6,7 +6,7 @@ The [dX selector](../../tools/select.dx) reads a JSON file or an exact basename 
 Both the launcher and the [live reader](../../compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-json-view`](../../std/selector.dx).
 
 The [dX selector](../../tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
-An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) on `replace` or `remove` checks the original match count for that clause in each selected document.
+An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) on `replace`, `rewrite` or `remove` checks the original match count for that clause in each selected document.
 Any mismatch rejects the whole patch for that document before it can be written.
 The [launcher tests](../../tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
 

@@ -4,6 +4,7 @@
 
 Use `(rewrite SELECTOR TEMPLATE)` when each match supplies part of its own replacement.
 Write one or more placeholders in the template, using `(:use)` for the whole match or `(:use INDEX ...)` for a child.
+Use a [child range](#keep-a-run-of-arguments) for calls that take different numbers of arguments.
 The selector sees the original document and each replacement uses the matched form's own source text.
 
 ## Wrap or unwrap
@@ -57,6 +58,28 @@ Rewrites copy syntax, so repeating an expression can run it twice and swapping a
 Use a `let` binding when the expression must run only once.
 Captured text is never interpreted again as a template.
 The full edit must fit the output limit and every inserted form must still parse separately.
+
+## Keep a run of arguments
+
+Write `(:use FIRST .. LAST)` inside a template to copy consecutive children, including both endpoints.
+For example, this edit adds a context argument to calls of different lengths.
+
+```sh
+printf '%s\n' '(log a) (log b   (f c))' |
+  ./dx select --source '(rewrite (form log) (emit context (:use 1 .. -1)))' -
+# (emit context a) (emit context b   (f c))
+```
+
+Both indices refer to written children of the same group.
+A preceding path selects that group.
+For example, `(:use 1 0 .. -1)` copies the contents of a nonempty bracketed first argument without its brackets.
+Comments and spacing between the endpoints travel with the children.
+Whitespace before the first child or after the last stays outside the capture.
+
+If one call has no arguments, `(:use 1 .. -1)` has no first endpoint and the whole patch fails.
+A reversed range also fails.
+Use separate placeholders to [reorder children](#reorder-or-repeat-arguments).
+Keep the range inside a group because each replacement must form one expression.
 
 ## Combine edits
 

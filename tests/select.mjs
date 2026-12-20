@@ -184,6 +184,7 @@ function compareRpcBatches(rpc) {
       '(rewrite (form g) (box (:use -1))) (rewrite (form never) (unused (:use))) (replace (atom x) y))',
     '🙂 (g a) x (g b) skip (h C) (g d) (h E) x'],
     ['(patch (rewrite (form g) (h (:use 2) (:use 1) (:use 2))))', '(g a b) (g (c   d) 🙂)'],
+    ['(patch (rewrite (form g) (h (:use 1 .. -1))))', '(g a) (g b ; 🙂\r\n c d)'],
     ['(patch (rewrite (form g) [(:use 1)] :expect 2))', '(g "a\\u0062") (g (f ; b\r\n 🙂))'],
   ]
   const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
@@ -201,6 +202,7 @@ function compareRpcBatches(rpc) {
     ['(patch (replace (atom x) a) (replace (atom missing) a b))', 'x'],
     ['(patch (remove (atom x)) (replace (form f) b))', '(f x)'],
     ['(patch (remove (form f)))', 'x(f)y'],
+    ['(patch (rewrite (form g) [(:use 2 .. 1)]))', '(g x y)'],
     ['(patch (rewrite (form g) (:use 2)))', '(g a)'],
     ['(patch (rewrite (form g) [(:use 1)(:use 2)]))', '(g x y)'],
     ['(patch (rewrite (form g) [(:use 1) (:use 2)]))', '(g x y) (g z)'],
